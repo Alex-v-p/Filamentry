@@ -1,13 +1,16 @@
 """The owner's questions, answered with and without AI."""
 
+from dataclasses import replace
+
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
-from filamentry.ai import ask, runs, service, tools
-from filamentry.ai.contracts import AiState, RunStatus
+from filamentry.ai import ask, runs, service, spool_fit, suggestions, tools
+from filamentry.ai.contracts import AiState, Feature, RunStatus
 from filamentry.ai.providers import base, fake
 from filamentry.core.database import unit_of_work
+from filamentry.core.errors import TooManyRequestsError
 from filamentry.core.jobs import Lane
 from tests.test_ai_fakes import (
     FakeLibrary,
@@ -191,3 +194,26 @@ def test_a_reply_after_cancel_is_thrown_away(session_factory, catalogue, monkeyp
     with unit_of_work(session_factory) as session:
         run = runs.get(session, run_id)
         assert run.status == RunStatus.CANCELLED and run.result is None
+
+
+def test_a_full_background_queue_does_not_stop_a_question(session_factory, catalogue) -> None:
+    with unit_of_work(session_factory) as session:
+        controls = service.controls(session)
+        controls.queue_limit = 1
+
+    with unit_of_work(session_factory) as session:
+        suggestions.request_suggestions(session, catalogue.by_key["sleeve"], Feature.TAGS)
+
+        assert ask.ask(session, "muurdoorvoer", None).run_id
+        assert service.status(session).queued == {"ask": 1, "background": 1, "detection": 0}
+
+        with pytest.raises(TooManyRequestsError):
+            suggestions.request_suggestions(session, catalogue.by_key["rail"], Feature.TAGS)
+
+
+def test_a_plate_holding_an_older_version_is_named_instead_of_checked() -> None:
+    outdated = replace(plate("Old hood", "500"), holds_older_version=True)
+
+    shortfalls, gaps = spool_fit.check([outdated], [spool("Black A", "100")])
+
+    assert shortfalls == [] and any("Old hood" in gap for gap in gaps)

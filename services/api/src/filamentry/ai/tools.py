@@ -15,18 +15,15 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
-from filamentry.ai import detection_status, library_port, spool_fit
+from filamentry.ai import comparisons, detection_status, library_port, spool_fit
 from filamentry.ai.answers import (
     Answer,
-    Comparison,
     LibraryFilter,
     ModelChoice,
     ModelHit,
     PlateAnswer,
     PlateFilter,
     PrintCheck,
-    PrintEvidence,
-    RevisionComparison,
     RevisionEvidence,
 )
 from filamentry.core.clock import utc_now
@@ -36,9 +33,6 @@ from filamentry.library import service as library
 from filamentry.library.contracts import (
     FitResult,
     LibraryQuery,
-    ModelContext,
-    PartContext,
-    RevisionContext,
 )
 from filamentry.printer import service as printer
 from filamentry.spools import service as spools
@@ -96,23 +90,6 @@ class Tool:
 
 def _answer(intent: str, **values: Any) -> Answer:
     return Answer(mode="ai", intent=intent, **values)
-
-
-def _part_name(context: ModelContext, part: PartContext) -> str | None:
-    """Parts are only mentioned when a model has more than one."""
-    return part.name if len(context.parts) > 1 else None
-
-
-def _revision_evidence(
-    context: ModelContext, part: PartContext, revision: RevisionContext
-) -> dict[str, Any]:
-    return {
-        "part_name": _part_name(context, part),
-        "revision_id": revision.ref.revision_id,
-        "label": revision.ref.revision_label,
-        "fit": revision.ref.fit,
-        "notes": revision.notes,
-    }
 
 
 def model_hits(session: Session, query: LibraryQuery) -> tuple[list[ModelHit], int]:
@@ -182,6 +159,7 @@ def _plate_answer(plate: PlateRequirement) -> PlateAnswer:
         reserve_g=sum(map(spool_fit.with_margin, known)) if complete else None,
         duration_s=plate.duration_s,
         estimate_stale=plate.estimate_stale,
+        holds_older_version=plate.holds_older_version,
         printer_model=plate.printer_model,
         nozzle_mm=None if plate.nozzle_mm is None else str(plate.nozzle_mm),
     )
@@ -196,6 +174,9 @@ def find_plates(session: Session, args: PlateArgs, asked: Asked) -> Answer:
         gaps.append(
             f"{len(result.missing_estimate)} plate(s) have no estimate; they are listed apart."
         )
+
+    if any(plate.holds_older_version for plate in result.matching):
+        gaps.append("Some plates hold an older version of a part and need a new slice.")
 
     if not result.matching:
         gaps.append("No plate with a known estimate is within these limits.")
@@ -220,64 +201,6 @@ def _named_models(session: Session, model_text: str | None, asked: Asked) -> lis
     return []
 
 
-def _sizes(revision: RevisionContext) -> list[str]:
-    return [
-        f"{size.size_x:f} × {size.size_y:f} × {size.size_z:f} {size.unit or '(unit unknown)'}"
-        for size in revision.geometry
-    ]
-
-
-def _changes(before: RevisionContext | None, after: RevisionContext) -> list[str]:
-    if before is None:
-        return []
-
-    changes = []
-
-    if after.notes and after.notes != before.notes:
-        changes.append(f"Note: {after.notes}")
-
-    if _sizes(before) and _sizes(after) and _sizes(before) != _sizes(after):
-        changes.append(f"Size: {', '.join(_sizes(before))} → {', '.join(_sizes(after))}")
-
-    materials = [
-        sorted({fact.material for fact in revision.prints if fact.material})
-        for revision in (before, after)
-    ]
-
-    if all(materials) and materials[0] != materials[1]:
-        changes.append(f"Material: {', '.join(materials[0])} → {', '.join(materials[1])}")
-
-    return changes
-
-
-def _comparison(context: ModelContext, part: PartContext) -> Comparison:
-    previous: list[RevisionContext | None] = [None, *part.revisions]
-    revisions = [
-        RevisionComparison(
-            **_revision_evidence(context, part, revision),
-            prints=[
-                PrintEvidence(
-                    outcome=fact.outcome,
-                    material=fact.material,
-                    grams=fact.grams,
-                    finished_at=fact.finished_at,
-                )
-                for fact in revision.prints
-            ],
-            sizes=_sizes(revision),
-            changes=_changes(before, revision),
-        )
-        for before, revision in zip(previous, part.revisions, strict=False)
-    ]
-
-    return Comparison(
-        model_id=context.model_id,
-        model_name=context.name,
-        part_name=_part_name(context, part),
-        revisions=revisions,
-    )
-
-
 def compare_versions(session: Session, args: ModelArgs, asked: Asked) -> Answer:
     model_ids = _named_models(session, args.model_text, asked)
     gaps = []
@@ -289,7 +212,7 @@ def compare_versions(session: Session, args: ModelArgs, asked: Asked) -> Answer:
         model_ids = [hit.model_id for hit in confirmed]
         gaps.append("No model was named: showing models with a confirmed fit and several versions.")
 
-    comparisons = []
+    found = []
 
     for model_id in model_ids:
         context = library.model_context(session, model_id)
@@ -298,7 +221,7 @@ def compare_versions(session: Session, args: ModelArgs, asked: Asked) -> Answer:
             if len(part.revisions) < 2:
                 continue
 
-            comparisons.append(_comparison(context, part))
+            found.append(comparisons.compare_part(context, part))
 
             if not any(item.ref.fit is FitResult.FIT_CONFIRMED for item in part.revisions):
                 gaps.append(f"{context.name}: no version has a confirmed fit yet.")
@@ -306,10 +229,10 @@ def compare_versions(session: Session, args: ModelArgs, asked: Asked) -> Answer:
             if any(not item.prints for item in part.revisions):
                 gaps.append(f"{context.name}: not every version has a recorded print.")
 
-    if not comparisons:
+    if not found:
         gaps.append("No model with two versions to compare was found.")
 
-    return _answer("compare_versions", comparisons=comparisons, gaps=gaps)
+    return _answer("compare_versions", comparisons=found, gaps=gaps)
 
 
 def explain_spool_fit(session: Session, args: ModelArgs, asked: Asked) -> Answer:

@@ -54,8 +54,10 @@ def create(
         if waiting is not None:
             return waiting
 
+    # A long background queue never keeps the owner from asking a question.
+    same_lane = Run.feature == Feature.ASK if feature is Feature.ASK else Run.feature != Feature.ASK
     open_runs = session.execute(
-        select(func.count()).select_from(Run).where(Run.status.in_(OPEN))
+        select(func.count()).select_from(Run).where(Run.status.in_(OPEN), same_lane)
     ).scalar_one()
 
     if open_runs >= controls.queue_limit:

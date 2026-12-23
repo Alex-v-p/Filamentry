@@ -153,7 +153,13 @@ def execute(job: JobContext, payload: dict[str, Any]) -> None:
 
         run, provider = started
         feature = Feature(run.feature)
-        context = library.model_context(session, UUID(run.request["model_id"]))
+
+        try:
+            context = library.model_context(session, UUID(run.request["model_id"]))
+        except DomainError as error:
+            runs.finish(session, run, RunStatus.FAILED, error=AiError(error.detail))
+            return
+
         run.inputs = input_references(context)
         timeout_s = service.controls(session).run_timeout_s
 

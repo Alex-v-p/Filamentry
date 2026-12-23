@@ -31,7 +31,8 @@ class ControlValues(BaseModel):
     auto_generate: bool
     auto_accept_tags: bool
     queue_limit: Annotated[int, Field(ge=1, le=1000)]
-    run_timeout_s: Annotated[int, Field(ge=5, le=1800)]
+    # One model call must end before the job's 5-minute lease does.
+    run_timeout_s: Annotated[int, Field(ge=5, le=240)]
     background_expiry_s: Annotated[int, Field(ge=60)]
     detection_sensitivity: Sensitivity
     detection_persistence_s: Annotated[int, Field(ge=0, le=900)]
@@ -74,7 +75,7 @@ class StatusOut(FromRecord):
     detail: str | None
     checked_at: UtcInstant | None
     capabilities: dict[str, Any] | None
-    queued: dict[str, int]  # waiting or running, per feature
+    queued: dict[str, int]  # waiting or running, per lane
     last_run: RunOut | None
     last_error: RunOut | None
 
@@ -156,8 +157,9 @@ class SummaryOut(BaseModel):
 
 class CoverageOut(FromRecord):
     attempt_id: UUID
-    printer_id: UUID
-    label: str | None
+    # Only known here while the print runs.
+    printer_id: UUID | None = None
+    label: str | None = None
     verdict: str  # "not_checked", "nothing_seen" or "possible_issue"
     checked: int
     expected: int

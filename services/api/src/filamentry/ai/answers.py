@@ -62,6 +62,7 @@ class PlateAnswer(BaseModel):
     reserve_g: Grams | None  # with the planning margin
     duration_s: int | None
     estimate_stale: bool
+    holds_older_version: bool
     printer_model: str | None
     nozzle_mm: str | None
 

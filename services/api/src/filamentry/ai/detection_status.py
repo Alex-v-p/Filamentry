@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.ai import service
@@ -60,3 +60,16 @@ def coverage(session: Session, attempt_id: UUID) -> Coverage:
         ),
         possible_issues=sorted(reports),
     )
+
+
+def samples(
+    session: Session, attempt_id: UUID, *, limit: int, offset: int
+) -> tuple[list[DetectionSample], int]:
+    """The evidence sequence of one print, newest first."""
+    query = select(DetectionSample).where(DetectionSample.attempt_id == attempt_id)
+    total = session.execute(select(func.count()).select_from(query.subquery())).scalar_one()
+    rows = session.execute(
+        query.order_by(DetectionSample.sampled_at.desc()).limit(limit).offset(offset)
+    ).scalars()
+
+    return list(rows), total

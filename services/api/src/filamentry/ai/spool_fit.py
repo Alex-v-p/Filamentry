@@ -46,6 +46,11 @@ def check(
     gaps: list[str] = []
 
     for plate in plates:
+        # It cannot be planned as it is, so its grams say nothing about this job.
+        if plate.holds_older_version:
+            gaps.append(f"{plate.name}: holds an older version of a part, so it was not checked.")
+            continue
+
         if not plate.channels:
             gaps.append(f"{plate.name}: no material estimate, so it was not checked.")
 

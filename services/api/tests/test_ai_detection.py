@@ -136,7 +136,7 @@ def test_a_trial_counts_unreadable_frames_and_creates_no_incident(camera: Camera
         ):
             trials.add_frame(session, trial.id, offset_s * 30, None, data)
 
-        trials.start(session, trial.id)
+        trials.start(session, OWNER, trial.id)
 
     run_jobs(camera.factory, Lane.BACKGROUND)
 

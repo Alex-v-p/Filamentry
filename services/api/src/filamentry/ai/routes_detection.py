@@ -5,7 +5,6 @@ from uuid import UUID
 
 from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import func, select
 
 from filamentry.ai import detection_status, frames, service, trials
 from filamentry.ai.contracts import DetectionKind, Feature, ProviderKind
@@ -21,25 +20,25 @@ from filamentry.printer import service as printer
 router = APIRouter()
 
 
+def _coverage_out(session: SessionDep, attempt_id: UUID) -> CoverageOut:
+    return CoverageOut.model_validate(detection_status.coverage(session, attempt_id))
+
+
+@router.get("/detection/attempts/{attempt_id}")
+def get_coverage(attempt_id: UUID, session: SessionDep) -> CoverageOut:
+    """How much of one print was checked, also after it ended."""
+    return _coverage_out(session, attempt_id)
+
+
 @router.get("/detection")
 def get_detection(session: SessionDep) -> DetectionOut:
     status = service.status(session)
     attempts = []
 
     for attempt in printer.active_attempts(session):
-        coverage = detection_status.coverage(session, attempt.attempt_id)
+        coverage = _coverage_out(session, attempt.attempt_id)
         attempts.append(
-            CoverageOut(
-                attempt_id=attempt.attempt_id,
-                printer_id=attempt.printer_id,
-                label=attempt.label,
-                verdict=coverage.verdict,
-                checked=coverage.checked,
-                expected=coverage.expected,
-                missed_reasons=coverage.missed_reasons,
-                last_usable_frame_at=coverage.last_usable_frame_at,
-                possible_issues=coverage.possible_issues,
-            )
+            coverage.model_copy(update={"printer_id": attempt.printer_id, "label": attempt.label})
         )
 
     return DetectionOut(
@@ -64,11 +63,7 @@ def list_samples(
     attempt_id: UUID, session: SessionDep, limit: Limit = 20, offset: Offset = 0
 ) -> Page[SampleOut]:
     """The evidence sequence, newest first."""
-    query = select(DetectionSample).where(DetectionSample.attempt_id == attempt_id)
-    total = session.execute(select(func.count()).select_from(query.subquery())).scalar_one()
-    rows = session.execute(
-        query.order_by(DetectionSample.sampled_at.desc()).limit(limit).offset(offset)
-    ).scalars()
+    rows, total = detection_status.samples(session, attempt_id, limit=limit, offset=offset)
 
     return Page(items=[_sample_out(row) for row in rows], total=total, limit=limit, offset=offset)
 
@@ -135,7 +130,7 @@ def get_trial(trial_id: UUID, session: SessionDep) -> TrialOut:
     return _trial_out(session, trials.get(session, trial_id))
 
 
-@router.post("/trials/{trial_id}/frames")
+@router.post("/uploads/trials/{trial_id}/frames")
 def add_trial_frame(
     trial_id: UUID,
     session: SessionDep,
@@ -152,8 +147,8 @@ def add_trial_frame(
 
 
 @router.post("/trials/{trial_id}/run")
-def run_trial(trial_id: UUID, session: SessionDep) -> TrialOut:
-    return _trial_out(session, trials.start(session, trial_id))
+def run_trial(trial_id: UUID, session: SessionDep, actor: OwnerDep) -> TrialOut:
+    return _trial_out(session, trials.start(session, actor, trial_id))
 
 
 @router.delete("/trials/{trial_id}", status_code=204)

@@ -3,7 +3,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.ai import ask, detection, runs, service, suggestions, trials
+from filamentry.ai import ask, detection, retention, runs, service, suggestions, trials
 from filamentry.ai.contracts import Feature, ProviderKind, RunStatus
 from filamentry.ai.models import Run
 from filamentry.ai.providers.base import AiError
@@ -48,7 +48,7 @@ def close_orphaned_runs(factory: sessionmaker[Session]) -> None:
 
 
 def clean_up(factory: sessionmaker[Session]) -> None:
-    detection.remove_old_frames(factory)
+    retention.remove_old_frames(factory)
     close_orphaned_runs(factory)
 
 

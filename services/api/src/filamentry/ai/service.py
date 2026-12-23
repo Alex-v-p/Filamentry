@@ -9,13 +9,21 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor
-from filamentry.ai.contracts import AiState, Feature, ProviderKind, RunStatus, Sensitivity
-from filamentry.ai.models import Controls, Health, Run
+from filamentry.ai.contracts import (
+    AiState,
+    Feature,
+    ProviderKind,
+    RunStatus,
+    SampleStatus,
+    Sensitivity,
+)
+from filamentry.ai.models import Controls, DetectionSample, Health, Run
 from filamentry.ai.providers import get_provider
 from filamentry.ai.providers.base import AiError, AiProvider, ChatRequest
 from filamentry.ai.replies import ConnectionTestReply, ask_model
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ServiceUnavailableError
+from filamentry.core.jobs import Lane
 from filamentry.core.settings import get_settings
 
 SINGLE_ROW = 1
@@ -96,8 +104,24 @@ def feature_is_on(row: Controls, feature: Feature) -> bool:
 def provider_for(session: Session, feature: Feature) -> AiProvider:
     """The provider, or a ``ServiceUnavailableError`` that says why AI cannot be used."""
     if not feature_is_on(controls(session), feature):
-        raise ServiceUnavailableError("This AI feature is switched off.", code="ai_switched_off")
+        raise _switched_off("This AI feature is switched off.")
 
+    return _configured_provider()
+
+
+def provider_for_trial(session: Session) -> AiProvider:
+    """A trial only needs AI as a whole: it is how the owner judges the detector before use."""
+    if not controls(session).enabled:
+        raise _switched_off("AI is switched off.")
+
+    return _configured_provider()
+
+
+def _switched_off(detail: str) -> ServiceUnavailableError:
+    return ServiceUnavailableError(detail, code="ai_switched_off")
+
+
+def _configured_provider() -> AiProvider:
     try:
         return get_provider()
     except AiError as error:
@@ -176,6 +200,27 @@ class Status:
     last_error: Run | None
 
 
+def _queued_per_lane(session: Session) -> dict[str, int]:
+    """Waiting or running work. A lane without any is left at 0, which is known here."""
+    per_feature = session.execute(
+        select(Run.feature, func.count())
+        .where(Run.status.in_([RunStatus.QUEUED, RunStatus.RUNNING]))
+        .group_by(Run.feature)
+    ).all()
+    queued = {Lane.ASK: 0, Lane.BACKGROUND: 0, Lane.DETECTION: 0}
+
+    for feature, count in per_feature:
+        queued[Lane.ASK if feature == Feature.ASK else Lane.BACKGROUND] += count
+
+    queued[Lane.DETECTION] = session.execute(
+        select(func.count())
+        .select_from(DetectionSample)
+        .where(DetectionSample.status == SampleStatus.PENDING)
+    ).scalar_one()
+
+    return {str(lane): count for lane, count in queued.items()}
+
+
 def status(session: Session) -> Status:
     settings = get_settings()
     kind = ProviderKind(settings.ai_provider)
@@ -187,11 +232,6 @@ def status(session: Session) -> Status:
 
     sample = kind is ProviderKind.FAKE
     real = kind is ProviderKind.OPENAI_COMPATIBLE
-    waiting = session.execute(
-        select(Run.feature, func.count())
-        .where(Run.status.in_([RunStatus.QUEUED, RunStatus.RUNNING]))
-        .group_by(Run.feature)
-    ).all()
     newest = select(Run).order_by(Run.created_at.desc(), Run.id.desc()).limit(1)
 
     return Status(
@@ -204,7 +244,7 @@ def status(session: Session) -> Status:
         detail=health.detail if health else None,
         checked_at=health.checked_at if health else None,
         capabilities=health.capabilities if health else None,
-        queued={str(row[0]): int(row[1]) for row in waiting},
+        queued=_queued_per_lane(session),
         last_run=session.execute(newest).scalar_one_or_none(),
         last_error=session.execute(newest.where(Run.error.is_not(None))).scalar_one_or_none(),
     )

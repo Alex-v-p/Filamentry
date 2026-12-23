@@ -8,6 +8,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
+from filamentry.ai.contracts import AiState
 from filamentry.ai.providers import base
 from filamentry.ai.providers.openai_compatible import OpenAiCompatibleProvider
 from filamentry.ai.replies import TagsReply, ask_model
@@ -114,3 +115,22 @@ def test_a_sleeping_server_is_unreachable_and_has_no_other_provider(monkeypatch)
 
     with pytest.raises(base.Unreachable):
         _ask(_provider(refuse))
+
+
+def test_a_model_listed_with_the_latest_tag_is_ready(monkeypatch) -> None:
+    _resolve_to(monkeypatch, "192.168.1.5")
+    provider = _provider(
+        lambda request: httpx.Response(200, json={"data": [{"id": "llama3:latest"}]})
+    )
+
+    assert provider.health().state is AiState.READY
+
+
+def test_an_unusable_address_is_refused_rather_than_crashing() -> None:
+    settings = Settings(
+        ai_provider="openai_compatible",
+        ai_base_url="http://localhost:not-a-port/v1",
+        ai_text_model="llama3",
+    )
+
+    assert OpenAiCompatibleProvider(settings).health().state is AiState.REFUSED

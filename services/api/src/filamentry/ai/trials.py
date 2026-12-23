@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import APP, ActivityEvent, Actor
 from filamentry.ai import detection, detection_rules, frames, service
-from filamentry.ai.contracts import DetectionKind, Feature, ProviderKind, Sensitivity
+from filamentry.ai.contracts import DetectionKind, ProviderKind, Sensitivity
 from filamentry.ai.models import Trial, TrialFrame
 from filamentry.ai.providers.base import AiError, InvalidReply, Picture
 from filamentry.core.database import unit_of_work
@@ -19,6 +19,7 @@ from filamentry.core.errors import (
     InvalidInputError,
     NotFoundError,
     PayloadTooLargeError,
+    ServiceUnavailableError,
 )
 from filamentry.core.ids import new_id
 from filamentry.core.jobs import JobContext, PermanentJobError, enqueue
@@ -135,7 +136,7 @@ def add_frame(
     )
 
 
-def start(session: Session, trial_id: UUID) -> Trial:
+def start(session: Session, actor: Actor, trial_id: UUID) -> Trial:
     trial = get(session, trial_id, lock=True)
 
     if trial.status in (QUEUED, FINISHED):
@@ -145,7 +146,7 @@ def start(session: Session, trial_id: UUID) -> Trial:
         raise InvalidInputError("Add frames before starting the trial.")
 
     # Refuses now, with the reason, when the model cannot be used at all.
-    provider = service.provider_for(session, Feature.DETECTION)
+    provider = service.provider_for_trial(session)
     trial.status = QUEUED
     trial.provider_kind = provider.kind
     trial.model_version = provider.model_name(vision=True)
@@ -156,6 +157,7 @@ def start(session: Session, trial_id: UUID) -> Trial:
         dedupe_key=f"{JOB_KIND}:{trial.id}",
         max_attempts=MAX_ATTEMPTS,
     )
+    _record(session, actor, trial, "started")
 
     return trial
 
@@ -184,6 +186,8 @@ def _give_up(job: JobContext, trial_id: UUID) -> None:
 def execute(job: JobContext, payload: dict[str, Any]) -> None:
     trial_id = UUID(payload["trial_id"])
 
+    unavailable: str | None = None
+
     with unit_of_work(job.session_factory) as session:
         trial = session.get(Trial, trial_id)
 
@@ -191,10 +195,11 @@ def execute(job: JobContext, payload: dict[str, Any]) -> None:
             return
 
         try:
-            provider = service.provider_for(session, Feature.DETECTION)
-        except Exception as error:
+            provider = service.provider_for_trial(session)
+        except ServiceUnavailableError as error:
+            # Raising inside the transaction would take the new status back.
             trial.status = FAILED
-            raise PermanentJobError(str(error)) from error
+            unavailable = error.detail
 
         sensitivity = Sensitivity(trial.sensitivity)
         timeout_s = service.controls(session).run_timeout_s
@@ -203,6 +208,9 @@ def execute(job: JobContext, payload: dict[str, Any]) -> None:
             .where(TrialFrame.trial_id == trial_id, TrialFrame.checked.is_(None))
             .order_by(TrialFrame.offset_s)
         ).all()
+
+    if unavailable:
+        raise PermanentJobError(unavailable)
 
     for frame_id, path, media_type in waiting:
         job.checkpoint()

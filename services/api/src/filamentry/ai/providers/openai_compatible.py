@@ -27,7 +27,9 @@ from filamentry.ai.providers.base import (
 )
 from filamentry.core.settings import Settings
 
-CONNECT_TIMEOUT_S = 3.0  # an unreachable node must be noticed within the 5 s of plain search
+CONNECT_TIMEOUT_S = 3.0
+# Name lookup, connect and read together stay within the 5 s before plain search takes over.
+HEALTH_TIMEOUT_S = 2.0
 MAX_REPLY_BYTES = 1_000_000
 
 
@@ -61,12 +63,17 @@ class OpenAiCompatibleProvider:
         if not base:
             raise NotConfigured("No AI address is configured.")
 
-        parts = urlsplit(base)
+        unusable = Refused("The AI address must be a plain http or https URL.")
+
+        try:
+            parts = urlsplit(base)
+            port = parts.port or (443 if parts.scheme == "https" else 80)
+        except ValueError as error:
+            raise unusable from error
 
         if parts.scheme not in ("http", "https") or not parts.hostname or parts.username:
-            raise Refused("The AI address must be a plain http or https URL.")
+            raise unusable
 
-        port = parts.port or (443 if parts.scheme == "https" else 80)
         address = private_address(parts.hostname, port)
         netloc = f"[{address}]:{port}" if ":" in address else f"{address}:{port}"
         url = urlunsplit((parts.scheme, netloc, parts.path.rstrip("/") + path, "", ""))
@@ -86,6 +93,8 @@ class OpenAiCompatibleProvider:
         checkpoint: Callable[[], None] = lambda: None,
         body: dict[str, Any] | None = None,
     ) -> Any:
+        # Also renews the job's lease and notices a cancel before the model starts working.
+        checkpoint()
         url, headers, extensions = self._target(path)
         deadline = time.monotonic() + timeout_s
         timeout = httpx.Timeout(timeout_s, connect=min(CONNECT_TIMEOUT_S, timeout_s))
@@ -185,14 +194,15 @@ class OpenAiCompatibleProvider:
     def health(self) -> HealthReport:
         try:
             model = self._checked_model(vision=False)
-            listing = self._request("GET", "/models", timeout_s=CONNECT_TIMEOUT_S + 1)
+            listing = self._request("GET", "/models", timeout_s=HEALTH_TIMEOUT_S)
             names = {str(entry["id"]) for entry in listing["data"]}
         except AiError as error:
             return HealthReport(error.state, error.detail)
         except KeyError, TypeError:
             return HealthReport(AiState.UNKNOWN, "The server's model list could not be read.")
 
-        if model not in names:
+        # Ollama lists "llama3" as "llama3:latest".
+        if model not in names and f"{model}:latest" not in names:
             return HealthReport(AiState.NOT_CONFIGURED, f"The server does not have “{model}”.")
 
         return HealthReport(AiState.READY)
