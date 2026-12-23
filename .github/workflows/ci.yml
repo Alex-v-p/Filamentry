@@ -52,7 +52,8 @@ jobs:
           diff -u services/api/openapi/api-v1.json "$RUNNER_TEMP/api-v1.json"
       - name: Tests, with a disposable PostgreSQL
         run: |
-          set -a; . ./.env.example; set +a
+          # Only the database values: the file is meant for Compose, not for a shell.
+          eval "$(grep -E '^POSTGRES_[A-Z]+=[A-Za-z0-9_-]+$' .env.example)"
           $COMPOSE up -d --wait postgres
           docker run --rm --network filamentry-ci-api_default \
             --env "FILAMENTRY_TEST_DATABASE_URL=postgresql+psycopg://$POSTGRES_USER:$POSTGRES_PASSWORD@postgres:5432/$POSTGRES_DB" \
