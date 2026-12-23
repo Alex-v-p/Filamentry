@@ -37,7 +37,7 @@ infra/                         reverse proxy and database helpers
 - `imports` never imports `printer`. The observer interface has no method that changes printer state.
 - Slow or failure-prone work (previews, scans, AI runs, observation) runs in the worker from a PostgreSQL-backed job queue. Jobs are safe to deliver twice.
 - Every meaningful change writes its activity event in the same transaction. Consequential requests carry an idempotency key.
-- Original files are stored by content hash and never modified. Derived files live in a separate volume and can be rebuilt.
+- Original files are stored by content hash and never modified. A module that uses stored bytes outside the library (a print photo) holds them with `library.service.hold_file`; whatever removes unused originals leaves those alone. Derived files live in a separate volume and can be rebuilt.
 - AI uses an OpenAI-compatible endpoint chosen in configuration, or the fake provider. There is no fallback between them.
 - The CC2 provider is off by default and labelled unverified until the owner has tested it on the real printer.
 
@@ -61,7 +61,7 @@ planner → imports, spools, library, printer, alerts
 ai      → every module's service functions          alerts → (nobody)
 ```
 
-The library learns about prints because `printer` reports them (`library.service.record_prints`, which replaces everything about one attempt); it never asks the printer.
+The library learns about prints because `printer` reports them (`library.service.record_prints`, which replaces everything about one attempt); it never asks the printer. A fit verdict given with a print goes the same way (`record_fit`); one from a simulated print stays on the attempt.
 
 ## Shared contracts
 

@@ -23,7 +23,7 @@ from filamentry.library.contracts import (
     StoredFileInfo,
 )
 from filamentry.library.indexing import reindex
-from filamentry.library.models import Derivative, FileFacts, ModelFile, StoredFile
+from filamentry.library.models import Derivative, FileFacts, FileHold, ModelFile, StoredFile
 from filamentry.library.records import (
     get_model,
     get_model_file,
@@ -89,6 +89,27 @@ def get_stored_file(session: Session, stored_file_id: UUID) -> StoredFile:
 def stored_file_path(session: Session, stored_file_id: UUID) -> Path:
     """The original on disk, for reading only."""
     return storage.original_path(get_stored_file(session, stored_file_id).sha256)
+
+
+def hold_file(session: Session, stored_file_id: UUID, holder_type: str, holder_id: UUID) -> None:
+    """Says that a record of another module uses these bytes, so they are never unused.
+
+    A holder has one file: holding another one lets go of the first.
+    """
+    get_stored_file(session, stored_file_id)
+    session.execute(
+        insert(FileHold)
+        .values(
+            holder_type=holder_type,
+            holder_id=holder_id,
+            stored_file_id=stored_file_id,
+            created_at=utc_now(),
+        )
+        .on_conflict_do_update(
+            index_elements=[FileHold.holder_type, FileHold.holder_id],
+            set_={"stored_file_id": stored_file_id},
+        )
+    )
 
 
 def attach_file(session: Session, actor: Actor, new: NewModelFile) -> UUID:

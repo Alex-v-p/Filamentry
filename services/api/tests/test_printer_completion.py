@@ -126,6 +126,23 @@ def test_counted_copies_settle_once_and_can_be_corrected(
     assert len(others.settlements) == 1
 
 
+def test_a_fit_given_with_a_print_reaches_the_library_once(
+    client: TestClient, others: Others
+) -> None:
+    revision = uuid4()
+    attempt = _log(client, plate_id=str(others.add_plate((revision, 2), grams=("41.71",))))
+    counts = [{**_counts(attempt, 2, 0)[0], "fit": "poor_fit"}]
+
+    first = _confirm(client, attempt, contents=counts).json()
+    again = _confirm(client, first, contents=counts).json()
+    _confirm(client, again, contents=[{**counts[0], "fit": "fit_confirmed"}])
+
+    assert [(note.revision_id, note.verdict, str(note.attempt_id)) for note in others.fits] == [
+        (revision, "poor_fit", attempt["id"]),
+        (revision, "fit_confirmed", attempt["id"]),
+    ]
+
+
 def test_counts_cannot_exceed_the_copies_on_the_plate(client: TestClient, others: Others) -> None:
     plate = others.add_plate((uuid4(), 2), grams=("41.71",))
     attempt = _log(client, plate_id=str(plate))

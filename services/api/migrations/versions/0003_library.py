@@ -48,6 +48,22 @@ def upgrade() -> None:
         sa.UniqueConstraint("sha256", name=op.f("uq_library_stored_files_sha256")),
     )
     op.create_table(
+        "library_file_holds",
+        sa.Column("holder_type", sa.String(), nullable=False),
+        sa.Column("holder_id", sa.Uuid(), nullable=False),
+        sa.Column("stored_file_id", sa.Uuid(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["stored_file_id"],
+            ["library_stored_files.id"],
+            name=op.f("fk_library_file_holds_stored_file_id"),
+        ),
+        sa.PrimaryKeyConstraint("holder_type", "holder_id", name=op.f("pk_library_file_holds")),
+    )
+    op.create_index(
+        op.f("ix_library_file_holds_stored_file_id"), "library_file_holds", ["stored_file_id"]
+    )
+    op.create_table(
         "library_derivatives",
         sa.Column("stored_file_id", sa.Uuid(), nullable=False),
         sa.Column("kind", sa.String(), nullable=False),
@@ -353,6 +369,7 @@ def downgrade() -> None:
         "library_revisions",
         "library_parts",
         "library_derivatives",
+        "library_file_holds",
         "library_stored_files",
         "library_models",
     ):

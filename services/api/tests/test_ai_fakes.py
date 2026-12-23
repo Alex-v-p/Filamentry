@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import Actor
 from filamentry.ai import jobs as ai_jobs
-from filamentry.core.errors import NotFoundError
+from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.core.jobs import JobRegistry, Lane, run_next_job
 from filamentry.core.settings import get_settings
 from filamentry.core.signals import Provenance
@@ -112,8 +112,8 @@ class FakeLibrary:
         self.suggestions: dict[UUID, TagSuggestion] = {}
         self.accepted: set[UUID] = set()
         self.decisions: list[tuple[UUID, bool]] = []
-        # (model, tag) pairs the owner locked: the library silently keeps them as they are.
-        self.locked: set[tuple[UUID, str]] = set()
+        # (model, tag) pairs the owner decided on the model itself: the library keeps them so.
+        self.decided: set[tuple[UUID, str]] = set()
 
     def model_context(self, session: Session, model_id: UUID) -> ModelContext:
         if model_id not in self.models:
@@ -154,22 +154,27 @@ class FakeLibrary:
 
         return hits[offset : offset + limit], len(hits)
 
-    def suggest_tag(self, session: Session, suggestion: TagSuggestion) -> None:
+    def suggest_tag(self, session: Session, suggestion: TagSuggestion) -> bool:
         self.suggestions[suggestion.proposal_id] = suggestion
 
+        return (suggestion.model_id, suggestion.tag) not in self.decided
+
     def decide_tag(
-        self, session: Session, actor: Actor, proposal_id: UUID, *, accept: bool
+        self,
+        session: Session,
+        actor: Actor,
+        proposal_id: UUID,
+        *,
+        accept: bool,
+        spelling: str | None = None,
     ) -> None:
         self.decisions.append((proposal_id, accept))
         suggestion = self.suggestions[proposal_id]
         context = self.models[suggestion.model_id]
 
-        if (suggestion.model_id, suggestion.tag) in self.locked:
-            return
-
         if accept:
             self.accepted.add(proposal_id)
-            tags = (*context.tags, suggestion.tag)
+            tags = (*context.tags, spelling or suggestion.tag)
         elif proposal_id in self.accepted:
             tags = tuple(tag for tag in context.tags if tag != suggestion.tag)
         else:
@@ -178,15 +183,22 @@ class FakeLibrary:
         self.models[context.model_id] = replace(context, tags=tags)
 
     def set_description(
-        self, session: Session, actor: Actor, model_id: UUID, description: str
+        self,
+        session: Session,
+        actor: Actor,
+        model_id: UUID,
+        description: str,
+        *,
+        based_on: str | None,
     ) -> None:
+        if self.models[model_id].description != based_on:
+            raise ConflictError("Changed.", code="changed_since_suggested")
+
         self.models[model_id] = replace(self.models[model_id], description=description)
 
     def install(self, patch: pytest.MonkeyPatch) -> None:
-        for name in ("model_context", "search", "suggest_tag", "decide_tag"):
+        for name in ("model_context", "search", "suggest_tag", "decide_tag", "set_description"):
             patch.setattr(library, name, getattr(self, name))
-
-        patch.setattr(library, "set_description", self.set_description, raising=False)
 
 
 def plate(

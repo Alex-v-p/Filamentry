@@ -24,7 +24,7 @@ from filamentry.ai.providers import fake
 from filamentry.ai.providers.base import AiError, ChatRequest, InvalidReply, Unreachable
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
-from filamentry.core.errors import ConflictError, InvalidInputError
+from filamentry.core.errors import ConflictError
 from filamentry.core.jobs import Lane
 from filamentry.library.contracts import SuggestionOrigin
 from tests.test_ai_fakes import FakeLibrary, run_jobs, use_fake_ai
@@ -131,7 +131,7 @@ def test_a_stale_base_is_refused_and_nothing_is_overwritten(
     (waiting,) = _proposals(session_factory, ProposalKind.DESCRIPTION)
 
     with unit_of_work(session_factory) as session:
-        catalogue.set_description(session, OWNER, sleeve, "My own words")
+        catalogue.set_description(session, OWNER, sleeve, "My own words", based_on=None)
 
     with pytest.raises(ConflictError) as refused, unit_of_work(session_factory) as session:
         proposals.decide(session, OWNER, waiting.id, accept=True)
@@ -233,33 +233,33 @@ def test_automatic_generation_is_opt_in(
         assert len(session.execute(select(Run)).all()) == len(catalogue.models)
 
 
-def test_auto_accept_leaves_a_locked_tag_alone(
+def test_a_tag_the_owner_already_decided_leaves_no_suggestion(
     session_factory: sessionmaker[Session], catalogue: FakeLibrary
 ) -> None:
     sleeve = catalogue.by_key["sleeve"]
-    catalogue.locked.add((sleeve, "cable management"))
+    catalogue.decided.add((sleeve, "cable management"))
     _auto_accept(session_factory)
     _suggest(session_factory, sleeve)
 
     assert "cable management" not in catalogue.models[sleeve].tags
-    assert [item.status for item in _proposals(session_factory)] == [ProposalStatus.PENDING]
+    assert _proposals(session_factory) == []
 
     with unit_of_work(session_factory) as session:
-        assert _events(session, "ai.proposal_accepted") == []
+        assert _events(session, "ai.proposal_proposed") == []
 
 
-def test_a_change_of_only_capitals_is_refused_instead_of_recorded(
+def test_a_change_of_only_capitals_is_applied(
     session_factory: sessionmaker[Session], catalogue: FakeLibrary
 ) -> None:
     sleeve = catalogue.by_key["sleeve"]
     _suggest(session_factory, sleeve)
     (waiting,) = _proposals(session_factory)
 
-    with pytest.raises(InvalidInputError), unit_of_work(session_factory) as session:
+    with unit_of_work(session_factory) as session:
         proposals.decide(session, OWNER, waiting.id, accept=True, value="Cable Management")
 
-    assert not catalogue.decisions
-    assert [item.status for item in _proposals(session_factory)] == [ProposalStatus.PENDING]
+    assert catalogue.decisions == [(waiting.id, True)]
+    assert "Cable Management" in catalogue.models[sleeve].tags
 
 
 @pytest.mark.parametrize(

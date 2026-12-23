@@ -10,12 +10,14 @@ from filamentry.library.catalogue import (
     create_model,
     mark_opened,
     set_archived,
+    set_description,
     set_favourite,
     update_model,
 )
 from filamentry.library.context import model_context
 from filamentry.library.files import (
     attach_file,
+    hold_file,
     mark_file_missing,
     record_derivative,
     record_geometry,
@@ -51,7 +53,14 @@ from filamentry.library.sources import (
     saved_elsewhere,
     update_source,
 )
-from filamentry.library.tags import add_tag, decide_tag, remove_tag, set_tag_lock, suggest_tag
+from filamentry.library.tags import (
+    add_tag,
+    decide_tag,
+    is_same_tag,
+    remove_tag,
+    set_tag_lock,
+    suggest_tag,
+)
 
 __all__ = [
     "ModelDetails",
@@ -66,6 +75,8 @@ __all__ = [
     "create_model",
     "decide_tag",
     "find_source",
+    "hold_file",
+    "is_same_tag",
     "link_only_matches",
     "mark_file_missing",
     "mark_opened",
@@ -86,6 +97,7 @@ __all__ = [
     "saved_elsewhere",
     "search",
     "set_archived",
+    "set_description",
     "set_favourite",
     "set_preferred",
     "set_tag_lock",

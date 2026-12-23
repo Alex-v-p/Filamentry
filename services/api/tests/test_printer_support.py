@@ -26,6 +26,7 @@ from filamentry.imports.contracts import (
     PlateRequirement,
 )
 from filamentry.library import service as library
+from filamentry.library.contracts import FitNote
 from filamentry.printer import registry, replay
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contracts import (
@@ -231,6 +232,7 @@ class Others:
     linked: list[tuple[UUID, UUID]] = field(default_factory=list)
     unlinked: list[tuple[UUID, UUID]] = field(default_factory=list)
     facts: dict[UUID, list[Any]] = field(default_factory=dict)
+    fits: list[FitNote] = field(default_factory=list)
 
     def add_plate(self, *revisions: tuple[UUID, int], grams: tuple[str | None, ...]) -> UUID:
         plate_id = uuid4()
@@ -315,6 +317,7 @@ def others(monkeypatch: pytest.MonkeyPatch) -> Others:
         lambda session, attempt_id, facts: fake.facts.update({attempt_id: list(facts)}),
     )
     monkeypatch.setattr(library, "revision_refs", lambda session, ids: {})
+    monkeypatch.setattr(library, "record_fit", lambda session, actor, note: fake.fits.append(note))
 
     return fake
 

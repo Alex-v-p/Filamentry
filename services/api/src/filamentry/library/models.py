@@ -135,6 +135,20 @@ class ModelFile(IdMixin, CreatedMixin, Base):
     missing_since: Mapped[datetime | None]
 
 
+class FileHold(CreatedMixin, Base):
+    """Stored bytes used by a record of another module, such as the photo of a print.
+
+    Whoever removes unused originals must leave these alone; the foreign key refuses it too.
+    """
+
+    __tablename__ = "library_file_holds"
+
+    # One file per holder: the module's own word for the record, such as "attempt_photo".
+    holder_type: Mapped[str] = mapped_column(primary_key=True)
+    holder_id: Mapped[UUID] = mapped_column(primary_key=True)
+    stored_file_id: Mapped[UUID] = mapped_column(ForeignKey("library_stored_files.id"), index=True)
+
+
 class Derivative(IdMixin, TimestampMixin, Base):
     """A rebuildable file made from an original, such as a thumbnail."""
 

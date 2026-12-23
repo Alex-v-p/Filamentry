@@ -7,13 +7,12 @@ he rejected or undid is not suggested again.
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, ActivityOutcome, Actor, ActorType
-from filamentry.ai import library_port
 from filamentry.ai.answers import LibraryFilter, PlateFilter
 from filamentry.ai.contracts import ProposalKind, ProposalStatus, ProviderKind
 from filamentry.ai.models import Proposal, Run
@@ -148,10 +147,16 @@ def propose(
         return None
 
     if kind is ProposalKind.TAG:
-        library.suggest_tag(
+        is_open = library.suggest_tag(
             session,
             _tag_suggestion(run.provider_kind, context.model_id, text, evidence, proposal_id),
         )
+
+        # The owner refused or removed this tag on the model itself: nothing may wait for him.
+        if not is_open:
+            session.execute(delete(Proposal).where(Proposal.id == proposal_id))
+
+            return None
 
     proposal = session.get_one(Proposal, proposal_id)
     _record(session, proposal, Actor(ActorType.AI, run.model_name or run.provider_kind), "proposed")
@@ -271,34 +276,28 @@ def _apply(session: Session, actor: Actor, proposal: Proposal, value: str) -> No
     if kind is ProposalKind.SEARCH_FILTER or proposal.model_id is None:
         return
 
+    if kind is ProposalKind.DESCRIPTION:
+        library.set_description(
+            session, actor, proposal.model_id, value, based_on=proposal.based_on["text"]
+        )
+
+        return
+
     context = library.model_context(session, proposal.model_id)
 
-    if kind is not ProposalKind.TAG:
+    if kind is ProposalKind.SUMMARY:
+        # An accepted summary lives in this module: it is AI text, marked as such.
         if _current_value(session, kind, context) != proposal.based_on:
             raise _changed_since_suggested()
 
-        if kind is ProposalKind.DESCRIPTION:
-            library_port.set_description(session, actor, proposal.model_id, value)
-
-        # An accepted summary lives in this module: it is AI text, marked as such.
         return
 
     if has_tag(context, value):
         raise _changed_since_suggested()
 
     suggested = proposal.value["tag"]
-    same_tag = normalise(kind, value) == normalise(kind, suggested)
 
-    # The library offers no way to store another spelling of the same tag, so saying yes here
-    # would record a correction that did not happen.
-    if same_tag and value != suggested:
-        raise InvalidInputError(
-            "A change of only capitals or spacing cannot be applied here. Accept the tag as it "
-            "is, then correct the spelling on the model.",
-            code="tag_spelling_not_applied",
-        )
-
-    if not same_tag:
+    if not library.is_same_tag(value, suggested):
         # An edited tag: the suggested one is turned down and the owner's wording added.
         library.decide_tag(session, actor, _library_id(proposal), accept=False)
         proposal.library_proposal_id = new_id()
@@ -313,7 +312,7 @@ def _apply(session: Session, actor: Actor, proposal: Proposal, value: str) -> No
             ),
         )
 
-    library.decide_tag(session, actor, _library_id(proposal), accept=True)
+    library.decide_tag(session, actor, _library_id(proposal), accept=True, spelling=value)
 
     # A locked or earlier removed tag is silently kept away by the library.
     if not has_tag(library.model_context(session, proposal.model_id), value):

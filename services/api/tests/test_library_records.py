@@ -88,6 +88,52 @@ def test_proposals_never_change_the_owners_own_tags(session: Session, model_id: 
     assert tags(session, model_id) == {"PETG": ("locked", None)}
 
 
+def test_a_suggestion_says_whether_the_owner_still_has_to_decide(
+    session: Session, model_id: UUID
+) -> None:
+    def is_open(tag: str) -> bool:
+        return library.suggest_tag(
+            session, TagSuggestion(SuggestionOrigin.AI, model_id, tag, {}, uuid4())
+        )
+
+    library.add_tag(session, OWNER, model_id, "bracket")
+    library.remove_tag(session, OWNER, model_id, "bracket")
+
+    assert is_open("wall mount")
+    assert is_open("Wall Mount")
+    assert not is_open("Bracket")
+    assert not is_open("petg")
+
+
+def test_a_suggested_tag_is_accepted_in_the_owners_spelling(
+    session: Session, model_id: UUID
+) -> None:
+    proposal_id = suggest(session, model_id, "usb hub")
+
+    with pytest.raises(InvalidInputError):
+        library.decide_tag(session, OWNER, proposal_id, accept=True, spelling="USB cable")
+
+    library.decide_tag(session, OWNER, proposal_id, accept=True, spelling="USB  Hub")
+
+    assert tags(session, model_id)["USB Hub"] == ("accepted", "owner")
+
+
+def test_an_accepted_description_never_replaces_a_newer_one(
+    session: Session, model_id: UUID
+) -> None:
+    library.set_description(session, OWNER, model_id, "Suggested text", based_on=None)
+    events = event_count(session)
+    library.set_description(session, OWNER, model_id, "Suggested text", based_on=None)
+
+    assert event_count(session) == events
+
+    with pytest.raises(ConflictError) as refused:
+        library.set_description(session, OWNER, model_id, "Older idea", based_on=None)
+
+    assert refused.value.code == "changed_since_suggested"
+    assert library.model_context(session, model_id).description == "Suggested text"
+
+
 def test_the_latest_verdict_is_the_fit_and_a_repeat_is_ignored(
     session: Session, model_id: UUID
 ) -> None:

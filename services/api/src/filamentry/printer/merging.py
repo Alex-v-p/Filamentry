@@ -10,8 +10,9 @@ from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError
+from filamentry.library import service as library
 from filamentry.printer import facts, matching
-from filamentry.printer.attempts import for_edit, get_attempt
+from filamentry.printer.attempts import PHOTO_HOLDER, for_edit, get_attempt
 from filamentry.printer.contents import contents_of, replace_contents
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
 from filamentry.printer.models import Attempt, AttemptContentRow
@@ -189,6 +190,9 @@ def merge(
     if survivor.photo_file_id is None:
         survivor.photo_file_id = absorbed.photo_file_id
         survivor.photo_media_type = absorbed.photo_media_type
+
+        if survivor.photo_file_id is not None:
+            library.hold_file(session, survivor.photo_file_id, PHOTO_HOLDER, survivor.id)
 
     # What the printer reported wins, unless it never saw the end and the owner did.
     ended_unseen = survivor is observed and observed.state == AttemptState.ENDED_UNKNOWN

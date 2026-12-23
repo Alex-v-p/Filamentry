@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
 from filamentry.core.clock import utc_now
-from filamentry.core.errors import InvalidInputError
+from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.core.ids import new_id
 from filamentry.library.contracts import CreatedModel, NewModel, PartKind
 from filamentry.library.indexing import reindex
@@ -192,6 +192,36 @@ def update_model(
         f"Changed “{model.name}”",
         label=model.name,
         changes=changes,
+    )
+    reindex(session, model.id)
+
+
+def set_description(
+    session: Session, actor: Actor, model_id: UUID, description: str, *, based_on: str | None
+) -> None:
+    """Writes an accepted suggestion, unless the description it was based on has changed."""
+    model = get_model(session, model_id, lock=True)
+    before = model.description
+
+    if before == description:
+        return
+
+    if before != based_on:
+        raise ConflictError(
+            "This changed after the suggestion was made. Look at the current value and ask again.",
+            code="changed_since_suggested",
+        )
+
+    model.description = description
+    log(
+        session,
+        actor,
+        "model.updated",
+        "model",
+        model.id,
+        f"Changed “{model.name}”",
+        label=model.name,
+        changes={"description": {"from": before, "to": description}},
     )
     reindex(session, model.id)
 

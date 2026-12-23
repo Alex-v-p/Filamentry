@@ -1,6 +1,9 @@
 import io
+from uuid import uuid4
 
 import pytest
+from sqlalchemy import delete
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
@@ -14,6 +17,7 @@ from filamentry.library.contracts import (
     NewPart,
     NewRevision,
 )
+from filamentry.library.models import StoredFile
 
 pytestmark = pytest.mark.postgres
 
@@ -78,3 +82,17 @@ def test_attaching_the_same_file_twice_makes_one_reference(session: Session) -> 
     new = NewModelFile(model.model_id, None, stored.id, "a.stl", FileRole.MODEL)
 
     assert library.attach_file(session, OWNER, new) == library.attach_file(session, OWNER, new)
+
+
+def test_bytes_that_another_module_uses_cannot_be_deleted(session: Session) -> None:
+    attempt_id = uuid4()
+    first = library.store_file(session, io.BytesIO(b"first photo"))
+    second = library.store_file(session, io.BytesIO(b"second photo"))
+    library.hold_file(session, first.id, "attempt_photo", attempt_id)
+    library.hold_file(session, second.id, "attempt_photo", attempt_id)
+
+    # A replaced photo is no longer in use.
+    session.execute(delete(StoredFile).where(StoredFile.id == first.id))
+
+    with pytest.raises(IntegrityError):
+        session.execute(delete(StoredFile).where(StoredFile.id == second.id))

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor, ActorType
 from filamentry.core.clock import utc_now
-from filamentry.core.errors import ConflictError, NotFoundError
+from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
 from filamentry.library.contracts import TagAppliedBy, TagState, TagSuggestion
 from filamentry.library.indexing import VISIBLE_TAG_STATES, reindex
 from filamentry.library.models import Model, Tag, TagProposal
@@ -121,8 +121,16 @@ def set_tag_lock(session: Session, actor: Actor, model_id: UUID, label: str, loc
     _log_tag(session, actor, "locked" if locked else "unlocked", model, tag, previous)
 
 
-def suggest_tag(session: Session, suggestion: TagSuggestion) -> None:
-    """Stores a pending suggestion. A tag the owner rejected, removed or locked stays decided."""
+def is_same_tag(first: str, second: str) -> bool:
+    """Whether two spellings are one tag here: capitals, accents and spacing do not count."""
+    return fold(first) == fold(second)
+
+
+def suggest_tag(session: Session, suggestion: TagSuggestion) -> bool:
+    """Stores a suggestion and returns whether there is something for the owner to decide.
+
+    False means the owner already did: the tag is on the model, or he refused or removed it.
+    """
     model = get_model(session, suggestion.model_id, lock=True)
     label = clean_label(suggestion.tag, "A tag")
     key = fold(label)
@@ -139,8 +147,10 @@ def suggest_tag(session: Session, suggestion: TagSuggestion) -> None:
     )
 
     # Any row for this tag means it is already there, already proposed or already refused.
-    if _find(session, model.id, key) is not None:
-        return
+    known = _find(session, model.id, key)
+
+    if known is not None:
+        return known.state == TagState.SUGGESTED
 
     tag = Tag(
         model_id=model.id,
@@ -163,10 +173,20 @@ def suggest_tag(session: Session, suggestion: TagSuggestion) -> None:
         ai={"proposal_id": str(suggestion.proposal_id), "origin": suggestion.origin},
     )
 
+    return True
 
-def decide_tag(session: Session, actor: Actor, proposal_id: UUID, *, accept: bool) -> None:
+
+def decide_tag(
+    session: Session,
+    actor: Actor,
+    proposal_id: UUID,
+    *,
+    accept: bool,
+    spelling: str | None = None,
+) -> None:
     """Applies a decision on a suggested tag. Repeating it changes nothing.
 
+    ``spelling`` is how the owner writes the accepted tag; another tag is refused.
     An AI actor is an automatic acceptance: it only settles a suggestion that is still open.
     A decision on a tag that the owner changed in the meantime is refused.
     """
@@ -174,6 +194,9 @@ def decide_tag(session: Session, actor: Actor, proposal_id: UUID, *, accept: boo
 
     if proposal is None:
         raise NotFoundError("This tag suggestion does not exist.")
+
+    if spelling is not None and fold(spelling) != proposal.key:
+        raise InvalidInputError("That is another tag, not another spelling of this one.")
 
     model = get_model(session, proposal.model_id, lock=True)
     session.refresh(proposal)
@@ -213,6 +236,9 @@ def decide_tag(session: Session, actor: Actor, proposal_id: UUID, *, accept: boo
     tag.state = TagState.ACCEPTED if accept else TagState.REJECTED
     tag.proposal_id = proposal.proposal_id
     tag.origin = proposal.origin
+
+    if accept and spelling is not None:
+        tag.label = clean_label(spelling, "A tag")
 
     if accept:
         tag.applied_by = TagAppliedBy.AUTOMATIC if automatic else TagAppliedBy.OWNER

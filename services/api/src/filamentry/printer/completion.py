@@ -15,11 +15,12 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor
-from filamentry.core.clock import utc_now
+from filamentry.core.clock import local_timezone, utc_now
 from filamentry.core.errors import ConflictError, DomainError, InvalidInputError
 from filamentry.core.quantities import format_decimal
 from filamentry.core.signals import Provenance
-from filamentry.library.contracts import FitResult
+from filamentry.library import service as library
+from filamentry.library.contracts import FitNote, FitResult
 from filamentry.printer import facts, matching, signals
 from filamentry.printer.contents import contents_of, known_plate
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
@@ -143,7 +144,20 @@ def _end_by_owner(session: Session, attempt: Attempt, outcome: AttemptState) -> 
     attempt.state = outcome
 
 
-def _apply_contents(session: Session, attempt: Attempt, results: tuple[ContentResult, ...]) -> None:
+def _record_fit(
+    session: Session, actor: Actor, attempt: Attempt, revision_id: UUID, verdict: FitResult
+) -> None:
+    today = utc_now().astimezone(local_timezone()).date()
+    library.record_fit(
+        session,
+        actor,
+        FitNote(revision_id, verdict, note=None, noted_on=today, attempt_id=attempt.id),
+    )
+
+
+def _apply_contents(
+    session: Session, actor: Actor, attempt: Attempt, results: tuple[ContentResult, ...]
+) -> None:
     rows = {row.revision_id: row for row in contents_of(session, attempt.id)}
 
     for result in results:
@@ -158,9 +172,16 @@ def _apply_contents(session: Session, attempt: Attempt, results: tuple[ContentRe
         row.good = result.good
         row.failed = result.failed
 
-        # The library has no way yet to set a verdict from outside, so it is kept here.
+        # A form that is saved again repeats its verdict: only a new one is news to the library,
+        # where the owner may have said something else since.
+        is_new_verdict = result.fit is not None and result.fit != (row.fit or FitResult.UNTESTED)
+
         if result.fit is not None:
             row.fit = result.fit
+
+        # A simulated print proves nothing about a real part.
+        if result.fit is not None and is_new_verdict and not attempt.simulated:
+            _record_fit(session, actor, attempt, row.revision_id, result.fit)
 
     session.flush()
 
@@ -186,7 +207,7 @@ def confirm(
     if form.elapsed_s is not None:
         attempt.elapsed_s = form.elapsed_s
 
-    _apply_contents(session, attempt, form.contents)
+    _apply_contents(session, actor, attempt, form.contents)
     attempt.updated_at = utc_now()
     session.flush()
     settles = bool(form.lines)

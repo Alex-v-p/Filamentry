@@ -21,6 +21,9 @@ from filamentry.printer.contracts import AttemptOrigin, AttemptState
 from filamentry.printer.models import Attempt
 from filamentry.printer.schemas import MAX_ELAPSED_S
 
+# The name under which the library keeps photos of prints, so they never count as unused.
+PHOTO_HOLDER = "attempt_photo"
+
 _PHOTO_SIGNATURES = {
     b"\xff\xd8\xff": "image/jpeg",
     b"\x89PNG\r\n\x1a\n": "image/png",
@@ -214,6 +217,7 @@ def attach_photo(
 
     attempt.photo_file_id = stored.id
     attempt.photo_media_type = media_type
+    library.hold_file(session, stored.id, PHOTO_HOLDER, attempt.id)
     activity.record(
         session,
         ActivityEvent(
