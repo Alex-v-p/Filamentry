@@ -10,10 +10,8 @@ from datetime import datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from filamentry.activity import service as activity
-from filamentry.activity.contracts import APP, ActivityEvent
 from filamentry.core.signals import SignalState
-from filamentry.printer import alerting, facts, matching
+from filamentry.printer import alerting, facts, matching, tracking_history
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contracts import (
     AttemptOrigin,
@@ -22,6 +20,7 @@ from filamentry.printer.contracts import (
     PrinterObservation,
     PrinterStatus,
 )
+from filamentry.printer.history_text import SeenEnd
 from filamentry.printer.models import Attempt, Job, Printer
 from filamentry.spools import service as spools
 
@@ -174,50 +173,26 @@ def _update_job(
         job.derived_start_at = _derived_start(seen, observation) or job.derived_start_at
 
 
-def _record_state(session: Session, attempt: Attempt, previous: str) -> None:
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=APP,
-            action="attempt.state_changed",
-            target_type="attempt",
-            target_id=attempt.id,
-            target_label=attempt.label,
-            summary=f"A print is now {attempt.state.replace('_', ' ')}.",
-            changes={"state": {"from": previous, "to": attempt.state}},
-            dedupe_key=f"attempt.state_changed:{attempt.id}:{attempt.state}",
-        ),
-    )
-
-
-def _close(
-    session: Session,
-    attempt: Attempt,
-    state: AttemptState,
-    *,
-    running_until: datetime,
-    at: datetime,
-    end_seen: bool,
-) -> None:
-    previous = attempt.state
-    attempt.state = state
+def _close(session: Session, attempt: Attempt, end: SeenEnd, *, end_seen: bool) -> None:
+    attempt.state = end.state
     # An end nobody saw lies between the last time it was seen running and now.
-    attempt.ended_after = at if end_seen else running_until
-    attempt.ended_by = at
+    attempt.ended_after = end.at if end_seen else end.last_printing_at
+    attempt.ended_by = end.at
 
     # A duration is stored only when both ends were seen; otherwise it stays unknown.
     if end_seen and attempt.started_at is not None and not attempt.joined_late:
-        attempt.elapsed_s = int((at - attempt.started_at).total_seconds())
+        attempt.elapsed_s = int((end.at - attempt.started_at).total_seconds())
 
     session.flush()
-    _record_state(session, attempt, previous)
 
     if attempt.planned_run_id is not None:
         spools.await_settlement(session, attempt.planned_run_id, matching.times_of(attempt))
 
+    tracking_history.record_end(session, attempt, end)
+
     # A count carried over while it was running is reported only now that it has an outcome.
     facts.report_again(session, attempt)
-    alerting.attempt_ended(session, attempt, at)
+    alerting.attempt_ended(session, attempt, end.at)
 
 
 def _end_was_seen(
@@ -239,6 +214,7 @@ def _start(
     seen: ObservedJob,
     observation: PrinterObservation,
     previous_job: Job | None,
+    not_yet_at: datetime | None,
 ) -> Attempt:
     job = Job(
         printer_id=printer.id,
@@ -278,19 +254,11 @@ def _start(
     )
     session.add(attempt)
     session.flush()
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=APP,
-            action="attempt.observed",
-            target_type="attempt",
-            target_id=attempt.id,
-            target_label=attempt.label,
-            summary=f"{printer.display_name} is printing {seen.label or 'an unnamed job'}.",
-            dedupe_key=f"attempt.observed:{attempt.id}",
-        ),
-    )
-    matching.match_automatically(session, attempt)
+    exact = matching.exact_match(session, attempt)
+    tracking_history.record_start(session, attempt, exact, observation, not_yet_at)
+
+    if exact is not None:
+        matching.match_automatically(session, attempt, exact, observation.observed_at)
 
     return attempt
 
@@ -325,13 +293,20 @@ def _closed_by_owner(session: Session, job: Job) -> bool:
 
 
 def track(
-    session: Session, printer: Printer, observation: PrinterObservation, *, had_contact: bool
+    session: Session,
+    printer: Printer,
+    observation: PrinterObservation,
+    *,
+    had_contact: bool,
+    last_look_at: datetime | None = None,
 ) -> Attempt | None:
     """Applies one newer observation. Returns the attempt that is running afterwards.
 
-    ``had_contact``: the observation before this one had a status.
+    ``had_contact``: the observation before this one, at ``last_look_at``, had a status.
     """
     status = observation.status.value
+    # A print that is new now had not begun yet at the last look that saw anything.
+    not_yet_at = last_look_at if had_contact else None
 
     if observation.status.state is not SignalState.FRESH or status in (None, PrinterStatus.UNKNOWN):
         return None
@@ -349,9 +324,13 @@ def track(
             _close(
                 session,
                 attempt,
-                AttemptState.ENDED_UNKNOWN,
-                running_until=job.last_seen_at,
-                at=observation.observed_at,
+                SeenEnd(
+                    state=AttemptState.ENDED_UNKNOWN,
+                    at=observation.observed_at,
+                    last_printing_at=job.last_seen_at,
+                    progress_pct=job.last_progress_pct,
+                    had_contact=had_contact,
+                ),
                 end_seen=False,
             )
 
@@ -365,7 +344,7 @@ def track(
             _update_job(session, latest, seen, observation)
             return None
 
-        return _start(session, printer, seen or _NAMELESS, observation, latest)
+        return _start(session, printer, seen or _NAMELESS, observation, latest, not_yet_at)
 
     if attempt is None or job is None:
         latest = _latest_job(session, printer.id)
@@ -378,12 +357,16 @@ def track(
 
     outcome = _OUTCOMES.get(status)
     running_until = job.last_seen_at
+    progress_pct = job.last_progress_pct
     end_seen = _end_was_seen(
         printer, running_until, observation.observed_at, had_contact=had_contact
     )
 
     if outcome is not None and _is_same_job(job, seen, observation):
         _update_job(session, job, seen, observation)
+        # Some printers start again at 0 when they stop: how far it came doesn't go back.
+        reached = [pct for pct in (progress_pct, job.last_progress_pct) if pct is not None]
+        progress_pct = max(reached, default=None)
     else:
         # Idle, or another job's result: how this one ended was never seen.
         outcome = AttemptState.ENDED_UNKNOWN
@@ -392,9 +375,13 @@ def track(
     _close(
         session,
         attempt,
-        outcome,
-        running_until=running_until,
-        at=observation.observed_at,
+        SeenEnd(
+            state=outcome,
+            at=observation.observed_at,
+            last_printing_at=running_until,
+            progress_pct=progress_pct,
+            had_contact=had_contact,
+        ),
         end_seen=end_seen,
     )
 

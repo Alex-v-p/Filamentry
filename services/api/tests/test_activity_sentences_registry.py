@@ -21,15 +21,6 @@ from tests.test_activity_sentences_source import (
 # sentence takes it out here, and nothing is ever added.
 WITHOUT_SENTENCE: dict[str, set[str]] = {
     "printer": {
-        "attempt.contents_changed",
-        "attempt.logged",
-        "attempt.matched",
-        "attempt.merged",
-        "attempt.observed",
-        "attempt.photo_added",
-        "attempt.state_changed",
-        "attempt.unmatched",
-        "attempt.updated",
         "printer.monitoring_paused",
         "printer.monitoring_resumed",
     },

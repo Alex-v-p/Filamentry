@@ -9,8 +9,9 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.activity.sentences import change
 from filamentry.core.errors import NotFoundError
-from filamentry.printer import alerting, frames, signals
+from filamentry.printer import alerting, frames, history_text, signals
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contents import contents_of
 from filamentry.printer.contracts import (
@@ -177,6 +178,7 @@ def set_monitoring(session: Session, actor: Actor, printer_id: UUID, *, paused: 
     if paused:
         alerting.close_outages(session, printer, signals.printer_now(printer))
 
+    words = history_text.monitoring_changed(paused=paused)
     activity.record(
         session,
         ActivityEvent(
@@ -185,8 +187,7 @@ def set_monitoring(session: Session, actor: Actor, printer_id: UUID, *, paused: 
             target_type="printer",
             target_id=printer.id,
             target_label=printer.display_name,
-            summary=f"Monitoring of {printer.display_name} was "
-            f"{'paused' if paused else 'resumed'}. The printer was not changed.",
-            changes={"paused": {"from": not paused, "to": paused}},
+            sentence=words.sentence,
+            changes={"paused": change(not paused, paused)},
         ),
     )
