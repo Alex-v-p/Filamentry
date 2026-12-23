@@ -13,6 +13,7 @@ from filamentry.imports import parts, plates, slice_contents
 from filamentry.imports.models import ProjectObject, SlicerProject
 from filamentry.imports.objects import object_rows, refresh_plate
 from filamentry.imports.parts import (
+    Confidence,
     ObjectGroup,
     PartChange,
     add_first_revision,
@@ -30,6 +31,7 @@ class LinkRules:
     new_revisions: Mapping[UUID, UUID] = field(default_factory=dict)  # part -> changed revision
     fallback_revision_id: UUID | None = None  # for objects that match no part
     accept_changed: bool = False  # the owner saw that shapes changed
+    is_new_model: bool = False  # made for this file, so the file says how many copies it needs
     # Files grouped into one model: a shape the model does not have yet is asked about.
     ask_unmatched: bool = False
 
@@ -60,7 +62,13 @@ def link_groups(
         and any(g.existing_part_id is None or g.change is not PartChange.SAME for g in groups)
         and bool(parts.linked_objects(session, model_id))
     )
-    nothing_to_choose = len(model_parts) == 1 and len(groups) <= 1 and not has_other_piece
+    # An unsure grouping, such as one shape under two names, is never applied by itself.
+    is_unsure = not rules.accept_changed and any(
+        group.confidence is Confidence.UNSURE for group in groups
+    )
+    nothing_to_choose = (
+        len(model_parts) == 1 and len(groups) <= 1 and not has_other_piece and not is_unsure
+    )
     in_project = (
         library.revision_refs(session, [project_revision_id]).get(project_revision_id)
         if project_revision_id
@@ -75,6 +83,9 @@ def link_groups(
             recorded = in_project.revision_id
 
         only = recorded or revision_for_part(session, actor, part)
+
+        if rules.is_new_model and groups and groups[0].copies > 1:
+            library.update_part(session, actor, part.part_id, quantity=groups[0].copies)
 
         return Links(dict.fromkeys(every_key, only), complete=True)
 

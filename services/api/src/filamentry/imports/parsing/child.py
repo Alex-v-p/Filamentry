@@ -7,6 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from filamentry.imports.parsing.isolation import restrict_this_process
 from filamentry.imports.parsing.types import ParsedFile, ParseLimits, ParseRefused
 
 Job = dict[str, Any]
@@ -31,6 +32,7 @@ def parse_job(job: Job) -> ParsedFile:
 
 
 def run(parse: Callable[[Job], ParsedFile] = parse_job) -> None:
+    restrict_this_process()
     job = json.load(sys.stdin)
     apply_limits(ParseLimits.model_validate(job["limits"]))
 

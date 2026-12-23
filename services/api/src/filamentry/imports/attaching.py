@@ -40,6 +40,9 @@ from filamentry.library.contracts import (
     RevisionRef,
 )
 
+# The longest name the library lets the owner save.
+_MODEL_NAME_MAX = 300
+
 
 class QuestionKind(StrEnum):
     BELONGS_TO = "belongs_to"  # which project or model is this file from?
@@ -274,18 +277,16 @@ def _set_contents_without_objects(session: Session, plate_id: UUID, rules: LinkR
 def attach_to_new_model(
     session: Session, record: ImportRecord, parsed: ParsedFile | None, actor: Actor = APP
 ) -> None:
-    title = parsed.metadata.get("title") if parsed else None
-    created = library.create_model(
-        session,
-        actor,
-        NewModel(name=record.new_model_name or title or file_stem(record.file_name)),
-    )
+    title = parsed.metadata.get("title", "").strip() if parsed else ""
+    name = record.new_model_name or title or file_stem(record.file_name)
+    created = library.create_model(session, actor, NewModel(name=name[:_MODEL_NAME_MAX]))
     record.model_id = created.model_id
 
     if parsed is None:
         attach_reference(session, record, created.model_id, None, actor)
     else:
-        attach(session, record, parsed, created.model_id, actor=actor)
+        rules = LinkRules(revision_id=record.target_revision_id, is_new_model=True)
+        attach(session, record, parsed, created.model_id, rules=rules, actor=actor)
 
 
 def attach_reference(

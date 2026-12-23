@@ -27,6 +27,8 @@ PARSE_JOB = "imports.parse"
 # A file that crashes the worker twice is given up on.
 MAX_ATTEMPTS = 2
 UNREADABLE = "Couldn't read this file. It is stored unchanged."
+# A reader that crashed or hung gets one more try; other refusals say what is wrong with the file.
+RETRIED_REFUSALS = frozenset({"reader_crashed", "took_too_long"})
 
 
 def queue_parsing(session: Session, record: ImportRecord) -> None:
@@ -48,6 +50,9 @@ def parse_job(context: JobContext, payload: dict[str, Any]) -> None:
         # The worker ends the run in the right state; this is not a failure of the file.
         raise
     except ParseRefused as refusal:
+        if refusal.code in RETRIED_REFUSALS and context.attempt < MAX_ATTEMPTS:
+            raise
+
         _fail(context.session_factory, record_id, refusal.code, refusal.message)
     except Exception:
         if context.attempt < MAX_ATTEMPTS:

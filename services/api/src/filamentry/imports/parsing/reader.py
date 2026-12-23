@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import filamentry
+from filamentry.imports.parsing.isolation import hide_this_process
 from filamentry.imports.parsing.types import ParsedFile, ParseLimits, ParseRefused
 
 PREVIEW_NAME = "preview.glb"
@@ -36,21 +37,28 @@ def read_file(
     limits = limits or ParseLimits()
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    job = {
-        "path": str(path.resolve()),
-        "original_name": original_name,
-        "output_dir": str(output_dir.resolve()),
-        "limits": limits.model_dump(),
-    }
+    # The reader writes aside, so a failed or repeated read never damages files already in use.
+    with tempfile.TemporaryDirectory(dir=output_dir, prefix=".reading-") as working_dir:
+        job = {
+            "path": str(path.resolve()),
+            "original_name": original_name,
+            "output_dir": str(Path(working_dir).resolve()),
+            "limits": limits.model_dump(),
+        }
+        parsed = _run_child(job, limits.timeout_s)
+        _publish(Path(working_dir), output_dir)
 
-    try:
-        return _run_child(job, limits.timeout_s)
-    except ParseRefused:
-        # A killed reader can leave half-written derived files behind.
-        for name in (PREVIEW_NAME, THUMBNAIL_NAME):
-            (output_dir / name).unlink(missing_ok=True)
+    return parsed
 
-        raise
+
+def _publish(working_dir: Path, output_dir: Path) -> None:
+    """Moves the derived files into place, each in one step."""
+    for name in (PREVIEW_NAME, THUMBNAIL_NAME):
+        made = working_dir / name
+
+        # A link could point anywhere, and the app serves what stands here.
+        if made.is_file() and not made.is_symlink():
+            made.replace(output_dir / name)
 
 
 def _child_command() -> list[str]:
@@ -71,6 +79,9 @@ def _child_environment() -> dict[str, str]:
 
 
 def _run_child(job: Mapping[str, object], timeout_s: int) -> ParsedFile:
+    # Before the reader exists, so it never sees a worker it could read.
+    hide_this_process()
+
     with tempfile.TemporaryFile() as answer_file:
         process = subprocess.Popen(  # noqa: S603 - fixed command, the job travels on stdin
             _child_command(),
