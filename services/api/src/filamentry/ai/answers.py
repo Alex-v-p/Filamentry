@@ -6,13 +6,14 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from filamentry.ai.text import PlainText
 from filamentry.core.quantities import Grams
 from filamentry.library.contracts import FitResult, LibraryQuery, PrintOutcome
 
 # Filters come from the owner's screen and from a model reply, so both are bounded.
 MAX_DURATION_S = 31 * 24 * 3600
-SearchText = Annotated[str, Field(max_length=500)]
-Term = Annotated[str, Field(max_length=100)]
+SearchText = Annotated[PlainText, Field(max_length=500)]
+Term = Annotated[PlainText, Field(max_length=100)]
 Tags = Annotated[list[Term], Field(max_length=20)]
 
 

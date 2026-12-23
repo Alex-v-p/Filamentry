@@ -119,7 +119,7 @@ class DetectionSample(IdMixin, CreatedMixin, Base):
     slot: Mapped[int]  # which sampling interval since 1970, so two loops cannot count one twice
     # How many expected looks this row stands for: more than 1 only for a stretch never run.
     looks: Mapped[int] = mapped_column(default=1)
-    sampled_at: Mapped[datetime]
+    sampled_at: Mapped[datetime]  # on the printer's clock, which a recording has of its own
     status: Mapped[str]
     reason: Mapped[str | None]
     frame_key: Mapped[str | None]
@@ -138,7 +138,9 @@ class DetectionWatch(IdMixin, CreatedMixin, Base):
     __table_args__ = (UniqueConstraint("attempt_id"),)
 
     attempt_id: Mapped[UUID]
-    attempt_started_at: Mapped[datetime | None]  # None: the printer did not say
+    # On the printer's clock. None: the printer did not say.
+    attempt_started_at: Mapped[datetime | None]
+    # Real time: these two say whether the detector itself was there.
     seen_running_at: Mapped[datetime]  # the last round that found the print running
     ended_at: Mapped[datetime | None]  # the first round that no longer did
 

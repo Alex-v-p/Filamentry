@@ -1,5 +1,6 @@
 """Runs the detector over stored, labelled frames. Creates no incident, attempt or ledger row."""
 
+import time
 from dataclasses import asdict
 from typing import Any
 from uuid import UUID
@@ -28,7 +29,7 @@ from filamentry.core.errors import (
     ServiceUnavailableError,
 )
 from filamentry.core.ids import new_id
-from filamentry.core.jobs import JobContext, PermanentJobError, enqueue
+from filamentry.core.jobs import JobContext, JobReleased, PermanentJobError, enqueue
 
 JOB_KIND = "ai.trial"
 DRAFT = "draft"
@@ -40,6 +41,8 @@ MAX_FRAMES = 5000
 MAX_ATTEMPTS = 3
 # This many in a row means the model is not coming back, rather than one hard picture.
 MAX_TIMEOUTS_IN_A_ROW = 3
+# A trial can take hours. After each round, other background work that waits goes first.
+ROUND_S = 300
 
 
 def create(
@@ -238,6 +241,7 @@ def execute(job: JobContext, payload: dict[str, Any]) -> None:
         raise PermanentJobError(unavailable)
 
     timeouts_in_a_row = 0
+    round_ends_at = time.monotonic() + ROUND_S
 
     for frame_id, path, media_type in waiting:
         job.checkpoint()
@@ -270,6 +274,10 @@ def execute(job: JobContext, payload: dict[str, Any]) -> None:
             if frame:
                 frame.checked = findings is not None
                 frame.findings = findings
+
+        # After a stored frame, so every round makes progress. It is no failed attempt either.
+        if time.monotonic() >= round_ends_at:
+            raise JobReleased
 
     with unit_of_work(job.session_factory) as session:
         _finish(session, trial_id)
