@@ -24,7 +24,7 @@ from filamentry.planner.engine.meter import Meter
 from filamentry.planner.engine.prepare import Prepared
 from filamentry.planner.engine.timeline import TimelineSearch
 from filamentry.planner.engine.timing import Aim, Limits, SearchOutcome, Timeline
-from filamentry.planner.engine.types import Level, Printer
+from filamentry.planner.engine.types import Level, Printer, UnplacedReason
 
 _MOST_ALLOCATIONS = 1_000
 # When loading takes time, every division over spools needs its own search for start times.
@@ -34,10 +34,11 @@ _STEPS_PER_PAIR = 15
 
 @dataclass(frozen=True)
 class Schedule:
-    """``best`` None with ``impossible`` False: the budget ran out first."""
+    """``best`` None with ``impossible`` False: ``why_none`` says why that is no proof."""
 
     best: Candidate | None
     impossible: bool = False
+    why_none: UnplacedReason = UnplacedReason.OUT_OF_TIME
     fastest_finish: int | None = None
     fastest_visits: int | None = None
     proven: frozenset[Level] = frozenset()
@@ -69,12 +70,15 @@ class OnePrinter:
         self._needs = prepared.needs(self._run_ids)
         self._loading_takes_time = prepared.problem.allowances.loading_s > 0
 
-    def least_late(self) -> int | None:
-        """Seconds late of the best plan in time, or None when none was found."""
-        choices, _ = self._spool_choices()
-        found, _ = self._phase(self._timed_apart(choices), Aim.FASTEST, None, share=1)
+    def least_late(self) -> tuple[int | None, bool]:
+        """Seconds late of the best plan in time (None: none was found), and whether that is
+        proven."""
+        choices, all_choices = self._spool_choices()
+        groups = self._timed_apart(choices)
+        found, complete = self._phase(groups, Aim.FASTEST, None, share=1)
+        is_proven = complete and (all_choices or not self._loading_takes_time)
 
-        return min((item.timeline.late for item in found), default=None)
+        return min((item.timeline.late for item in found), default=None), is_proven
 
     def solve(self) -> Schedule:
         choices, all_choices = self._spool_choices()

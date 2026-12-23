@@ -10,12 +10,13 @@ from dataclasses import replace
 from filamentry.planner.engine.ideas import Ideas
 from filamentry.planner.engine.meter import Meter
 from filamentry.planner.engine.prepare import Prepared
+from filamentry.planner.engine.results import UNDECIDED_REASONS
 from filamentry.planner.engine.types import (
+    BlockerKind,
     PlanResult,
     Proposal,
     ProposalKind,
     ProposalOutcome,
-    UnplacedReason,
 )
 
 type Solve = Callable[[Prepared, Meter], PlanResult]
@@ -46,14 +47,16 @@ def find_proposals(
         if idea.group in found:
             continue
 
-        variant = Prepared(idea.problem, prepared.calendar)
+        variant = prepared.changed_to(idea.problem)
         changed = solve(variant, budget.part(budget.max_steps // 6))
 
         if _places_more(result, changed):
-            locked = (
+            # A new spool can ask to move a pin.
+            gives_up_a_rule = (
                 idea.proposal.kind in _GIVES_UP_A_RULE
-                and idea.proposal.relaxes in prepared.problem.rules.locked
+                or idea.proposal.relaxes is BlockerKind.SPOOL_PIN
             )
+            locked = gives_up_a_rule and idea.proposal.relaxes in prepared.problem.rules.locked
             found[idea.group] = replace(
                 idea.proposal, outcome=_outcome(result, changed), relaxes_locked=locked
             )
@@ -62,7 +65,7 @@ def find_proposals(
 
 
 def _places_more(before: PlanResult, after: PlanResult) -> bool:
-    if any(item.reason is UnplacedReason.OUT_OF_TIME for item in after.unplaced):
+    if any(item.reason in UNDECIDED_REASONS for item in after.unplaced):
         return False
 
     left_out = {item.run_id for item in before.unplaced}

@@ -4,7 +4,8 @@ from collections.abc import Sequence
 
 from filamentry.planner.engine.calendar import to_seconds
 from filamentry.planner.engine.material import Allocation, Need
-from filamentry.planner.engine.prepare import Prepared, order_pairs
+from filamentry.planner.engine.prepare import Prepared
+from filamentry.planner.engine.run_rules import order_pairs
 from filamentry.planner.engine.timing import Due, Job, OnBed, Review, Timing
 from filamentry.planner.engine.types import GateState, Printer
 

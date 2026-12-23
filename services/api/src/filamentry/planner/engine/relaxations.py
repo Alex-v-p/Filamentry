@@ -65,6 +65,18 @@ def without_spool_pins(problem: PlanningProblem, run_id: str) -> PlanningProblem
     return replace(problem, spool_pins=pins)
 
 
+def with_pin_moved(
+    problem: PlanningProblem, run_id: str, channel: int, spool_id: str
+) -> PlanningProblem:
+    """Points an existing pin at another spool. Without a pin nothing changes."""
+    pins = tuple(
+        replace(pin, spool_id=spool_id) if (pin.run_id, pin.channel) == (run_id, channel) else pin
+        for pin in problem.spool_pins
+    )
+
+    return replace(problem, spool_pins=pins)
+
+
 def without_start_pin(problem: PlanningProblem, run_id: str) -> PlanningProblem:
     pins = tuple(pin for pin in problem.start_pins if pin.run_id != run_id)
 

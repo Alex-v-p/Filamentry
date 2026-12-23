@@ -31,6 +31,9 @@ _FILAMENT_BLOCKERS = {
     BlockerKind.SPOOL_PIN,
 }
 
+# A pin can be what makes a run short, but it does not change what else would help.
+_SHORT_ON_FILAMENT = {BlockerKind.SPOOL_CAPACITY, BlockerKind.SPOOL_PIN}
+
 _NO_OUTCOME = ProposalOutcome(
     status=PlanStatus.INFEASIBLE,
     last_print_finish_at=None,
@@ -137,7 +140,7 @@ class Ideas:
 
     def _weigh_again(self, blocker: Blocker, run: Run) -> Iterator[Idea]:
         """Prints normally use less than they reserve. A weigh-in in between makes that certain."""
-        if blocker.kind is not BlockerKind.SPOOL_CAPACITY:
+        if blocker.kind not in _SHORT_ON_FILAMENT:
             return
 
         waiting = self._prepared.with_dependents([run.id])
@@ -159,7 +162,9 @@ class Ideas:
                 (_margin_on(planned, shortfall.spool_id) for planned in after), Decimal(0)
             )
             after_ids = tuple(planned.run_id for planned in after)
-            proposal = self._proposal(ProposalKind.WEIGH_AGAIN_AFTER, blocker.kind, run.id)
+            proposal = self._proposal(
+                ProposalKind.WEIGH_AGAIN_AFTER, BlockerKind.SPOOL_CAPACITY, run.id
+            )
 
             yield Idea(
                 relaxations.after_weighing(
@@ -241,14 +246,19 @@ class Ideas:
 
     def _larger_spool(self, blocker: Blocker, run: Run) -> Iterator[Idea]:
         """The least a new spool of the saved filament must hold."""
-        if blocker.kind not in {BlockerKind.SPOOL_CAPACITY, BlockerKind.NO_MATCHING_SPOOL}:
+        if blocker.kind not in _FILAMENT_BLOCKERS:
             return
 
         for need in run.channels:
             if not need.reserve_g or need.material is None or need.colour is None:
                 continue
 
-            empty = relaxations.with_new_spool(self._problem, need, Decimal(0))
+            # Printing from the new spool means that a pin of this channel moves along.
+            is_pinned = (run.id, need.channel) in self._prepared.pins
+            problem = relaxations.with_pin_moved(
+                self._problem, run.id, need.channel, relaxations.NEW_SPOOL_ID
+            )
+            empty = relaxations.with_new_spool(problem, need, Decimal(0))
             variant = Prepared(empty, self._prepared.calendar)
             needs = variant.needs([*self._planned, run.id])
             target = variant.spool_index[relaxations.NEW_SPOOL_ID]
@@ -258,10 +268,11 @@ class Ideas:
                 continue
 
             minimum = to_grams(least)
-            proposal = self._proposal(ProposalKind.LARGER_SPOOL, blocker.kind, run.id)
+            relaxes = BlockerKind.SPOOL_PIN if is_pinned else blocker.kind
+            proposal = self._proposal(ProposalKind.LARGER_SPOOL, relaxes, run.id)
 
             yield Idea(
-                relaxations.with_new_spool(self._problem, need, minimum),
+                relaxations.with_new_spool(problem, need, minimum),
                 replace(proposal, channel=need.channel, colour=need.colour, minimum_g=minimum),
                 group=f"spool:{run.id}",
             )
@@ -321,13 +332,15 @@ class Ideas:
     # --- Another plate ---------------------------------------------------------------------------
 
     def _split(self, blocker: Blocker, run: Run) -> Iterator[Idea]:
-        splittable = {BlockerKind.SPOOL_CAPACITY, BlockerKind.NO_OVERNIGHT_RUNNING}
+        is_short = blocker.kind in _SHORT_ON_FILAMENT
+        is_splittable = is_short or blocker.kind is BlockerKind.NO_OVERNIGHT_RUNNING
 
-        if blocker.kind not in splittable or run.id in self._prepared.start_pins:
+        if not is_splittable or run.id in self._prepared.start_pins:
             return
 
         for parts in range(2, min(run.pieces or _MOST_SPLITS, _MOST_SPLITS) + 1):
-            proposal = self._proposal(ProposalKind.SPLIT_PLATE, blocker.kind, run.id)
+            relaxes = BlockerKind.SPOOL_CAPACITY if is_short else blocker.kind
+            proposal = self._proposal(ProposalKind.SPLIT_PLATE, relaxes, run.id)
 
             yield Idea(
                 relaxations.with_split_run(self._problem, run, parts),

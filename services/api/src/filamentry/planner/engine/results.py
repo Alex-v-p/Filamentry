@@ -12,7 +12,9 @@ from enum import StrEnum
 class PlanStatus(StrEnum):
     OPTIMAL = "optimal"  # every level is proven and every run is placed
     FEASIBLE = "feasible"  # a valid plan; a better one may exist, or runs lack data
-    TIMED_OUT = "timed_out"  # the budget ran out without a plan; says nothing about possibility
+    # No plan was found and none is proven impossible. The reason of the unplaced runs says why:
+    # the budget ran out, the simple rules found nothing, or it lies beyond the horizon.
+    TIMED_OUT = "timed_out"
     INFEASIBLE = "infeasible"  # proven; ``blockers`` says why, ``planned`` holds what does fit
 
 
@@ -149,6 +151,14 @@ class UnplacedReason(StrEnum):
     WAITS_FOR_UNPLACED = "waits_for_unplaced"
     BLOCKED = "blocked"  # see the blocker with this run
     OUT_OF_TIME = "out_of_time"  # the budget ran out before a place was found
+    NOT_FOUND = "not_found"  # everything was tried that the engine knows; that is no proof
+    BEYOND_HORIZON = "beyond_horizon"  # the runs need more time than the calendar covers
+
+
+# The run could still be possible: nothing is proven about it.
+UNDECIDED_REASONS = frozenset(
+    {UnplacedReason.OUT_OF_TIME, UnplacedReason.NOT_FOUND, UnplacedReason.BEYOND_HORIZON}
+)
 
 
 @dataclass(frozen=True)
@@ -185,7 +195,10 @@ class Blocker:
     short_g: Decimal | None = None
     needed_s: int | None = None
     available_s: int | None = None
-    earliest_at: datetime | None = None  # the best possible instead of the deadline
+    # The earliest moment that was found instead of the deadline. It is only the best possible one
+    # when ``earliest_is_proven``.
+    earliest_at: datetime | None = None
+    earliest_is_proven: bool = False
     needed_channels: int | None = None
     available_channels: int | None = None
 
@@ -287,6 +300,6 @@ class PlanResult:
     fastest_visits: int | None
     # False while a running print has no known end: an order without clock times.
     has_clock_times: bool
-    budget_exhausted: bool
+    budget_exhausted: bool  # the plan could be better, or was not found, for lack of budget
     unknown_spool_ids: tuple[str, ...]  # left out because nobody knows how much is on them
     horizon_end_at: datetime  # the plan looked no further than this

@@ -1,4 +1,8 @@
-"""Which fixed moments make a set of runs impossible in time: hard deadlines and start times."""
+"""What makes a set of runs impossible in time on one printer.
+
+First the moments the owner fixed: hard deadlines and start times. When the runs do not even fit
+without those, the fewest runs that have to stay out.
+"""
 
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
@@ -7,7 +11,11 @@ from filamentry.planner.engine.calendar import to_instant, to_seconds
 from filamentry.planner.engine.meter import Meter
 from filamentry.planner.engine.one_printer import OnePrinter
 from filamentry.planner.engine.prepare import Prepared
+from filamentry.planner.engine.selection import least_to_leave_out
+from filamentry.planner.engine.time_screening import most_loading_s
 from filamentry.planner.engine.types import Blocker, BlockerKind, Deadline, Printer, StartPin
+
+_LEAST_STEPS = 2_000
 
 
 @dataclass(frozen=True)
@@ -37,7 +45,9 @@ def time_blockers(
     blamed: list[Deadline | StartPin] = []
 
     def fits(moments: _Fixed) -> bool:
-        return _least_late(prepared, moments, printer, planned, meter) is not None
+        late, _ = _least_late(prepared, moments, printer, planned, meter)
+
+        return late is not None
 
     while not fits(fixed):
         items: list[Deadline | StartPin] = [
@@ -46,13 +56,60 @@ def time_blockers(
         ]
 
         if not items:
-            return [Blocker(BlockerKind.OPERATOR_WINDOWS, tuple(planned))]
+            return _hours_blockers(prepared, printer, planned, meter)
 
         culprit = next((item for item in items if fits(fixed.without(item))), items[0])
         blamed.append(culprit)
         fixed = fixed.without(culprit)
 
     return [_blocker(prepared, printer, planned, fixed, item, meter) for item in blamed]
+
+
+def _hours_blockers(
+    prepared: Prepared, printer: Printer, planned: list[str], meter: Meter
+) -> list[Blocker]:
+    """The runs cannot all be handled in the owner's windows. Name the fewest that stay out."""
+    if not planned:
+        return [Blocker(BlockerKind.OPERATOR_WINDOWS, ())]
+
+    # Whether runs fit is asked often here, and a narrow search nearly always finds that out.
+    steps = max(_LEAST_STEPS, meter.max_steps // (10 * len(planned)))
+
+    def fits(run_ids: set[str]) -> bool:
+        if not run_ids and not prepared.problem.active:
+            return True
+
+        late, _ = _least_late(
+            prepared, _Fixed((), ()), printer, sorted(run_ids), meter.aside(steps)
+        )
+
+        return late is not None
+
+    def loading(run_id: str) -> int:
+        return most_loading_s(prepared, prepared.runs[run_id])
+
+    left_out = least_to_leave_out(
+        prepared,
+        set(planned),
+        fits=fits,
+        size=loading,
+        # The run with the most to load is what stands in the way.
+        short=lambda run_id, _: -loading(run_id),
+    )
+
+    return [_hours_blocker(prepared, run_id) for run_id in left_out or planned]
+
+
+def _hours_blocker(prepared: Prepared, run_id: str) -> Blocker:
+    quiet = prepared.no_swaps_at_night(run_id)
+    longest = prepared.calendar.attended_hours(no_overnight_swaps=quiet).longest
+    needed = most_loading_s(prepared, prepared.runs[run_id])
+
+    if needed <= longest:
+        # Only impossible together with the others: these two numbers would explain nothing.
+        return Blocker(BlockerKind.OPERATOR_WINDOWS, (run_id,))
+
+    return Blocker(BlockerKind.OPERATOR_WINDOWS, (run_id,), needed_s=needed, available_s=longest)
 
 
 def _blocker(
@@ -68,7 +125,7 @@ def _blocker(
 
     # As the only soft deadline it ranks first, so the plan is late by as little as possible.
     softened = replace(fixed, deadlines=(*fixed.deadlines, replace(item, hard=False)))
-    late = _least_late(prepared, softened, printer, planned, meter)
+    late, is_proven = _least_late(prepared, softened, printer, planned, meter)
     earliest = None if late is None else to_instant(to_seconds(item.at) + late)
 
     return Blocker(
@@ -76,13 +133,15 @@ def _blocker(
         tuple(run_id for run_id in planned if run_id in item.run_ids),
         deadline_id=item.id,
         earliest_at=earliest,
+        earliest_is_proven=late is not None and is_proven,
     )
 
 
 def _least_late(
     prepared: Prepared, fixed: _Fixed, printer: Printer, planned: list[str], meter: Meter
-) -> int | None:
-    """Seconds late with only these fixed moments. None: the runs do not fit in time."""
+) -> tuple[int | None, bool]:
+    """Seconds late with only these fixed moments, and whether no plan can be earlier. None: the
+    runs do not fit in time."""
     problem = replace(prepared.problem, deadlines=fixed.deadlines, start_pins=fixed.pins)
     variant = Prepared(problem, prepared.calendar)
 

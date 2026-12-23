@@ -131,24 +131,9 @@ class Moves:
         """The first instant from ``earliest`` that respects the pin and the nights."""
         start = earliest if job.pinned_start is None else max(earliest, job.pinned_start)
 
-        while start <= latest:
-            if job.no_overnight_running:
-                sleep = self._calendar.sleep_during(start, start + job.duration)
-
-                if sleep is not None:
-                    start = sleep.end
-                    continue
-
-            if daytime:
-                sleep = self._calendar.sleep_at(start + job.duration)
-
-                if sleep is not None:
-                    start = sleep.end - job.duration
-                    continue
-
-            return start
-
-        return None
+        return self._calendar.settle(
+            start, latest, job.duration, awake=job.no_overnight_running, by_day=daytime
+        )
 
     def _is_night_finish(self, finish: int) -> int:
         if not self._timing.prefer_daytime_finish:

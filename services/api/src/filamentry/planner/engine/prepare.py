@@ -1,18 +1,23 @@
 """Checks the input and gives the other parts one view on it, sorted by identifier."""
 
 from collections.abc import Iterable
-from datetime import datetime, timedelta
 from decimal import Decimal
 from functools import cached_property
-from zoneinfo import ZoneInfo
 
 from filamentry.planner.engine.calendar import Calendar, to_seconds
+from filamentry.planner.engine.horizon import build_calendar, reaches_far_enough
 from filamentry.planner.engine.matching import is_accepted
 from filamentry.planner.engine.material import Need, to_mg_down, to_mg_up
+from filamentry.planner.engine.run_rules import (
+    can_print,
+    in_waiting_order,
+    may_switch,
+    no_running_at_night,
+    no_swaps_at_night,
+)
 from filamentry.planner.engine.types import (
     ActiveRun,
     ChannelNeed,
-    DayKind,
     GateState,
     InvalidProblemError,
     PlanningProblem,
@@ -23,8 +28,6 @@ from filamentry.planner.engine.types import (
 )
 
 _ZERO = Decimal(0)
-_DAY_S = 86_400
-_LONGEST_HORIZON_DAYS = 400
 
 
 class Prepared:
@@ -47,6 +50,17 @@ class Prepared:
         known = [spool for spool in problem.spools if spool.available_g is not None]
         self.spools: tuple[Spool, ...] = tuple(sorted(known, key=lambda spool: spool.id))
         self.spool_index = {spool.id: index for index, spool in enumerate(self.spools)}
+
+    def changed_to(self, problem: PlanningProblem) -> Prepared:
+        """A variant of the problem. The calendar is only made again when it is too short."""
+        variant = Prepared(problem, self.calendar)
+
+        return variant if variant.horizon_is_enough else Prepared(problem)
+
+    @cached_property
+    def horizon_is_enough(self) -> bool:
+        """Whether "no plan before the end of the calendar" means that there is none at all."""
+        return reaches_far_enough(self.problem, self.calendar)
 
     @cached_property
     def capacities(self) -> tuple[int, ...]:
@@ -115,19 +129,11 @@ class Prepared:
         return tuple(sorted(gates))
 
     def no_running_at_night(self, run: Run) -> bool:
-        if run.no_overnight_running is not None:
-            return run.no_overnight_running
-
-        return self.problem.rules.no_overnight_running
+        return no_running_at_night(self.problem, run)
 
     def no_swaps_at_night(self, run_id: str) -> bool:
         """Also for the run on the bed now, which follows the project rule."""
-        run = self.runs.get(run_id)
-
-        if run is not None and run.no_overnight_swaps is not None:
-            return run.no_overnight_swaps
-
-        return self.problem.rules.no_overnight_swaps
+        return no_swaps_at_night(self.problem, self.runs.get(run_id))
 
     def printers_for(self, run: Run) -> list[Printer]:
         return [printer for printer in self.printers if can_print(printer, run)]
@@ -172,52 +178,6 @@ class Prepared:
         return next((run for run in self.problem.active if run.printer_id == printer_id), None)
 
 
-def may_switch(run: Run, need: ChannelNeed) -> bool:
-    if need.allow_spool_switch is not None:
-        return need.allow_spool_switch
-
-    return run.allow_spool_switch
-
-
-def can_print(printer: Printer, run: Run) -> bool:
-    if run.printer_ids is not None and printer.id not in run.printer_ids:
-        return False
-
-    if not run.requires <= printer.capabilities:
-        return False
-
-    return used_channels(run) <= printer.channel_count
-
-
-def used_channels(run: Run) -> int:
-    return sum(1 for need in run.channels if need.reserve_g != 0)
-
-
-def build_calendar(problem: PlanningProblem) -> Calendar:
-    """Far enough for every print to wait days for its turn, plus the owner's days away."""
-    zone = ZoneInfo(problem.hours.timezone)
-    first_day = problem.as_of.astimezone(zone).date()
-
-    printing = sum(run.duration_s or 0 for run in problem.runs)
-    away = sum(1 for item in problem.hours.exceptions if item.kind is not DayKind.HOME)
-    latest = problem.as_of
-
-    for instant in _named_instants(problem):
-        latest = max(latest, instant)
-
-    days_ahead = (latest - problem.as_of).days + 2
-    day_count = 30 + 3 * (printing // _DAY_S) + away + len(problem.runs) + days_ahead
-
-    return Calendar(
-        problem.hours, first_day - timedelta(days=1), min(day_count, _LONGEST_HORIZON_DAYS)
-    )
-
-
-def _named_instants(problem: PlanningProblem) -> Iterable[datetime]:
-    yield from (pin.start_at for pin in problem.start_pins)
-    yield from (run.finish_at for run in problem.active if run.finish_at is not None)
-
-
 def check(problem: PlanningProblem) -> None:
     """Refuse input that contradicts itself. Impossible wishes are not errors: those get a plan."""
     _check_unique("run", [run.id for run in problem.runs])
@@ -240,7 +200,32 @@ def check(problem: PlanningProblem) -> None:
     _check_known("spool", {pin.spool_id for pin in problem.spool_pins}, _ids(problem.spools))
     _check_known("printer", {run.printer_id for run in problem.active}, _ids(problem.printers))
     _check_amounts(problem)
-    _check_no_cycle(problem)
+    _check_sleep_hours(problem)
+    _check_no_circle(problem)
+
+
+def _check_no_circle(problem: PlanningProblem) -> None:
+    _, in_a_circle = in_waiting_order(problem)
+
+    if in_a_circle:
+        raise InvalidProblemError(f"these runs wait for each other: {in_a_circle}")
+
+
+def _check_sleep_hours(problem: PlanningProblem) -> None:
+    """Without sleep hours a rule about the night would silently mean nothing."""
+    if problem.hours.sleep is not None:
+        return
+
+    rules = problem.rules
+    about_the_night = (
+        rules.no_overnight_running
+        or rules.no_overnight_swaps
+        or rules.prefer_daytime_finish
+        or any(run.no_overnight_running or run.no_overnight_swaps for run in problem.runs)
+    )
+
+    if about_the_night:
+        raise InvalidProblemError("a rule about the night needs sleep hours")
 
 
 def _ids(items: Iterable[Spool | Printer]) -> set[str]:
@@ -290,38 +275,3 @@ def _check_amounts(problem: PlanningProblem) -> None:
         for need in run.channels:
             if (need.grams or _ZERO) < 0 or (need.reserve_g or _ZERO) < 0:
                 raise InvalidProblemError(f"run {run.id} has negative grams")
-
-
-def order_pairs(problem: PlanningProblem) -> set[tuple[str, str]]:
-    """Every pair of an order pin, so the order holds when a run in between is left out."""
-    return {
-        (earlier, later)
-        for pin in problem.order_pins
-        for position, earlier in enumerate(pin.run_ids)
-        for later in pin.run_ids[position + 1 :]
-    }
-
-
-def _check_no_cycle(problem: PlanningProblem) -> None:
-    before: dict[str, set[str]] = {run.id: set() for run in problem.runs}
-
-    pairs = {(item.before, item.after) for item in problem.dependencies} | order_pairs(problem)
-    pairs |= {
-        (test, dependent)
-        for gate in problem.gates
-        if gate.state is GateState.PENDING
-        for test in gate.tests
-        for dependent in gate.dependents
-    }
-
-    for earlier, later in pairs:
-        if later in before and earlier in before:
-            before[later].add(earlier)
-
-    while before:
-        free = {run_id for run_id, waits in before.items() if not waits}
-
-        if not free:
-            raise InvalidProblemError(f"these runs wait for each other: {sorted(before)}")
-
-        before = {run_id: waits - free for run_id, waits in before.items() if run_id not in free}

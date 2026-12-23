@@ -56,6 +56,10 @@ class AttendedHours:
         self._ends = [segment.end for segment in segments]
         self._windows = [segment.window for segment in segments]
 
+    @property
+    def longest(self) -> int:
+        return max((segment.end - segment.begin for segment in self.segments), default=0)
+
     def index_at(self, instant: int) -> int:
         """The first segment that has not ended before ``instant``."""
         return bisect_left(self._ends, instant)
@@ -139,19 +143,63 @@ class Calendar:
 
         return None
 
+    def settle(
+        self, earliest: int, latest: int, duration: int, *, awake: bool, by_day: bool
+    ) -> int | None:
+        """The first moment to start a print. ``awake``: no sleep during the whole print.
+        ``by_day``: no sleep when it ends."""
+        start = earliest
+
+        while start <= latest:
+            during = self.sleep_during(start, start + duration) if awake else None
+
+            if during is not None:
+                start = during.end
+                continue
+
+            at_the_end = self.sleep_at(start + duration) if by_day else None
+
+            if at_the_end is not None:
+                start = at_the_end.end - duration
+                continue
+
+            return start
+
+        return None
+
+    def first_start(
+        self,
+        hours: AttendedHours,
+        *,
+        ready: int,
+        lead: int,
+        duration: int,
+        not_before: int = 0,
+        awake: bool = False,
+        by_day: bool = False,
+    ) -> int | None:
+        """The first start in these hours, with ``lead`` seconds of loading in the same window."""
+        for segment in hours.segments[hours.index_at(ready) :]:
+            earliest = max(max(segment.begin, ready) + lead, not_before)
+            start = self.settle(earliest, segment.end, duration, awake=awake, by_day=by_day)
+
+            if start is not None:
+                return start
+
+        return None
+
     def longest_awake_print(self, hours: AttendedHours) -> int:
         """The longest print that can start in these hours and end before the next sleep."""
         longest = 0
 
         for segment in hours.segments:
-            starts = [segment.begin, *(s.end for s in self.sleeps if s.end <= segment.end)]
+            first = bisect_left(self._sleep_ends, segment.begin)
+            last = bisect_right(self._sleep_ends, segment.end)
 
-            for start in starts:
-                if start < segment.begin or self.sleep_during(start, start + 1) is not None:
-                    continue
-
+            for start in [segment.begin, *self._sleep_ends[first:last]]:
                 following = bisect_right(self._sleep_ends, start)
 
+                # Negative when the start itself falls in that sleep.
                 if following < len(self.sleeps):
                     longest = max(longest, self.sleeps[following].begin - start)
 

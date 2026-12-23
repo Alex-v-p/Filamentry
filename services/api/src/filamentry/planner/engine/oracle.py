@@ -5,14 +5,14 @@ windows and every choice of what stays in the slots. Nothing is clever here on p
 printer, no spool switches, and only runs that are ready to plan.
 """
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from decimal import Decimal
 from itertools import combinations, permutations, product
 
 from filamentry.planner.engine.calendar import Calendar, to_seconds
+from filamentry.planner.engine.horizon import build_calendar
 from filamentry.planner.engine.matching import is_accepted
-from filamentry.planner.engine.prepare import build_calendar
 from filamentry.planner.engine.types import GateState, PlanningProblem, Run
 
 type _Order = tuple[Run, ...]
@@ -68,7 +68,8 @@ class _Partial:
 
 
 def enumerate_best(problem: PlanningProblem, *, windows_ahead: int = 4) -> OracleAnswer | None:
-    """None when nothing works. Waits at most ``windows_ahead`` operator windows per step."""
+    """None when nothing works. Waits at most ``windows_ahead`` operator windows per step, or until
+    a window with a pinned start."""
     return _Oracle(problem, windows_ahead).best()
 
 
@@ -86,6 +87,11 @@ class _Oracle:
         self._ahead = windows_ahead
         self._start = to_seconds(problem.as_of)
         self._pins = {pin.run_id: to_seconds(pin.start_at) for pin in problem.start_pins}
+        self._pinned_windows = {
+            index
+            for index, window in enumerate(self._calendar.windows)
+            if any(window.begin <= pin <= window.end for pin in self._pins.values())
+        }
         # (seconds late, night finishes, finish): anything beyond this cannot win any more.
         self._bound: tuple[int, int, int] | None = None
 
@@ -242,7 +248,7 @@ class _Oracle:
         else:
             free = [
                 (self._after_removal(partial, block), block[1])
-                for block in self._removals(partial, self._ahead)
+                for block in self._removals(partial, self._ahead, self._pinned_windows)
             ]
 
         for ready_partial, ready in free:
@@ -294,14 +300,16 @@ class _Oracle:
             windows=partial.windows | {window},
         )
 
-    def _removals(self, partial: _Partial, windows: int) -> list[_Block]:
+    def _removals(
+        self, partial: _Partial, windows: int, also: Collection[int] = ()
+    ) -> list[_Block]:
         ready = partial.finish + self._problem.allowances.cooling_s
         length = self._problem.allowances.handling_s
         quiet = self._no_swaps(partial.on_bed)
         found: list[_Block] = []
 
         for index, window in enumerate(self._calendar.windows):
-            if window.end < ready:
+            if window.end < ready or (len(found) >= windows and index not in also):
                 continue
 
             for begin in self._moments(window.begin, window.end, ready, []):
@@ -310,9 +318,6 @@ class _Oracle:
                 if end <= window.end and not (quiet and self._asleep(begin, end)):
                     found.append((begin, end, index))
                     break
-
-            if len(found) == windows:
-                break
 
         return found
 
@@ -325,10 +330,7 @@ class _Oracle:
         tried = 0
 
         for index, window in enumerate(self._calendar.windows):
-            if tried == self._ahead:
-                return
-
-            if window.end < ready:
+            if window.end < ready or (tried >= self._ahead and index not in self._pinned_windows):
                 continue
 
             extra = [reviewed, *(sleep.end - duration for sleep in self._calendar.sleeps)]

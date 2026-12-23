@@ -4,11 +4,11 @@ from decimal import Decimal
 
 from filamentry.planner.engine.calendar import to_instant
 from filamentry.planner.engine.drafts import Draft, Score
+from filamentry.planner.engine.filament_screening import spool_shortfalls
 from filamentry.planner.engine.material import Fit, Need, check_fit, to_grams
 from filamentry.planner.engine.meter import Meter
 from filamentry.planner.engine.one_printer import Schedule
 from filamentry.planner.engine.prepare import Prepared
-from filamentry.planner.engine.screening import spool_shortfalls
 from filamentry.planner.engine.types import (
     Level,
     LevelResult,

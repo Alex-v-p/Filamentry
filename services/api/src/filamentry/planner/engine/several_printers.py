@@ -23,8 +23,9 @@ from filamentry.planner.engine.drafts import (
 from filamentry.planner.engine.material import Allocation, AllocationSearch, Portion
 from filamentry.planner.engine.meter import Meter
 from filamentry.planner.engine.one_printer import OnePrinter, Schedule
-from filamentry.planner.engine.prepare import Prepared, can_print, order_pairs
-from filamentry.planner.engine.types import GateState, Printer
+from filamentry.planner.engine.prepare import Prepared
+from filamentry.planner.engine.run_rules import can_print, order_pairs
+from filamentry.planner.engine.types import GateState, Printer, UnplacedReason
 
 _MOST_ALLOCATIONS = 12
 
@@ -88,7 +89,9 @@ class SeveralPrinters:
         candidates = [*self._on_a_single_printer(), *self._spread()]
 
         if not candidates:
-            return Schedule(None)
+            ran_out = self._meter.exhausted
+            why = UnplacedReason.OUT_OF_TIME if ran_out else UnplacedReason.NOT_FOUND
+            return Schedule(None, why_none=why)
 
         tolerance = self._prepared.problem.rules.finish_tolerance_s
         best = pick(candidates, tolerance)

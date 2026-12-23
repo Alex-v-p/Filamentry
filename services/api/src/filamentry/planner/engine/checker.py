@@ -9,8 +9,8 @@ from decimal import Decimal
 
 from filamentry.planner.engine.calendar import Calendar
 from filamentry.planner.engine.checker_times import TimeCheck
+from filamentry.planner.engine.horizon import build_calendar
 from filamentry.planner.engine.matching import is_accepted
-from filamentry.planner.engine.prepare import build_calendar
 from filamentry.planner.engine.types import (
     ChannelNeed,
     GateState,
