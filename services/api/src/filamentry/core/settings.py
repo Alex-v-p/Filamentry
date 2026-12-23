@@ -54,7 +54,6 @@ class Settings(BaseSettings):
     ai_text_model: str | None = None
     ai_vision_model: str | None = None
     ai_display_name: str = "Local AI"
-    ai_timeout_s: float = Field(default=60, gt=0)
 
 
 @lru_cache

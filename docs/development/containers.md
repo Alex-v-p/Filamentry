@@ -22,6 +22,12 @@ From the root, `./scripts/up-dev` starts the hot-reloading development stack; `d
 
 Use a unique Compose project for tests and remove only what the current run created. If Docker is unavailable, report the blocked checks.
 
+## Running it
+
+- **Database rights.** The migrations create the PostgreSQL extensions `pg_trgm` (search) and `btree_gist` (one spool per slot at a time). The Compose database user may do that. With your own server, give the user `CREATE` on the database, or let an administrator create both extensions first.
+- **Forgotten password.** `docker compose exec api python -m filamentry.auth.reset` clears the password, signs out every device and prints a new one-time setup code (or asks for the one in `FILAMENTRY_AUTH_SETUP_TOKEN`). Nothing else changes.
+- **Ollama and the cloud.** Ollama can answer with hosted models through its local address, so a local address alone does not prove that data stays at home. The app refuses model names that end in `cloud`. Also switch the feature off on the Ollama machine: `OLLAMA_NO_CLOUD=1`, or `"disable_ollama_cloud": true` in `~/.ollama/server.json` ([Ollama's FAQ](https://docs.ollama.com/faq)).
+
 ## Commands inside a container
 
 Build the tooling image once (`docker build --target development -t filamentry-api-check -f services/api/Dockerfile .`), then mount the folder you want to change. Docker Desktop only shares folders under your home directory.
