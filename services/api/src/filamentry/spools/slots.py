@@ -90,7 +90,7 @@ def assign_slot(session: Session, actor: Actor, change: SlotChange) -> SlotChang
 
     # The same spool in the same slot stays right. Read this before the intervals are ended.
     wrong_intervals = [row for row in later_here if row.spool_id != change.spool_id] + elsewhere
-    attempts_to_review = _charged_during(session, wrong_intervals, since)
+    attempts_to_review = _charged_during(session, wrong_intervals, since, change.channel)
 
     _end_intervals([*later_here, *elsewhere], since, now)
     session.flush()
@@ -202,12 +202,16 @@ def _end_intervals(rows: Sequence[SlotInterval], since: datetime, now: datetime)
 
 
 def _charged_during(
-    session: Session, intervals: Sequence[SlotInterval], since: datetime
+    session: Session,
+    intervals: Sequence[SlotInterval],
+    since: datetime,
+    new_channel: int | None,
 ) -> tuple[AttemptToReview, ...]:
-    """Settled prints that rely on the part of these intervals from ``since`` on.
+    """Settled prints from after ``since`` that were charged as these wrong intervals say.
 
-    They were charged to the spool of an interval, on its slot, and ran while it was thought to be
-    there. A line without a channel may have used any slot, so it is included.
+    They were charged to the spool of an interval, on its slot, and began before it left. When the
+    interval itself began does not matter: slots are often recorded only after a print, and the
+    owner's change contradicts such a print just the same.
     """
     # Without a known start, the print ran at least from the last moment it was seen printing.
     ran_from = func.coalesce(
@@ -216,8 +220,8 @@ def _charged_during(
     relies_on_interval = [
         and_(
             SettlementLine.spool_id == row.spool_id,
-            or_(SettlementLine.channel.is_(None), SettlementLine.channel == row.channel),
-            AttemptUsage.effective_at > max(row.loaded_from, since),
+            _charged_on_slot(row, new_channel),
+            AttemptUsage.effective_at > since,
             true() if row.loaded_until is None else ran_from < row.loaded_until,
         )
         for row in intervals
@@ -243,6 +247,18 @@ def _charged_during(
         for line, attempt in rows
         if line.spool_id is not None
     )
+
+
+def _charged_on_slot(interval: SlotInterval, new_channel: int | None) -> ColumnElement[bool]:
+    """Lines that may have used the slot of a wrong interval."""
+    # In an unknown slot the spool may have fed any channel. Only the new one is right after all.
+    if interval.slot_kind == SlotKind.UNKNOWN:
+        on_wrong_channel = SettlementLine.channel.is_distinct_from(new_channel)
+    else:
+        on_wrong_channel = SettlementLine.channel == interval.channel
+
+    # A line without a channel may have used any slot, so it is included.
+    return or_(SettlementLine.channel.is_(None), on_wrong_channel)
 
 
 def _in_other_slot(spool: Spool, interval: SlotInterval) -> ConflictError:

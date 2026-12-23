@@ -171,6 +171,43 @@ def test_h16_a_print_from_after_the_spool_had_left_needs_no_review(session: Sess
     assert _load(session, black_c, 1, since).attempts_to_review == ()
 
 
+def test_h16_a_slot_first_recorded_after_the_print_still_returns_it(session: Session) -> None:
+    black_b = add_spool(session)
+    black_c = add_spool(session, "Black C", 176)
+    attempt_id = uuid4()
+    _load(session, black_b, 1, AFTER_PRINT)
+    settle(session, attempt_id, [used(black_b, 44, 1)])
+    result = _load(session, black_c, 1, STARTED_AT)
+
+    assert [item.attempt_id for item in result.attempts_to_review] == [attempt_id]
+
+
+def test_h16_a_move_from_a_slot_recorded_after_the_print_still_returns_it(
+    session: Session,
+) -> None:
+    black_b = add_spool(session)
+    old_slot, new_slot = uuid4(), uuid4()
+    _load(session, black_b, 1, AFTER_PRINT)
+    settle(session, old_slot, [used(black_b, 44, 1)])
+    settle(session, new_slot, [used(black_b, 5, 3)])
+    result = _load(session, black_b, 3, STARTED_AT, move=True)
+
+    assert [item.attempt_id for item in result.attempts_to_review] == [old_slot]
+
+
+def test_h16_a_move_from_an_unknown_slot_returns_the_prints_of_other_channels(
+    session: Session,
+) -> None:
+    black_b = add_spool(session)
+    other_slot, new_slot = uuid4(), uuid4()
+    _load(session, black_b, None, kind=SlotKind.UNKNOWN)
+    settle(session, other_slot, [used(black_b, 44, 1)])
+    settle(session, new_slot, [used(black_b, 5, 2)])
+    result = _load(session, black_b, 2, STARTED_AT, move=True)
+
+    assert [item.attempt_id for item in result.attempts_to_review] == [other_slot]
+
+
 def test_backdating_replaces_what_was_recorded_from_then_on(session: Session) -> None:
     black_b = add_spool(session)
     black_c = add_spool(session, "Black C", 176)
