@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from filamentry.alerts.contracts import PrinterSource
 from filamentry.core.quantities import Grams, Seconds, UtcInstant
 from filamentry.core.signals import Provenance, Reading, SignalState
 from filamentry.library.contracts import FitResult
@@ -62,6 +63,8 @@ class PrinterView(BaseModel):
     display_name: str
     provider: str
     simulated: bool
+    # The recording's printer: it gets the mark "Demo" while the marks show.
+    is_demo: bool
     verified_hardware: bool
     configured: bool
     monitoring_paused: bool
@@ -146,6 +149,8 @@ class AttemptView(BaseModel):
     state: AttemptState
     label: str | None
     simulated: bool
+    # A sample print: it gets the mark "Demo" while the marks show.
+    is_demo: bool
     plate_id: UUID | None
     planned_run_id: UUID | None
     started_at: UtcInstant | None
@@ -261,3 +266,12 @@ class AttemptReference(BaseModel):
     """What a request with an idempotency key returns, also when it is repeated."""
 
     id: UUID
+
+
+class DemoState(BaseModel):
+    """What the strip above every page and the "Demo" marks go by."""
+
+    demo_data_loaded: bool
+    printer_source: PrinterSource
+    # False: no item gets the mark, whatever its ``is_demo`` says.
+    show_demo_marks: bool

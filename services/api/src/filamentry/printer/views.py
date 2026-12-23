@@ -144,6 +144,7 @@ def printer_view(session: Session, printer: Printer) -> PrinterView:
         display_name=printer.display_name,
         provider=printer.provider,
         simulated=printer.simulated,
+        is_demo=printer.simulated,
         verified_hardware=printer.verified_hardware,
         configured=printer.configured,
         monitoring_paused=printer.paused,
@@ -214,6 +215,10 @@ def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
                 state=attempt.state,
                 label=attempt.label,
                 simulated=attempt.simulated,
+                # ASSUMPTION(demo-print): a print is a sample when it is simulated. A print logged
+                # by hand for a sample model, without the demo printer, is not one yet: the
+                # library doesn't say which models are samples.
+                is_demo=attempt.simulated,
                 plate_id=attempt.plate_id,
                 planned_run_id=attempt.planned_run_id,
                 started_at=attempt.started_at,

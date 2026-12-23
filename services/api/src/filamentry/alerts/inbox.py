@@ -18,6 +18,7 @@ from filamentry.alerts.contracts import (
     KIND_OF_CATEGORY,
     AlertCategory,
     AlertKind,
+    PrinterSource,
 )
 from filamentry.alerts.models import Incident
 from filamentry.core.clock import utc_now
@@ -209,7 +210,7 @@ def _counts_on_the_bell() -> ColumnElement[bool]:
     """New, and not of the demo while the owner's own printer is the source."""
     is_new = Incident.handled_at.is_(None)
 
-    if sources.printer_source() is sources.PrinterSource.OWN:
+    if sources.printer_source() is PrinterSource.CC2:
         return and_(is_new, Incident.simulated.is_(False))
 
     return is_new

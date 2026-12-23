@@ -6,21 +6,15 @@ one otherwise. Nobody is asked: the printer module reports each look it takes.
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from enum import StrEnum
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, SQLColumnExpression, exists, select
 from sqlalchemy.orm import Session
 
+from filamentry.alerts.contracts import PrinterSource
 from filamentry.alerts.models import PrinterLook
 from filamentry.core.clock import utc_now
 from filamentry.core.settings import get_settings
-
-
-class PrinterSource(StrEnum):
-    OWN = "own"
-    RECORDING = "recording"
-    OFF = "off"
 
 
 def printer_source() -> PrinterSource:
@@ -33,9 +27,9 @@ def printer_source() -> PrinterSource:
     settings = get_settings()
 
     if settings.cc2_enabled:
-        return PrinterSource.OWN
+        return PrinterSource.CC2
 
-    return PrinterSource.RECORDING if settings.replay_url else PrinterSource.OFF
+    return PrinterSource.DEMO if settings.replay_url else PrinterSource.OFF
 
 
 @dataclass(frozen=True)
@@ -53,7 +47,7 @@ class Clocks:
 def clocks(session: Session) -> Clocks:
     recording = None
 
-    if printer_source() is PrinterSource.RECORDING:
+    if printer_source() is PrinterSource.DEMO:
         # The recording stands still between two looks, so its time is not extrapolated. The demo
         # also has a printer without a recording, which says nothing about this time.
         recording = session.scalars(
