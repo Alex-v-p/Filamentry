@@ -14,6 +14,10 @@ export const KEEPS_CHANGING = 'keeps_changing';
 /** A newer version came first while the form couldn't save again by itself. Says the same. */
 export const CHANGED_ONCE = 'changed_once';
 
+/** What the texts of a form say about the values in it, unless something has to be filled in. */
+export const STILL_HERE = 'What you typed is still here.';
+export const TRY_AGAIN_STILL_HERE = 'Try again, what you typed is still here.';
+
 /** The API says these when it doesn't know what happened, or not about this request. */
 const PROVES_NOTHING = new Set(['internal_error', 'idempotency_key_reused']);
 
@@ -52,7 +56,7 @@ export function keepsChanging({ status, correlationId }: ApiProblem): ApiProblem
     kind: 'problem',
     status,
     code: KEEPS_CHANGING,
-    detail: 'It keeps changing on another device. Try again, what you typed is still here.',
+    detail: `It keeps changing on another device. ${TRY_AGAIN_STILL_HERE}`,
     correlationId,
   });
 }
@@ -66,7 +70,7 @@ export function changedOnce({ status, correlationId }: ApiProblem): ApiProblem {
     kind: 'problem',
     status,
     code: CHANGED_ONCE,
-    detail: 'It changed on another device. Try again, what you typed is still here.',
+    detail: `It changed on another device. ${TRY_AGAIN_STILL_HERE}`,
     correlationId,
   });
 }
@@ -77,6 +81,8 @@ export function neverArrived(): ApiProblem {
     status: 0,
     code: NEVER_ARRIVED,
     detail: 'Something went wrong.',
+    // It is only said about a key that was closed.
+    isAboutKey: true,
   });
 }
 
@@ -85,7 +91,7 @@ export function lookedUpRefusal(body: unknown): ApiProblem {
   const problem = ApiProblem.fromBody(body);
 
   if (problem && hasKnownReason(problem)) {
-    return problem;
+    return problem.isAboutKey ? problem : aboutKey(problem);
   }
 
   return new ApiProblem({
@@ -94,5 +100,22 @@ export function lookedUpRefusal(body: unknown): ApiProblem {
     code: problem?.code ?? 'internal_error',
     detail: 'Something went wrong. Try again.',
     correlationId: problem?.correlationId,
+    isAboutKey: true,
+  });
+}
+
+/** It answered a question about the key. */
+function aboutKey(problem: ApiProblem): ApiProblem {
+  const { kind, status, code, detail, fieldErrors, context, correlationId } = problem;
+
+  return new ApiProblem({
+    kind,
+    status,
+    code,
+    detail,
+    fieldErrors,
+    context,
+    correlationId,
+    isAboutKey: true,
   });
 }

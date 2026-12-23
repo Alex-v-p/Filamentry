@@ -13,6 +13,7 @@ import {
   NO_CONNECTION,
   apiProblem,
   fakeSaving,
+  forgetKeptSaves,
   problemBody,
 } from '../../../../core/saves/save-testing';
 import { UnsavedChanges } from '../../surface';
@@ -170,7 +171,8 @@ describe('an edit form without an answer', () => {
   });
 
   afterEach(() => {
-    TestBed.resetTestingModule();
+    forgetKeptSaves();
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
@@ -280,15 +282,15 @@ describe('an edit form without an answer', () => {
     expect(form.problem()).toBeNull();
   });
 
-  it('gives a refused save a new key, also with the same values', async () => {
+  it('gives a save whose key ended a new key, also with the same values', async () => {
     const { server, open, type } = setup();
     const { form } = open();
 
     type(form, { name: 'Black E' });
-    server.next = [apiProblem('disk_full', 507)];
+    server.next = [apiProblem('name_taken', 409, { isAboutKey: true })];
 
     expect(await form.save()).toBe('failed');
-    expect(form.problem()?.code).toBe('disk_full');
+    expect(form.problem()?.code).toBe('name_taken');
     expect(await form.save()).toBe('saved');
     expect(server.requests[1].idempotencyKey).not.toBe(server.requests[0].idempotencyKey);
   });
@@ -458,7 +460,7 @@ describe('an edit form without an answer', () => {
   describe('and the session ends', () => {
     it('keeps the key with the draft when a first try needs the sign-in', async () => {
       const { server, session, open, type } = setup();
-      const { form } = open();
+      const { form, close } = open();
 
       type(form, { name: 'Black E' });
       server.next = [apiProblem('not_signed_in', 401)];
@@ -467,9 +469,12 @@ describe('an edit form without an answer', () => {
 
       session.set('signed_out');
       TestBed.tick();
+      close();
       session.set('signed_in');
 
       const again = open().form;
+
+      await vi.advanceTimersByTimeAsync(0);
 
       expect(await again.save()).toBe('saved');
       expect(server.requests[1].idempotencyKey).toBe(server.requests[0].idempotencyKey);
@@ -477,35 +482,40 @@ describe('an edit form without an answer', () => {
 
     it('gives other values another key after that sign-in', async () => {
       const { server, session, open, type } = setup();
-      const { form } = open();
+      const { form, close } = open();
 
       type(form, { name: 'Black E' });
       server.next = [apiProblem('not_signed_in', 401)];
       await form.save();
       session.set('signed_out');
       TestBed.tick();
+      close();
       session.set('signed_in');
 
       const again = open().form;
+
+      await vi.advanceTimersByTimeAsync(0);
 
       type(again, { name: 'Black F' });
       await again.save();
       expect(server.requests[1].idempotencyKey).not.toBe(server.requests[0].idempotencyKey);
     });
 
-    it('goes on from the draft with the same key, also after the page was loaded again', async () => {
+    it('goes on with the same key after signing in again', async () => {
       const { server, session, events, open, type, reach } = setup();
-      const { form } = open();
+      const { form, close } = open();
 
       type(form, { name: 'Black E' });
       server.next = ['lost', NO_CONNECTION];
       await form.save();
       session.set('signed_out');
       TestBed.tick();
+      close();
       session.set('signed_in');
 
-      // The first form was never closed here, so only the draft can know.
       const again = open().form;
+
+      await vi.advanceTimersByTimeAsync(0);
 
       expect(again.noAnswer()).toBe(true);
       expect(await again.save()).toBe('no_answer');
@@ -604,6 +614,30 @@ describe('an edit form without an answer', () => {
         });
       },
     );
+
+    it('never passes on a password that was not used, and makes no key from it', async () => {
+      const { server, open, type } = setup({ readCurrent: onServer({ password: '' }) });
+      const start = { values: { ...record.values, password: 'before' }, version: 1 };
+      const keys: string[] = [];
+
+      for (const password of ['typed by the owner', 'another one']) {
+        const { form } = open(start);
+
+        vi.spyOn(crypto, 'getRandomValues').mockImplementation((bytes) => bytes);
+        type(form, { password, notes: 'Mine' });
+        server.next = [apiProblem('changed_elsewhere')];
+        expect(await form.save()).toBe('asking');
+        expect(await form.useOther()).toBe('kept_other');
+
+        const request = server.requests.at(-1)!;
+
+        expect(request.notUsed).toEqual({});
+        expect(JSON.stringify(request)).not.toContain(password);
+        keys.push(request.idempotencyKey);
+      }
+
+      expect(keys[0].split('.')[1]).toBe(keys[1].split('.')[1]);
+    });
 
     it('never keeps a password that is in question', async () => {
       const { server, session, open, type } = setup({ readCurrent: onServer({ password: 'x1' }) });

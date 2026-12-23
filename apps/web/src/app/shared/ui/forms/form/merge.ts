@@ -87,6 +87,13 @@ export function keysOf<Model>(fields: FieldDescriptions<Model>): (keyof Model & 
   return Object.keys(fields) as (keyof Model & string)[];
 }
 
+/** A copy for one form, which can still mark some of them as secret. */
+export function ownDescriptions<Model>(fields: FieldDescriptions<Model>): FieldDescriptions<Model> {
+  const copies = keysOf(fields).map((key) => [key, { ...fields[key] }]);
+
+  return Object.fromEntries(copies) as FieldDescriptions<Model>;
+}
+
 export function isSame<Model>(
   fields: FieldDescriptions<Model>,
   key: keyof Model & string,

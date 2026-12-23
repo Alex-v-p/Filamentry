@@ -1,7 +1,6 @@
 import { NgComponentOutlet } from '@angular/common';
 import {
   Component,
-  DOCUMENT,
   ElementRef,
   Injector,
   Type,
@@ -13,6 +12,7 @@ import {
 } from '@angular/core';
 
 import { OpenSurface, SurfaceOpener, SurfaceOptions, SurfaceRef } from '../../shared/ui/surface';
+import { UnsavedWorks } from '../../shared/ui/surface/unsaved-works';
 
 export interface Preview {
   component: Type<unknown>;
@@ -34,6 +34,29 @@ export function previewOf(open: (surfaces: SurfaceOpener) => unknown): Preview {
   open(opener as unknown as SurfaceOpener);
 
   return preview!;
+}
+
+/** An example that stands in the page holds nothing that could be lost. */
+const NOTHING_UNSAVED: Pick<UnsavedWorks, 'register' | 'changedInside'> = {
+  register: () => () => undefined,
+  changedInside: () => [],
+};
+
+/**
+ * An example must not leave the page scrolled to itself. Call once it has been drawn: whatever it
+ * focuses is focused a moment later.
+ */
+export function releaseFocus(element: HTMLElement): void {
+  const document = element.ownerDocument;
+
+  setTimeout(() => {
+    const focused = document.activeElement as HTMLElement | null;
+
+    if (focused && element.contains(focused)) {
+      focused.blur();
+      document.defaultView?.scrollTo(0, 0);
+    }
+  }, 100);
 }
 
 /** Shows a surface in place, without a veil, focus or closing. */
@@ -60,7 +83,10 @@ export class SurfacePreview {
 
     return Injector.create({
       parent: this.injector,
-      providers: [{ provide: OpenSurface, useValue: surface }],
+      providers: [
+        { provide: OpenSurface, useValue: surface },
+        { provide: UnsavedWorks, useValue: NOTHING_UNSAVED },
+      ],
     });
   });
 
@@ -68,22 +94,15 @@ export class SurfacePreview {
 
   constructor() {
     const element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-    const document = inject(DOCUMENT);
 
     afterNextRender(() => {
       const selector = this.press();
 
-      if (!selector) {
-        return;
+      if (selector) {
+        element.querySelector<HTMLElement>(selector)?.click();
       }
 
-      element.querySelector<HTMLElement>(selector)?.click();
-
-      // The state moves the focus, and with it the page.
-      setTimeout(() => {
-        (document.activeElement as HTMLElement | null)?.blur();
-        document.defaultView?.scrollTo(0, 0);
-      }, 100);
+      releaseFocus(element);
     });
   }
 }

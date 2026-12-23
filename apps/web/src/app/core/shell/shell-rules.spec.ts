@@ -49,7 +49,7 @@ describe('jobLine', () => {
 
 describe('SignOut', () => {
   const session = { signOut: vi.fn() };
-  const toasts = { error: vi.fn() };
+  const toasts = { error: vi.fn(), noAnswer: vi.fn() };
   const unsaved = { sentence: vi.fn(), discardAll: vi.fn() };
   const pendingSaves = { hasAny: vi.fn(), discardAll: vi.fn() };
   const surfaces = { open: vi.fn() };
@@ -131,17 +131,19 @@ describe('SignOut', () => {
       await signOut.run();
     }
 
-    const [refused, unanswered] = toasts.error.mock.calls.map((call) => call[0]);
+    // Each as its own kind of toast, so that no answer never looks like a refusal.
+    const refused = toasts.error.mock.calls.map((call) => call[0]);
+    const unanswered = toasts.noAnswer.mock.calls.map((call) => call[0]);
 
-    expect(refused).not.toBe(unanswered);
-    expect(unanswered).toContain('No answer');
+    expect(refused).toHaveLength(1);
+    expect(unanswered).toEqual([expect.stringContaining('No answer')]);
   });
 
   it('tries again from the toast', async () => {
     session.signOut.mockRejectedValue(new Error('unreachable'));
     await TestBed.inject(SignOut).run();
 
-    toasts.error.mock.calls[0][1].action.run();
+    toasts.noAnswer.mock.calls[0][1].action.run();
     await vi.waitFor(() => expect(session.signOut).toHaveBeenCalledTimes(2));
   });
 });

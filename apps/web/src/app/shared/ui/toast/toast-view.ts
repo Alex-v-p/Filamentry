@@ -35,7 +35,7 @@ const ICONS: Record<ToastTone, IconName> = {
         @if (toast.action; as action) {
           <button
             type="button"
-            class="aria-busy:opacity-60 max-md:-my-3 max-md:min-h-11 max-md:min-w-11"
+            class="shrink-0 aria-busy:opacity-60 max-md:-my-3 max-md:min-h-11 max-md:min-w-11"
             [attr.aria-busy]="busyId() === toast.id || null"
             [attr.aria-disabled]="busyId() === toast.id || null"
             (click)="act(toast)"
@@ -47,7 +47,7 @@ const ICONS: Record<ToastTone, IconName> = {
         @if (toast.tone !== 'success') {
           <button
             type="button"
-            class="flex items-center justify-center max-md:-my-3 max-md:-mr-3 max-md:min-h-11 max-md:min-w-11"
+            class="flex shrink-0 items-center justify-center max-md:-my-3 max-md:-mr-3 max-md:min-h-11 max-md:min-w-11"
             aria-label="Close"
             (click)="close(toast)"
           >

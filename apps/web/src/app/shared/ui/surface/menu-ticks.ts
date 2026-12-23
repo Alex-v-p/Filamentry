@@ -66,6 +66,9 @@ export class MenuTicks {
 
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
 
+  /** From a tap until its request goes out, leaving the page would lose it. */
+  private readonly announced = new Map<string, () => void>();
+
   /** Rows with a request whose result isn't known; one at a time per row. */
   private readonly sending = new Set<string>();
 
@@ -112,6 +115,10 @@ export class MenuTicks {
     this.errors.update((errors) => without(errors, tick.id));
     this.shown.update((shown) => new Map(shown).set(tick.id, checked));
 
+    if (!this.announced.has(tick.id)) {
+      this.announced.set(tick.id, this.pending.announce());
+    }
+
     clearTimeout(this.timers.get(tick.id));
     this.timers.set(
       tick.id,
@@ -137,6 +144,7 @@ export class MenuTicks {
     const tick = this.find(id);
 
     if (!tick || checked === undefined || checked === this.savedState(tick)) {
+      this.endAnnouncement(id);
       this.shown.update((shown) => without(shown, id));
       this.finishWhenLeft();
       return;
@@ -169,6 +177,9 @@ export class MenuTicks {
   /** Settles when the result is known, however long that takes. */
   private async save(id: string, checked: boolean): Promise<SaveEnd<unknown>> {
     const save = this.pending.start({ send: (key) => from(this.step.save(id, checked, key)) });
+
+    this.endAnnouncement(id);
+
     const end = await save.send();
 
     if (end) {
@@ -184,6 +195,11 @@ export class MenuTicks {
     this.unanswered.update((ids) => new Set([...ids].filter((other) => other !== id)));
 
     return later;
+  }
+
+  private endAnnouncement(id: string): void {
+    this.announced.get(id)?.();
+    this.announced.delete(id);
   }
 
   private takeBack(failed: FailedTick): void {

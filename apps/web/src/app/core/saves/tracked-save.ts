@@ -24,6 +24,9 @@ export interface SaveOptions<Saved> {
 
   /** An earlier try got no answer, so this one starts with the look-up. */
   startsUnanswered?: boolean;
+
+  /** It was refused before the page was loaded again. */
+  startsRefused?: ApiProblem;
 }
 
 /**
@@ -81,7 +84,7 @@ export class TrackedSave<Saved> {
   private lookingUp: Promise<void> | null = null;
 
   constructor(
-    private readonly options: SaveOptions<Saved>,
+    private options: SaveOptions<Saved>,
     private readonly watcher: SaveWatcher,
   ) {
     this.key = options.key;
@@ -91,6 +94,8 @@ export class TrackedSave<Saved> {
 
     if (options.startsUnanswered) {
       this.noAnswer();
+    } else if (options.startsRefused) {
+      this.finish({ kind: 'refused', problem: options.startsRefused });
     }
   }
 
@@ -137,6 +142,12 @@ export class TrackedSave<Saved> {
   /** Its values can't be kept, because there is a password in them. From now on it only looks up. */
   dropRequest(): void {
     this.request = null;
+  }
+
+  /** After a reload only the key was left. The form that opens again knows the rest. */
+  equip(options: Pick<SaveOptions<Saved>, 'send' | 'hasOwnLimit' | 'readSaved'>): void {
+    this.options = { ...this.options, ...options };
+    this.request = options.send;
   }
 
   /** The person chose to lose it: no look-ups and no result any more. */

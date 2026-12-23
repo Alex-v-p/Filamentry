@@ -86,6 +86,10 @@ describe('printerStatus', () => {
     expect(lines({ watchingPausedUntil: '2026-01-15T19:20:00+01:00' })[0]).toBe('Idle');
   });
 
+  it('says how long a pause lasts when nobody set an end', () => {
+    expect(lines({ watchingPaused: true })).toEqual(['Not watching', 'until you turn it on']);
+  });
+
   it('is connecting until the first status arrives', () => {
     expect(lines({ lastStatusAt: null })).toEqual(['Connecting', 'to the printer']);
   });

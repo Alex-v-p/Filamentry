@@ -6,6 +6,7 @@ import { Routes, provideRouter, withRouterConfig } from '@angular/router';
 import { BehaviorSubject, Observable } from 'rxjs';
 
 import { SessionState, SessionStore } from '../../../core/auth/session-store';
+import { forgetKeptSaves } from '../../../core/saves/save-testing';
 import { injectSurface } from './open-surface';
 import { SurfaceFrame, SurfaceMain, SurfaceOther } from './surface-frame';
 
@@ -104,7 +105,7 @@ export async function setUpSurfaces(options: SetUpOptions = {}) {
 }
 
 export function cleanUpPage(): void {
-  TestBed.resetTestingModule();
+  forgetKeptSaves();
   document.querySelectorAll('main, nav').forEach((element) => element.remove());
 }
 

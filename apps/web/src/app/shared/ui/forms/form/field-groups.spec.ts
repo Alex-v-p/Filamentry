@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { validate } from '@angular/forms/signals';
 import { of, throwError } from 'rxjs';
 
-import { apiProblem, fakeSaving } from '../../../../core/saves/save-testing';
+import { apiProblem, fakeSaving, forgetKeptSaves } from '../../../../core/saves/save-testing';
 import { DayAndTime } from '../fields/date-time-fields';
 import { typedMistake } from '../fields/field-base';
 import { FilamentColour } from '../values/colour';
@@ -96,6 +96,8 @@ function setup(overrides: Partial<EditFormOptions<Values, CurrentRecord<Values>>
 
 describe('fields that count as one', () => {
   beforeEach(() => sessionStorage.clear());
+
+  afterEach(forgetKeptSaves);
 
   it.each([
     { choice: 'useMine', span: { start: '20:00', end: '09:00' }, notUsed: ['18:00', '07:00'] },

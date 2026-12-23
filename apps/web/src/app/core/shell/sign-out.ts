@@ -58,8 +58,12 @@ export class SignOut {
     const isRefusal =
       problem.kind === 'problem' && problem.status !== 500 && problem.code !== 'internal_error';
 
-    this.toasts.error(isRefusal ? REFUSED : NO_ANSWER, {
-      action: { label: 'Try again', run: () => void this.run() },
-    });
+    const options = { action: { label: 'Try again', run: () => void this.run() } };
+
+    if (isRefusal) {
+      this.toasts.error(REFUSED, options);
+    } else {
+      this.toasts.noAnswer(NO_ANSWER, options);
+    }
   }
 }

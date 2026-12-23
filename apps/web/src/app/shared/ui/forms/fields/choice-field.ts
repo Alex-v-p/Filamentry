@@ -202,14 +202,12 @@ export class CheckGroupField<Value>
       (focusout)="leave()"
     >
       <div>
-        <div class="seg" [class.opacity-60]="isLocked()" [class.compact]="compact()">
+        <div class="seg" [class.compact]="compact()">
           @for (choice of choices(); track choice.value; let index = $index) {
             <button
               #option
               type="button"
-              [class]="
-                choice.value === value() || isLocked() ? '' : 'hover:bg-hover active:bg-selected'
-              "
+              [class]="classOf(choice)"
               [tabIndex]="index === tabStop() ? 0 : -1"
               [attr.aria-pressed]="choice.value === value()"
               [attr.aria-disabled]="isLocked() || null"
@@ -258,6 +256,15 @@ export class SegmentedField<Value> extends FieldBase implements FormValueControl
       0,
       this.choices().findIndex(({ value }) => value === this.value()),
     );
+  }
+
+  /** While locked only the other choices fade: the chosen one stays readable (P1). */
+  protected classOf(choice: Choice<Value>): string {
+    if (choice.value === this.value()) {
+      return '';
+    }
+
+    return this.isLocked() ? 'text-ink-2' : 'hover:bg-hover active:bg-selected';
   }
 
   protected choose(index: number): void {

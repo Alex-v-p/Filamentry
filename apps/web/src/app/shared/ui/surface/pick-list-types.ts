@@ -24,7 +24,7 @@ export interface PickOption<Value> {
 }
 
 export type PickListState<Value> =
-  /** `overdue` is what it says without an answer after 30 s; the default is "Spool didn't load". */
+  /** `overdue` is what it says without an answer after 30 s; the default is "The list didn't load". */
   | { status: 'loading'; overdue?: string }
   /** For example "The spools didn't load". */
   | { status: 'failed'; text: string }
