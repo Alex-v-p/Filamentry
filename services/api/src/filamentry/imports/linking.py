@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor
 from filamentry.core.errors import InvalidInputError
-from filamentry.imports import parts, plates
-from filamentry.imports.models import SlicerProject
+from filamentry.imports import parts, plates, slice_contents
+from filamentry.imports.models import ProjectObject, SlicerProject
 from filamentry.imports.objects import object_rows, refresh_plate
 from filamentry.imports.parts import (
     ObjectGroup,
@@ -141,6 +141,7 @@ def apply_choices(
     by_name = {part.name.casefold(): part for part in existing if part.name}
     unnamed = existing[0] if len(existing) == 1 and existing[0].name is None else None
     rows = object_rows(session, project.id)
+    recorded = _recorded_revisions(session, project, rows)
     added: dict[str, UUID] = {}
     linked: set[str] = set()
     notes: list[str] = []
@@ -164,19 +165,20 @@ def apply_choices(
 
     for choice in ordered:
         name = choice.name.casefold()
+        part: PartInfo | None = None  # None: a new part
 
         if choice.existing_part_id is not None:
             if choice.existing_part_id not in by_id:
                 raise InvalidInputError("One of the chosen parts is not a part of this model.")
 
-            revision_id = revision_for_part(session, actor, by_id[choice.existing_part_id])
+            part = by_id[choice.existing_part_id]
         elif name in by_name:
-            revision_id = revision_for_part(session, actor, by_name[name])
+            part = by_name[name]
         elif name in added:
             revision_id = added[name]
         elif unnamed is not None:
             library.rename_part(session, actor, unnamed.part_id, choice.name)
-            revision_id = added[name] = revision_for_part(session, actor, unnamed)
+            part = by_name[name] = unnamed
 
             if choice.quantity != 1 or choice.kind is not PartKind.NEEDED:
                 notes.append(
@@ -191,12 +193,49 @@ def apply_choices(
             revision_id = added[name] = add_first_revision(session, actor, part_id)
 
         for key in choice.object_keys:
+            if part is not None:
+                # What is recorded wins: the best revision can be another shape than this one.
+                known = recorded.get((key, part.part_id))
+                revision_id = known or revision_for_part(session, actor, part)
+
             rows[key].revision_id = revision_id
             linked.add(key)
 
     _refresh_plates(session, project.id, linked)
 
     return notes
+
+
+def _recorded_revisions(
+    session: Session, project: SlicerProject, rows: Mapping[str, ProjectObject]
+) -> dict[tuple[str, UUID], UUID]:
+    """Per object and part, the revision that is known for it.
+
+    Its own link counts most, then its shape in any file of the model, then what the other objects
+    of that part in this project are.
+    """
+    linked = parts.linked_objects(session, project.model_id)
+    refs = library.revision_refs(session, [row.revision_id for row in linked if row.revision_id])
+    recorded: dict[tuple[str, UUID], UUID] = {}
+
+    for key, row in rows.items():
+        # From the weakest sign to the strongest, so the strongest one stays.
+        in_project = [other for other in linked if other.project_id == project.id]
+        same_shape = [other for other in linked if _looks_the_same(other, row)]
+        itself = [other for other in in_project if other.key == key]
+
+        for other in (*in_project, *same_shape, *itself):
+            if ref := refs.get(other.revision_id) if other.revision_id else None:
+                recorded[key, ref.part_id] = ref.revision_id
+
+    return recorded
+
+
+def _looks_the_same(first: ProjectObject, second: ProjectObject) -> bool:
+    if first.fingerprint and second.fingerprint:
+        return first.fingerprint == second.fingerprint
+
+    return parts.name_key(first.name) == parts.name_key(second.name)
 
 
 def _holds_others(
@@ -213,14 +252,20 @@ def _holds_others(
     return any(ref.part_id == part.part_id for ref in refs.values())
 
 
-def link_all_to(session: Session, project: SlicerProject, revision_id: UUID) -> None:
-    """The owner says everything in this project is one part."""
+def link_all_to(session: Session, project: SlicerProject, best_revision_id: UUID) -> None:
+    """The owner says everything in this project is the model's one part.
+
+    Objects keep the revision they have, and the others join it. The best one is the last resort.
+    """
     rows = object_rows(session, project.id)
+    linked = {row.revision_id for row in rows.values() if row.revision_id}
+    known = linked.pop() if len(linked) == 1 else project.revision_id
+    revision_id = known or best_revision_id
 
     for row in rows.values():
-        row.revision_id = revision_id
+        row.revision_id = row.revision_id or revision_id
 
-    project.revision_id = revision_id
+    project.revision_id = project.revision_id or revision_id
     _refresh_plates(session, project.id, set(rows))
 
 
@@ -231,7 +276,7 @@ def _refresh_plates(session: Session, project_id: UUID, changed_keys: set[str]) 
     for plate in plates.project_plates(session, project_id):
         if changed_keys & set(plate.objects):
             refresh_plate(session, plate, rows)
-            plates.complete_slice(session, plate.id)
+            slice_contents.update_current_slice(session, plate)
 
 
 def link_project(

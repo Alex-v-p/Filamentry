@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import APP, Actor
-from filamentry.imports import parts, plate_choice, reslice
+from filamentry.imports import parts, plate_choice, plates, reslice
 from filamentry.imports.attaching import (
     QuestionKind,
     attach,
@@ -109,13 +109,8 @@ def _file_on_model(
         attach(session, record, parsed, model_id, project=same_shape[-1], actor=actor)
         return
 
-    versions = [
-        project
-        for project in pool
-        if reslice.is_new_version(session, project, parsed, record.file_name)
-    ]
     # None: the file becomes a further project of the model and replaces no plate.
-    project = versions[-1] if versions else None
+    project = reslice.newest_version(session, pool, parsed, record.file_name)
 
     if record.grouped or not fingerprint or not any(p.fingerprint for p in projects):
         rules = LinkRules(revision_id=record.target_revision_id, ask_unmatched=record.grouped)
@@ -189,14 +184,8 @@ def _file_on_revision(
         incoming.add(fingerprint)
 
     if fingerprint and known and not known & incoming:
-        versions = [
-            project
-            for project in own_projects
-            if reslice.is_new_version(session, project, parsed, record.file_name)
-        ]
-        _ask_new_revision(
-            session, record, ref.model_id, [ref.part_id], versions[-1] if versions else None
-        )
+        version = reslice.newest_version(session, own_projects, parsed, record.file_name)
+        _ask_new_revision(session, record, ref.model_id, [ref.part_id], version)
         return
 
     same_shape = [project for project in own_projects if project.fingerprint == fingerprint]
@@ -232,12 +221,14 @@ def _file_slice(
 
     rules = LinkRules(revision_id=revision_id)
 
-    if plate_choice.is_unplaced_gcode(parsed):
+    is_unplaced = plate_choice.is_unplaced_gcode(parsed)
+
+    if is_unplaced:
         choices = plate_choice.plates_to_choose(
             session, model_id, revision_id, chosen.id if chosen else None
         )
 
-        if len(choices) > 1:
+        if choices and not plate_choice.is_certain(session, model_id, revision_id, choices):
             record.question = {
                 "kind": QuestionKind.BELONGS_TO,
                 "model_id": str(model_id),
@@ -264,6 +255,15 @@ def _file_slice(
 
     if revision_id is not None and chosen is None:
         projects = [p for p in projects if p.revision_id in (revision_id, None)]
+
+    # From here on a plate is found by its number. Where that number would lead to a plate that
+    # prints something else, the slice is stored as a further project instead.
+    if is_unplaced:
+        projects = [p for p in projects if not plates.project_plates(session, p.id)]
+    elif chosen is None:
+        projects = [
+            p for p in projects if not reslice.contradicts(session, p, parsed, record.file_name)
+        ]
 
     project_ids = {project.id for project in projects}
     candidates = [

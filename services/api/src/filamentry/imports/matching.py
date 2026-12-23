@@ -39,24 +39,28 @@ def match_job(session: Session, hint: ExternalJobHint) -> list[MatchCandidate]:
         if matched := payload_slices.get(plate.plate_id):
             printed = _printed(matched)
             slice_id = printed.id
-            stored = None
 
+            # A slice printed what it held then. The plate can hold something else by now, also
+            # while the slice is still its current one.
             if printed.contents is not None:
-                stored = tuple(UUID(content["revision_id"]) for content in printed.contents)
-
-            # An older slice printed what it held then, not what the plate holds now.
-            if not printed.is_current:
-                revision_ids = stored or ()
+                revision_ids = tuple(UUID(content["revision_id"]) for content in printed.contents)
+                is_known = True
+            elif printed.is_current:
+                # Contents the plate got after this slice are a suggestion, not a certainty.
+                is_known = not plate.contents
+            else:
+                revision_ids = ()
+                is_known = False
 
             # Two records with the same bytes are ambiguous: the owner has to choose.
             is_unique = len(payload_slices) == 1
-            exact = is_unique and (printed.is_current or stored is not None)
+            exact = is_unique and is_known
             score = 1.0 if exact else max(score, 0.9)
 
             if exact:
                 reason = "Identical file as printed"
             elif is_unique:
-                reason = "Identical to an earlier file; what it printed is not known"
+                reason = "Identical to a stored file; what it printed is not certain"
             else:
                 reason = "Identical file, stored for more than one plate"
 

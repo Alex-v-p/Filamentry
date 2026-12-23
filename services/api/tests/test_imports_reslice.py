@@ -19,10 +19,10 @@ from filamentry.imports.contracts import (
     NewPlate,
 )
 from filamentry.imports.models import ImportRecord, Slice, SlicerProject
-from filamentry.imports.parsing.types import ImportKind, ParsedFile, ParsedPlate
+from filamentry.imports.parsing.types import ImportKind, ParsedFile, ParsedObject, ParsedPlate
 from filamentry.library import models as library_models
 from filamentry.library import service as library
-from filamentry.library.contracts import FitResult, PartKind
+from filamentry.library.contracts import FitResult, NewRevision, PartKind
 from tests.test_imports_support import (
     Importer,
     described,
@@ -401,3 +401,324 @@ def test_a_hand_made_plate_needs_an_existing_model(
             service.create_plate(
                 session, OWNER, NewPlate(record.model_id, "Forever", (), duration_s=2**31)
             )
+
+
+FRAME = ("frame", "shape-frame")
+RAIL = ("rail", "shape-rail")
+RAIL_2 = ("rail", "shape-rail-2")
+
+
+def confirm_proposal(
+    session_factory: sessionmaker[Session], record: Any, *, one_part: bool = False
+) -> None:
+    """The owner accepts the proposed parts unchanged."""
+    choices = [
+        linking.PartChoice(
+            p["name"],
+            p["quantity"],
+            PartKind.NEEDED,
+            tuple(p["object_keys"]),
+            UUID(p["existing_part_id"]) if p["existing_part_id"] else None,
+        )
+        for p in record.question["parts"]
+    ]
+
+    with session_factory() as writer, writer.begin():
+        decisions.confirm_parts(
+            writer, OWNER, record.id, record.version, choices, one_part=one_part
+        )
+
+
+def answer_new_revision(session_factory: sessionmaker[Session], record: Any) -> None:
+    with session_factory() as writer, writer.begin():
+        decisions.decide_revision(
+            writer,
+            OWNER,
+            record.id,
+            record.version,
+            decisions.RevisionAction.NEW_REVISION,
+            part_ids=[UUID(part_id) for part_id in record.question["part_ids"]],
+        )
+
+
+def confirmed_kit(
+    importer: Importer,
+    session_factory: sessionmaker[Session],
+    *plates: dict[str, tuple[str, str | None]],
+) -> Any:
+    record = importer.one("kit.3mf", b"kit", described(*plates, shape="kit"))
+    confirm_proposal(session_factory, record)
+
+    return record
+
+
+def revision_of(session: Session, model_id: UUID, part_name: str) -> UUID:
+    """The part's best revision."""
+    part = next(p for p in library.parts_of(session, model_id) if p.name == part_name)
+    assert part.best_revision is not None
+
+    return part.best_revision.revision_id
+
+
+def on_plates(session: Session, model_id: UUID) -> list[set[UUID]]:
+    return [
+        {content.revision_id for content in found.contents}
+        for found in service.plates_for_model(session, model_id)
+    ]
+
+
+def to_revision(revision_id: UUID) -> ImportTarget:
+    return ImportTarget(ImportTargetKind.REVISION, revision_id=revision_id)
+
+
+def test_confirming_parts_unchanged_keeps_the_newer_shape_of_a_known_part(
+    importer: Importer, session_factory: sessionmaker[Session], session: Session
+) -> None:
+    kit = confirmed_kit(importer, session_factory, {"frame": FRAME}, {"rail": RAIL})
+    v1 = revision_of(session, kit.model_id, "rail")
+    session.rollback()
+
+    with session_factory() as writer, writer.begin():
+        writer.get_one(library_models.Revision, v1).fit = FitResult.FIT_CONFIRMED
+
+    changed = importer.one(
+        "kit.3mf",
+        b"kit-2",
+        described({"frame": FRAME}, {"rail": RAIL_2}, shape="kit-2"),
+        into_model(kit.model_id),
+    )
+    answer_new_revision(session_factory, changed)
+    before = on_plates(session, kit.model_id)
+    session.rollback()
+
+    with_lid = importer.one(
+        "kit.3mf",
+        b"kit-3",
+        described({"frame": FRAME}, {"rail": RAIL_2}, {"lid": ("lid", "shape-lid")}, shape="kit-3"),
+        into_model(kit.model_id),
+    )
+    assert with_lid.question["kind"] == QuestionKind.PARTS
+    confirm_proposal(session_factory, with_lid)
+
+    assert revision_of(session, kit.model_id, "rail") == v1
+    assert v1 not in before[1]
+    assert on_plates(session, kit.model_id)[:2] == before
+
+
+def test_calling_everything_one_part_keeps_the_newer_shape(
+    importer: Importer, session_factory: sessionmaker[Session], session: Session
+) -> None:
+    first, _v1, v2 = proven_revision_and_newer_shape(importer, session_factory)
+    # The shape of "a" is not known in these files, so the owner first says it did not change.
+    peg = importer.one(
+        "a.3mf",
+        b"three",
+        described({"a": ("a", None), "peg": ("peg", "shape-peg")}, shape="shape-3"),
+        into_model(first.model_id),
+    )
+
+    with session_factory() as writer, writer.begin():
+        decisions.decide_revision(writer, OWNER, peg.id, peg.version, decisions.RevisionAction.SAME)
+
+    peg = importer.record(peg.id)
+    assert peg.question["kind"] == QuestionKind.PARTS
+    confirm_proposal(session_factory, peg, one_part=True)
+
+    assert on_plates(session, first.model_id) == [{v2}]
+
+
+def test_gcode_for_a_revision_that_is_on_no_plate_replaces_no_other_plate(
+    importer: Importer, session_factory: sessionmaker[Session], session: Session
+) -> None:
+    kit = confirmed_kit(importer, session_factory, {"frame": FRAME}, {"rail": RAIL})
+    before = on_plates(session, kit.model_id)
+    rail = next(p for p in library.parts_of(session, kit.model_id) if p.name == "rail")
+    session.rollback()
+
+    with session_factory() as writer, writer.begin():
+        rail_2 = library.add_revision(
+            writer, OWNER, NewRevision(part_id=rail.part_id, label="rail v2")
+        )
+
+    later = importer.one("rail_v2.gcode", b"g", gcode(), to_revision(rail_2))
+    plates = service.plates_for_model(session, kit.model_id)
+
+    assert later.question is None
+    assert on_plates(session, kit.model_id) == [*before, {rail_2}]
+    assert [p.total_grams for p in plates] == [None, None, Decimal(7)]
+
+
+def test_gcode_for_one_part_of_a_shared_plate_is_asked_about(
+    importer: Importer, session_factory: sessionmaker[Session], session: Session
+) -> None:
+    kit = confirmed_kit(importer, session_factory, {"frame": FRAME, "rail": RAIL})
+    rail = revision_of(session, kit.model_id, "rail")
+    session.rollback()
+
+    waiting = importer.one("rail.gcode", b"g", gcode(), to_revision(rail))
+    (only,) = service.plates_for_model(session, kit.model_id)
+
+    assert waiting.question["kind"] == QuestionKind.BELONGS_TO
+    assert [p["plate_id"] for p in waiting.question["plates"]] == [str(only.plate_id)]
+    assert only.slice_id is None
+
+
+@pytest.mark.parametrize("is_export", [False, True])
+@pytest.mark.parametrize("plate_name", ["Spare rail", "Plate 1"])
+def test_a_file_with_one_of_a_plates_objects_is_a_further_project(
+    importer: Importer,
+    session_factory: sessionmaker[Session],
+    session: Session,
+    plate_name: str,
+    is_export: bool,
+) -> None:
+    kit = confirmed_kit(importer, session_factory, {"frame": FRAME, "rail": RAIL})
+    (before,) = service.plates_for_model(session, kit.model_id)
+    rail = revision_of(session, kit.model_id, "rail")
+    session.rollback()
+
+    sliced = plate("1", plate_name, grams="3", seconds=30, objects=["rail"], has_slice=True)
+    spare = (
+        export(sliced)
+        if is_export
+        else project(
+            sliced,
+            shape="spare",
+            objects=(ParsedObject(key="rail", name="rail", fingerprint="shape-rail"),),
+        )
+    )
+    later = importer.one("spare_rail.3mf", b"spare", spare, into_model(kit.model_id))
+    first, second = service.plates_for_model(session, kit.model_id)
+
+    assert later.question is None
+    assert later.project_id != kit.project_id
+    assert first == before
+    assert [c.revision_id for c in second.contents] == [rail]
+    assert session.get_one(SlicerProject, kit.project_id).fingerprint == "kit"
+
+
+def test_a_file_with_some_of_the_plates_is_a_further_project(
+    importer: Importer, session_factory: sessionmaker[Session], session: Session
+) -> None:
+    kit = confirmed_kit(importer, session_factory, {"rail": RAIL}, {"frame": FRAME})
+
+    later = importer.one(
+        "spare_rail.3mf",
+        b"spare",
+        described({"rail": RAIL}, shape="spare"),
+        into_model(kit.model_id),
+    )
+
+    assert later.question is None
+    assert later.project_id != kit.project_id
+    assert session.get_one(SlicerProject, kit.project_id).fingerprint == "kit"
+
+
+def test_the_whole_kit_is_no_new_version_of_a_spare_part_project(
+    importer: Importer, session_factory: sessionmaker[Session], session: Session
+) -> None:
+    kit = confirmed_kit(importer, session_factory, {"frame": FRAME, "rail": RAIL})
+    importer.one(
+        "spare_rail.3mf",
+        b"spare",
+        described({"rail": RAIL}, shape="spare"),
+        into_model(kit.model_id),
+    )
+
+    changed = importer.one(
+        "kit_v2.3mf",
+        b"kit-2",
+        described({"frame": FRAME, "rail": RAIL_2}, shape="kit-2"),
+        into_model(kit.model_id),
+    )
+
+    assert changed.question["kind"] == QuestionKind.NEW_REVISION
+    assert changed.question["project_id"] == str(kit.project_id)
+
+
+def sliced_then_changed_without_a_slice(
+    importer: Importer, session_factory: sessionmaker[Session], digest: str
+) -> tuple[Any, UUID]:
+    """The plate holds v2, while its current slice is still the one of v1."""
+    sliced = plate("1", objects=["a"], has_slice=True, printable=True, digest=digest)
+    first = importer.one("a.3mf", b"one", project(sliced))
+    v1 = first.revision_id
+    changed = importer.one(
+        "a.3mf",
+        b"two",
+        project(plate("1", objects=["a"]), shape="shape-2"),
+        into_model(first.model_id),
+    )
+    answer_new_revision(session_factory, changed)
+
+    return first, v1
+
+
+def test_a_current_slice_names_what_it_printed_after_an_unsliced_change(
+    importer: Importer, session_factory: sessionmaker[Session], session: Session
+) -> None:
+    digest = "a" * 64
+    first, v1 = sliced_then_changed_without_a_slice(importer, session_factory, digest)
+
+    (match,) = service.match_candidates(session, ExternalJobHint(None, payload_sha256=digest))
+
+    assert on_plates(session, first.model_id) != [{v1}]
+    assert match.exact
+    assert match.revision_ids == (v1,)
+
+
+def test_a_current_slice_with_unknown_contents_is_no_exact_match_once_the_plate_has_some(
+    importer: Importer, session_factory: sessionmaker[Session], session: Session
+) -> None:
+    digest = "a" * 64
+    sliced_then_changed_without_a_slice(importer, session_factory, digest)
+
+    with session_factory() as writer, writer.begin():
+        writer.scalars(select(Slice)).one().contents = None
+
+    (match,) = service.match_candidates(session, ExternalJobHint(None, payload_sha256=digest))
+
+    assert not match.exact
+
+
+def link_object(
+    session_factory: sessionmaker[Session], project_id: UUID, key: str, part_name: str
+) -> None:
+    choice = linking.PartChoice(part_name, 1, PartKind.NEEDED, (key,))
+
+    with session_factory() as writer, writer.begin():
+        linking.link_project(writer, OWNER, writer.get_one(SlicerProject, project_id), [choice])
+
+
+@pytest.mark.parametrize("changed_since", [False, True])
+def test_a_corrected_part_reaches_the_current_slice_only_if_the_shape_is_the_same(
+    importer: Importer,
+    session_factory: sessionmaker[Session],
+    session: Session,
+    changed_since: bool,
+) -> None:
+    digest = "a" * 64
+    sliced = plate("1", objects=["frame"], has_slice=True, printable=True, digest=digest)
+    kit = importer.one("kit.3mf", b"kit", project(sliced, plate("2", objects=["rail"])))
+    confirm_proposal(session_factory, kit)
+    frame = revision_of(session, kit.model_id, "frame")
+    session.rollback()
+
+    if changed_since:
+        unsliced = project(
+            plate("1", objects=["frame"]), plate("2", objects=["rail"]), shape="shape-2"
+        )
+        changed = importer.one("kit.3mf", b"kit-2", unsliced, into_model(kit.model_id))
+
+        with session_factory() as writer, writer.begin():
+            decisions.decide_revision(
+                writer, OWNER, changed.id, changed.version, decisions.RevisionAction.SAME
+            )
+
+    link_object(session_factory, kit.project_id, "frame", "rail")
+    rail = revision_of(session, kit.model_id, "rail")
+    (match,) = service.match_candidates(session, ExternalJobHint(None, payload_sha256=digest))
+
+    assert on_plates(session, kit.model_id)[0] == {rail}
+    assert match.exact
+    assert match.revision_ids == ((frame,) if changed_since else (rail,))

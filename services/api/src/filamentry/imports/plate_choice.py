@@ -43,6 +43,28 @@ def plates_to_choose(
     ]
 
 
+def is_certain(
+    session: Session, model_id: UUID, revision_id: UUID | None, choices: list[PlateRequirement]
+) -> bool:
+    """Whether the G-code can replace the slice of the only plate left without asking.
+
+    For an upload to a revision, a plate that also prints other parts, or whose contents nobody
+    knows, may well be another plate. Unknown contents are fine on the model's only plate.
+    """
+    if len(choices) != 1:
+        return False
+
+    contents = choices[0].contents
+
+    if revision_id is None:
+        return True
+
+    if not contents:
+        return len(plates_to_choose(session, model_id, None, None)) == 1
+
+    return all(content.revision_id == revision_id for content in contents)
+
+
 def plate_question(
     parsed_plate: ParsedPlate, file_name: str, plates: list[PlateRequirement]
 ) -> dict[str, Any]:
