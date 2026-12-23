@@ -1,14 +1,14 @@
-import { computed, signal } from '@angular/core';
+import { computed, signal, untracked } from '@angular/core';
 import { Observable, defer, firstValueFrom } from 'rxjs';
 
 import { RequestKey } from '../../../../core/api/idempotency';
 import { ApiProblem } from '../../../../core/api/problem';
 import { withAnswerLimit } from '../../../../core/saves/answer-limit';
 import { PendingSaves } from '../../../../core/saves/pending-saves';
-import { combinedWithNewest, isStale, needsSignIn } from '../../../../core/saves/save-rules';
+import { isStale, keepsChanging, needsSignIn } from '../../../../core/saves/save-rules';
 import { SaveEnd, TrackedSave } from '../../../../core/saves/tracked-save';
+import { AnsweredQuestion, NewerVersionQuestion, afterNewerVersion } from './conflict-question';
 import {
-  ConflictQuestion,
   CurrentRecord,
   EditFormOptions,
   LoadedRecord,
@@ -16,15 +16,15 @@ import {
   SaveRequest,
 } from './edit-form-types';
 import { DraftSave, draftSaveOf } from './form-drafts';
-import { isSame, keysOf, mergeChanges } from './merge';
+import { isSame, keysOf } from './merge';
 
 export interface SaveAttempt<Model> extends LoadedRecord<Model> {
   /** The values this save starts from. */
   base: Model;
   notUsed: Partial<Model> | null;
 
-  /** "Use the other": the form ends in another way than after a normal save. */
-  keepsOther: boolean;
+  /** The answer it carries out. It goes along until it is saved, so that nothing can lose it. */
+  answered: AnsweredQuestion<Model> | null;
 }
 
 /** One attempt under way or without an answer, with the key it was sent with. */
@@ -39,21 +39,17 @@ export interface UnsentSave<Model> {
   key: string;
 }
 
-/** The record as it is now, combined with what was typed: the next save starts from it. */
-export interface CombinedRecord<Model> {
-  values: Model;
-  current: CurrentRecord<Model>;
-}
-
 export type SaveResult<Model, Saved> =
   | { kind: 'saved'; saved: Saved; attempt: SaveAttempt<Model> }
   | { kind: 'removed' }
-  | { kind: 'failed'; problem: ApiProblem; newest?: CombinedRecord<Model> }
+  | { kind: 'mistakes'; attempt: SaveAttempt<Model> }
+  | { kind: 'asking'; question: NewerVersionQuestion<Model> }
   | {
-      kind: 'asking';
-      question: ConflictQuestion<Model>;
-      current: CurrentRecord<Model>;
-      attempt: SaveAttempt<Model>;
+      kind: 'failed';
+      problem: ApiProblem;
+
+      /** Not sent any more, but it starts from the newest version. */
+      next?: SaveAttempt<Model>;
     };
 
 interface SaveRunEvents<Model, Saved> {
@@ -61,12 +57,15 @@ interface SaveRunEvents<Model, Saved> {
   ended: (result: SaveResult<Model, Saved>, isLate: boolean) => SaveOutcome;
 
   /** A newer version had changes in other fields, and is saved now with the owner's on top. */
-  combined: (newest: CombinedRecord<Model>) => void;
+  combined: (attempt: SaveAttempt<Model>) => void;
+
+  /** Whether combined values pass the checks of the form. */
+  accepts: (values: Model) => boolean;
 }
 
 type SaveRunOptions<Model extends object, Saved> = Pick<
   EditFormOptions<Model, Saved>,
-  'fields' | 'send' | 'hasOwnLimit' | 'readStored' | 'readCurrent'
+  'fields' | 'groups' | 'send' | 'hasOwnLimit' | 'readStored' | 'readCurrent' | 'neverCombines'
 >;
 
 /** Another device can win again between reading and saving, but not forever: then the app stops. */
@@ -77,8 +76,8 @@ const MOST_REFUSALS = 4;
  * open, with its key, until its result is known; only then can other values go out, with a new key.
  *
  * When the server refuses because of a newer version, it reads that version and combines what only
- * one side changed and saves again; about the rest the owner is asked. It changes nothing in the
- * form itself.
+ * one side changed and saves again; about the rest the owner is asked. An answer stays with its save
+ * through all of that. It changes nothing in the form itself.
  */
 export class SaveRun<Model extends object, Saved> {
   private readonly key = new RequestKey();
@@ -98,18 +97,14 @@ export class SaveRun<Model extends object, Saved> {
   /** The owner pressed Save and still waits for the result. */
   private isAwaited = false;
 
-  /** To notice that everything was discarded since the open save began. */
+  /** To notice that everything was discarded since the form opened. */
   private readonly discardsBefore = signal(0);
 
   /** Somebody waits for the answer. */
   readonly saving = this.isSaving.asReadonly();
 
-  /** The person chose to lose the open save, for example by signing out. Then `release` it. */
-  readonly isForgotten = computed(() => {
-    const open = this.current();
-
-    return open !== null && this.pending.discards() !== this.discardsBefore();
-  });
+  /** The person chose to lose everything by signing out, also without an open save. */
+  readonly isForgotten = computed(() => this.pending.discards() !== this.discardsBefore());
 
   /** Nobody knows whether the open save worked, also while it is sent a second time. */
   readonly noAnswer = computed(() => {
@@ -122,10 +117,12 @@ export class SaveRun<Model extends object, Saved> {
     private readonly options: SaveRunOptions<Model, Saved>,
     private readonly pending: PendingSaves,
     private readonly events: SaveRunEvents<Model, Saved>,
-  ) {}
+  ) {
+    this.discardsBefore.set(untracked(pending.discards));
+  }
 
   run(attempt: SaveAttempt<Model>): Promise<SaveOutcome> {
-    if (this.isSaving() || this.current()) {
+    if (this.isSaving() || this.current() || this.isForgotten()) {
       return Promise.resolve('busy');
     }
 
@@ -154,7 +151,6 @@ export class SaveRun<Model extends object, Saved> {
     const mayRepeat = !open.save.hasEnded && open.save.canRepeat;
 
     this.current.set(open);
-    this.discardsBefore.set(this.pending.discards());
     this.settled = open.save.ended.then((end) => this.settle(open, end, mayRepeat));
   }
 
@@ -186,6 +182,7 @@ export class SaveRun<Model extends object, Saved> {
 
     this.current.set(null);
     this.isSaving.set(false);
+    this.discardsBefore.set(this.pending.discards());
 
     return open;
   }
@@ -194,10 +191,6 @@ export class SaveRun<Model extends object, Saved> {
   startOver(): void {
     this.key.reset();
     this.refusedForSignIn.set(null);
-  }
-
-  merge(base: Model, mine: Model, theirs: Model) {
-    return mergeChanges(this.options.fields, { base, mine, theirs });
   }
 
   private start(attempt: SaveAttempt<Model>): Promise<SaveOutcome> {
@@ -211,10 +204,13 @@ export class SaveRun<Model extends object, Saved> {
   }
 
   private async send(open: OpenSave<Model, Saved>): Promise<SaveOutcome> {
+    // Read now: a newer version can start the next save before this one's answer gets here.
+    const { settled } = this;
+
     this.isSaving.set(true);
 
     if (await open.save.send()) {
-      return this.settled;
+      return settled;
     }
 
     if (this.hasLetGoOf(open)) {
@@ -254,9 +250,10 @@ export class SaveRun<Model extends object, Saved> {
       this.waitForSignIn({ attempt, key: save.key });
     }
 
-    const { readCurrent } = this.options;
+    const { readCurrent, neverCombines } = this.options;
+    const mayCombine = isStale(problem) && !neverCombines && attempt.version !== null;
 
-    if (!isStale(problem) || !readCurrent || attempt.version === null) {
+    if (!mayCombine || !readCurrent) {
       return this.finish({ kind: 'failed', problem });
     }
 
@@ -281,24 +278,27 @@ export class SaveRun<Model extends object, Saved> {
     refusal: ApiProblem,
     mayRepeat: boolean,
   ): Promise<SaveOutcome> | SaveOutcome {
-    const { changedAt, values, version } = current;
-    const { conflicts, merged } = this.merge(attempt.base, attempt.values, values);
+    const step = afterNewerVersion(this.options, attempt, current);
 
-    if (conflicts.length > 0) {
-      return this.finish({ kind: 'asking', question: { conflicts, changedAt }, current, attempt });
+    if (step.kind === 'ask') {
+      return this.finish({ kind: 'asking', question: step.question });
     }
 
-    const newest = { values: merged, current };
+    const next = step.attempt;
 
     this.refusals++;
 
     if (!mayRepeat || this.refusals >= MOST_REFUSALS) {
-      return this.finish({ kind: 'failed', problem: combinedWithNewest(refusal), newest });
+      return this.finish({ kind: 'failed', problem: keepsChanging(refusal), next });
     }
 
-    this.events.combined(newest);
+    if (!this.events.accepts(next.values)) {
+      return this.finish({ kind: 'mistakes', attempt: next });
+    }
 
-    return this.start({ ...attempt, values: merged, base: values, version });
+    this.events.combined(next);
+
+    return this.start(next);
   }
 
   /** The form closed, so something else follows this save now; or the owner discarded it. */

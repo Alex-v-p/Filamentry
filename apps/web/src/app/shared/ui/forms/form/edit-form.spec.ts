@@ -3,6 +3,7 @@ import { validate } from '@angular/forms/signals';
 import { NEVER, Observable, of, throwError } from 'rxjs';
 
 import { ApiProblem } from '../../../../core/api/problem';
+import { PendingSaves } from '../../../../core/saves/pending-saves';
 import { fakeSaving } from '../../../../core/saves/save-testing';
 import { UnsavedChanges } from '../../surface';
 import { typedMistake } from '../fields/field-base';
@@ -76,6 +77,22 @@ function createServer() {
 
   return server;
 }
+
+/** As "Sign out anyway" does: the session is over before the forms are told. */
+function signOut(): void {
+  session.set('signed_out');
+  TestBed.inject(UnsavedChanges).discardAll();
+  TestBed.inject(PendingSaves).discardAll();
+  TestBed.tick();
+}
+
+/** A check of two fields that don't form a group. */
+const noNotesWithSleeve: EditFormOptions<Values, Server>['rules'] = (path) =>
+  validate(path.notes, ({ value, valueOf }) =>
+    value() !== '' && valueOf(path.name) === 'Sleeve'
+      ? { kind: 'no-notes', message: 'A sleeve has no notes.' }
+      : null,
+  );
 
 function setup(overrides: Partial<EditFormOptions<Values, Server>> = {}) {
   const server = createServer();
@@ -288,8 +305,8 @@ describe('createEditForm', () => {
 
       expect(await form.save()).toBe('failed');
       expect(server.requests).toHaveLength(4);
-      expect(form.problem()?.code).toBe('changed_elsewhere');
-      expect(form.problem()?.detail).not.toContain('Reload');
+      expect(form.problem()?.code).toBe('keeps_changing');
+      expect(new Set(server.requests.map((request) => request.idempotencyKey)).size).toBe(4);
       expect(form.changed()).toBe(true);
 
       isBusy = false;
@@ -361,6 +378,167 @@ describe('createEditForm', () => {
       expect(server.requests.at(-1)).toMatchObject({ changes: {}, notUsed: { name: 'Mine' } });
       expect(form.changed()).toBe(false);
       expect(form.savedAt()).not.toBeNull();
+    });
+
+    it('asks again when the value changed again before "Use the other" was sent', async () => {
+      const { form, server, type } = setup();
+
+      type({ name: 'Mine' });
+      server.changeElsewhere({ name: 'Second' });
+      await form.save();
+      server.changeElsewhere({ name: 'Third' });
+
+      expect(await form.useOther()).toBe('asking');
+      expect(form.question()?.conflicts).toMatchObject([
+        { mine: 'Mine', theirs: 'Third', before: 'Second' },
+      ]);
+      expect(await form.useOther()).toBe('kept_other');
+      expect(server.record.values.name).toBe('Third');
+      expect(server.requests.at(-1)?.notUsed).toEqual({ name: 'Mine' });
+    });
+
+    it('asks about everything in question again when one of the values changed again', async () => {
+      const { form, server, type } = setup();
+
+      type({ name: 'Mine', notes: 'Mine' });
+      server.changeElsewhere({ name: 'Second', notes: 'Theirs' });
+      await form.save();
+      server.changeElsewhere({ name: 'Third' });
+
+      expect(await form.useMine()).toBe('asking');
+      expect(form.question()?.conflicts).toMatchObject([
+        { key: 'name', mine: 'Mine', theirs: 'Third' },
+        { key: 'notes', mine: 'Mine', theirs: 'Theirs' },
+      ]);
+      expect(await form.useMine()).toBe('saved');
+      expect(server.requests.at(-1)?.notUsed).toEqual({ name: 'Third', notes: 'Theirs' });
+    });
+
+    it.each([
+      { choice: 'useMine', outcome: 'saved', name: 'Mine', notUsed: 'Theirs' },
+      { choice: 'useOther', outcome: 'kept_other', name: 'Theirs', notUsed: 'Mine' },
+    ] as const)(
+      'keeps the question when other fields keep changing after $choice',
+      async ({ choice, outcome, name, notUsed }) => {
+        let isBusy = false;
+        const { form, server, type } = setup({
+          send: (request) => {
+            if (isBusy) {
+              server.changeElsewhere({ notes: `Theirs ${server.record.version}` });
+            }
+
+            return server.save(request);
+          },
+        });
+
+        type({ name: 'Mine' });
+        server.changeElsewhere({ name: 'Theirs' });
+        await form.save();
+        isBusy = true;
+
+        expect(await form[choice]()).toBe('failed');
+        expect(form.problem()?.code).toBe('keeps_changing');
+        expect(form.question()?.conflicts).toMatchObject([{ mine: 'Mine', theirs: 'Theirs' }]);
+        expect(form.values().name).toBe('Mine');
+
+        isBusy = false;
+        expect(await form[choice]()).toBe(outcome);
+        expect(server.requests.at(-1)?.notUsed).toEqual({ name: notUsed });
+        expect(server.record.values).toMatchObject({ name, notes: 'Theirs 5' });
+      },
+    );
+
+    it('asks nothing when the other device now has the same value', async () => {
+      const { form, server, type } = setup();
+
+      type({ name: 'Mine' });
+      server.changeElsewhere({ name: 'Theirs' });
+      await form.save();
+      server.changeElsewhere({ name: 'Mine' });
+
+      expect(await form.useMine()).toBe('saved');
+      expect(server.requests.at(-1)).toMatchObject({ changes: {}, notUsed: null });
+    });
+
+    it('asks when a field changed there between two saves of its own', async () => {
+      let tries = 0;
+      const { form, server, type } = setup({
+        send: (request) => {
+          tries += 1;
+          server.changeElsewhere(tries === 1 ? { notes: 'Theirs' } : { name: 'Theirs' });
+
+          return server.save(request);
+        },
+      });
+
+      type({ name: 'Mine' });
+
+      expect(await form.save()).toBe('asking');
+      expect(server.requests).toHaveLength(2);
+      expect(form.question()?.conflicts).toMatchObject([{ mine: 'Mine', theirs: 'Theirs' }]);
+    });
+
+    it('checks the combined values, shows the mistake and sends nothing', async () => {
+      const { form, server, type } = setup({ rules: noNotesWithSleeve });
+
+      type({ name: 'Sleeve' });
+      server.changeElsewhere({ notes: 'Theirs' });
+
+      expect(await form.save()).toBe('invalid');
+      expect(server.requests).toHaveLength(1);
+      expect(form.values()).toMatchObject({ name: 'Sleeve', notes: 'Theirs' });
+      expect(form.mistakes()).toHaveLength(1);
+
+      type({ notes: '' });
+      expect(await form.save()).toBe('saved');
+      expect(server.record.values).toMatchObject({ name: 'Sleeve', notes: '' });
+    });
+
+    it.each([
+      { choice: 'useMine', mine: 'Sleeve', theirs: 'Theirs', outcome: 'saved' },
+      { choice: 'useOther', mine: 'Mine', theirs: 'Sleeve', outcome: 'kept_other' },
+    ] as const)(
+      'still passes on the value not used after a mistake in what $choice combined',
+      async ({ choice, mine, theirs, outcome }) => {
+        const { form, server, type } = setup({ rules: noNotesWithSleeve });
+
+        type({ name: mine });
+        server.changeElsewhere({ name: theirs, notes: 'Theirs' });
+        await form.save();
+
+        // With "Use the other" the mistake is only in the values of the other device.
+        expect(await form[choice]()).toBe('invalid');
+        expect(server.requests).toHaveLength(1);
+        expect(form.changed()).toBe(true);
+
+        type({ notes: '' });
+        expect(await form.save()).toBe(outcome);
+        expect(server.record.values).toMatchObject({ name: 'Sleeve', notes: '' });
+        expect(server.requests.at(-1)?.notUsed).toEqual({
+          name: choice === 'useMine' ? theirs : mine,
+        });
+      },
+    );
+
+    it('shows the refusal and nothing else in a form that never combines', async () => {
+      const readCurrent = vi.fn(() => NEVER);
+      const { form, server, type } = setup({ neverCombines: true, readCurrent });
+
+      type({ name: 'Mine' });
+      server.changeElsewhere({ name: 'Theirs' });
+
+      expect(await form.save()).toBe('failed');
+      expect(form.problem()).toMatchObject({
+        code: 'changed_elsewhere',
+        detail: 'Reload and try again.',
+      });
+      expect(server.requests).toHaveLength(1);
+      expect(readCurrent).not.toHaveBeenCalled();
+      expect(form.values().name).toBe('Mine');
+
+      form.refresh(server.record);
+      expect(form.changedElsewhere()).toBeNull();
+      expect(form.question()).toBeNull();
     });
 
     it('takes the question back when typing goes on', async () => {
@@ -541,6 +719,38 @@ describe('createEditForm', () => {
 
       expect(reopened.values()).toMatchObject({ name: 'Sleeve', password: '' });
       expect(reopened.changed()).toBe(true);
+      expect(sessionStorage).toHaveLength(0);
+    });
+
+    it('drops what is typed in a form whose record is gone, when the owner signs out', async () => {
+      const { form, type } = setup({ send: () => throwError(() => refused('not_found', 404)) });
+
+      type({ name: 'Sleeve' });
+      expect(await form.save()).toBe('gone');
+
+      signOut();
+
+      expect(sessionStorage).toHaveLength(0);
+      expect(form.values().name).toBe('Split Ethernet sleeve');
+    });
+
+    it('drops the draft of a form that never opened again, when the owner signs out', () => {
+      const { type } = setup();
+
+      type({ name: 'Sleeve' });
+      session.set('signed_out');
+      TestBed.tick();
+      TestBed.resetTestingModule();
+
+      const saving = fakeSaving();
+
+      session = saving.session;
+      TestBed.configureTestingModule({ providers: saving.providers });
+      setup({ id: 'another-form' });
+      TestBed.tick();
+      expect(sessionStorage).toHaveLength(1);
+
+      signOut();
       expect(sessionStorage).toHaveLength(0);
     });
 

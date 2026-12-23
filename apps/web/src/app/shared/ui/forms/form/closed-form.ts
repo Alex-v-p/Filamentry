@@ -84,9 +84,24 @@ export function takeOver<Model extends object, Saved>(
 
 /** What isn't kept, such as a password, is as in a form that just opened. */
 function completeAttempt<Model>(start: Model, attempt: SaveAttempt<Model>): SaveAttempt<Model> {
+  const complete = (values: Model): Model => ({ ...start, ...values });
+  const { answered } = attempt;
+
   return {
     ...attempt,
-    values: { ...start, ...attempt.values },
-    base: { ...start, ...attempt.base },
+    values: complete(attempt.values),
+    base: complete(attempt.base),
+    answered: answered && {
+      ...answered,
+      question: {
+        ...answered.question,
+        base: complete(answered.question.base),
+        mine: complete(answered.question.mine),
+        current: {
+          ...answered.question.current,
+          values: complete(answered.question.current.values),
+        },
+      },
+    },
   };
 }

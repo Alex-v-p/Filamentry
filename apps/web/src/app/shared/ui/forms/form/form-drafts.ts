@@ -2,6 +2,8 @@ import { Injectable, effect, inject } from '@angular/core';
 
 import { survivesJson } from '../../../../core/api/idempotency';
 import { SessionStore } from '../../../../core/auth/session-store';
+import { PendingSaves } from '../../../../core/saves/pending-saves';
+import type { AnsweredQuestion } from './conflict-question';
 import { LoadedRecord } from './edit-form-types';
 import { FieldDescriptions, isNewerVersion, keysOf } from './merge';
 import type { SaveAttempt, UnsentSave } from './save-run';
@@ -39,6 +41,15 @@ export class FormDrafts {
   private readonly session = inject(SessionStore);
 
   constructor() {
+    const { discards } = inject(PendingSaves);
+
+    // Signing out also drops what a form left behind that didn't open again since the last sign-in.
+    effect(() => {
+      if (discards() > 0) {
+        this.forgetAll();
+      }
+    });
+
     effect((onCleanup) => {
       if (this.session.state() !== 'signed_in') {
         return;
@@ -155,6 +166,27 @@ export function keptAttempt<Model>(
     values: withoutSecrets(fields, attempt.values) as Model,
     base: withoutSecrets(fields, attempt.base) as Model,
     notUsed: attempt.notUsed && withoutSecrets(fields, attempt.notUsed as Model),
+    answered: attempt.answered && keptAnswer(fields, attempt.answered),
+  };
+}
+
+function keptAnswer<Model>(
+  fields: FieldDescriptions<Model>,
+  { question, choice }: AnsweredQuestion<Model>,
+): AnsweredQuestion<Model> {
+  const { base, mine, current, conflicts, changedAt, unreadable } = question;
+
+  return {
+    choice,
+    question: {
+      base: withoutSecrets(fields, base) as Model,
+      mine: withoutSecrets(fields, mine) as Model,
+      current: { ...current, values: withoutSecrets(fields, current.values) as Model },
+      // These hold the values as text.
+      conflicts: conflicts.filter(({ keys }) => keys.every((key) => !fields[key].secret)),
+      changedAt,
+      unreadable,
+    },
   };
 }
 

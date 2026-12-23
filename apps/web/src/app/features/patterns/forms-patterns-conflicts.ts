@@ -22,6 +22,7 @@ const NAME_QUESTION: ConflictQuestion<never> = {
   conflicts: [
     {
       key: 'name',
+      keys: ['name'],
       label: 'Name',
       noun: 'the name',
       plural: false,
@@ -37,6 +38,7 @@ const HOURS_QUESTION: ConflictQuestion<never> = {
   conflicts: [
     {
       key: 'hours',
+      keys: ['hours'],
       label: 'Hours',
       noun: 'the hours',
       plural: true,

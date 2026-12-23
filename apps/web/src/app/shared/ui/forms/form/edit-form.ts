@@ -14,13 +14,21 @@ import {
   SaveOutcome,
 } from './edit-form-types';
 import { FormContents, closedForm, takeOver } from './closed-form';
-import { OpenQuestion, mineAttempt, otherAttempt } from './conflict-question';
+import {
+  AnsweredQuestion,
+  NewerVersionQuestion,
+  OpenQuestion,
+  attemptAfterMistakes,
+  attemptFor,
+  questionAbout,
+} from './conflict-question';
 import { FormDrafts, draftOf, withDraft } from './form-drafts';
 import {
+  acceptsValues,
   createRefusals,
   formMistakes,
+  hasMistakesWith,
   hasUnreadableText,
-  haveMistakes,
   unreadableText,
 } from './form-mistakes';
 import {
@@ -30,11 +38,14 @@ import {
   isSameRecord,
   joinNouns,
   keysOf,
+  showTyped,
   trimmedValues,
 } from './merge';
-import { CombinedRecord, SaveResult, SaveRun } from './save-run';
+import { SaveAttempt, SaveResult, SaveRun } from './save-run';
 
 const SLOW_AFTER_MS = 10_000;
+
+type Failed<Model, Saved> = Extract<SaveResult<Model, Saved>, { kind: 'failed' }>;
 
 /**
  * One form from open to saved (P7), on top of Angular's signal forms. Bind `fields.name` with
@@ -62,6 +73,9 @@ export function createEditForm<Model extends object, Saved = unknown>(
 
   const asked = signal<OpenQuestion<Model> | null>(null);
   const newer = signal<CurrentRecord<Model> | null>(start.newer);
+
+  /** The answer whose save found a mistake: the next save still carries it out. */
+  const unsentAnswer = signal<AnsweredQuestion<Model> | null>(null);
   const attempts = signal(0);
   const lateMistakes = signal(0);
   const slow = signal(false);
@@ -75,12 +89,13 @@ export function createEditForm<Model extends object, Saved = unknown>(
   const refusals = createRefusals(options.fields, model);
   const saveRun = new SaveRun<Model, Saved>(options, pending, {
     ended: showResult,
-    combined: (newest) => {
-      // An answered question stays until the save has worked.
-      if (!asked()) {
-        startFromCombined(newest);
+    combined: (attempt) => {
+      // The question stays until its answer is saved, and the fields as they were typed with it.
+      if (!asked() && !attempt.answered) {
+        startFromCombined(attempt);
       }
     },
+    accepts: (values) => acceptsValues(fields, model, values),
   });
   const { saving, noAnswer } = saveRun;
   let lastField: HTMLElement | null = null;
@@ -99,7 +114,9 @@ export function createEditForm<Model extends object, Saved = unknown>(
 
   const trimmed = computed(() => trimmedValues(options.fields, model()));
 
-  const changed = computed(() => changedKeys().length > 0 || reopened() || noAnswer());
+  const changed = computed(
+    () => changedKeys().length > 0 || reopened() || noAnswer() || unsentAnswer() !== null,
+  );
 
   const changedNouns = computed(() => changedKeys().map((key) => options.fields[key].noun));
 
@@ -120,16 +137,21 @@ export function createEditForm<Model extends object, Saved = unknown>(
     return whatStays ? `${sentence} ${whatStays}` : sentence;
   });
 
-  const changedElsewhere = computed<ConflictQuestion<Model> | null>(() => {
+  const changedElsewhere = computed<NewerVersionQuestion<Model> | null>(() => {
     const current = newer();
 
-    if (!current) {
+    if (!current || options.neverCombines) {
       return null;
     }
 
-    const { conflicts } = saveRun.merge(base().values, trimmed(), current.values);
+    const question = questionAbout(options, {
+      base: base().values,
+      mine: trimmed(),
+      current,
+      unreadable: [],
+    });
 
-    return conflicts.length > 0 ? { conflicts, changedAt: current.changedAt } : null;
+    return question.conflicts.length > 0 ? question : null;
   });
 
   /** Nothing may replace the values of a save that is still open. */
@@ -143,15 +165,18 @@ export function createEditForm<Model extends object, Saved = unknown>(
     problem.set(null);
     newer.set(null);
     asked.set(null);
+    unsentAnswer.set(null);
     reopened.set(false);
     saveRun.startOver();
   }
 
   /** The newest version, with what the owner changed on top of it. */
-  function startFromCombined({ values, current }: CombinedRecord<Model>): void {
+  function startFromCombined(attempt: SaveAttempt<Model>): void {
+    asked.set(null);
     newer.set(null);
-    base.set({ values: current.values, version: current.version });
-    model.set(values);
+    unsentAnswer.set(attempt.answered);
+    base.set({ values: attempt.base, version: attempt.version });
+    model.set(attempt.values);
   }
 
   function load(record: LoadedRecord<Model>): void {
@@ -160,29 +185,18 @@ export function createEditForm<Model extends object, Saved = unknown>(
     }
   }
 
-  function ask(
-    question: ConflictQuestion<Model>,
-    current: CurrentRecord<Model>,
-    mine: Model,
-    startedFrom: Model,
-  ): void {
-    const unreadable = keys.filter((key) => hasUnreadableText(fields, key));
+  function ask(question: NewerVersionQuestion<Model>): void {
+    const unreadable = keys.filter(
+      (key) => hasUnreadableText(fields, key) || question.unreadable.includes(key),
+    );
 
     // An unreadable text is a change too, although its value looks unknown.
     const conflicts = question.conflicts.map((conflict) => ({
       ...conflict,
-      mine: unreadableText(fields, conflict.key) ?? conflict.mine,
+      mine: showTyped(options, conflict, question.mine, (key) => unreadableText(fields, key)),
     }));
 
-    asked.set({
-      ...question,
-      conflicts,
-      current,
-      mine,
-      base: startedFrom,
-      typed: model(),
-      unreadable,
-    });
+    asked.set({ ...question, conflicts, typed: model(), unreadable });
   }
 
   function dismissQuestion(): void {
@@ -232,24 +246,34 @@ export function createEditForm<Model extends object, Saved = unknown>(
     }
 
     if (result.kind === 'asking') {
-      const { question, current, attempt } = result;
-
-      ask(question, current, attempt.values, attempt.base);
+      ask(result.question);
       return 'asking';
     }
 
-    if (result.newest) {
-      asked.set(null);
-      startFromCombined(result.newest);
-    }
-
-    const outcome = fail(result.problem);
+    const outcome = result.kind === 'mistakes' ? showCombined(result.attempt) : failWith(result);
 
     if (outcome === 'invalid' && isLate) {
       lateMistakes.update((count) => count + 1);
     }
 
     return outcome;
+  }
+
+  /** The combined values have a mistake, so they are in the fields now and nothing was sent. */
+  function showCombined(attempt: SaveAttempt<Model>): SaveOutcome {
+    startFromCombined(attempt);
+
+    return showMistakes();
+  }
+
+  function failWith({ problem: failure, next }: Failed<Model, Saved>): SaveOutcome {
+    if (next?.answered) {
+      ask(next.answered.question);
+    } else if (next) {
+      startFromCombined(next);
+    }
+
+    return fail(failure);
   }
 
   function showSaved({
@@ -260,7 +284,7 @@ export function createEditForm<Model extends object, Saved = unknown>(
     savedAt.set(new Date(Date.now() + serverClock.offsetMs()).toISOString());
 
     // The page says "Kept the value from the other device" instead of what `onSaved` says.
-    if (attempt.keepsOther) {
+    if (attempt.answered?.choice === 'other') {
       options.onKeptOther?.();
       return 'kept_other';
     }
@@ -283,6 +307,12 @@ export function createEditForm<Model extends object, Saved = unknown>(
       return showMistakes();
     }
 
+    const answered = unsentAnswer();
+
+    if (answered) {
+      return saveRun.run(attemptAfterMistakes(options, answered, trimmed()));
+    }
+
     const { values, version } = base();
 
     return saveRun.run({
@@ -290,7 +320,7 @@ export function createEditForm<Model extends object, Saved = unknown>(
       base: values,
       version,
       notUsed: null,
-      keepsOther: false,
+      answered: null,
     });
   }
 
@@ -306,28 +336,19 @@ export function createEditForm<Model extends object, Saved = unknown>(
       return 'busy';
     }
 
-    const { conflicts, mine, current } = question;
-    const { merged } = saveRun.merge(question.base, mine, current.values);
-
     refusals.clear();
     problem.set(null);
 
-    if (choice === 'mine') {
-      return fields().invalid() ? showMistakes() : saveRun.run(mineAttempt(question, merged));
+    const attempt = attemptFor(options, { question, choice });
+
+    if (hasMistakesWith(attempt, options.fields, fields)) {
+      return showMistakes();
     }
 
-    const attempt = otherAttempt(question, merged);
-
-    // A mistake in a value that the other one replaces doesn't matter any more.
-    const replaced = new Set<string>(conflicts.map(({ key }) => key));
-    const ownKeys = keys.filter(
-      (key) =>
-        !replaced.has(key) &&
-        (isSame(options.fields, key, attempt.values, mine) || hasUnreadableText(fields, key)),
-    );
-
-    // Also sent when nothing else changed: the server writes the value that wasn't used to Activity.
-    return haveMistakes(fields, ownKeys) ? showMistakes() : saveRun.run(attempt);
+    // Also sent when nothing changed: the server writes the value that wasn't used to Activity.
+    return acceptsValues(fields, model, attempt.values)
+      ? saveRun.run(attempt)
+      : showCombined(attempt);
   }
 
   // Before the drafts: what the owner chose to lose may not come back after signing in.
@@ -420,11 +441,10 @@ export function createEditForm<Model extends object, Saved = unknown>(
 
     /** "Show" in the note of P10.12. */
     showChangedElsewhere(): void {
-      const current = newer();
       const question = changedElsewhere();
 
-      if (current && question) {
-        ask(question, current, trimmed(), base().values);
+      if (question) {
+        ask(question);
       }
     },
 
@@ -482,11 +502,15 @@ export function createEditForm<Model extends object, Saved = unknown>(
 
   /** Nothing typed is lost: a save without a result, or known not to be saved, goes on elsewhere. */
   function close(): void {
-    const isKept = reopened();
     const isForgotten = saveRun.isForgotten();
     const open = saveRun.release();
 
-    if ((open && !isForgotten) || (!open && isKept)) {
+    if (isForgotten) {
+      drafts.forget(id);
+      return;
+    }
+
+    if (open || reopened()) {
       pending.keep(
         closedForm(options, {
           values: model(),

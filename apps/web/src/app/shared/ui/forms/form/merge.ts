@@ -24,8 +24,42 @@ export type FieldDescriptions<Model> = {
   [Key in keyof Model & string]: FieldDescription<Model[Key]>;
 };
 
+/**
+ * Fields that only make sense together, such as a start and its end. They count as one field when
+ * two devices changed them, so that no mix is saved that nobody entered.
+ *
+ * Parts that are one value already count as one, without a group: a day with its time, a colour with
+ * its code, the rows of a list. So a form with hours per kind of day has a field for each kind.
+ */
+export interface FieldGroup<Model> {
+  keys: readonly (keyof Model & string)[];
+
+  /** What the group is called: "Hours". */
+  label: string;
+
+  /** In a sentence: "the hours". */
+  noun: string;
+
+  /** "were changed" instead of "was changed". */
+  plural?: boolean;
+
+  /** All its values in words, "18:00 to 09:00". By default every field with its label. */
+  show?: (values: Model) => string;
+}
+
+/** The fields of a form, and which of them belong together. */
+export interface FormShape<Model> {
+  fields: FieldDescriptions<Model>;
+  groups?: readonly FieldGroup<Model>[];
+}
+
+/** One field, or one group, that both sides changed. */
 export interface FieldConflict<Model> {
+  /** The first field. */
   key: keyof Model & string;
+
+  /** Every field of the group; one for a field on its own. */
+  keys: readonly (keyof Model & string)[];
   label: string;
   noun: string;
   plural: boolean;
@@ -64,12 +98,11 @@ export function isSameRecord<Model>(
   return keysOf(fields).every((key) => isSame(fields, key, first, second));
 }
 
-/** The values of the fields in question. */
-export function pickConflicting<Model>(
+export function pickValues<Model>(
   values: Model,
-  conflicts: readonly FieldConflict<Model>[],
+  keys: readonly (keyof Model & string)[],
 ): Partial<Model> {
-  return Object.fromEntries(conflicts.map(({ key }) => [key, values[key]])) as Partial<Model>;
+  return Object.fromEntries(keys.map((key) => [key, values[key]])) as Partial<Model>;
 }
 
 /** Names go without the spaces around them, also when the field was never left. */
@@ -89,40 +122,101 @@ export function isNewerVersion(version: number | null, than: number | null): boo
   return version !== null && (than === null || version > than);
 }
 
-/** Combines what only one side changed; what both changed differently is left to the owner. */
+/**
+ * Combines what only one side changed; what both changed differently is left to the owner. A group
+ * is taken as a whole from one side.
+ */
 export function mergeChanges<Model>(
-  fields: FieldDescriptions<Model>,
+  shape: FormShape<Model>,
   { base, mine, theirs }: MergeInput<Model>,
 ): { merged: Model; conflicts: FieldConflict<Model>[] } {
   const merged = { ...theirs };
   const conflicts: FieldConflict<Model>[] = [];
 
-  for (const key of keysOf(fields)) {
-    const isMineChanged = !isSame(fields, key, mine, base);
-    const isTheirsChanged = !isSame(fields, key, theirs, base);
+  for (const group of groupsOf(shape)) {
+    const { keys, label, noun, plural = false } = group;
+    const isSameGroup = (first: Model, second: Model) =>
+      keys.every((key) => isSame(shape.fields, key, first, second));
 
-    if (!isMineChanged) {
+    if (isSameGroup(mine, base)) {
       continue;
     }
 
-    merged[key] = mine[key];
+    Object.assign(merged as object, pickValues(mine, keys));
 
-    if (isTheirsChanged && !isSame(fields, key, mine, theirs)) {
-      const { label, noun, plural = false, show = showValue } = fields[key];
-
+    if (!isSameGroup(theirs, base) && !isSameGroup(mine, theirs)) {
       conflicts.push({
-        key,
+        key: keys[0],
+        keys,
         label,
         noun,
         plural,
-        mine: show(mine[key]),
-        theirs: show(theirs[key]),
-        before: show(base[key]),
+        mine: showGroup(shape, group, mine),
+        theirs: showGroup(shape, group, theirs),
+        before: showGroup(shape, group, base),
       });
     }
   }
 
   return { merged, conflicts };
+}
+
+/** The owner's side of a conflict, with the text of fields that can't be read as it was typed. */
+export function showTyped<Model>(
+  { fields }: FormShape<Model>,
+  { keys, mine }: FieldConflict<Model>,
+  values: Model,
+  unreadableText: (key: string) => string | null,
+): string {
+  if (keys.every((key) => unreadableText(key) === null)) {
+    return mine;
+  }
+
+  return showFields(fields, keys, (key) => unreadableText(key) ?? showField(fields, key, values));
+}
+
+/** Every field is in one group; most are alone in theirs. In the order of the fields on screen. */
+function groupsOf<Model>({ fields, groups = [] }: FormShape<Model>): readonly FieldGroup<Model>[] {
+  return keysOf(fields).flatMap((key): FieldGroup<Model>[] => {
+    const group = groups.find(({ keys }) => keys.includes(key));
+
+    if (!group) {
+      const { label, noun, plural } = fields[key];
+
+      return [{ keys: [key], label, noun, plural }];
+    }
+
+    return group.keys[0] === key ? [group] : [];
+  });
+}
+
+function showGroup<Model>(
+  { fields }: FormShape<Model>,
+  { keys, show }: FieldGroup<Model>,
+  values: Model,
+): string {
+  return show?.(values) ?? showFields(fields, keys, (key) => showField(fields, key, values));
+}
+
+/** "359 g", or for more fields "Total: 359 g, Print time: 2 h". */
+function showFields<Model>(
+  fields: FieldDescriptions<Model>,
+  keys: readonly (keyof Model & string)[],
+  show: (key: keyof Model & string) => string,
+): string {
+  return keys.length === 1
+    ? show(keys[0])
+    : keys.map((key) => `${fields[key].label}: ${show(key)}`).join(', ');
+}
+
+function showField<Model>(
+  fields: FieldDescriptions<Model>,
+  key: keyof Model & string,
+  values: Model,
+): string {
+  const { show = showValue } = fields[key];
+
+  return show(values[key]);
 }
 
 /** "the name", "the name and the weight", "the name, the weight and the notes" */
@@ -137,7 +231,20 @@ export function capitalised(text: string): string {
 }
 
 function sameValue(first: unknown, second: unknown): boolean {
-  return first === second || JSON.stringify(first) === JSON.stringify(second);
+  return first === second || sortedJson(first) === sortedJson(second);
+}
+
+/** The order in which the parts of a value were written makes no difference. */
+function sortedJson(value: unknown): string {
+  return JSON.stringify(value, (_, part: unknown) => {
+    const hasParts = part !== null && typeof part === 'object' && !Array.isArray(part);
+
+    return hasParts ? Object.fromEntries(Object.entries(part).sort(byName)) : part;
+  });
+}
+
+function byName([first]: [string, unknown], [second]: [string, unknown]): number {
+  return first < second ? -1 : 1;
 }
 
 function showValue(value: unknown): string {
