@@ -1,0 +1,49 @@
+"""Every threshold and interval of printer observation, in one place.
+
+Read from ``FILAMENTRY_PRINTER_*`` environment variables; the defaults are the agreed ones.
+"""
+
+from functools import lru_cache
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class PrinterSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="FILAMENTRY_PRINTER_", extra="ignore", env_ignore_empty=True
+    )
+
+    # Observation loop
+    poll_s: float = Field(default=2, gt=0)
+    http_timeout_s: float = Field(default=5, gt=0)
+    # Failed connections back off from poll_s up to this, so a restart never crowds the printer.
+    max_retry_s: float = Field(default=60, gt=0)
+
+    # Replay: wall seconds per recorded step.
+    replay_step_s: float = Field(default=15, ge=0)
+
+    # Signal age, on the clock of the printer's provider.
+    telemetry_stale_s: int = Field(default=30, gt=0)
+    telemetry_unavailable_s: int = Field(default=120, gt=0)
+    camera_stale_s: int = Field(default=10, gt=0)
+    camera_unavailable_s: int = Field(default=60, gt=0)
+    frozen_after_s: int = Field(default=30, gt=0)
+
+    # An outage is over only after this much good data, so a flapping link stays one incident.
+    recovery_s: int = Field(default=60, ge=0)
+
+    # Example rules, not hardware alarm limits.
+    temperature_drop_c: float = Field(default=25, gt=0)
+    finish_shift_s: int = Field(default=600, gt=0)
+
+    # Bounds on what is kept.
+    history_limit: int = Field(default=5000, gt=0)
+    evidence_frames: int = Field(default=8, ge=1)
+    max_frame_bytes: int = Field(default=5 * 1024 * 1024, gt=0)
+    max_photo_bytes: int = Field(default=20 * 1024 * 1024, gt=0)
+
+
+@lru_cache
+def get_printer_settings() -> PrinterSettings:
+    return PrinterSettings()

@@ -3,21 +3,142 @@
 from collections.abc import Sequence
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from filamentry.printer.contracts import ActiveAttempt, AttemptSummary, CameraFrame
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.core.errors import NotFoundError
+from filamentry.printer import alerting, frames, signals
+from filamentry.printer.config import get_printer_settings
+from filamentry.printer.contents import contents_of
+from filamentry.printer.contracts import (
+    ActiveAttempt,
+    AttemptContent,
+    AttemptOrigin,
+    AttemptState,
+    AttemptSummary,
+    CameraFrame,
+)
+from filamentry.printer.models import Attempt, Job, Printer
 
 
 def latest_frame(session: Session, printer_id: UUID) -> CameraFrame | None:
     """The newest stored frame. Check ``received_at``: it can be old."""
-    raise NotImplementedError("B8")
+    newest = frames.newest_frames(session, printer_id, 1)
+
+    return newest[-1] if newest else None
+
+
+def recent_frames(
+    session: Session, printer_id: UUID, limit: int | None = None
+) -> list[CameraFrame]:
+    """The short evidence buffer of distinct pictures, oldest first.
+
+    A frozen feed adds nothing, but the newest entry's ``received_at`` keeps moving.
+    """
+    return frames.newest_frames(
+        session, printer_id, limit or get_printer_settings().evidence_frames
+    )
+
+
+def _contents(session: Session, attempt_id: UUID) -> tuple[AttemptContent, ...]:
+    return tuple(
+        AttemptContent(
+            revision_id=row.revision_id, copies=row.copies, good=row.good, failed=row.failed
+        )
+        for row in contents_of(session, attempt_id)
+    )
 
 
 def active_attempts(session: Session) -> list[ActiveAttempt]:
     """Attempts that were last seen running, on any printer."""
-    raise NotImplementedError("B8")
+    rows = session.execute(
+        select(Attempt, Job)
+        .outerjoin(Job, Job.id == Attempt.observed_job_id)
+        .where(
+            Attempt.state == AttemptState.RUNNING,
+            Attempt.printer_id.is_not(None),
+            Attempt.merged_into_id.is_(None),
+        )
+        .order_by(Attempt.started_at, Attempt.id)
+    ).all()
+
+    return [
+        ActiveAttempt(
+            attempt_id=attempt.id,
+            printer_id=attempt.printer_id,
+            label=attempt.label,
+            plate_id=attempt.plate_id,
+            contents=_contents(session, attempt.id),
+            planned_run_id=attempt.planned_run_id,
+            simulated=attempt.simulated,
+            started_at=attempt.started_at,
+            expected_finish_at=job.expected_finish_at if job else None,
+        )
+        for attempt, job in rows
+        if attempt.printer_id is not None
+    ]
 
 
 def attempts_for_runs(session: Session, planned_run_ids: Sequence[UUID]) -> list[AttemptSummary]:
     """Every attempt linked to these planned runs, oldest first."""
-    raise NotImplementedError("B8")
+    attempts = session.scalars(
+        select(Attempt)
+        .where(Attempt.planned_run_id.in_(planned_run_ids), Attempt.merged_into_id.is_(None))
+        .order_by(Attempt.created_at, Attempt.id)
+    )
+
+    return [
+        AttemptSummary(
+            attempt_id=attempt.id,
+            planned_run_id=attempt.planned_run_id,
+            plate_id=attempt.plate_id,
+            contents=_contents(session, attempt.id),
+            origin=AttemptOrigin(attempt.origin),
+            state=AttemptState(attempt.state),
+            simulated=attempt.simulated,
+            started_at=attempt.started_at,
+            ended_after=attempt.ended_after,
+            ended_by=attempt.ended_by,
+            usage_confirmed=attempt.usage_confirmed,
+        )
+        for attempt in attempts
+    ]
+
+
+def get_printer(session: Session, printer_id: UUID, *, lock: bool = False) -> Printer:
+    printer = session.get(Printer, printer_id, with_for_update=lock or None)
+
+    if printer is None:
+        raise NotFoundError("This printer does not exist.")
+
+    return printer
+
+
+def set_monitoring(session: Session, actor: Actor, printer_id: UUID, *, paused: bool) -> None:
+    """Stops or resumes looking. The printer and what it is doing are not touched."""
+    printer = get_printer(session, printer_id, lock=True)
+
+    if printer.paused == paused:
+        return
+
+    printer.paused = paused
+    printer.retry_after = None
+
+    if paused:
+        alerting.close_outages(session, printer, signals.printer_now(printer))
+
+    activity.record(
+        session,
+        ActivityEvent(
+            actor=actor,
+            action="printer.monitoring_paused" if paused else "printer.monitoring_resumed",
+            target_type="printer",
+            target_id=printer.id,
+            target_label=printer.display_name,
+            summary=f"Monitoring of {printer.display_name} was "
+            f"{'paused' if paused else 'resumed'}. The printer was not changed.",
+            changes={"paused": {"from": not paused, "to": paused}},
+        ),
+    )
