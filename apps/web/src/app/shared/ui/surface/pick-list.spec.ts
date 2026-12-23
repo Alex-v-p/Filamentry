@@ -352,14 +352,10 @@ describe('the closing row with the keyboard', () => {
 
   const button = () => find('[data-closing-action]');
 
-  it('is the last stop of the arrow keys and End', async () => {
+  it('comes after the last option with Arrow Down only', async () => {
     await open(ready(MATERIALS), { closing: closing(vi.fn()) });
 
     press('End');
-    await settle();
-    expect(document.activeElement).toBe(button());
-
-    press('ArrowUp');
     await settle();
     expect(activeText()).toBe('ABS');
 
@@ -367,9 +363,33 @@ describe('the closing row with the keyboard', () => {
     await settle();
     expect(document.activeElement).toBe(button());
 
-    press('ArrowDown');
+    press('ArrowUp');
+    await settle();
+    expect(activeText()).toBe('ABS');
+
+    press('Home');
     await settle();
     expect(activeText()).toBe('PETG');
+
+    press('ArrowUp');
+    await settle();
+    expect(activeText()).toBe('ABS');
+  });
+
+  it.each([
+    ['ArrowDown', 'PETG'],
+    ['Home', 'PETG'],
+    ['End', 'ABS'],
+  ])('leads back to the options with %s', async (key, option) => {
+    await open(ready(MATERIALS), { closing: closing(vi.fn()) });
+    press('End');
+    press('ArrowDown');
+    await settle();
+    expect(document.activeElement).toBe(button());
+
+    press(key);
+    await settle();
+    expect(activeText()).toBe(option);
   });
 
   it('is reached from the search, and leads back into it', async () => {
@@ -377,12 +397,29 @@ describe('the closing row with the keyboard', () => {
 
     press('End');
     await settle();
+    expect(activeText()).toBe('Zoo');
+
+    press('ArrowDown');
+    await settle();
     expect(document.activeElement).toBe(button());
 
     press('ArrowUp');
     await settle();
     expect(document.activeElement).toBe(find('[role="combobox"]'));
     expect(activeText()).toBe('Zoo');
+  });
+
+  it.each(['ArrowUp', 'Home'])('leads back to a search without matches with %s', async (key) => {
+    await open(ready(COLLECTIONS), { closing: closing(vi.fn()) });
+    await type('Balcony');
+
+    press('ArrowDown');
+    await settle();
+    expect(document.activeElement).toBe(button());
+
+    press(key);
+    await settle();
+    expect(document.activeElement).toBe(find('[role="combobox"]'));
   });
 
   it('has the focus at once when there is nothing to choose', async () => {

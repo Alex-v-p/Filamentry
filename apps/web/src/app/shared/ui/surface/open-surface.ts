@@ -1,4 +1,4 @@
-import { Signal, computed, inject, signal } from '@angular/core';
+import { Signal, computed, inject, signal, untracked } from '@angular/core';
 
 import { ANSWER_LIMIT_MS } from './answer-in-time';
 import type { SurfaceStepState } from './surface-step';
@@ -54,6 +54,9 @@ export class OpenSurface<Data = unknown, Result = unknown> implements SurfaceRef
 
   private readonly savingState = signal(false);
 
+  /** Forms that say by themselves how long they are saving. */
+  private readonly followed = signal<readonly Signal<boolean>[]>([]);
+
   private savingTimer: ReturnType<typeof setTimeout> | undefined;
 
   private readonly openState = signal(true);
@@ -71,7 +74,9 @@ export class OpenSurface<Data = unknown, Result = unknown> implements SurfaceRef
     this.data = options.data as Data;
     this.origin = options.origin ?? null;
     this.isOpen = this.openState.asReadonly();
-    this.saving = this.savingState.asReadonly();
+    this.saving = computed(
+      () => this.savingState() || this.followed().some((isSaving) => isSaving()),
+    );
 
     this.closed = new Promise((resolve) => {
       this.settle = resolve;
@@ -86,6 +91,13 @@ export class OpenSurface<Data = unknown, Result = unknown> implements SurfaceRef
       // The save counts as failed by then, and the surface can close again.
       this.savingTimer = setTimeout(() => this.savingState.set(false), ANSWER_LIMIT_MS);
     }
+  }
+
+  followSaving(saving: Signal<boolean>): () => void {
+    // Forms are made while the content is drawn, where nothing may depend on this.
+    untracked(() => this.followed.update((all) => [...all, saving]));
+
+    return () => untracked(() => this.followed.update((all) => all.filter((s) => s !== saving)));
   }
 
   /** Closes at once, for example after saving. Escape, X and the like go through `requestClose`. */

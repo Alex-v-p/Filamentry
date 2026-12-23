@@ -30,7 +30,7 @@ const COLLECTION_STEP: MenuStep = {
 
     return Promise.resolve();
   },
-  failed: (tick) => `${tick.text} isn’t changed. Filamentry didn’t answer.`,
+  failed: (tick) => `${tick.text} isn’t changed.`,
   actions: [{ text: 'New collection', icon: 'plus' }],
 };
 

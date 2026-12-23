@@ -66,9 +66,9 @@
       @if (shownProblem(); as problem) {
         <div class="w-full" role="alert">
           @if (form() === 'popover') {
-            <p class="err-t">
+            <p class="err-t" [class.text-warn]="problem.tone === 'no-answer'">
               <app-icon [name]="problem.tone === 'no-answer' ? 'nolink' : 'warn'" [size]="16" />
-              <span>{{ problem.title }}. {{ problem.text }}</span>
+              <span>{{ problemLine() }}</span>
             </p>
           } @else {
             <div class="note" [class]="problem.tone === 'no-answer' ? 'warn' : 'bad'">

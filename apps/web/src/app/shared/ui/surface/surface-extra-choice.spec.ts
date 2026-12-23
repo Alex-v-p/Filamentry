@@ -114,6 +114,33 @@ describe.each<SurfaceKind>(['drawer', 'dialog'])('a third button in a %s', (kind
   });
 });
 
+describe('the focus after a third button that says no', () => {
+  it.each<SurfaceKind>(['drawer', 'dialog'])(
+    'goes back to the field of a %s once that can take it',
+    async (kind) => {
+      await openFigures(kind);
+
+      const field = find('.grams');
+      const takesFocus: boolean[] = [];
+
+      field.focus();
+      await type('.grams', '12');
+      press('Escape');
+      await settle();
+      button('Save figures').click();
+      await settle();
+
+      // The test browser lets the focus into an inert part; a real one doesn't.
+      field.addEventListener('focus', () => takesFocus.push(!field.closest('[inert]')));
+      answerSave(false);
+      await settle();
+
+      expect(document.activeElement).toBe(field);
+      expect(takesFocus).toEqual([true]);
+    },
+  );
+});
+
 describe('a third button without an answer', () => {
   it('lets go after 15 s, and a late yes then closes nothing', async () => {
     await openFigures('drawer');

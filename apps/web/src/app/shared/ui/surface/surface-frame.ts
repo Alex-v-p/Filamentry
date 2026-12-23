@@ -177,6 +177,14 @@ export class SurfaceFrame {
   /** The question whether to discard takes the place of the note too. */
   protected readonly shownProblem = computed(() => (this.isAsking() ? null : this.problem()));
 
+  /** In a popover the title and the text are one line. */
+  protected readonly problemLine = computed(() => {
+    const { title, text = '' } = this.shownProblem() ?? { title: '' };
+    const sentence = title.endsWith('.') ? title : `${title}.`;
+
+    return `${sentence} ${text}`.trim();
+  });
+
   protected readonly hasButtons = computed(
     () => !!this.main() || !!this.other() || this.isAsking() || !!this.shownProblem(),
   );
@@ -279,8 +287,6 @@ export class SurfaceFrame {
       return;
     }
 
-    // Hidden or inert content can only take the focus after it is drawn again.
-    const isCovered = this.replacesContent() || this.asksInSheet();
     const focusField = () => {
       const field =
         this.lastField ??
@@ -291,11 +297,8 @@ export class SurfaceFrame {
 
     this.stopAsking();
 
-    if (isCovered) {
-      afterNextRender(focusField, { injector: this.injector });
-    } else {
-      focusField();
-    }
+    // Hidden or inert content can only take the focus after it is drawn again.
+    afterNextRender(focusField, { injector: this.injector });
   }
 
   protected discard(): void {

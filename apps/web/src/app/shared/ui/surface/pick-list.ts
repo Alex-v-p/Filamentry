@@ -256,39 +256,57 @@ export class PickList<Value> {
     this.move(event);
   }
 
-  /** Enter and Space stay the button's own. */
-  protected handleClosingKey(event: KeyboardEvent): void {
-    this.move(event);
-  }
-
   /**
-   * The button of the closing row is one more stop for the keys, after the last row. Its empty
-   * label keeps letters from jumping to it.
+   * On the button of the closing row, which comes after the last option. Enter and Space stay the
+   * button's own.
    */
-  private move(event: KeyboardEvent): void {
-    const labels = this.rows().map((row) => row.option?.text ?? '');
+  protected handleClosingKey(event: KeyboardEvent): void {
+    const last = this.rows().length - 1;
+    const target = { ArrowUp: last, End: last, ArrowDown: 0, Home: 0 }[event.key];
 
-    if (this.closing()) {
-      labels.push('');
-    }
-
-    const next = nextIndex(event, this.active(), labels);
-
-    if (next === null) {
+    if (target === undefined || hasModifier(event)) {
       return;
     }
 
     event.preventDefault();
-    this.active.set(next);
 
-    if (next === this.rows().length) {
-      this.element.querySelector<HTMLElement>('[data-closing-action]')?.focus();
-    } else if (this.hasSearch()) {
-      this.element.querySelector<HTMLElement>('[role="combobox"]')?.focus();
-      this.showActive(false);
-    } else {
-      this.showActive(true);
+    if (last >= 0) {
+      this.goTo(target);
+    } else if (event.key === 'ArrowUp' || event.key === 'Home') {
+      // Nothing matches: the way back to the search, to change it.
+      this.focusSearch();
     }
+  }
+
+  private move(event: KeyboardEvent): void {
+    const rows = this.rows();
+    const isAtEnd = this.active() >= rows.length - 1;
+
+    // Only this key goes past the options, so that End stays with the last of them.
+    if (this.closing() && event.key === 'ArrowDown' && isAtEnd && !hasModifier(event)) {
+      event.preventDefault();
+      this.active.set(rows.length);
+      this.element.querySelector<HTMLElement>('[data-closing-action]')?.focus();
+      return;
+    }
+
+    const labels = rows.map((row) => row.option?.text ?? '');
+    const next = nextIndex(event, this.active(), labels);
+
+    if (next !== null) {
+      event.preventDefault();
+      this.goTo(next);
+    }
+  }
+
+  private goTo(index: number): void {
+    this.active.set(index);
+    this.focusSearch();
+    this.showActive(!this.hasSearch());
+  }
+
+  private focusSearch(): void {
+    this.element.querySelector<HTMLElement>('[role="combobox"]')?.focus();
   }
 
   protected keepSearchFocused(event: MouseEvent): void {
@@ -376,6 +394,10 @@ export class PickList<Value> {
       { injector: this.injector },
     );
   }
+}
+
+function hasModifier({ ctrlKey, altKey, metaKey }: KeyboardEvent): boolean {
+  return ctrlKey || altKey || metaKey;
 }
 
 function optionalBoolean(value: unknown): boolean | undefined {
