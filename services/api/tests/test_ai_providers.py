@@ -3,6 +3,7 @@
 import json
 import logging
 import socket
+from collections.abc import Callable
 
 import httpx
 import pytest
@@ -25,7 +26,11 @@ def _resolve_to(monkeypatch: pytest.MonkeyPatch, *addresses: str) -> None:
     )
 
 
-def _provider(handler, model: str = "llama3", sent: list | None = None):
+def _provider(
+    handler: Callable[[httpx.Request], httpx.Response],
+    model: str = "llama3",
+    sent: list[httpx.Request] | None = None,
+) -> OpenAiCompatibleProvider:
     def transport(request: httpx.Request) -> httpx.Response:
         if sent is not None:
             sent.append(request)
@@ -56,7 +61,9 @@ def _ask(provider: OpenAiCompatibleProvider) -> TagsReply:
     "addresses",
     [("8.8.8.8",), ("192.168.1.5", "1.1.1.1"), ("::ffff:8.8.8.8",), ("0.0.0.0",)],  # noqa: S104 - a test value, nothing binds
 )
-def test_a_public_address_is_refused_before_anything_is_sent(monkeypatch, addresses) -> None:
+def test_a_public_address_is_refused_before_anything_is_sent(
+    monkeypatch: pytest.MonkeyPatch, addresses: tuple[str, ...]
+) -> None:
     _resolve_to(monkeypatch, *addresses)
     sent: list[httpx.Request] = []
 
@@ -66,7 +73,9 @@ def test_a_public_address_is_refused_before_anything_is_sent(monkeypatch, addres
     assert not sent
 
 
-def test_the_checked_address_is_connected_to_and_a_redirect_is_not_followed(monkeypatch) -> None:
+def test_the_checked_address_is_connected_to_and_a_redirect_is_not_followed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     _resolve_to(monkeypatch, "192.168.1.5")
     sent: list[httpx.Request] = []
     redirect = httpx.Response(302, headers={"location": "https://elsewhere.example/v1"})
@@ -79,7 +88,7 @@ def test_the_checked_address_is_connected_to_and_a_redirect_is_not_followed(monk
     assert sent[0].headers["host"] == "ai.home.arpa:11434"
 
 
-def test_a_cloud_model_is_refused(monkeypatch) -> None:
+def test_a_cloud_model_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     _resolve_to(monkeypatch, "127.0.0.1")
     sent: list[httpx.Request] = []
 
@@ -89,7 +98,9 @@ def test_a_cloud_model_is_refused(monkeypatch) -> None:
     assert not sent
 
 
-def test_one_bad_reply_is_repaired_and_a_second_one_fails(monkeypatch, caplog) -> None:
+def test_one_bad_reply_is_repaired_and_a_second_one_fails(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     _resolve_to(monkeypatch, "127.0.0.1")
     replies = iter(["not json", '```json\n{"tags": []}\n```'])
     sent: list[httpx.Request] = []
@@ -105,7 +116,9 @@ def test_one_bad_reply_is_repaired_and_a_second_one_fails(monkeypatch, caplog) -
     assert KEY not in caplog.text
 
 
-def test_a_sleeping_server_is_unreachable_and_has_no_other_provider(monkeypatch) -> None:
+def test_a_sleeping_server_is_unreachable_and_has_no_other_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     _resolve_to(monkeypatch, "127.0.0.1")
 
     def refuse(request: httpx.Request) -> httpx.Response:
@@ -117,7 +130,7 @@ def test_a_sleeping_server_is_unreachable_and_has_no_other_provider(monkeypatch)
         _ask(_provider(refuse))
 
 
-def test_a_model_listed_with_the_latest_tag_is_ready(monkeypatch) -> None:
+def test_a_model_listed_with_the_latest_tag_is_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     _resolve_to(monkeypatch, "192.168.1.5")
     provider = _provider(
         lambda request: httpx.Response(200, json={"data": [{"id": "llama3:latest"}]})

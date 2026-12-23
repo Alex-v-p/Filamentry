@@ -47,7 +47,7 @@ class Camera:
 
 
 @pytest.fixture
-def camera(session_factory, monkeypatch: pytest.MonkeyPatch) -> Camera:
+def camera(session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> Camera:
     use_fake_ai(monkeypatch)
 
     with unit_of_work(session_factory) as session:
@@ -66,7 +66,9 @@ def _incidents(factory: sessionmaker[Session]) -> tuple[int, int]:
         )
 
 
-def test_the_detector_is_off_until_the_owner_switches_it_on(session_factory, monkeypatch) -> None:
+def test_the_detector_is_off_until_the_owner_switches_it_on(
+    session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
     use_fake_ai(monkeypatch)
     camera = Camera(session_factory, monkeypatch)
 
@@ -143,6 +145,7 @@ def test_a_trial_counts_unreadable_frames_and_creates_no_incident(camera: Camera
     with unit_of_work(camera.factory) as session:
         result = session.get_one(Trial, trial.id).result
 
+    assert result is not None
     assert result["frames_not_checked"] == 1
     assert result["false_alarms"] == 1
     assert result["missed_frames"] is None

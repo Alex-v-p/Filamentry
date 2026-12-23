@@ -5,11 +5,13 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
+from filamentry.activity.contracts import Actor
 from filamentry.ai import jobs as ai_jobs
 from filamentry.core.jobs import JobRegistry, Lane, run_next_job
 from filamentry.core.settings import get_settings
@@ -46,7 +48,7 @@ CATALOGUE = Path(__file__).resolve().parents[3] / "docs/handover/fixtures/catalo
 FITS = {"fit confirmed": FitResult.FIT_CONFIRMED, "poor fit": FitResult.POOR_FIT}
 
 
-def _context(entry: dict) -> ModelContext:
+def _context(entry: dict[str, Any]) -> ModelContext:
     model_id = uuid4()
     part_id = uuid4()
     last = entry.get("last_print")
@@ -62,7 +64,7 @@ def _context(entry: dict) -> ModelContext:
             version["id"],
             FITS.get(version.get("result", ""), FitResult.UNTESTED),
         )
-        prints = ()
+        prints: tuple[PrintFact, ...] = ()
 
         if last and last["version"] == version["id"]:
             prints = (
@@ -149,7 +151,9 @@ class FakeLibrary:
     def suggest_tag(self, session: Session, suggestion: TagSuggestion) -> None:
         self.suggestions[suggestion.proposal_id] = suggestion
 
-    def decide_tag(self, session: Session, actor, proposal_id: UUID, *, accept: bool) -> None:
+    def decide_tag(
+        self, session: Session, actor: Actor, proposal_id: UUID, *, accept: bool
+    ) -> None:
         self.decisions.append((proposal_id, accept))
         suggestion = self.suggestions[proposal_id]
         context = self.models[suggestion.model_id]
@@ -164,7 +168,9 @@ class FakeLibrary:
 
         self.models[context.model_id] = replace(context, tags=tags)
 
-    def set_description(self, session: Session, actor, model_id: UUID, description: str) -> None:
+    def set_description(
+        self, session: Session, actor: Actor, model_id: UUID, description: str
+    ) -> None:
         self.models[model_id] = replace(self.models[model_id], description=description)
 
     def install(self, patch: pytest.MonkeyPatch) -> None:
@@ -174,7 +180,9 @@ class FakeLibrary:
         patch.setattr(library, "set_description", self.set_description, raising=False)
 
 
-def plate(name: str, grams: str | None, colour: str = "Black", model_id: UUID | None = None):
+def plate(
+    name: str, grams: str | None, colour: str = "Black", model_id: UUID | None = None
+) -> PlateRequirement:
     amount = None if grams is None else Decimal(grams)
 
     return PlateRequirement(

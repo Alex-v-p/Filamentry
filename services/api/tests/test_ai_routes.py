@@ -1,8 +1,11 @@
 """The HTTP face: status, versioned controls and idempotent decisions."""
 
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.alerts.models import Incident
 from filamentry.core.database import unit_of_work
@@ -13,7 +16,9 @@ from tests.test_ai_fakes import FakeLibrary, run_jobs, use_fake_ai
 pytestmark = pytest.mark.postgres
 
 
-def test_switched_off_is_reported_and_blocks_suggestions(client: TestClient, monkeypatch) -> None:
+def test_switched_off_is_reported_and_blocks_suggestions(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     library = FakeLibrary()
     library.install(monkeypatch)
 
@@ -38,7 +43,7 @@ def test_controls_keep_two_devices_apart(client: TestClient) -> None:
 
 
 def test_bulk_decisions_report_each_one_and_replay_harmlessly(
-    client: TestClient, session_factory, monkeypatch
+    client: TestClient, session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     library = FakeLibrary()
     library.install(monkeypatch)
@@ -70,7 +75,10 @@ def test_bulk_decisions_report_each_one_and_replay_harmlessly(
 
 
 def test_a_trial_over_http_leaves_no_incident_and_touches_no_attempt(
-    client: TestClient, session_factory, monkeypatch, tmp_path
+    client: TestClient,
+    session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     use_fake_ai(monkeypatch)
     monkeypatch.setenv("FILAMENTRY_CACHE_DIR", str(tmp_path))

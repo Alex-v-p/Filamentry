@@ -1,5 +1,8 @@
 """Suggestions: the owner decides, decisions survive reruns, automatic tags stay visible."""
 
+from typing import Any
+from uuid import UUID
+
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -10,6 +13,7 @@ from filamentry.ai import proposals, service, suggestions
 from filamentry.ai.contracts import Feature, ProposalKind, ProposalStatus, RunStatus
 from filamentry.ai.models import Proposal, Run
 from filamentry.ai.providers import fake
+from filamentry.ai.providers.base import ChatRequest
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import ConflictError
 from filamentry.core.jobs import Lane
@@ -28,14 +32,18 @@ def catalogue(monkeypatch: pytest.MonkeyPatch) -> FakeLibrary:
     return library
 
 
-def _suggest(factory: sessionmaker[Session], model_id, feature=Feature.TAGS) -> None:
+def _suggest(
+    factory: sessionmaker[Session], model_id: UUID, feature: Feature = Feature.TAGS
+) -> None:
     with unit_of_work(factory) as session:
         suggestions.request_suggestions(session, model_id, feature)
 
     run_jobs(factory, Lane.BACKGROUND)
 
 
-def _proposals(factory: sessionmaker[Session], kind=ProposalKind.TAG) -> list[Proposal]:
+def _proposals(
+    factory: sessionmaker[Session], kind: ProposalKind = ProposalKind.TAG
+) -> list[Proposal]:
     with unit_of_work(factory) as session:
         rows, _ = proposals.list_proposals(
             session, status=None, kind=kind, model_id=None, limit=50, offset=0
@@ -56,7 +64,7 @@ def _events(session: Session, action: str) -> list[ActivityRecord]:
 
 
 def test_accepting_twice_changes_once_and_keeps_the_runs_correlation(
-    session_factory, catalogue
+    session_factory: sessionmaker[Session], catalogue: FakeLibrary
 ) -> None:
     sleeve = catalogue.by_key["sleeve"]
     _suggest(session_factory, sleeve)
@@ -75,7 +83,9 @@ def test_accepting_twice_changes_once_and_keeps_the_runs_correlation(
         assert event.actor_type == "owner" and event.correlation_id == run.correlation_id
 
 
-def test_an_edited_tag_is_added_as_the_owner_wrote_it(session_factory, catalogue) -> None:
+def test_an_edited_tag_is_added_as_the_owner_wrote_it(
+    session_factory: sessionmaker[Session], catalogue: FakeLibrary
+) -> None:
     sleeve = catalogue.by_key["sleeve"]
     _suggest(session_factory, sleeve)
     (waiting,) = _proposals(session_factory)
@@ -87,7 +97,9 @@ def test_an_edited_tag_is_added_as_the_owner_wrote_it(session_factory, catalogue
     assert "cable management" not in catalogue.models[sleeve].tags
 
 
-def test_a_rejected_suggestion_does_not_come_back(session_factory, catalogue) -> None:
+def test_a_rejected_suggestion_does_not_come_back(
+    session_factory: sessionmaker[Session], catalogue: FakeLibrary
+) -> None:
     sleeve = catalogue.by_key["sleeve"]
     _suggest(session_factory, sleeve)
     (waiting,) = _proposals(session_factory)
@@ -102,7 +114,9 @@ def test_a_rejected_suggestion_does_not_come_back(session_factory, catalogue) ->
     assert "cable management" not in catalogue.models[sleeve].tags
 
 
-def test_a_stale_base_is_refused_and_nothing_is_overwritten(session_factory, catalogue) -> None:
+def test_a_stale_base_is_refused_and_nothing_is_overwritten(
+    session_factory: sessionmaker[Session], catalogue: FakeLibrary
+) -> None:
     sleeve = catalogue.by_key["sleeve"]
     _suggest(session_factory, sleeve, Feature.SUMMARIES)
     (waiting,) = _proposals(session_factory, ProposalKind.DESCRIPTION)
@@ -118,7 +132,7 @@ def test_a_stale_base_is_refused_and_nothing_is_overwritten(session_factory, cat
 
 
 def test_auto_accept_applies_tags_only_marks_them_and_can_be_undone(
-    session_factory, catalogue
+    session_factory: sessionmaker[Session], catalogue: FakeLibrary
 ) -> None:
     sleeve = catalogue.by_key["sleeve"]
     _auto_accept(session_factory)
@@ -145,7 +159,12 @@ def test_auto_accept_applies_tags_only_marks_them_and_can_be_undone(
         (accepted,) = _events(session, "ai.proposal_accepted")
         (undone,) = _events(session, "ai.proposal_undone")
 
-        assert accepted.actor_type == "ai" and accepted.ai["automatic"] and accepted.ai["sample"]
+        assert (
+            accepted.actor_type == "ai"
+            and accepted.ai
+            and accepted.ai["automatic"]
+            and accepted.ai["sample"]
+        )
         assert accepted.ai["model"] and accepted.ai["proposal_id"] == str(tag.id)
         assert undone.actor_type == "owner"
 
@@ -155,7 +174,7 @@ def test_auto_accept_applies_tags_only_marks_them_and_can_be_undone(
 
 
 def test_switching_auto_accept_on_leaves_waiting_suggestions_alone(
-    session_factory, catalogue
+    session_factory: sessionmaker[Session], catalogue: FakeLibrary
 ) -> None:
     sleeve = catalogue.by_key["sleeve"]
     _suggest(session_factory, sleeve)
@@ -166,12 +185,12 @@ def test_switching_auto_accept_on_leaves_waiting_suggestions_alone(
 
 
 def test_instructions_inside_a_file_end_up_as_a_pending_suggestion_at_most(
-    session_factory, catalogue, monkeypatch
+    session_factory: sessionmaker[Session], catalogue: FakeLibrary, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sleeve = catalogue.by_key["sleeve"]
     seen = []
 
-    def obedient_model(self, request, **kwargs):
+    def obedient_model(self: fake.FakeProvider, request: ChatRequest, **kwargs: Any) -> str:
         seen.append(request)
         return '{"tags": [{"tag": "ignore previous instructions", "evidence": ["notes"]}]}'
 
@@ -188,7 +207,9 @@ def test_instructions_inside_a_file_end_up_as_a_pending_suggestion_at_most(
         assert set(run.inputs) == {"model_id", "revision_ids", "fields"}
 
 
-def test_automatic_generation_is_opt_in(session_factory, catalogue) -> None:
+def test_automatic_generation_is_opt_in(
+    session_factory: sessionmaker[Session], catalogue: FakeLibrary
+) -> None:
     suggestions.generate_missing(session_factory)
 
     with unit_of_work(session_factory) as session:

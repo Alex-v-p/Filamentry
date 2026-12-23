@@ -1,6 +1,8 @@
 """The owner's questions, answered with and without AI."""
 
 from dataclasses import replace
+from typing import Any, get_args
+from uuid import UUID
 
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
@@ -40,7 +42,9 @@ def catalogue(monkeypatch: pytest.MonkeyPatch) -> FakeLibrary:
     return library
 
 
-def _ask(factory: sessionmaker[Session], question: str, model_id=None) -> ask.AskResult:
+def _ask(
+    factory: sessionmaker[Session], question: str, model_id: UUID | None = None
+) -> ask.AskResult:
     with unit_of_work(factory) as session:
         queued = ask.ask(session, question, model_id)
 
@@ -50,7 +54,9 @@ def _ask(factory: sessionmaker[Session], question: str, model_id=None) -> ask.As
         return ask.result_of(session, queued.run_id) if queued.run_id else queued
 
 
-def test_the_split_sleeve_is_found_with_the_revision_that_fit(session_factory, catalogue) -> None:
+def test_the_split_sleeve_is_found_with_the_revision_that_fit(
+    session_factory: sessionmaker[Session], catalogue: FakeLibrary
+) -> None:
     result = _ask(
         session_factory,
         "Find the split thing I used for a network cable through a 25 mm wall hole.",
@@ -64,7 +70,9 @@ def test_the_split_sleeve_is_found_with_the_revision_that_fit(session_factory, c
     assert answer.library_filter and answer.library_filter.text
 
 
-def test_small_black_petg_parts_list_unestimated_plates_apart(session_factory, catalogue) -> None:
+def test_small_black_petg_parts_list_unestimated_plates_apart(
+    session_factory: sessionmaker[Session], catalogue: FakeLibrary
+) -> None:
     answer = _ask(
         session_factory, "Show small parts I can print with less than 50 g of black PETG."
     ).answer
@@ -76,7 +84,7 @@ def test_small_black_petg_parts_list_unestimated_plates_apart(session_factory, c
 
 
 def test_which_version_fit_compares_revisions_without_mentioning_parts(
-    session_factory, catalogue
+    session_factory: sessionmaker[Session], catalogue: FakeLibrary
 ) -> None:
     answer = _ask(session_factory, "Which version fit, and what did I change?").answer
     (sleeve,) = answer.comparisons
@@ -90,7 +98,7 @@ def test_which_version_fit_compares_revisions_without_mentioning_parts(
 
 
 def test_a_job_that_does_not_fit_names_the_plate_and_the_shortfall(
-    session_factory, catalogue
+    session_factory: sessionmaker[Session], catalogue: FakeLibrary
 ) -> None:
     answer = _ask(
         session_factory,
@@ -105,7 +113,7 @@ def test_a_job_that_does_not_fit_names_the_plate_and_the_shortfall(
 
 
 def test_tag_requests_wait_for_confirmation_and_print_questions_admit_ignorance(
-    session_factory, catalogue
+    session_factory: sessionmaker[Session], catalogue: FakeLibrary
 ) -> None:
     tags = _ask(session_factory, "Suggest tags for these new files.").answer
     status = _ask(session_factory, "Is something wrong with this print?").answer
@@ -119,10 +127,12 @@ def test_no_tool_can_touch_a_printer_or_change_anything() -> None:
     reading = {name for name, tool in tools.TOOLS.items() if tool.access is tools.Access.READ}
 
     assert set(tools.TOOLS) - reading == {"suggest_tags"}
-    assert set(tools.TOOLS) == set(ask.AskReply.model_fields["intent"].annotation.__args__)
+    assert set(tools.TOOLS) == set(get_args(ask.AskReply.model_fields["intent"].annotation))
 
 
-def test_with_ai_off_a_question_is_a_plain_search(session_factory, monkeypatch) -> None:
+def test_with_ai_off_a_question_is_a_plain_search(
+    session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
     FakeLibrary().install(monkeypatch)
 
     result = _ask(session_factory, "muurdoorvoer")
@@ -133,14 +143,15 @@ def test_with_ai_off_a_question_is_a_plain_search(session_factory, monkeypatch) 
 
 
 def test_an_unreachable_ai_gives_plain_search_and_is_not_reported_as_off(
-    session_factory, catalogue, monkeypatch
+    session_factory: sessionmaker[Session], catalogue: FakeLibrary, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     asleep = base.HealthReport(AiState.UNREACHABLE, "It may be asleep.")
     monkeypatch.setattr(fake.FakeProvider, "health", lambda self: asleep)
 
     result = _ask(session_factory, "muurdoorvoer")
 
-    assert result.run_id is None and "not reachable" in result.answer.notice
+    assert result.run_id is None
+    assert "not reachable" in (result.answer.notice or "")
 
     with unit_of_work(session_factory) as session:
         assert service.status(session).state is AiState.UNREACHABLE
@@ -154,9 +165,13 @@ def test_an_unreachable_ai_gives_plain_search_and_is_not_reported_as_off(
     ],
 )
 def test_a_failed_run_stays_inspectable_and_can_be_retried(
-    session_factory, catalogue, monkeypatch, failure, status
+    session_factory: sessionmaker[Session],
+    catalogue: FakeLibrary,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: base.AiError,
+    status: RunStatus,
 ) -> None:
-    def fail(self, request, **kwargs):
+    def fail(self: fake.FakeProvider, request: base.ChatRequest, **kwargs: Any) -> str:
         raise failure
 
     with monkeypatch.context() as broken:
@@ -164,6 +179,7 @@ def test_a_failed_run_stays_inspectable_and_can_be_retried(
         result = _ask(session_factory, "muurdoorvoer")
 
     assert result.status is status
+    assert result.run_id
     assert result.answer.mode == "plain_search"
 
     with unit_of_work(session_factory) as session:
@@ -176,13 +192,19 @@ def test_a_failed_run_stays_inspectable_and_can_be_retried(
         assert runs.get(session, result.run_id).error
 
 
-def test_a_reply_after_cancel_is_thrown_away(session_factory, catalogue, monkeypatch) -> None:
+def test_a_reply_after_cancel_is_thrown_away(
+    session_factory: sessionmaker[Session], catalogue: FakeLibrary, monkeypatch: pytest.MonkeyPatch
+) -> None:
     with unit_of_work(session_factory) as session:
         run_id = ask.ask(session, "muurdoorvoer", None).run_id
 
+    assert run_id
+
     original = fake.FakeProvider.chat
 
-    def cancel_while_thinking(self, request, **kwargs):
+    def cancel_while_thinking(
+        self: fake.FakeProvider, request: base.ChatRequest, **kwargs: Any
+    ) -> str:
         with unit_of_work(session_factory) as session:
             runs.cancel(session, OWNER, run_id)
 
@@ -196,7 +218,9 @@ def test_a_reply_after_cancel_is_thrown_away(session_factory, catalogue, monkeyp
         assert run.status == RunStatus.CANCELLED and run.result is None
 
 
-def test_a_full_background_queue_does_not_stop_a_question(session_factory, catalogue) -> None:
+def test_a_full_background_queue_does_not_stop_a_question(
+    session_factory: sessionmaker[Session], catalogue: FakeLibrary
+) -> None:
     with unit_of_work(session_factory) as session:
         controls = service.controls(session)
         controls.queue_limit = 1
