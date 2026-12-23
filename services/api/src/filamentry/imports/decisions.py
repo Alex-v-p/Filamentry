@@ -8,7 +8,6 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
@@ -26,8 +25,16 @@ from filamentry.imports.linking import (
     link_all_to,
 )
 from filamentry.imports.models import ImportRecord, SlicerProject
-from filamentry.imports.objects import file_objects
+from filamentry.imports.objects import object_rows
+from filamentry.imports.open_questions import (
+    files_stored_after,
+    keys_decided_later,
+    later_revisions,
+    objects_of,
+    settle_others,
+)
 from filamentry.imports.parsing.types import ParsedFile
+from filamentry.imports.upload_order import went_on_since
 from filamentry.imports.values import plate_key
 from filamentry.library import service as library
 from filamentry.library.contracts import NewPart
@@ -162,11 +169,10 @@ def decide_revision(
     target = record.target_revision_id
     record.question = None
 
+    is_older_file = project is not None and went_on_since(session, project, record)
+
     # The project went on while this question waited: the file stands beside it instead.
-    if project and (
-        filing.went_on_since(session, project, record)
-        or (target and holds_newer_revision(session, project, target))
-    ):
+    if is_older_file or (project and target and holds_newer_revision(session, project, target)):
         project = None
 
     if action is RevisionAction.SAME:
@@ -178,7 +184,9 @@ def decide_revision(
     elif action is RevisionAction.NEW_PART:
         _add_as_new_part(session, actor, record, parsed, model_id, part_name, existing_part_name)
     else:
-        _add_revisions(session, actor, record, parsed, model_id, project, part_ids)
+        _add_revisions(
+            session, actor, record, parsed, model_id, project, part_ids, is_older_file=is_older_file
+        )
 
     _close(session, actor, record)
 
@@ -221,6 +229,8 @@ def _add_revisions(
     model_id: UUID,
     project: SlicerProject | None,
     part_ids: Sequence[UUID],
+    *,
+    is_older_file: bool,
 ) -> None:
     model_parts = library.parts_of(session, model_id)
     chosen = set(part_ids)
@@ -228,9 +238,8 @@ def _add_revisions(
     if not chosen or not chosen <= {part.part_id for part in model_parts}:
         raise InvalidInputError("Choose which parts of this model changed.")
 
-    new_revisions = {
-        part_id: parts.add_next_revision(session, actor, model_id, part_id) for part_id in chosen
-    }
+    add_revision = parts.add_older_revision if is_older_file else parts.add_next_revision
+    new_revisions = {part_id: add_revision(session, actor, model_id, part_id) for part_id in chosen}
 
     if project is not None:
         _mark_changed_plates_stale(session, project.id, new_revisions)
@@ -282,13 +291,15 @@ def confirm_parts(
         if revision_id is None:
             raise ConflictError("This model already has several parts. Link the objects to them.")
 
-        link_all_to(session, project, revision_id, asked)
+        [only_part] = library.parts_of(session, project.model_id)
+        linked = link_all_to(session, project, only_part.part_id, revision_id, asked)
     else:
         if not choices:
             raise InvalidInputError("Name at least one part.")
 
-        apply_choices(session, actor, project, choices, asked)
+        linked = apply_choices(session, actor, project, choices, asked)
 
+    settle_others(session, project, linked, record)
     record.question = None
     record.reason = None
     _close(session, actor, record)
@@ -301,16 +312,12 @@ def _asked_about(session: Session, record: ImportRecord, question: dict[str, Any
         key: UUID(revision_id) for key, revision_id in question.get("earlier_links", {}).items()
     }
     refs = library.revision_refs(session, list(earlier.values()))
-    # References get rising IDs when a file is attached, whenever it was uploaded.
-    later_records = session.scalars(
-        select(ImportRecord).where(
-            ImportRecord.project_id == record.project_id,
-            ImportRecord.model_file_id > record.model_file_id,
-            ImportRecord.found.is_not(None),
-        )
-    )
+    later = files_stored_after(session, record)
+    later_keys = {key for other in later for key in objects_of(other)}
+    rows = object_rows(session, record.project_id) if record.project_id else {}
 
     return AskedAbout(
+        keys=objects_of(record).keys(),
         revisions={
             UUID(part_id): UUID(revision_id)
             for part_id, revision_id in question.get("new_revisions", {}).items()
@@ -318,10 +325,7 @@ def _asked_about(session: Session, record: ImportRecord, question: dict[str, Any
         earlier_links={
             key: refs[revision_id] for key, revision_id in earlier.items() if revision_id in refs
         },
-        outdated_keys={
-            entry.key
-            for later in later_records
-            for entry in file_objects(_parsed(later), later.file_name)
-        },
+        later_revisions=later_revisions(later),
+        outdated_keys=keys_decided_later(rows, record, question, later_keys),
         plate_keys={plate_key(plate.slicer_plate_id) for plate in _parsed(record).plates},
     )

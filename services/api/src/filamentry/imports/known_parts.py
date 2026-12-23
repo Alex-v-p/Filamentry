@@ -24,6 +24,7 @@ from filamentry.imports.grouping import (
 )
 from filamentry.imports.models import ProjectObject, SlicerProject
 from filamentry.imports.objects import SeenObject, object_rows
+from filamentry.imports.upload_order import in_upload_order
 from filamentry.imports.values import object_stem
 from filamentry.library import service as library
 
@@ -37,6 +38,7 @@ class Recorded:
     fingerprint: str | None
     part_id: UUID
     revision_id: UUID
+    age: int  # position of its project in upload order; the newest file has the highest
     is_own: bool  # on a plate of the project that this file is a new version of
 
 
@@ -117,6 +119,8 @@ def _what_is_known(session: Session, model_id: UUID, project_id: UUID | None) ->
     rows = linked_objects(session, model_id)
     refs = library.revision_refs(session, [row.revision_id for row in rows if row.revision_id])
     own_keys = _keys_in_use(session, project_id) if project_id else set()
+    projects = session.scalars(select(SlicerProject).where(SlicerProject.model_id == model_id))
+    ages = {project.id: age for age, project in enumerate(in_upload_order(session, list(projects)))}
     known = Known(has_shapes=_has_meshes(session, model_id))
 
     for row in rows:
@@ -131,6 +135,7 @@ def _what_is_known(session: Session, model_id: UUID, project_id: UUID | None) ->
             fingerprint=row.fingerprint,
             part_id=ref.part_id,
             revision_id=ref.revision_id,
+            age=ages[row.project_id],
             is_own=row.project_id == project_id and row.key in own_keys,
         )
         known.by_name[recorded.name].append(recorded)
@@ -295,8 +300,8 @@ def _part_by_name(member: SeenObject, known: Known) -> UUID | None:
 
 
 def _newest(links: Iterable[Recorded]) -> UUID | None:
-    """The project's own revision when it has one, else the newest one recorded."""
-    newest = max(links, key=lambda link: (link.is_own, link.revision_id), default=None)
+    """The project's own revision when it has one, else the one in the newest file."""
+    newest = max(links, key=lambda link: (link.is_own, link.age, link.revision_id), default=None)
 
     return newest.revision_id if newest else None
 

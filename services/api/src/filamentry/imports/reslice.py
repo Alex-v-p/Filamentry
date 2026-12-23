@@ -28,7 +28,10 @@ class Placed:
 def newest_version(
     session: Session, projects: Sequence[SlicerProject], parsed: ParsedFile, file_name: str
 ) -> SlicerProject | None:
-    """The project this file is a new version of. None: it replaces nothing that is stored."""
+    """The project this file is a new version of. None: it replaces nothing that is stored.
+
+    ``projects`` come in the order of their files, the newest last.
+    """
     versions = [
         project for project in projects if _is_new_version(session, project, parsed, file_name)
     ]

@@ -28,6 +28,7 @@ from filamentry.imports.matching import project_candidates
 from filamentry.imports.models import ImportRecord, Plate, SlicerProject
 from filamentry.imports.objects import file_objects
 from filamentry.imports.parsing.types import ImportKind, ParsedFile
+from filamentry.imports.upload_order import in_upload_order, went_on_since
 from filamentry.library import service as library
 
 
@@ -63,27 +64,10 @@ def file_into_model(
 
 
 def model_projects(session: Session, model_id: UUID) -> list[SlicerProject]:
-    statement = (
-        select(SlicerProject).where(SlicerProject.model_id == model_id).order_by(SlicerProject.id)
-    )
+    """The model's projects, the one with the newest file last."""
+    statement = select(SlicerProject).where(SlicerProject.model_id == model_id)
 
-    return list(session.scalars(statement))
-
-
-def went_on_since(session: Session, project: SlicerProject, record: ImportRecord) -> bool:
-    """Whether a file with shapes that was uploaded after this one already changed the project.
-
-    An older file then stands beside it: a late answer takes nothing back. IDs rise with time.
-    """
-    later_records = session.scalars(
-        select(ImportRecord).where(
-            ImportRecord.project_id == project.id,
-            ImportRecord.id > record.id,
-            ImportRecord.found.is_not(None),
-        )
-    )
-
-    return any((later.found or {}).get("geometry") is not None for later in later_records)
+    return in_upload_order(session, list(session.scalars(statement)))
 
 
 def _fingerprint(parsed: ParsedFile) -> str | None:
@@ -94,19 +78,15 @@ def _file_as_new(session: Session, record: ImportRecord, parsed: ParsedFile) -> 
     fingerprint = _fingerprint(parsed)
 
     if fingerprint and not record.keep_separate:
-        lookalike = session.scalar(
-            select(SlicerProject.id)
-            .where(SlicerProject.fingerprint == fingerprint)
-            .order_by(SlicerProject.id.desc())
-            .limit(1)
-        )
+        same_shape = select(SlicerProject).where(SlicerProject.fingerprint == fingerprint)
+        lookalikes = in_upload_order(session, list(session.scalars(same_shape)))
 
         # A similar shape alone never merges two designs.
-        if lookalike is not None:
+        if lookalikes:
             record.question = {
                 "kind": QuestionKind.BELONGS_TO,
                 "model_id": None,
-                "project_id": str(lookalike),
+                "project_id": str(lookalikes[-1].id),
             }
             return
 

@@ -15,6 +15,7 @@ from filamentry.imports.grouping import ObjectGroup, PartChange, name_key
 from filamentry.imports.known_parts import linked_objects
 from filamentry.imports.models import ProjectObject, SlicerProject
 from filamentry.imports.objects import object_rows, refresh_plate
+from filamentry.imports.open_questions import settle_others
 from filamentry.imports.parts import add_first_revision, revision_for_part
 from filamentry.imports.values import plate_key
 from filamentry.library import service as library
@@ -283,12 +284,18 @@ def suggest_answered_part(groups: Sequence[ObjectGroup], links: Links) -> list[O
 class AskedAbout:
     """What was known when the parts question of a file was asked."""
 
+    keys: Collection[str] | None = None  # the objects of the file; None: all of the project
     revisions: Mapping[UUID, UUID] = field(default_factory=dict)  # part -> the owner's answer
+    # The same per object, from a later file that has it too and still waits.
+    later_revisions: Mapping[str, Mapping[UUID, UUID]] = field(default_factory=dict)
     # Objects that were linked until this file gave them another shape.
     earlier_links: Mapping[str, RevisionRef] = field(default_factory=dict)
-    # Objects a later file has too. That file has its own links or question for them.
+    # Objects that a later file linked, or gave another shape. This answer is too late for them.
     outdated_keys: Collection[str] = ()
     plate_keys: Collection[str] | None = None  # the plates of the file; None: every plate
+
+    def revision_for(self, key: str, part_id: UUID) -> UUID | None:
+        return self.later_revisions.get(key, {}).get(part_id) or self.revisions.get(part_id)
 
 
 @dataclass(frozen=True)
@@ -309,11 +316,12 @@ def apply_choices(
     project: SlicerProject,
     choices: Sequence[PartChoice],
     asked: AskedAbout | None = None,
-) -> None:
+) -> set[str]:
     """Creates or reuses the confirmed parts and links the project's objects to them.
 
     Parts are only added, reused or given another quantity and kind, never removed.
     ``asked`` is what the question of an import knew. Without it, any object can be linked again.
+    Returns the objects that were linked.
     """
     asked = asked or AskedAbout()
     choices = _still_open(choices, asked.outdated_keys)
@@ -395,7 +403,7 @@ def apply_choices(
                 # said or what is recorded wins: the best revision can be another shape.
                 known = (
                     itself.get((key, part.part_id))
-                    or asked.revisions.get(part.part_id)
+                    or asked.revision_for(key, part.part_id)
                     or _not_older(
                         recorded.get((key, part.part_id)),
                         asked.earlier_links.get(key),
@@ -408,6 +416,8 @@ def apply_choices(
             linked.add(key)
 
     _refresh_plates(session, project.id, linked, asked.plate_keys)
+
+    return linked
 
 
 def _still_open(choices: Sequence[PartChoice], outdated_keys: Collection[str]) -> list[PartChoice]:
@@ -484,29 +494,35 @@ def _holds_others(
 
 
 def link_all_to(
-    session: Session, project: SlicerProject, best_revision_id: UUID, asked: AskedAbout
-) -> None:
+    session: Session,
+    project: SlicerProject,
+    part_id: UUID,
+    best_revision_id: UUID,
+    asked: AskedAbout,
+) -> set[str]:
     """The owner says everything in this file is the model's one part.
 
     Objects keep the revision they have, and the others join it. The best one is the last resort.
+    Returns the objects of the file.
     """
     rows = {
         key: row
         for key, row in object_rows(session, project.id).items()
-        if key not in asked.outdated_keys
+        if key not in asked.outdated_keys and (asked.keys is None or key in asked.keys)
     }
     linked = {row.revision_id for row in rows.values() if row.revision_id}
-    known = linked.pop() if len(linked) == 1 else project.revision_id
-    revision_id = next(iter(asked.revisions.values()), known or best_revision_id)
+    known = (linked.pop() if len(linked) == 1 else project.revision_id) or best_revision_id
 
     for key, row in rows.items():
-        earlier = asked.earlier_links.get(key)
-        row.revision_id = row.revision_id or max(
-            revision_id, earlier.revision_id if earlier else revision_id
-        )
+        if row.revision_id is None:
+            earlier = asked.earlier_links.get(key)
+            revision_id = asked.revision_for(key, part_id) or known
+            row.revision_id = max(revision_id, earlier.revision_id if earlier else revision_id)
 
-    project.revision_id = project.revision_id or revision_id
+    project.revision_id = project.revision_id or next(iter(asked.revisions.values()), None) or known
     _refresh_plates(session, project.id, set(rows), asked.plate_keys)
+
+    return set(rows)
 
 
 def _refresh_plates(
@@ -536,7 +552,8 @@ def link_project(
     session: Session, actor: Actor, project: SlicerProject, choices: Sequence[PartChoice]
 ) -> None:
     """Linking objects later, for what a first confirmation left unassigned."""
-    apply_choices(session, actor, project, choices)
+    linked = apply_choices(session, actor, project, choices)
+    settle_others(session, project, linked)
     activity.record(
         session,
         ActivityEvent(

@@ -31,6 +31,8 @@ from tests.test_imports_unsure_answers import (
     Kit,
     Objects,
     confirm_as_proposed,
+    confirm_one_part,
+    gcode,
     give,
     known_kit,
     new_part,
@@ -279,3 +281,126 @@ def test_a_late_revision_answer_leaves_the_plate_of_a_newer_file(
     assert before == {"left": ("v1", 1), "base": ("v2", 3)}
     assert revisions_on_plate(session, newer) == before
     assert waiting.project_id != newer.project_id
+
+
+CAP_AND_LID: Objects = CAPS | LID
+
+
+def as_one_set(session: Session, record: Any, _kit: Kit) -> None:
+    """The owner puts two shapes in one part, which is never the proposal."""
+    choice = PartChoice("Set", 3, None, ("cap", "lid"))
+    decisions.confirm_parts(session, OWNER, record.id, record.version, [choice])
+
+
+def slice_of(objects: Objects) -> Any:
+    """The G-code of a project: the same objects, without shapes."""
+    return gcode({key: (name, None) for key, (name, _) in objects.items()})
+
+
+@pytest.mark.parametrize("second_file", ["same project", "its G-code"])
+@pytest.mark.parametrize("answered", ["first", "second"])
+def test_a_parts_answer_counts_while_a_second_file_with_the_objects_waits(
+    second_file: str,
+    answered: str,
+    importer: Importer,
+    session_factory: sessionmaker[Session],
+    session: Session,
+) -> None:
+    kit = known_kit(importer, session_factory, LEFT | BASE)
+    objects = LEFT | BASE | CAP_AND_LID
+    first = next_version(importer, kit, objects)
+
+    if second_file == "same project":
+        second = next_version(importer, kit, objects, "kit-3")
+    else:
+        second = importer.one("kit.gcode", b"sliced", slice_of(objects), into_model(kit.model_id))
+
+    assert_asks_about_parts(second)
+    record = give(
+        importer, session_factory, kit, first if answered == "first" else second, as_one_set
+    )
+
+    assert on_plate(session, record) == ({"left": 1, "base": 1, "Set": 3}, [])
+    assert importer.record(first.id).question is None
+    assert importer.record(second.id).question is None
+
+
+def test_one_part_counts_while_a_second_file_with_the_objects_waits(
+    importer: Importer, session_factory: sessionmaker[Session], session: Session
+) -> None:
+    kit = known_kit(importer, session_factory, LEFT)
+    first = next_version(importer, kit, CHANGED_LEFT | CAPS)
+    first = give(importer, session_factory, kit, first, new_revision_of("only"))
+    second = next_version(importer, kit, CHANGED_LEFT | CAPS, "kit-3")
+    assert_asks_about_parts(second)
+
+    first = give(importer, session_factory, kit, first, confirm_one_part)
+
+    assert revisions_on_plate(session, first) == {"only": ("v2", 3)}
+    assert importer.record(second.id).question is None
+
+
+def test_the_second_question_keeps_only_what_is_still_open(
+    importer: Importer, session_factory: sessionmaker[Session], session: Session
+) -> None:
+    kit = known_kit(importer, session_factory, LEFT | BASE)
+    first = next_version(importer, kit, LEFT | BASE | CAPS)
+    second = next_version(importer, kit, LEFT | BASE | CAP_AND_LID, "kit-3")
+
+    give(importer, session_factory, kit, first, confirm_as_proposed)
+
+    second = importer.record(second.id)
+    assert_asks_about_parts(second)
+    proposed = {part["name"]: part for part in second.question["parts"]}
+    assert proposed["cap"]["existing_part_id"] is not None
+    assert proposed["lid"]["existing_part_id"] is None
+    assert on_plate(session, second) == ({"left": 1, "base": 1, "cap": 2}, ["lid"])
+
+
+def revisions_in_use(session: Session, model_id: UUID) -> dict[str, str]:
+    return {
+        part.name or "only": part.best_revision.revision_label
+        for part in library.parts_of(session, model_id)
+        if part.best_revision
+    }
+
+
+@pytest.mark.parametrize("answer", [same, new_revision_of("base")])
+def test_an_older_file_answered_late_does_not_become_the_project_or_come_into_use(
+    answer: Any, importer: Importer, session_factory: sessionmaker[Session], session: Session
+) -> None:
+    kit = known_kit(importer, session_factory, LEFT | BASE)
+    older = next_version(importer, kit, LEFT | CHANGED_BASE)
+    newer = next_version(importer, kit, LEFT | {"base": ("base", "base-9")}, "kit-3")
+    newer = give(importer, session_factory, kit, newer, new_revision_of("base"))
+    older = give(importer, session_factory, kit, older, answer)
+
+    assert revisions_in_use(session, kit.model_id) == {"left": "v1", "base": "v2"}
+    session.rollback()
+
+    newest = next_version(importer, kit, LEFT | {"base*5": ("base", "base-10")}, "kit-4")
+    newest = give(importer, session_factory, kit, newest, new_revision_of("base"))
+    label, copies = revisions_on_plate(session, newest)["base"]
+
+    # The next version changes the newest project, and its revision comes into use as always.
+    assert newest.project_id == newer.project_id != older.project_id
+    assert copies == 5
+    assert revisions_in_use(session, kit.model_id) == {"left": "v1", "base": label}
+
+
+def test_a_revision_the_owner_chose_stays_in_use(
+    importer: Importer, session_factory: sessionmaker[Session], session: Session
+) -> None:
+    kit = known_kit(importer, session_factory, LEFT | BASE)
+    base = next(p for p in library.parts_of(session, kit.model_id) if p.name == "base")
+    assert base.best_revision is not None
+    chosen = base.best_revision.revision_id
+    session.rollback()
+
+    with session_factory() as writer, writer.begin():
+        library.set_preferred(writer, OWNER, chosen, True)
+
+    record = next_version(importer, kit, LEFT | CHANGED_BASE)
+    give(importer, session_factory, kit, record, new_revision_of("base"))
+
+    assert revisions_in_use(session, kit.model_id) == {"left": "v1", "base": "v1"}

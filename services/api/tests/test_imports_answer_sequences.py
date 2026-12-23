@@ -1,7 +1,8 @@
 """What holds for every import, whatever the file holds and whatever the owner answers.
 
 The cases are generated with fixed seeds. Each one is a small model (one to three parts), a file for
-it (one to four kinds of objects) and a further file. All kinds of answers to the first file are
+it (one to four kinds of objects) and a further file, which can be the same project again or its
+G-code. All kinds of answers to the first file are
 tried. The further file comes in at every point in between, also while the first still waits, and
 both are then answered to the end in one random order. After each step the rules below are checked
 against the database, without using the matching code itself.
@@ -26,7 +27,7 @@ from filamentry.imports import decisions
 from filamentry.imports.contracts import ImportTarget, ImportTargetKind
 from filamentry.imports.decisions import RevisionAction
 from filamentry.imports.linking import PartChoice
-from filamentry.imports.models import Plate, PlateContentRow, ProjectObject
+from filamentry.imports.models import ImportRecord, Plate, PlateContentRow, ProjectObject
 from filamentry.imports.objects import objects_on_plate
 from filamentry.imports.parsing.types import ParsedFile
 from filamentry.library import service as library
@@ -38,13 +39,14 @@ from tests.test_imports_support import (
     into_model,
     library_notes,
 )
+from tests.test_imports_unsure_answers import gcode
 
 __all__ = ["fake_reader", "library_notes"]
 
 pytestmark = pytest.mark.postgres
 
-# One model with its files each. Any other seed has to pass too; these keep the test short.
-SEEDS = range(300, 307)
+# One model with its files each. Any other seed has to pass too; these are quick.
+SEEDS = (300, 301, 303, 2017, 2032, 2039, 2041, 2043, 2044, 2046, 2059)
 
 PART_NAMES = ("left", "right", "base")
 OTHER_NAMES = ("cap", "lid")
@@ -78,6 +80,7 @@ class Snapshot:
     objects: dict[tuple[UUID, str], Placed]
     plates: dict[UUID, PlateNow]
     part_names: dict[UUID, str]  # only of parts that have a name
+    in_use: dict[UUID, UUID]  # part to revision
 
 
 @dataclass(frozen=True)
@@ -133,8 +136,11 @@ class World:
     trail: list[str]
     # The last link an object had, per project and object, also while it waits for a part again.
     last_link: dict[tuple[UUID, str], PartRevision] = field(default_factory=dict)
-    # The project of every file that has one. Record IDs rise with the time of the upload.
+    # The project of every file with shapes. Record IDs rise with the time of the upload.
     project_of: dict[UUID, UUID] = field(default_factory=dict)
+    # Objects the owner saw in a parts question and did not put in any part.
+    left_out: set[tuple[UUID, str]] = field(default_factory=set)
+    stored: set[UUID] = field(default_factory=set)  # the files that have a project
 
     @contextmanager
     def undone_afterwards(self) -> Iterator[None]:
@@ -142,6 +148,8 @@ class World:
         trail = list(self.trail)
         last_link = dict(self.last_link)
         project_of = dict(self.project_of)
+        left_out = set(self.left_out)
+        stored = set(self.stored)
 
         try:
             yield
@@ -150,6 +158,8 @@ class World:
             self.trail = trail
             self.last_link = last_link
             self.project_of = project_of
+            self.left_out = left_out
+            self.stored = stored
 
     def snapshot(self) -> Snapshot:
         with self.session_factory() as session:
@@ -189,6 +199,11 @@ class World:
                     for part in library.parts_of(session, self.model_id)
                     if part.name
                 },
+                in_use={
+                    part.part_id: part.best_revision.revision_id
+                    for part in library.parts_of(session, self.model_id)
+                    if part.best_revision
+                },
             )
 
     def take(self, answer: Answer) -> None:
@@ -200,7 +215,17 @@ class World:
         with self.session_factory() as session, session.begin():
             give(session, record)
 
+        if record.question["kind"] == "parts":
+            asked = {key for part in record.question["parts"] for key in part["object_keys"]}
+            left_out = set() if step.is_one_part else asked - step.objects_said.keys()
+            self.left_out |= {(record.project_id, key) for key in left_out}
+
+            # Such an object starts again: the next file goes by its shape and name.
+            for key in left_out:
+                self.last_link.pop((record.project_id, key), None)
+
         self.check(before, step)
+        self._check_older_file(before, step, record.question)
 
         after = self.importer.record(step.record_id)
         order = ["belongs_to", "new_revision", "parts"]
@@ -209,11 +234,14 @@ class World:
         if after.question is not None:
             assert order.index(after.question["kind"]) > order.index(record.question["kind"])
 
-    def upload(self, name: str, objects: Objects, shape: str, target: ImportTarget) -> UUID:
+    def upload(
+        self, name: str, objects: Objects, shape: str, target: ImportTarget, is_slice: bool = False
+    ) -> UUID:
         before = self.snapshot()
         self.trail.append(f"upload {objects} to {target.kind}")
         content = f"{shape} {objects} {len(self.trail)}".encode()
-        record = self.importer.one(name, content, described(objects, shape=shape), target)
+        parsed = slice_of(objects) if is_slice else described(objects, shape=shape)
+        record = self.importer.one(name, content, parsed, target)
         said = frozenset[UUID]()
 
         if target.revision_id:
@@ -227,6 +255,10 @@ class World:
         record_id: UUID = record.id
 
         return record_id
+
+    def records(self) -> list[Any]:
+        with self.session_factory() as session:
+            return list(session.scalars(select(ImportRecord)))
 
     def answers(self, record_id: UUID) -> list[Answer]:
         """Every kind of answer the API takes for the question that is open."""
@@ -262,7 +294,11 @@ class World:
 
         self._check_revisions(before, after, story)
 
-        if record.project_id is not None and record.id not in self.project_of:
+        has_shapes = found.geometry is not None
+
+        is_new_here = record.model_id == self.model_id and record.id not in self.project_of
+
+        if has_shapes and is_new_here and record.project_id is not None:
             later_files = [
                 record_id
                 for record_id, project_id in self.project_of.items()
@@ -296,22 +332,43 @@ class World:
             if plate.project_id != record.project_id and plate_id in before.plates:
                 assert plate == before.plates[plate_id], story
 
-        is_parts_answer = bool(step.objects_said) or step.is_one_part
+        if record.project_id is not None and record.id not in self.stored:
+            self.stored.add(record.id)
+            self.left_out -= {(record.project_id, entry.key) for entry in found.objects}
+            self._check_plate_of(record, after, found, story)
 
-        if record.project_id is None or is_parts_answer:
-            return
+        self._check_waiting(after, story)
 
+    def _check_plate_of(self, record: Any, after: Snapshot, found: ParsedFile, story: str) -> None:
         [plate] = [p for p in after.plates.values() if p.project_id == record.project_id]
         assert plate.objects == objects_on_plate(found.plates[0]), story
 
-        # What is not certain is a question, with every object it is about.
-        waiting_keys = {
-            key for key in plate.objects if after.objects[record.project_id, key].link is None
-        }
-        asked_keys = {
-            key for part in (record.question or {}).get("parts", []) for key in part["object_keys"]
-        }
-        assert waiting_keys <= asked_keys, story
+    def _check_waiting(self, after: Snapshot, story: str) -> None:
+        """An object without a part is asked about, and a question has something left to ask."""
+        asked_keys: set[tuple[UUID, str]] = set()
+
+        for record in self.records():
+            if record.question is None or record.question["kind"] != "parts":
+                continue
+
+            keys = {
+                (record.project_id, key)
+                for part in record.question["parts"]
+                for key in part["object_keys"]
+            }
+            asked_keys |= keys
+            assert any(after.objects[key].link is None for key in keys), story
+
+        for plate in after.plates.values():
+            if plate.project_id is None:
+                continue
+
+            waiting = {
+                (plate.project_id, key)
+                for key in plate.objects
+                if after.objects[plate.project_id, key].link is None
+            }
+            assert waiting <= asked_keys | self.left_out, story
 
     def _check_links(
         self,
@@ -338,11 +395,15 @@ class World:
             names_of[part_id].add(name)
 
         shapes_in_file = {entry.fingerprint for entry in found.objects}
+        names_in_file = {entry.name for entry in found.objects}
         landed: defaultdict[UUID, set[str | None]] = defaultdict(set)
 
         for (project_id, key), placed in after.objects.items():
             earlier = before.objects.get((project_id, key))
-            is_same = earlier and (earlier.link, earlier.shape) == (placed.link, placed.shape)
+            # A shape that was not known before does not contradict the link the object had.
+            is_same = (
+                earlier and earlier.link == placed.link and earlier.shape in (None, placed.shape)
+            )
 
             if placed.link is None or is_same:
                 continue
@@ -366,6 +427,12 @@ class World:
                 len(names_of_shape) == 1 or is_known_as_one
             )
 
+            # Without shapes only a known name says which part it is.
+            if found.geometry is None:
+                is_only_name = len(names_in_file) == 1 and (is_said or len(known_parts) <= 1)
+                assert placed.name in names_of[part_id] or is_only_name, story
+                continue
+
             # The owner said what the one thing in this file is.
             if is_whole_file and (is_said or len(known_parts) <= 1):
                 continue
@@ -378,8 +445,11 @@ class World:
                 assert knows_name or len(names_of_shape) == 1, story
                 continue
 
+            # Only its name was known until now, for example from G-code.
+            is_first_shape = knows_name and not shapes_of[part_id] - {None}
+
             # A shape this part never had needs the owner's word, and only one shape can be meant.
-            assert is_said, story
+            assert is_said or is_first_shape, story
             landed[part_id].add(placed.shape)
             rivals = {
                 entry.fingerprint
@@ -388,6 +458,10 @@ class World:
                 and (entry.name in names_of[part_id] if knows_name else True)
                 and entry.name != placed.name
                 and not is_other_part(before.objects.get((project_id, entry.key)), part_id)
+                and not any(
+                    entry.fingerprint in shapes_of[other] and entry.name in names_of[other]
+                    for other in known_parts - {part_id}
+                )
             }
 
             if knows_name:
@@ -398,6 +472,48 @@ class World:
                 assert rivals <= known_shapes | shapes_named_after(step, found, names_of), story
 
         assert all(len(shapes) == 1 for shapes in landed.values()), story
+
+        # What the owner said happened, unless a later file changed that object.
+        shape_in_file = {entry.key: entry.fingerprint for entry in found.objects}
+
+        for key in shape_in_file if step.is_one_part else step.objects_said:
+            earlier = before.objects[record.project_id, key]
+            now = after.objects[record.project_id, key]
+            shapes = {earlier.shape, shape_in_file[key]} - {None}
+
+            if earlier.link is None and len(shapes) <= 1:
+                assert now.link is not None, story
+                assert step.objects_said.get(key) in (None, now.link[0]), story
+
+    def _check_older_file(self, before: Snapshot, step: Step, question: dict[str, Any]) -> None:
+        """An older file brings no revision into use once a newer one changed its project."""
+        project_id = question.get("project_id")
+        is_late = any(
+            str(project) == project_id and record_id > step.record_id
+            for record_id, project in self.project_of.items()
+        )
+
+        if question["kind"] == "new_revision" and is_late:
+            in_use = self.snapshot().in_use
+            assert before.in_use.items() <= in_use.items(), " > ".join(self.trail)
+
+    def check_next_version(self, uploads: dict[UUID, tuple[str, Objects]]) -> None:
+        """After everything, the next file changes the project of the newest upload."""
+        # Another file name can change the same project, and then says little about the next one.
+        if any(
+            name != "kit.3mf" or key not in self.project_of for key, (name, _) in uploads.items()
+        ):
+            return
+
+        newest = self.project_of[max(uploads)]
+        _, objects = uploads[max(uploads)]
+        next_file = {f"{entry.partition('*')[0]}*7": kind for entry, kind in objects.items()}
+        record_id = self.upload(
+            "kit.3mf", next_file, f"next-{len(self.trail)}", into_model(self.model_id)
+        )
+        record = self.importer.record(record_id)
+        changed = record.project_id or UUID(record.question["project_id"])
+        assert changed == newest, " > ".join(self.trail)
 
     def _check_revisions(self, before: Snapshot, after: Snapshot, story: str) -> None:
         """Revision IDs rise with time. No object and no plate goes back to an earlier one."""
@@ -443,6 +559,12 @@ def _belongs_answers(record: Any, model_id: UUID) -> list[Answer]:
         return lambda session, record: decisions.choose_owner_of_file(
             session, OWNER, record.id, record.version, **where
         )
+
+    if plates := record.question.get("plates"):
+        return [
+            (Step(record.id, f"plate {number}"), answer(plate_id=UUID(plate["plate_id"])))
+            for number, plate in enumerate(plates)
+        ]
 
     project_id = UUID(record.question["project_id"])
 
@@ -508,11 +630,22 @@ def _parts_answers(record: Any, can_be_one_part: bool) -> list[Answer]:
         for choice in proposed
         for key in choice.object_keys
     ]
+    new_keys = tuple(
+        key
+        for part in record.question["parts"]
+        if part["existing_part_id"] is None
+        for key in part["object_keys"]
+    )
+    one_set = [PartChoice(f"Set of {record.id}", 1, None, new_keys)]
     answers: list[Answer] = [
         (step("as proposed", proposed), answer(proposed)),
         (step("all apart", all_apart), answer(all_apart)),
         (step("only the last", proposed[-1:]), answer(proposed[-1:])),
+        (step("one new part", one_set), answer(one_set)),
     ]
+
+    if not new_keys:
+        answers.pop()
 
     if can_be_one_part:
         answers.append((Step(record.id, "one part", is_one_part=True), answer([], one_part=True)))
@@ -530,6 +663,8 @@ def make_model(
     """The first file, with every object its own part."""
     record = importer.one("kit.3mf", name.encode(), described(objects, shape=name))
     world = World(importer, factory, connection, record.model_id, [f"{name}: model {objects}"])
+    world.project_of[record.id] = record.project_id
+    world.stored.add(record.id)
 
     if record.question is not None:
         choices = [
@@ -541,6 +676,11 @@ def make_model(
             decisions.confirm_parts(session, OWNER, record.id, record.version, choices)
 
     return world
+
+
+def slice_of(objects: Objects) -> ParsedFile:
+    """The plain G-code of a project: the same objects, without shapes."""
+    return gcode({key: (name, None) for key, (name, _) in objects.items()})
 
 
 def answer_all(world: World, record_ids: list[UUID], chooser: random.Random) -> None:
@@ -556,16 +696,24 @@ def answer_all(world: World, record_ids: list[UUID], chooser: random.Random) -> 
     pytest.fail(" > ".join(world.trail))
 
 
-def explore(world: World, first_id: UUID, further: Callable[[], UUID], seed: str) -> None:
+def explore(
+    world: World,
+    first_id: UUID,
+    further: Callable[[], UUID],
+    check_next: Callable[[UUID, UUID], None],
+    seed: str,
+) -> None:
     """Every answer to the first file; at each point the further file as well."""
     with world.undone_afterwards():
         chooser = random.Random(seed + "".join(world.trail[2:]))  # noqa: S311
-        answer_all(world, [first_id, further()], chooser)
+        further_id = further()
+        answer_all(world, [first_id, further_id], chooser)
+        check_next(first_id, further_id)
 
     for answer in world.answers(first_id):
         with world.undone_afterwards():
             world.take(answer)
-            explore(world, first_id, further, seed)
+            explore(world, first_id, further, check_next, seed)
 
 
 @pytest.fixture
@@ -596,12 +744,23 @@ def test_no_sequence_of_answers_guesses_a_part_or_loses_a_copy(
 
     name = f"kit-{seed}"
     model = file_of(chooser, None)
-    files = [file_of(chooser, model) for _ in range(2)]
-    # Going back to the first file is the likeliest way to undo a newer revision.
-    files[1] = model if chooser.random() < 0.3 else files[1]
+    first = file_of(chooser, model)
+    # Going back to the first file is the likeliest way to undo a newer revision, and the same
+    # project again to have two questions about one object.
+    kind = chooser.choice(["the model again", "the file again", "its G-code", "another file"])
+    # G-code tells objects apart by name only, so one with two shapes under a name is left out.
+    has_own_names = len({name for name, _ in first.values()}) == len(first)
+    is_slice = kind == "its G-code" and has_own_names
+    second = {"the model again": model, "another file": file_of(chooser, model)}.get(kind, first)
+    files = [first, second]
     world = make_model(importer, factory, one_connection, model, name)
     targets = [_target(world, chooser) for _ in files]
     file_names = [chooser.choice(["kit.3mf", "kit.3mf", "other.3mf"]) for _ in files]
+
+    if is_slice:
+        targets[1] = into_model(world.model_id)
+        file_names[1] = "kit.gcode"
+
     # A file without a target is only asked about when it looks like a known project.
     shapes = [
         name if target.kind is ImportTargetKind.NEW_MODEL else f"{name}-{index}"
@@ -609,10 +768,20 @@ def test_no_sequence_of_answers_guesses_a_part_or_loses_a_copy(
     ]
 
     def upload(index: int) -> UUID:
-        return world.upload(file_names[index], files[index], shapes[index], targets[index])
+        return world.upload(
+            file_names[index],
+            files[index],
+            shapes[index],
+            targets[index],
+            is_slice=is_slice and index == 1,
+        )
+
+    def check_next(first_id: UUID, second_id: UUID) -> None:
+        uploads = {first_id: (file_names[0], files[0]), second_id: (file_names[1], files[1])}
+        world.check_next_version(uploads)
 
     first_id = upload(0)
-    explore(world, first_id, lambda: upload(1), name)
+    explore(world, first_id, lambda: upload(1), check_next, name)
 
 
 def _target(world: World, chooser: random.Random) -> ImportTarget:

@@ -6,7 +6,8 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import Actor
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import APP, ActivityFilter, Actor, ActorType
 from filamentry.imports.grouping import ObjectGroup
 from filamentry.imports.known_parts import linked_objects
 from filamentry.imports.values import object_stem
@@ -47,7 +48,53 @@ def add_first_revision(session: Session, actor: Actor, part_id: UUID) -> UUID:
 
 
 def add_next_revision(session: Session, actor: Actor, model_id: UUID, part_id: UUID) -> UUID:
-    """A new revision of one part, labelled after the ones it has."""
+    """A new revision of one part. It comes into use, unless the owner or a fit says otherwise."""
+    held = _best_revision_id(session, model_id, part_id)
+    is_held_by_app = held is not None and _was_kept_by_app(session, held)
+    revision_id = _add_labelled_revision(session, actor, model_id, part_id)
+
+    # It was only kept because of an older file. The owner's own choice stays.
+    if held is not None and is_held_by_app:
+        library.set_preferred(session, APP, held, False)
+
+    return revision_id
+
+
+def add_older_revision(session: Session, actor: Actor, model_id: UUID, part_id: UUID) -> UUID:
+    """A revision from a file that is older than the project: the one in use stays in use."""
+    in_use = _best_revision_id(session, model_id, part_id)
+    revision_id = _add_labelled_revision(session, actor, model_id, part_id)
+
+    if in_use is not None and _best_revision_id(session, model_id, part_id) != in_use:
+        library.set_preferred(session, APP, in_use, True)
+
+    return revision_id
+
+
+def _best_revision_id(session: Session, model_id: UUID, part_id: UUID) -> UUID | None:
+    return next(
+        (
+            part.best_revision.revision_id
+            for part in library.parts_of(session, model_id)
+            if part.part_id == part_id and part.best_revision
+        ),
+        None,
+    )
+
+
+def _was_kept_by_app(session: Session, revision_id: UUID) -> bool:
+    """Whether ``add_older_revision`` chose this revision last, and not the owner."""
+    choices, _ = activity.list_events(
+        session,
+        ActivityFilter(action="revision.preferred", target_id=revision_id),
+        limit=1,
+    )
+
+    return bool(choices) and choices[0].actor_type is ActorType.APP
+
+
+def _add_labelled_revision(session: Session, actor: Actor, model_id: UUID, part_id: UUID) -> UUID:
+    """Labelled after the revisions the part has."""
     context = library.model_context(session, model_id)
     labels = {
         revision.ref.revision_label

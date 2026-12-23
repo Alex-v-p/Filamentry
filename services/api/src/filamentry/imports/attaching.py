@@ -35,6 +35,7 @@ from filamentry.imports.objects import (
     refresh_plate,
     store_objects,
 )
+from filamentry.imports.open_questions import settle_others
 from filamentry.imports.parsing.types import ParsedFile
 from filamentry.imports.tags import suggest_tags
 from filamentry.imports.values import file_stem
@@ -106,6 +107,10 @@ def attach(
             project.fingerprint = parsed.geometry.fingerprint
 
     record.project_id = project.id
+    known_before = {
+        key: (row.revision_id, row.fingerprint)
+        for key, row in object_rows(session, project.id).items()
+    }
     rows = store_objects(session, project.id, seen, links.revision_of_key)
     _store_plates(
         session, record, parsed, project, rows, rules, model_file_id, plate, derived_plate_ids
@@ -122,6 +127,8 @@ def attach(
                 str(part_id): str(revision_id)
                 for part_id, revision_id in links.answered_revisions.items()
             },
+            # What was linked when this was asked, to tell later links apart.
+            "links": {key: str(linked) for key, linked in links.revision_of_key.items()},
             "earlier_links": {
                 key: str(link.revision_id)
                 for group in links.open_groups
@@ -130,6 +137,13 @@ def attach(
             },
         }
 
+    # An older question has nothing to say anymore about what this file linked or changed.
+    decided = {
+        key
+        for key, (revision_id, fingerprint) in known_before.items()
+        if (rows[key].revision_id, rows[key].fingerprint) != (revision_id, fingerprint)
+    }
+    settle_others(session, project, decided, record)
     _note_parts_not_in_file(session, record, parsed, model_id, groups)
     suggest_tags(session, model_id, parsed.geometry)
 
