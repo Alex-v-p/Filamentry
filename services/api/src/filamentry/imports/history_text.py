@@ -307,10 +307,25 @@ def files_found(folder: str, names: Sequence[str]) -> Words:
     )
 
 
-def file_moved(
+def file_found_elsewhere(
     actor: Actor, model: LinkedItem | None, file_name: str, *, old_path: str, new_path: str
 ) -> Words:
-    """The owner renamed or moved it in the folder; the app only follows."""
+    """The owner moved or renamed it in the folder, and the app follows."""
+    file = NamePart(file_name)
+    detail = t"{old_path} to {new_path}"
+    own = (
+        ()
+        if model is None
+        else (_own(model, t"{_who(actor)} found {file} in a new place", detail),)
+    )
+
+    return Words(sentence=t"Found {file} in a new place", detail=detail, items=own)
+
+
+def file_place_set(
+    actor: Actor, model: LinkedItem | None, file_name: str, *, old_path: str, new_path: str
+) -> Words:
+    """The owner said where a missing file is now."""
     file = NamePart(file_name)
     detail = t"{old_path} to {new_path}"
     own = (
@@ -318,6 +333,18 @@ def file_moved(
     )
 
     return Words(sentence=t"Set a new place for {file}", detail=detail, items=own)
+
+
+def file_forgotten(actor: Actor, model: LinkedItem | None, file_name: str) -> Words:
+    file = NamePart(file_name)
+
+    if model is None:
+        return Words(sentence=t"Forgot {file}")
+
+    return Words(
+        sentence=t"Forgot {file} of {model}",
+        items=(_own(model, t"{_who(actor)} forgot {file}", None),),
+    )
 
 
 def folder_out_of_reach(folder: str) -> Words:
@@ -331,7 +358,7 @@ def folder_reached_again(folder: str) -> Words:
 
 
 def folder_confirmed(folder: str) -> Words:
-    """No row in D9: another disk is mounted there, and the owner says that it is the right one."""
     return Words(
-        sentence=t"Changed the folder {NamePart(folder)}", detail="Files that were copied stay."
+        sentence=t"Confirmed the folder {NamePart(folder)} on another disk",
+        detail="Files that were copied stay.",
     )

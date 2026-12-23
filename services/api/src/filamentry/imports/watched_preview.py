@@ -15,7 +15,8 @@ from filamentry.core.jobs import enqueue
 from filamentry.imports import history, history_text, watched, watched_acceptance
 from filamentry.imports.models import WatchedFile
 from filamentry.imports.values import file_stem, normalised_name
-from filamentry.imports.watched_files import FileState
+from filamentry.imports.watched_disk import FolderState, set_state
+from filamentry.imports.watched_states import FileState
 
 SCAN_JOB = "imports.scan"
 
@@ -92,13 +93,20 @@ def accept_preview(session: Session, groups: Sequence[Group] | None = None) -> i
 
 
 def trust_root(session: Session, actor: Actor) -> None:
-    """The owner says the folder that is there now is the right one, after a disk change."""
+    """The owner says that the disk of the last check is the right one.
+
+    Exactly that disk: when yet another one is there at the next check, Filamentry asks again. No
+    file is touched here; the check that follows treats absent files like any others. Without an
+    open question, also because the known disk is back, there is nothing to confirm.
+    """
     folder = watched.lock_folder(session)
 
-    if folder.root_identity is None:
+    if folder.state != FolderState.OTHER_DISK:
         return
 
-    folder.root_identity = None
+    folder.root_identity = folder.other_identity
+    folder.other_identity = None
+    set_state(folder, FolderState.CHECKING, utc_now())
     request_scan(session)
     words = history_text.folder_confirmed(watched.folder_name())
     history.log(

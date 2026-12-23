@@ -36,6 +36,11 @@ def same_file(record_id: UUID) -> str:
     return f"import.same_file:{record_id}"
 
 
+def file_place(model_file_id: UUID) -> str:
+    """Where in the watched folder a file of the library is, and whether it is looked for."""
+    return f"file.place:{model_file_id}"
+
+
 def folder_models(acceptance_id: str) -> str:
     """The models that were added when files of a watched folder were accepted in one step."""
     return f"folder.models:{acceptance_id}"

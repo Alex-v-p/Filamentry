@@ -1,0 +1,124 @@
+"""Missing files that Filamentry doesn't follow by itself: the owner says what became of them.
+
+``docs/design/D3.md``, "Missing".
+"""
+
+from collections import defaultdict
+from collections.abc import Sequence
+from uuid import UUID
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from filamentry.activity.contracts import Actor
+from filamentry.activity.sentences import change
+from filamentry.core.errors import ConflictError, NotFoundError
+from filamentry.imports import history, history_text
+from filamentry.imports.models import WatchedFile
+from filamentry.imports.watched import lock_folder
+from filamentry.imports.watched_moves import library_items, place_values, take_over
+from filamentry.imports.watched_states import FileState, file_name_of
+
+
+def missing_files(
+    session: Session, *, limit: int, offset: int
+) -> tuple[Sequence[WatchedFile], int]:
+    """One page, newest first, and how many there are."""
+    is_missing = WatchedFile.missing_since.is_not(None)
+    total = session.scalar(select(func.count()).select_from(WatchedFile).where(is_missing))
+    rows = session.scalars(
+        select(WatchedFile)
+        .where(is_missing)
+        .order_by(WatchedFile.missing_since.desc(), WatchedFile.path)
+        .limit(limit)
+        .offset(offset)
+    ).all()
+
+    return rows, total or 0
+
+
+def new_places(session: Session, missing: Sequence[WatchedFile]) -> dict[UUID, list[WatchedFile]]:
+    """Per missing file every place with the same bytes that no other file of the library uses."""
+    by_content: defaultdict[str | None, list[WatchedFile]] = defaultdict(list)
+    copies = session.scalars(
+        select(WatchedFile)
+        .where(
+            WatchedFile.sha256.in_([file.sha256 for file in missing if file.sha256]),
+            WatchedFile.state.in_([FileState.DUPLICATE, FileState.FORGOTTEN]),
+            WatchedFile.absent_scans == 0,
+        )
+        .order_by(WatchedFile.path)
+    )
+
+    for copy in copies:
+        by_content[copy.sha256].append(copy)
+
+    return {file.id: by_content[file.sha256] for file in missing}
+
+
+def use_place(session: Session, actor: Actor, missing_id: UUID, place_id: UUID) -> None:
+    """The owner says where the missing file is now."""
+    lock_folder(session)
+    old = _missing_file(session, missing_id)
+    place = next((one for one in new_places(session, [old])[old.id] if one.id == place_id), None)
+
+    if place is None:
+        raise ConflictError("That place is used already, or holds another file now.")
+
+    old_path = old.path
+    take_over(session, old, place)
+
+    model, file = library_items(session, place)
+    words = history_text.file_place_set(
+        actor, model, file_name_of(place), old_path=old_path, new_path=place.path
+    )
+    history.log(
+        session,
+        actor,
+        "file.place_set",
+        words.sentence,
+        words.detail,
+        target=file,
+        target_type="file",
+        changes={"path": change(old_path, place.path)},
+        items=words.items,
+        changed_values=place_values(place),
+        can_undo=True,
+    )
+
+
+def forget(session: Session, actor: Actor, missing_id: UUID) -> None:
+    """Stops looking for the file. Its model and the copy in the library stay."""
+    lock_folder(session)
+    row = _missing_file(session, missing_id)
+    row.state = FileState.FORGOTTEN
+    row.missing_since = None
+
+    model, file = library_items(session, row)
+    words = history_text.file_forgotten(actor, model, file_name_of(row))
+    history.log(
+        session,
+        actor,
+        "file.forgotten",
+        words.sentence,
+        words.detail,
+        target=file,
+        target_type="file",
+        facts={"path": row.path},
+        items=words.items,
+        changed_values=place_values(row),
+        can_undo=True,
+    )
+
+
+def _missing_file(session: Session, missing_id: UUID) -> WatchedFile:
+    row = session.get(WatchedFile, missing_id)
+
+    # A file that was followed or got its new place lives on in the row of that place.
+    if row is None:
+        raise NotFoundError("This file isn't missing any more.")
+
+    if row.missing_since is None:
+        raise ConflictError("This file isn't missing any more.")
+
+    return row

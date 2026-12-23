@@ -2,35 +2,24 @@
 
 import os
 from dataclasses import dataclass, field
-from enum import StrEnum
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import APP, OWNER, ActivityOutcome, LinkedItem
-from filamentry.activity.sentences import change
+from filamentry.activity.contracts import OWNER
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import DomainError
 from filamentry.core.ids import new_id
 from filamentry.core.settings import get_settings
-from filamentry.imports import history, history_text, pipeline
+from filamentry.imports import pipeline, watched_moves
 from filamentry.imports.contracts import ImportStatus, ImportTargetKind
 from filamentry.imports.folder_reading import open_inside
 from filamentry.imports.models import ImportRecord, WatchedFile, WatchedFolder
+from filamentry.imports.watched_states import FileState, file_name_of
 from filamentry.library import service as library
 from filamentry.library.contracts import FileRole, NewModel
-
-
-class FileState(StrEnum):
-    OBSERVED = "observed"  # waiting to stay unchanged
-    PROPOSED = "proposed"  # in the first preview
-    PROPOSED_CHANGED = "proposed_changed"  # saved again since; waiting to stay unchanged
-    ACCEPTED = "accepted"  # chosen in the preview, about to be copied
-    IMPORTED = "imported"
-    DUPLICATE = "duplicate"  # same content as a file the app already has
-    SKIPPED = "skipped"
 
 
 @dataclass
@@ -47,10 +36,6 @@ class ScanSummary:
     unreadable: set[str] = field(default_factory=set)
     # Names of files seen for the first time. The ones the owner accepted were found before.
     found: list[str] = field(default_factory=list)
-
-
-def file_name_of(row: WatchedFile) -> str:
-    return PurePosixPath(row.path).name
 
 
 def take_in(session: Session, root: Path, path: str, summary: ScanSummary) -> None:
@@ -106,7 +91,9 @@ def take_in(session: Session, root: Path, path: str, summary: ScanSummary) -> No
         if previous_sha256 != stored.sha256:
             _queue(session, row, stored.id, stored.size_bytes, row.model_id)
             summary.new_versions += 1
-    elif not _take_over_renamed(session, row, summary):
+    elif watched_moves.follow(session, root, row):
+        summary.renamed += 1
+    else:
         is_first_read = previous_sha256 is None
         _take_in_new(session, row, stored.id, stored.size_bytes, summary, is_first_read)
 
@@ -115,59 +102,6 @@ def _skip(row: WatchedFile, note: str) -> None:
     """Shown in the folder's status; tried again only when the file changes."""
     row.state = FileState.SKIPPED
     row.note = note
-
-
-def _take_over_renamed(session: Session, row: WatchedFile, summary: ScanSummary) -> bool:
-    """A file with the content of a vanished one is that file under its new name."""
-    old = session.scalar(
-        select(WatchedFile)
-        .where(
-            WatchedFile.sha256 == row.sha256,
-            WatchedFile.id != row.id,
-            WatchedFile.model_file_id.is_not(None),
-            WatchedFile.absent_scans > 0,
-        )
-        .limit(1)
-    )
-
-    if old is None:
-        return False
-
-    row.model_id = old.model_id
-    row.model_file_id = old.model_file_id
-    row.state = FileState.IMPORTED
-    # It brings no model of its own to the group it was accepted in.
-    row.group_key = old.group_key
-    row.group_name = old.group_name
-    row.added_model_id = old.added_model_id
-    row.note = f"Renamed from {old.path}"
-
-    if old.missing_since is not None and old.model_file_id is not None:
-        # Its new place is the one entry about this.
-        library.mark_file_missing(session, old.model_file_id, False, record_event=False)
-
-    _record_new_place(session, old, row)
-    session.delete(old)
-    summary.renamed += 1
-
-    return True
-
-
-def _record_new_place(session: Session, old: WatchedFile, new: WatchedFile) -> None:
-    name = file_name_of(new)
-    model = history.model_item(session, new.model_id) if new.model_id else None
-    words = history_text.file_moved(APP, model, name, old_path=old.path, new_path=new.path)
-    history.log(
-        session,
-        APP,
-        "file.moved",
-        words.sentence,
-        words.detail,
-        target=LinkedItem("file", new.model_file_id, name) if new.model_file_id else None,
-        changes={"path": change(old.path, new.path)},
-        outcome=ActivityOutcome.SEEN,
-        items=words.items,
-    )
 
 
 def _take_in_new(

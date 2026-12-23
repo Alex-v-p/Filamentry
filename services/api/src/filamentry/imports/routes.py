@@ -14,7 +14,7 @@ from filamentry.core.errors import DomainError, InvalidInputError, NotFoundError
 from filamentry.core.idempotency import IdempotencyKey, change_once, hold_key, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.core.settings import get_settings
-from filamentry.imports import decisions, intake, manual, views, watched_preview
+from filamentry.imports import decisions, intake, manual, views, watched_missing, watched_preview
 from filamentry.imports.contracts import (
     ChannelRequirement,
     ImportTarget,
@@ -34,7 +34,9 @@ from filamentry.imports.schemas import (
     EstimateOut,
     GroupModel,
     ImportOut,
+    MissingFileOut,
     ModelPlatesOut,
+    NewPlaceIn,
     PartChoiceIn,
     PartsAnswerIn,
     PlateContentsIn,
@@ -47,7 +49,9 @@ from filamentry.imports.schemas import (
     UploadOut,
     UploadResult,
     WatchedOut,
+    WatchedPlaceOut,
 )
+from filamentry.imports.watched_states import file_name_of
 from filamentry.library import service as library
 
 router = APIRouter(prefix="/imports", tags=["imports"])
@@ -474,3 +478,51 @@ def trust_watched_folder(session: SessionDep, key: IdempotencyKey) -> WatchedOut
     session.flush()
 
     return views.watched_status(session)
+
+
+@router.get("/watched/missing")
+def list_missing_watched_files(
+    session: SessionDep, limit: Limit = 50, offset: Offset = 0
+) -> Page[MissingFileOut]:
+    """The files that aren't in their place any more, newest first, with where they can be now."""
+    rows, total = watched_missing.missing_files(session, limit=limit, offset=offset)
+    places = watched_missing.new_places(session, rows)
+    items = [
+        MissingFileOut(
+            id=row.id,
+            path=row.path,
+            file_name=file_name_of(row),
+            model_id=row.model_id,
+            missing_since=row.missing_since,
+            places=[WatchedPlaceOut.model_validate(place) for place in places[row.id]],
+        )
+        for row in rows
+        if row.missing_since is not None
+    ]
+
+    return Page(items=items, total=total, limit=limit, offset=offset)
+
+
+@router.post("/watched/missing/{file_id}/use-place", status_code=204)
+def use_new_watched_place(
+    session: SessionDep, key: IdempotencyKey, file_id: UUID, choice: NewPlaceIn
+) -> None:
+    change_once(
+        session,
+        scope=f"imports.use_new_place:{file_id}",
+        key=key,
+        request=choice,
+        operation=lambda: watched_missing.use_place(session, OWNER, file_id, choice.place_id),
+    )
+
+
+@router.post("/watched/missing/{file_id}/forget", status_code=204)
+def forget_watched_file(session: SessionDep, key: IdempotencyKey, file_id: UUID) -> None:
+    """Only stops looking: the model and its copy of the file stay."""
+    change_once(
+        session,
+        scope=f"imports.forget_file:{file_id}",
+        key=key,
+        request={},
+        operation=lambda: watched_missing.forget(session, OWNER, file_id),
+    )
