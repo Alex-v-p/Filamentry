@@ -1,8 +1,8 @@
 """The objects of a file grouped into likely parts, by shape and name."""
 
 from collections import defaultdict
-from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from uuid import UUID
 
@@ -38,6 +38,15 @@ class Reason:
 
 
 @dataclass(frozen=True)
+class OwnLink:
+    """What the project already says about this very object, by its key and name."""
+
+    part_id: UUID
+    revision_id: UUID
+    fits: bool  # False: the object has another shape now
+
+
+@dataclass(frozen=True)
 class ObjectGroup:
     """Objects that look like copies of one part."""
 
@@ -51,9 +60,16 @@ class ObjectGroup:
     existing_revision_id: UUID | None = None
     change: PartChange = PartChange.NEW
     matched_by_shape: bool = False
+    # The shape, or without shapes every name, was linked to the existing part before.
+    has_recorded_link: bool = False
+    # Per object key, for the objects that the project this file replaces has too.
+    own_links: Mapping[str, OwnLink] = field(default_factory=dict)
     # Only the owner can say whether these are copies of one part. A changed shape alone is no such
     # doubt: that is a question about the revision.
     may_be_several_parts: bool = False
+    # The name or this project says one part, but another part has the shape. No answer about a
+    # changed part settles that.
+    has_shape_of_other_part: bool = False
 
     @property
     def object_keys(self) -> tuple[str, ...]:
@@ -93,16 +109,21 @@ def group_objects(seen: Sequence[SeenObject]) -> list[ObjectGroup]:
     return with_unique_names([_group(members, shapes_per_name) for members in clusters.values()])
 
 
-def with_unique_names(groups: Sequence[ObjectGroup]) -> list[ObjectGroup]:
+def with_unique_names(
+    groups: Sequence[ObjectGroup], part_names: Collection[str] = ()
+) -> list[ObjectGroup]:
+    """``part_names`` are the model's own: a group proposed as a new part takes none of them."""
     unique = []
     used_names: set[str] = set()
+    names_of_parts = {normalised_name(name) for name in part_names}
 
     for group in groups:
         name = group.name
         number = 1
+        taken = used_names if group.existing_part_id else used_names | names_of_parts
 
         # Two different shapes under one name are two parts, so they need two names.
-        while normalised_name(name) in used_names:
+        while normalised_name(name) in taken:
             number += 1
             name = f"{group.name} ({number})"
 

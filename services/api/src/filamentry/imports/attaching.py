@@ -14,6 +14,7 @@ from filamentry.core.signals import Provenance
 from filamentry.imports import parts, plates
 from filamentry.imports.contracts import ImportStatus, PlateContent
 from filamentry.imports.grouping import ObjectGroup, group_objects
+from filamentry.imports.known_parts import match_existing
 from filamentry.imports.linking import (
     LinkRules,
     Links,
@@ -80,16 +81,17 @@ def attach(
 
     ``plate`` is the plate a plain G-code file was matched to, whatever number it claims.
     """
-    rules = rules or LinkRules(revision_id=record.target_revision_id)
+    rules = rules or LinkRules(target_revision_id=record.target_revision_id)
     seen = file_objects(parsed, record.file_name)
     project_id = project.id if project else None
-    groups = parts.match_existing(session, model_id, group_objects(seen), project_id)
+    groups = match_existing(session, model_id, group_objects(seen), project_id)
     project_revision_id = project.revision_id if project else None
     links = link_groups(session, actor, model_id, groups, rules, project_revision_id)
 
     if project is not None and parsed.geometry is None:
-        _keep_links(session, project.id, rules, links)
+        _keep_links(session, project.id, links)
 
+    derived_plate_ids = _plates_known_by_objects(session, project) if project else set()
     revision_id = _file_revision(session, model_id, project, rules, links)
 
     model_file_id = attach_reference(session, record, model_id, revision_id, actor)
@@ -105,18 +107,26 @@ def attach(
 
     record.project_id = project.id
     rows = store_objects(session, project.id, seen, links.revision_of_key)
-    _store_plates(session, record, parsed, project, rows, rules, model_file_id, plate)
+    _store_plates(
+        session, record, parsed, project, rows, rules, model_file_id, plate, derived_plate_ids
+    )
 
     if not links.complete:
-        proposed = suggest_answered_part(session, groups, rules, links)
+        proposed = suggest_answered_part(groups, links)
         record.question = {
             "kind": QuestionKind.PARTS,
             "model_id": str(model_id),
             "parts": parts.proposal(session, model_id, proposed),
-            # Kept for the answer: these are the newest shapes, not always the best revisions.
+            # Kept for the answer: these are the shapes in this file, not always the best revisions.
             "new_revisions": {
                 str(part_id): str(revision_id)
-                for part_id, revision_id in rules.new_revisions.items()
+                for part_id, revision_id in links.answered_revisions.items()
+            },
+            "earlier_links": {
+                key: str(link.revision_id)
+                for group in links.open_groups
+                for key, link in group.own_links.items()
+                if key not in links.revision_of_key
             },
         }
 
@@ -126,9 +136,9 @@ def attach(
     return project
 
 
-def _keep_links(session: Session, project_id: UUID, rules: LinkRules, links: Links) -> None:
+def _keep_links(session: Session, project_id: UUID, links: Links) -> None:
     """A file without meshes says nothing about shapes, so it moves no object to a revision."""
-    if rules.revision_id is not None or rules.new_revisions:
+    if links.answered_revisions:
         return
 
     for key, row in object_rows(session, project_id).items():
@@ -154,13 +164,14 @@ def _file_revision(
     links: Links,
 ) -> UUID | None:
     """The revision the file as a whole belongs to; None when it covers several parts."""
-    if rules.revision_id is not None:
-        return rules.revision_id
+    linked = set(links.revision_of_key.values())
+    only = rules.only_revision
+
+    if only is not None and links.complete and linked <= {only}:
+        return only
 
     if len(library.parts_of(session, model_id)) != 1 or not links.complete:
         return None
-
-    linked = set(links.revision_of_key.values())
 
     if len(linked) == 1:
         return linked.pop()
@@ -231,6 +242,7 @@ def _store_plates(
     rules: LinkRules,
     model_file_id: UUID,
     chosen: Plate | None,
+    derived_plate_ids: set[UUID],
 ) -> None:
     for parsed_plate in parsed.plates:
         if chosen is None:
@@ -249,7 +261,11 @@ def _store_plates(
             plate.objects = on_plate
 
         if not refresh_plate(session, plate, rows):
-            _set_contents_without_objects(session, plate.id, rules)
+            if plate.unassigned_objects and plate.id in derived_plate_ids:
+                # The old contents were these same copies. They now wait for a part again.
+                plates.set_contents(session, plate.id, [])
+            else:
+                _set_contents_without_objects(session, plate, rules)
 
         plates.apply_slice_data(
             session,
@@ -261,14 +277,25 @@ def _store_plates(
         )
 
 
-def _set_contents_without_objects(session: Session, plate_id: UUID, rules: LinkRules) -> None:
+def _plates_known_by_objects(session: Session, project: SlicerProject) -> set[UUID]:
+    """Plates whose contents come from linked objects, not from what the owner entered."""
+    linked = {key for key, row in object_rows(session, project.id).items() if row.revision_id}
+
+    return {
+        plate.id
+        for plate in plates.project_plates(session, project.id)
+        if linked & set(plate.objects)
+    }
+
+
+def _set_contents_without_objects(session: Session, plate: Plate, rules: LinkRules) -> None:
     """For plates whose objects say nothing: the upload target or a new revision still can."""
-    current = plates.contents_of(session, plate_id)
+    current = plates.contents_of(session, plate.id)
 
     # ASSUMPTION(plate-copies): a slice added to one revision, without object names, prints one
     # copy of it.
-    if not current and rules.revision_id is not None:
-        plates.set_contents(session, plate_id, [PlateContent(rules.revision_id, 1)])
+    if not current and not plate.objects and rules.only_revision is not None:
+        plates.set_contents(session, plate.id, [PlateContent(rules.only_revision, 1)])
         return
 
     if not current or not rules.new_revisions:
@@ -283,7 +310,7 @@ def _set_contents_without_objects(session: Session, plate_id: UUID, rules: LinkR
         )
         for content in current
     ]
-    plates.set_contents(session, plate_id, replaced)
+    plates.set_contents(session, plate.id, replaced)
 
 
 def attach_to_new_model(
@@ -297,7 +324,7 @@ def attach_to_new_model(
     if parsed is None:
         attach_reference(session, record, created.model_id, None, actor)
     else:
-        rules = LinkRules(revision_id=record.target_revision_id, is_new_model=True)
+        rules = LinkRules(target_revision_id=record.target_revision_id, is_new_model=True)
         attach(session, record, parsed, created.model_id, rules=rules, actor=actor)
 
 

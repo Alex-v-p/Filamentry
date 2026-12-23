@@ -18,6 +18,11 @@ from filamentry.imports.attaching import (
 )
 from filamentry.imports.contracts import ImportTargetKind
 from filamentry.imports.grouping import PartChange, group_objects
+from filamentry.imports.known_parts import (
+    holds_newer_revision,
+    linked_objects,
+    match_existing,
+)
 from filamentry.imports.linking import LinkRules
 from filamentry.imports.matching import project_candidates
 from filamentry.imports.models import ImportRecord, Plate, SlicerProject
@@ -65,6 +70,22 @@ def model_projects(session: Session, model_id: UUID) -> list[SlicerProject]:
     return list(session.scalars(statement))
 
 
+def went_on_since(session: Session, project: SlicerProject, record: ImportRecord) -> bool:
+    """Whether a file with shapes that was uploaded after this one already changed the project.
+
+    An older file then stands beside it: a late answer takes nothing back. IDs rise with time.
+    """
+    later_records = session.scalars(
+        select(ImportRecord).where(
+            ImportRecord.project_id == project.id,
+            ImportRecord.id > record.id,
+            ImportRecord.found.is_not(None),
+        )
+    )
+
+    return any((later.found or {}).get("geometry") is not None for later in later_records)
+
+
 def _fingerprint(parsed: ParsedFile) -> str | None:
     return parsed.geometry.fingerprint if parsed.geometry else None
 
@@ -103,7 +124,11 @@ def _file_on_model(
 ) -> None:
     fingerprint = _fingerprint(parsed)
     projects = model_projects(session, model_id)
-    pool = [chosen] if chosen else projects
+    pool = [
+        project
+        for project in ([chosen] if chosen else projects)
+        if not went_on_since(session, project, record)
+    ]
     same_shape = [project for project in pool if project.fingerprint == fingerprint]
 
     if fingerprint and same_shape:
@@ -114,11 +139,13 @@ def _file_on_model(
     project = reslice.newest_version(session, pool, parsed, record.file_name)
 
     if record.grouped or not fingerprint or not any(p.fingerprint for p in projects):
-        rules = LinkRules(revision_id=record.target_revision_id, ask_unmatched=record.grouped)
+        rules = LinkRules(
+            target_revision_id=record.target_revision_id, ask_unmatched=record.grouped
+        )
         attach(session, record, parsed, model_id, project=project, rules=rules, actor=actor)
         return
 
-    groups = parts.match_existing(
+    groups = match_existing(
         session,
         model_id,
         group_objects(file_objects(parsed, record.file_name)),
@@ -176,7 +203,7 @@ def _file_on_revision(
     known = {project.fingerprint for project in own_projects if project.fingerprint}
     known |= {
         row.fingerprint
-        for row in parts.linked_objects(session, ref.model_id)
+        for row in linked_objects(session, ref.model_id)
         if row.revision_id == revision_id and row.fingerprint
     }
     incoming = {entry.fingerprint for entry in parsed.objects if entry.fingerprint}
@@ -220,7 +247,7 @@ def _file_slice(
         record.question = {"kind": QuestionKind.BELONGS_TO, "model_id": None}
         return
 
-    rules = LinkRules(revision_id=revision_id)
+    rules = LinkRules(target_revision_id=revision_id)
 
     is_unplaced = plate_choice.is_unplaced_gcode(parsed)
 
@@ -255,7 +282,12 @@ def _file_slice(
     projects = [chosen] if chosen else model_projects(session, model_id)
 
     if revision_id is not None and chosen is None:
-        projects = [p for p in projects if p.revision_id in (revision_id, None)]
+        projects = [
+            p
+            for p in projects
+            if p.revision_id in (revision_id, None)
+            and not holds_newer_revision(session, p, revision_id)
+        ]
 
     # From here on a plate is found by its number. Where that number would lead to a plate that
     # prints something else, the slice is stored as a further project instead.

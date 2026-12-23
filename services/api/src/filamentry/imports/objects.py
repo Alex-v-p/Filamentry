@@ -87,7 +87,11 @@ def store_objects(
     seen: Sequence[SeenObject],
     revision_of_key: Mapping[str, UUID],
 ) -> dict[str, ProjectObject]:
-    """Adds or updates the project's objects. A link is replaced, never removed."""
+    """Adds or updates the project's objects.
+
+    ``revision_of_key`` holds every link that is certain for this file. An earlier link that is not
+    in it does not fit the object as it is now, so it goes: kept, it would vouch for the new shape.
+    """
     rows = object_rows(session, project_id)
 
     for entry in seen:
@@ -100,7 +104,7 @@ def store_objects(
 
         # A sliced export has no meshes, so it must not wipe a known shape.
         row.fingerprint = entry.fingerprint or row.fingerprint
-        row.revision_id = revision_of_key.get(entry.key, row.revision_id)
+        row.revision_id = revision_of_key.get(entry.key)
 
     session.flush()
 
