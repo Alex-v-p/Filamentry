@@ -2,17 +2,7 @@
 
 from urllib.parse import urlsplit
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
-
-
-class _AddressSettings(BaseSettings):
-    # ASSUMPTION(https-address): FILAMENTRY_HTTPS_ADDRESS, read here until it is one of the
-    # installation settings in core/settings.py.
-    model_config = SettingsConfigDict(
-        env_prefix="FILAMENTRY_", extra="ignore", env_ignore_empty=True
-    )
-
-    https_address: str | None = None
+from filamentry.core.settings import get_settings
 
 
 def _origin(address: str) -> str | None:
@@ -33,6 +23,6 @@ def _origin(address: str) -> str | None:
 
 def known_https_address() -> str | None:
     """None when it isn't set. A setting that is no https address counts as not set."""
-    configured = _AddressSettings().https_address
+    configured = get_settings().https_address
 
     return _origin(configured) if configured else None

@@ -225,6 +225,7 @@ def test_only_a_real_https_address_is_told(
     monkeypatch: pytest.MonkeyPatch, configured: str, told: str | None
 ) -> None:
     monkeypatch.setenv("FILAMENTRY_HTTPS_ADDRESS", configured)
+    get_settings.cache_clear()
 
     assert known_https_address() == told
 
@@ -236,5 +237,6 @@ def test_the_https_address_is_told_before_signing_in(
     assert _state(device)["https_address"] is None
 
     monkeypatch.setenv("FILAMENTRY_HTTPS_ADDRESS", "https://library.example")
+    get_settings.cache_clear()
 
     assert _state(device)["https_address"] == "https://library.example"
