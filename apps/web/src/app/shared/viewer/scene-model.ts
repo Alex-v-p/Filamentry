@@ -68,12 +68,20 @@ export async function parseModel(data: ArrayBuffer): Promise<SceneModel> {
       simplified: extras?.simplified === true,
     });
   } catch (error) {
-    if (error instanceof InvalidMeshError) {
+    if (error instanceof InvalidMeshError || isOutOfMemory(error)) {
       throw error;
     }
 
     throw new InvalidMeshError('This file cannot be shown in 3D.', { cause: error });
   }
+}
+
+/**
+ * Says nothing about the file. Browsers report a failed allocation as a `RangeError`, or in words of
+ * their own. A download that broke off can give one too, and is no damaged file either.
+ */
+function isOutOfMemory(error: unknown): boolean {
+  return error instanceof RangeError || /out of memory/i.test(String(error));
 }
 
 function buildModel(root: Object3D, details: Pick<MeshInfo, 'unit' | 'simplified'>): SceneModel {

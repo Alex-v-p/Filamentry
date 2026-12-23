@@ -2,6 +2,8 @@ import { _IdGenerator } from '@angular/cdk/a11y';
 import {
   Component,
   ElementRef,
+  Injector,
+  afterNextRender,
   computed,
   effect,
   inject,
@@ -27,11 +29,12 @@ import { handleViewKey } from '../../../shared/viewer/view-keys';
 import { AS_SAVED, MeshInfo, Presentation, ViewLayout } from '../../../shared/viewer/viewer-types';
 import { ViewerSession } from '../../../shared/viewer/viewer-session';
 import { FullScreen } from './full-screen';
-import { isTooLarge } from './load-limits';
+import { MeshChoice } from './mesh-choice';
+import { ShapesInView } from './shapes-in-view';
 import { ShapesList } from './shapes-list';
 import type { ModelViewSource, ViewAction, ViewShape } from './view-source';
 import { ViewCommand, ViewStateCode, describeView } from './view-states';
-import { shapeCountText, shapesOf } from './view-text';
+import { shapeCountText } from './view-text';
 
 /** The bar with buttons, and the space under it. */
 const BUTTONS_HEIGHT_PX = 72;
@@ -59,7 +62,8 @@ export interface ViewReport {
   selector: 'app-model-view',
   imports: [Button, Icon, ShapesList, Tooltip],
   templateUrl: './model-view.html',
-  host: { class: 'block' },
+  // On the host, because the list can also be opened with a button under the view.
+  host: { class: 'block', '(keydown.escape)': 'escape($event)' },
   styles: `
     /* In the page a plain box, on the whole screen a modal dialog. The browser scrolls to a dialog
        while it opens, so its place can't wait for a class. */
@@ -114,7 +118,14 @@ export class ModelView {
   /** What the page can do. Only these get a button. */
   readonly actions = input<readonly ViewAction[]>([]);
 
-  /** `null` when the choice is taken back. */
+  /**
+   * Object keys of the chosen part. It stays solid and the others fade (D10, "Viewer", board
+   * Q24.22). A page that gives this holds the choice itself: a click or Escape only asks for
+   * another one with `shapeChosen`. Left out, the view holds it and marks one shape with a colour.
+   */
+  readonly chosen = input<readonly string[] | null | undefined>(undefined);
+
+  /** `null` when the choice is taken back, or when the chosen shape is no longer in the view. */
   readonly shapeChosen = output<ViewShape | null>();
 
   readonly state = output<ViewReport>();
@@ -139,6 +150,8 @@ export class ModelView {
 
   private readonly listButton = viewChild('listButton', { read: ElementRef<HTMLButtonElement> });
 
+  private readonly shapesList = viewChild(ShapesList);
+
   private readonly fullButton = viewChild('fullButton', { read: ElementRef<HTMLButtonElement> });
 
   protected readonly fullScreen = new FullScreen(
@@ -146,13 +159,15 @@ export class ModelView {
     () => this.fullButton()?.nativeElement,
   );
 
-  protected readonly session = new ViewerSession((id) => this.choose(id));
+  protected readonly session = new ViewerSession((id) => this.shapesInView.choose(id));
 
   protected readonly load = new MeshLoad(
     inject(PreviewMeshSource),
     () => this.openViewer(),
     (data) => this.showMesh(data),
   );
+
+  private readonly injector = inject(Injector);
 
   private readonly isOnScreen = injectOnScreen();
 
@@ -168,23 +183,14 @@ export class ModelView {
     computation: () => untracked(() => this.isPhone() || this.isTouch()),
   });
 
-  private readonly wantsFull = linkedSignal({ source: this.fileId, computation: () => false });
-
-  private readonly isLight = computed(() => {
-    const { full } = this.source();
-
-    return full !== null && isTooLarge(full, this.isSmallDevice()) && !this.wantsFull();
-  });
+  private readonly mesh = new MeshChoice(this.source, this.isSmallDevice);
 
   /** Only another file or version loads again, not every refresh of the page. */
   private readonly request = computed<MeshRequest | null>(
-    () => {
-      const isFull = this.source().full !== null && !this.isLight();
-
-      return this.isReadable() && this.isOnScreen()
-        ? { fileId: this.fileId(), version: isFull ? 'full' : 'light' }
-        : null;
-    },
+    () =>
+      this.isReadable() && this.isOnScreen()
+        ? { fileId: this.fileId(), version: this.mesh.version() }
+        : null,
     { equal: (a, b) => a?.fileId === b?.fileId && a?.version === b?.version },
   );
 
@@ -193,13 +199,22 @@ export class ModelView {
 
   private readonly info = signal<MeshInfo | null>(null);
 
-  protected readonly shapes = signal<readonly ViewShape[]>([]);
+  private readonly shapesInView = new ShapesInView({
+    viewer: () => this.session.current,
+    chosenByPage: this.chosen,
+    onChosen: (shape) => this.shapeChosen.emit(shape),
+  });
+
+  protected readonly shapes = this.shapesInView.all;
 
   protected readonly shapeCount = computed(() => shapeCountText(this.shapes().length));
 
   protected readonly isListOpen = signal(false);
 
-  protected readonly isOneOfEach = signal(false);
+  /** The button that opened the list, which gets the focus back. */
+  private listOpener: HTMLElement | null = null;
+
+  protected readonly isOneOfEach = this.shapesInView.isOneOfEach;
 
   private readonly showsHoles = signal(false);
 
@@ -221,7 +236,8 @@ export class ModelView {
       load: this.load.state(),
       hasWebGl: this.session.hasWebGl(),
       isContextLost: this.session.isContextLost(),
-      isLight: this.isLight(),
+      isLight: this.mesh.version() === 'light',
+      fullVersion: this.mesh.fullVersion(),
       info: this.info(),
       factor: this.factor(),
       shapes: this.shapes(),
@@ -254,8 +270,29 @@ export class ModelView {
       if (this.info()) {
         untracked(() => {
           this.session.current?.present(presentation);
-          this.refreshShapes();
+          this.shapesInView.refresh();
         });
+      }
+    });
+
+    effect(() => {
+      this.chosen();
+
+      if (this.info()) {
+        untracked(() => this.shapesInView.refresh());
+      }
+    });
+
+    effect(() => {
+      if (this.load.state().kind === 'full_failed') {
+        untracked(() => this.mesh.fullFailed());
+      }
+    });
+
+    // The buttons that go on from here stand under the view, behind the full screen.
+    effect(() => {
+      if (this.description().stage !== 'model') {
+        untracked(() => this.fullScreen.close());
       }
     });
 
@@ -282,10 +319,9 @@ export class ModelView {
   /** Closes one thing at a time: the list, the chosen shape, then the full screen. */
   protected escape(event: Event): void {
     if (this.isListOpen()) {
-      this.isListOpen.set(false);
-      this.listButton()?.nativeElement.focus();
-    } else if (this.shapes().some((shape) => shape.isHighlighted)) {
-      this.choose(null);
+      this.closeList();
+    } else if (this.shapesInView.chosen) {
+      this.shapesInView.choose(null);
     } else {
       return;
     }
@@ -296,24 +332,43 @@ export class ModelView {
 
   protected showShape(id: string, isShown: boolean): void {
     this.session.current?.setVisible(id, isShown);
-    this.refreshShapes();
+    this.shapesInView.refresh();
   }
 
-  protected press(does: ViewCommand | ViewAction): void {
+  protected toggleList(): void {
+    this.listOpener = null;
+    this.isListOpen.update((isOpen) => !isOpen);
+  }
+
+  /** From under the view, so the focus goes along to the list. */
+  private openListFrom(button: HTMLElement): void {
+    this.listOpener = button;
+    this.isListOpen.set(true);
+    afterNextRender(() => this.shapesList()?.focus(), { injector: this.injector });
+  }
+
+  private closeList(): void {
+    const opener = this.listOpener?.isConnected ? this.listOpener : null;
+
+    this.isListOpen.set(false);
+    (opener ?? this.listButton()?.nativeElement)?.focus();
+  }
+
+  protected press(does: ViewCommand | ViewAction, event: Event): void {
     switch (does) {
       case 'show_3d':
       case 'try_again':
         this.loadAgain();
         break;
       case 'open_full':
-        this.wantsFull.set(true);
+        this.mesh.openFull();
         break;
       case 'show_shapes':
-        this.isListOpen.set(true);
+        this.openListFrom(event.currentTarget as HTMLElement);
         break;
       case 'show_all':
         this.session.current?.showAll();
-        this.refreshShapes();
+        this.shapesInView.refresh();
         break;
       case 'toggle_holes':
         this.showsHoles.update((isOn) => !isOn);
@@ -324,6 +379,10 @@ export class ModelView {
   }
 
   private loadAgain(): void {
+    if (this.mesh.version() === 'full') {
+      this.mesh.backToLight();
+    }
+
     if (this.session.isContextLost()) {
       // The new canvas starts the loading.
       this.session.startAfresh();
@@ -348,7 +407,7 @@ export class ModelView {
 
     if (info) {
       this.info.set(info);
-      this.refreshShapes();
+      this.shapesInView.refresh();
     }
 
     return info !== null;
@@ -357,36 +416,9 @@ export class ModelView {
   private forgetMesh(): void {
     this.session.current?.clear();
     this.info.set(null);
-    this.shapes.set([]);
+    this.shapesInView.forget();
     this.isListOpen.set(false);
     this.showsHoles.set(false);
-  }
-
-  /** The same shape again takes the choice back. */
-  private choose(id: string | null): void {
-    const viewer = this.session.current;
-    const before = this.shapes().find((shape) => shape.isHighlighted) ?? null;
-
-    // With one shape there is nothing to choose.
-    if (!viewer || this.shapes().length < 2) {
-      return;
-    }
-
-    viewer.highlight(id === before?.id ? null : id);
-    this.refreshShapes();
-
-    const chosen = this.shapes().find((shape) => shape.isHighlighted) ?? null;
-
-    if (chosen?.id !== before?.id) {
-      this.shapeChosen.emit(chosen);
-    }
-  }
-
-  private refreshShapes(): void {
-    const viewer = this.session.current;
-
-    this.shapes.set(viewer ? shapesOf(viewer.components()) : []);
-    this.isOneOfEach.set(viewer?.showsOneOfEach() ?? false);
   }
 
   private report(report: ViewReport): void {

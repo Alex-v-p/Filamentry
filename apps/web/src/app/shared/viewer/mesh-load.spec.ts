@@ -24,13 +24,15 @@ describe('MeshLoad', () => {
     load.start({ fileId: 'f1', version });
     await settle();
 
-    const refuse = async (code: string, context = {}) => {
+    const refuse = async (code: string, context = {}, headers = {}) => {
       const text = new TextEncoder().encode(JSON.stringify({ code, detail: code, context }));
 
       // Copied, because the encoder of the test environment makes a buffer of another realm.
       const body = new Uint8Array(text);
 
-      http.expectOne(URL).flush(body.buffer, { status: 404, statusText: 'x' });
+      http
+        .expectOne((request) => request.url === URL)
+        .flush(body.buffer, { status: 404, statusText: 'x', headers });
       await settle();
     };
 
@@ -105,11 +107,60 @@ describe('MeshLoad', () => {
   it('stops waiting after 10 minutes, counted from what the server says', async () => {
     const { load, http, refuse } = await start();
 
-    await refuse('preview_not_ready', { since: '2026-01-15T11:49:00Z' });
+    await refuse(
+      'preview_not_ready',
+      { since: '2026-01-15T11:49:00Z' },
+      { Date: 'Thu, 15 Jan 2026 12:00:00 GMT' },
+    );
     expect(load.state()).toEqual({ kind: 'overdue' });
 
     await vi.advanceTimersByTimeAsync(60_000);
     http.expectNone(URL);
+  });
+
+  it('goes on waiting when the clock of this device is far ahead', async () => {
+    const { load, refuse } = await start();
+
+    await refuse(
+      'preview_not_ready',
+      { since: '2026-01-15T10:59:30Z' },
+      { Date: 'Thu, 15 Jan 2026 11:00:00 GMT' },
+    );
+    expect(load.state()).toEqual({ kind: 'making' });
+  });
+
+  it('counts from the first answer when the server gives no time of its own', async () => {
+    const { load, refuse } = await start();
+    const answer = () => refuse('preview_not_ready', { since: '2026-01-15T11:00:00Z' });
+
+    await answer();
+
+    for (let waited = 10; waited < 600; waited += 10) {
+      await vi.advanceTimersByTimeAsync(10_000);
+      await answer();
+      expect(load.state()).toEqual({ kind: 'making' });
+    }
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    await answer();
+    expect(load.state()).toEqual({ kind: 'overdue' });
+  });
+
+  it('says nothing of the file when only the full version has trouble', async () => {
+    const refused = await start('full');
+
+    await refused.refuse('preview_failed');
+    expect(refused.load.state()).toEqual({ kind: 'full_failed' });
+  });
+
+  it('does not call a file damaged when the memory ran out', async () => {
+    const show = vi.fn(() => Promise.reject(new RangeError('Array buffer allocation failed')));
+    const { load, http } = await start('light', show);
+
+    http.expectOne(URL).flush(new ArrayBuffer(8));
+    await settle();
+
+    expect(load.state()).toEqual({ kind: 'failed', isConnection: false });
   });
 
   it('tells a damaged shape from a lost connection', async () => {

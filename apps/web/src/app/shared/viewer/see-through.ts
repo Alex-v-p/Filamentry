@@ -1,8 +1,8 @@
-/** Lets one model of an overlay fade while the other one stays solid. */
+/** Lets some shapes fade while the others stay solid. */
 
 import { FrontSide, Mesh, MeshBasicMaterial, Object3D } from 'three';
 
-import type { SceneModel } from './scene-model';
+import type { SceneComponent } from './scene-model';
 
 /** Marks the copies that only write depth. */
 const DEPTH_ONLY = 'depthOnly';
@@ -11,22 +11,22 @@ const DEPTH_ONLY = 'depthOnly';
  * A see-through shape shows its own back and inside through its front, which reads as noise. So its
  * depth is drawn first, after the solid model, and then only its nearest surface in colour.
  */
-export function setOpacity(model: SceneModel, opacity: number): void {
+export function setOpacity(components: readonly SceneComponent[], opacity: number): void {
   const isSolid = opacity >= 1;
 
-  for (const { object, material } of model.components) {
+  for (const { object, material } of components) {
     const wasSolid = !material.transparent;
 
     material.opacity = opacity;
 
-    // The rest only changes at the middle of the slider, not with every step of it.
+    // The rest only changes between solid and see-through, not with every step of a slider.
     if (isSolid === wasSolid) {
       continue;
     }
 
     material.transparent = !isSolid;
 
-    // Where both models have the same surface, the solid one is in front.
+    // Where a solid shape has the same surface, that one is in front.
     material.polygonOffset = !isSolid;
     material.polygonOffsetFactor = 1;
     material.polygonOffsetUnits = 1;

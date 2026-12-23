@@ -4,6 +4,7 @@ import type { MeshLoadState } from '../../../shared/viewer/mesh-load';
 import { sizeText } from '../../../shared/viewer/size-text';
 import type { MeshInfo } from '../../../shared/viewer/viewer-types';
 import type { IconName } from '../../../shared/ui/icon/icons';
+import type { FullVersion } from './mesh-choice';
 import type { ModelViewSource, ViewAction, ViewShape } from './view-source';
 import { bytesText, progressText, shapeCountText, trianglesText } from './view-text';
 
@@ -65,6 +66,7 @@ export interface ViewFacts {
   hasWebGl: boolean;
   isContextLost: boolean;
   isLight: boolean;
+  fullVersion: FullVersion;
   info: MeshInfo | null;
   factor: number | null;
   shapes: readonly ViewShape[];
@@ -170,6 +172,8 @@ function whileLoading(facts: ViewFacts): ViewDescription | null {
     case 'shown':
       return null;
     case 'idle':
+    // The light version follows at once.
+    case 'full_failed':
       return { ...pictureOr(facts, { code: 'waiting', buttons: [] }), words: undefined };
     case 'loading':
       return {
@@ -235,18 +239,31 @@ function shown(facts: ViewFacts): ViewDescription {
   return { stage: 'model', cells: cells.length ? cells : [{ code: 'shown', buttons: [] }] };
 }
 
-function lightCell({ source, isLight, shapes }: ViewFacts): ViewCell | null {
-  if (!isLight || !source.full) {
+const LIGHT_VERSION = { icon: 'info', text: 'Light version' } as const;
+
+function lightCell(facts: ViewFacts): ViewCell | null {
+  const { source, isLight, fullVersion, info, shapes } = facts;
+
+  if (!source.full) {
+    // The preview itself says that it left something out, but not how much.
+    return info?.simplified ? { code: 'light', badge: LIGHT_VERSION, buttons: [] } : null;
+  }
+
+  if (!isLight) {
     return null;
   }
 
   const { triangles, bytes } = source.full;
+  const hasFailed = fullVersion === 'failed';
+  const warning = fullVersion === 'heavy' ? ' The full one may freeze this page.' : '';
 
   return {
     code: 'light',
-    badge: { icon: 'info', text: 'Light version' },
-    heading: 'You’re looking at a light version',
-    text: `${trianglesText(triangles)}, ${bytesText(bytes)}. The full one may freeze this page.`,
+    badge: LIGHT_VERSION,
+    heading: hasFailed ? 'The full version couldn’t be shown' : 'You’re looking at a light version',
+    text: hasFailed
+      ? 'You see a light version instead.'
+      : `${trianglesText(triangles)}, ${bytesText(bytes)}.${warning}`,
     buttons: [
       { does: 'open_full', label: 'Open the full version' },
       ...(shapes.length > 1

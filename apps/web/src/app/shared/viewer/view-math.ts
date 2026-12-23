@@ -76,8 +76,8 @@ export function viewports(
   ];
 }
 
-/** The lowest a model in the overlay goes, so that it never disappears. */
-const LEAST_OPACITY = 0.15;
+/** The lowest a shape goes, so that it never disappears. */
+export const LEAST_OPACITY = 0.15;
 
 /**
  * How solid both models are for a slider from 0 (the first one) to 100 (the second one). Each stays

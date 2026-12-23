@@ -1,4 +1,4 @@
-import { HttpClient, HttpEventType } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpEventType } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, filter, map, throwError } from 'rxjs';
 
@@ -17,7 +17,8 @@ export class PreviewMeshSource {
 
   /**
    * The GLB preview of a stored file. Unsubscribing cancels the request. A failure is the
-   * `ApiProblem` of the preview, which says why.
+   * `ApiProblem` of the preview, which says why. When it is still being made, `waited_ms` in the
+   * context is how long that has been going on, if the server says so.
    */
   load(storedFileId: string, version: MeshVersion = 'light'): Observable<MeshDownload> {
     const url = `/api/v1/library/files/${encodeURIComponent(storedFileId)}/preview`;
@@ -40,7 +41,24 @@ export class PreviewMeshSource {
             : null;
         }),
         filter((download) => download !== null),
-        catchError((error: unknown) => throwError(() => ApiProblem.from(error))),
+        catchError((error: unknown) => throwError(() => previewProblem(error))),
       );
   }
+}
+
+/** Both times come from the server, because the clock of this device may be wrong. */
+function previewProblem(error: unknown): ApiProblem {
+  const problem = ApiProblem.from(error);
+
+  if (!(error instanceof HttpErrorResponse)) {
+    return problem;
+  }
+
+  const answeredAt = Date.parse(error.headers.get('Date') ?? '');
+  const since = Date.parse(String(problem.context['since']));
+  const waitedMs = answeredAt - since;
+
+  return Number.isNaN(waitedMs)
+    ? problem
+    : new ApiProblem({ ...problem, context: { ...problem.context, waited_ms: waitedMs } });
 }

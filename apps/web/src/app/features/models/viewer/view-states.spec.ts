@@ -41,6 +41,7 @@ function facts(change: Partial<ViewFacts> = {}, source: Partial<ModelViewSource>
     hasWebGl: true,
     isContextLost: false,
     isLight: false,
+    fullVersion: 'fine',
     info: INFO,
     factor: 1,
     shapes: [shape('Left half'), shape('Right half')],
@@ -103,6 +104,23 @@ describe('describeView', () => {
     expect(codesOf(light)).toEqual(['light']);
     expect(describeView(light).cells[0].text).toContain('4.2 million triangles, 212 MB');
     expect(buttonsOf(light)).toEqual(['open_full', 'show_shapes']);
+  });
+
+  it('3: calls a simplified shape light, also when nobody knows about a full one', () => {
+    const simplified = facts({ info: { ...INFO, simplified: true }, isLight: true });
+    const [cell] = describeView(simplified).cells;
+
+    expect(cell).toMatchObject({ code: 'light', buttons: [] });
+    expect(cell.badge).toBeDefined();
+  });
+
+  it('3: warns of a heavy full version only', () => {
+    const text = (fullVersion: ViewFacts['fullVersion']) =>
+      describeView(facts({ isLight: true, fullVersion }, { full: FULL })).cells[0].text;
+
+    expect(text('heavy')).toContain('freeze');
+    expect(text('fine')).not.toContain('freeze');
+    expect(text('failed')).not.toContain('freeze');
   });
 
   it('4: tells of holes, and shows them only when the preview has them', () => {

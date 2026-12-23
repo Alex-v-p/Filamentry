@@ -1,13 +1,20 @@
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { NEVER, Observable, of } from 'rxjs';
+import { NEVER, Observable, of, throwError } from 'rxjs';
 
+import { ApiProblem } from '../../../core/api/problem';
+import { Viewport } from '../../../core/shell/viewport';
 import { OPEN_VIEWER } from '../../../shared/viewer/open-viewer';
-import { MeshDownload, PreviewMeshSource } from '../../../shared/viewer/preview-mesh-source';
+import {
+  MeshDownload,
+  MeshVersion,
+  PreviewMeshSource,
+} from '../../../shared/viewer/preview-mesh-source';
 import { fakeRenderer } from '../../../shared/viewer/testing/fake-viewer';
 import { box, syntheticMesh } from '../../../shared/viewer/testing/synthetic-mesh';
 import { ViewerEngine, ViewerRenderer } from '../../../shared/viewer/viewer-engine';
+import type { ViewerOptions } from '../../../shared/viewer/viewer-types';
 import { ModelView, ViewReport } from './model-view';
 import type { ModelViewSource, ViewShape } from './view-source';
 
@@ -29,8 +36,10 @@ const SOURCE: ModelViewSource = {
       <app-model-view
         [source]="source()"
         [factor]="1"
+        [shown]="shown()"
+        [chosen]="chosenKeys()"
         (state)="reports.push($event)"
-        (shapeChosen)="chosen.push($event)"
+        (shapeChosen)="choose($event)"
       />
     }
 
@@ -46,15 +55,34 @@ class Page {
 
   readonly chosen: (ViewShape | null)[] = [];
 
+  readonly shown = signal<readonly string[] | null>(null);
+
+  /** `undefined` leaves the choice to the view. */
+  readonly chosenKeys = signal<readonly string[] | null | undefined>(undefined);
+
   clicks = 0;
+
+  choose(shape: ViewShape | null): void {
+    this.chosen.push(shape);
+
+    if (this.chosenKeys() !== undefined) {
+      this.chosenKeys.set(shape?.objectKey ? [shape.objectKey] : null);
+    }
+  }
 }
+
+const LARGE = { triangles: 4e6, bytes: 212e6 };
+
+const SMALL = { triangles: 400_000, bytes: 9e6 };
 
 function mesh(): ArrayBuffer {
   return syntheticMesh([
-    { name: 'Left half', shape: box(10, 10, 10) },
-    { name: 'Right half', shape: box(10, 10, 10), at: [20, 0, 0] },
+    { name: 'Left half', shape: box(10, 10, 10), objectKey: 'left' },
+    { name: 'Right half', shape: box(10, 10, 10), at: [20, 0, 0], objectKey: 'right' },
   ]);
 }
+
+const DONE = of<MeshDownload>({ kind: 'done', data: mesh() });
 
 describe('ModelView', () => {
   const loads: string[] = [];
@@ -63,10 +91,13 @@ describe('ModelView', () => {
 
   let engines: ViewerEngine[] = [];
 
+  let viewerOptions: ViewerOptions[] = [];
+
   beforeEach(() => {
     loads.length = 0;
     renderers = [];
     engines = [];
+    viewerOptions = [];
     localStorage.clear();
   });
 
@@ -74,31 +105,32 @@ describe('ModelView', () => {
     options: {
       hasWebGl?: boolean;
       source?: Partial<ModelViewSource>;
-      download?: () => Observable<MeshDownload>;
+      download?: (version: MeshVersion) => Observable<MeshDownload>;
+      isPhone?: boolean;
     } = {},
   ): Promise<ComponentFixture<Page>> {
-    const { hasWebGl = true, download = () => of({ kind: 'done' as const, data: mesh() }) } =
-      options;
+    const { hasWebGl = true, download = () => DONE, isPhone = false } = options;
 
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
         {
+          provide: Viewport,
+          useValue: { isPhone: signal(isPhone), isTouch: signal(isPhone) },
+        },
+        {
           provide: PreviewMeshSource,
           useValue: {
-            load: (fileId: string, version: string) => {
+            load: (fileId: string, version: MeshVersion) => {
               loads.push(`${fileId} ${version}`);
 
-              return download();
+              return download(version);
             },
           },
         },
         {
           provide: OPEN_VIEWER,
-          useValue: async (
-            canvas: HTMLCanvasElement,
-            viewerOptions: ConstructorParameters<typeof ViewerEngine>[2],
-          ) => {
+          useValue: async (canvas: HTMLCanvasElement, givenOptions: ViewerOptions) => {
             if (!hasWebGl) {
               return { kind: 'webgl_unavailable' };
             }
@@ -107,11 +139,12 @@ describe('ModelView', () => {
             const viewer = new ViewerEngine(
               canvas,
               renderer as unknown as ViewerRenderer,
-              viewerOptions,
+              givenOptions,
             );
 
             renderers.push(renderer);
             engines.push(viewer);
+            viewerOptions.push(givenOptions);
 
             return { kind: 'ready', viewer };
           },
@@ -206,6 +239,185 @@ describe('ModelView', () => {
 
     expect(loads).toEqual(['f1 light', 'f1 full']);
     expect(codes(fixture)).toEqual(['shown']);
+  });
+
+  const fullFails = (version: MeshVersion) =>
+    version === 'light'
+      ? DONE
+      : throwError(
+          () =>
+            new ApiProblem({
+              kind: 'problem',
+              status: 404,
+              code: 'preview_failed',
+              detail: 'x',
+            }),
+        );
+
+  const press = async (fixture: ComponentFixture<unknown>, name: string) => {
+    button(fixture, name)!.click();
+    await settle(fixture);
+  };
+
+  const loseContext = async (fixture: ComponentFixture<unknown>) => {
+    fixture.nativeElement
+      .querySelector('canvas')
+      .dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    await settle(fixture);
+  };
+
+  it.each([
+    ['asked for', LARGE, ['f1 light', 'f1 full', 'f1 light']],
+    ['chosen by itself', SMALL, ['f1 full', 'f1 light']],
+  ])('goes back to the light version when the full one, %s, fails', async (_, full, expected) => {
+    const fixture = await open({ source: { full }, download: fullFails });
+
+    if (full === LARGE) {
+      await press(fixture, 'Open the full version');
+    }
+
+    await settle(fixture);
+
+    expect(loads).toEqual(expected);
+    expect(codes(fixture)).toEqual(['light']);
+  });
+
+  it('loads the light version after Stop during the full one', async () => {
+    const fixture = await open({
+      source: { full: LARGE },
+      download: (version) => (version === 'light' ? DONE : NEVER),
+    });
+
+    await press(fixture, 'Open the full version');
+    await press(fixture, 'Stop');
+    expect(codes(fixture)).toEqual(['picture_only']);
+
+    await press(fixture, 'Show in 3D');
+    expect(loads).toEqual(['f1 light', 'f1 full', 'f1 light']);
+    expect(codes(fixture)).toEqual(['light']);
+  });
+
+  it('loads the light version after the full one cost the graphics context', async () => {
+    const fixture = await open({ source: { full: LARGE } });
+
+    await press(fixture, 'Open the full version');
+    await loseContext(fixture);
+    expect(loads).toHaveLength(2);
+
+    await press(fixture, 'Show in 3D');
+    expect(loads).toEqual(['f1 light', 'f1 full', 'f1 light']);
+    expect(codes(fixture)).toEqual(['light']);
+  });
+
+  it('closes a list opened from under the view with Escape, and gives the focus back', async () => {
+    const fixture = await open({ source: { full: LARGE } });
+    const root = fixture.nativeElement as HTMLElement;
+
+    document.body.append(root);
+
+    const opener = root.querySelector<HTMLElement>('[data-view-cell=light] button:last-child')!;
+
+    opener.focus();
+    opener.click();
+    await settle(fixture);
+
+    const list = root.querySelector('app-shapes-list')!;
+
+    expect(list.contains(document.activeElement)).toBe(true);
+
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    await settle(fixture);
+
+    expect(root.querySelector('app-shapes-list')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  /** The fake renderer has no pictures to click on, so this is the click on a shape. */
+  const pick = async (fixture: ComponentFixture<Page>, index: number) => {
+    const { onPick } = viewerOptions[viewerOptions.length - 1];
+
+    onPick!(engines.at(-1)!.components()[index].id);
+    await settle(fixture);
+  };
+
+  it('tells the page when the chosen shape goes with the light mesh', async () => {
+    const fixture = await open({ source: { full: LARGE } });
+    const { chosen } = fixture.componentInstance;
+
+    await pick(fixture, 0);
+    expect(chosen.map((shape) => shape?.name)).toEqual(['Left half']);
+
+    await press(fixture, 'Open the full version');
+    expect(chosen).toHaveLength(2);
+    expect(chosen[1]).toBeNull();
+  });
+
+  it('tells the page when the chosen shape is no longer among the shown ones', async () => {
+    const fixture = await open();
+    const page = fixture.componentInstance;
+
+    await pick(fixture, 0);
+    page.shown.set(['right']);
+    await settle(fixture);
+    expect(page.chosen.at(-1)).toBeNull();
+
+    // It doesn't come back chosen by itself.
+    page.shown.set(null);
+    await settle(fixture);
+    expect(page.chosen).toHaveLength(2);
+  });
+
+  it('follows the part that the page chose, also in the next mesh', async () => {
+    const fixture = await open({ source: { full: LARGE } });
+    const page = fixture.componentInstance;
+    const marked = () =>
+      engines[0]
+        .components()
+        .filter(({ highlighted }) => highlighted)
+        .map(({ objectKey }) => objectKey);
+
+    page.chosenKeys.set(['right']);
+    await settle(fixture);
+    expect(marked()).toEqual(['right']);
+
+    await press(fixture, 'Open the full version');
+    expect(marked()).toEqual(['right']);
+    expect(page.chosen).toEqual([]);
+
+    // The same part again takes the choice back.
+    await pick(fixture, 1);
+    expect(page.chosen).toEqual([null]);
+    expect(marked()).toEqual([]);
+
+    await pick(fixture, 0);
+    page.shown.set(['right']);
+    await settle(fixture);
+    expect(page.chosen.at(-1)).toBeNull();
+  });
+
+  it('leaves the full screen when the graphics context is lost', async () => {
+    const { prototype } = HTMLDialogElement;
+
+    // The test environment has no modal dialogs.
+    prototype.showModal ??= () => undefined;
+    prototype.close ??= () => undefined;
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+
+    const showModal = vi.spyOn(prototype, 'showModal').mockImplementation(() => undefined);
+    const close = vi.spyOn(prototype, 'close').mockImplementation(() => undefined);
+    const fixture = await open({ isPhone: true });
+
+    await press(fixture, 'Full screen');
+    expect(showModal).toHaveBeenCalledOnce();
+    expect(close).not.toHaveBeenCalled();
+
+    await loseContext(fixture);
+    expect(close).toHaveBeenCalledOnce();
+    expect(button(fixture, 'Show in 3D')).toBeDefined();
+
+    vi.restoreAllMocks();
   });
 
   it('stops loading on Stop and starts again on Show in 3D', async () => {

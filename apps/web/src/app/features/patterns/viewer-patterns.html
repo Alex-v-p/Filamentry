@@ -32,7 +32,8 @@
         [layout]="layout()"
         [height]="height()"
         [actions]="viewActions"
-        (shapeChosen)="note('Shape: ' + ($event?.name ?? 'none'))"
+        [chosen]="scene.choosesParts ? chosenPart() : undefined"
+        (shapeChosen)="choosePart($event)"
         (state)="note('State: ' + $event.codes.join(', '))"
         (asked)="note('Asked: ' + $event)"
       >

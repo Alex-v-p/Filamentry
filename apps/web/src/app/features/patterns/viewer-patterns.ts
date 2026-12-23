@@ -10,7 +10,7 @@ import { AS_SAVED, ViewLayout } from '../../shared/viewer/viewer-types';
 import { ComparePage } from '../models/compare/compare-page';
 import type { CompareAction, CompareShown, Comparison } from '../models/compare/compare-types';
 import { ModelView } from '../models/viewer/model-view';
-import type { ViewAction } from '../models/viewer/view-source';
+import type { ViewAction, ViewShape } from '../models/viewer/view-source';
 import {
   COMPARE_SCENES,
   REVISION_CHOICES,
@@ -55,6 +55,9 @@ export class ViewerPatterns {
 
   protected readonly layout = signal<ViewLayout>(AS_SAVED);
 
+  /** Object keys of the chosen part, on the page with parts. */
+  protected readonly chosenPart = signal<readonly string[] | null>(null);
+
   protected readonly shown = signal<CompareShown>('side');
 
   protected readonly lastNote = signal('');
@@ -69,6 +72,12 @@ export class ViewerPatterns {
     this.compareScene.set(null);
     this.viewScene.set(scene);
     this.layout.set(scene.layouts[0].layout);
+    this.chosenPart.set(null);
+  }
+
+  protected choosePart(shape: ViewShape | null): void {
+    this.chosenPart.set(shape?.objectKey ? [shape.objectKey] : null);
+    this.note(`Shape: ${shape?.name ?? 'none'}`);
   }
 
   protected showCompare(scene: (typeof COMPARE_SCENES)[number]): void {

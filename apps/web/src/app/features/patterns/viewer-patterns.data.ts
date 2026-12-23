@@ -4,7 +4,11 @@ import { Injectable } from '@angular/core';
 import { NEVER, Observable, concat, concatMap, delay, from, of, throwError } from 'rxjs';
 
 import { ApiProblem } from '../../core/api/problem';
-import type { MeshDownload, PreviewMeshSource } from '../../shared/viewer/preview-mesh-source';
+import type {
+  MeshDownload,
+  MeshVersion,
+  PreviewMeshSource,
+} from '../../shared/viewer/preview-mesh-source';
 import type { ViewLayout } from '../../shared/viewer/viewer-types';
 import {
   SyntheticPart,
@@ -108,6 +112,7 @@ const MESHES: Record<string, () => ArrayBuffer> = {
   'two-plates': twoPlates,
   rack,
   heavy: () => heavyMesh(300_000),
+  'full-fails': rack,
   damaged: () => new ArrayBuffer(16),
 };
 
@@ -117,13 +122,17 @@ const STEP_MS = 120;
 /** Answers like the server, with a little waiting, so that the loading can be seen. */
 @Injectable()
 export class SyntheticMeshSource implements Pick<PreviewMeshSource, 'load'> {
-  load(fileId: string): Observable<MeshDownload> {
+  load(fileId: string, version: MeshVersion = 'light'): Observable<MeshDownload> {
     if (fileId === 'slow') {
       return concat(of({ kind: 'progress', loaded: 14_000, total: 39_000 } as const), NEVER);
     }
 
     if (fileId === 'making') {
       return refuse('preview_not_ready');
+    }
+
+    if (fileId === 'full-fails' && version === 'full') {
+      return refuse('preview_failed');
     }
 
     const mesh = MESHES[fileId];
@@ -184,6 +193,8 @@ export interface ViewScene {
   source: ModelViewSource;
   factor: number | null;
   layouts: readonly { name: string; layout: ViewLayout }[];
+  /** A click chooses a part, and the others fade. */
+  choosesParts: boolean;
 }
 
 const AS_SAVED = [{ name: 'As saved', layout: { kind: 'as_saved' } as const }];
@@ -191,9 +202,9 @@ const AS_SAVED = [{ name: 'As saved', layout: { kind: 'as_saved' } as const }];
 function scene(
   name: string,
   shown: ModelViewSource,
-  options: Partial<Pick<ViewScene, 'factor' | 'layouts'>> = {},
+  options: Partial<Pick<ViewScene, 'factor' | 'layouts' | 'choosesParts'>> = {},
 ): ViewScene {
-  return { name, source: shown, factor: 1, layouts: AS_SAVED, ...options };
+  return { name, source: shown, factor: 1, layouts: AS_SAVED, choosesParts: false, ...options };
 }
 
 /** In the order of board G8, then the pages with plates and parts. */
@@ -202,6 +213,7 @@ export const VIEW_SCENES: readonly ViewScene[] = [
   scene('1. Loading', source('slow')),
   scene('2. Didn’t load', source('no-connection')),
   scene('3. Light version', source('rack', { full: { triangles: 4_200_000, bytes: 212_000_000 } })),
+  scene('3. Full one fails', source('full-fails', { full: { triangles: 250_000, bytes: 9e6 } })),
   scene('4. Damaged', source('open-box', { holeCount: 1 })),
   scene('5. Unit unknown', source('sleeve-a'), { factor: null }),
   scene(
@@ -229,6 +241,7 @@ export const VIEW_SCENES: readonly ViewScene[] = [
     ],
   }),
   scene('Several parts', source('rack'), {
+    choosesParts: true,
     layouts: [
       { name: 'All parts', layout: { kind: 'all_parts' } },
       { name: 'One plate', layout: { kind: 'one_plate', plate: '2' } },

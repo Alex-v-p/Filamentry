@@ -67,16 +67,21 @@ export class ShapesList {
     () => this.shapes().find((shape) => shape.isHighlighted)?.id ?? null,
   );
 
-  constructor() {
-    const element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
+  constructor() {
     // A shape chosen in the picture can be far down a long list.
     effect(() => {
       const id = this.highlighted();
 
       if (id !== null) {
-        element.querySelector(`[data-shape="${id}"]`)?.scrollIntoView?.({ block: 'nearest' });
+        this.element.querySelector(`[data-shape="${id}"]`)?.scrollIntoView?.({ block: 'nearest' });
       }
     });
+  }
+
+  /** To the first shape. */
+  focus(): void {
+    this.element.querySelector<HTMLElement>('[role=switch]')?.focus();
   }
 }

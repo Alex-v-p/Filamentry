@@ -55,6 +55,7 @@ export function sideState({ side, isBothWithoutFile, load, canDraw }: SideFacts)
       return { kind: 'loading' };
     case 'stopped':
     case 'failed':
+    case 'full_failed':
       return words('warn', 'The preview didn’t load', true);
     case 'making':
       return words('busy', 'Making a preview');

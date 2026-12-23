@@ -1,6 +1,8 @@
+import { BreakpointObserver, BreakpointState } from '@angular/cdk/layout';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { BehaviorSubject, of } from 'rxjs';
 
 import { FORM_SURFACES } from '../../../shared/ui/forms';
 import { Surfaces } from '../../../shared/ui/surface';
@@ -10,6 +12,7 @@ import { fakeRenderer } from '../../../shared/viewer/testing/fake-viewer';
 import { box, syntheticMesh } from '../../../shared/viewer/testing/synthetic-mesh';
 import { ViewerEngine, ViewerRenderer } from '../../../shared/viewer/viewer-engine';
 import { ComparePage } from './compare-page';
+import { ComparePreviews } from './compare-previews';
 import type { CompareRequest, CompareSide, Comparison } from './compare-types';
 
 function side(label: string, change: Partial<CompareSide> = {}): CompareSide {
@@ -57,12 +60,16 @@ function comparison(change: Partial<Comparison> = {}): Comparison {
 describe('ComparePage', () => {
   let opened = 0;
 
+  let phoneLayout: BehaviorSubject<BreakpointState>;
+
   async function open(shown: Comparison, inputs: Record<string, unknown> = {}, hasWebGl = true) {
     opened = 0;
+    phoneLayout = new BehaviorSubject<BreakpointState>({ matches: false, breakpoints: {} });
 
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
+        { provide: BreakpointObserver, useValue: { observe: () => phoneLayout } },
         { provide: FORM_SURFACES, useExisting: Surfaces },
         {
           provide: PreviewMeshSource,
@@ -126,6 +133,22 @@ describe('ComparePage', () => {
     expect(overlay.getAttribute('aria-disabled')).toBe('true');
     expect(overlay.getAttribute('aria-pressed')).toBe('false');
     expect(overlay.getAttribute('aria-describedby')).toBeTruthy();
+  });
+
+  it('draws on a phone what its text says, wherever the slider was', async () => {
+    const fixture = await open(comparison(), { shown: 'overlay' });
+    const slider = fixture.nativeElement.querySelector('input[type=range]') as HTMLInputElement;
+    const previews = fixture.debugElement.query(By.directive(ComparePreviews))
+      .componentInstance as ComparePreviews;
+
+    slider.value = '20';
+    slider.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(previews.standsOut()).toBe(20);
+
+    phoneLayout.next({ matches: true, breakpoints: {} });
+    fixture.detectChanges();
+    expect(previews.standsOut()).toBeGreaterThan(50);
   });
 
   it('asks the page to use the revision on the right, and says when to ask first', async () => {

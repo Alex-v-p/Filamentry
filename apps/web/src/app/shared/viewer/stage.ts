@@ -6,9 +6,9 @@ import { Arrangement, Box, cornerOffset, union } from './arrange';
 import { ComponentState } from './component-state';
 import { roomForLines } from './dimension-lines';
 import { arrangeModel, movingInto } from './placement';
-import { SceneModel, disposeTree } from './scene-model';
+import { SceneComponent, SceneModel, disposeTree } from './scene-model';
 import { setOpacity } from './see-through';
-import { Vector, overlayOpacities } from './view-math';
+import { LEAST_OPACITY, Vector, overlayOpacities } from './view-math';
 import { AS_SAVED, CompareMode, MeshComponent, Presentation, ViewerColors } from './viewer-types';
 
 export type Slot = 'primary' | 'comparison';
@@ -39,6 +39,9 @@ export class Stage {
 
   standsOut = STANDS_OUT_AT_FIRST;
 
+  /** The marked shapes keep their colour and stay solid, and all others fade. */
+  fadesOthers = false;
+
   /** The piece under the pointer. */
   hovered: string | null = null;
 
@@ -62,6 +65,10 @@ export class Stage {
   /** From 100 pieces on, "All parts" shows one of each part. */
   get isOneOfEach(): boolean {
     return this.arrangements.primary?.isOneOfEach ?? false;
+  }
+
+  has(slot: Slot): boolean {
+    return this.models[slot] !== null;
   }
 
   add(slot: Slot, model: SceneModel): void {
@@ -147,10 +154,13 @@ export class Stage {
     const { primary, comparison } = this.models;
     const states = new Map(this.placedComponents().map((state) => [state.id, state]));
     const isVisible = (id: string) => states.get(id)?.visible === true;
+    const isMarked = (id: string) => states.get(id)?.highlighted === true;
 
     for (const { id, object, material } of primary?.components ?? []) {
       object.visible = isVisible(id);
-      material.color.set(states.get(id)?.highlighted ? this.colors.highlight : this.colors.model);
+      material.color.set(
+        isMarked(id) && !this.fadesOthers ? this.colors.highlight : this.colors.model,
+      );
     }
 
     for (const { object, material, componentId } of primary?.holeEdges ?? []) {
@@ -166,14 +176,17 @@ export class Stage {
       object.visible = false;
     }
 
+    if (this.compareMode === null) {
+      this.fadeUnmarked(primary?.components ?? [], (id) => isVisible(id) && isMarked(id));
+      return;
+    }
+
     const opacities = overlayOpacities(this.standsOut);
 
     for (const slot of SLOTS) {
-      const model = this.models[slot];
+      const components = this.models[slot]?.components ?? [];
 
-      if (model) {
-        setOpacity(model, this.compareMode === 'overlay' ? opacities[slot] : 1);
-      }
+      setOpacity(components, this.compareMode === 'overlay' ? opacities[slot] : 1);
     }
   }
 
@@ -207,7 +220,7 @@ export class Stage {
       return arrangement.measured;
     }
 
-    const id = this.hovered ?? this.components.highlighted;
+    const id = this.hovered ?? this.components.highlighted[0];
 
     return arrangement.pieces.filter((piece) => piece.id === id).map(({ box }) => box);
   }
@@ -217,6 +230,18 @@ export class Stage {
     return (
       this.presentation.dimensions && this.presentation.factor !== null && this.compareMode === null
     );
+  }
+
+  /** With nothing solid to look at, nothing fades either. */
+  private fadeUnmarked(
+    components: readonly SceneComponent[],
+    isSolid: (id: string) => boolean,
+  ): void {
+    const solid = components.filter(({ id }) => isSolid(id));
+    const others = components.filter(({ id }) => !isSolid(id));
+
+    setOpacity(solid, 1);
+    setOpacity(others, this.fadesOthers && solid.length ? LEAST_OPACITY : 1);
   }
 
   /** On top of each other, both models stand with their lowest left front corner in one place. */

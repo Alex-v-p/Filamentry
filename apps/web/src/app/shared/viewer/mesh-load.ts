@@ -16,7 +16,9 @@ export type MeshLoadState =
   | { kind: 'making' }
   /** It should have been there long ago. */
   | { kind: 'overdue' }
-  | { kind: 'unreadable' };
+  | { kind: 'unreadable' }
+  /** Only the full version has trouble. The light one of the same file may still be fine. */
+  | { kind: 'full_failed' };
 
 export interface MeshRequest {
   fileId: string;
@@ -41,7 +43,7 @@ export class MeshLoad {
   /** Raised on every start and stop, so that nothing of an earlier attempt arrives late. */
   private attempt = 0;
 
-  /** When the server said for the first time that it isn't ready. */
+  /** When the making began, by the clock of this device. */
   private makingSinceMs: number | null = null;
 
   constructor(
@@ -114,23 +116,25 @@ export class MeshLoad {
             total: download.total,
           });
         } else {
-          void this.handOver(download.data, attempt);
+          void this.handOver(download.data, request, attempt);
         }
       },
       error: (error: unknown) => this.refused(ApiProblem.from(error), request),
     });
   }
 
-  private async handOver(data: ArrayBuffer, attempt: number): Promise<void> {
+  private async handOver(data: ArrayBuffer, request: MeshRequest, attempt: number): Promise<void> {
     let next: MeshLoadState;
 
     try {
       next = (await this.show(data)) ? { kind: 'shown' } : { kind: 'idle' };
     } catch (error) {
-      next =
+      next = failureOf(
+        request,
         error instanceof InvalidMeshError
           ? { kind: 'unreadable' }
-          : { kind: 'failed', isConnection: false };
+          : { kind: 'failed', isConnection: false },
+      );
     }
 
     if (attempt === this.attempt) {
@@ -140,21 +144,25 @@ export class MeshLoad {
 
   private refused(problem: ApiProblem, request: MeshRequest): void {
     if (problem.code === 'preview_failed') {
-      this.current.set({ kind: 'unreadable' });
+      this.current.set(failureOf(request, { kind: 'unreadable' }));
       return;
     }
 
     if (problem.code !== 'preview_not_ready') {
-      this.current.set({ kind: 'failed', isConnection: problem.isConnectionProblem });
+      this.current.set(
+        failureOf(request, { kind: 'failed', isConnection: problem.isConnectionProblem }),
+      );
       return;
     }
 
-    const since = Date.parse(String(problem.context['since']));
+    const waitedMs = problem.context['waited_ms'];
 
-    this.makingSinceMs = Number.isNaN(since) ? (this.makingSinceMs ?? Date.now()) : since;
+    // Without word from the server it counts from its first answer.
+    this.makingSinceMs =
+      typeof waitedMs === 'number' ? Date.now() - waitedMs : (this.makingSinceMs ?? Date.now());
 
     if (Date.now() - this.makingSinceMs >= OVERDUE_AFTER_MS) {
-      this.current.set({ kind: 'overdue' });
+      this.current.set(failureOf(request, { kind: 'overdue' }));
       return;
     }
 
@@ -172,4 +180,11 @@ export class MeshLoad {
       }
     }, ASK_AGAIN_MS);
   }
+}
+
+/** A lost connection would stop the light version too. */
+function failureOf(request: MeshRequest, failure: MeshLoadState): MeshLoadState {
+  const isConnection = failure.kind === 'failed' && failure.isConnection;
+
+  return request.version === 'full' && !isConnection ? { kind: 'full_failed' } : failure;
 }

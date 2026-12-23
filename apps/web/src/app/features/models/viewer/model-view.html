@@ -12,7 +12,6 @@
     [attr.role]="fullScreen.isOpen() ? 'dialog' : 'group'"
     [attr.aria-label]="source().title"
     (cancel)="$event.preventDefault(); fullScreen.close()"
-    (keydown.escape)="escape($event)"
   >
     @if (view.stage === 'picture') {
       <img
@@ -203,7 +202,7 @@
                 class="max-md:w-11 max-md:px-0"
                 [class.bg-selected]="isListOpen()"
                 [attr.aria-expanded]="isListOpen()"
-                (click)="isListOpen.set(!isListOpen())"
+                (click)="toggleList()"
               >
                 <app-icon name="parts" />
                 <span class="max-md:sr-only">{{ shapeCount() }}</span>
@@ -255,7 +254,7 @@
               [kind]="button.isQuiet ? 'quiet' : 'normal'"
               [class.bg-selected]="button.isPressed"
               [attr.aria-pressed]="button.isPressed ?? null"
-              (click)="press(button.does)"
+              (click)="press(button.does, $event)"
             >
               @if (button.icon) {
                 <app-icon [name]="button.icon" />

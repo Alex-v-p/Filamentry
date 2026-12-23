@@ -208,8 +208,10 @@ export class ViewerEngine {
     this.paint();
   }
 
-  highlight(id: string | null): void {
-    this.stage.components.highlight(id);
+  /** Marks these shapes: with a colour, or by letting all others fade. */
+  highlight(ids: readonly string[], { fadesOthers = false } = {}): void {
+    this.stage.components.highlight(ids);
+    this.stage.fadesOthers = fadesOthers;
     this.paint();
   }
 
@@ -294,6 +296,8 @@ export class ViewerEngine {
       return null;
     }
 
+    const isBesideAnother = SLOTS.some((other) => other !== slot && this.stage.has(other));
+
     // It must not go on moving pieces that are gone.
     this.motion.cancel();
     this.stage.remove(slot);
@@ -301,7 +305,11 @@ export class ViewerEngine {
 
     this.place({ isAnimated: false });
     this.paint();
-    this.rig.jumpTo('iso');
+
+    // The owner may be looking at the other model already, from a side he chose himself.
+    if (!isBesideAnother) {
+      this.rig.jumpTo('iso');
+    }
 
     return model.info;
   }

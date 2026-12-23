@@ -1,5 +1,7 @@
 import { BufferGeometry, Material, Mesh, Object3D, PerspectiveCamera, Scene, Vector3 } from 'three';
 
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
 import type { DimensionLine } from './dimension-lines';
 import { openViewer } from './open-viewer';
 import { COLORS, fakeEngine, fakeRenderer } from './testing/fake-viewer';
@@ -90,6 +92,14 @@ describe('ViewerEngine', () => {
     await expect(engine().viewer.load(new ArrayBuffer(10))).rejects.toMatchObject({
       name: 'InvalidMeshError',
     });
+  });
+
+  it('does not blame the file when the memory runs out', async () => {
+    const full = new RangeError('Array buffer allocation failed');
+    const parse = vi.spyOn(GLTFLoader.prototype, 'parseAsync').mockRejectedValue(full);
+
+    await expect(engine().viewer.load(syntheticMesh([PART]))).rejects.toBe(full);
+    parse.mockRestore();
   });
 
   it('knows which copies and plates there are, and that a normal file has no assembly', async () => {
@@ -222,6 +232,49 @@ describe('ViewerEngine', () => {
     viewer.setStandsOut(50);
     draw();
     expect(opacities()).toEqual([1, 1]);
+  });
+
+  it('keeps the chosen part solid while the others fade, until nothing is chosen', async () => {
+    const { viewer, renderer, draw } = engine();
+    const opacities = () => {
+      draw();
+
+      return meshes(renderer).map((mesh) => (mesh.material as Material).opacity);
+    };
+
+    await viewer.load(syntheticMesh([PART, PART, PART]));
+
+    const [first, second] = viewer.components();
+
+    viewer.highlight([first.id, second.id], { fadesOthers: true });
+    expect(opacities()).toEqual([1, 1, expect.closeTo(0.15)]);
+
+    viewer.highlight([], { fadesOthers: true });
+    expect(opacities()).toEqual([1, 1, 1]);
+
+    viewer.highlight([first.id]);
+    expect(opacities()).toEqual([1, 1, 1]);
+  });
+
+  it('keeps the side the owner looks from when the other revision arrives', async () => {
+    const { viewer, renderer, draw } = engine();
+    const direction = () => {
+      draw();
+
+      return lastCamera(renderer).getWorldDirection(new Vector3());
+    };
+
+    viewer.setCompareMode('side_by_side', 24);
+    await viewer.load(syntheticMesh([PART]));
+    viewer.rotateBy(1, 0.2);
+
+    const turned = direction();
+
+    // Also a second time, when one side is changed to another revision.
+    for (const height of [30, 60]) {
+      await viewer.loadComparison(syntheticMesh([{ shape: box(10, 20, height) }]));
+      expect(direction().angleTo(turned)).toBeLessThan(0.001);
+    }
   });
 
   it('draws two revisions side by side or on top of each other', async () => {

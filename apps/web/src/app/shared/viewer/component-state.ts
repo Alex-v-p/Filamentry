@@ -7,18 +7,18 @@ export type NamedComponent = Pick<MeshComponent, 'id' | 'name' | 'objectKey' | '
 export class ComponentState {
   private readonly hidden = new Set<string>();
 
-  private marked: string | null = null;
+  private readonly marked = new Set<string>();
 
   private components: readonly NamedComponent[] = [];
 
-  get highlighted(): string | null {
-    return this.marked;
+  get highlighted(): readonly string[] {
+    return [...this.marked];
   }
 
   replace(components: readonly NamedComponent[]): void {
     this.components = components;
     this.hidden.clear();
-    this.marked = null;
+    this.marked.clear();
   }
 
   setVisible(id: string, visible: boolean): void {
@@ -33,8 +33,10 @@ export class ComponentState {
     this.hidden.clear();
   }
 
-  highlight(id: string | null): void {
-    this.marked = id !== null && this.has(id) ? id : null;
+  /** Marks these and no others. */
+  highlight(ids: readonly string[]): void {
+    this.marked.clear();
+    ids.filter((id) => this.has(id)).forEach((id) => this.marked.add(id));
   }
 
   list(): MeshComponent[] {
@@ -44,7 +46,7 @@ export class ComponentState {
       objectKey,
       plate,
       visible: !this.hidden.has(id),
-      highlighted: this.marked === id,
+      highlighted: this.marked.has(id),
     }));
   }
 

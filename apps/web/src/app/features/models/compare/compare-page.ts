@@ -97,6 +97,11 @@ export class ComparePage {
 
   protected readonly standsOut = signal(STANDS_OUT_AT_FIRST);
 
+  /** A phone has no slider, and its text names the solid one: always the same. */
+  protected readonly drawnStandsOut = computed(() =>
+    this.isPhone() ? STANDS_OUT_AT_FIRST : this.standsOut(),
+  );
+
   /** Said by the previews: why Overlay is grey, and whether both stand at their true size. */
   protected readonly overlayProblem = signal<string | null>(null);
 
