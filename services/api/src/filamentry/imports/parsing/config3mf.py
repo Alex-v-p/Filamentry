@@ -260,13 +260,18 @@ class _SliceInfoReader:
             attributes.get("used_for_object"),
             attributes.get("used_for_support"),
         )
+        grams = to_decimal(attributes.get("used_g"))
+
+        # No length fed, no grams and no use mark: an unused slot, as in the G-code reader.
+        if metres == 0 and grams is None and not marked_used:
+            return
 
         entry.channels.append(
             ParsedChannel(
                 channel=int(number),
                 material=clean_text(attributes.get("type")),
                 colour_hex=to_colour(attributes.get("color")),
-                grams=to_used_grams(to_decimal(attributes.get("used_g")), metres, used=marked_used),
+                grams=to_used_grams(grams, metres, used=marked_used),
                 metres=metres,
             )
         )

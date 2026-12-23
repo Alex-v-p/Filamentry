@@ -141,18 +141,24 @@ def _channels(values: dict[str, str]) -> tuple[ParsedChannel, ...]:
     if "filament used [g]" not in values:
         return ()
 
-    grams = values["filament used [g]"].split(",")[:_MAX_CHANNELS]
+    grams = values["filament used [g]"].split(",")
     millimetres = values.get("filament used [mm]", "").split(",")
     materials = values.get("filament_type", "").split(";")
     colours = values.get("filament_colour", "").split(";")
     channels = []
 
-    for index, text in enumerate(grams):
+    # Either list may be the shorter one: a slot that was fed counts even without grams.
+    for index in range(min(max(len(grams), len(millimetres)), _MAX_CHANNELS)):
         length = to_decimal(millimetres[index]) if index < len(millimetres) else None
+        text = grams[index] if index < len(grams) else None
         used = to_used_grams(to_decimal(text), length)
 
         # No length fed and no grams to report: an unused slot.
         if length == 0 and not used:
+            continue
+
+        # Beyond the grams list, only a fed length shows that there is a slot at all.
+        if text is None and not length:
             continue
 
         channels.append(

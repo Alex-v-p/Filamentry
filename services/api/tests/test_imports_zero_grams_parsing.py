@@ -94,3 +94,24 @@ def test_gcode_zero_grams_overrules_a_stated_total(comments: str, tmp_path: Path
     assert _grams(plate) == [Decimal(12), None]
     assert plate.total_grams is None
     assert any("filament 2" in conflict for conflict in plate.conflicts)
+
+
+def test_a_fed_gcode_slot_without_grams_is_unknown(tmp_path: Path) -> None:
+    source = tmp_path / "short.gcode"
+    source.write_text(
+        "; filament used [mm] = 4000, 3000\n; filament used [g] = 12\n"
+        "; total filament used [g] = 12\nG28\n"
+    )
+
+    plate = _plate(source)
+
+    assert _grams(plate) == [Decimal(12), None]
+    assert plate.total_grams is None
+    assert any("filament 2" in conflict for conflict in plate.conflicts)
+
+
+def test_a_slot_without_length_grams_or_use_mark_is_unused(tmp_path: Path) -> None:
+    plate = _sliced(tmp_path, "12.00", 'used_m="4.0" used_g="12.00"', 'used_m="0"')
+
+    assert _grams(plate) == [Decimal(12)]
+    assert plate.total_grams == Decimal(12)
