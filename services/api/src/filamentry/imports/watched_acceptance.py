@@ -2,7 +2,8 @@
 
 The models are made one by one while a scan copies the files, and a file that the app already had
 makes none. So the entry is written once every accepted file is dealt with. Until then
-``WatchedFile.group_key`` holds the acceptance and the group of a file.
+``WatchedFile.group_key`` holds the acceptance and the group of a file, and ``added_model_id`` the
+model that was made when the file was copied.
 """
 
 from collections.abc import Collection, Sequence
@@ -12,9 +13,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER, LinkedItem
+from filamentry.core.ids import new_id
 from filamentry.imports import history, history_text, undo_values
 from filamentry.imports.models import WatchedFile
-from filamentry.imports.watched_files import FileState
+from filamentry.imports.watched_files import FileState, file_name_of
+from filamentry.library import service as library
 
 # ASSUMPTION(one-folder): the only watched folder has no ID of its own yet. In the history it goes
 # by this one, which the first folder has to get once there can be several.
@@ -30,10 +33,10 @@ def _acceptance_of(key: str) -> str:
 
 
 def record_added_models(session: Session, folder_name: str, unreadable: Collection[str]) -> None:
-    """Writes "Added 3 models" for every acceptance that is complete.
+    """Writes "Added 3 models" for every acceptance that is complete, or "Added {model}" for one.
 
     A file that can't be read (``unreadable``) doesn't hold up the entry about the others. When it
-    can be read later, its model has the library's own entry.
+    can be read later, its model has an entry of its own.
     """
     session.flush()
     waiting: dict[str, list[WatchedFile]] = {}
@@ -47,27 +50,40 @@ def record_added_models(session: Session, folder_name: str, unreadable: Collecti
         if any(row.state == FileState.ACCEPTED and row.path not in unreadable for row in rows):
             continue
 
-        _record(session, folder_name, acceptance_id, rows)
+        has_entry = _record(session, folder_name, acceptance_id, rows)
+        _let_go(rows, has_entry=has_entry)
 
-        # A file that was skipped still needs its group when it can be copied after all.
-        for row in rows:
-            if row.sha256 is not None:
-                row.group_key = None
+
+def _let_go(rows: Sequence[WatchedFile], *, has_entry: bool) -> None:
+    """The entry is written. A file that was skipped still needs its group when it can be copied."""
+    later_keys: dict[str, str] = {}
+
+    for row in rows:
+        row.added_model_id = None
+
+        if row.sha256 is not None:
+            row.group_key = None
+        elif has_entry and row.group_key is not None:
+            # Too late for that entry, so what comes of its group is recorded by itself.
+            row.group_key = later_keys.setdefault(row.group_key, group_key(new_id(), 1))
 
 
 def _record(
     session: Session, folder_name: str, acceptance_id: str, rows: Sequence[WatchedFile]
-) -> None:
-    # A file that the app already had names the model it was in, which is not a new one.
-    model_ids = dict.fromkeys(
-        row.model_id for row in rows if row.model_id and row.state != FileState.DUPLICATE
-    )
-    models = [history.model_item(session, model_id) for model_id in model_ids]
+) -> bool:
+    """False when no model was added, so there is nothing to say."""
+    added = {row.added_model_id: row for row in rows if row.added_model_id is not None}
 
-    # "Added {model}" of the library says it all for a single one.
-    if len(models) < 2:
-        return
+    if not added:
+        return False
 
+    if len(added) == 1:
+        [(model_id, row)] = added.items()
+        library.record_model_added(session, OWNER, model_id, file_name_of(row))
+
+        return True
+
+    models = [history.model_item(session, model_id) for model_id in added]
     words = history_text.models_added(OWNER, models)
     history.log(
         session,
@@ -82,3 +98,5 @@ def _record(
         can_undo=True,
         dedupe_key=f"imports:folder.accepted:{acceptance_id}",
     )
+
+    return True

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER, ActivityOutcome, ActorType, UndoAvailability
 from filamentry.core.database import unit_of_work
-from filamentry.imports import watched_acceptance, watched_files, watched_preview
+from filamentry.imports import watched, watched_acceptance, watched_files, watched_preview
 from filamentry.imports.folder_reading import open_inside
 from tests.test_activity_sentences_support import check_entry, the_entry, written_out
 from tests.test_imports_history_files import entries
@@ -45,12 +45,13 @@ def test_the_first_look_and_its_acceptance_are_one_entry_each(
 
     with session_factory() as session:
         accepted = the_entry(session, "folder.accepted")
-        models = entries(session, "model.added")
+        # The one entry says it all, also which file each model was made from.
+        assert entries(session, "model.added", "file.attached") == []
         # The accepted files were found before, so copying them finds nothing new.
         assert len(entries(session, "scan.completed")) == 1
 
     # The third file holds the same as the first one, so it made no model.
-    model_ids = {model.target_id for model in models if model.target_id}
+    model_ids = {item.id for item in accepted.items if item.kind == "model"}
     assert len(model_ids) == 2
     check_entry(
         accepted,
@@ -74,8 +75,12 @@ def test_one_accepted_model_has_only_the_entry_of_its_own(
     with session_factory() as session:
         added = the_entry(session, "model.added")
         assert entries(session, "folder.accepted") == []
+        second_file = the_entry(session, "file.attached")
 
     assert (written_out(added.sentence), added.actor_type) == ("Added [rail]", ActorType.OWNER)
+    assert written_out(added.detail) == "From **rail.3mf**. 1 part, no estimate yet."
+    # The model was made from the first one only.
+    assert written_out(second_file.sentence) == "Added **rail.stl** to [rail]"
 
 
 def test_the_entry_waits_for_a_file_that_is_still_being_written(
@@ -93,8 +98,7 @@ def test_the_entry_waits_for_a_file_that_is_still_being_written(
     folder.scan()
 
     with session_factory() as session:
-        assert len(entries(session, "model.added")) == 2
-        assert entries(session, "folder.accepted") == []
+        assert entries(session, "model.added", "folder.accepted") == []
 
     folder.scan()
 
@@ -107,18 +111,18 @@ def test_the_entry_waits_for_a_file_that_is_still_being_written(
 def test_a_file_that_cannot_be_read_does_not_hold_up_the_others(
     folder: Folder, session_factory: Factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    for name in ("a", "b", "c"):
+    for name in ("a", "b", "c", "d"):
         folder.write(f"{name}.3mf", name.encode(), shape=name)
 
     folder.settle()
 
-    def refuse_c(root: Path, path: str) -> AbstractContextManager[BinaryIO]:
-        if path == "c.3mf":
+    def refuse_two(root: Path, path: str) -> AbstractContextManager[BinaryIO]:
+        if path in ("c.3mf", "d.3mf"):
             raise PermissionError(path)
 
         return open_inside(root, path)
 
-    monkeypatch.setattr(watched_files, "open_inside", refuse_c)
+    monkeypatch.setattr(watched_files, "open_inside", refuse_two)
     folder.accept_all()
 
     with session_factory() as session:
@@ -129,7 +133,46 @@ def test_a_file_that_cannot_be_read_does_not_hold_up_the_others(
 
     with session_factory() as session:
         assert len(entries(session, "folder.accepted")) == 1
-        assert written_out(entries(session, "model.added")[0].sentence) == "Added [c]"
+        added = entries(session, "model.added")
+
+    # Read later, so each has an entry of its own.
+    assert {written_out(entry.sentence) for entry in added} == {"Added [c]", "Added [d]"}
+
+
+def test_a_duplicate_that_is_saved_again_is_no_added_model(
+    folder: Folder, session_factory: Factory
+) -> None:
+    folder.write("old.3mf", b"old", shape="old")
+    folder.settle()
+    folder.accept_all()
+    folder.write("copy.3mf", b"old", shape="old")
+    folder.write("a.3mf", b"a", shape="a")
+    folder.write("b.3mf", b"b", shape="b")
+    folder.write("c.3mf", b"c", shape="c")
+
+    # As if they came with the first look: the owner accepts these four in one step.
+    with unit_of_work(session_factory) as session:
+        watched.lock_folder(session).preview_accepted_at = None
+
+    folder.settle()
+
+    with unit_of_work(session_factory) as session:
+        watched_preview.accept_preview(session)
+
+    # One file is still being written while the copy is saved again, with other content.
+    folder.write("c.3mf", b"c, longer", shape="c")
+    folder.scan()
+    folder.write("copy.3mf", b"old, changed", shape="old")
+    folder.scan()
+    folder.write("c.3mf", b"c, longer still", shape="c")
+    folder.settle()
+    folder.scan()
+
+    with session_factory() as session:
+        accepted = the_entry(session, "folder.accepted")
+
+    assert written_out(accepted.sentence) == "Added 3 models"
+    assert written_out(accepted.detail) == "[a], [b] and [c]"
 
 
 def test_a_proposed_file_that_is_saved_again_is_found_once(
@@ -200,7 +243,10 @@ def test_a_missing_file_that_returns_under_another_name_is_one_entry(
 
     with session_factory() as session:
         the_entry(session, "file.missing")
-        assert len(entries(session, "file.returned", "file.moved")) == 1
+        [moved] = entries(session, "file.returned", "file.moved")
+
+    assert written_out(moved.sentence) == "Set a new place for **b.3mf**"
+    assert written_out(moved.detail) == "a.3mf to b.3mf"
 
 
 def test_losing_and_reaching_the_folder_are_one_entry_each(

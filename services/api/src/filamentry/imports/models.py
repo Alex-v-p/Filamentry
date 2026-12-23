@@ -31,6 +31,8 @@ class ImportRecord(IdMixin, TimestampMixin, VersionMixin, Base):
     new_model_name: Mapped[str | None]
     # The owner already confirmed that these files belong together, so nothing is asked.
     grouped: Mapped[bool] = mapped_column(default=False)
+    # Its model was made from this file, so the entry about the model says that it was added.
+    starts_model: Mapped[bool] = mapped_column(default=False)
     # The owner chose to keep known bytes as their own reference.
     keep_separate: Mapped[bool] = mapped_column(default=False)
     duplicate_of_id: Mapped[UUID | None] = mapped_column(ForeignKey("imports_records.id"))
@@ -172,6 +174,8 @@ class WatchedFile(IdMixin, TimestampMixin, Base):
     # ``watched_acceptance.py``.
     group_key: Mapped[str | None]
     group_name: Mapped[str | None]
+    # The model that was made when this file was copied, until that entry is written.
+    added_model_id: Mapped[UUID | None]
     absent_scans: Mapped[int] = mapped_column(default=0)
     missing_since: Mapped[datetime | None]
     note: Mapped[str | None]

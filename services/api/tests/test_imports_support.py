@@ -160,9 +160,11 @@ def library_notes(monkeypatch: pytest.MonkeyPatch) -> LibraryNotes:
         fake.problems.append(message)
         record_parse_problem(session, stored_file_id, message)
 
-    def noted_missing(session: Session, model_file_id: UUID, missing: bool) -> None:
+    def noted_missing(
+        session: Session, model_file_id: UUID, missing: bool, *, record_event: bool = True
+    ) -> None:
         fake.missing[model_file_id] = missing
-        mark_file_missing(session, model_file_id, missing)
+        mark_file_missing(session, model_file_id, missing, record_event=record_event)
 
     monkeypatch.setattr(library, "suggest_tag", noted_tag)
     monkeypatch.setattr(library, "record_parse_problem", noted_problem)

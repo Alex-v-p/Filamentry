@@ -346,6 +346,7 @@ def attach_to_new_model(
     new = NewModel(name=name[:_MODEL_NAME_MAX], file_name=record.file_name)
     created = library.create_model(session, actor, new)
     record.model_id = created.model_id
+    record.starts_model = True
 
     if parsed is None:
         attach_reference(session, record, created.model_id, None, actor, is_new_model=True)
@@ -382,6 +383,7 @@ def attach_reference(
                 role=FileRole(record.role),
                 watched_path=record.watched_path,
             ),
+            record_event=not record.starts_model,
         )
         _remember_watched(session, record)
         history_changes.record_same_file(session, OWNER, record, is_new_model=is_new_model)

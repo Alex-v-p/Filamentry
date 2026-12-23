@@ -191,8 +191,9 @@ def _note_missing(session: Session, listing: Listing, now: datetime, summary: Sc
                 summary.returned += 1
         elif row.absent_scans >= ABSENT_SCANS_BEFORE_MISSING:
             if row.model_file_id is None:
-                # Never imported, so there is nothing to keep.
-                session.delete(row)
+                # Never imported, so there is nothing to keep, except what the history still needs.
+                if row.added_model_id is None:
+                    session.delete(row)
             elif row.missing_since is None:
                 library.mark_file_missing(session, row.model_file_id, True)
                 row.missing_since = now

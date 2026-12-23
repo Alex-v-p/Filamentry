@@ -213,6 +213,7 @@ def place_attachments(session: Session, actor: Actor, batch_id: UUID) -> None:
         name = first.new_model_name or PurePosixPath(first.file_name).stem
         new = NewModel(name=name, file_name=first.file_name)
         model_id = library.create_model(session, actor, new).model_id
+        first.starts_model = True
 
     attaching.attach_waiting(session, batch_id, model_id, actor)
 
