@@ -51,7 +51,7 @@ Every API module has the same files. `modules.py` already registers all of them,
 | File | Holds |
 | --- | --- |
 | `contracts.py` | Frozen dataclasses and enums other modules may import. No SQLAlchemy, no HTTP |
-| `service.py` | The public functions. Other modules import only `contracts` and `service` |
+| `service.py` | The public functions. Other modules import only `contracts` and `service`; the one exception is `activity/sentences.py`, with the helpers for wording history |
 | `models.py` | Its tables, named `<module>_…`. Private to the module |
 | `routes.py` | `router`, mounted at `/api/v1/<module>`; request and response schemas in `schemas.py` |
 | `jobs.py` | `register(registry)`: job handlers and loops for the worker |

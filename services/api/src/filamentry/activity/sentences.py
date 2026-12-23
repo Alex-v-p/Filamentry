@@ -13,7 +13,8 @@ or as markup.
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import date, datetime, time
+from decimal import Decimal
 from string.templatelib import Interpolation, Template, convert
 from typing import Any
 
@@ -38,6 +39,9 @@ DETAIL_LIMIT = 2000
 CUT_OFF = "…"
 
 SPOOL = "spool"
+
+# What a template may format itself, as in ``{count:,}``.
+_FORMATTED = (str, int, float, Decimal, date, time)
 
 
 # --- Helpers for wording ------------------------------------------------------------------------
@@ -134,12 +138,16 @@ def _add(written: Written, piece: object) -> None:
 
 def _value(interpolation: Interpolation[Any]) -> object:
     """The value itself, unless the template formats it: ``{count:,}``."""
+    value = interpolation.value
+
     if interpolation.conversion is None and not interpolation.format_spec:
-        return interpolation.value
+        return value
 
-    value = convert(interpolation.value, interpolation.conversion)
+    # Anything else would be stored as Python writes it: "None", "Template(strings=...)".
+    if not isinstance(value, _FORMATTED) or isinstance(value, bool):
+        raise TypeError(f"{type(value).__name__} can't be formatted in a history sentence.")
 
-    return format(value, interpolation.format_spec)
+    return format(convert(value, interpolation.conversion), interpolation.format_spec)
 
 
 def _add_text(written: Written, text: str) -> None:

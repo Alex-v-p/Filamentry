@@ -1,7 +1,7 @@
 """What an entry looks like in its row: the text as typed parts, and the items."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -68,7 +68,7 @@ def _stored_parts(written: Written) -> StoredParts:
 
 
 def _all_items(event: ActivityEvent, others: Sequence[LinkedItem]) -> list[LinkedItem]:
-    """The items the module gave, then the others. The first one with an ID counts."""
+    """The items the module gave, then the others, each ID once."""
     for item in event.items:
         require_spool_code(item)
 
@@ -78,10 +78,8 @@ def _all_items(event: ActivityEvent, others: Sequence[LinkedItem]) -> list[Linke
     while waiting:
         item = waiting.pop(0)
 
-        if item.id in found:
-            continue
-
-        found[item.id] = item
+        known = found.get(item.id)
+        found[item.id] = item if known is None else _combined(known, item)
 
         # The item's own sentence can name others: "For six plates of NAS enclosure".
         for wording in (item.sentence, item.detail):
@@ -99,6 +97,33 @@ def _all_items(event: ActivityEvent, others: Sequence[LinkedItem]) -> list[Linke
         items.insert(0, target)
 
     return items
+
+
+def _combined(first: LinkedItem, later: LinkedItem) -> LinkedItem:
+    """The same item given twice, for example as a bare link and with its own sentence.
+
+    An entry is never rewritten, so nothing may be dropped here without a word.
+    """
+    if first.facts and later.facts and first.facts != later.facts:
+        raise ValueError(f"A {first.kind} is given twice with different facts.")
+
+    return replace(
+        first,
+        facts=first.facts or later.facts,
+        sentence=_own_text(first.kind, first.sentence, later.sentence),
+        detail=_own_text(first.kind, first.detail, later.detail),
+    )
+
+
+def _own_text(kind: str, first: Wording | None, later: Wording | None) -> Wording | None:
+    if first is None or later is None:
+        return later if first is None else first
+
+    # Two templates are never equal, so their parts are compared.
+    if write(first, DETAIL_LIMIT).parts != write(later, DETAIL_LIMIT).parts:
+        raise ValueError(f"A {kind} is given twice with different texts of its own.")
+
+    return first
 
 
 def _stored_item(item: LinkedItem) -> dict[str, Any]:

@@ -72,6 +72,37 @@ def test_a_value_that_is_not_worded_is_refused(value: Any) -> None:
 
 
 @pytest.mark.parametrize(
+    "piece",
+    [COMB, TextPart("a"), LinkPart("model", COMB.id, "a"), NamePart("a"), SuggestedTagPart("a")],
+    ids=lambda piece: type(piece).__name__,
+)
+def test_an_f_string_written_for_a_template_fails(piece: Any) -> None:
+    with pytest.raises(TypeError):
+        f"Weighed {piece}"
+
+    with pytest.raises(TypeError):
+        str(piece)
+
+    assert type(piece).__name__ in repr(piece)
+
+
+@pytest.mark.parametrize(
+    "wording",
+    [
+        t"Weighed {None!s}",
+        t"Weighed {None:>5}",
+        t"Weighed {True!s}",
+        t"Weighed {COMB!r}",
+        t"Weighed {t'{COMB}'!s}",
+    ],
+    ids=["none", "none-with-width", "bool", "item", "template"],
+)
+def test_formatting_does_not_get_around_what_is_refused(wording: Wording) -> None:
+    with pytest.raises(TypeError):
+        write(wording, SENTENCE_LIMIT)
+
+
+@pytest.mark.parametrize(
     "wording",
     [
         "",

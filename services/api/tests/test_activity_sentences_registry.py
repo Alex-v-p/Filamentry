@@ -5,16 +5,17 @@ row in docs/design/D9.md, "What is written down".
 """
 
 import ast
-from collections.abc import Iterator
-from dataclasses import dataclass
-from functools import cached_property
-from importlib import import_module
-from itertools import product
-from pathlib import Path
 
-import filamentry
+import pytest
 
-SOURCE = Path(filamentry.__file__).parent
+from tests.test_activity_sentences_source import (
+    SOURCE,
+    ActionReader,
+    Recorded,
+    SentenceForm,
+    SourceFile,
+    source_files,
+)
 
 # Recorded with only a summary. THIS LIST ONLY GETS SHORTER: a module that gives an action its
 # sentence takes it out here, and nothing is ever added.
@@ -139,197 +140,97 @@ WITHOUT_SENTENCE: dict[str, set[str]] = {
     },
 }
 
-type Function = ast.FunctionDef | ast.AsyncFunctionDef
+# Their row in D9 has nothing to link or mark, so their sentence may be plain text. Keep this short:
+# for every other action plain text means that its links were forgotten.
+PLAIN_TEXT_BY_DESIGN = {
+    "auth.failed",
+    "auth.password_reset",
+    "auth.password_set",
+    "auth.signed_in",
+    "auth.signed_out",
+}
 
 
-@dataclass(frozen=True, eq=False)
-class Call:
-    node: ast.Call
-    # As written: ``activity.record``.
-    called: str
-    # The function it stands in, not the one it calls.
-    function: Function | None
+def _is_finished(entry: Recorded) -> bool:
+    if entry.sentence is SentenceForm.PLAIN:
+        return entry.action in PLAIN_TEXT_BY_DESIGN
 
-
-@dataclass(frozen=True, eq=False)
-class SourceFile:
-    path: Path
-    tree: ast.Module
-
-    @property
-    def module(self) -> str:
-        """The feature module it belongs to."""
-        return self.path.relative_to(SOURCE).parts[0]
-
-    @property
-    def dotted(self) -> str:
-        """The name it is imported by."""
-        return ".".join(["filamentry", *self.path.relative_to(SOURCE).with_suffix("").parts])
-
-    @cached_property
-    def imports(self) -> dict[str, str]:
-        """What each imported name stands for, in full."""
-        return {
-            alias.asname or alias.name: f"{node.module}.{alias.name}"
-            for node in ast.walk(self.tree)
-            if isinstance(node, ast.ImportFrom)
-            for alias in node.names
-        }
-
-    def calls(self, home: str, name: str) -> Iterator[Call]:
-        """The calls of the function ``name`` from the file ``home``."""
-        for call in self._all_calls:
-            first, _, rest = call.called.partition(".")
-            full = self.imports.get(first, f"{self.dotted}.{first}")
-
-            if f"{full}.{rest}".rstrip(".") == f"{home}.{name}":
-                yield call
-
-    @cached_property
-    def _all_calls(self) -> list[Call]:
-        return list(_calls_in(self.tree, None))
-
-
-@dataclass(frozen=True)
-class Place:
-    """Where an expression stands, which decides what its names mean."""
-
-    file: SourceFile
-    function: Function | None
-
-
-def _calls_in(node: ast.AST, function: Function | None) -> Iterator[Call]:
-    if isinstance(node, ast.Call):
-        yield Call(node, ast.unparse(node.func), function)
-
-    inside = node if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) else function
-
-    for child in ast.iter_child_nodes(node):
-        yield from _calls_in(child, inside)
-
-
-def _source_files() -> list[SourceFile]:
-    return [
-        SourceFile(path, ast.parse(path.read_text(encoding="utf-8")))
-        for path in sorted(SOURCE.rglob("*.py"))
-        # The history module itself records nothing.
-        if path.relative_to(SOURCE).parts[0] != "activity"
-    ]
-
-
-class ActionReader:
-    """Works out which texts an ``action`` can be, through variables and through callers."""
-
-    def __init__(self, files: list[SourceFile]) -> None:
-        self.files = files
-
-    def recorded(self) -> Iterator[tuple[str, str, bool]]:
-        """Module, action and whether it has a sentence, for every event that is made."""
-        for file in self.files:
-            for call in file.calls("filamentry.activity.contracts", "ActivityEvent"):
-                given = {keyword.arg for keyword in call.node.keywords}
-                action = self._argument(call.node, "action", 1)
-                assert action is not None and None not in given, self._where(call.node, file)
-
-                has_summary = self._argument(call.node, "summary", 4) is not None
-                has_sentence = "sentence" in given and not has_summary
-
-                for value in self._values(action, Place(file, call.function)):
-                    yield file.module, value, has_sentence
-
-    def _where(self, node: ast.expr, file: SourceFile) -> str:
-        return (
-            f"{file.path.relative_to(SOURCE)}:{node.lineno}: can't work out the action. Write it "
-            "out, or pass it on as a plain argument."
-        )
-
-    @staticmethod
-    def _argument(call: ast.Call, name: str, position: int) -> ast.expr | None:
-        for keyword in call.keywords:
-            if keyword.arg == name:
-                return keyword.value
-
-        return call.args[position] if position < len(call.args) else None
-
-    def _values(self, node: ast.expr, place: Place) -> set[str]:
-        match node:
-            case ast.Constant(value=str(text)):
-                return {text}
-            case ast.IfExp():
-                return self._values(node.body, place) | self._values(node.orelse, place)
-            case ast.JoinedStr():
-                pieces = [self._values(piece, place) for piece in node.values]
-                return {"".join(chosen) for chosen in product(*pieces)}
-            case ast.FormattedValue():
-                return self._values(node.value, place)
-            case ast.Call(func=ast.Name(id="str"), args=[argument]):
-                return self._values(argument, place)
-            case ast.Attribute(value=ast.Name(id=owner)) if owner in place.file.imports:
-                # A member of an enum.
-                module, _, name = place.file.imports[owner].rpartition(".")
-                values = {str(getattr(getattr(import_module(module), name), node.attr))}
-            case ast.Name() if place.function is not None:
-                values = self._named(node.id, place.function, place.file)
-            case _:
-                values = set()
-
-        assert values, self._where(node, place.file)
-
-        return values
-
-    def _named(self, name: str, function: Function, file: SourceFile) -> set[str]:
-        parameters = [one.arg for one in [*function.args.posonlyargs, *function.args.args]]
-        keyword_only = [one.arg for one in function.args.kwonlyargs]
-
-        if name in parameters or name in keyword_only:
-            position = parameters.index(name) if name in parameters else len(parameters)
-            return self._passed(name, position, function, file)
-
-        assigned = [value for node in ast.walk(function) for value in _assigned(node, name)]
-        place = Place(file, function)
-
-        return {text for value in assigned for text in self._values(value, place)}
-
-    def _passed(self, name: str, position: int, function: Function, home: SourceFile) -> set[str]:
-        """What the callers give for this parameter."""
-        texts = set()
-
-        for file in self.files:
-            for call in file.calls(home.dotted, function.name):
-                argument = self._argument(call.node, name, position)
-                assert argument is not None, self._where(call.node, file)
-                texts |= self._values(argument, Place(file, call.function))
-
-        return texts
-
-
-def _assigned(node: ast.AST, name: str) -> Iterator[ast.expr]:
-    """The expressions this statement can give to a variable."""
-    match node:
-        case ast.Assign(targets=[target], value=value):
-            yield from _matched(target, value, name)
-        case ast.For(target=target, iter=ast.Tuple(elts=rows) | ast.List(elts=rows)):
-            for row in rows:
-                yield from _matched(target, row, name)
-
-
-def _matched(target: ast.expr, value: ast.expr, name: str) -> Iterator[ast.expr]:
-    match target, value:
-        case ast.Name(id=found), _ if found == name:
-            yield value
-        case ast.Tuple(elts=targets), ast.Tuple(elts=values):
-            for one_target, one_value in zip(targets, values, strict=True):
-                yield from _matched(one_target, one_value, name)
+    return entry.sentence is SentenceForm.TYPED
 
 
 def test_every_recorded_action_has_a_sentence_or_is_still_waiting_for_one() -> None:
-    recorded = list(ActionReader(_source_files()).recorded())
+    recorded = list(ActionReader(source_files()).recorded())
     waiting: dict[str, set[str]] = {}
 
     # One place without a sentence is enough: that action isn't finished yet.
-    for module, action, has_sentence in recorded:
-        if not has_sentence:
-            waiting.setdefault(module, set()).add(action)
+    for entry in recorded:
+        if not _is_finished(entry):
+            waiting.setdefault(entry.module, set()).add(entry.action)
 
     assert recorded
     assert waiting == WITHOUT_SENTENCE
+    assert {entry.action for entry in recorded} >= PLAIN_TEXT_BY_DESIGN
+
+
+# A module of ours, with the call of its helper left open.
+_MODULE = """
+from filamentry.activity.contracts import ActivityEvent
+from filamentry.activity.sentences import counted, old_to_new
+from filamentry.activity.service import undo_text
+
+def note(action, summary=None, *, sentence=None):
+    ActivityEvent(OWNER, action, "spool", None, summary=summary, sentence=sentence)
+
+def moved(spool):
+    return t"Moved {{spool}}"
+
+def renamed(spool):
+    return f"Renamed {{spool}}"
+
+def save(spool, session):
+    text = t"Weighed {{spool}}"
+    undone = undo_text(session, spool)
+    note("spool.other", sentence=t"Added {{spool}}")
+    note("spool.tried", {arguments})
+"""
+
+_TRIED = {"spool.other", "spool.tried"}
+
+
+@pytest.mark.parametrize(
+    ("arguments", "form"),
+    [
+        ('"Weighed it"', SentenceForm.MISSING),
+        ('sentence="Weighed it"', SentenceForm.PLAIN),
+        ('sentence=f"Weighed {spool}"', SentenceForm.PLAIN),
+        ('sentence=t"Weighed it"', SentenceForm.PLAIN),
+        ('sentence="Weighed " + spool', SentenceForm.PLAIN),
+        ('sentence=counted(2, "spool")', SentenceForm.PLAIN),
+        ("sentence=renamed(spool)", SentenceForm.PLAIN),
+        ('sentence=text if spool else "Weighed it"', SentenceForm.PLAIN),
+        ("sentence=text", SentenceForm.TYPED),
+        ("sentence=moved(spool)", SentenceForm.TYPED),
+        ("sentence=old_to_new(None, spool)", SentenceForm.TYPED),
+        ("sentence=undone.sentence", SentenceForm.TYPED),
+    ],
+)
+def test_plain_text_is_told_from_a_typed_sentence(arguments: str, form: SentenceForm) -> None:
+    tried = SourceFile(
+        SOURCE / "spools" / "tried.py", ast.parse(_MODULE.format(arguments=arguments))
+    )
+    recorded = ActionReader([*source_files(), tried]).recorded()
+
+    # Each caller of the helper counts by itself.
+    assert {entry.action: entry.sentence for entry in recorded if entry.action in _TRIED} == {
+        "spool.other": SentenceForm.TYPED,
+        "spool.tried": form,
+    }
+
+
+def test_a_sentence_that_cannot_be_followed_fails() -> None:
+    tried = SourceFile(
+        SOURCE / "spools" / "tried.py", ast.parse(_MODULE.format(arguments="sentence=WORDS[spool]"))
+    )
+
+    with pytest.raises(AssertionError, match="tried"):
+        list(ActionReader([tried]).recorded())

@@ -1,7 +1,8 @@
 """A stored entry keeps its finished text, whatever happens to its items or to the code."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, get_args
 from uuid import UUID
 
 import pytest
@@ -13,6 +14,7 @@ from filamentry.activity.contracts import (
     OWNER,
     ActivityEvent,
     LinkedItem,
+    SentencePart,
     SuggestedTagPart,
     UndoRule,
 )
@@ -20,6 +22,7 @@ from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import ConflictError
 from filamentry.core.ids import new_id
+from filamentry.main import create_app
 from tests.test_activity_sentences_support import check_entry, the_entry, written_out
 
 pytestmark = pytest.mark.postgres
@@ -94,6 +97,54 @@ def test_an_item_is_linked_from_the_own_words_of_another_item(session: Session) 
     service.record(session, event)
 
     assert ENCLOSURE.id in {item.id for item in the_entry(session, "plan.accepted").items}
+
+
+def test_an_item_given_twice_keeps_its_own_words_and_facts(session: Session) -> None:
+    bare = LinkedItem("spool", WHITE.id, "White", code="W-02")
+    with_facts = replace(bare, facts={"grams": "565.00"})
+    event = ActivityEvent(
+        OWNER,
+        "plan.accepted",
+        "plan",
+        PLAN,
+        sentence=t"Reserved {bare}",
+        detail=t"{WHITE}, {with_facts}, {replace(WHITE)}",
+    )
+    service.record(session, event)
+    entry = the_entry(session, "plan.accepted")
+
+    check_entry(
+        entry,
+        reads="Reserved [White W-02]",
+        under="[White W-02], [White W-02], [White W-02]",
+        linked={PLAN, ENCLOSURE.id, WHITE.id},
+        own={WHITE.id: ("You reserved 565 g", "For six plates of [NAS enclosure]")},
+    )
+    assert [item.facts for item in entry.items if item.id == WHITE.id] == [{"grams": "565.00"}]
+
+
+@pytest.mark.parametrize(
+    "different", [{"sentence": "You used 1 g"}, {"detail": t"For {WHITE}"}, {"facts": {"g": "2"}}]
+)
+def test_an_item_given_twice_with_different_words_or_facts_is_refused(
+    session: Session, different: dict[str, Any]
+) -> None:
+    first = replace(WHITE, facts={"g": "1"})
+    items = (first, replace(first, **different))
+
+    with pytest.raises(ValueError):
+        service.record(
+            session,
+            ActivityEvent(OWNER, "plan.accepted", "plan", PLAN, sentence="Yes", items=items),
+        )
+
+
+def test_the_response_schema_requires_every_field_of_a_part() -> None:
+    schemas = create_app().openapi()["components"]["schemas"]
+
+    for part in get_args(SentencePart):
+        schema = schemas[part.__name__]
+        assert set(schema["required"]) == set(schema["properties"])
 
 
 def test_the_api_gives_the_typed_parts(client: TestClient, session_factory: Factory) -> None:

@@ -8,8 +8,10 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from string.templatelib import Template
-from typing import Any, Literal
+from typing import Any, Literal, Never
 from uuid import UUID
+
+from pydantic import ConfigDict
 
 
 class ActorType(StrEnum):
@@ -72,8 +74,26 @@ class ActivityTopic(StrEnum):
 # with < or { in it is a name, never markup.
 
 
+class _OnlyInTemplates:
+    """Refuses to become text, so that f"…" written for t"…" fails instead of being stored."""
+
+    def __str__(self) -> Never:
+        raise self._not_text()
+
+    def __format__(self, format_spec: str) -> Never:
+        raise self._not_text()
+
+    def _not_text(self) -> TypeError:
+        return TypeError(f'A {type(self).__name__} is not text. Write the sentence as t"…".')
+
+
+class _Part(_OnlyInTemplates):
+    # The API always sends the fields with a default too, so its schema lists them as required.
+    __pydantic_config__ = ConfigDict(json_schema_serialization_defaults_required=True)
+
+
 @dataclass(frozen=True)
-class TextPart:
+class TextPart(_Part):
     text: str
     type: Literal["text"] = "text"
 
@@ -83,7 +103,7 @@ class TextPart:
 
 
 @dataclass(frozen=True)
-class LinkPart:
+class LinkPart(_Part):
     """A link to an item, with the name (and for a spool the code) of that moment."""
 
     kind: str
@@ -98,7 +118,7 @@ class LinkPart:
 
 
 @dataclass(frozen=True)
-class NamePart:
+class NamePart(_Part):
     """A bold name without a link, such as the name a model had before."""
 
     text: str
@@ -110,7 +130,7 @@ class NamePart:
 
 
 @dataclass(frozen=True)
-class SuggestedTagPart:
+class SuggestedTagPart(_Part):
     text: str
     type: Literal["suggested_tag"] = "suggested_tag"
 
@@ -120,7 +140,7 @@ class SuggestedTagPart:
 
 
 @dataclass(frozen=True)
-class AcceptedTagPart:
+class AcceptedTagPart(_Part):
     text: str
     type: Literal["accepted_tag"] = "accepted_tag"
 
@@ -133,7 +153,7 @@ SentencePart = TextPart | LinkPart | NamePart | SuggestedTagPart | AcceptedTagPa
 
 
 @dataclass(frozen=True)
-class Sentence:
+class Sentence(_OnlyInTemplates):
     """A finished sentence. Inside another one it is taken over as it is."""
 
     parts: tuple[SentencePart, ...]
@@ -150,12 +170,15 @@ Wording = str | Template | Sentence
 
 
 @dataclass(frozen=True)
-class LinkedItem:
+class LinkedItem(_OnlyInTemplates):
     """One thing an entry belongs to, as it was called at that moment.
 
     ``code`` is the code on a spool, and required for one. ``sentence`` and ``detail`` are what the
     history of this item shows when that differs from the entry's own: "You reserved 565 g", "For
     six plates of NAS enclosure". ``facts`` are for filters and tests, never for making text.
+
+    The same item may stand in an entry more than once, for example as a bare link too. Its texts
+    and facts are then put together; different ones are refused.
     """
 
     kind: str
