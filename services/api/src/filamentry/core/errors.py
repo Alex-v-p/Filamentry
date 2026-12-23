@@ -131,20 +131,27 @@ def problem_response(problem: Problem, headers: Mapping[str, str] | None = None)
     )
 
 
-async def _handle_domain_error(_: Request, error: Exception) -> JSONResponse:
+def _handle_domain_error(request: Request, error: Exception) -> JSONResponse:
+    """Not ``async``: it may write to the database, and then runs in a thread."""
     assert isinstance(error, DomainError)  # noqa: S101 - registered for this type only
 
-    return problem_response(
-        Problem(
-            title=error.title,
-            status=error.status,
-            code=error.code,
-            detail=error.detail,
-            correlation_id=current_correlation_id(),
-            errors=error.errors,
-            context=error.context,
-        )
+    problem = Problem(
+        title=error.title,
+        status=error.status,
+        code=error.code,
+        detail=error.detail,
+        correlation_id=current_correlation_id(),
+        errors=error.errors,
+        context=error.context,
     )
+
+    # Set by core.idempotency when the request carried a key, so the refusal can be looked up.
+    remember_refusal = getattr(request.state, "remember_refusal", None)
+
+    if remember_refusal is not None:
+        remember_refusal(problem)
+
+    return problem_response(problem)
 
 
 async def _handle_validation_error(_: Request, error: Exception) -> JSONResponse:
@@ -188,9 +195,9 @@ async def _handle_http_exception(_: Request, error: Exception) -> JSONResponse:
     )
 
 
-async def _handle_simultaneous_edit(request: Request, _: Exception) -> JSONResponse:
+def _handle_simultaneous_edit(request: Request, _: Exception) -> JSONResponse:
     """Two edits of one version at the same moment: the later one loses, like any stale edit."""
-    return await _handle_domain_error(request, ChangedElsewhereError())
+    return _handle_domain_error(request, ChangedElsewhereError())
 
 
 async def _handle_unexpected_error(request: Request, error: Exception) -> JSONResponse:

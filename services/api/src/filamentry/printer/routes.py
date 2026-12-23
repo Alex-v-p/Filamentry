@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from filamentry.auth.dependencies import OwnerDep
 from filamentry.core.database import SessionDep
 from filamentry.core.errors import NotFoundError, ServiceUnavailableError
+from filamentry.core.idempotency import IdempotencyKey, change_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.core.signals import SignalState
 from filamentry.printer import attempt_routes, frames, service, signals, views
@@ -46,9 +47,19 @@ def get_printer(session: SessionDep, printer_id: UUID) -> PrinterView:
 
 @router.put("/printers/{printer_id}/monitoring", response_model=PrinterView)
 def set_monitoring(
-    session: SessionDep, actor: OwnerDep, printer_id: UUID, request: MonitoringRequest
+    session: SessionDep,
+    actor: OwnerDep,
+    key: IdempotencyKey,
+    printer_id: UUID,
+    request: MonitoringRequest,
 ) -> PrinterView:
-    service.set_monitoring(session, actor, printer_id, paused=request.paused)
+    change_once(
+        session,
+        scope=f"printer.monitoring:{printer_id}",
+        key=key,
+        request=request,
+        operation=lambda: service.set_monitoring(session, actor, printer_id, paused=request.paused),
+    )
 
     return views.printer_view(session, service.get_printer(session, printer_id))
 

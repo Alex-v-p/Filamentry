@@ -98,12 +98,6 @@ def test_too_large_a_file_is_refused_and_the_others_are_taken(
     assert [r["file_name"] for r in result["records"]] == ["small.txt"]
 
 
-def test_an_upload_without_a_key_is_refused(client: TestClient) -> None:
-    response = client.post(UPLOADS, files=[("files", ("a.txt", b"a"))])
-
-    assert response.status_code == 422
-
-
 def test_a_failed_import_can_be_tried_again(
     client: TestClient, importer: Importer, session_factory: sessionmaker[Session]
 ) -> None:

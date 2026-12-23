@@ -6,7 +6,7 @@ from fastapi import APIRouter
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.database import SessionDep
-from filamentry.core.idempotency import IdempotencyKey, run_once
+from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
 from filamentry.library import service, views
 from filamentry.library.contracts import FitNote, NewPart, NewRevision
 from filamentry.library.revisions import local_today
@@ -45,22 +45,42 @@ def add_part(session: SessionDep, model_id: UUID, body: PartCreate, key: Idempot
 
 
 @router.put("/models/{model_id}/parts/order")
-def reorder_parts(session: SessionDep, model_id: UUID, body: PartOrder) -> Done:
-    service.reorder_parts(session, OWNER, model_id, body.part_ids)
+def reorder_parts(
+    session: SessionDep, model_id: UUID, body: PartOrder, key: IdempotencyKey
+) -> Done:
+    change_once(
+        session,
+        scope=f"library.reorder_parts:{model_id}",
+        key=key,
+        request=body,
+        operation=lambda: service.reorder_parts(session, OWNER, model_id, body.part_ids),
+    )
 
     return Done(id=model_id)
 
 
 @router.patch("/parts/{part_id}")
-def update_part(session: SessionDep, part_id: UUID, body: PartUpdate) -> Done:
-    service.update_part(session, OWNER, part_id, **body.model_dump())
+def update_part(session: SessionDep, part_id: UUID, body: PartUpdate, key: IdempotencyKey) -> Done:
+    change_once(
+        session,
+        scope=f"library.update_part:{part_id}",
+        key=key,
+        request=body,
+        operation=lambda: service.update_part(session, OWNER, part_id, **body.model_dump()),
+    )
 
     return Done(id=part_id)
 
 
 @router.post("/parts/{part_id}/merge")
-def merge_parts(session: SessionDep, part_id: UUID, body: PartMerge) -> Done:
-    service.merge_parts(session, OWNER, part_id, body.into_part_id)
+def merge_parts(session: SessionDep, part_id: UUID, body: PartMerge, key: IdempotencyKey) -> Done:
+    change_once(
+        session,
+        scope=f"library.merge_parts:{part_id}",
+        key=key,
+        request=body,
+        operation=lambda: service.merge_parts(session, OWNER, part_id, body.into_part_id),
+    )
 
     return Done(id=body.into_part_id)
 
@@ -104,15 +124,31 @@ def add_revision(
 
 
 @router.patch("/revisions/{revision_id}")
-def update_revision(session: SessionDep, revision_id: UUID, body: RevisionUpdate) -> Done:
-    service.update_revision(session, OWNER, revision_id, **body.model_dump())
+def update_revision(
+    session: SessionDep, revision_id: UUID, body: RevisionUpdate, key: IdempotencyKey
+) -> Done:
+    change_once(
+        session,
+        scope=f"library.update_revision:{revision_id}",
+        key=key,
+        request=body,
+        operation=lambda: service.update_revision(session, OWNER, revision_id, **body.model_dump()),
+    )
 
     return Done(id=revision_id)
 
 
 @router.put("/revisions/{revision_id}/preferred")
-def set_preferred(session: SessionDep, revision_id: UUID, body: PreferredState) -> Done:
-    service.set_preferred(session, OWNER, revision_id, body.preferred)
+def set_preferred(
+    session: SessionDep, revision_id: UUID, body: PreferredState, key: IdempotencyKey
+) -> Done:
+    change_once(
+        session,
+        scope=f"library.preferred:{revision_id}",
+        key=key,
+        request=body,
+        operation=lambda: service.set_preferred(session, OWNER, revision_id, body.preferred),
+    )
 
     return Done(id=revision_id)
 

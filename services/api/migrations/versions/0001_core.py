@@ -53,9 +53,20 @@ def upgrade() -> None:
         sa.Column("scope", sa.String(), nullable=False),
         sa.Column("key", sa.String(), nullable=False),
         sa.Column("fingerprint", sa.String(), nullable=False),
-        sa.Column("result", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("result", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("scope", "key", name=op.f("pk_idempotency_records")),
+    )
+    op.create_index(
+        op.f("ix_idempotency_records_key"), "idempotency_records", ["key"], unique=False
+    )
+    op.create_table(
+        "unsaved_requests",
+        sa.Column("key", sa.String(), nullable=False),
+        sa.Column("problem", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("closed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.PrimaryKeyConstraint("key", name=op.f("pk_unsaved_requests")),
     )
     op.create_table(
         "jobs",
@@ -90,5 +101,6 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("jobs")
+    op.drop_table("unsaved_requests")
     op.drop_table("idempotency_records")
     op.drop_table("activity_events")

@@ -47,11 +47,23 @@ def get_controls(session: SessionDep) -> ControlsOut:
 
 
 @router.put("/controls")
-def update_controls(body: ControlsUpdate, session: SessionDep, actor: OwnerDep) -> ControlsOut:
-    values = body.model_dump(exclude={"version"})
-    row = service.change_controls(session, actor, body.version, values)
+def update_controls(
+    body: ControlsUpdate, session: SessionDep, actor: OwnerDep, key: IdempotencyKey
+) -> ControlsOut:
+    def change() -> ControlsOut:
+        values = body.model_dump(exclude={"version"})
+        row = service.change_controls(session, actor, body.version, values)
 
-    return ControlsOut.model_validate(row)
+        return ControlsOut.model_validate(row)
+
+    return run_once(
+        session,
+        scope="ai.controls",
+        key=key,
+        request=body,
+        result_type=ControlsOut,
+        operation=change,
+    )
 
 
 @router.get("/runs")
@@ -73,8 +85,15 @@ def get_run(run_id: UUID, session: SessionDep) -> RunOut:
 
 
 @router.post("/runs/{run_id}/cancel")
-def cancel_run(run_id: UUID, session: SessionDep, actor: OwnerDep) -> RunOut:
-    return RunOut.model_validate(runs.cancel(session, actor, run_id))
+def cancel_run(run_id: UUID, session: SessionDep, actor: OwnerDep, key: IdempotencyKey) -> RunOut:
+    return run_once(
+        session,
+        scope=f"ai.cancel:{run_id}",
+        key=key,
+        request={},
+        result_type=RunOut,
+        operation=lambda: RunOut.model_validate(runs.cancel(session, actor, run_id)),
+    )
 
 
 @router.post("/runs/{run_id}/retry")
