@@ -30,6 +30,7 @@ infra/                         reverse proxy and database helpers
 | `printer` | Observer plugin interface, providers, observations, attempts, camera |
 | `alerts` | Incidents and the local event inbox |
 | `ai` | Provider adapter, controls, runs, proposals, detection |
+| `catalogue` | Nothing of its own: joins what the others know for the library's screens |
 
 ## Rules
 
@@ -65,9 +66,12 @@ Calls go one way, so there are no import cycles (`core` and `activity` are avail
 ```
 imports → library          printer → library, imports, spools, alerts
 planner → imports, spools, library, printer, alerts
+catalogue → library, imports, spools, planner, printer
 ai      → every module's service functions          alerts → (nobody)
 auth    → library (only whether it is empty)
 ```
+
+`catalogue` exists because the library may not call the others, while its page filters by grams, estimates and filament on hand. It has routes and no tables, jobs or rules: a rule about a plate, a spool or a print belongs to the module that owns it. Nobody calls `catalogue`, except `ai`. Archiving and deleting for good go through it too, because only it can see that a model is printing now. The answers of the library that it passes on (`library/schemas_browse.py`, `schemas_names.py`, `saved_filters.py`) are part of the library's public contract.
 
 The library learns about prints because `printer` reports them (`library.service.record_prints`, which replaces everything about one attempt); it never asks the printer. When not everything on the plate is known it is told that too (`unknown_contents`, for the plate's own model and for every other model with a known part on it), so such a print never reads as "never printed". A fit verdict given with a print goes the same way (`record_fit`); one from a simulated print stays on the attempt.
 
@@ -138,6 +142,17 @@ These records stay apart, because each can exist without the others:
 - **Spool codes** (such as B-07) are never reused, also not after a spool is retired.
 - **Simulated prints** never change a real spool.
 
+## Filament on hand
+
+Whether a model can be printed with the spools there are, without a schedule (`docs/design/D1.md`, "Fits filament on hand"). `planner.service.check_models` is the one answer; the page never adds up grams.
+
+- **What a model needs** (`planner.service.model_needs`): every plate with the revisions in use, once. A plate with only optional parts can be left out, a test print can't. Grams come from the slicer, else from the owner, else from the last Good print divided by its copies (one-part models only).
+- **Whether an estimate counts** is decided in `imports/estimate_state.py` alone: `current`, `old` or `not_confirmed` (read from a file without a shape, such as a plain `.gcode`). Only a current one can fit.
+- **What is free** is the rule of `spools.service.what_is_free`. `printer.service.unsettled_prints` says which spools a print outside the plan uses or may use, with the grams of its linked estimate; without those the whole spool is in use. A demo print holds sample spools only, any other print the owner's own.
+- **Three answers.** Unknown things (a spool that was never weighed, an unknown slot, a print that isn't confirmed) first count as nothing. "Doesn't fit" is only said when the model wouldn't fit either if all of them turned out well; in between nobody can tell, and the first reason in D1's order is given.
+- **Time.** One request checks for 10 s at most. A model that isn't done by then can't be told (`check_ran_out`); the others keep their answer.
+- **Slots** (`spools.service.slot_states`): spool, empty or unknown, for the slots that the printer last reported and the spool holder. `printer.service.source_state` says which printer is followed and what time it is there.
+
 ## Watched folder
 
 What the owner sees is in `docs/design/D3.md`; this is what the code goes by.
@@ -154,6 +169,7 @@ What the owner sees is in `docs/design/D3.md`; this is what the code goes by.
 - **A demo print** is simulated and was recorded (also when merged into a hand-logged record) or has a plate. Until the library says which models are samples, this can be wrong both ways for hand-logged prints.
 - **Marks** show with an own printer or none, and beside the recorded demo once a print of the owner's own exists. They don't depend on sample data being loaded, because recorded prints and alerts outlive it. Own models, spools and plans don't switch them on yet.
 - Prints, printers and alerts say `is_demo`. An alert goes by its own `simulated` flag, so one on a hand-logged print on the demo printer can say demo while the print doesn't.
+- **Which spools a model uses**: a sample model uses sample spools while the recorded demo is the source, otherwise the owner's own; an own model always the owner's own.
 - **The bell** leaves demo alerts out while the own printer is the source; the lists keep them.
 
 ## History
@@ -212,4 +228,5 @@ An entry is never rewritten, so it stores its finished text, and nothing that ca
   - 503 `database_unavailable`: the database was away before this try stored anything. An outage during the commit is a 500.
 - **Preview mesh.** Binary glTF (GLB) made by `imports`: one named node per component, coordinates in the file's own units with Z up, and `asset.extras = {"unit": "mm" | null, "up": "z", "simplified": bool}`. Served by the library at `/api/v1/library/files/{stored_file_id}/preview` and `/thumbnail` with an `ETag`; 404 with code `preview_not_ready`, `preview_failed` or `not_found`.
 - **Uploads.** Routes that take files are named `/api/v1/<module>/uploads…`. Only those accept large bodies; the proxy limits all others to 1 MB.
+- **Printer status.** `GET /api/v1/printer/status` has the facts for the header (null without a printer); the page makes the words. `PUT /printer/printers/{id}/monitoring` takes `paused_until`: watching then goes on by itself at that moment.
 - **Live data.** The browser polls the API's stored observations; it never talks to a printer and never multiplies printer sessions. Camera pictures come from `/api/v1/printer/printers/{id}/camera/frame`, with the server's receipt time in `X-Received-At`; 503 with code `camera_unavailable`, 404 with code `camera_unsupported`.
