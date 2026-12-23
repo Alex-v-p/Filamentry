@@ -13,6 +13,7 @@ from filamentry.ai import service
 from filamentry.ai.contracts import MissReason, SampleStatus
 from filamentry.ai.models import DetectionReport, DetectionSample, DetectionWatch
 from filamentry.core.clock import utc_now
+from filamentry.printer.contracts import CameraFrame
 
 MIN_STALE_AFTER_S = 60
 
@@ -20,6 +21,11 @@ MIN_STALE_AFTER_S = 60
 def stale_after_s(session: Session) -> int:
     """A camera picture older than this says nothing about the print now."""
     return max(MIN_STALE_AFTER_S, 3 * service.controls(session).detection_interval_s)
+
+
+def is_stale(session: Session, frame: CameraFrame, now: datetime) -> bool:
+    """``now`` is the time on the clock of the picture's printer."""
+    return (now - frame.received_at).total_seconds() > stale_after_s(session)
 
 
 @dataclass(frozen=True)

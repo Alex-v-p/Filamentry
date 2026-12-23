@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from filamentry.ai.contracts import DetectionKind
 from filamentry.ai.providers.base import AiProvider, ChatRequest, InvalidReply
+from filamentry.ai.text import PlainText, VisibleText
 
 
 class Reply(BaseModel):
@@ -15,7 +16,7 @@ class Reply(BaseModel):
 
 
 class SuggestedTag(Reply):
-    tag: Annotated[str, Field(min_length=1, max_length=40)]
+    tag: Annotated[VisibleText, Field(min_length=1, max_length=40)]
     evidence: list[str] = []  # field names the model used
 
 
@@ -24,8 +25,8 @@ class TagsReply(Reply):
 
 
 class SummaryReply(Reply):
-    summary: Annotated[str | None, Field(max_length=1200)] = None
-    description: Annotated[str | None, Field(max_length=2000)] = None
+    summary: Annotated[PlainText, Field(max_length=1200)] | None = None
+    description: Annotated[PlainText, Field(max_length=2000)] | None = None
 
 
 class Finding(Reply):

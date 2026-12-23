@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import Actor, ActorType
-from filamentry.ai import library_port, proposals, runs, service
+from filamentry.ai import library_port, new_proposals, proposals, runs, service
 from filamentry.ai.contracts import Feature, ProposalKind, RunStatus
 from filamentry.ai.models import Run
 from filamentry.ai.providers.base import AiError, ChatRequest, InvalidReply
@@ -112,8 +112,10 @@ def _store(
         created = 0
 
         for suggested in reply.tags:
-            evidence = {**references, "fields": suggested.evidence or references["fields"]}
-            proposal = proposals.propose(
+            # A model can name fields it never got; without a real one, all it got is the evidence.
+            named = [name for name in references["fields"] if name in suggested.evidence]
+            evidence = {**references, "fields": named or references["fields"]}
+            proposal = new_proposals.propose(
                 session, run, context, ProposalKind.TAG, suggested.tag, evidence
             )
 
@@ -142,7 +144,7 @@ def _store(
     )
 
     return sum(
-        proposals.propose(session, run, context, kind, text, references) is not None
+        new_proposals.propose(session, run, context, kind, text, references) is not None
         for kind, text in texts
         if text
     )

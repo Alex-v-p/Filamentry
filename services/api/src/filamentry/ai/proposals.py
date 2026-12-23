@@ -7,21 +7,24 @@ he rejected or undid is not suggested again.
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, ActivityOutcome, Actor, ActorType
+from filamentry.activity.contracts import ActivityEvent, ActivityOutcome, Actor
+from filamentry.ai import library_port
 from filamentry.ai.answers import LibraryFilter, PlateFilter
 from filamentry.ai.contracts import ProposalKind, ProposalStatus, ProviderKind
-from filamentry.ai.models import Proposal, Run
+from filamentry.ai.models import Proposal
 from filamentry.core.clock import utc_now
 from filamentry.core.correlation import correlation
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
 from filamentry.core.ids import new_id
 from filamentry.library import service as library
 from filamentry.library.contracts import ModelContext, SuggestionOrigin, TagSuggestion
+
+# As long as the library's own tags may be.
+MAX_TAG_LENGTH = 300
 
 
 def normalise(kind: ProposalKind, text: str) -> str:
@@ -50,7 +53,7 @@ def accepted_summary(session: Session, model_id: UUID) -> Proposal | None:
     ).scalar_one_or_none()
 
 
-def _current_value(session: Session, kind: ProposalKind, context: ModelContext) -> dict[str, Any]:
+def current_value(session: Session, kind: ProposalKind, context: ModelContext) -> dict[str, Any]:
     if kind is ProposalKind.DESCRIPTION:
         return {"text": context.description}
 
@@ -59,112 +62,7 @@ def _current_value(session: Session, kind: ProposalKind, context: ModelContext) 
     return {"text": summary.accepted_value["text"] if summary and summary.accepted_value else None}
 
 
-def _already_decided(session: Session, model_id: UUID, kind: ProposalKind, key: str) -> bool:
-    return (
-        session.execute(
-            select(Proposal.id)
-            .where(
-                Proposal.model_id == model_id,
-                Proposal.kind == kind,
-                Proposal.normalised == key,
-                Proposal.status != ProposalStatus.SUPERSEDED,
-            )
-            .limit(1)
-        ).scalar_one_or_none()
-        is not None
-    )
-
-
-def propose(
-    session: Session,
-    run: Run,
-    context: ModelContext,
-    kind: ProposalKind,
-    text: str,
-    evidence: dict[str, Any],
-) -> Proposal | None:
-    """Stores one suggestion, or None when there is nothing new to decide."""
-    text = text.strip()
-    key = normalise(kind, text)
-
-    if not text or _already_decided(session, context.model_id, kind, key):
-        return None
-
-    if kind is ProposalKind.TAG:
-        if has_tag(context, text):
-            return None
-
-        based_on: dict[str, Any] = {"present": False}
-        value = {"tag": text}
-    else:
-        based_on = _current_value(session, kind, context)
-        value = {"text": text}
-
-        if based_on["text"] == text:
-            return None
-
-        # Only the newest text waits; an older pending one would be a stale choice.
-        for older in session.execute(
-            select(Proposal).where(
-                Proposal.model_id == context.model_id,
-                Proposal.kind == kind,
-                Proposal.status == ProposalStatus.PENDING,
-            )
-        ).scalars():
-            older.status = ProposalStatus.SUPERSEDED
-
-        session.flush()
-
-    proposal_id = new_id()
-    created = session.execute(
-        insert(Proposal)
-        .values(
-            id=proposal_id,
-            run_id=run.id,
-            kind=kind,
-            model_id=context.model_id,
-            model_name=context.name,
-            value=value,
-            normalised=key,
-            based_on=based_on,
-            evidence=evidence,
-            provider_kind=run.provider_kind,
-            model_version=run.model_name,
-            sample=run.sample,
-            status=ProposalStatus.PENDING,
-            automatic=False,
-            library_proposal_id=proposal_id if kind is ProposalKind.TAG else None,
-            correlation_id=run.correlation_id,
-            version=1,
-            created_at=utc_now(),
-            updated_at=utc_now(),
-        )
-        .on_conflict_do_nothing()
-        .returning(Proposal.id)
-    ).scalar_one_or_none()
-
-    if created is None:
-        return None
-
-    if kind is ProposalKind.TAG:
-        is_open = library.suggest_tag(
-            session,
-            _tag_suggestion(run.provider_kind, context.model_id, text, evidence, proposal_id),
-        )
-
-        # The owner refused or removed this tag on the model itself: nothing may wait for him.
-        if not is_open:
-            session.execute(delete(Proposal).where(Proposal.id == proposal_id))
-
-            return None
-
-    proposal = session.get_one(Proposal, proposal_id)
-    _record(session, proposal, Actor(ActorType.AI, run.model_name or run.provider_kind), "proposed")
-
-    return proposal
-
-
-def _tag_suggestion(
+def tag_suggestion(
     provider_kind: str, model_id: UUID, tag: str, evidence: dict[str, Any], proposal_id: UUID
 ) -> TagSuggestion:
     sample = provider_kind == ProviderKind.FAKE
@@ -178,7 +76,7 @@ def _tag_suggestion(
     )
 
 
-def _record(
+def record(
     session: Session,
     proposal: Proposal,
     actor: Actor,
@@ -226,6 +124,38 @@ def get(session: Session, proposal_id: UUID, *, lock: bool = False) -> Proposal:
     return proposal
 
 
+def close_decided_tags(session: Session, model_id: UUID | None = None) -> None:
+    """Closes waiting tag suggestions once the owner decided that tag in the library.
+
+    The library never calls this module, so this looks there before suggestions are shown.
+    """
+    waiting = select(Proposal).where(
+        Proposal.kind == ProposalKind.TAG, Proposal.status == ProposalStatus.PENDING
+    )
+
+    if model_id is not None:
+        waiting = waiting.where(Proposal.model_id == model_id)
+
+    # One that is being decided right now is left to that decision.
+    by_library_id = {
+        proposal.library_proposal_id: proposal
+        for proposal in session.scalars(
+            waiting.order_by(Proposal.id).with_for_update(skip_locked=True)
+        )
+        if proposal.library_proposal_id is not None
+    }
+
+    for library_id in library_port.decided_tags(session, list(by_library_id)):
+        _supersede(by_library_id[library_id])
+
+    session.flush()
+
+
+def _supersede(proposal: Proposal) -> None:
+    proposal.status = ProposalStatus.SUPERSEDED
+    proposal.decided_at = utc_now()
+
+
 def list_proposals(
     session: Session,
     *,
@@ -235,6 +165,7 @@ def list_proposals(
     limit: int,
     offset: int,
 ) -> tuple[list[Proposal], int]:
+    close_decided_tags(session, model_id)
     query = select(Proposal)
 
     if status is not None:
@@ -269,6 +200,36 @@ def _changed_since_suggested() -> ConflictError:
     )
 
 
+def _reject_tag(session: Session, actor: Actor, proposal: Proposal) -> None:
+    """Turns the tag down in the library, unless the owner settled it there: that stays."""
+    library_id = _library_id(proposal)
+
+    if library_id not in library_port.decided_tags(session, [library_id]):
+        library.decide_tag(session, actor, library_id, accept=False)
+
+
+def _is_overtaken(session: Session, actor: Actor, proposal: Proposal, value: Any) -> bool:
+    """Whether the owner put the suggested tag on the model himself. Then it closes."""
+    if proposal.kind != ProposalKind.TAG or proposal.model_id is None:
+        return False
+
+    if proposal.status not in (ProposalStatus.PENDING, ProposalStatus.SUPERSEDED):
+        return False
+
+    is_edited = normalise(ProposalKind.TAG, value) != proposal.normalised
+
+    if is_edited or not has_tag(library.model_context(session, proposal.model_id), value):
+        return False
+
+    if proposal.status == ProposalStatus.PENDING:
+        # Still open there when the library sees two tags, such as "wall mount" and "wallmount".
+        _reject_tag(session, actor, proposal)
+        _supersede(proposal)
+        session.flush()
+
+    return True
+
+
 def _apply(session: Session, actor: Actor, proposal: Proposal, value: str) -> None:
     """Writes an accepted value through the module that owns it."""
     kind = ProposalKind(proposal.kind)
@@ -287,7 +248,7 @@ def _apply(session: Session, actor: Actor, proposal: Proposal, value: str) -> No
 
     if kind is ProposalKind.SUMMARY:
         # An accepted summary lives in this module: it is AI text, marked as such.
-        if _current_value(session, kind, context) != proposal.based_on:
+        if current_value(session, kind, context) != proposal.based_on:
             raise _changed_since_suggested()
 
         return
@@ -299,11 +260,11 @@ def _apply(session: Session, actor: Actor, proposal: Proposal, value: str) -> No
 
     if not library.is_same_tag(value, suggested):
         # An edited tag: the suggested one is turned down and the owner's wording added.
-        library.decide_tag(session, actor, _library_id(proposal), accept=False)
+        _reject_tag(session, actor, proposal)
         proposal.library_proposal_id = new_id()
         library.suggest_tag(
             session,
-            _tag_suggestion(
+            tag_suggestion(
                 proposal.provider_kind,
                 proposal.model_id,
                 value,
@@ -335,6 +296,9 @@ def _chosen_value(proposal: Proposal, value: EditedValue | None) -> Any:
         if isinstance(value, LibraryFilter | PlateFilter) and type(value).__name__ == expected:
             return value.model_dump(mode="json", exclude_defaults=True)
     elif isinstance(value, str) and value.strip():
+        if proposal.kind == ProposalKind.TAG and len(value.strip()) > MAX_TAG_LENGTH:
+            raise InvalidInputError(f"A tag can have at most {MAX_TAG_LENGTH} characters.")
+
         return value.strip()
 
     raise InvalidInputError("This suggestion cannot be edited like that.")
@@ -349,7 +313,10 @@ def decide(
     value: EditedValue | None = None,
     automatic: bool = False,
 ) -> Proposal:
-    """Accepts (optionally edited) or rejects. The same decision again changes nothing."""
+    """Accepts (optionally edited) or rejects. The same decision again changes nothing.
+
+    A tag suggestion that the owner overtook himself just closes, whichever answer he gives.
+    """
     proposal = get(session, proposal_id, lock=True)
     wanted = ProposalStatus.ACCEPTED if accept else ProposalStatus.REJECTED
     kind = ProposalKind(proposal.kind)
@@ -361,6 +328,13 @@ def decide(
         if not accept or value is None or accepted == chosen:
             return proposal
 
+    # There is nothing left to turn down.
+    if not accept and proposal.status in (ProposalStatus.SUPERSEDED, ProposalStatus.UNDONE):
+        return proposal
+
+    if accept and _is_overtaken(session, actor, proposal, chosen):
+        return proposal
+
     if proposal.status != ProposalStatus.PENDING:
         raise ConflictError("This suggestion was already decided.", code="already_decided")
 
@@ -370,7 +344,7 @@ def decide(
             (field,) = proposal.value
             proposal.accepted_value = {field: chosen}
         elif kind is ProposalKind.TAG:
-            library.decide_tag(session, actor, _library_id(proposal), accept=False)
+            _reject_tag(session, actor, proposal)
 
         proposal.status = wanted
         proposal.automatic = automatic
@@ -384,7 +358,7 @@ def decide(
             before = None if kind is ProposalKind.TAG else proposal.based_on["text"]
             changes = {field: {"from": before, "to": chosen}}
 
-        _record(session, proposal, actor, str(wanted), changes)
+        record(session, proposal, actor, str(wanted), changes)
 
     return proposal
 
@@ -413,6 +387,6 @@ def undo(session: Session, actor: Actor, proposal_id: UUID) -> Proposal:
         proposal.status = ProposalStatus.UNDONE
         proposal.decided_at = utc_now()
         session.flush()
-        _record(session, proposal, actor, "undone", {"tags": {"from": tag, "to": None}})
+        record(session, proposal, actor, "undone", {"tags": {"from": tag, "to": None}})
 
     return proposal

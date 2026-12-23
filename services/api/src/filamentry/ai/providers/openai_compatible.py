@@ -138,7 +138,7 @@ class OpenAiCompatibleProvider:
 
         try:
             return json.loads(received)
-        except ValueError as error:
+        except (ValueError, RecursionError) as error:
             raise InvalidReply("The AI server did not answer with JSON.") from error
 
     def chat(

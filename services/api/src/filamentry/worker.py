@@ -19,7 +19,8 @@ from filamentry.modules import build_job_registry
 logger = logging.getLogger(__name__)
 
 IDLE_WAIT_S = 1.0
-# A job may take long between two rounds of its lane, for example a large file.
+# How long a job may go without any progress, for example one large file. A longer job calls
+# ``checkpoint()`` between its steps, so it may take hours.
 LANE_MAX_SILENCE_S = 1800
 WATCH_INTERVAL_S = 15
 
@@ -31,15 +32,23 @@ def _advisory_key(name: str) -> int:
 def _run_jobs(
     factory: sessionmaker[Session], registry: JobRegistry, lane: Lane, stopping: threading.Event
 ) -> None:
+    part = f"jobs-{lane}"
+
+    def is_stopping() -> bool:
+        # Only ``JobContext.checkpoint`` asks this, so a job that asks is slow, not hung.
+        heartbeat.beat(part, LANE_MAX_SILENCE_S)
+
+        return stopping.is_set()
+
     while not stopping.is_set():
         try:
-            found_work = run_next_job(factory, registry, lane, stopping.is_set)
+            found_work = run_next_job(factory, registry, lane, is_stopping)
         except Exception:
             logger.exception("The job queue is not reachable")
             found_work = False
 
         # Also after a failure: a beat means "still turning", only a hang stays silent.
-        heartbeat.beat(f"jobs-{lane}", LANE_MAX_SILENCE_S)
+        heartbeat.beat(part, LANE_MAX_SILENCE_S)
 
         if not found_work:
             stopping.wait(IDLE_WAIT_S)

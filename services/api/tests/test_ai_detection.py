@@ -10,7 +10,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
-from filamentry.ai import detection, detection_schedule, detection_status, service, trials
+from filamentry.ai import detection_schedule, detection_status, printer_clock, service, trials
 from filamentry.ai import jobs as ai_jobs
 from filamentry.ai.contracts import Sensitivity
 from filamentry.ai.models import DetectionSample, Trial, TrialFrame
@@ -37,7 +37,7 @@ class Camera:
         self.printer.install(patch)
         self.now = START
         self.step_s = 30
-        patch.setattr(detection, "utc_now", lambda: self.now)
+        patch.setattr(printer_clock, "now_at", lambda session, printer_id: self.now)
         patch.setattr(detection_schedule, "utc_now", lambda: self.now)
         patch.setattr(detection_status, "utc_now", lambda: self.now)
 

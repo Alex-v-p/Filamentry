@@ -5,6 +5,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -290,6 +291,9 @@ class FakePrinter:
             printer, "active_attempts", lambda session: [self.attempt] if self.running else []
         )
         patch.setattr(printer, "latest_frame", lambda session, printer_id: self.frame)
+        # A printer without a clock of its own follows the real one.
+        real_time = SimpleNamespace(clock_at=None, clock_wall_at=None)
+        patch.setattr(printer, "get_printer", lambda session, printer_id: real_time)
 
 
 def run_jobs(factory: sessionmaker[Session], lane: Lane) -> None:

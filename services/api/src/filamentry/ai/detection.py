@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor, ActorType
-from filamentry.ai import detection_rules, detection_status, frames, service
+from filamentry.ai import detection_rules, detection_status, frames, printer_clock, service
 from filamentry.ai.contracts import (
     Feature,
     MissReason,
@@ -34,7 +34,6 @@ from filamentry.ai.providers.base import (
 from filamentry.ai.replies import DetectReply, ask_model
 from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import AlertCategory, AlertSignal, Severity
-from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import ServiceUnavailableError
 from filamentry.core.jobs import JobContext
@@ -83,9 +82,9 @@ def _newest_pending(session: Session, printer_id: UUID) -> DetectionSample | Non
 
 
 def _unusable(session: Session, sample: DetectionSample, frame: CameraFrame) -> MissReason | None:
-    age_s = (utc_now() - frame.received_at).total_seconds()
+    now = printer_clock.now_at(session, sample.printer_id)
 
-    if age_s > detection_status.stale_after_s(session):
+    if detection_status.is_stale(session, frame, now):
         return MissReason.STALE_FRAME
 
     last_key = session.execute(
@@ -138,7 +137,9 @@ def _prepare(
     sample.simulated = sample.simulated or frame.simulated
     sample.model_version = provider.model_name(vision=True)
     sample.sample_output = provider.kind == ProviderKind.FAKE
-    sample.evidence_path = frames.save("evidence", sample.id, frame.media_type, frame.data)
+    sample.evidence_path = frames.save(
+        frames.EVIDENCE_FOLDER, sample.id, frame.media_type, frame.data
+    )
 
     return sample.id, provider, frame, service.controls(session).run_timeout_s
 

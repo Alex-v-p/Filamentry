@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.ai import service
+from filamentry.ai import printer_clock, service
 from filamentry.ai.contracts import Feature, MissReason, SampleStatus
 from filamentry.ai.detection import JOB_KIND
 from filamentry.ai.models import DetectionSample, DetectionWatch
@@ -29,7 +29,6 @@ def schedule_looks(factory: sessionmaker[Session]) -> None:
         is_on = service.feature_is_on(controls, Feature.DETECTION)
         now = utc_now()
         interval_s = controls.detection_interval_s
-        slot = int(now.timestamp() // interval_s)
         watches = {
             watch.attempt_id: watch
             for watch in session.execute(
@@ -45,10 +44,14 @@ def schedule_looks(factory: sessionmaker[Session]) -> None:
                 continue
 
             watch.seen_running_at = now
+
+            # Looks belong to the print, so they are counted on the clock of its printer.
+            look_at = printer_clock.now_at(session, attempt.printer_id)
+            slot = int(look_at.timestamp() // interval_s)
             _note_missed_looks(session, attempt, slot, interval_s)
 
             if is_on:
-                _expect_look(session, attempt, slot, now)
+                _expect_look(session, attempt, slot, look_at)
 
         # The rest stopped running since the last round.
         for watch in watches.values():
@@ -80,7 +83,7 @@ def _watch(
     return watch
 
 
-def _expect_look(session: Session, attempt: ActiveAttempt, slot: int, now: datetime) -> None:
+def _expect_look(session: Session, attempt: ActiveAttempt, slot: int, look_at: datetime) -> None:
     created = session.execute(
         insert(DetectionSample)
         .values(
@@ -89,8 +92,8 @@ def _expect_look(session: Session, attempt: ActiveAttempt, slot: int, now: datet
             printer_id=attempt.printer_id,
             slot=slot,
             looks=1,
-            sampled_at=now,
-            created_at=now,
+            sampled_at=look_at,
+            created_at=utc_now(),
             status=SampleStatus.PENDING,
             findings={},
             sample_output=False,

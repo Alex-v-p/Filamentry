@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -176,6 +176,32 @@ def suggest_tag(session: Session, suggestion: TagSuggestion) -> bool:
     return True
 
 
+def decided_suggestions(session: Session, proposal_ids: Sequence[UUID]) -> set[UUID]:
+    """Which of these suggestions ask nothing any more, because their tag was decided."""
+    return set(
+        session.scalars(
+            select(TagProposal.proposal_id)
+            .join(Tag, and_(Tag.model_id == TagProposal.model_id, Tag.key == TagProposal.key))
+            .where(
+                TagProposal.proposal_id.in_(proposal_ids),
+                Tag.state != TagState.SUGGESTED,
+            )
+        )
+    )
+
+
+def _is_owners_choice(tag: Tag, proposal: TagProposal) -> bool:
+    """Whether the tag is there because of the owner, and not because of this suggestion."""
+    if tag.state in (TagState.MANUAL, TagState.LOCKED):
+        return True
+
+    return (
+        tag.state == TagState.ACCEPTED
+        and tag.applied_by == TagAppliedBy.OWNER
+        and tag.proposal_id != proposal.proposal_id
+    )
+
+
 def decide_tag(
     session: Session,
     actor: Actor,
@@ -188,7 +214,8 @@ def decide_tag(
 
     ``spelling`` is how the owner writes the accepted tag; another tag is refused.
     An AI actor is an automatic acceptance: it only settles a suggestion that is still open.
-    A decision on a tag that the owner changed in the meantime is refused.
+    Accepting a tag that the owner removed in the meantime is refused. Rejecting always works: it
+    closes the suggestion and leaves alone what the owner chose himself.
     """
     proposal = session.get(TagProposal, proposal_id)
 
@@ -219,7 +246,9 @@ def decide_tag(
     already_so = tag.state in VISIBLE_TAG_STATES if accept else tag.state == TagState.REJECTED
     seen_at = proposal.decided_at or proposal.created_at
 
-    if not already_so and tag.owner_changed_at is not None and tag.owner_changed_at > seen_at:
+    changed_since = tag.owner_changed_at is not None and tag.owner_changed_at > seen_at
+
+    if accept and not already_so and changed_since:
         raise ConflictError(
             f"The tag “{tag.label}” was changed since it was suggested. Add or remove it by hand.",
             code="changed_since_suggested",
@@ -228,8 +257,7 @@ def decide_tag(
     proposal.accepted = accept
     proposal.decided_at = now
 
-    # A rejection cannot take away a tag that the owner typed or locked.
-    if already_so or (not accept and tag.state in (TagState.MANUAL, TagState.LOCKED)):
+    if already_so or (not accept and _is_owners_choice(tag, proposal)):
         return
 
     previous = tag.state
