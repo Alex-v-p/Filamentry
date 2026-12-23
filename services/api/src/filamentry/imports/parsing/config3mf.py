@@ -19,6 +19,7 @@ from filamentry.imports.parsing.values import (
     to_decimal,
     to_positive_decimal,
     to_seconds,
+    to_used_grams,
 )
 
 PROJECT_SETTINGS = "Metadata/project_settings.config"
@@ -254,13 +255,19 @@ class _SliceInfoReader:
         if not number.isdecimal() or len(number) > 3 or len(entry.channels) >= MAX_CHANNELS:
             return
 
+        metres = to_decimal(attributes.get("used_m"))
+        marked_used = "true" in (
+            attributes.get("used_for_object"),
+            attributes.get("used_for_support"),
+        )
+
         entry.channels.append(
             ParsedChannel(
                 channel=int(number),
                 material=clean_text(attributes.get("type")),
                 colour_hex=to_colour(attributes.get("color")),
-                grams=to_decimal(attributes.get("used_g")),
-                metres=to_decimal(attributes.get("used_m")),
+                grams=to_used_grams(to_decimal(attributes.get("used_g")), metres, used=marked_used),
+                metres=metres,
             )
         )
 
