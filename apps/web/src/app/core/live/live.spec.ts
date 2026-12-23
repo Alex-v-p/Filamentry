@@ -1,8 +1,9 @@
-import { provideHttpClient } from '@angular/common/http';
+import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
+import { serverTimeInterceptor } from '../api/interceptors';
 import { createCameraFrames } from './camera-frame';
 import { ServerClock } from '../format/server-clock';
 import { Reading, TELEMETRY_THRESHOLDS, agedReading, ageReading } from './reading';
@@ -42,7 +43,7 @@ describe('readings', () => {
     const source = signal<Reading<number>>({ state: 'fresh', value: 1, observed_at: at(600) });
     const serverClock = TestBed.inject(ServerClock);
 
-    serverClock.observe(new Date(START + 600_000).toUTCString());
+    serverClock.observe(new Date(START + 600_000).toUTCString(), Date.now());
 
     const reading = TestBed.runInInjectionContext(() => agedReading(source, TELEMETRY_THRESHOLDS));
 
@@ -50,6 +51,31 @@ describe('readings', () => {
 
     vi.advanceTimersByTime(31_000);
     expect(reading().state).toBe('stale');
+  });
+
+  it('does not take a late answer for a wrong clock', () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([serverTimeInterceptor])),
+        provideHttpClientTesting(),
+      ],
+    });
+
+    const url = '/api/v1/printer/printers/p1';
+
+    TestBed.inject(HttpClient).get(url).subscribe();
+    vi.advanceTimersByTime(25_000);
+    TestBed.inject(HttpTestingController)
+      .expectOne(url)
+      .flush({}, { headers: { Date: new Date(START).toUTCString() } });
+
+    // It was 20 s old when the server stamped the answer, so it is 45 s old now.
+    const reading = { state: 'fresh', value: 1, observed_at: at(-20) } as const;
+    const offsetMs = TestBed.inject(ServerClock).offsetMs();
+
+    expect(ageReading(reading, Date.now(), Date.now(), TELEMETRY_THRESHOLDS, offsetMs).state).toBe(
+      'stale',
+    );
   });
 
   it('never shows a future or missing time as live', () => {

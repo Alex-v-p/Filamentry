@@ -1,7 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 
-/** The header has whole seconds, so smaller differences say nothing. */
-const MIN_OFFSET_MS = 2000;
+/** The `Date` header cuts off the fraction, so the server's time is up to this much later. */
+const DATE_PRECISION_MS = 1000;
 
 /** How far this device's clock is from the server's, so that server time decides age. */
 @Injectable({ providedIn: 'root' })
@@ -11,21 +11,24 @@ export class ServerClock {
   /** Add to `Date.now()` to get the server's time. */
   readonly offsetMs = this.offset.asReadonly();
 
-  /** Takes the `Date` header of an answer that has just arrived, never of a cached one. */
-  observe(dateHeader: string | null): void {
+  /**
+   * Takes the `Date` header of an answer that has just arrived, never of a cached one, and when
+   * its request was sent.
+   */
+  observe(dateHeader: string | null, sentAtMs: number): void {
     const serverMs = Date.parse(dateHeader ?? '');
 
     if (Number.isNaN(serverMs)) {
       return;
     }
 
-    // The header cuts off the fraction, so on average half a second is missing.
-    const difference = serverMs + 500 - Date.now();
+    // The server stamped the header at some moment between sending and arrival. A slow answer
+    // widens this range, and must not be mistaken for a wrong clock.
+    const lowest = serverMs - Date.now();
+    const highest = serverMs + DATE_PRECISION_MS - sentAtMs;
 
-    if (Math.abs(difference) < MIN_OFFSET_MS) {
-      this.offset.set(0);
-    } else if (Math.abs(difference - this.offset()) >= 1000) {
-      this.offset.set(difference);
-    }
+    // Outside the range around zero, the higher bound gives the higher age: better stale than
+    // falsely live.
+    this.offset.set(lowest <= 0 && highest >= 0 ? 0 : highest);
   }
 }
