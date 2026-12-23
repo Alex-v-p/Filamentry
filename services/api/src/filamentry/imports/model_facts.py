@@ -65,7 +65,7 @@ def models_of_plates(session: Session, plate_ids: Sequence[UUID]) -> dict[UUID, 
     """The model of each plate, also of an archived one. Plates that are gone are left out."""
     rows = session.execute(select(Plate.id, Plate.model_id).where(Plate.id.in_(plate_ids)))
 
-    return dict(rows.tuples().all())
+    return {row.id: row.model_id for row in rows}
 
 
 # --- Plates ---------------------------------------------------------------------------------------
