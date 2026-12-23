@@ -4,7 +4,6 @@ import { formatAge } from '../format/age';
 import { formatTime } from '../format/instant';
 import { Button } from '../../shared/ui/button/button';
 import { PageBanner } from '../../shared/ui/feedback/page-banner';
-import { Icon } from '../../shared/ui/icon/icon';
 import { ConnectionState, OFFLINE_REASON_ID } from './connection';
 import type { PageLine } from './page-info';
 
@@ -29,7 +28,7 @@ export function bannerFor(connection: ConnectionState, isNotPrivate: boolean): S
 /** The lines under the header: the app's own banner, then the page's line. */
 @Component({
   selector: 'app-shell-banner',
-  imports: [Button, Icon, PageBanner],
+  imports: [Button, PageBanner],
   templateUrl: './shell-banner.html',
   // No box of its own: the offline banner sticks within the whole shell.
   host: { class: 'contents' },

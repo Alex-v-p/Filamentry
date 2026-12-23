@@ -6,6 +6,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 
 import { SessionState } from '../../../core/auth/session-store';
 import { UnsavedChanges, leavePageGuard, protectChanges } from './leave-page';
+import type { OpenSurface } from './open-surface';
 import {
   TestForm,
   TestText,
@@ -261,6 +262,28 @@ describe('leaving a page with changes', () => {
     expect(await answer).toBe(true);
     expect(save).toHaveBeenCalledOnce();
     expect(discardChanges).not.toHaveBeenCalled();
+  });
+
+  it('asks in a dialog for changes in a box that is not on the screen', async () => {
+    await setUpSurfaces();
+
+    const guards = TestBed.inject(UnsavedChanges);
+    const offScreen = {} as OpenSurface;
+
+    guards.register({
+      sentence: () => 'You haven’t saved this weight.',
+      lastField: () => null,
+      surface: offScreen,
+      ask: () => {
+        throw new Error('It has nowhere to ask.');
+      },
+    });
+
+    void guards.confirmLeaving();
+    await settle();
+
+    // Refusing without a word would leave the owner stuck on the page.
+    expect(discard()).toBeDefined();
   });
 
   it('lets the browser ask when the tab closes, only with changes', async () => {

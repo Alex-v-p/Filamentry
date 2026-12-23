@@ -33,6 +33,18 @@ export interface LastPrint {
 export interface PrinterSnapshot {
   watchingPausedUntil: string | null;
 
+  /** Watching is paused and nobody said until when. */
+  watchingPaused?: boolean;
+
+  /** The server no longer calls the status fresh, whatever its age. */
+  isOutdated?: boolean;
+
+  /**
+   * How far the printer's clock is from this device's, for the recording, which has its own.
+   * Left out means the server's time.
+   */
+  clockOffsetMs?: number;
+
   /** `null` while nothing was received yet. */
   lastStatusAt: string | null;
 
@@ -109,13 +121,19 @@ export function printerStatus(input: PrinterStatusInput): PrinterStatus {
     return status('active', 'camoff', 'Not watching', `paused until ${until}`);
   }
 
+  if (snapshot.watchingPaused) {
+    return status('active', 'camoff', 'Not watching', 'until you turn it on');
+  }
+
   const heardAt = parseInstant(snapshot.lastStatusAt);
 
   if (heardAt === null) {
     return status('active', 'printer', 'Connecting', 'to the printer');
   }
 
-  if (nowMs - heardAt > STALE_AFTER_MS || !snapshot.hasFreeConnection) {
+  const isStale = nowMs - heardAt > STALE_AFTER_MS || snapshot.isOutdated === true;
+
+  if (isStale || !snapshot.hasFreeConnection) {
     return statusUnknown(snapshot.lastStatusAt, nowMs);
   }
 

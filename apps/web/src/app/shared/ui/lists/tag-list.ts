@@ -24,16 +24,17 @@ export interface SuggestedTagChoice {
       @if (tag.isSuggested) {
         <button
           appSuggestedTag
-          class="h-auto min-h-7 max-w-full py-0.5 wrap-anywhere whitespace-normal max-md:min-h-11"
+          class="h-auto min-h-7 max-w-full py-0.5 wrap-anywhere hyphens-auto whitespace-normal max-md:min-h-11"
           aria-haspopup="dialog"
           (click)="suggestion.emit({ tag: tag.name, origin: $any($event.currentTarget) })"
         >
           {{ tag.name }}
         </button>
       } @else {
-        <span class="tag h-auto min-h-7 max-w-full py-0.5 wrap-anywhere whitespace-normal">{{
-          tag.name
-        }}</span>
+        <span
+          class="tag h-auto min-h-7 max-w-full py-0.5 wrap-anywhere hyphens-auto whitespace-normal"
+          >{{ tag.name }}</span
+        >
       }
     }
 

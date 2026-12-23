@@ -1,4 +1,4 @@
-import { Component, signal } from '@angular/core';
+import { Component, ElementRef, afterNextRender, inject, signal } from '@angular/core';
 
 import { Button } from '../../shared/ui/button/button';
 import {
@@ -13,7 +13,7 @@ import { ConflictDialog, ConflictDialogData } from '../../shared/ui/forms/form/c
 import { ConflictQuestion } from '../../shared/ui/forms/form/edit-form-types';
 import { Icon } from '../../shared/ui/icon/icon';
 import { PatternsBlock } from './forms-patterns-block';
-import { SurfacePreview, previewOf } from './surface-preview';
+import { SurfacePreview, previewOf, releaseFocus } from './surface-preview';
 
 const CHANGED_AT = '2026-01-15T17:14:00Z';
 
@@ -92,6 +92,13 @@ function frozenForm(question: ConflictQuestion<never>): AnyEditForm {
 })
 export class FormsPatternsConflicts {
   protected readonly nameForm = frozenForm(NAME_QUESTION);
+
+  constructor() {
+    const element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
+    // The standing question takes the focus as a real one does.
+    afterNextRender(() => releaseFocus(element));
+  }
 
   protected readonly dialog = previewOf((surfaces) =>
     surfaces.open<ConflictDialog, ConflictDialogData>(ConflictDialog, {

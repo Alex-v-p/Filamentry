@@ -1,37 +1,6 @@
 <h2 class="t2">P13: Lists and tables</h2>
 
-<app-pattern-cell
-  heading="1 to 3, 7. Table, sorting, selecting"
-  explains="The whole row lights up, only the name is the link. Below 900 px the table is a list. “Select” shows the tick boxes."
->
-  <div class="col g12">
-    <app-list-toolbar label="Selected models" [selection]="selection">
-      <button bulkActions type="button" class="btn sm">Add to collection</button>
-      <button bulkActions type="button" class="btn sm">Add tag</button>
-      <button bulkActions type="button" class="btn sm">Archive</button>
-    </app-list-toolbar>
-
-    <app-data-table
-      caption="Models"
-      [columns]="columns"
-      [rows]="rows()"
-      [rowId]="id"
-      [rowName]="name"
-      [phoneLine]="phoneLine"
-      [sort]="sort()"
-      [selection]="selection"
-      [total]="212"
-      (sortChange)="sort.set($event)"
-      (selectAllFound)="selectAllFound()"
-    >
-      <ng-template appRowPicture let-model>
-        <span class="tile grid size-full place-items-center rounded-s">
-          <app-filament-dot [size]="28" [colour]="model.colour" />
-        </span>
-      </ng-template>
-    </app-data-table>
-  </div>
-</app-pattern-cell>
+<app-lists-patterns-address />
 
 <div class="grid items-start gap-x-8 gap-y-10 md:grid-cols-3">
   <app-pattern-cell

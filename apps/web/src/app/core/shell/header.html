@@ -30,22 +30,25 @@
     }
 
     <!-- The search gives way first, so the status never shrinks. -->
-    <a
-      [routerLink]="status().link"
-      class="row g8 flex-none"
-      [class]="compact() ? 'max-w-40' : 'max-w-[190px]'"
-    >
+    <a [routerLink]="status().link" class="row g8 flex-none">
       <app-icon [name]="status().icon" [class.text-warn]="status().kind === 'unknown'" />
 
       <span class="col min-w-0 leading-tight">
-        <span class="s b truncate" [class.text-warn]="status().kind === 'unknown'">
+        <span class="s b whitespace-nowrap" [class.text-warn]="status().kind === 'unknown'">
           {{ status().title }}
         </span>
 
         @if (status().printName; as name) {
-          <span class="s m truncate" [appTooltip]="name">{{ name }}</span>
+          <!-- Only a print's name is ever cut. -->
+          <span
+            class="s m truncate"
+            [class]="compact() ? 'max-w-32' : 'max-w-[164px]'"
+            [appTooltip]="name"
+          >
+            {{ name }}
+          </span>
         } @else if (status().detail; as detail) {
-          <span class="s m truncate">{{ detail }}</span>
+          <span class="s m max-w-[200px]">{{ detail }}</span>
         }
       </span>
     </a>
