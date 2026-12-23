@@ -33,6 +33,8 @@ _OUTCOMES = {
     PrinterStatus.CANCELLED: AttemptState.CANCELLED,
 }
 
+_NAMELESS = ObservedJob(external_id=None, label=None)
+
 # How far the start derived from elapsed time may move between two readings of one job.
 _START_TOLERANCE = timedelta(minutes=15)
 
@@ -64,8 +66,27 @@ def _derived_start(job: ObservedJob, observation: PrinterObservation) -> datetim
     return observation.observed_at - timedelta(seconds=nominal_s - remaining_s)
 
 
-def _is_same_job(job: Job, seen: ObservedJob, observation: PrinterObservation) -> bool:
+def _is_same_number(job: Job, observation: PrinterObservation) -> bool | None:
+    """None when the provider does not count its prints."""
+    if job.print_number is None or observation.print_number is None:
+        return None
+
+    return job.print_number == observation.print_number
+
+
+def _is_nameless(job: Job) -> bool:
+    return job.external_id is None and job.label is None
+
+
+def _is_same_job(job: Job, seen: ObservedJob | None, observation: PrinterObservation) -> bool:
     """The printer's ID when it has one; otherwise name, progress and start must all agree."""
+    is_same_number = _is_same_number(job, observation)
+
+    # A printer that stops naming the job is still printing the same one, unless the provider saw
+    # another print begin.
+    if seen is None:
+        return is_same_number is not False
+
     progress = observation.progress_pct.value
     previous = job.last_progress_pct
 
@@ -79,11 +100,13 @@ def _is_same_job(job: Job, seen: ObservedJob, observation: PrinterObservation) -
     if job.external_id is not None and seen.external_id is not None:
         return job.external_id == seen.external_id
 
-    numbers = (job.print_number, observation.print_number)
-
     # The provider saw one print end and another begin, whatever they are called.
-    if None not in numbers and numbers[0] != numbers[1]:
+    if is_same_number is False:
         return False
+
+    # Its name came later than the app waited for it.
+    if is_same_number and _is_nameless(job):
+        return True
 
     if job.label != seen.label:
         return False
@@ -96,7 +119,43 @@ def _is_same_job(job: Job, seen: ObservedJob, observation: PrinterObservation) -
     return abs(start - job.derived_start_at) <= _START_TOLERANCE
 
 
-def _update_job(job: Job, seen: ObservedJob | None, observation: PrinterObservation) -> None:
+def _next_occurrence(session: Session, printer_id: object, external_id: str | None) -> int:
+    """How many times the printer used this ID by now, this time included."""
+    if external_id is None:
+        return 1
+
+    used_before = session.scalar(
+        select(func.count(Job.id)).where(
+            Job.printer_id == printer_id, Job.external_id == external_id
+        )
+    )
+
+    return 1 + (used_before or 0)
+
+
+def _fill_in_name(session: Session, job: Job, seen: ObservedJob | None) -> None:
+    """Gives a print that was followed without a name the one that the printer says now."""
+    if seen is None or (seen.external_id is None and seen.label is None):
+        return
+
+    if not _is_nameless(job):
+        return
+
+    job.occurrence = _next_occurrence(session, job.printer_id, seen.external_id)
+    job.external_id = seen.external_id
+    job.label = seen.label
+    job.nominal_duration_s = seen.nominal_duration_s
+    job.payload_sha256 = seen.payload_sha256
+
+    for attempt in session.scalars(select(Attempt).where(Attempt.observed_job_id == job.id)):
+        # After a merge it can have the name that the owner gave it.
+        attempt.label = attempt.label or seen.label
+
+
+def _update_job(
+    session: Session, job: Job, seen: ObservedJob | None, observation: PrinterObservation
+) -> None:
+    _fill_in_name(session, job, seen)
     job.last_seen_at = observation.observed_at
     job.last_state = str(observation.status.value)
 
@@ -181,22 +240,10 @@ def _start(
     observation: PrinterObservation,
     previous_job: Job | None,
 ) -> Attempt:
-    occurrence = 1
-
-    if seen.external_id is not None:
-        occurrence += (
-            session.scalar(
-                select(func.count(Job.id)).where(
-                    Job.printer_id == printer.id, Job.external_id == seen.external_id
-                )
-            )
-            or 0
-        )
-
     job = Job(
         printer_id=printer.id,
         external_id=seen.external_id,
-        occurrence=occurrence,
+        occurrence=_next_occurrence(session, printer.id, seen.external_id),
         label=seen.label,
         nominal_duration_s=seen.nominal_duration_s,
         payload_sha256=seen.payload_sha256,
@@ -204,7 +251,7 @@ def _start(
         last_seen_at=observation.observed_at,
         last_state=str(observation.status.value),
     )
-    _update_job(job, seen, observation)
+    _update_job(session, job, seen, observation)
     session.add(job)
     session.flush()
 
@@ -248,15 +295,26 @@ def _start(
     return attempt
 
 
-def _closed_by_owner(session: Session, job: Job, seen: ObservedJob) -> bool:
-    """The owner already said how this job ended; the printer still showing it adds nothing.
+def _is_shown_again(job: Job, seen: ObservedJob | None, observation: PrinterObservation) -> bool:
+    """Whether the printer still shows this job, which no attempt follows any more.
 
     That holds until the printer was seen without it. After that, the same name is a new print,
     unless the printer's own ID says otherwise.
     """
+    # Without a name the provider's count tells the same: it goes up after such a moment.
+    if seen is None and _is_same_number(job, observation):
+        return True
+
+    seen = seen or _NAMELESS
+
     if seen.external_id is None and job.last_state not in _ACTIVE:
         return False
 
+    return _is_same_job(job, seen, observation)
+
+
+def _closed_by_owner(session: Session, job: Job) -> bool:
+    """The owner already said how this job ended; the printer still showing it adds nothing."""
     return bool(
         session.scalar(
             select(func.count(Attempt.id)).where(
@@ -284,9 +342,8 @@ def track(
 
     if status in _ACTIVE:
         if attempt is not None and job is not None:
-            # A printer that stops naming the job is still printing the same one.
-            if seen is None or _is_same_job(job, seen, observation):
-                _update_job(job, seen, observation)
+            if _is_same_job(job, seen, observation):
+                _update_job(session, job, seen, observation)
                 return attempt
 
             _close(
@@ -298,16 +355,17 @@ def track(
                 end_seen=False,
             )
 
-        seen = seen or ObservedJob(external_id=None, label=None)
         latest = _latest_job(session, printer.id)
 
-        is_repeat = latest is not None and _is_same_job(latest, seen, observation)
-
-        if latest is not None and is_repeat and _closed_by_owner(session, latest, seen):
-            _update_job(latest, seen, observation)
+        if (
+            latest is not None
+            and _is_shown_again(latest, seen, observation)
+            and _closed_by_owner(session, latest)
+        ):
+            _update_job(session, latest, seen, observation)
             return None
 
-        return _start(session, printer, seen, observation, latest)
+        return _start(session, printer, seen or _NAMELESS, observation, latest)
 
     if attempt is None or job is None:
         latest = _latest_job(session, printer.id)
@@ -324,8 +382,8 @@ def track(
         printer, running_until, observation.observed_at, had_contact=had_contact
     )
 
-    if outcome is not None and (seen is None or _is_same_job(job, seen, observation)):
-        _update_job(job, seen, observation)
+    if outcome is not None and _is_same_job(job, seen, observation):
+        _update_job(session, job, seen, observation)
     else:
         # Idle, or another job's result: how this one ended was never seen.
         outcome = AttemptState.ENDED_UNKNOWN

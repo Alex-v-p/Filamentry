@@ -156,7 +156,11 @@ class PrintIdentity:
     # Running
 
     def _identify_running(self, snapshot: Snapshot) -> Identity:
-        if self._has_ended or self._progress_fell(snapshot):
+        seen = named_job(snapshot.fields)
+
+        # A name that differs counts here and not only once it is reported: the connection can
+        # fail in between, and then the number is all that tells the two prints apart.
+        if self._has_ended or self._progress_fell(snapshot) or self._is_named_differently(seen):
             self._start_another()
 
         progress = print_progress(snapshot.fields)
@@ -164,13 +168,7 @@ class PrintIdentity:
         if progress is not None:
             self._progress = progress
 
-        seen = named_job(snapshot.fields)
-
         if self._says_which(seen):
-            # Another name right after the last one: this print was not waited for.
-            if self._known is not None and not _is_same(self._known, seen):
-                self._start_unseen = False
-
             job = self._completed(seen)
             # Without the duration: that belongs to one status, and tells nothing about the next.
             self._known = ObservedJob(external_id=job.external_id, label=job.label)
@@ -244,6 +242,9 @@ class PrintIdentity:
             return False
 
         return self._known is None or _is_same(self._known, seen) is not None
+
+    def _is_named_differently(self, seen: ObservedJob) -> bool:
+        return self._known is not None and _is_same(self._known, seen) is False
 
     def _progress_fell(self, snapshot: Snapshot) -> bool:
         progress = print_progress(snapshot.fields)

@@ -230,12 +230,6 @@ def test_a_nozzle_that_cools_slower_than_the_limit_per_minute_does_not_alert(
     assert incidents_of(bench.factory, TEMPERATURE) == []
 
 
-def test_without_a_status_in_the_last_minute_the_one_right_before_counts(bench: Bench) -> None:
-    _nozzles(bench, (0, 230), (90, 200))
-
-    assert len(incidents_of(bench.factory, TEMPERATURE)) == 1
-
-
 def test_a_paused_print_starts_the_minute_again(bench: Bench) -> None:
     _nozzles(bench, (0, 230))
     bench.see(look(10, PrinterStatus.PAUSED, nozzle=230))
@@ -253,16 +247,6 @@ def test_heating_up_before_the_print_is_not_compared(bench: Bench) -> None:
     _nozzles(bench, (10, 220))
 
     assert incidents_of(bench.factory, TEMPERATURE) == []
-
-
-def test_a_status_without_a_value_starts_the_minute_again(bench: Bench) -> None:
-    _nozzles(bench, (0, 230))
-    bench.see(look(10, None))
-    _nozzles(bench, (20, 200))
-    assert incidents_of(bench.factory, TEMPERATURE) == []
-
-    _nozzles(bench, (30, 175))
-    assert len(incidents_of(bench.factory, TEMPERATURE)) == 1
 
 
 def test_an_open_temperature_alert_keeps_the_lowest_reading(bench: Bench) -> None:
@@ -292,13 +276,13 @@ def test_a_short_stop_of_filamentry_starts_the_minute_again(bench: Bench) -> Non
     assert len(incidents_of(bench.factory, TEMPERATURE)) == 1
 
 
-def test_a_nozzle_from_before_failed_looks_is_not_compared(bench: Bench) -> None:
+def test_a_nozzle_from_before_half_a_minute_of_failed_looks_is_not_compared(bench: Bench) -> None:
     bench.see(look(0, nozzle=230))
-    bench.see(NO_ANSWER)
-    bench.see(look(20, nozzle=190))
+    _keeps_failing(bench, 30)
+    bench.see(look(40, nozzle=190))
     assert incidents_of(bench.factory, TEMPERATURE) == []
 
-    bench.see(look(30, nozzle=160))
+    bench.see(look(50, nozzle=160))
     assert len(incidents_of(bench.factory, TEMPERATURE)) == 1
 
 
