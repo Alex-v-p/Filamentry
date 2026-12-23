@@ -66,6 +66,8 @@ class NewModel:
     aliases: tuple[str, ...] = ()
     collections: tuple[str, ...] = ()
     attribution: str | None = None
+    # The file it is made from, for the history: "From comb.3mf."
+    file_name: str | None = None
 
 
 @dataclass(frozen=True)

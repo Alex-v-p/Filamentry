@@ -220,7 +220,14 @@ def test_a_merge_records_new_labels_and_lost_preferences(
 
     moved = str(enclosure.rail_r1)
     assert changes["labels"] == {"from": {moved: "r1"}, "to": {moved: "r1 (Drive rail)"}}
-    assert changes["preferred"] == {"from": [moved], "to": []}
+    # The frame keeps the revision it had in use.
+    rail, frame, frame_r1 = (
+        str(one) for one in (enclosure.rail, enclosure.frame, enclosure.frame_r1)
+    )
+    assert changes["preferred"] == {
+        "from": {rail: moved, frame: frame_r1},
+        "to": {rail: None, frame: frame_r1},
+    }
 
 
 def test_a_model_keeps_at_least_one_part(session: Session) -> None:

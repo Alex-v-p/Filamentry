@@ -1,18 +1,23 @@
 """Revisions of a part, the owner's fit verdicts and the preferred revision."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import date
+from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import Actor
+from filamentry.activity.contracts import CHANGED_SINCE, Actor, LinkedItem, Wording
+from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.core.settings import get_settings
+from filamentry.library import history_text
 from filamentry.library.contracts import FitNote, FitResult, NewRevision, RevisionRef
+from filamentry.library.history_text import FieldChange, Words
 from filamentry.library.indexing import reindex
 from filamentry.library.models import FitRecord, Model, Part, Revision
 from filamentry.library.records import (
@@ -20,11 +25,21 @@ from filamentry.library.records import (
     lock_part,
     lock_revision,
     log,
-    owner_name,
+    model_item,
+    named_part,
+    part_item,
+    revision_item,
     revision_owner,
 )
 from filamentry.library.standings import revision_ref
-from filamentry.library.text import clean_label
+from filamentry.library.text import clean_label, text_or_none
+from filamentry.library.undo_values import (
+    fit_record_value,
+    part_revisions,
+    part_value,
+    revision_unused,
+    revision_value,
+)
 
 
 def local_today() -> date:
@@ -45,32 +60,48 @@ def _check_label_is_free(session: Session, part_id: UUID, label: str, own_id: UU
 def add_revision(session: Session, actor: Actor, new: NewRevision) -> UUID:
     model, part = lock_part(session, new.part_id)
     label = clean_label(new.label, "A revision label")
+    notes = text_or_none(new.notes)
 
     # Nothing would show a revision that hangs on an archived or merged part.
     if part.archived_at is not None:
         raise ConflictError("Restore this part before adding a revision.", code="part_archived")
 
     _check_label_is_free(session, part.id, label, None)
-    revision = Revision(part_id=part.id, label=label, notes=new.notes, fit=FitResult.UNTESTED)
+    revision = Revision(part_id=part.id, label=label, notes=notes, fit=FitResult.UNTESTED)
     session.add(revision)
     session.flush()
-    name = owner_name(model, part)
+    # A first verdict is part of the same save, so it has no entry of its own.
+    changes = {"notes": change(None, notes)} if notes else {}
+
+    if new.fit is not FitResult.UNTESTED:
+        _add_fit_record(session, revision, FitNote(revision.id, new.fit, None, local_today()))
+        changes["fit"] = change(FitResult.UNTESTED, new.fit)
+
+    item = revision_item(model, part, revision)
+    words = history_text.revision_added(_owner(model, part), label, notes, new.fit)
     log(
         session,
         actor,
         "revision.added",
-        "revision",
-        revision.id,
-        f"Added revision “{label}” to “{name}”",
-        label=f"{name} · {label}",
+        item,
+        words.sentence,
+        words.detail,
+        models=[model_item(model)],
+        items=[item, part_item(model, part)],
+        changes=changes,
+        changed_values=[revision_value(revision.id, "archived")],
+        undo_also_needs=[revision_unused(revision.id)],
+        # A merge, a split or an added part can't be taken back with this revision in it.
+        ends_undo={part_revisions(part.id): CHANGED_SINCE},
     )
-
-    if new.fit is not FitResult.UNTESTED:
-        record_fit(session, actor, FitNote(revision.id, new.fit, None, local_today()))
-
     reindex(session, model.id)
 
     return revision.id
+
+
+def _owner(model: Model, part: Part) -> Wording:
+    """What a revision belongs to, as the history says it."""
+    return history_text.piece(model_item(model), named_part(model, part))
 
 
 def update_revision(
@@ -87,38 +118,81 @@ def update_revision(
     model, part, revision = lock_revision(session, revision_id)
     revision.check_version(version)
     label = clean_label(label, "A revision label")
-    changes: dict[str, dict[str, object]] = {}
+    notes = text_or_none(notes)
+    old_notes = text_or_none(revision.notes)
+    old_label = revision.label
+    changes: dict[str, dict[str, Any]] = {}
+    loses_preference = False
 
     if label != revision.label:
         _check_label_is_free(session, part.id, label, revision.id)
-        changes["label"] = {"from": revision.label, "to": label}
+        changes["label"] = change(revision.label, label)
         revision.label = label
 
-    if notes != revision.notes:
-        changes["notes"] = {"from": revision.notes, "to": notes}
+    if notes != old_notes:
+        changes["notes"] = change(old_notes, notes)
         revision.notes = notes
 
     if archived != (revision.archived_at is not None):
-        changes["archived"] = {"from": not archived, "to": archived}
+        changes["archived"] = change(not archived, archived)
         revision.archived_at = utc_now() if archived else None
 
-        if archived:
+        if archived and revision.preferred_at is not None:
             revision.preferred_at = None
+            loses_preference = True
 
     if not changes:
         return
 
+    changed_values = [revision_value(revision.id, field) for field in changes]
+
+    if loses_preference:
+        changed_values.append(part_value(part.id, "preferred"))
+
+    item = revision_item(model, part, revision)
+    words = _update_words(_owner(model, part), old_label, label, changes)
     log(
         session,
         actor,
         "revision.updated",
-        "revision",
-        revision.id,
-        f"Changed revision “{revision.label}” of “{owner_name(model, part)}”",
-        label=f"{owner_name(model, part)} · {revision.label}",
+        item,
+        words.sentence,
+        words.detail,
+        models=[model_item(model)],
+        items=[item, part_item(model, part)],
         changes=changes,
+        facts={"was_preferred": loses_preference},
+        changed_values=changed_values,
     )
     reindex(session, model.id)
+
+
+def _update_words(
+    owner: Wording, old_label: str, label: str, changes: Mapping[str, Mapping[str, Any]]
+) -> Words:
+    if len(changes) > 1:
+        in_words = [_in_words(field, values) for field, values in changes.items()]
+
+        return history_text.revision_details_changed(owner, old_label, in_words)
+
+    ((field, values),) = changes.items()
+
+    if field == "label":
+        return history_text.revision_renamed(owner, old_label, label)
+
+    if field == "archived":
+        return history_text.revision_archived(owner, label, values["to"])
+
+    return history_text.revision_note_changed(owner, label, _in_words(field, values))
+
+
+def _in_words(field: str, values: Mapping[str, Any]) -> FieldChange:
+    old, new = values["from"], values["to"]
+
+    if field == "archived":
+        return FieldChange("archived", "Yes" if old else "No", "yes" if new else "no")
+
+    return FieldChange("name" if field == "label" else "note", old, new)
 
 
 def set_preferred(session: Session, actor: Actor, revision_id: UUID, preferred: bool) -> None:
@@ -128,6 +202,8 @@ def set_preferred(session: Session, actor: Actor, revision_id: UUID, preferred: 
     if preferred == (revision.preferred_at is not None):
         return
 
+    previous: Revision | None = None if preferred else revision
+
     if preferred:
         if revision.archived_at is not None:
             raise ConflictError("Restore this revision before preferring it.")
@@ -136,22 +212,61 @@ def set_preferred(session: Session, actor: Actor, revision_id: UUID, preferred: 
             select(Revision).where(Revision.part_id == part.id, Revision.preferred_at.is_not(None))
         ):
             other.preferred_at = None
+            previous = other
 
         session.flush()
 
     revision.preferred_at = utc_now() if preferred else None
-    name = owner_name(model, part)
+    owner = _owner(model, part)
+    old_label = previous.label if previous else None
+
+    if preferred:
+        words = history_text.revision_in_use(owner, revision.label, old_label)
+    else:
+        words = history_text.revision_not_in_use(owner, revision.label)
+
+    item = revision_item(model, part, revision)
     log(
         session,
         actor,
         "revision.preferred" if preferred else "revision.unpreferred",
-        "revision",
-        revision.id,
-        f"{'Preferred' if preferred else 'No longer preferred'}: revision "
-        f"“{revision.label}” of “{name}”",
-        label=f"{name} · {revision.label}",
-        changes={"preferred": {"from": not preferred, "to": preferred}},
+        item,
+        words.sentence,
+        words.detail,
+        models=[model_item(model)],
+        items=[
+            item,
+            *([revision_item(model, part, previous)] if previous and preferred else []),
+            part_item(model, part),
+        ],
+        changes={"preferred": change(old_label, revision.label if preferred else None)},
+        facts={
+            "from_revision_id": str(previous.id) if previous else None,
+            "to_revision_id": str(revision.id) if preferred else None,
+        },
+        changed_values=[part_value(part.id, "preferred")],
     )
+
+
+def _add_fit_record(session: Session, revision: Revision, note: FitNote) -> FitRecord:
+    """Stores a verdict; the one with the latest date becomes the fit of the revision."""
+    record = FitRecord(
+        revision_id=revision.id,
+        verdict=note.verdict,
+        note=note.note,
+        noted_on=note.noted_on,
+        attempt_id=note.attempt_id,
+    )
+    session.add(record)
+    session.flush()
+    revision.fit = session.scalars(
+        select(FitRecord.verdict)
+        .where(FitRecord.revision_id == revision.id)
+        .order_by(FitRecord.noted_on.desc(), FitRecord.created_at.desc(), FitRecord.id.desc())
+        .limit(1)
+    ).one()
+
+    return record
 
 
 def record_fit(session: Session, actor: Actor, note: FitNote) -> UUID:
@@ -180,32 +295,40 @@ def record_fit(session: Session, actor: Actor, note: FitNote) -> UUID:
     ):
         return last.id
 
-    record = FitRecord(
-        revision_id=revision.id,
-        verdict=note.verdict,
-        note=text,
-        noted_on=note.noted_on,
-        attempt_id=note.attempt_id,
-    )
-    session.add(record)
-    session.flush()
-    previous = revision.fit
-    revision.fit = session.scalars(
-        select(FitRecord.verdict)
-        .where(FitRecord.revision_id == revision.id)
-        .order_by(FitRecord.noted_on.desc(), FitRecord.created_at.desc(), FitRecord.id.desc())
-        .limit(1)
-    ).one()
-    name = owner_name(model, part)
+    previous = FitResult(revision.fit)
+    record = _add_fit_record(session, revision, replace(note, note=text))
+    now = FitResult(revision.fit)
+    owner = _owner(model, part)
+
+    if now is previous:
+        words = history_text.fit_noted(owner, revision.label, note.verdict, note.noted_on, now)
+        # The fit is still the one an older entry set, so that one can still be undone.
+        changed_value = fit_record_value(record.id)
+    else:
+        changed_value = revision_value(revision.id, "fit")
+        words = history_text.fit_set(owner, revision.label, previous, now)
+
+    item = revision_item(model, part, revision)
+    # The library does not know what the print module calls its print.
+    tried_on = [LinkedItem("attempt", note.attempt_id, None)] if note.attempt_id else []
     log(
         session,
         actor,
         "revision.fit_recorded",
-        "revision",
-        revision.id,
-        f"Recorded the fit of revision “{revision.label}” of “{name}”",
-        label=f"{name} · {revision.label}",
-        changes={"fit": {"from": previous, "to": revision.fit}},
+        item,
+        words.sentence,
+        words.detail,
+        models=[model_item(model)],
+        items=[item, part_item(model, part), *tried_on],
+        changes={"fit": change(previous, now)} if now is not previous else {},
+        facts={
+            "fit_record_id": str(record.id),
+            "verdict": note.verdict,
+            "note": text,
+            "noted_on": note.noted_on.isoformat(),
+        },
+        changed_values=[changed_value],
+        ends_undo={revision_unused(revision.id): "fit_recorded"},
     )
     reindex(session, model.id)
 
