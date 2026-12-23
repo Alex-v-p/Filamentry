@@ -4,31 +4,34 @@
 - Possible problems, failures and print ends: one incident per print, also after it was closed.
 - Outages, temperature and "needs you": one per period. Coming back soon after it closed
   reopens it.
-- Finish and visit: one per planned visit, however often it moves out.
+- Finish and visit: one per planned visit, however often it moves out. A new forecast reopens
+  one the owner closed.
 """
 
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.alerts import mutes
 from filamentry.alerts.config import get_alert_settings
-from filamentry.alerts.contracts import KIND_OF_CATEGORY, AlertCategory, AlertKind, AlertSignal
+from filamentry.alerts.contracts import (
+    KIND_OF_CATEGORY,
+    PRINT_END_CATEGORIES,
+    AlertCategory,
+    AlertKind,
+    AlertSignal,
+)
 from filamentry.alerts.models import Incident, Period
 from filamentry.core.clock import utc_now
 
 PROBLEM = "problem"
 OWNER = "owner"
+MONITORING_PAUSED = "monitoring_paused"  # nobody is looking any more, so the end is unknown
 
-PRINT_END_CATEGORIES = frozenset(
-    {
-        AlertCategory.PRINTER_FAILURE,
-        AlertCategory.PRINT_FINISHED,
-        AlertCategory.PRINT_ENDED_UNKNOWN,
-        AlertCategory.PRINT_CANCELLED,
-    }
-)
+# One lock for "something is about to become new", so a page read can wait for it.
+_NEW_ALERTS_LOCK = func.hashtextextended("alerts-new", 0)
+
 _ONCE_PER_PRINT = PRINT_END_CATEGORIES | {AlertCategory.VISUAL_FAILURE}
 _PER_PERIOD = frozenset(
     {
@@ -59,8 +62,19 @@ def latest_period(session: Session, incident: Incident) -> Period:
     ).one()
 
 
+def wait_for_uncommitted_alerts(session: Session) -> None:
+    """Call before taking the instant of a page read.
+
+    ``new_since`` is set before the commit. Waiting here means every alert with an earlier
+    ``new_since`` is visible to the page, so "mark all as seen" cannot hide an unseen one.
+    Later reports wait until this transaction ends.
+    """
+    session.execute(select(func.pg_advisory_xact_lock(_NEW_ALERTS_LOCK)))
+
+
 def _make_new(session: Session, incident: Incident) -> None:
     """Puts the dot back, unless the kind is muted. A failure is never taken as seen."""
+    session.execute(select(func.pg_advisory_xact_lock_shared(_NEW_ALERTS_LOCK)))
     now = utc_now()
     kind = KIND_OF_CATEGORY[AlertCategory(incident.category)]
     stays_quiet = incident.category == AlertCategory.PRINT_CANCELLED or (
@@ -104,8 +118,8 @@ def _open(session: Session, signal: AlertSignal) -> Incident:
 
 
 def _reopens(incident: Incident, signal: AlertSignal) -> bool:
-    # What the owner closed stays closed.
-    if incident.closed_by != PROBLEM or incident.resolved_at is None:
+    # What the owner closed stays closed (a visit is handled by _moved_again).
+    if incident.closed_by == OWNER or incident.resolved_at is None:
         return False
 
     if signal.category in _PER_VISIT:
@@ -115,6 +129,15 @@ def _reopens(incident: Incident, signal: AlertSignal) -> bool:
     window = timedelta(seconds=get_alert_settings().reopen_s)
 
     return signal.category in _PER_PERIOD and started_at - incident.resolved_at <= window
+
+
+def _moved_again(incident: Incident, signal: AlertSignal) -> bool:
+    """A newer forecast for a visit the owner had closed: still the same alert."""
+    return (
+        signal.category in _PER_VISIT
+        and incident.closed_by == OWNER
+        and signal.observed_at > incident.last_observed_at
+    )
 
 
 def _take_newer(incident: Incident, signal: AlertSignal) -> None:
@@ -148,8 +171,8 @@ def place(session: Session, signal: AlertSignal) -> tuple[Incident, bool]:
 
         return incident, False
 
-    # Delivered late: it was seen before the problem ended, so it changes nothing else.
-    if incident.closed_by == PROBLEM and signal.observed_at <= incident.resolved_at:
+    # Delivered late: it was seen before the alert closed, so it changes nothing else.
+    if incident.closed_by != OWNER and signal.observed_at <= incident.resolved_at:
         return incident, False
 
     if signal.category in _ONCE_PER_PRINT and incident.attempt_id is not None:
@@ -161,6 +184,20 @@ def place(session: Session, signal: AlertSignal) -> tuple[Incident, bool]:
         incident.resolved_at = None
         incident.closed_by = None
         _add_period(session, incident, signal)
+        _take_newer(incident, signal)
+
+        return incident, False
+
+    if _moved_again(incident, signal):
+        incident.resolved_at = None
+        incident.closed_by = None
+
+        # A second period only when it fitted in between; otherwise it never stopped.
+        if latest_period(session, incident).ended_at is None:
+            _make_new(session, incident)
+        else:
+            _add_period(session, incident, signal)
+
         _take_newer(incident, signal)
 
         return incident, False

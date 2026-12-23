@@ -27,6 +27,17 @@ from filamentry.core.settings import get_settings
 CONFIRMED = "confirmed"  # "I saw it too": the incident stays open
 DISMISSED = "dismissed"  # "Looks fine": closes it and keeps that problem quiet for the print
 
+# These close when the problem ends, so an open one is still going on, however old it is.
+_CLOSE_BY_THEMSELVES = (
+    AlertCategory.CAMERA_INTERRUPTED,
+    AlertCategory.TELEMETRY_INTERRUPTED,
+    AlertCategory.NEEDS_ATTENTION,
+    AlertCategory.TEMPERATURE,
+    AlertCategory.FINISH_SHIFTED,
+    AlertCategory.VISIT_MOVED,
+    AlertCategory.LOW_STOCK,
+)
+
 
 @dataclass(frozen=True)
 class InboxFilter:
@@ -49,11 +60,22 @@ def _start_of_today() -> datetime:
     return utc_now().astimezone(zone).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
+def _still_going_on() -> ColumnElement[bool]:
+    return and_(Incident.resolved_at.is_(None), Incident.category.in_(_CLOSE_BY_THEMSELVES))
+
+
 def _needs_the_owner() -> ColumnElement[bool]:
     return and_(
         Incident.handled_at.is_(None),
         or_(
-            Incident.category.in_([AlertCategory.VISUAL_FAILURE, AlertCategory.PRINTER_FAILURE]),
+            and_(
+                Incident.category == AlertCategory.VISUAL_FAILURE,
+                Incident.answer.is_(None),
+            ),
+            and_(
+                Incident.category == AlertCategory.PRINTER_FAILURE,
+                Incident.result_noted_at.is_(None),
+            ),
             and_(
                 Incident.category == AlertCategory.NEEDS_ATTENTION,
                 Incident.resolved_at.is_(None),
@@ -67,14 +89,18 @@ def _conditions(wanted: InboxFilter) -> list[ColumnElement[bool]]:
     conditions: list[ColumnElement[bool]] = []
 
     if wanted.since is not None:
-        conditions.append(Incident.last_observed_at >= wanted.since)
+        conditions.append(or_(Incident.last_observed_at >= wanted.since, _still_going_on()))
 
     if wanted.until is not None:
         conditions.append(Incident.started_at < wanted.until)
 
     if wanted.today:
         conditions.append(
-            or_(Incident.last_observed_at >= _start_of_today(), Incident.handled_at.is_(None))
+            or_(
+                Incident.last_observed_at >= _start_of_today(),
+                Incident.handled_at.is_(None),
+                _still_going_on(),
+            )
         )
 
     if wanted.new_only:
@@ -228,6 +254,8 @@ def set_seen(session: Session, actor: Actor, incident_id: UUID, *, seen: bool) -
 
 def mark_all_seen(session: Session, actor: Actor, *, as_of: datetime) -> int:
     """Only what was already new when the owner's page was read; muted kinds are left alone."""
+    # A page cannot have held what had not happened yet.
+    as_of = min(as_of, utc_now())
     changed = session.scalars(
         update(Incident)
         .where(Incident.handled_at.is_(None), Incident.new_since <= as_of, _not_muted(session))

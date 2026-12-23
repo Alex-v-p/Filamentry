@@ -8,7 +8,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query
 
-from filamentry.alerts import inbox, mutes, views
+from filamentry.alerts import grouping, inbox, mutes, views
 from filamentry.alerts.contracts import AlertKind
 from filamentry.alerts.schemas import (
     AlertDetail,
@@ -57,6 +57,7 @@ def list_alerts(
         text=q,
         attempt_id=attempt_id,
     )
+    grouping.wait_for_uncommitted_alerts(session)
     as_of = utc_now()
     incidents, total = inbox.list_incidents(session, wanted, limit=limit, offset=offset)
 

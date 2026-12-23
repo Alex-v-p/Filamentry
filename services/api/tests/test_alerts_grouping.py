@@ -8,10 +8,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
-from filamentry.alerts import inbox
+from filamentry.alerts import inbox, mutes
 from filamentry.alerts import service as alerts
 from filamentry.alerts.config import get_alert_settings
-from filamentry.alerts.contracts import AlertCategory, VisitForecast
+from filamentry.alerts.contracts import AlertCategory, AlertKind, VisitForecast
 from filamentry.alerts.models import Incident, Period
 from tests.test_alerts_support import at, signal
 
@@ -148,3 +148,59 @@ def test_a_visit_moving_out_of_its_window_is_one_alert(session: Session) -> None
     assert incident.category == AlertCategory.VISIT_MOVED
     assert incident.resolved_at is None and incident.handled_at is None
     assert _periods(session) == 2
+
+
+def test_a_closed_visit_alert_stays_closed_until_the_forecast_changes(session: Session) -> None:
+    alerts.report_visit(session, _forecast(1, 150))
+    (incident,) = session.scalars(select(Incident)).all()
+    inbox.close(session, OWNER, incident.id)
+
+    alerts.report_visit(session, _forecast(2, 150))
+    alerts.report_visit(session, _forecast(3, 150))
+
+    assert incident.resolved_at is not None and inbox.new_count(session) == 0
+
+    alerts.report_visit(session, _forecast(4, 170))
+
+    assert session.scalars(select(Incident)).all() == [incident]
+    assert incident.resolved_at is None and incident.handled_at is None
+    assert _periods(session) == 1
+
+
+def test_a_finish_that_moves_again_reopens_the_closed_alert(session: Session) -> None:
+    attempt_id = uuid4()
+    shifted = AlertCategory.FINISH_SHIFTED
+    first = alerts.report(session, signal(shifted, 0, attempt_id=attempt_id))
+    inbox.close(session, OWNER, first.incident_id)
+
+    again = alerts.report(session, signal(shifted, 5, attempt_id=attempt_id))
+
+    assert again.incident_id == first.incident_id and not again.new_incident
+    assert _incident(session, first.incident_id).resolved_at is None
+
+
+def test_an_outage_after_one_the_owner_closed_is_a_new_alert(session: Session) -> None:
+    first = alerts.report(session, signal(CAMERA, 0, key="camera:a"))
+    inbox.close(session, OWNER, first.incident_id)
+    alerts.resolve(session, "camera:a", at(2))
+
+    later = alerts.report(session, signal(CAMERA, 3, key="camera:a"))
+
+    assert later.new_incident
+
+
+def test_noting_a_result_ends_a_mute_that_waited_for_the_print(session: Session) -> None:
+    attempt_id = uuid4()
+    mutes.set_choice(
+        session,
+        OWNER,
+        AlertKind.CAMERA,
+        muted=True,
+        until=None,
+        attempt_id=attempt_id,
+        version=0,
+    )
+
+    alerts.handle_print_result(session, OWNER, attempt_id)
+
+    assert mutes.muted_kinds(session) == set()

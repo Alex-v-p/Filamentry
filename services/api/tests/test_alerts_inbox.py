@@ -1,7 +1,9 @@
 """The inbox over HTTP: listing, the bell, owner actions and muting (I138)."""
 
 from datetime import timedelta
+from threading import Thread
 from typing import Any
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
@@ -9,7 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityFilter
+from filamentry.activity.contracts import OWNER, ActivityFilter
 from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import AlertCategory, AlertSignal
 from filamentry.core.clock import utc_now
@@ -72,6 +74,72 @@ def test_the_list_filters_pages_and_counts_per_kind(
     assert found["total"] == 1
     assert _list(client, to_look_at=True)["total"] == 1
     assert _list(client, q="100%")["total"] == 0
+
+
+def test_an_old_problem_that_is_still_going_on_stays_on_today_and_since(
+    client: TestClient, session_factory: sessionmaker[Session]
+) -> None:
+    (alert_id,) = _report(session_factory, signal(AlertCategory.CAMERA_INTERRUPTED, 0))
+    client.put(f"/api/v1/alerts/{alert_id}/seen", json={"seen": True})
+
+    assert _list(client, today=True)["total"] == 1
+    assert _list(client, since=utc_now().isoformat())["total"] == 1
+
+    client.post(f"/api/v1/alerts/{alert_id}/resolve", headers=_key())
+
+    assert _list(client, today=True)["total"] == 0
+
+
+def test_an_answered_problem_or_a_noted_failure_marked_as_new_is_not_to_look_at(
+    client: TestClient, session_factory: sessionmaker[Session]
+) -> None:
+    attempt_id = uuid4()
+    problem, failure = _report(
+        session_factory,
+        signal(AlertCategory.VISUAL_FAILURE, 0, attempt_id=attempt_id),
+        signal(AlertCategory.PRINTER_FAILURE, 0, attempt_id=attempt_id),
+    )
+    client.post(f"/api/v1/alerts/{problem}/answer", json={"answer": "confirmed"}, headers=_key())
+
+    with session_factory.begin() as session:
+        alerts.handle_print_result(session, OWNER, attempt_id)
+
+    for alert_id in (problem, failure):
+        client.put(f"/api/v1/alerts/{alert_id}/seen", json={"seen": False})
+
+    assert _bell(client) == (2, 0)
+    assert _list(client, to_look_at=True)["total"] == 0
+
+
+def test_a_page_read_waits_for_an_alert_that_is_being_reported(
+    client: TestClient, session_factory: sessionmaker[Session]
+) -> None:
+    pages: list[dict[str, Any]] = []
+    reader = Thread(target=lambda: pages.append(_list(client)))
+
+    with session_factory.begin() as session:
+        alerts.report(session, signal(AlertCategory.CAMERA_INTERRUPTED, 0))
+        reader.start()
+        reader.join(timeout=0.5)
+        assert reader.is_alive()
+
+    reader.join(timeout=10)
+
+    assert pages[0]["total"] == 1
+
+
+def test_mark_all_seen_cannot_reach_past_now(
+    client: TestClient, session_factory: sessionmaker[Session]
+) -> None:
+    later = utc_now() + timedelta(days=1)
+
+    with patch("filamentry.alerts.grouping.utc_now", return_value=later):
+        _report(session_factory, signal(AlertCategory.CAMERA_INTERRUPTED, 0))
+
+    body = {"as_of": "2100-01-01T00:00:00Z"}
+    answer = client.post("/api/v1/alerts/seen", json=body, headers=_key())
+
+    assert answer.json() == {"changed": 0}
 
 
 def test_opening_changes_nothing_and_marking_seen_is_repeat_safe(

@@ -7,9 +7,12 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from filamentry.activity.contracts import Actor
 from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import AlertCategory, AlertSignal, Severity
+from filamentry.core.clock import utc_now
 from filamentry.core.signals import SignalState
+from filamentry.printer import signals as printer_signals
 from filamentry.printer.config import PrinterSettings
 from filamentry.printer.contracts import (
     AttemptState,
@@ -120,7 +123,7 @@ def track_outage(
 def close_outages(session: Session, printer: Printer, at: datetime) -> None:
     """The owner stopped monitoring: a missing signal is no longer a problem."""
     for stream in (TELEMETRY, CAMERA):
-        alerts.resolve(session, outage_key(stream, printer.id), at)
+        alerts.stop_watching(session, outage_key(stream, printer.id), at)
         setattr(printer, f"{stream}_outage_open", False)
         setattr(printer, f"{stream}_good_since", None)
         setattr(printer, f"{stream}_good_at", None)
@@ -156,10 +159,26 @@ _ENDINGS = {
 }
 
 
-def attempt_ended(session: Session, attempt: Attempt, at: datetime) -> None:
-    """One alert for how the print ended. What only mattered while it ran closes."""
+def _close_while_running(session: Session, attempt: Attempt, at: datetime) -> None:
     for category in _WHILE_RUNNING:
         alerts.resolve(session, f"{category}:{attempt.id}", at)
+
+
+def print_result_noted(session: Session, actor: Actor, attempt: Attempt) -> None:
+    """The owner said how a print ended, possibly one the app still took to be running.
+
+    Safe to repeat. Closes on the printer's clock, like everything the readings raised.
+    """
+    printer = session.get(Printer, attempt.printer_id) if attempt.printer_id else None
+    at = utc_now() if printer is None else printer_signals.printer_now(printer)
+
+    _close_while_running(session, attempt, at)
+    alerts.handle_print_result(session, actor, attempt.id)
+
+
+def attempt_ended(session: Session, attempt: Attempt, at: datetime) -> None:
+    """One alert for how the print ended. What only mattered while it ran closes."""
+    _close_while_running(session, attempt, at)
 
     ending = _ENDINGS.get(AttemptState(attempt.state))
 
@@ -203,7 +222,7 @@ def _check_pause(session: Session, attempt: Attempt, observation: PrinterObserva
 
     if status == PrinterStatus.PRINTING:
         alerts.resolve(session, key, observation.observed_at)
-    elif status == PrinterStatus.PAUSED and alerts.open_alert(session, key) is None:
+    elif status == PrinterStatus.PAUSED and not alerts.is_still_there(session, key):
         _report_reading(
             session,
             attempt,
@@ -263,6 +282,10 @@ def check_readings(
         drop = before[0] - nozzle
 
     if before is not None and drop is not None and drop >= settings.temperature_drop_c:
+        # A further drop keeps the value from before the first one, or a partial recovery
+        # would pass for a full one.
+        current = alerts.open_alert(session, f"{AlertCategory.TEMPERATURE}:{attempt.id}")
+        before_c = before[0] if current is None else current.evidence["before_c"]
         _report_reading(
             session,
             attempt,
@@ -270,7 +293,7 @@ def check_readings(
             AlertCategory.TEMPERATURE,
             "Nozzle temperature dropped",
             f"Nozzle {nozzle:g} °C, down {drop:g} °C since the previous reading.",
-            {"nozzle_c": nozzle, "before_c": before[0]},
+            {"nozzle_c": nozzle, "before_c": before_c},
         )
     elif is_printing:
         _check_temperature_back(session, attempt, observation, settings)

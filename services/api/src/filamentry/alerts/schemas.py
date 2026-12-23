@@ -21,6 +21,7 @@ class AlertState(StrEnum):
 class ClosedBy(StrEnum):
     PROBLEM = "problem"
     OWNER = "owner"
+    MONITORING_PAUSED = "monitoring_paused"
 
 
 class AlertAnswer(StrEnum):

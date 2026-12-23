@@ -11,8 +11,12 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor
-from filamentry.alerts.contracts import KIND_OF_CATEGORY, AlertKind
-from filamentry.alerts.models import KindChoice
+from filamentry.alerts.contracts import (
+    KIND_OF_CATEGORY,
+    PRINT_END_CATEGORIES,
+    AlertKind,
+)
+from filamentry.alerts.models import Incident, KindChoice
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ChangedElsewhereError, InvalidInputError
 
@@ -36,6 +40,15 @@ def muted_kinds(session: Session) -> set[AlertKind]:
 
 def muted_categories(kinds: set[AlertKind]) -> list[str]:
     return [category for category, kind in KIND_OF_CATEGORY.items() if kind in kinds]
+
+
+def _has_ended(session: Session, attempt_id: UUID) -> bool:
+    """Whether the end of this print was already reported: no later event would end a mute."""
+    ended = select(Incident.id).where(
+        Incident.attempt_id == attempt_id, Incident.category.in_(PRINT_END_CATEGORIES)
+    )
+
+    return session.scalars(ended.limit(1)).first() is not None
 
 
 def set_choice(
@@ -72,6 +85,9 @@ def set_choice(
         )
     ):
         return
+
+    if attempt_id is not None and _has_ended(session, attempt_id):
+        raise InvalidInputError("That print has already ended.", code="print_already_ended")
 
     current_version = 0 if choice is None else choice.version
 

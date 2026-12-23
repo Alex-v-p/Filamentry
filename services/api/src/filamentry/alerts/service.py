@@ -13,6 +13,7 @@ from filamentry.activity import service as activity
 from filamentry.activity.contracts import APP, ActivityEvent, Actor
 from filamentry.alerts import grouping, mutes
 from filamentry.alerts.contracts import (
+    PRINT_END_CATEGORIES,
     AlertCategory,
     AlertSignal,
     OpenAlert,
@@ -76,7 +77,7 @@ def report(session: Session, signal: AlertSignal) -> ReportedAlert:
         return ReportedAlert(known_incident_id, new_finding=False, new_incident=False)
 
     # Before placing it: a failure of the print a mute waited for must show.
-    if signal.category in grouping.PRINT_END_CATEGORIES and signal.attempt_id is not None:
+    if signal.category in PRINT_END_CATEGORIES and signal.attempt_id is not None:
         mutes.end_print_mutes(session, signal.attempt_id)
 
     latest = grouping.latest_incident(session, signal.incident_key)
@@ -122,12 +123,21 @@ def resolve(
     earlier. A replayed recovery from before the current period began does not close it.
     """
     lock_incident_key(session, incident_key)
-    incident = _open_incident(session, incident_key)
+    incident = grouping.latest_incident(session, incident_key)
 
     if incident is None or incident.started_at > at:
         return
 
     period = grouping.latest_period(session, incident)
+
+    if incident.resolved_at is not None:
+        # The owner closed it while it was still there. That it has ended now is kept, so the
+        # next occurrence is told apart from this one.
+        if incident.closed_by == grouping.OWNER and period.ended_at is None:
+            period.ended_at = recovered_at or at
+
+        return
+
     period.ended_at = recovered_at or period.ended_at or at
     incident.resolved_at = at
     incident.closed_by = grouping.PROBLEM
@@ -139,6 +149,34 @@ def resolve(
         f"Ended by itself: {incident.title}.",
         f"alert.closed:{incident.id}:{at.isoformat()}",
     )
+
+
+def stop_watching(session: Session, incident_key: str, at: datetime) -> None:
+    """Nobody is looking any more: the alert closes, but the problem was not seen to end."""
+    lock_incident_key(session, incident_key)
+    incident = _open_incident(session, incident_key)
+
+    if incident is None:
+        return
+
+    # A recovery that had already begun stays as the period's end; otherwise it stays empty.
+    incident.resolved_at = at
+    incident.closed_by = grouping.MONITORING_PAUSED
+    session.flush()
+    _record(
+        session,
+        incident,
+        "alert.closed",
+        f"Closed because monitoring was paused: {incident.title}.",
+        f"alert.closed:{incident.id}:{at.isoformat()}",
+    )
+
+
+def is_still_there(session: Session, incident_key: str) -> bool:
+    """Whether the problem was reported and not seen to end since, also if the owner closed it."""
+    incident = grouping.latest_incident(session, incident_key)
+
+    return incident is not None and grouping.latest_period(session, incident).ended_at is None
 
 
 def recovering(session: Session, incident_key: str, since: datetime | None) -> None:
@@ -176,11 +214,17 @@ def report_visit(session: Session, forecast: VisitForecast) -> None:
         return
 
     lock_incident_key(session, incident_key)
-    current = open_alert(session, incident_key)
     needed_at = forecast.needed_at.isoformat()
+    evidence = {
+        "needed_at": needed_at,
+        "window_start_at": forecast.window_start_at.isoformat(),
+        "window_end_at": forecast.window_end_at.isoformat(),
+    }
 
-    # The same forecast again adds nothing.
-    if current is not None and current.evidence.get("needed_at") == needed_at:
+    # The same forecast again adds nothing, also after the owner closed its alert.
+    latest = grouping.latest_incident(session, incident_key)
+
+    if latest is not None and latest.evidence == evidence and is_still_there(session, incident_key):
         return
 
     report(
@@ -196,29 +240,34 @@ def report_visit(session: Session, forecast: VisitForecast) -> None:
             printer_id=forecast.printer_id,
             attempt_id=forecast.attempt_id,
             simulated=forecast.simulated,
-            evidence={
-                "needed_at": needed_at,
-                "window_start_at": forecast.window_start_at.isoformat(),
-                "window_end_at": forecast.window_end_at.isoformat(),
-            },
+            evidence=evidence,
         ),
     )
 
 
 def handle_print_result(session: Session, actor: Actor, attempt_id: UUID) -> None:
-    """The owner noted how a print ended: its end alerts are handled. Camera alerts stay."""
+    """The owner noted how a print ended: its end alerts are handled. Camera alerts stay.
+
+    A mute that waited for the end of this print ends too: the printer may never report it.
+    """
+    mutes.end_print_mutes(session, attempt_id)
     incidents = list(
         session.scalars(
             select(Incident).where(
                 Incident.attempt_id == attempt_id,
                 Incident.category.in_(_RESULT_CATEGORIES),
-                Incident.handled_at.is_(None),
+                Incident.result_noted_at.is_(None),
             )
         )
     )
 
     for incident in incidents:
-        incident.handled_at = utc_now()
+        incident.result_noted_at = utc_now()
+
+        if incident.handled_at is not None:
+            continue
+
+        incident.handled_at = incident.result_noted_at
         activity.record(
             session,
             ActivityEvent(

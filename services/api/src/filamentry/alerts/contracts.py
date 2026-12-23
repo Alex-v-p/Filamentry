@@ -52,6 +52,17 @@ KIND_OF_CATEGORY = {
 }
 
 
+# The categories that say a print is over.
+PRINT_END_CATEGORIES = frozenset(
+    {
+        AlertCategory.PRINTER_FAILURE,
+        AlertCategory.PRINT_FINISHED,
+        AlertCategory.PRINT_ENDED_UNKNOWN,
+        AlertCategory.PRINT_CANCELLED,
+    }
+)
+
+
 class Severity(StrEnum):
     INFO = "info"
     WARNING = "warning"
