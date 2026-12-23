@@ -102,7 +102,7 @@ def test_a_model_made_from_a_file_names_it(session: Session) -> None:
     created = library.create_model(session, OWNER, NewModel("Comb", file_name="comb <v2>.3mf"))
 
     [entry] = entries_of(session, created.model_id)
-    assert written_out(entry.detail) == "From **comb <v2>.3mf**."
+    assert written_out(entry.detail) == "From **comb <v2>.3mf**. 1 part, no estimate yet."
 
 
 def test_a_renamed_model_keeps_its_old_name_in_older_entries(session: Session, comb: UUID) -> None:

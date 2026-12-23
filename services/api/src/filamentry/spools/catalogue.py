@@ -426,7 +426,7 @@ def get_preferences(session: Session) -> SpoolPreferences:
 
 
 def update_preferences(session: Session, actor: Actor, wanted: SpoolPreferences) -> None:
-    """``wanted.version`` is the version that was read."""
+    """``wanted.version`` is the version that was read. ``actor`` is not recorded."""
     if wanted.low_stock_g is not None and exact_grams(wanted.low_stock_g, "low-stock limit") < 0:
         raise InvalidInputError("The low-stock limit cannot be less than 0 g.")
 
@@ -447,25 +447,10 @@ def update_preferences(session: Session, actor: Actor, wanted: SpoolPreferences)
         select(SpoolSettings).with_for_update().execution_options(populate_existing=True)
     ).one()
     row.check_version(wanted.version)
-    before_g = row.low_stock_g
 
-    if before_g == wanted.low_stock_g:
+    if row.low_stock_g == wanted.low_stock_g:
         return
 
+    # No entry in the history: no screen has this setting (D9).
     row.low_stock_g = wanted.low_stock_g
     session.flush()
-    words = history_text.low_stock_changed(before_g, wanted.low_stock_g)
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=actor,
-            action="spool_settings.updated",
-            target_type="spool_settings",
-            target_id=None,
-            sentence=words.sentence,
-            detail=words.detail,
-            changes={"low_stock_g": grams_change(before_g, wanted.low_stock_g)},
-            undo=history.while_unchanged(history.LOW_STOCK),
-            ends_undo=history.changed(history.LOW_STOCK),
-        ),
-    )

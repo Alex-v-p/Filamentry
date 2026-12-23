@@ -216,7 +216,7 @@ def update_revision(
         changed_values.append(part_value(part.id, "preferred"))
 
     item = revision_item(model, part, revision)
-    words = _update_words(_owner(model, part), old_label, label, changes)
+    words = _update_words(_owner(model, part), old_label, label, changes, loses_preference)
     log(
         session,
         actor,
@@ -229,12 +229,19 @@ def update_revision(
         changes=changes,
         facts={"was_preferred": loses_preference},
         changed_values=changed_values,
+        # A deleted revision is brought back on the model, and one that was brought back is
+        # deleted there.
+        can_undo="archived" not in changes,
     )
     reindex(session, model.id)
 
 
 def _update_words(
-    owner: Wording, old_label: str, label: str, changes: Mapping[str, Mapping[str, Any]]
+    owner: Wording,
+    old_label: str,
+    label: str,
+    changes: Mapping[str, Mapping[str, Any]],
+    was_in_use: bool,
 ) -> Words:
     if len(changes) > 1:
         in_words = [_in_words(field, values) for field, values in changes.items()]
@@ -247,7 +254,7 @@ def _update_words(
         return history_text.revision_renamed(owner, old_label, label)
 
     if field == "archived":
-        return history_text.revision_archived(owner, label, values["to"])
+        return history_text.revision_archived(owner, label, values["to"], was_in_use=was_in_use)
 
     return history_text.revision_note_changed(owner, label, _in_words(field, values))
 
@@ -256,7 +263,7 @@ def _in_words(field: str, values: Mapping[str, Any]) -> FieldChange:
     old, new = values["from"], values["to"]
 
     if field == "archived":
-        return FieldChange("archived", "Yes" if old else "No", "yes" if new else "no")
+        return FieldChange("deleted", "Yes" if old else "No", "yes" if new else "no")
 
     return FieldChange("name" if field == "label" else "note", old, new)
 

@@ -50,9 +50,6 @@ def usage(attempt_id: UUID) -> str:
     return f"print.usage:{attempt_id}"
 
 
-LOW_STOCK = "setting:spools.low_stock_g"
-
-
 def while_unchanged(*values: str) -> UndoRule:
     """Can be undone as long as these are still what the entry made of them."""
     return UndoRule(possible=True, depends_on=values)

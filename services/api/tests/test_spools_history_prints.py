@@ -18,13 +18,12 @@ from filamentry.activity.contracts import (
     UndoAvailability,
 )
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import PrintChanges, ReservationLine, Settlement, UsageLine
+from filamentry.spools.contracts import PrintChanges, Settlement, UsageLine
 from tests.test_activity_sentences_support import check_entry, the_entry
 from tests.test_spools_support import (
     AFTER_PRINT,
     PRINT_TIMES,
     add_spool,
-    count_events,
     hold,
     reserve,
     used,
@@ -32,8 +31,6 @@ from tests.test_spools_support import (
 )
 
 pytestmark = pytest.mark.postgres
-
-ENCLOSURE = LinkedItem("model", uuid4(), "NAS enclosure")
 
 
 @pytest.fixture
@@ -73,145 +70,6 @@ def _settle(
     return spools.settle_attempt(session, actor, settlement).changed
 
 
-# --- Reserving ----------------------------------------------------------------------------------
-
-
-def _accept(
-    session: Session,
-    lines: Sequence[ReservationLine],
-    release: Sequence[UUID] = (),
-    models: Sequence[LinkedItem] = (),
-) -> None:
-    spools.replace_reservations(session, OWNER, release_runs=release, reserve=lines, models=models)
-
-
-def test_a_plan_is_one_entry_with_a_sentence_for_each_spool(
-    session: Session, black: UUID, white: UUID
-) -> None:
-    lines = [hold(white, uuid4(), 94) for _ in range(5)]
-    lines += [hold(white, uuid4(), 95), hold(black, lines[0].planned_run_id, 8, 5, 2)]
-    _accept(session, lines, models=[ENCLOSURE])
-    _accept(session, lines, models=[ENCLOSURE])
-
-    check_entry(
-        the_entry(session, "reservation.created"),
-        reads="Reserved 573 g for six plates of [NAS enclosure]",
-        under="8 g [Black B B-01] and 565 g [White W-01].",
-        linked={black, white, ENCLOSURE.id, *(line.planned_run_id for line in lines)},
-        own={
-            white: ("You reserved 565 g", "For six plates of [NAS enclosure]"),
-            black: ("You reserved 8 g", "For one plate of [NAS enclosure]"),
-        },
-    )
-
-
-def test_one_plate_is_called_by_its_name(session: Session, black: UUID) -> None:
-    run_id = uuid4()
-    _accept(session, [hold(black, run_id)])
-    _accept(session, [], release=[run_id])
-
-    check_entry(
-        the_entry(session, "reservation.created"),
-        reads="Reserved 150 g for [Plate 06]",
-        under="150 g [Black B B-01].",
-        own={black: ("You reserved 150 g", "For [Plate 06]")},
-    )
-    check_entry(
-        the_entry(session, "reservation.released"),
-        reads="Ended the reservation for [Plate 06]",
-        under="150 g [Black B B-01] is free again.",
-        linked={black, run_id},
-        own={black: ("You released 150 g", "For [Plate 06]")},
-    )
-
-
-def test_a_new_plan_is_one_entry_and_not_a_release_and_a_reservation(
-    session: Session, black: UUID, white: UUID
-) -> None:
-    kept, old, new = hold(white, uuid4(), 100), hold(black, uuid4()), hold(black, uuid4(), 120)
-    _accept(session, [kept, old])
-    _accept(session, [kept, new], release=[kept.planned_run_id, old.planned_run_id])
-
-    check_entry(
-        the_entry(session, "reservation.changed"),
-        reads="Changed the reservation for two plates",
-        under="Reserved 250 g to 220 g: 120 g [Black B B-01] and 100 g [White W-01].",
-        linked={old.planned_run_id, new.planned_run_id},
-        own={
-            black: (
-                "You changed what is reserved from 150 g to 120 g",
-                "For [Plate 06]",
-            )
-        },
-    )
-    assert count_events(session, "reservation.released") == 0
-
-
-def test_an_ended_print_keeps_its_filament(session: Session, black: UUID) -> None:
-    run_id = uuid4()
-    reserve(session, hold(black, run_id))
-    spools.await_settlement(session, run_id, PRINT_TIMES)
-    spools.await_settlement(session, run_id, PRINT_TIMES)
-    entry = the_entry(session, "reservation.awaiting_usage")
-
-    check_entry(
-        entry,
-        reads="Kept the reservation for [Plate 06]",
-        under="150 g [Black B B-01]. It ended, and what it used isn't confirmed yet.",
-        linked={black, run_id},
-        own={black: ("Filamentry kept 150 g reserved", "For [Plate 06]")},
-    )
-    assert entry.actor_type is APP.type
-
-
-def test_matching_a_confirmed_print_and_undoing_it(session: Session, black: UUID) -> None:
-    run_id, attempt_id = uuid4(), uuid4()
-    reserve(session, hold(black, run_id, 100))
-    _settle(session, attempt_id, [used(black, 44)])
-    spools.link_run(session, attempt_id, run_id)
-    spools.unlink_run(session, attempt_id, run_id)
-
-    check_entry(
-        the_entry(session, "reservation.closed"),
-        reads="Ended the reservation for [Plate 06]",
-        under="100 g [Black B B-01]. The print is confirmed.",
-        linked={black, run_id, attempt_id},
-        own={black: ("Filamentry ended the reservation of 100 g", "For [Plate 06]")},
-    )
-    check_entry(
-        the_entry(session, "reservation.restored"),
-        reads="Reserved filament for [Plate 06] again",
-        under="100 g [Black B B-01]. The print was unlinked from it.",
-        linked={black, run_id, attempt_id},
-        own={black: ("Filamentry reserved 100 g again", "For [Plate 06]")},
-    )
-
-
-def test_matching_a_print_with_unknown_grams_ends_nothing(session: Session, black: UUID) -> None:
-    run_id, attempt_id = uuid4(), uuid4()
-    reserve(session, hold(black, run_id, 100))
-    _settle(session, attempt_id, [used(black, None)])
-    spools.link_run(session, attempt_id, run_id)
-
-    check_entry(
-        the_entry(session, "reservation.closed"),
-        reads="Kept the reservation for [Plate 06]",
-        under="100 g [Black B B-01] stays reserved, because what it used is unknown.",
-        own={black: ("Filamentry kept 100 g reserved", "For [Plate 06]")},
-    )
-
-
-def test_several_spools_stay_reserved(session: Session, black: UUID, white: UUID) -> None:
-    run_id, attempt_id = uuid4(), uuid4()
-    reserve(session, hold(black, run_id, 100), hold(white, run_id, 9, 5, 2))
-    _settle(session, attempt_id, [used(black, None), used(white, None, 2)])
-    spools.link_run(session, attempt_id, run_id)
-
-    assert the_entry(session, "reservation.closed").summary.endswith(
-        "100 g Black B B-01 and 9 g White W-01 stay reserved, because what it used is unknown."
-    )
-
-
 # --- Confirming ---------------------------------------------------------------------------------
 
 
@@ -237,7 +95,6 @@ def test_confirming_names_every_spool_and_the_one_that_was_not_used(
             ),
         },
     )
-    assert count_events(session, "reservation.closed") == 0
 
 
 def test_unknown_grams_and_an_unknown_spool_are_said_and_never_0(
@@ -334,8 +191,7 @@ def test_a_correction_to_unknown_says_that_filament_is_reserved_again(
         the_entry(session, "ledger.corrected"),
         reads="Corrected the print [Two-tone label]",
         under="135 g of [Black B B-01] to an unknown amount of [Black B B-01] and 5 g of an"
-        " unknown spool. 150 g [Black B B-01] and 9 g [White W-01] are reserved again, because"
-        " what it used is unknown.",
+        " unknown spool. 150 g [Black B B-01] and 9 g [White W-01] are reserved again.",
         own={
             black: (
                 "You corrected the print [Two-tone label]",
@@ -450,13 +306,11 @@ def test_a_correction_that_a_weighing_already_contains(session: Session, black: 
 
 
 @pytest.mark.parametrize(("actor", "sample"), [(OWNER, False), (APP, True)])
-def test_a_simulated_print_says_that_no_spool_changed(
+def test_a_simulated_print_stores_no_sentence_about_the_spools(
     session: Session, black: UUID, actor: Actor, sample: bool
 ) -> None:
     _settle(session, uuid4(), [used(black, 22)], simulated=True, actor=actor)
     entry = the_entry(session, "ledger.simulated")
 
-    assert entry.summary.endswith(
-        "22 g of Black B B-01 used. A simulated print, so no spool changed."
-    )
+    assert entry.summary.endswith("22 g of Black B B-01 used.")
     assert entry.sample is sample

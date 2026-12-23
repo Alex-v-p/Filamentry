@@ -95,7 +95,6 @@ def test_accepting_the_same_plan_again_changes_nothing(session: Session) -> None
 
     assert balance(session, black_b) == (158, 150, 8)
     assert stock_of(session, black_b).stock_revision == revision
-    assert count_events(session, "reservation.created") == 1
 
 
 def test_a_spool_of_unknown_amount_cannot_be_reserved(session: Session) -> None:

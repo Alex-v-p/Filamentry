@@ -65,7 +65,7 @@ def test_a_merge_that_brings_the_revision_in_use(session: Session, enclosure: En
 
     merged = the_entry(session, "part.merged")
     assert written_out(merged.detail) == (
-        "Revision 1 is now 1 (Rail). Revision 1 (Rail) is now the one in use in [Frame]."
+        "Revision 1 is now called 1 (Rail). Revision 1 (Rail) is now the one in use in [Frame]."
     )
     assert merged.changes["preferred"] == {
         "from": {str(rail): str(rail_1), str(frame): None},
@@ -90,7 +90,7 @@ def test_a_merge_leaves_the_revision_in_use_of_the_other_part(
     library.merge_parts(session, OWNER, enclosure.rail, enclosure.frame)
 
     assert written_out(the_entry(session, "part.merged").detail) == (
-        "Revision 1 is now 1 (Rail). Revision 1 (Rail) is no longer in use."
+        "Revision 1 is now called 1 (Rail). Revision 1 (Rail) is no longer in use."
     )
     assert not can_undo(session, enclosure.rail, chosen_rail)
     assert can_undo(session, enclosure.frame, chosen_frame)

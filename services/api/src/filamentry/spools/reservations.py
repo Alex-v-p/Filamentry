@@ -1,19 +1,20 @@
 """Promising filament to planned runs, and taking it back while nothing has been printed."""
 
 from collections.abc import Iterable, Mapping, Sequence
-from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor, LinkedItem
+from filamentry.activity.contracts import Actor, LinkedItem
 from filamentry.core.errors import ConflictError, InvalidInputError
-from filamentry.spools import history_text
-from filamentry.spools.balance import ZERO
-from filamentry.spools.contracts import Reservation, ReservationLine, ReservationState
-from filamentry.spools.history_text import HeldFilament
-from filamentry.spools.inputs import grams_change, not_negative_grams
+from filamentry.spools import history_reservation_text
+from filamentry.spools.contracts import (
+    Reservation,
+    ReservationLine,
+    ReservationNote,
+    ReservationState,
+)
+from filamentry.spools.inputs import not_negative_grams
 from filamentry.spools.models import ReservationRow, Spool
 from filamentry.spools.reservation_rows import held_filament, lock_runs, rows_of_runs, to_line
 from filamentry.spools.stock import (
@@ -52,7 +53,7 @@ def replace_reservations(
     reserve: Sequence[ReservationLine],
     expected_revisions: Mapping[UUID, int] | None = None,
     models: Sequence[LinkedItem] = (),
-) -> None:
+) -> ReservationNote:
     """Releases and reserves in one step: everything succeeds, or nothing changes.
 
     ``expected_revisions`` holds ``SpoolStock.stock_revision`` per spool as it was in the preview
@@ -65,12 +66,13 @@ def replace_reservations(
     already held exactly like this stays as it is, so repeating the call without revisions changes
     nothing.
 
-    ``models`` are what the plates belong to, for the history: "six plates of NAS enclosure".
+    Writes no history: the note is for the caller's entry about the plan. ``models`` are what the
+    plates belong to, for that note: "six plates of NAS enclosure".
     """
     _check_lines(reserve)
 
     with session.begin_nested():
-        _replace(session, actor, release_runs, reserve, expected_revisions or {}, models)
+        return _replace(session, actor, release_runs, reserve, expected_revisions or {}, models)
 
 
 def _replace(
@@ -80,7 +82,7 @@ def _replace(
     reserve: Sequence[ReservationLine],
     expected_revisions: Mapping[UUID, int],
     models: Sequence[LinkedItem],
-) -> None:
+) -> ReservationNote:
     reserved_runs = {line.planned_run_id for line in reserve}
     lock_runs(session, {*release_runs, *reserved_runs})
 
@@ -115,7 +117,9 @@ def _replace(
     _refuse_changed_stock(spools, expected_revisions)
 
     if not to_release and not to_reserve:
-        return
+        unchanged = held_filament(session, [held[key] for key in kept])
+
+        return history_reservation_text.plan_note(actor, unchanged, unchanged, models)
 
     for line in reserve:
         refuse_retired(spools[line.spool_id])
@@ -136,7 +140,8 @@ def _replace(
     mark_stock_changed(session, {row.spool_id for row in [*to_release, *added]})
 
     after = held_filament(session, [*added, *(held[key] for key in kept)])
-    _record_change(session, actor, before, after, models)
+
+    return history_reservation_text.plan_note(actor, before, after, models)
 
 
 def _check_lines(lines: Sequence[ReservationLine]) -> None:
@@ -182,42 +187,6 @@ def _refuse_changed_stock(spools: Mapping[UUID, Spool], expected: Mapping[UUID, 
             code="stock_changed",
             context={"spool_ids": [str(spool.id) for spool in changed]},
         )
-
-
-def _record_change(
-    session: Session,
-    actor: Actor,
-    before: Sequence[HeldFilament],
-    after: Sequence[HeldFilament],
-    models: Sequence[LinkedItem],
-) -> None:
-    """One entry for the whole step; each spool shows its own part of it."""
-    if not after:
-        action = "reservation.released"
-    elif not before:
-        action = "reservation.created"
-    else:
-        action = "reservation.changed"
-
-    words = history_text.reservations_changed(actor, before, after, models)
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=actor,
-            action=action,
-            target_type="reservation",
-            target_id=None,
-            sentence=words.sentence,
-            detail=words.detail,
-            items=words.items,
-            changes={"reserved_g": grams_change(_total(before), _total(after))},
-        ),
-    )
-
-
-def _total(held: Sequence[HeldFilament]) -> Decimal | None:
-    """None: these planned prints had, or have, no reservation."""
-    return sum((one.grams for one in held), ZERO) if held else None
 
 
 type _Key = tuple[UUID, UUID, int | None]

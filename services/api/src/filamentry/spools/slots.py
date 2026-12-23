@@ -124,8 +124,13 @@ def assign_slot(session: Session, actor: Actor, change: SlotChange) -> SlotChang
         ],
     )
 
+    facts = {}
+
     if before.known and before.spool is move.after.spool:
-        words = history_text.slot_start_changed(actor, move)
+        words = history_text.slot_start_changed(actor, move, change.moves_print)
+
+        if change.moves_print is not None:
+            facts["moved_attempt_id"] = str(change.moves_print.id)
     else:
         words = history_text.slot_changed(actor, move)
 
@@ -140,6 +145,7 @@ def assign_slot(session: Session, actor: Actor, change: SlotChange) -> SlotChang
         items=_with_others(words.items, called),
         moved=[one for one in (before.spool, spool) if one is not None],
         left=elsewhere,
+        facts=facts,
     )
 
     return SlotChangeResult(
@@ -376,6 +382,7 @@ def _record_change(
     items: tuple[LinkedItem, ...],
     moved: Sequence[Spool],
     left: Sequence[SlotInterval] = (),
+    facts: Mapping[str, str] | None = None,
 ) -> None:
     """``moved``: the spools that are in another place now. ``left``: what was recorded for the
     spool in other slots."""
@@ -407,7 +414,11 @@ def _record_change(
                     move.before.since and move.before.since.isoformat(), move.since.isoformat()
                 ),
             },
-            facts={"slot_kind": change.slot_kind.value, "channel": change.channel},
+            facts={
+                "slot_kind": change.slot_kind.value,
+                "channel": change.channel,
+                **(facts or {}),
+            },
             undo=history.while_unchanged(*values),
             ends_undo=history.changed(*values),
         ),

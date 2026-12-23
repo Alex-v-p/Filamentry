@@ -1,7 +1,7 @@
 """Every sentence the library writes into the history, in one place.
 
-Each one reads like its row in docs/design/D9.md, "What is written down". A kind without a row there
-is marked "No row in D9". What stands between the braces is data; see ``activity/sentences.py``.
+Each one reads like its row in docs/design/D9.md, "What is written down". What stands between the
+braces is data; see ``activity/sentences.py``.
 
 A model's own history shows the same sentence, starting with who did it and without the name of the
 model ("You added a note"). ``records.log`` makes that from the sentence. ``in_model`` holds other
@@ -37,10 +37,10 @@ class Words:
 
 
 FIT_WORDS = {
-    FitResult.UNTESTED: "Not tried",
+    FitResult.UNTESTED: "Not checked",
     FitResult.FIT_CONFIRMED: "Fits",
     FitResult.POOR_FIT: "Poor fit",
-    FitResult.FAILED: "Failed",
+    FitResult.FAILED: "Print failed",
 }
 
 KIND_WORDS = {
@@ -130,7 +130,8 @@ def model_added(model: LinkedItem, *, file_name: str | None, has_link: bool) -> 
     detail: Wording | None = None
 
     if file_name is not None:
-        detail = t"From {NamePart(file_name)}."
+        # A model that was just added has its one part, and nothing was sliced yet.
+        detail = t"From {NamePart(file_name)}. 1 part, no estimate yet."
     elif has_link:
         detail = "From a link, no file yet."
 
@@ -188,7 +189,6 @@ def _tags_sentence(target: Wording, added: Sequence[str], removed: Sequence[str]
     if not added:
         return t"Removed {_tags(removed)} from {target}"
 
-    # No row in D9: a bulk change can do both.
     return t"Changed the tags of {target}"
 
 
@@ -226,7 +226,6 @@ def tag_kept(model: LinkedItem, label: str, kept: bool) -> Words:
     if kept:
         return Words(sentence=t'Kept the tag "{label}" of {model} as your own')
 
-    # No row in D9.
     return Words(sentence=t'Stopped keeping the tag "{label}" of {model} as your own')
 
 
@@ -261,7 +260,6 @@ def _collections_sentence(
     if not added:
         return t"Removed {target} from {list(removed)}"
 
-    # No row in D9: one save can do both.
     return t"Changed the collections of {target}"
 
 
@@ -338,15 +336,15 @@ def part_added(model: LinkedItem, part: LinkedItem, first_part: LinkedItem | Non
     """``first_part`` is the model's only part so far, when it got its name on the way."""
     return Words(
         sentence=t"Added the part {part} to {model}",
-        # No row in D9.
-        detail=None if first_part is None else t"The part it already had is now {first_part}.",
+        detail=None
+        if first_part is None
+        else t"The part it already had is now called {first_part}.",
     )
 
 
 def part_renamed(model: LinkedItem, part: LinkedItem, old_name: str | None) -> Words:
     if old_name is None:
-        # No row in D9.
-        return Words(sentence=t"Named the first part of {model} {part}")
+        return Words(sentence=t"Gave the first part of {model} the name {part}")
 
     return Words(sentence=t"Renamed the part {NamePart(old_name)} to {part} in {model}")
 
@@ -364,9 +362,9 @@ def part_quantity_changed(part: LinkedItem, change: FieldChange) -> Words:
     )
 
 
-def part_kind_changed(owner: Wording, change: FieldChange) -> Words:
-    # No row in D9.
-    return Words(sentence=t"Changed the kind of {owner}", detail=_only_value(change))
+def part_purpose_changed(part: LinkedItem, change: FieldChange) -> Words:
+    """``part`` is the model itself when its only part has no name."""
+    return Words(sentence=t"Changed the purpose of {part}", detail=_only_value(change))
 
 
 def part_archived(model: LinkedItem, part: LinkedItem, archived: bool) -> Words:
@@ -377,13 +375,12 @@ def part_archived(model: LinkedItem, part: LinkedItem, archived: bool) -> Words:
     )
 
 
-def part_details_changed(owner: Wording, changes: Sequence[FieldChange]) -> Words:
-    # No row in D9 for several values of one part; as for a model.
-    return Words(sentence=t"Changed {len(changes)} details of {owner}", detail=_per_field(changes))
+def part_details_changed(part: LinkedItem, changes: Sequence[FieldChange]) -> Words:
+    """``part`` is the model itself when its only part has no name."""
+    return Words(sentence=t"Changed {len(changes)} details of {part}", detail=_per_field(changes))
 
 
 def parts_reordered(model: LinkedItem, parts: Sequence[LinkedItem]) -> Words:
-    # No row in D9.
     return Words(
         sentence=t"Changed the order of the parts of {model}", detail=t"Now {list(parts)}."
     )
@@ -402,8 +399,7 @@ class MoveEffects:
 
 
 def _move_lines(target: LinkedItem, effects: MoveEffects) -> list[Template]:
-    # No row in D9.
-    lines = [t"Revision {old} is now {new}." for old, new in effects.renamed]
+    lines = [t"Revision {old} is now called {new}." for old, new in effects.renamed]
 
     if effects.in_use is not None:
         lines.append(t"Revision {effects.in_use} is now the one in use in {target}.")
@@ -475,17 +471,18 @@ def revision_note_changed(owner: Wording, label: str, change: FieldChange) -> Wo
     return Words(sentence=sentence, detail=_only_value(change))
 
 
-def revision_archived(owner: Wording, label: str, archived: bool) -> Words:
-    # No row in D9: a revision is archived here, never deleted.
+def revision_archived(owner: Wording, label: str, archived: bool, *, was_in_use: bool) -> Words:
+    """The owner calls archiving a revision deleting it; the record itself is kept."""
+    if not archived:
+        return Words(sentence=t"Brought back revision {label} of {owner}")
+
     return Words(
-        sentence=t"Archived revision {label} of {owner}"
-        if archived
-        else t"Put back revision {label} of {owner}"
+        sentence=t"Deleted revision {label} of {owner}",
+        detail=t"Revision {label} is no longer in use." if was_in_use else None,
     )
 
 
 def revision_details_changed(owner: Wording, label: str, changes: Sequence[FieldChange]) -> Words:
-    # No row in D9 for several values of one revision; as for a model.
     return Words(
         sentence=t"Changed {len(changes)} details of revision {label} of {owner}",
         detail=_per_field(changes),
@@ -500,8 +497,7 @@ def revision_in_use(owner: Wording, label: str, old_label: str | None) -> Words:
 
 
 def revision_not_in_use(owner: Wording, label: str) -> Words:
-    # No row in D9.
-    return Words(sentence=t"Set revision {label} of {owner} as no longer in use")
+    return Words(sentence=t"Took revision {label} of {owner} out of use")
 
 
 def fit_set(owner: Wording, label: str, old: FitResult, new: FitResult) -> Words:
@@ -514,7 +510,7 @@ def fit_set(owner: Wording, label: str, old: FitResult, new: FitResult) -> Words
 def fit_noted(
     owner: Wording, label: str, verdict: FitResult, noted_on: date, now: FitResult
 ) -> Words:
-    """No row in D9: a verdict that leaves the fit as it is, such as one with an older date."""
+    """A verdict that leaves the fit as it is, such as one with an older date."""
     day = f"{noted_on.day} {noted_on:%B %Y}"
 
     return Words(
@@ -529,8 +525,9 @@ def fit_noted(
 def print_logged(
     owner: Wording, label: str, outcome: PrintOutcome, *, grams: Decimal | None, filament: str
 ) -> Words:
-    """No row in D9 names the revision here; the rest is the row "logged by hand"."""
-    used = "" if grams is None else f" {grams:f} g{f' of {filament}' if filament else ''}."
+    """The row "logged by hand"."""
+    of_what = f" of {filament}" if filament else ""
+    used = " Grams unknown." if grams is None else f" {grams:f} g{of_what}."
 
     return Words(
         sentence=t"Logged a print of {owner}, revision {label}",
