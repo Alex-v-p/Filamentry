@@ -1,8 +1,17 @@
-import { Injectable, Injector, effect, inject, signal, untracked } from '@angular/core';
+import {
+  DOCUMENT,
+  DestroyRef,
+  Injectable,
+  Injector,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 
 import { randomId } from '../api/random-id';
 import { SessionStore } from '../auth/session-store';
-import type { KeptSave } from './kept-save';
+import { KeptSave, isKeptSave } from './kept-save';
 
 /** Everything typed that a tab keeps starts with one of these. */
 export type KeptKind = 'filamentry.draft.' | 'filamentry.unsettled.';
@@ -12,7 +21,12 @@ const KINDS: readonly KeptKind[] = ['filamentry.draft.', 'filamentry.unsettled.'
 /** Shared by all tabs; says nothing but that somebody signed out since. */
 const SIGN_OUT_MARK = 'filamentry.last-sign-out';
 
+/** Raise it when what is kept gets another shape: the older texts are then removed. */
+const FORMAT = 1;
+
 interface Stamped {
+  format: number;
+
   /** The last sign-out before it was kept. */
   mark: string;
   value: unknown;
@@ -30,9 +44,13 @@ export class TabStorage {
   /** Null: without the mark nobody could tell that somebody signed out, so nothing is kept. */
   private mark = readMark();
 
+  private readonly document = inject(DOCUMENT);
+
   private followsSession = false;
 
-  private unclaimed: KeptSave[];
+  private stopListening: () => void = () => undefined;
+
+  private unclaimed: KeptSave[] = [];
 
   private readonly timesSignedOutElsewhere = signal(0);
 
@@ -40,8 +58,18 @@ export class TabStorage {
   readonly signedOutElsewhere = this.timesSignedOutElsewhere.asReadonly();
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => this.stopListening());
     this.removeOld();
-    this.unclaimed = this.readAll('filamentry.unsettled.');
+
+    for (const key of keptKeys('filamentry.unsettled.')) {
+      const kept = this.readItem(key);
+
+      if (isKeptSave(kept)) {
+        this.unclaimed.push(kept);
+      } else {
+        remove(key);
+      }
+    }
   }
 
   keep(kind: KeptKind, id: string, value: unknown): void {
@@ -50,22 +78,18 @@ export class TabStorage {
     }
 
     try {
-      const stamped: Stamped = { mark: this.mark, value };
+      const stamped: Stamped = { format: FORMAT, mark: this.mark, value };
 
       sessionStorage.setItem(kind + id, JSON.stringify(stamped));
     } catch {
-      // Storage can be blocked or full. The page itself still holds everything.
+      // Storage can be blocked or full. The page itself still holds everything. The older text would
+      // come back as something that isn't saved.
+      remove(kind + id);
     }
   }
 
-  read<Value>(kind: KeptKind, id: string): Value | null {
-    return this.readItem(kind + id) as Value | null;
-  }
-
-  private readAll<Value>(kind: KeptKind): Value[] {
-    return keptKeys(kind)
-      .map((key) => this.readItem(key) as Value | null)
-      .filter((value) => value !== null);
+  read(kind: KeptKind, id: string): unknown {
+    return this.readItem(kind + id);
   }
 
   /**
@@ -119,6 +143,20 @@ export class TabStorage {
       },
       { injector: this.injector },
     );
+
+    // A tab that slept heard nothing when somebody signed out and in again elsewhere meanwhile.
+    const compareWhenAwake = () => {
+      if (!this.document.hidden && untracked(state) === 'signed_in') {
+        this.compareMarks();
+      }
+    };
+
+    this.document.addEventListener('visibilitychange', compareWhenAwake);
+    this.document.defaultView?.addEventListener('pageshow', compareWhenAwake);
+    this.stopListening = () => {
+      this.document.removeEventListener('visibilitychange', compareWhenAwake);
+      this.document.defaultView?.removeEventListener('pageshow', compareWhenAwake);
+    };
   }
 
   private compareMarks(): void {
@@ -142,7 +180,10 @@ export class TabStorage {
     try {
       const stamped = JSON.parse(sessionStorage.getItem(key) ?? 'null') as Stamped | null;
 
-      return stamped && this.mark !== null && stamped.mark === this.mark ? stamped.value : null;
+      const isCurrent =
+        this.mark !== null && stamped?.format === FORMAT && stamped.mark === this.mark;
+
+      return isCurrent ? (stamped.value ?? null) : null;
     } catch {
       return null;
     }

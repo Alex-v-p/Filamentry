@@ -3,6 +3,7 @@ import { KeptSave, keptProblem } from '../../../../core/saves/kept-save';
 import { ClosedForm } from '../../../../core/saves/pending-saves';
 import type { AnsweredQuestion } from './conflict-question';
 import { EditFormOptions, LoadedRecord } from './edit-form-types';
+import type { KeptKeys } from './form-keys';
 import {
   FormDraft,
   KeptAttempt,
@@ -31,7 +32,7 @@ export interface UnsettledForm<Model, Saved> {
   base: LoadedRecord<Model>;
   answered: AnsweredQuestion<Model> | null;
   missing: readonly string[];
-  endedKey: string | null;
+  keys: KeptKeys;
 
   /** Null when the values are other ones by now than those that were sent. */
   open: OpenSave<Model, Saved> | null;
@@ -76,7 +77,7 @@ export function keptSaveOf<Model extends object, Saved>(
   address: string,
 ): KeptSave {
   const { fields, whenClosed } = options;
-  const { open, problem, endedKey } = form;
+  const { open, problem, keys } = form;
   const shown = shownValues(form);
   const words = wordsOf(options, form);
 
@@ -85,7 +86,7 @@ export function keptSaveOf<Model extends object, Saved>(
     doing: whenClosed.doing?.(shown) ?? `saving ${words.name}`,
     savedText: whenClosed.savedText?.(shown) ?? `${capitalised(words.name)} saved`,
     address: whenClosed.address ?? address,
-    key: open?.save.key ?? endedKey ?? '',
+    key: open?.save.key ?? keys.root,
     problem: problem && keptProblem(problem),
     contents: {
       draft: draftOf(fields, form, 'storage'),

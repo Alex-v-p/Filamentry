@@ -1,7 +1,6 @@
 import { computed, signal, untracked } from '@angular/core';
 import { Observable, defer, firstValueFrom } from 'rxjs';
 
-import { RequestKey } from '../../../../core/api/idempotency';
 import { ApiProblem } from '../../../../core/api/problem';
 import { withAnswerLimit } from '../../../../core/saves/answer-limit';
 import { PendingSaves } from '../../../../core/saves/pending-saves';
@@ -9,7 +8,6 @@ import {
   changedOnce,
   isStale,
   keepsChanging,
-  keyAfter,
   needsSignIn,
 } from '../../../../core/saves/save-rules';
 import { SaveEnd, TrackedSave } from '../../../../core/saves/tracked-save';
@@ -21,6 +19,8 @@ import {
   SaveOutcome,
   SaveRequest,
 } from './edit-form-types';
+import { FormKeys } from './form-keys';
+import { hasSecrets } from './kept-values';
 import { isSame, keysOf } from './merge';
 
 export interface SaveAttempt<Model> extends LoadedRecord<Model> {
@@ -84,15 +84,13 @@ const MOST_REFUSALS = 4;
  * through all of that. It changes nothing in the form itself.
  */
 export class SaveRun<Model extends object, Saved> {
-  private readonly key = new RequestKey();
+  readonly keys = new FormKeys();
 
   private readonly current = signal<OpenSave<Model, Saved> | null>(null);
 
   private readonly isSaving = signal(false);
 
   private readonly lastRefused = signal<RefusedSave<Model, Saved> | null>(null);
-
-  private endedKey: string | null = null;
 
   /** The answer to the current save, worked out once, whoever finds it. */
   private settled: Promise<SaveOutcome> = Promise.resolve('busy');
@@ -172,15 +170,6 @@ export class SaveRun<Model extends object, Saved> {
     this.resume(open);
   }
 
-  get lastEndedKey(): string | null {
-    return this.endedKey;
-  }
-
-  /** The key that ended last, from before the form closed. */
-  goOnAfter(endedKey: string | null): void {
-    this.endedKey = endedKey;
-  }
-
   /** The form closes, and its save goes on without it; or the save was forgotten. */
   release(): OpenSave<Model, Saved> | null {
     const open = this.current();
@@ -194,13 +183,14 @@ export class SaveRun<Model extends object, Saved> {
 
   /** The next save is about something else, or starts from a record that was just read. */
   startOver(): void {
-    this.key.reset();
-    this.endedKey = null;
+    this.keys.startOver();
     this.lastRefused.set(null);
   }
 
   private start(attempt: SaveAttempt<Model>): Promise<SaveOutcome> {
-    const key = this.nextKey(attempt);
+    // Nothing may be made from a password, and without it other values would get the same key.
+    const isSecret = hasSecrets(this.options.fields, attempt.values);
+    const key = this.keys.keyFor(isSecret ? null : this.requestOf(attempt));
     const save = this.pending.start<Saved>({ key, ...this.requestFor(attempt, true) });
     const open = { attempt, save };
 
@@ -241,8 +231,6 @@ export class SaveRun<Model extends object, Saved> {
       return 'busy';
     }
 
-    this.key.reset();
-
     if (end.kind === 'done') {
       return this.finish({ kind: 'saved', saved: end.saved as Saved, attempt });
     }
@@ -253,11 +241,11 @@ export class SaveRun<Model extends object, Saved> {
 
     const { problem } = end;
 
-    this.endedKey = save.key;
     this.lastRefused.set({ ...open, problem });
 
-    if (needsSignIn(problem)) {
-      this.waitForSignIn(open);
+    // The server didn't look at it then, so the same values keep their key.
+    if (!needsSignIn(problem)) {
+      this.keys.end(save.key);
     }
 
     const { readCurrent, neverCombines } = this.options;
@@ -328,27 +316,6 @@ export class SaveRun<Model extends object, Saved> {
     this.isSaving.set(false);
 
     return this.events.ended(result, isLate);
-  }
-
-  /** The server didn't look at it. The same values keep their key; other values get the next one. */
-  private waitForSignIn({ attempt, save }: OpenSave<Model, Saved>): void {
-    this.key.restore(save.key, this.requestOf(attempt));
-  }
-
-  /** After a key that ended the next one follows from it: a copy of this tab gets the same. */
-  private nextKey(attempt: SaveAttempt<Model>): string {
-    const request = this.requestOf(attempt);
-    const key = this.key.keyFor(request);
-
-    if (this.endedKey === null || key === this.endedKey) {
-      return key;
-    }
-
-    const next = keyAfter(this.endedKey);
-
-    this.key.restore(next, request);
-
-    return next;
   }
 
   private requestFor(attempt: SaveAttempt<Model>, canRepeat: boolean) {

@@ -1,7 +1,6 @@
 import { Signal, effect, inject, untracked } from '@angular/core';
 import { Router } from '@angular/router';
 
-import { randomId } from '../../../../core/api/random-id';
 import { PendingSaves } from '../../../../core/saves/pending-saves';
 import { UnsettledForm, closedForm, keptSaveOf } from './closed-form';
 import { EditFormOptions } from './edit-form-types';
@@ -13,7 +12,7 @@ interface OpenForm<Model, Saved> {
   unsettled: Signal<UnsettledForm<Model, Saved> | null>;
 
   /** Typed and never sent, so it only has to survive the sign-in page. */
-  unsent: Signal<Omit<FormToKeep<Model>, 'endedKey'> | null>;
+  unsent: Signal<FormToKeep<Model> | null>;
 }
 
 /**
@@ -29,8 +28,6 @@ export function keepForm<Model extends object, Saved>(
   const drafts = inject(FormDrafts);
   const router = inject(Router);
 
-  /** The first save after the sign-in gets the key after this one, also in a copy of the tab. */
-  const draftKey = randomId();
   let isKeptOverReload = false;
   let hasDraft = false;
 
@@ -73,7 +70,7 @@ export function keepForm<Model extends object, Saved>(
 
     if (form && drafts.needsSignIn() && !keepsNothing) {
       hasDraft = true;
-      drafts.keep(id, draftOf(fields, { ...form, endedKey: draftKey }, 'storage'));
+      drafts.keep(id, draftOf(fields, form, 'storage'));
     } else {
       forgetDraft();
     }

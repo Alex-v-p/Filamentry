@@ -135,6 +135,9 @@ class ImmediateSaveItem<State> implements ImmediateSave<State> {
 
   private timer: ReturnType<typeof setTimeout> | undefined;
 
+  /** From a tap until its request goes out, leaving the page would lose it. */
+  private sent: (() => void) | null = null;
+
   /** The request whose result isn't known; one at a time, so that a slow older one can't win. */
   private sending: TrackedSave<unknown> | null = null;
 
@@ -191,6 +194,7 @@ class ImmediateSaveItem<State> implements ImmediateSave<State> {
   set(state: State): void {
     const isChecking = this.sending !== null && untracked(this.status) === 'checking';
 
+    this.sent ??= this.pending.announce();
     this.wanted.set({ state });
     this.refusal.set(null);
     this.currentStatus.set(isChecking ? 'checking' : 'saving');
@@ -238,6 +242,7 @@ class ImmediateSaveItem<State> implements ImmediateSave<State> {
     const save = this.pending.start({ send: (key) => send(target.state, key) });
 
     this.sending = save;
+    this.endAnnouncement();
     this.sentVersion = untracked(() => version?.() ?? null);
 
     const end = await save.send();
@@ -349,7 +354,13 @@ class ImmediateSaveItem<State> implements ImmediateSave<State> {
     return this.items.itemFor(untracked(this.options));
   }
 
+  private endAnnouncement(): void {
+    this.sent?.();
+    this.sent = null;
+  }
+
   private finish(result: ImmediateSaveStatus): void {
+    this.endAnnouncement();
     this.wanted.set(null);
     this.currentStatus.set(result);
     this.removeWhenOver();

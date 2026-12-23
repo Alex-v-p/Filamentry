@@ -54,10 +54,15 @@ function isSecretInput(element: HTMLElement): boolean {
 }
 
 /** The controls of a field, and of the parts of its value. */
-function elementsOf(tree: FieldTree<unknown>): HTMLElement[] {
+function elementsOf(tree: FieldTree<unknown> | undefined): HTMLElement[] {
+  // A part without a value has no field.
+  if (!tree) {
+    return [];
+  }
+
   const state = tree();
   const value = state.value();
-  const isPlain = value !== null && Object.getPrototypeOf(value) === Object.prototype;
+  const isPlain = value != null && Object.getPrototypeOf(value) === Object.prototype;
   const parts = isPlain ? Object.keys(value as object) : [];
 
   return [
@@ -66,6 +71,6 @@ function elementsOf(tree: FieldTree<unknown>): HTMLElement[] {
   ];
 }
 
-function childOf(tree: FieldTree<unknown>, key: string): FieldTree<unknown> {
-  return (tree as unknown as Record<string, FieldTree<unknown>>)[key];
+function childOf(tree: FieldTree<unknown>, key: string): FieldTree<unknown> | undefined {
+  return (tree as unknown as Record<string, FieldTree<unknown> | undefined>)[key];
 }

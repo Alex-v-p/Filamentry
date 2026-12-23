@@ -11,7 +11,6 @@ import {
 
 import { LocalTimePipe } from '../../../../core/format/pipes';
 import {
-  ALREADY_SAVED,
   CHANGED_ONCE,
   KEEPS_CHANGING,
   NEVER_ARRIVED,
@@ -112,7 +111,7 @@ export class MistakeSummary {
         <app-icon name="warn" />
 
         <div class="grow">
-          <p class="b">{{ titleText() }}</p>
+          <p class="b">{{ what() }} isn’t saved</p>
           <p class="s">{{ whyText() }}</p>
 
           @if (facts(); as facts) {
@@ -134,14 +133,6 @@ export class SaveProblem {
 
   /** The form adds something new: "Trying again can’t add it twice." */
   readonly adds = input(false, { transform: booleanAttribute });
-
-  protected readonly titleText = computed(() => {
-    if (this.form().problem()?.code !== ALREADY_SAVED) {
-      return `${this.what()} isn’t saved`;
-    }
-
-    return `${this.what()} was already ${this.adds() ? 'added' : 'saved'}`;
-  });
 
   protected readonly whyText = computed(() => {
     const problem = this.form().problem();

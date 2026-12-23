@@ -34,6 +34,7 @@ import {
   unreadableText,
 } from './form-mistakes';
 import { keepForm } from './keep-form';
+import { areContentsFor, isDraftFor } from './kept-shape';
 import { withDraft } from './kept-values';
 import {
   capitalised,
@@ -150,7 +151,7 @@ export function createEditForm<Model extends object, Saved = unknown>(
       base: base(),
       answered: unsentAnswer(),
       missing: missing(),
-      endedKey: saveRun.lastEndedKey,
+      keys: saveRun.keys.keep(),
       open: open ?? (isAsSent ? refused : null),
       problem: open ? null : problemNow,
     };
@@ -405,15 +406,17 @@ export function createEditForm<Model extends object, Saved = unknown>(
       return;
     }
 
-    const draft = drafts.take<Model>(id);
-    const closed = pending.take<FormContents<Model, Saved>, Saved>(id);
+    const { values } = options.record;
+    const draft = drafts.take(id, (kept) => isDraftFor(values, kept));
+    const closed = pending.take<FormContents<Model, Saved>, Saved>(id, (contents) =>
+      areContentsFor(values, contents),
+    );
     const kept = closed?.contents.draft ?? draft;
 
     if (!kept) {
       return;
     }
 
-    const { values } = options.record;
     const start = withDraft(options.record, kept, !!closed?.contents.open);
 
     base.set(start.base);
@@ -421,7 +424,7 @@ export function createEditForm<Model extends object, Saved = unknown>(
     newer.set(start.newer);
     unsentAnswer.set(kept.answered && completeAnswer(values, kept.answered));
     notKept.set(kept.missing);
-    saveRun.goOnAfter(kept.endedKey);
+    saveRun.keys.goOnWith(kept.keys);
 
     if (closed) {
       reopened.set(true);
@@ -456,7 +459,13 @@ export function createEditForm<Model extends object, Saved = unknown>(
     unsettled,
     unsent: computed(() =>
       changed() && !unsettled()
-        ? { values: model(), base: base(), answered: unsentAnswer(), missing: missing() }
+        ? {
+            values: model(),
+            base: base(),
+            answered: unsentAnswer(),
+            missing: missing(),
+            keys: saveRun.keys.keep(),
+          }
         : null,
     ),
   });

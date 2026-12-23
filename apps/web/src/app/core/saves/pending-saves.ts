@@ -86,7 +86,10 @@ export class PendingSaves {
   private readonly waitingSaves = signal<readonly TrackedSave<unknown>[]>([]);
 
   /** Sent, and without a result yet; most of them get their answer at once. */
-  private readonly openSaves = new Set<TrackedSave<unknown>>();
+  private readonly openSaves = signal<readonly TrackedSave<unknown>[]>([]);
+
+  /** Changes that already show, and are sent in a moment. */
+  private readonly upcoming = signal<readonly object[]>([]);
 
   private readonly timesDiscarded = signal(0);
 
@@ -116,9 +119,13 @@ export class PendingSaves {
     this.closedForms().filter(({ save }) => save === null),
   );
 
-  /** Whether leaving the app now would lose something. */
+  /**
+   * Whether leaving the app now would lose something typed, or the result of a save or action: also
+   * while its first try is on its way.
+   */
   readonly hasAny: Signal<boolean> = computed(
-    () => this.waiting() > 0 || this.closedForms().length > 0,
+    () =>
+      this.openSaves().length > 0 || this.upcoming().length > 0 || this.closedForms().length > 0,
   );
 
   /** Rises with `discardAll`: a form that is saving then has to let go of its values too. */
@@ -172,10 +179,25 @@ export class PendingSaves {
     );
     const open = save as TrackedSave<unknown>;
 
-    this.openSaves.add(open);
-    void save.ended.then(() => this.openSaves.delete(open));
+    if (!save.hasEnded) {
+      this.openSaves.update((saves) => [...saves, open]);
+      this.askBeforeLeaving();
+    }
 
     return save;
+  }
+
+  /** A change shows already and is sent in a moment. Returns what to call once it is. */
+  announce(): () => void {
+    const change = {};
+
+    this.upcoming.update((changes) => [...changes, change]);
+    this.askBeforeLeaving();
+
+    return () => {
+      this.upcoming.update((changes) => changes.filter((other) => other !== change));
+      this.askBeforeLeaving();
+    };
   }
 
   /** Goes on for a form that closed. Its values stay until they are saved, taken or dropped. */
@@ -226,7 +248,10 @@ export class PendingSaves {
   }
 
   /** The same form opens again: it goes on with what was typed, and with its save. */
-  take<Contents, Saved>(id: string): ClosedForm<Contents, Saved> | null {
+  take<Contents, Saved>(
+    id: string,
+    fits: (contents: unknown) => boolean = () => true,
+  ): ClosedForm<Contents, Saved> | null {
     if (this.toRestore.length > 0 && this.isSignedIn()) {
       this.restore();
     }
@@ -234,6 +259,13 @@ export class PendingSaves {
     const found = untracked(this.closedForms).find((form) => form.id === id);
 
     if (!found) {
+      return null;
+    }
+
+    // Of no use to the form any more. Its look-up still says how it ended.
+    if (!fits(found.contents)) {
+      this.erase(found);
+      this.replace(found, found.save && { ...found, kept: null });
       return null;
     }
 
@@ -290,11 +322,11 @@ export class PendingSaves {
   private letGoOfEverything(): void {
     const forms = this.closedForms();
 
-    this.openSaves.forEach((save) => {
+    this.openSaves().forEach((save) => {
       save.forget();
       this.stopFollowing(save);
     });
-    this.openSaves.clear();
+    this.upcoming.set([]);
     this.timesDiscarded.update((count) => count + 1);
     this.closedForms.set([]);
     this.toRestore = [];
@@ -357,6 +389,7 @@ export class PendingSaves {
     clearTimeout(this.timers.get(save));
     this.timers.delete(save);
     this.waitingSaves.update((saves) => saves.filter((other) => other !== save));
+    this.openSaves.update((saves) => saves.filter((other) => other !== save));
     this.askBeforeLeaving();
   }
 

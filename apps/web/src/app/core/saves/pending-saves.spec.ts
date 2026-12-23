@@ -377,9 +377,10 @@ describe('a form that closed', () => {
 
   it('makes the browser ask before the tab closes, for as long as something can be lost', async () => {
     const { pending, start, lookUps } = setup();
-    const save = start(NO_CONNECTION);
 
     expect(asksBeforeClosingTab()).toBe(false);
+
+    const save = start(NO_CONNECTION);
 
     await save.send();
     expect(asksBeforeClosingTab()).toBe(true);

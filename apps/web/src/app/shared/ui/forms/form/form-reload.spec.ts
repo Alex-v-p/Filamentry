@@ -103,7 +103,7 @@ function createServer() {
   return server;
 }
 
-function browserStorage() {
+function browserStorage(): Record<string, string> {
   return { ...sessionStorage };
 }
 
@@ -552,32 +552,174 @@ describe('a form over a reload', () => {
       expect(tab.server.spools()).toEqual(['Black E']);
     });
 
-    it('says that it was saved with other values, and keeps what is typed here', async () => {
+    it.each(['never arrives', apiProblem('internal_error', 500)] as const)(
+      'never says that other values were saved, after %s and a reload',
+      async (next) => {
+        const tab = createTab();
+
+        await tab.load();
+        await tab.send('never arrives');
+
+        const copy = browserStorage();
+
+        await tab.load('signed_in', browserStorage());
+
+        const first = tab.open().form;
+
+        await tab.settle();
+        await first.save();
+        expect(tab.server.spools()).toEqual(['Black E']);
+
+        await tab.load('signed_in', copy);
+
+        const second = tab.open().form;
+
+        await tab.settle();
+        tab.type(second, { name: 'Black F' });
+        tab.server.next = [next];
+        tab.server.canBeReached = false;
+        expect(await second.save()).toBe('no_answer');
+        tab.server.canBeReached = true;
+        await tab.load();
+
+        expect(tab.toasts.success).not.toHaveBeenCalled();
+        expect(tab.pending().unsaved()).toMatchObject([{ name: 'Black F' }]);
+
+        const { form } = tab.open();
+
+        await tab.settle();
+        expect(await form.save()).toBe('saved');
+        expect(tab.server.spools()).toEqual(['Black E', 'Black F']);
+      },
+    );
+
+    it('stores one thing when the page stayed open over the sign-in and its copy saves too', async () => {
+      const tab = createTab();
+
+      await tab.load();
+
+      const { form } = tab.open();
+
+      tab.type(form, { name: 'Black E' });
+      tab.session.set('signed_out');
+      TestBed.tick();
+
+      const copy = browserStorage();
+
+      tab.session.set('signed_in');
+      TestBed.tick();
+      expect(await form.save()).toBe('saved');
+
+      await tab.load('signed_in', copy);
+      expect(await tab.open().form.save()).toBe('saved');
+      expect(tab.server.spools()).toEqual(['Black E']);
+    });
+
+    it('lets go when it slept through a sign-out and a sign-in elsewhere', async () => {
       const tab = createTab();
 
       await tab.load();
       await tab.send('never arrives');
-
-      const copy = browserStorage();
-
-      await tab.load('signed_in', browserStorage());
-
-      const first = tab.open().form;
-
-      await tab.settle();
-      await first.save();
-      await tab.load('signed_in', copy);
-
-      const second = tab.open().form;
-
-      await tab.settle();
-      tab.type(second, { name: 'Black F' });
-      await second.save();
+      localStorage.setItem('filamentry.last-sign-out', 'another tab');
+      document.dispatchEvent(new Event('visibilitychange'));
       await tab.settle();
 
-      expect(second.problem()?.code).toBe('already_saved');
-      expect(second.values().name).toBe('Black F');
-      expect(tab.server.spools()).toEqual(['Black E']);
+      expect(tab.pending().hasAny()).toBe(false);
+      expect(typedValuesInBrowser()).toEqual([]);
+
+      await tab.send(apiProblem('disk_full', 507), { name: 'Black F' });
+      await tab.load();
+      expect(tab.pending().unsaved()).toMatchObject([{ name: 'Black F' }]);
+    });
+  });
+
+  describe('with text in the browser that is damaged or from an older version', () => {
+    type Damage = (text: string) => string;
+
+    const changeJson =
+      (change: (stamped: { format?: number; value: never }) => void): Damage =>
+      (text) => {
+        const stamped = JSON.parse(text);
+
+        change(stamped);
+
+        return JSON.stringify(stamped);
+      };
+
+    const damages: [string, Damage][] = [
+      ['cut off', (text) => text.slice(0, -20)],
+      ['another format', changeJson((stamped) => delete stamped.format)],
+      ['nothing in it', changeJson((stamped) => (stamped.value = {} as never))],
+      [
+        'no draft',
+        changeJson(({ value }) => {
+          delete (value as { contents: { draft?: unknown } }).contents?.draft;
+          delete (value as { values?: unknown }).values;
+        }),
+      ],
+      [
+        'a value of another kind',
+        (text) => text.replaceAll('"name":"Black E"', '"name":{"first":"Black E"}'),
+      ],
+    ];
+
+    it.each(damages)('opens the form anew: a save, %s', async (_, damage) => {
+      const tab = createTab();
+
+      await tab.load();
+      await tab.send(apiProblem('disk_full', 507));
+
+      const kept = browserStorage();
+
+      await tab.load('signed_in', damaged(kept, damage));
+
+      const { form } = tab.open();
+
+      await tab.settle();
+      expect(form.values()).toEqual(EMPTY);
+      expect(typedValuesInBrowser()).toEqual([]);
+      tab.type(form, { name: 'Black F' });
+      expect(await form.save()).toBe('saved');
+    });
+
+    it.each(damages)('opens the form anew: a draft, %s', async (_, damage) => {
+      const tab = createTab();
+
+      await tab.load();
+
+      const { form, close } = tab.open();
+
+      tab.type(form, { name: 'Black E' });
+      tab.session.set('signed_out');
+      TestBed.tick();
+      close();
+      await tab.load('signed_in', damaged(browserStorage(), damage));
+
+      expect(tab.open().form.values()).toEqual(EMPTY);
+      expect(typedValuesInBrowser()).toEqual([]);
+    });
+
+    function damaged(kept: Record<string, string>, damage: Damage) {
+      return Object.fromEntries(Object.entries(kept).map(([key, text]) => [key, damage(text)]));
+    }
+
+    it('removes the older text when a newer one can’t be written', async () => {
+      const tab = createTab();
+
+      await tab.load();
+
+      const { form } = await tab.send(apiProblem('disk_full', 507));
+
+      expect(typedValuesInBrowser()).toHaveLength(1);
+
+      const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new DOMException('Full', 'QuotaExceededError');
+      });
+
+      tab.type(form, { name: 'Black F' });
+      write.mockRestore();
+
+      expect(typedValuesInBrowser()).toEqual([]);
     });
   });
 
@@ -642,6 +784,25 @@ describe('a form over a reload', () => {
       },
     );
 
+    it('marks the others too when a part of a value is missing', async () => {
+      const tab = createTab();
+
+      await tab.load();
+
+      const fixture = TestBed.createComponent(PartsHost);
+      const { fields, form } = fixture.componentInstance;
+
+      fixture.detectChanges();
+      await tab.settle();
+      form.fields.code().value.set('synthetic secret');
+      await form.save();
+      await tab.settle();
+
+      expect(fields.code).not.toHaveProperty('secret');
+      expect(JSON.stringify(browserStorage())).toContain('filamentry.unsettled.');
+      expect(JSON.stringify(browserStorage())).not.toContain('synthetic secret');
+    });
+
     it('keeps nothing at all of a form that says so', async () => {
       const tab = createTab();
       const overrides = { keepsNothing: true };
@@ -695,6 +856,39 @@ class SecretHost {
     whenClosed: {
       name: ({ name }) => name,
       about: 'Setup',
+      reopen: () => undefined,
+      saved: () => undefined,
+    },
+  });
+}
+
+interface Parts {
+  loadedAt: { day: string; time: string | undefined };
+  code: string;
+}
+
+@Component({
+  imports: [FormField, TextField],
+  template: `<app-text-field label="Code" type="password" [formField]="form.fields.code" />`,
+})
+class PartsHost {
+  readonly fields: EditFormOptions<Parts, unknown>['fields'] = {
+    loadedAt: { label: 'Loaded', noun: 'the time' },
+    code: { label: 'Code', noun: 'the code' },
+  };
+
+  readonly form = createEditForm<Parts>({
+    id: 'parts',
+    record: {
+      values: { loadedAt: { day: '2026-01-15', time: undefined }, code: '' },
+      version: null,
+    },
+    fields: this.fields,
+    send: () => throwError(() => NO_CONNECTION),
+    readStored: () => of(null),
+    whenClosed: {
+      name: () => 'the time',
+      about: 'Time',
       reopen: () => undefined,
       saved: () => undefined,
     },

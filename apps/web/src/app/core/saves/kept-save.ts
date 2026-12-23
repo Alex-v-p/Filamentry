@@ -33,6 +33,28 @@ export interface KeptSave {
   contents: unknown;
 }
 
+const TEXTS = ['id', 'name', 'title', 'about', 'doing', 'savedText', 'address', 'key'] as const;
+
+/** False for a text that is damaged. Whether `contents` fit is for the form to say. */
+export function isKeptSave(value: unknown): value is KeptSave {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+
+  const kept = value as Partial<KeptSave>;
+  const { problem } = kept;
+  const isProblem =
+    typeof problem === 'object' &&
+    (problem === null || (typeof problem.code === 'string' && typeof problem.detail === 'string'));
+
+  return (
+    isProblem &&
+    typeof kept.contents === 'object' &&
+    kept.contents !== null &&
+    TEXTS.every((key) => typeof kept[key] === 'string')
+  );
+}
+
 export function keptProblem(problem: ApiProblem): ApiProblemDetails {
   const { kind, status, code, detail, fieldErrors, context, correlationId, isAboutKey } = problem;
 

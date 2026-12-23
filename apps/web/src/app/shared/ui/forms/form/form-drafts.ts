@@ -47,16 +47,19 @@ export class FormDrafts {
   }
 
   /** Reads and removes it. Nothing typed shows before the owner is signed in. */
-  take<Model>(id: string): FormDraft<Model> | null {
+  take<Model>(
+    id: string,
+    fits: (draft: unknown) => draft is FormDraft<Model>,
+  ): FormDraft<Model> | null {
     if (!this.isSignedIn()) {
       return null;
     }
 
-    const draft = this.storage.read<FormDraft<Model>>(KIND, id);
+    const draft = this.storage.read(KIND, id);
 
     this.forget(id);
 
-    return draft;
+    return fits(draft) ? draft : null;
   }
 
   forget(id: string): void {

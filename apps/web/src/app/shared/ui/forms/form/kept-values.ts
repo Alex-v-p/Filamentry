@@ -1,6 +1,7 @@
 import { survivesJson } from '../../../../core/api/idempotency';
 import type { AnsweredQuestion } from './conflict-question';
 import { LoadedRecord } from './edit-form-types';
+import type { KeptKeys } from './form-keys';
 import { FieldDescriptions, isNewerVersion, keysOf } from './merge';
 import type { SaveAttempt } from './save-run';
 
@@ -22,8 +23,8 @@ export interface FormDraft<Model> {
   /** Fields that had a value which isn't kept, so it has to be filled in again. */
   missing: readonly string[];
 
-  /** The last key that ended without a save. */
-  endedKey: string | null;
+  /** Its next save has the same key as in a copy of this tab, for the same values. */
+  keys: KeptKeys;
 }
 
 /** An attempt as it is kept over a reload. */
@@ -57,12 +58,12 @@ export interface FormToKeep<Model> {
 
   /** Of an earlier reload, and still not filled in. */
   missing: readonly string[];
-  endedKey: string | null;
+  keys: KeptKeys;
 }
 
 export function draftOf<Model>(
   fields: FieldDescriptions<Model>,
-  { values, base, answered, missing, endedKey }: FormToKeep<Model>,
+  { values, base, answered, missing, keys }: FormToKeep<Model>,
   keptIn: KeptIn,
 ): FormDraft<Model> {
   return {
@@ -73,7 +74,7 @@ export function draftOf<Model>(
     missing: keysOf(fields).filter(
       (key) => missing.includes(key) || (!!values[key] && !isKept(fields, key, values, keptIn)),
     ),
-    endedKey,
+    keys,
   };
 }
 

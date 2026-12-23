@@ -4,14 +4,7 @@ import { Observable, defer, firstValueFrom } from 'rxjs';
 import { ApiProblem } from '../api/problem';
 import { withAnswerLimit } from './answer-limit';
 import { SaveOutcome } from './save-outcomes';
-import {
-  KEY_REUSED,
-  REQUEST_CLOSED,
-  alreadySaved,
-  lookedUpRefusal,
-  neverArrived,
-  provenRefusal,
-} from './save-rules';
+import { REQUEST_CLOSED, lookedUpRefusal, neverArrived, provenRefusal } from './save-rules';
 
 export interface SaveOptions<Saved> {
   /** One key for one request with one set of values; never for anything else. */
@@ -77,9 +70,6 @@ export class TrackedSave<Saved> {
   notBeforeMs = 0;
 
   private request: SaveOptions<Saved>['send'];
-
-  /** Another tab, copied from this one, sent other values with this key. */
-  private hasOtherValues = false;
 
   private readonly gotNoAnswer = signal(false);
 
@@ -214,10 +204,6 @@ export class TrackedSave<Saved> {
         return { kind: 'closed', problem: neverArrived() };
       }
 
-      if (isFirstTry && problem.code === KEY_REUSED) {
-        this.hasOtherValues = true;
-      }
-
       const refusal = provenRefusal(problem, isFirstTry);
 
       return refusal && { kind: 'refused', problem: refusal };
@@ -243,11 +229,6 @@ export class TrackedSave<Saved> {
   }
 
   private async endOf({ state, result, problem }: SaveOutcome): Promise<SaveEnd<Saved> | null> {
-    if (this.hasOtherValues && state !== 'working') {
-      // What the server knows is about the values of the other tab.
-      return { kind: 'closed', problem: state === 'done' ? alreadySaved() : neverArrived() };
-    }
-
     switch (state) {
       case 'done':
         return this.readDone(result);
