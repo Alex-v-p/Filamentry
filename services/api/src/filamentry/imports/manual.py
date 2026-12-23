@@ -19,6 +19,9 @@ from filamentry.imports.contracts import ChannelRequirement, NewPlate, PlateCont
 from filamentry.imports.models import Estimate, Plate
 from filamentry.library import service as library
 
+# The column is a 32-bit integer.
+MAX_DURATION_S = 2**31 - 1
+
 
 def load_plate(session: Session, plate_id: UUID) -> Plate:
     plate = session.get(Plate, plate_id)
@@ -56,6 +59,9 @@ def _check_figures(
     if duration_s is not None and duration_s <= 0:
         raise InvalidInputError("Leave the print time empty when you do not know it.")
 
+    if duration_s is not None and duration_s > MAX_DURATION_S:
+        raise InvalidInputError("This print time is too long.")
+
 
 def create_plate(session: Session, actor: Actor, new: NewPlate) -> UUID:
     """Adds a plate without a file. A repeat with the same source key changes nothing."""
@@ -68,7 +74,7 @@ def create_plate(session: Session, actor: Actor, new: NewPlate) -> UUID:
     _check_contents(session, new.contents)
     _check_figures(new.channels, new.total_grams, new.duration_s)
 
-    if not new.contents and not library.parts_of(session, new.model_id):
+    if not library.parts_of(session, new.model_id):
         raise NotFoundError("This model does not exist.")
 
     position = plates.next_position(session, new.model_id)

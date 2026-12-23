@@ -133,6 +133,8 @@ class Slice(IdMixin, CreatedMixin, Base):
     layer_height_mm: Mapped[Decimal | None]
     authoring_tool: Mapped[str | None]
     estimate_tool: Mapped[str | None]
+    # What the plate printed with this slice. None: no part was linked to it then.
+    contents: Mapped[list[Any] | None] = mapped_column(JSONB(none_as_null=True))
 
 
 class Estimate(IdMixin, CreatedMixin, Base):

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor
 from filamentry.core.errors import InvalidInputError
-from filamentry.imports import plates
+from filamentry.imports import parts, plates
 from filamentry.imports.models import SlicerProject
 from filamentry.imports.objects import object_rows, refresh_plate
 from filamentry.imports.parts import (
@@ -19,7 +19,7 @@ from filamentry.imports.parts import (
     revision_for_part,
 )
 from filamentry.library import service as library
-from filamentry.library.contracts import NewPart, PartInfo, PartKind
+from filamentry.library.contracts import NewPart, PartInfo, PartKind, RevisionRef
 
 
 @dataclass(frozen=True)
@@ -30,6 +30,8 @@ class LinkRules:
     new_revisions: Mapping[UUID, UUID] = field(default_factory=dict)  # part -> changed revision
     fallback_revision_id: UUID | None = None  # for objects that match no part
     accept_changed: bool = False  # the owner saw that shapes changed
+    # Files grouped into one model: a shape the model does not have yet is asked about.
+    ask_unmatched: bool = False
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,7 @@ def link_groups(
     model_id: UUID,
     groups: Sequence[ObjectGroup],
     rules: LinkRules,
+    project_revision_id: UUID | None = None,
 ) -> Links:
     """Links what is certain enough. A simple file needs no question at all."""
     model_parts = {part.part_id: part for part in library.parts_of(session, model_id)}
@@ -52,10 +55,26 @@ def link_groups(
     if rules.revision_id is not None:
         return Links(dict.fromkeys(every_key, rules.revision_id), complete=True)
 
-    nothing_to_choose = len(model_parts) == 1 and len(groups) <= 1
+    has_other_piece = (
+        rules.ask_unmatched
+        and any(g.existing_part_id is None or g.change is not PartChange.SAME for g in groups)
+        and bool(parts.linked_objects(session, model_id))
+    )
+    nothing_to_choose = len(model_parts) == 1 and len(groups) <= 1 and not has_other_piece
+    in_project = (
+        library.revision_refs(session, [project_revision_id]).get(project_revision_id)
+        if project_revision_id
+        else None
+    )
 
     if nothing_to_choose and not rules.new_revisions and rules.fallback_revision_id is None:
-        only = revision_for_part(session, actor, next(iter(model_parts.values())))
+        part = next(iter(model_parts.values()))
+        recorded = groups[0].existing_revision_id if groups else None
+
+        if recorded is None and in_project and in_project.part_id == part.part_id:
+            recorded = in_project.revision_id
+
+        only = recorded or revision_for_part(session, actor, part)
 
         return Links(dict.fromkeys(every_key, only), complete=True)
 
@@ -63,7 +82,7 @@ def link_groups(
     complete = True
 
     for group in groups:
-        revision_id = _revision_of_group(session, actor, group, model_parts, rules)
+        revision_id = _revision_of_group(session, actor, group, model_parts, rules, in_project)
 
         if revision_id is None:
             complete = False
@@ -79,6 +98,7 @@ def _revision_of_group(
     group: ObjectGroup,
     model_parts: dict[UUID, PartInfo],
     rules: LinkRules,
+    in_project: RevisionRef | None,
 ) -> UUID | None:
     part = model_parts.get(group.existing_part_id) if group.existing_part_id else None
 
@@ -87,6 +107,12 @@ def _revision_of_group(
             return rules.new_revisions[part.part_id]
 
         if group.change is PartChange.SAME or rules.accept_changed:
+            if group.existing_revision_id:
+                return group.existing_revision_id
+
+            if in_project and in_project.part_id == part.part_id:
+                return in_project.revision_id
+
             return revision_for_part(session, actor, part)
 
     return rules.fallback_revision_id
@@ -121,6 +147,15 @@ def apply_choices(
 
     if any(key not in rows for choice in choices for key in choice.object_keys):
         raise InvalidInputError("One of these objects is not in this project.")
+
+    chosen_keys = {key for choice in choices for key in choice.object_keys}
+
+    if unnamed is not None and _holds_others(session, project, unnamed, chosen_keys):
+        # It is another piece already, so it gets its own name before parts are added.
+        name = parts.suggested_first_part_name(session, project.model_id, unnamed.part_id)
+        library.rename_part(session, actor, unnamed.part_id, name)
+        by_name[name.casefold()] = unnamed
+        unnamed = None
 
     # The unnamed first part can only stand for one needed copy, so such a choice takes it.
     ordered = sorted(
@@ -164,6 +199,20 @@ def apply_choices(
     return notes
 
 
+def _holds_others(
+    session: Session, project: SlicerProject, part: PartInfo, chosen_keys: set[str]
+) -> bool:
+    """Whether the part has objects that these choices do not speak for."""
+    others = [
+        row
+        for row in parts.linked_objects(session, project.model_id)
+        if row.project_id != project.id or row.key not in chosen_keys
+    ]
+    refs = library.revision_refs(session, [row.revision_id for row in others if row.revision_id])
+
+    return any(ref.part_id == part.part_id for ref in refs.values())
+
+
 def link_all_to(session: Session, project: SlicerProject, revision_id: UUID) -> None:
     """The owner says everything in this project is one part."""
     rows = object_rows(session, project.id)
@@ -182,6 +231,7 @@ def _refresh_plates(session: Session, project_id: UUID, changed_keys: set[str]) 
     for plate in plates.project_plates(session, project_id):
         if changed_keys & set(plate.objects):
             refresh_plate(session, plate, rows)
+            plates.complete_slice(session, plate.id)
 
 
 def link_project(

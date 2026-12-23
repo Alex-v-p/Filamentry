@@ -60,6 +60,8 @@ class ObjectGroup:
     confidence: Confidence
     reasons: tuple[Reason, ...]
     existing_part_id: UUID | None = None
+    # The revision already recorded for this shape or name, which is not always the best one.
+    existing_revision_id: UUID | None = None
     change: PartChange = PartChange.NEW
     matched_by_shape: bool = False
 
@@ -147,21 +149,30 @@ def _group(members: list[SeenObject], shapes_per_name: dict[str, int]) -> Object
     )
 
 
+@dataclass(frozen=True)
+class Recorded:
+    """The part, and the revision of it, that an earlier file's object was linked to."""
+
+    part_id: UUID
+    revision_id: UUID | None
+
+
 def match_existing(
-    session: Session, model_id: UUID, groups: Sequence[ObjectGroup]
+    session: Session,
+    model_id: UUID,
+    groups: Sequence[ObjectGroup],
+    project_id: UUID | None = None,
 ) -> list[ObjectGroup]:
-    """Maps each group to a part the model has: by shape first, then by name."""
+    """Maps each group to a part the model has: by shape first, then by name.
+
+    The links of ``project_id``, when the file is a new version of it, win over the others.
+    """
     parts = library.parts_of(session, model_id)
-    rows = session.scalars(
-        select(ProjectObject)
-        .join(SlicerProject, SlicerProject.id == ProjectObject.project_id)
-        .where(SlicerProject.model_id == model_id, ProjectObject.revision_id.is_not(None))
-        .order_by(ProjectObject.id)
-    ).all()
+    rows = sorted(linked_objects(session, model_id), key=lambda row: row.project_id == project_id)
     refs = library.revision_refs(session, [row.revision_id for row in rows if row.revision_id])
 
-    by_shape: dict[str, UUID] = {}
-    by_name: dict[str, UUID] = {}
+    by_shape: dict[str, Recorded] = {}
+    by_name: dict[str, Recorded] = {}
     shapes_of_part: defaultdict[UUID, set[str]] = defaultdict(set)
 
     for row in rows:
@@ -170,46 +181,70 @@ def match_existing(
         if ref is None:
             continue
 
-        by_name[name_key(row.name)] = ref.part_id
+        recorded = Recorded(ref.part_id, ref.revision_id)
+        by_name[name_key(row.name)] = recorded
 
         if row.fingerprint:
-            by_shape[row.fingerprint] = ref.part_id
+            by_shape[row.fingerprint] = recorded
             shapes_of_part[ref.part_id].add(row.fingerprint)
 
     # The names the owner gave the parts win over object names.
-    by_name.update({name_key(part.name): part.part_id for part in parts if part.name})
+    for part in parts:
+        if not part.name:
+            continue
+
+        key = name_key(part.name)
+
+        if key not in by_name or by_name[key].part_id != part.part_id:
+            by_name[key] = Recorded(part.part_id, None)
 
     return [_matched(group, by_shape, by_name, shapes_of_part) for group in groups]
 
 
+def linked_objects(session: Session, model_id: UUID) -> list[ProjectObject]:
+    """Every object of the model's files that is linked to a part, oldest first."""
+    statement = (
+        select(ProjectObject)
+        .join(SlicerProject, SlicerProject.id == ProjectObject.project_id)
+        .where(SlicerProject.model_id == model_id, ProjectObject.revision_id.is_not(None))
+        .order_by(ProjectObject.id)
+    )
+
+    return list(session.scalars(statement))
+
+
 def _matched(
     group: ObjectGroup,
-    by_shape: dict[str, UUID],
-    by_name: dict[str, UUID],
+    by_shape: dict[str, Recorded],
+    by_name: dict[str, Recorded],
     shapes_of_part: dict[UUID, set[str]],
 ) -> ObjectGroup:
     matches_part = (*group.reasons, Reason(ReasonCode.MATCHES_EXISTING_PART, 1))
 
     if group.fingerprint and group.fingerprint in by_shape:
+        recorded = by_shape[group.fingerprint]
+
         return replace(
             group,
-            existing_part_id=by_shape[group.fingerprint],
+            existing_part_id=recorded.part_id,
+            existing_revision_id=recorded.revision_id,
             change=PartChange.SAME,
             matched_by_shape=True,
             confidence=Confidence.CERTAIN,
             reasons=matches_part,
         )
 
-    part_id = by_name.get(name_key(group.name))
+    named = by_name.get(name_key(group.name))
 
-    if part_id is None:
+    if named is None:
         return group
 
-    has_other_shape = bool(group.fingerprint) and bool(shapes_of_part.get(part_id))
+    has_other_shape = bool(group.fingerprint) and bool(shapes_of_part.get(named.part_id))
 
     return replace(
         group,
-        existing_part_id=part_id,
+        existing_part_id=named.part_id,
+        existing_revision_id=named.revision_id,
         change=PartChange.CHANGED_SHAPE if has_other_shape else PartChange.SAME,
         confidence=Confidence.UNSURE if has_other_shape else Confidence.LIKELY,
         reasons=matches_part,
@@ -256,11 +291,37 @@ def add_next_revision(session: Session, actor: Actor, model_id: UUID, part_id: U
 
 
 def revision_for_part(session: Session, actor: Actor, part: PartInfo) -> UUID:
-    """The revision in use, or the part's first one."""
+    """The revision in use, else the part's newest one; a first one only when it has none."""
     if part.best_revision is not None:
         return part.best_revision.revision_id
 
+    # A part whose revisions all failed has no best one, but must not get a second "v1".
+    context = library.model_context(session, part.model_id)
+    revisions = [
+        revision.ref.revision_id
+        for entry in context.parts
+        if entry.part_id == part.part_id
+        for revision in entry.revisions
+    ]
+
+    if revisions:
+        return max(revisions)
+
     return add_first_revision(session, actor, part.part_id)
+
+
+def suggested_first_part_name(session: Session, model_id: UUID, part_id: UUID) -> str:
+    """A name for the unnamed first part: its object's, else the model's."""
+    rows = linked_objects(session, model_id)
+    refs = library.revision_refs(session, [row.revision_id for row in rows if row.revision_id])
+
+    for row in rows:
+        ref = refs.get(row.revision_id) if row.revision_id else None
+
+        if ref is not None and ref.part_id == part_id:
+            return object_stem(row.name)
+
+    return library.model_context(session, model_id).name
 
 
 def single_part_revision(session: Session, actor: Actor, model_id: UUID) -> UUID | None:

@@ -1,5 +1,6 @@
 """Accepting handed-in files: recognise them, note duplicates and queue the reading."""
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -20,6 +21,10 @@ from filamentry.library.contracts import FileRole, NewModel, StoredFileInfo
 
 MODEL_SUFFIXES = (".stl", ".3mf", ".gcode")
 CAD_SUFFIXES = (".step", ".stp", ".f3d", ".scad", ".fcstd", ".iges", ".igs")
+DOCUMENT_SUFFIXES = (".txt", ".md", ".doc", ".docx", ".odt", ".rtf", ".pdf", ".csv")
+# A command is a letter and a number, then a space, a comment or the end of the line.
+GCODE_COMMAND = re.compile(rb"^[GMT]\d+(\.\d+)?(\s|;|$)")
+SLICER_COMMENTS = (b"HEADER_BLOCK", b"OrcaSlicer", b"PrusaSlicer", b"BambuStudio")
 SNIFF_BYTES = 64 * 1024
 IMAGE_STARTS = (b"\x89PNG", b"\xff\xd8\xff", b"GIF8")
 
@@ -50,9 +55,15 @@ def classify(path: Path, name: str) -> FileRole:
 
     if head.startswith(b"PK"):
         # A zip's member names are readable at its start and end without unpacking anything.
-        is_3mf = any(marker in head + tail for marker in (b"3D/", b"Metadata/"))
+        members = head + tail
+        has_model_part = b".model" in members and (
+            b"3D/" in members or b"[Content_Types].xml" in members
+        )
 
-        return FileRole.MODEL if is_3mf or suffix in MODEL_SUFFIXES else FileRole.OTHER
+        if suffix in MODEL_SUFFIXES or (has_model_part and suffix not in DOCUMENT_SUFFIXES):
+            return FileRole.MODEL
+
+        return FileRole.DOCUMENT if suffix in DOCUMENT_SUFFIXES else FileRole.OTHER
 
     if head.startswith(IMAGE_STARTS) or (head[:4] == b"RIFF" and head[8:12] == b"WEBP"):
         return FileRole.IMAGE
@@ -60,13 +71,17 @@ def classify(path: Path, name: str) -> FileRole:
     if head.startswith(b"%PDF"):
         return FileRole.DOCUMENT
 
-    if suffix in MODEL_SUFFIXES or _looks_like_mesh_or_gcode(head, size):
+    # A known name wins over a guess from the contents.
+    if suffix in MODEL_SUFFIXES:
         return FileRole.MODEL
 
     if suffix in CAD_SUFFIXES:
         return FileRole.CAD_SOURCE
 
-    return FileRole.DOCUMENT if suffix in (".txt", ".md") else FileRole.OTHER
+    if suffix in DOCUMENT_SUFFIXES:
+        return FileRole.DOCUMENT
+
+    return FileRole.MODEL if _looks_like_mesh_or_gcode(head, size) else FileRole.OTHER
 
 
 def _looks_like_mesh_or_gcode(head: bytes, size: int) -> bool:
@@ -78,10 +93,13 @@ def _looks_like_mesh_or_gcode(head: bytes, size: int) -> bool:
         return True
 
     lines = [line.strip() for line in head.splitlines()[:50] if line.strip()]
+    commands = [line for line in lines if not line.startswith(b";")]
 
-    return bool(lines) and all(
-        line.startswith((b";", b"G", b"M", b"T")) and b"\x00" not in line for line in lines
-    )
+    if not all(GCODE_COMMAND.match(line) for line in commands):
+        return False
+
+    # Comments alone count only when a slicer wrote them.
+    return bool(commands) or any(marker in head for marker in SLICER_COMMENTS)
 
 
 def check_target(session: Session, target: ImportTarget) -> None:
@@ -202,15 +220,30 @@ def place_attachments(session: Session, actor: Actor, batch_id: UUID) -> None:
         model_id = attaching.revision_ref(session, first.target_revision_id).model_id
     elif model_id is None:
         model_id = next((r.model_id for r in model_files if r.model_id), None)
+        is_undecided = any(
+            r.role == FileRole.MODEL and r.status == ImportStatus.DUPLICATE for r in records
+        )
 
-        if model_id is None and model_files:
+        if model_id is None and (model_files or is_undecided):
             return
+
+        if model_id is None:
+            model_id = _model_of_cancelled(session, records)
 
     if model_id is None:
         name = first.new_model_name or PurePosixPath(first.file_name).stem
         model_id = library.create_model(session, actor, NewModel(name=name)).model_id
 
     attaching.attach_waiting(session, batch_id, model_id, actor)
+
+
+def _model_of_cancelled(session: Session, records: Sequence[ImportRecord]) -> UUID | None:
+    """When the only model file was a cancelled copy, the others belong to the known one."""
+    for record in records:
+        if record.role == FileRole.MODEL and record.duplicate_of_id:
+            return session.get_one(ImportRecord, record.duplicate_of_id).model_id
+
+    return None
 
 
 def retry(session: Session, actor: Actor, record: ImportRecord) -> None:

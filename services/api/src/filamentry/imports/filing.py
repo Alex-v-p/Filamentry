@@ -8,7 +8,8 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from filamentry.imports import parts
+from filamentry.activity.contracts import APP, Actor
+from filamentry.imports import parts, plate_choice, reslice
 from filamentry.imports.attaching import (
     QuestionKind,
     attach,
@@ -18,8 +19,8 @@ from filamentry.imports.attaching import (
 from filamentry.imports.contracts import ImportTargetKind
 from filamentry.imports.linking import LinkRules
 from filamentry.imports.matching import project_candidates
-from filamentry.imports.models import ImportRecord, ProjectObject, SlicerProject
-from filamentry.imports.objects import seen_objects
+from filamentry.imports.models import ImportRecord, Plate, SlicerProject
+from filamentry.imports.objects import file_objects
 from filamentry.imports.parsing.types import ImportKind, ParsedFile
 from filamentry.library import service as library
 
@@ -40,6 +41,21 @@ def file_parsed(session: Session, record: ImportRecord, parsed: ParsedFile) -> N
         _file_as_new(session, record, parsed)
 
 
+def file_into_model(
+    session: Session,
+    record: ImportRecord,
+    parsed: ParsedFile,
+    model_id: UUID,
+    actor: Actor,
+    chosen: SlicerProject | None = None,
+) -> None:
+    """After the owner named the model (or project): the same rules as for a targeted upload."""
+    if is_slice_only(parsed):
+        _file_slice(session, record, parsed, model_id=model_id, chosen=chosen, actor=actor)
+    else:
+        _file_on_model(session, record, parsed, model_id, chosen=chosen, actor=actor)
+
+
 def model_projects(session: Session, model_id: UUID) -> list[SlicerProject]:
     statement = (
         select(SlicerProject).where(SlicerProject.model_id == model_id).order_by(SlicerProject.id)
@@ -57,86 +73,99 @@ def _file_as_new(session: Session, record: ImportRecord, parsed: ParsedFile) -> 
 
     if fingerprint and not record.keep_separate:
         lookalike = session.scalar(
-            select(SlicerProject.id).where(SlicerProject.fingerprint == fingerprint).limit(1)
+            select(SlicerProject.id)
+            .where(SlicerProject.fingerprint == fingerprint)
+            .order_by(SlicerProject.id.desc())
+            .limit(1)
         )
 
         # A similar shape alone never merges two designs.
         if lookalike is not None:
-            record.question = {"kind": QuestionKind.BELONGS_TO, "model_id": None}
+            record.question = {
+                "kind": QuestionKind.BELONGS_TO,
+                "model_id": None,
+                "project_id": str(lookalike),
+            }
             return
 
     attach_to_new_model(session, record, parsed)
 
 
 def _file_on_model(
-    session: Session, record: ImportRecord, parsed: ParsedFile, model_id: UUID
+    session: Session,
+    record: ImportRecord,
+    parsed: ParsedFile,
+    model_id: UUID,
+    *,
+    chosen: SlicerProject | None = None,
+    actor: Actor = APP,
 ) -> None:
     fingerprint = _fingerprint(parsed)
     projects = model_projects(session, model_id)
-    same_shape = [project for project in projects if project.fingerprint == fingerprint]
+    pool = [chosen] if chosen else projects
+    same_shape = [project for project in pool if project.fingerprint == fingerprint]
 
     if fingerprint and same_shape:
-        attach(session, record, parsed, model_id, project=same_shape[-1])
+        attach(session, record, parsed, model_id, project=same_shape[-1], actor=actor)
         return
+
+    versions = [
+        project
+        for project in pool
+        if reslice.is_new_version(session, project, parsed, record.file_name)
+    ]
+    # None: the file becomes a further project of the model and replaces no plate.
+    project = versions[-1] if versions else None
 
     if record.grouped or not fingerprint or not any(p.fingerprint for p in projects):
-        attach(session, record, parsed, model_id)
+        rules = LinkRules(revision_id=record.target_revision_id, ask_unmatched=record.grouped)
+        attach(session, record, parsed, model_id, project=project, rules=rules, actor=actor)
         return
 
-    groups = parts.match_existing(session, model_id, parts.group_objects(seen_objects(parsed)))
+    groups = parts.match_existing(
+        session,
+        model_id,
+        parts.group_objects(file_objects(parsed, record.file_name)),
+        project.id if project else None,
+    )
     known = [group for group in groups if group.existing_part_id]
     changed = [group for group in groups if group.change is parts.PartChange.CHANGED_SHAPE]
 
-    # Every object we recognise is unchanged: this is a re-slice, perhaps with objects added.
+    # Every object we recognise is unchanged: a re-slice or a smaller project of known parts.
     if known and not changed and all(group.matched_by_shape for group in known):
-        fingerprints = [group.fingerprint for group in known]
-        project = _project_with_shapes(session, projects, fingerprints)
-        attach(session, record, parsed, model_id, project=project)
+        attach(session, record, parsed, model_id, project=project, actor=actor)
         return
 
     part_ids = list(dict.fromkeys(group.existing_part_id for group in changed))
-    _ask_new_revision(session, record, parsed, model_id, [p for p in part_ids if p])
-
-
-def _project_with_shapes(
-    session: Session, projects: list[SlicerProject], fingerprints: list[str | None]
-) -> SlicerProject:
-    """The newest project that holds one of these objects."""
-    holding = set(
-        session.scalars(
-            select(ProjectObject.project_id).where(ProjectObject.fingerprint.in_(fingerprints))
-        )
-    )
-
-    return next((p for p in reversed(projects) if p.id in holding), projects[-1])
+    _ask_new_revision(session, record, model_id, [p for p in part_ids if p], project)
 
 
 def _ask_new_revision(
     session: Session,
     record: ImportRecord,
-    parsed: ParsedFile,
     model_id: UUID,
     changed_part_ids: list[UUID],
+    project: SlicerProject | None,
 ) -> None:
-    candidates = project_candidates(session, parsed, record.file_name, model_id=model_id)
-    projects = model_projects(session, model_id)
     model_parts = library.parts_of(session, model_id)
-    project_id = None
+    only_part = model_parts[0] if len(model_parts) == 1 else None
 
-    if candidates:
-        project_id = candidates[0].project_id
-    elif len(projects) == 1:
-        project_id = projects[0].id
+    if not changed_part_ids and only_part:
+        changed_part_ids = [only_part.part_id]
 
-    if not changed_part_ids and len(model_parts) == 1:
-        changed_part_ids = [model_parts[0].part_id]
-
+    # A second part needs the first one named, so a name is suggested with the question.
+    first_part_name = (
+        parts.suggested_first_part_name(session, model_id, only_part.part_id)
+        if only_part and only_part.name is None
+        else None
+    )
     record.question = {
         "kind": QuestionKind.NEW_REVISION,
         "model_id": str(model_id),
         # None: nothing but the model says what this file replaces.
-        "project_id": str(project_id) if project_id else None,
+        "project_id": str(project.id) if project else None,
         "part_ids": [str(part_id) for part_id in changed_part_ids],
+        "first_part_name": first_part_name,
     }
 
 
@@ -144,24 +173,33 @@ def _file_on_revision(
     session: Session, record: ImportRecord, parsed: ParsedFile, revision_id: UUID
 ) -> None:
     ref = revision_ref(session, revision_id)
-    projects = [
-        project
-        for project in model_projects(session, ref.model_id)
-        if project.revision_id == revision_id
-    ]
+    projects = model_projects(session, ref.model_id)
+    own_projects = [project for project in projects if project.revision_id == revision_id]
     fingerprint = _fingerprint(parsed)
-    known = {project.fingerprint for project in projects if project.fingerprint}
+    # A multi-part project has no revision of its own; its objects say what this one looks like.
+    known = {project.fingerprint for project in own_projects if project.fingerprint}
+    known |= {
+        row.fingerprint
+        for row in parts.linked_objects(session, ref.model_id)
+        if row.revision_id == revision_id and row.fingerprint
+    }
+    incoming = {entry.fingerprint for entry in parsed.objects if entry.fingerprint}
 
-    if fingerprint and known and fingerprint not in known:
-        record.question = {
-            "kind": QuestionKind.NEW_REVISION,
-            "model_id": str(ref.model_id),
-            "project_id": str(projects[-1].id),
-            "part_ids": [str(ref.part_id)],
-        }
+    if fingerprint:
+        incoming.add(fingerprint)
+
+    if fingerprint and known and not known & incoming:
+        versions = [
+            project
+            for project in own_projects
+            if reslice.is_new_version(session, project, parsed, record.file_name)
+        ]
+        _ask_new_revision(
+            session, record, ref.model_id, [ref.part_id], versions[-1] if versions else None
+        )
         return
 
-    same_shape = [project for project in projects if project.fingerprint == fingerprint]
+    same_shape = [project for project in own_projects if project.fingerprint == fingerprint]
     attach(
         session,
         record,
@@ -171,23 +209,60 @@ def _file_on_revision(
     )
 
 
-def _file_slice(session: Session, record: ImportRecord, parsed: ParsedFile) -> None:
+def _file_slice(
+    session: Session,
+    record: ImportRecord,
+    parsed: ParsedFile,
+    *,
+    model_id: UUID | None = None,
+    chosen: SlicerProject | None = None,
+    actor: Actor = APP,
+) -> None:
     revision_id = None
-    model_id: UUID | None
 
     if record.target_kind == ImportTargetKind.REVISION and record.target_revision_id:
         revision_id = record.target_revision_id
         model_id = revision_ref(session, revision_id).model_id
     else:
-        model_id = record.model_id or record.target_model_id
+        model_id = model_id or record.model_id or record.target_model_id
 
     if model_id is None:
         record.question = {"kind": QuestionKind.BELONGS_TO, "model_id": None}
         return
 
-    projects = model_projects(session, model_id)
+    rules = LinkRules(revision_id=revision_id)
 
-    if revision_id is not None:
+    if plate_choice.is_unplaced_gcode(parsed):
+        choices = plate_choice.plates_to_choose(
+            session, model_id, revision_id, chosen.id if chosen else None
+        )
+
+        if len(choices) > 1:
+            record.question = {
+                "kind": QuestionKind.BELONGS_TO,
+                "model_id": str(model_id),
+                **plate_choice.plate_question(parsed.plates[0], record.file_name, choices),
+            }
+            return
+
+        if choices:
+            plate = session.get_one(Plate, choices[0].plate_id)
+            project = session.get_one(SlicerProject, plate.project_id) if plate.project_id else None
+            attach(
+                session,
+                record,
+                parsed,
+                model_id,
+                project=project,
+                plate=plate,
+                rules=rules,
+                actor=actor,
+            )
+            return
+
+    projects = [chosen] if chosen else model_projects(session, model_id)
+
+    if revision_id is not None and chosen is None:
         projects = [p for p in projects if p.revision_id in (revision_id, None)]
 
     project_ids = {project.id for project in projects}
@@ -210,11 +285,4 @@ def _file_slice(session: Session, record: ImportRecord, parsed: ParsedFile) -> N
     else:
         project = None
 
-    attach(
-        session,
-        record,
-        parsed,
-        model_id,
-        project=project,
-        rules=LinkRules(revision_id=revision_id),
-    )
+    attach(session, record, parsed, model_id, project=project, rules=rules, actor=actor)

@@ -26,31 +26,48 @@ DURATION_TOLERANCE = 0.05
 
 def match_job(session: Session, hint: ExternalJobHint) -> list[MatchCandidate]:
     plates = load_requirements(session)
-    payload_plates = _plates_with_payload(session, hint.payload_sha256)
+    payload_slices = _slices_with_payload(session, hint.payload_sha256)
     names = _plate_names(session, plates)
     candidates = []
 
     for plate in plates:
         score, reasons = _score(plate, hint, names[plate.plate_id])
         exact = False
+        slice_id = plate.slice_id
+        revision_ids = tuple(content.revision_id for content in plate.contents)
 
-        if plate.plate_id in payload_plates:
+        if matched := payload_slices.get(plate.plate_id):
+            printed = _printed(matched)
+            slice_id = printed.id
+            stored = None
+
+            if printed.contents is not None:
+                stored = tuple(UUID(content["revision_id"]) for content in printed.contents)
+
+            # An older slice printed what it held then, not what the plate holds now.
+            if not printed.is_current:
+                revision_ids = stored or ()
+
             # Two records with the same bytes are ambiguous: the owner has to choose.
-            exact = len(payload_plates) == 1
+            is_unique = len(payload_slices) == 1
+            exact = is_unique and (printed.is_current or stored is not None)
             score = 1.0 if exact else max(score, 0.9)
-            reasons = [
-                "Identical file as printed"
-                if exact
-                else "Identical file, stored for more than one plate",
-                *reasons,
-            ]
+
+            if exact:
+                reason = "Identical file as printed"
+            elif is_unique:
+                reason = "Identical to an earlier file; what it printed is not known"
+            else:
+                reason = "Identical file, stored for more than one plate"
+
+            reasons = [reason, *reasons]
 
         if score >= MINIMUM_SCORE:
             candidates.append(
                 MatchCandidate(
                     plate_id=plate.plate_id,
-                    slice_id=plate.slice_id,
-                    revision_ids=tuple(content.revision_id for content in plate.contents),
+                    slice_id=slice_id,
+                    revision_ids=revision_ids,
                     score=round(score, 3),
                     exact=exact,
                     reasons=tuple(reasons),
@@ -62,17 +79,28 @@ def match_job(session: Session, hint: ExternalJobHint) -> list[MatchCandidate]:
     return candidates[:MAXIMUM_CANDIDATES]
 
 
-def _plates_with_payload(session: Session, payload_sha256: str | None) -> set[UUID]:
+def _slices_with_payload(session: Session, payload_sha256: str | None) -> dict[UUID, list[Slice]]:
+    """Per plate, every slice with these bytes, old ones included, oldest first."""
     if payload_sha256 is None:
-        return set()
+        return {}
 
-    return set(
-        session.scalars(
-            select(Slice.plate_id)
-            .join(Plate, Plate.id == Slice.plate_id)
-            .where(Slice.payload_sha256 == payload_sha256.lower(), Plate.archived_at.is_(None))
-        )
+    statement = (
+        select(Slice)
+        .join(Plate, Plate.id == Slice.plate_id)
+        .where(Slice.payload_sha256 == payload_sha256.lower(), Plate.archived_at.is_(None))
+        .order_by(Slice.id)
     )
+    found: dict[UUID, list[Slice]] = {}
+
+    for row in session.scalars(statement):
+        found.setdefault(row.plate_id, []).append(row)
+
+    return found
+
+
+def _printed(matched: list[Slice]) -> Slice:
+    """The current slice if it is one of them, else the newest that says what it held."""
+    return max(matched, key=lambda row: (row.is_current, row.contents is not None, row.id))
 
 
 def _plate_names(session: Session, plates: Sequence[PlateRequirement]) -> dict[UUID, set[str]]:
@@ -179,6 +207,10 @@ def project_candidates(
         if normalised_name(project.display_name) == normalised_name(file_name):
             score += 0.3
             reasons.append("The file names match")
+
+        if parsed.geometry and project.fingerprint == parsed.geometry.fingerprint:
+            score += 1.0
+            reasons.append("The shape is identical")
 
         if project.id in batch_project_ids:
             score += 0.2

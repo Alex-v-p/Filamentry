@@ -187,6 +187,7 @@ def answer_belongs_to(session: SessionDep, record_id: UUID, answer: BelongsToIn)
         answer.version,
         project_id=answer.project_id,
         model_id=answer.model_id,
+        plate_id=answer.plate_id,
         new_model_name=answer.new_model_name,
     )
     session.flush()
@@ -204,6 +205,7 @@ def answer_revision(session: SessionDep, record_id: UUID, answer: RevisionAnswer
         answer.action,
         part_ids=answer.part_ids,
         part_name=answer.part_name,
+        existing_part_name=answer.existing_part_name,
     )
     session.flush()
 

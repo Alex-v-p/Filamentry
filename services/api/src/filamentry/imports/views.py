@@ -28,6 +28,7 @@ from filamentry.imports.schemas import (
     WatchedOut,
 )
 from filamentry.imports.values import channel_from_json, total_of
+from filamentry.imports.watched_files import FileState
 
 
 def import_out(session: Session, record: ImportRecord) -> ImportOut:
@@ -95,6 +96,8 @@ def _question(
             model_id=question.model_id,
             batch_project_ids=[project_id for project_id in batch_projects if project_id],
         )
+        # The project whose shape matched when the question was asked stays the best guess.
+        candidates.sort(key=lambda candidate: candidate.project_id != question.project_id)
         question.candidates = [ProjectCandidateOut.model_validate(c) for c in candidates]
 
     return question
@@ -163,18 +166,21 @@ def estimates_of(session: Session, plate_id: UUID) -> list[EstimateOut]:
 def watched_status(session: Session) -> WatchedOut:
     folder = session.get(WatchedFolder, 1)
     proposed = session.scalar(
-        select(func.count())
-        .select_from(WatchedFile)
-        .where(WatchedFile.state == watched.FileState.PROPOSED)
+        select(func.count()).select_from(WatchedFile).where(WatchedFile.state == FileState.PROPOSED)
     )
     missing = session.scalars(
         select(WatchedFile.path)
         .where(WatchedFile.missing_since.is_not(None))
         .order_by(WatchedFile.path)
     )
+    unreadable = session.execute(
+        select(WatchedFile.path, WatchedFile.note)
+        .where(WatchedFile.state == FileState.SKIPPED)
+        .order_by(WatchedFile.path)
+    )
     duplicates = session.scalars(
         select(WatchedFile.path)
-        .where(WatchedFile.state == watched.FileState.DUPLICATE)
+        .where(WatchedFile.state == FileState.DUPLICATE)
         .order_by(WatchedFile.path)
     )
 
@@ -186,5 +192,8 @@ def watched_status(session: Session) -> WatchedOut:
         proposed_files=proposed or 0,
         missing_files=list(missing),
         duplicate_files=list(duplicates),
-        skipped=folder.skipped if folder else [],
+        skipped=[
+            *(folder.skipped if folder else []),
+            *(f"{path} ({note})" for path, note in unreadable),
+        ],
     )

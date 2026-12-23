@@ -12,6 +12,7 @@ from filamentry.imports import plates
 from filamentry.imports.contracts import PlateContent
 from filamentry.imports.models import Plate, ProjectObject
 from filamentry.imports.parsing.types import ParsedFile, ParsedPlate
+from filamentry.imports.values import file_stem
 
 
 @dataclass(frozen=True)
@@ -60,6 +61,18 @@ def seen_objects(parsed: ParsedFile) -> list[SeenObject]:
         )
 
     return seen
+
+
+def file_objects(parsed: ParsedFile, file_name: str) -> list[SeenObject]:
+    """The objects to link. A mesh that lists none, such as an STL, is one object itself."""
+    seen = seen_objects(parsed)
+
+    if seen or parsed.plates or parsed.geometry is None:
+        return seen
+
+    name = file_stem(file_name)
+
+    return [SeenObject(name, name, parsed.geometry.fingerprint, 1)]
 
 
 def object_rows(session: Session, project_id: UUID) -> dict[str, ProjectObject]:

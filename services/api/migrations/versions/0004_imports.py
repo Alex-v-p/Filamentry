@@ -212,6 +212,7 @@ def upgrade() -> None:
         sa.Column("layer_height_mm", sa.Numeric(precision=12, scale=3), nullable=True),
         sa.Column("authoring_tool", sa.String(), nullable=True),
         sa.Column("estimate_tool", sa.String(), nullable=True),
+        sa.Column("contents", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.ForeignKeyConstraint(

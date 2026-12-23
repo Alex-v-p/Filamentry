@@ -16,6 +16,7 @@ from filamentry.core.jobs import enqueue
 from filamentry.imports import watched
 from filamentry.imports.models import WatchedFile
 from filamentry.imports.values import file_stem, normalised_name
+from filamentry.imports.watched_files import FileState
 
 SCAN_JOB = "imports.scan"
 
@@ -34,7 +35,7 @@ def proposed_groups(session: Session) -> list[Group]:
     """Files of one folder with the same name stem make one model."""
     paths = session.scalars(
         select(WatchedFile.path)
-        .where(WatchedFile.state == watched.FileState.PROPOSED)
+        .where(WatchedFile.state == FileState.PROPOSED)
         .order_by(WatchedFile.path)
     )
     names: dict[tuple[str, str], str] = {}
@@ -74,10 +75,10 @@ def accept_preview(session: Session, actor: Actor, groups: Sequence[Group] | Non
             row = rows.get(path)
 
             # Already accepted, gone or never proposed: a repeat changes nothing.
-            if row is None or row.state != watched.FileState.PROPOSED:
+            if row is None or row.state != FileState.PROPOSED:
                 continue
 
-            row.state = watched.FileState.ACCEPTED
+            row.state = FileState.ACCEPTED
             row.group_key = group_key
             row.group_name = group.name.strip()
             accepted += 1

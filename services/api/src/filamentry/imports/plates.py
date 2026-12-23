@@ -175,6 +175,7 @@ def add_slice(
         layer_height_mm=parsed.layer_height_mm,
         authoring_tool=parsed.authoring_tool,
         estimate_tool=parsed.estimate_tool,
+        contents=_snapshot(contents_of(session, plate.id)),
     )
     session.add(new_slice)
     session.flush()
@@ -189,8 +190,36 @@ def add_slice(
     return new_slice
 
 
+def _snapshot(contents: Sequence[PlateContent]) -> list[dict[str, object]] | None:
+    """The contents as a slice keeps them."""
+    if not contents:
+        return None
+
+    return [
+        {
+            "revision_id": str(content.revision_id),
+            "copies": content.copies,
+            "channels": None if content.channels is None else list(content.channels),
+        }
+        for content in contents
+    ]
+
+
+def complete_slice(session: Session, plate_id: UUID) -> None:
+    """Parts confirmed after the import say what the current slice prints, if nothing did yet."""
+    current = current_slice(session, plate_id)
+
+    if current is not None and current.contents is None:
+        current.contents = _snapshot(contents_of(session, plate_id))
+
+
 def mark_stale(
-    session: Session, plate_id: UUID, reason: str, *, keep_source: Provenance | None = None
+    session: Session,
+    plate_id: UUID,
+    reason: str,
+    *,
+    keep_source: Provenance | None = None,
+    only_source: Provenance | None = None,
 ) -> None:
     """Flags the plate's estimates as outdated. They stay usable, but visibly stale."""
     statement = update(Estimate).where(
@@ -199,6 +228,9 @@ def mark_stale(
 
     if keep_source is not None:
         statement = statement.where(Estimate.source != keep_source)
+
+    if only_source is not None:
+        statement = statement.where(Estimate.source == only_source)
 
     session.execute(statement.values(stale_reason=reason))
 
@@ -308,6 +340,15 @@ def apply_slice_data(
         )
 
     if not has_figures(parsed_plate):
+        if new_slice is not None:
+            # The old figures belong to another slice; this one's are unknown.
+            mark_stale(
+                session,
+                plate.id,
+                "Sliced again; the new file has no grams or print time.",
+                only_source=Provenance.SLICER,
+            )
+
         return
 
     add_estimate(

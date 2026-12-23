@@ -41,7 +41,12 @@ def readiness_of(
     ):
         return PlateReadiness.PARTIAL
 
-    if current is not None and current.has_printable_payload:
+    # A slicer figure of an older slice does not make the current one ready.
+    belongs = estimate.stale_reason is None and (
+        estimate.slice_id is None or (current is not None and estimate.slice_id == current.id)
+    )
+
+    if current is not None and current.has_printable_payload and belongs:
         return PlateReadiness.SLICED
 
     return PlateReadiness.ESTIMATED

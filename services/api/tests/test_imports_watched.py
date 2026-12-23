@@ -2,15 +2,18 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.settings import get_settings
-from filamentry.imports import service, watched, watched_preview
+from filamentry.imports import service, views, watched, watched_preview
 from filamentry.imports.attaching import QuestionKind
-from filamentry.imports.models import ImportRecord, WatchedFile
+from filamentry.imports.models import ImportRecord, WatchedFile, WatchedFolder
+from filamentry.imports.watched_files import ScanSummary
 from filamentry.library import models as library_models
+from filamentry.library import service as library
 from tests.test_imports_support import (
     FakeLibrary,
     Importer,
@@ -44,14 +47,14 @@ class Folder:
 
         return path
 
-    def scan(self) -> watched.ScanSummary:
+    def scan(self) -> ScanSummary:
         self.now += timedelta(minutes=1)
         summary = watched.scan(self.importer.session_factory, self.now)
         self.importer.run()
 
         return summary
 
-    def settle(self) -> watched.ScanSummary:
+    def settle(self) -> ScanSummary:
         """Two scans: one to see the files, one to take what did not change."""
         self.scan()
 
@@ -192,3 +195,103 @@ def test_links_are_listed_and_never_followed(folder: Folder, tmp_path: Path) -> 
 
     assert len(summary.skipped) == 2
     assert count(folder.importer.session_factory, WatchedFile) == 0
+
+
+@pytest.mark.parametrize("content", [b"", b"x" * 100])
+def test_a_file_that_cannot_be_stored_is_listed_and_not_copied_again(
+    folder: Folder, monkeypatch: pytest.MonkeyPatch, content: bytes
+) -> None:
+    monkeypatch.setenv("FILAMENTRY_MAX_UPLOAD_BYTES", "10")
+    get_settings.cache_clear()
+    folder.write("big.3mf", content)
+    folder.settle()
+    copies: list[object] = []
+    monkeypatch.setattr(library, "store_file", lambda *args: copies.append(args))
+
+    folder.scan()
+    folder.scan()
+
+    with folder.importer.session_factory() as session:
+        (skipped,) = views.watched_status(session).skipped
+
+    assert skipped.startswith("big.3mf (")
+    assert copies == []
+
+
+def test_another_disk_changes_nothing_until_the_owner_trusts_it(
+    folder: Folder, session_factory: sessionmaker[Session], client: TestClient
+) -> None:
+    folder.write("a.3mf", b"a")
+    folder.settle()
+    folder.accept_all()
+
+    with session_factory() as session, session.begin():
+        session.get_one(WatchedFolder, 1).root_identity = "0:0"
+
+    assert not folder.scan().available
+    assert client.get("/api/v1/imports/watched").json()["state"] == "unavailable"
+
+    assert client.post("/api/v1/imports/watched/trust-root").status_code == 200
+    assert folder.scan().available
+
+
+def test_the_preview_is_adjusted_and_accepted_over_http(
+    folder: Folder, session_factory: sessionmaker[Session], client: TestClient
+) -> None:
+    folder.write("vase.3mf", b"vase", shape="vase")
+    folder.write("lid.3mf", b"lid", shape="lid")
+    folder.write("spare.3mf", b"spare", shape="spare")
+    assert client.post("/api/v1/imports/watched/scan").status_code == 202
+    folder.settle()
+
+    assert len(client.get("/api/v1/imports/watched/preview").json()["groups"]) == 3
+
+    groups = {"groups": [{"name": "Vase set", "paths": ["vase.3mf", "lid.3mf"]}]}
+    accepted = client.post("/api/v1/imports/watched/preview/accept", json=groups)
+    repeated = client.post("/api/v1/imports/watched/preview/accept", json=groups)
+    folder.scan()
+
+    assert (accepted.json()["accepted_files"], repeated.json()["accepted_files"]) == (2, 0)
+    assert client.get("/api/v1/imports/watched").json()["proposed_files"] == 1
+    assert count(session_factory, library_models.Model) == 1
+    assert count(session_factory, ImportRecord) == 2
+
+
+def test_saving_over_a_watched_copy_of_a_known_file_proposes_a_version(
+    folder: Folder, session_factory: sessionmaker[Session]
+) -> None:
+    folder.write("other.3mf", b"other", shape="other")
+    folder.settle()
+    folder.accept_all()
+    folder.importer.one("rail.3mf", b"rail", project(plate("1"), shape="rail"))
+    folder.write("rail.3mf", b"rail", shape="rail")
+    folder.settle()
+    models = count(session_factory, library_models.Model)
+
+    folder.write("rail.3mf", b"rail-2", shape="rail-2")
+    folder.settle()
+
+    assert count(session_factory, library_models.Model) == models
+
+    with session_factory() as session:
+        newest = session.scalars(select(ImportRecord).order_by(ImportRecord.id.desc())).first()
+
+    assert newest is not None and newest.question is not None
+    assert newest.question["kind"] == QuestionKind.NEW_REVISION
+
+
+def test_a_newer_save_replaces_the_one_still_waiting_for_an_answer(
+    folder: Folder, session_factory: sessionmaker[Session]
+) -> None:
+    folder.write("other.3mf", b"other", shape="other")
+    folder.settle()
+    folder.accept_all()
+    folder.importer.one("known.3mf", b"known", project(plate("1"), shape="twin"))
+    folder.write("new.3mf", b"new", shape="twin")
+    folder.settle()
+    records = count(session_factory, ImportRecord)
+
+    folder.write("new.3mf", b"new and more", shape="twin")
+    folder.settle()
+
+    assert count(session_factory, ImportRecord) == records

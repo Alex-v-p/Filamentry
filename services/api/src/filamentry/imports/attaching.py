@@ -14,11 +14,18 @@ from filamentry.core.signals import Provenance
 from filamentry.imports import parts, plates
 from filamentry.imports.contracts import ImportStatus, PlateContent
 from filamentry.imports.linking import LinkRules, Links, link_groups
-from filamentry.imports.models import ImportRecord, ProjectObject, SlicerProject, WatchedFile
+from filamentry.imports.models import (
+    ImportRecord,
+    Plate,
+    ProjectObject,
+    SlicerProject,
+    WatchedFile,
+)
 from filamentry.imports.objects import (
+    file_objects,
+    object_rows,
     objects_on_plate,
     refresh_plate,
-    seen_objects,
     store_objects,
 )
 from filamentry.imports.parsing.types import ParsedFile
@@ -56,14 +63,24 @@ def attach(
     model_id: UUID,
     *,
     project: SlicerProject | None = None,
+    plate: Plate | None = None,
     rules: LinkRules | None = None,
     actor: Actor = APP,
 ) -> SlicerProject:
-    """Stores what the file holds under this model, in ``project`` when it re-slices one."""
+    """Stores what the file holds under this model, in ``project`` when it re-slices one.
+
+    ``plate`` is the plate a plain G-code file was matched to, whatever number it claims.
+    """
     rules = rules or LinkRules(revision_id=record.target_revision_id)
-    seen = seen_objects(parsed)
-    groups = parts.match_existing(session, model_id, parts.group_objects(seen))
-    links = link_groups(session, actor, model_id, groups, rules)
+    seen = file_objects(parsed, record.file_name)
+    project_id = project.id if project else None
+    groups = parts.match_existing(session, model_id, parts.group_objects(seen), project_id)
+    project_revision_id = project.revision_id if project else None
+    links = link_groups(session, actor, model_id, groups, rules, project_revision_id)
+
+    if project is not None and parsed.geometry is None:
+        _keep_links(session, project.id, rules, links)
+
     revision_id = _file_revision(session, model_id, project, rules, links)
 
     model_file_id = attach_reference(session, record, model_id, revision_id, actor)
@@ -79,7 +96,7 @@ def attach(
 
     record.project_id = project.id
     rows = store_objects(session, project.id, seen, links.revision_of_key)
-    _store_plates(session, record, parsed, project, rows, rules, model_file_id)
+    _store_plates(session, record, parsed, project, rows, rules, model_file_id, plate)
 
     if not links.complete:
         record.question = {
@@ -92,6 +109,16 @@ def attach(
     suggest_tags(session, model_id, parsed.geometry)
 
     return project
+
+
+def _keep_links(session: Session, project_id: UUID, rules: LinkRules, links: Links) -> None:
+    """A file without meshes says nothing about shapes, so it moves no object to a revision."""
+    if rules.revision_id is not None or rules.new_revisions:
+        return
+
+    for key, row in object_rows(session, project_id).items():
+        if row.revision_id is not None and key in links.revision_of_key:
+            links.revision_of_key[key] = row.revision_id
 
 
 def _moved(session: Session, revision_id: UUID | None, rules: LinkRules) -> UUID | None:
@@ -188,9 +215,15 @@ def _store_plates(
     rows: Mapping[str, ProjectObject],
     rules: LinkRules,
     model_file_id: UUID,
+    chosen: Plate | None,
 ) -> None:
     for parsed_plate in parsed.plates:
-        plate = plates.find_or_create_plate(session, project, parsed_plate)
+        if chosen is None:
+            plate = plates.find_or_create_plate(session, project, parsed_plate)
+        else:
+            plate = chosen
+            # A plate entered by hand gets a project once a file backs it.
+            plate.project_id = plate.project_id or project.id
 
         # "Not in this file": such a plate keeps its objects, contents and estimate.
         if parsed.geometry is None and plates.is_only_listed(parsed_plate):

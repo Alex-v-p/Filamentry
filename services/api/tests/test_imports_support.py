@@ -34,6 +34,7 @@ from filamentry.imports.parsing.types import (
 from filamentry.library import models as library_models
 from filamentry.library import service as library
 from filamentry.library.contracts import (
+    FitResult,
     ModelContext,
     PartContext,
     PartInfo,
@@ -177,7 +178,9 @@ def _parts_of(session: Session, model_id: UUID) -> list[PartInfo]:
 
     for part in parts:
         revisions = _revisions(session, part.id)
-        best = _ref(session, revisions[-1]) if revisions else None
+        # As in the library: a confirmed fit outranks a newer revision.
+        fitting = [r for r in revisions if r.fit == FitResult.FIT_CONFIRMED]
+        best = _ref(session, (fitting or revisions)[-1]) if revisions else None
         result.append(
             PartInfo(part.id, model_id, part.name, part.quantity, PartKind(part.kind), best)
         )

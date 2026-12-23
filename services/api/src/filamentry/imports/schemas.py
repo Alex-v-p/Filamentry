@@ -10,6 +10,7 @@ from filamentry.core.signals import Provenance
 from filamentry.imports.attaching import QuestionKind
 from filamentry.imports.contracts import ImportStatus, PlateReadiness
 from filamentry.imports.decisions import RevisionAction
+from filamentry.imports.manual import MAX_DURATION_S
 from filamentry.imports.parts import Confidence, PartChange, ReasonCode
 from filamentry.imports.watched import FolderState
 from filamentry.library.contracts import PartKind
@@ -65,6 +66,15 @@ class PartProposalOut(BaseModel):
     reasons: list[ReasonOut]
 
 
+class PlateChoiceOut(BaseModel):
+    """A plate a plain G-code file could be. Reasons are codes."""
+
+    plate_id: UUID
+    slicer_plate_id: str
+    name: str
+    reasons: list[str]
+
+
 class QuestionOut(BaseModel):
     """What the owner has to decide. Which fields are filled depends on ``kind``."""
 
@@ -74,6 +84,9 @@ class QuestionOut(BaseModel):
     candidates: list[ProjectCandidateOut] = []
     part_ids: list[UUID] = []
     parts: list[PartProposalOut] = []
+    plate_id: UUID | None = None  # the best guess, when there is one
+    plates: list[PlateChoiceOut] = []
+    first_part_name: str | None = None  # suggested for the unnamed part before a second one
 
 
 class ImportOut(BaseModel):
@@ -127,10 +140,11 @@ class VersionedAnswer(BaseModel):
 
 
 class BelongsToIn(VersionedAnswer):
-    """A project, or an existing model; with neither, a new model."""
+    """A plate, a project, or an existing model; with none, a new model."""
 
     project_id: UUID | None = None
     model_id: UUID | None = None
+    plate_id: UUID | None = None
     new_model_name: Name | None = None
 
 
@@ -138,6 +152,7 @@ class RevisionAnswerIn(VersionedAnswer):
     action: RevisionAction
     part_ids: list[UUID] = []
     part_name: Name | None = None
+    existing_part_name: Name | None = None  # for a simple model's unnamed part
 
 
 class PartChoiceIn(BaseModel):
@@ -186,7 +201,7 @@ class PlateContentModel(FromAttributes):
 class EstimateIn(BaseModel):
     channels: list[ChannelIn] = []
     total_grams: Grams | None = None
-    duration_s: Annotated[int, Field(gt=0)] | None = None
+    duration_s: Annotated[int, Field(gt=0, le=MAX_DURATION_S)] | None = None
 
 
 class PlateIn(EstimateIn):

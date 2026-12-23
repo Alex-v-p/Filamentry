@@ -20,6 +20,7 @@ from tests.test_imports_support import (
     fake_library,
     fake_reader,
     importer,
+    into_model,
     plate,
     project,
 )
@@ -166,3 +167,121 @@ def test_a_manual_estimate_is_added_once_and_listed_beside_the_slicers(
         ("slicer", False),
     ]
     assert listed["items"][0]["duration_s"] is None
+
+
+def test_a_duplicate_is_kept_or_cancelled_over_http(client: TestClient, importer: Importer) -> None:
+    importer.reader.results[b"model"] = project(plate("1"))
+    upload(client, "upload-key-6", ("a.3mf", b"model"))
+    importer.run()
+    kept = upload(client, "upload-key-7", ("a.3mf", b"model"))["records"][0]["id"]
+    dropped = upload(client, "upload-key-8", ("a.3mf", b"model"))["records"][0]["id"]
+
+    for _ in range(2):
+        keep = client.post(f"/api/v1/imports/records/{kept}/keep")
+        cancel = client.post(f"/api/v1/imports/records/{dropped}/cancel")
+
+        assert (keep.status_code, cancel.json()["status"]) == (200, "cancelled")
+
+    assert keep.json()["status"] == "queued"
+
+
+def test_a_picture_waits_for_the_choice_about_its_duplicate_model_file(
+    client: TestClient, importer: Importer
+) -> None:
+    importer.reader.results[b"model"] = project(plate("1"))
+    first = upload(client, "upload-key-9", ("vase.3mf", b"model"))["records"][0]["id"]
+    importer.run()
+    batch = upload(
+        client, "upload-key-10", ("vase.3mf", b"model"), ("photo.jpg", b"\xff\xd8\xff-synthetic")
+    )["records"]
+    copy, picture = (record["id"] for record in batch)
+
+    assert batch[1]["model_id"] is None
+
+    client.post(f"/api/v1/imports/records/{copy}/cancel")
+
+    known = importer.record(first).model_id
+    assert str(known) == client.get(f"/api/v1/imports/records/{picture}").json()["model_id"]
+
+
+def test_belongs_to_and_revision_answers_are_applied_once_and_need_the_version(
+    client: TestClient, importer: Importer
+) -> None:
+    first = importer.one("a.3mf", b"a", project(plate("1", objects=["a"])))
+    second = importer.one("b.3mf", b"b", project(plate("1", objects=["a"])))
+    url = f"/api/v1/imports/records/{second.id}"
+    question = client.get(url).json()["question"]
+
+    assert question["candidates"][0]["project_id"] == question["project_id"]
+
+    stale = client.post(f"{url}/belongs-to", json={"version": second.version - 1})
+    answer = {"version": second.version, "model_id": str(first.model_id)}
+    answered = client.post(f"{url}/belongs-to", json=answer)
+    repeated = client.post(f"{url}/belongs-to", json=answer)
+
+    assert stale.status_code == 409
+    assert (answered.status_code, repeated.status_code) == (200, 200)
+    assert answered.json()["model_id"] == str(first.model_id)
+
+    changed = importer.one(
+        "a.3mf",
+        b"c",
+        project(plate("1", objects=["a"]), shape="shape-2"),
+        into_model(first.model_id),
+    )
+    url = f"/api/v1/imports/records/{changed.id}"
+    answer = {
+        "version": changed.version,
+        "action": "new_revision",
+        "part_ids": client.get(url).json()["question"]["part_ids"],
+    }
+
+    for _ in range(2):
+        response = client.post(f"{url}/revision", json=answer)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["question"] is None
+
+
+def test_a_hand_made_plate_is_created_once_and_its_contents_replaced(
+    client: TestClient, importer: Importer
+) -> None:
+    record = importer.one("a.3mf", b"a", project())
+    body = {"model_id": str(record.model_id), "name": "Tray", "total_grams": "4"}
+    headers = {"Idempotency-Key": "plate-key-1"}
+    created = client.post("/api/v1/imports/plates", headers=headers, json=body)
+    repeated = client.post("/api/v1/imports/plates", headers=headers, json=body)
+    plate_id = created.json()["plate_id"]
+    url = f"/api/v1/imports/plates/{plate_id}/contents"
+    contents = [{"revision_id": str(record.revision_id), "copies": 2}]
+    change = {"version": created.json()["version"], "contents": contents}
+
+    assert repeated.json()["plate_id"] == plate_id
+    assert client.put(url, json=change).json()["contents"][0]["copies"] == 2
+    assert client.put(url, json=change).status_code == 200
+    assert client.put(url, json={**change, "contents": []}).status_code == 409
+
+    too_long = {**body, "duration_s": 2**31}
+    refused = client.post(
+        "/api/v1/imports/plates", headers={"Idempotency-Key": "plate-key-2"}, json=too_long
+    )
+
+    assert refused.status_code == 422
+
+
+def test_the_owner_goes_back_to_the_slicers_estimate_over_http(
+    client: TestClient, importer: Importer
+) -> None:
+    record = importer.one("a.3mf", b"a", project(plate("1", grams="10", seconds=100)))
+    plates_url = f"/api/v1/imports/models/{record.model_id}/plates"
+    (before,) = client.get(plates_url).json()["plates"]
+    client.post(
+        f"/api/v1/imports/plates/{before['plate_id']}/estimates",
+        headers={"Idempotency-Key": "estimate-key-1"},
+        json={"total_grams": "12"},
+    )
+
+    for _ in range(2):
+        response = client.post(f"/api/v1/imports/estimates/{before['estimate_id']}/accept")
+
+        assert response.json()["estimate_id"] == before["estimate_id"]

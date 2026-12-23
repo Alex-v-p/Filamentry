@@ -14,7 +14,7 @@ from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
-from filamentry.imports import parts, plates
+from filamentry.imports import filing, manual, parts, plate_choice, plates
 from filamentry.imports.attaching import QuestionKind, attach, attach_to_new_model, finish_record
 from filamentry.imports.linking import LinkRules, PartChoice, apply_choices, link_all_to
 from filamentry.imports.models import ImportRecord, SlicerProject
@@ -82,9 +82,10 @@ def choose_owner_of_file(
     *,
     project_id: UUID | None = None,
     model_id: UUID | None = None,
+    plate_id: UUID | None = None,
     new_model_name: str | None = None,
 ) -> ImportRecord:
-    """A project, an existing model, or (with neither) a new model."""
+    """A plate, a project, an existing model, or (with none) a new model."""
     record = load_record(session, record_id)
 
     if _open_question(record, QuestionKind.BELONGS_TO, version) is None:
@@ -93,18 +94,20 @@ def choose_owner_of_file(
     parsed = _parsed(record)
     record.question = None
 
-    if project_id is not None:
+    if plate_id is not None:
+        _attach_to_plate(session, actor, record, parsed, plate_id)
+    elif project_id is not None:
         project = session.get(SlicerProject, project_id)
 
         if project is None:
             raise NotFoundError("This project does not exist.")
 
-        attach(session, record, parsed, project.model_id, project=project, actor=actor)
+        filing.file_into_model(session, record, parsed, project.model_id, actor, chosen=project)
     elif model_id is not None:
         if not library.parts_of(session, model_id):
             raise NotFoundError("This model does not exist.")
 
-        attach(session, record, parsed, model_id, actor=actor)
+        filing.file_into_model(session, record, parsed, model_id, actor)
     else:
         record.new_model_name = new_model_name or record.new_model_name
         attach_to_new_model(session, record, parsed, actor)
@@ -112,6 +115,17 @@ def choose_owner_of_file(
     _close(session, actor, record)
 
     return record
+
+
+def _attach_to_plate(
+    session: Session, actor: Actor, record: ImportRecord, parsed: ParsedFile, plate_id: UUID
+) -> None:
+    if not plate_choice.is_unplaced_gcode(parsed):
+        raise InvalidInputError("This file names its own plates. Choose a project or a model.")
+
+    plate = manual.load_plate(session, plate_id)
+    project = session.get(SlicerProject, plate.project_id) if plate.project_id else None
+    attach(session, record, parsed, plate.model_id, project=project, plate=plate, actor=actor)
 
 
 def decide_revision(
@@ -123,6 +137,7 @@ def decide_revision(
     *,
     part_ids: Sequence[UUID] = (),
     part_name: str | None = None,
+    existing_part_name: str | None = None,
 ) -> ImportRecord:
     record = load_record(session, record_id)
     question = _open_question(record, QuestionKind.NEW_REVISION, version)
@@ -141,7 +156,7 @@ def decide_revision(
         rules = LinkRules(revision_id=record.target_revision_id, accept_changed=True)
         attach(session, record, parsed, model_id, project=project, rules=rules, actor=actor)
     elif action is RevisionAction.NEW_PART:
-        _add_as_new_part(session, actor, record, parsed, model_id, part_name)
+        _add_as_new_part(session, actor, record, parsed, model_id, part_name, existing_part_name)
     else:
         _add_revisions(session, actor, record, parsed, model_id, project, part_ids)
 
@@ -157,9 +172,18 @@ def _add_as_new_part(
     parsed: ParsedFile,
     model_id: UUID,
     part_name: str | None,
+    existing_part_name: str | None,
 ) -> None:
     if not part_name:
         raise InvalidInputError("Give the new part a name.")
+
+    model_parts = library.parts_of(session, model_id)
+
+    # A simple model's part has no name; it needs one before there is a second part.
+    if len(model_parts) == 1 and model_parts[0].name is None:
+        first = model_parts[0].part_id
+        name = existing_part_name or parts.suggested_first_part_name(session, model_id, first)
+        library.rename_part(session, actor, first, name)
 
     part_id = library.add_part(session, actor, NewPart(model_id, part_name))
     revision_id = parts.add_first_revision(session, actor, part_id)

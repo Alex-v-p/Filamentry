@@ -5,13 +5,9 @@ followed. A root that looks gone changes nothing.
 """
 
 import logging
-import os
 from collections.abc import Callable
-from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
-from pathlib import Path
-from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
@@ -22,14 +18,11 @@ from filamentry.activity.contracts import APP, ActivityEvent, ActivityOutcome
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import DomainError
-from filamentry.core.ids import new_id
 from filamentry.core.settings import get_settings
-from filamentry.imports import pipeline
-from filamentry.imports.contracts import ImportStatus, ImportTargetKind
-from filamentry.imports.folder_reading import Listing, open_inside, read_root
-from filamentry.imports.models import ImportRecord, WatchedFile, WatchedFolder
+from filamentry.imports.folder_reading import Listing, read_root
+from filamentry.imports.models import WatchedFile, WatchedFolder
+from filamentry.imports.watched_files import FileState, ScanSummary, take_in
 from filamentry.library import service as library
-from filamentry.library.contracts import FileRole, NewModel
 
 logger = logging.getLogger(__name__)
 
@@ -44,39 +37,6 @@ class FolderState(StrEnum):
     NOT_SCANNED = "not_scanned"
     AVAILABLE = "available"
     UNAVAILABLE = "unavailable"
-
-
-class FileState(StrEnum):
-    OBSERVED = "observed"  # waiting to stay unchanged
-    PROPOSED = "proposed"  # in the first preview
-    ACCEPTED = "accepted"  # chosen in the preview, about to be copied
-    IMPORTED = "imported"
-    DUPLICATE = "duplicate"  # same content as a file the app already has
-    SKIPPED = "skipped"
-
-
-@dataclass
-class ScanSummary:
-    available: bool = True
-    imported: int = 0
-    new_versions: int = 0
-    renamed: int = 0
-    missing: int = 0
-    returned: int = 0
-    proposed: int = 0
-    skipped: list[str] = field(default_factory=list)
-
-    def changed(self) -> bool:
-        return any(
-            (
-                self.imported,
-                self.new_versions,
-                self.renamed,
-                self.missing,
-                self.returned,
-                self.proposed,
-            )
-        )
 
 
 def lock_folder(session: Session) -> WatchedFolder:
@@ -120,7 +80,7 @@ def scan(
         try:
             with unit_of_work(factory) as session:
                 lock_folder(session)
-                _take_in(session, root, path, summary)
+                take_in(session, root, path, summary)
         except OSError, DomainError:
             logger.warning("A watched file could not be read", exc_info=True)
 
@@ -206,130 +166,6 @@ def _observe(session: Session, folder: WatchedFolder, listing: Listing, now: dat
 
     # Meshes before sliced files, so a project exists when its export is matched.
     return sorted(ready, key=lambda path: (path.lower().endswith(("gcode", "gcode.3mf")), path))
-
-
-def _take_in(session: Session, root: Path, path: str, summary: ScanSummary) -> None:
-    row = session.scalar(select(WatchedFile).where(WatchedFile.path == path))
-
-    if row is None or row.state not in (FileState.OBSERVED, FileState.ACCEPTED):
-        return
-
-    folder = session.get_one(WatchedFolder, 1)
-    is_new = row.model_file_id is None
-
-    # Until the owner accepted the first preview, new files are only proposed.
-    if is_new and row.state == FileState.OBSERVED and folder.preview_accepted_at is None:
-        row.state = FileState.PROPOSED
-        summary.proposed += 1
-        return
-
-    with open_inside(root, path) as stream:
-        stored = library.store_file(session, stream, get_settings().max_upload_bytes)
-        status = os.fstat(stream.fileno())
-
-    # Written to while we copied it: wait for the next stable moment.
-    if (status.st_size, status.st_mtime_ns) != (row.size_bytes, row.mtime_ns):
-        row.size_bytes = status.st_size
-        row.mtime_ns = status.st_mtime_ns
-        row.unchanged_since = utc_now()
-        return
-
-    previous_sha256 = row.sha256
-    row.sha256 = stored.sha256
-
-    if not is_new:
-        row.state = FileState.IMPORTED
-
-        if previous_sha256 != stored.sha256:
-            _queue(session, row, stored.id, stored.size_bytes, row.model_id)
-            summary.new_versions += 1
-    elif not _take_over_renamed(session, row, summary):
-        _take_in_new(session, row, stored.id, stored.size_bytes, summary)
-
-
-def _take_over_renamed(session: Session, row: WatchedFile, summary: ScanSummary) -> bool:
-    """A file with the content of a vanished one is that file under its new name."""
-    old = session.scalar(
-        select(WatchedFile)
-        .where(
-            WatchedFile.sha256 == row.sha256,
-            WatchedFile.id != row.id,
-            WatchedFile.model_file_id.is_not(None),
-            WatchedFile.absent_scans > 0,
-        )
-        .limit(1)
-    )
-
-    if old is None:
-        return False
-
-    row.model_id = old.model_id
-    row.model_file_id = old.model_file_id
-    row.state = FileState.IMPORTED
-
-    if old.missing_since is not None and old.model_file_id is not None:
-        library.mark_file_missing(session, old.model_file_id, False)
-
-    row.note = f"Renamed from {old.path}"
-    session.delete(old)
-    summary.renamed += 1
-
-    return True
-
-
-def _take_in_new(
-    session: Session, row: WatchedFile, stored_file_id: UUID, size: int, summary: ScanSummary
-) -> None:
-    known = session.scalar(
-        select(ImportRecord.file_name)
-        .where(
-            ImportRecord.stored_file_id == stored_file_id,
-            ImportRecord.status != ImportStatus.CANCELLED,
-        )
-        .limit(1)
-    )
-
-    if known is not None:
-        row.state = FileState.DUPLICATE
-        row.note = f"Same content as “{known}”"
-        return
-
-    model_id = row.model_id
-
-    # The files of one accepted group share one new model.
-    if model_id is None and row.group_key is not None:
-        model_id = library.create_model(session, APP, NewModel(name=row.group_name or "")).model_id
-
-        for member in session.scalars(
-            select(WatchedFile).where(WatchedFile.group_key == row.group_key)
-        ):
-            member.model_id = model_id
-
-    row.state = FileState.IMPORTED
-    _queue(session, row, stored_file_id, size, model_id)
-    summary.imported += 1
-
-
-def _queue(
-    session: Session, row: WatchedFile, stored_file_id: UUID, size: int, model_id: UUID | None
-) -> None:
-    record = ImportRecord(
-        batch_id=new_id(),
-        source="watched",
-        file_name=row.path.rsplit("/", 1)[-1],
-        stored_file_id=stored_file_id,
-        size_bytes=size,
-        role=FileRole.MODEL,
-        status=ImportStatus.QUEUED,
-        target_kind=ImportTargetKind.MODEL if model_id else ImportTargetKind.NEW_MODEL,
-        target_model_id=model_id,
-        # Confirmed as one group; a later change of the same file is asked about again.
-        grouped=row.group_key is not None and row.model_file_id is None,
-        watched_path=row.path,
-    )
-    session.add(record)
-    session.flush()
-    pipeline.queue_parsing(session, record)
 
 
 def _note_missing(session: Session, listing: Listing, now: datetime, summary: ScanSummary) -> None:

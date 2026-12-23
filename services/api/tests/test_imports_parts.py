@@ -113,6 +113,14 @@ def test_a_later_import_maps_by_shape_and_removes_nothing(
     assert set(found) == {"frame", "rail"}
     assert later.parts_not_in_file == [str(found["frame"].part_id)]
 
+    # A separate small project: the frame plate keeps its place, the rail plate is added.
+    plates = service.plates_for_model(session, first.model_id)
+    frame = found["frame"].best_revision
+    assert frame is not None
+    assert len(plates) == 6
+    assert revisions_per_plate(session, first.model_id)[0] == {frame.revision_id}
+    assert later.project_id != first.project_id
+
 
 def test_a_changed_object_gets_a_new_revision_of_its_part_only(
     importer: Importer, session_factory: sessionmaker[Session], session: Session
