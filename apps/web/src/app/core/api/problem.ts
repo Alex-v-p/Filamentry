@@ -1,0 +1,151 @@
+import { HttpErrorResponse } from '@angular/common/http';
+
+/**
+ * - `problem`: the API answered and said why it refused.
+ * - `offline`: this device has no network.
+ * - `unreachable`: the server or proxy did not answer.
+ * - `unexpected`: something answered, but not in the API's error format.
+ */
+export type ApiProblemKind = 'problem' | 'offline' | 'unreachable' | 'unexpected';
+
+export interface FieldProblem {
+  field: string;
+  message: string;
+}
+
+export interface ApiProblemDetails {
+  kind: ApiProblemKind;
+  status: number;
+  code: string;
+  detail: string;
+  fieldErrors?: readonly FieldProblem[];
+  context?: Readonly<Record<string, unknown>>;
+  correlationId?: string | null;
+}
+
+const UNREACHABLE_DETAIL = 'The app cannot reach its server. Check the connection and try again.';
+const OFFLINE_DETAIL = 'This device is offline.';
+const UNEXPECTED_DETAIL = 'Something went wrong. Try again.';
+
+export class ApiProblem extends Error {
+  readonly kind: ApiProblemKind;
+
+  readonly status: number;
+
+  readonly code: string;
+
+  readonly detail: string;
+
+  readonly fieldErrors: readonly FieldProblem[];
+
+  readonly context: Readonly<Record<string, unknown>>;
+
+  readonly correlationId: string | null;
+
+  constructor(details: ApiProblemDetails) {
+    super(details.detail);
+
+    this.name = 'ApiProblem';
+    this.kind = details.kind;
+    this.status = details.status;
+    this.code = details.code;
+    this.detail = details.detail;
+    this.fieldErrors = details.fieldErrors ?? [];
+    this.context = details.context ?? {};
+    this.correlationId = details.correlationId ?? null;
+  }
+
+  /** The request never got an answer, so it is not known whether a change was made. */
+  get isConnectionProblem(): boolean {
+    return this.kind === 'offline' || this.kind === 'unreachable';
+  }
+
+  fieldError(field: string): string | null {
+    return this.fieldErrors.find((error) => error.field === field)?.message ?? null;
+  }
+
+  static from(error: unknown): ApiProblem {
+    if (error instanceof ApiProblem) {
+      return error;
+    }
+
+    if (error instanceof HttpErrorResponse) {
+      return fromHttpError(error);
+    }
+
+    // For example a timeout of a poll.
+    if ((error as { name?: unknown } | null)?.name === 'TimeoutError') {
+      return connectionProblem(0);
+    }
+
+    return new ApiProblem({
+      kind: 'unexpected',
+      status: 0,
+      code: 'unexpected_error',
+      detail: UNEXPECTED_DETAIL,
+    });
+  }
+}
+
+function connectionProblem(status: number): ApiProblem {
+  const isOffline = globalThis.navigator?.onLine === false;
+
+  return new ApiProblem({
+    kind: isOffline ? 'offline' : 'unreachable',
+    status,
+    code: isOffline ? 'offline' : 'unreachable',
+    detail: isOffline ? OFFLINE_DETAIL : UNREACHABLE_DETAIL,
+  });
+}
+
+function fromHttpError(error: HttpErrorResponse): ApiProblem {
+  if (error.status === 0) {
+    return connectionProblem(0);
+  }
+
+  const body = readBody(error.error);
+
+  if (body && typeof body['code'] === 'string') {
+    return new ApiProblem({
+      kind: 'problem',
+      status: error.status,
+      code: body['code'],
+      detail: typeof body['detail'] === 'string' ? body['detail'] : UNEXPECTED_DETAIL,
+      fieldErrors: Array.isArray(body['errors']) ? (body['errors'] as FieldProblem[]) : [],
+      context: (body['context'] as Record<string, unknown> | undefined) ?? {},
+      correlationId:
+        (body['correlation_id'] as string | null | undefined) ??
+        error.headers.get('X-Correlation-Id'),
+    });
+  }
+
+  // A proxy that cannot reach the API answers with its own page.
+  if ([502, 503, 504].includes(error.status)) {
+    return connectionProblem(error.status);
+  }
+
+  return new ApiProblem({
+    kind: 'unexpected',
+    status: error.status,
+    code: 'unexpected_response',
+    detail: UNEXPECTED_DETAIL,
+    correlationId: error.headers.get('X-Correlation-Id'),
+  });
+}
+
+/** Error bodies arrive parsed, as text, or as bytes when the request asked for a file. */
+function readBody(body: unknown): Record<string, unknown> | null {
+  try {
+    if (body instanceof ArrayBuffer) {
+      return readBody(new TextDecoder().decode(body));
+    }
+
+    const parsed: unknown = typeof body === 'string' ? JSON.parse(body) : body;
+
+    return typeof parsed === 'object' && parsed !== null
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
