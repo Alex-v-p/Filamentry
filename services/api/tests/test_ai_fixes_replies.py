@@ -1,7 +1,6 @@
 """Odd text and odd answers: refused with a reason, never stored and never a crash."""
 
 from typing import Any
-from uuid import uuid4
 
 import httpx
 import pytest
@@ -34,7 +33,7 @@ pytestmark = pytest.mark.postgres
 @pytest.mark.parametrize("text", ["a\x00b", "half an emoji \ud800"])
 def test_unstorable_text_is_refused_with_a_reason(client: TestClient, text: str) -> None:
     escaped = text.replace("\x00", "\\u0000").replace("\ud800", "\\ud800")
-    headers = {"Idempotency-Key": str(uuid4()), "Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json"}
 
     question = client.post(
         "/api/v1/ai/ask", content=f'{{"question": "{escaped}"}}', headers=headers

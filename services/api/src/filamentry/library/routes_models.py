@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.database import SessionDep
-from filamentry.core.idempotency import IdempotencyKey, run_once
+from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.library import service, views
 from filamentry.library.catalogue import list_collection_names
@@ -146,16 +146,24 @@ def get_model(session: SessionDep, model_id: UUID) -> ModelDetail:
 
 
 @router.patch("/models/{model_id}")
-def update_model(session: SessionDep, model_id: UUID, body: ModelUpdate) -> ModelDetail:
+def update_model(
+    session: SessionDep, model_id: UUID, body: ModelUpdate, key: IdempotencyKey
+) -> ModelDetail:
     details = service.ModelDetails(**body.model_dump(exclude={"version", "aliases", "collections"}))
-    service.update_model(
+    change_once(
         session,
-        OWNER,
-        model_id,
-        version=body.version,
-        details=details,
-        aliases=body.aliases,
-        collections=body.collections,
+        scope=f"library.update_model:{model_id}",
+        key=key,
+        request=body,
+        operation=lambda: service.update_model(
+            session,
+            OWNER,
+            model_id,
+            version=body.version,
+            details=details,
+            aliases=body.aliases,
+            collections=body.collections,
+        ),
     )
     session.flush()
 
@@ -163,8 +171,16 @@ def update_model(session: SessionDep, model_id: UUID, body: ModelUpdate) -> Mode
 
 
 @router.put("/models/{model_id}/favourite")
-def set_favourite(session: SessionDep, model_id: UUID, body: FavouriteState) -> Done:
-    service.set_favourite(session, OWNER, model_id, body.favourite)
+def set_favourite(
+    session: SessionDep, model_id: UUID, body: FavouriteState, key: IdempotencyKey
+) -> Done:
+    change_once(
+        session,
+        scope=f"library.favourite:{model_id}",
+        key=key,
+        request=body,
+        operation=lambda: service.set_favourite(session, OWNER, model_id, body.favourite),
+    )
 
     return Done(id=model_id)
 
@@ -177,36 +193,70 @@ def mark_opened(session: SessionDep, model_id: UUID) -> Done:
 
 
 @router.put("/models/{model_id}/archived")
-def set_archived(session: SessionDep, model_id: UUID, body: ArchivedState) -> Done:
-    service.set_archived(session, OWNER, model_id, body.archived)
+def set_archived(
+    session: SessionDep, model_id: UUID, body: ArchivedState, key: IdempotencyKey
+) -> Done:
+    change_once(
+        session,
+        scope=f"library.archived:{model_id}",
+        key=key,
+        request=body,
+        operation=lambda: service.set_archived(session, OWNER, model_id, body.archived),
+    )
 
     return Done(id=model_id)
 
 
 @router.post("/models/{model_id}/tags")
-def add_tag(session: SessionDep, model_id: UUID, body: TagName) -> Done:
-    service.add_tag(session, OWNER, model_id, body.tag)
+def add_tag(session: SessionDep, model_id: UUID, body: TagName, key: IdempotencyKey) -> Done:
+    change_once(
+        session,
+        scope=f"library.add_tag:{model_id}",
+        key=key,
+        request=body,
+        operation=lambda: service.add_tag(session, OWNER, model_id, body.tag),
+    )
 
     return Done(id=model_id)
 
 
 @router.post("/models/{model_id}/tags/remove")
-def remove_tag(session: SessionDep, model_id: UUID, body: TagName) -> Done:
-    service.remove_tag(session, OWNER, model_id, body.tag)
+def remove_tag(session: SessionDep, model_id: UUID, body: TagName, key: IdempotencyKey) -> Done:
+    change_once(
+        session,
+        scope=f"library.remove_tag:{model_id}",
+        key=key,
+        request=body,
+        operation=lambda: service.remove_tag(session, OWNER, model_id, body.tag),
+    )
 
     return Done(id=model_id)
 
 
 @router.put("/models/{model_id}/tags/lock")
-def set_tag_lock(session: SessionDep, model_id: UUID, body: TagLock) -> Done:
-    service.set_tag_lock(session, OWNER, model_id, body.tag, body.locked)
+def set_tag_lock(session: SessionDep, model_id: UUID, body: TagLock, key: IdempotencyKey) -> Done:
+    change_once(
+        session,
+        scope=f"library.tag_lock:{model_id}",
+        key=key,
+        request=body,
+        operation=lambda: service.set_tag_lock(session, OWNER, model_id, body.tag, body.locked),
+    )
 
     return Done(id=model_id)
 
 
 @router.post("/tag-proposals/{proposal_id}/decision")
-def decide_tag(session: SessionDep, proposal_id: UUID, body: TagDecision) -> Done:
-    service.decide_tag(session, OWNER, proposal_id, accept=body.accept)
+def decide_tag(
+    session: SessionDep, proposal_id: UUID, body: TagDecision, key: IdempotencyKey
+) -> Done:
+    change_once(
+        session,
+        scope=f"library.decide_tag:{proposal_id}",
+        key=key,
+        request=body,
+        operation=lambda: service.decide_tag(session, OWNER, proposal_id, accept=body.accept),
+    )
 
     return Done(id=proposal_id)
 
@@ -262,26 +312,52 @@ def links_for_file(
 
 
 @router.post("/models/{model_id}/sources", status_code=201)
-def add_source(session: SessionDep, model_id: UUID, body: SourceWrite) -> SourceSaved:
-    already_saved = service.find_source(session, model_id, body.url) is not None
-    link_id = service.add_source(session, OWNER, model_id, body.url, body.label)
+def add_source(
+    session: SessionDep, model_id: UUID, body: SourceWrite, key: IdempotencyKey
+) -> SourceSaved:
+    def operation() -> SourceSaved:
+        already_saved = service.find_source(session, model_id, body.url) is not None
+        link_id = service.add_source(session, OWNER, model_id, body.url, body.label)
 
-    return SourceSaved(
-        id=link_id,
-        already_saved=already_saved,
-        same_link=_link_matches(session, body.url, model_id),
+        return SourceSaved(
+            id=link_id,
+            already_saved=already_saved,
+            same_link=_link_matches(session, body.url, model_id),
+        )
+
+    return run_once(
+        session,
+        scope=f"library.add_source:{model_id}",
+        key=key,
+        request=body,
+        result_type=SourceSaved,
+        operation=operation,
     )
 
 
 @router.put("/sources/{source_id}")
-def update_source(session: SessionDep, source_id: UUID, body: SourceWrite) -> Done:
-    service.update_source(session, OWNER, source_id, body.url, body.label)
+def update_source(
+    session: SessionDep, source_id: UUID, body: SourceWrite, key: IdempotencyKey
+) -> Done:
+    change_once(
+        session,
+        scope=f"library.update_source:{source_id}",
+        key=key,
+        request=body,
+        operation=lambda: service.update_source(session, OWNER, source_id, body.url, body.label),
+    )
 
     return Done(id=source_id)
 
 
 @router.delete("/sources/{source_id}")
-def remove_source(session: SessionDep, source_id: UUID) -> Done:
-    service.remove_source(session, OWNER, source_id)
+def remove_source(session: SessionDep, source_id: UUID, key: IdempotencyKey) -> Done:
+    change_once(
+        session,
+        scope=f"library.remove_source:{source_id}",
+        key=key,
+        request={},
+        operation=lambda: service.remove_source(session, OWNER, source_id),
+    )
 
     return Done(id=source_id)

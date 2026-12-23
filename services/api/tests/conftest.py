@@ -3,15 +3,18 @@
 import os
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from httpx import Headers
 from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from filamentry.auth.transport import SAFE_METHODS
 from filamentry.core import database
 from filamentry.core.settings import get_settings
 from filamentry.main import create_app
@@ -92,10 +95,25 @@ def session(session_factory: sessionmaker[Session]) -> Iterator[Session]:
         yield open_session
 
 
+class SavingClient(TestClient):
+    """Sends a new ``Idempotency-Key`` with every change, as the web app does.
+
+    A test about repeats, or about the key itself, gives its own.
+    """
+
+    def request(self, method: str, url: Any, **options: Any) -> Any:
+        if method.upper() not in SAFE_METHODS:
+            headers = Headers(options.get("headers"))
+            headers.setdefault("Idempotency-Key", str(uuid4()))
+            options["headers"] = headers
+
+        return super().request(method, url, **options)
+
+
 @pytest.fixture
 def client(session_factory: sessionmaker[Session]) -> Iterator[TestClient]:
     """The HTTP app on the test database, with sign-in turned off."""
-    with TestClient(create_app(), raise_server_exceptions=False) as test_client:
+    with SavingClient(create_app(), raise_server_exceptions=False) as test_client:
         yield test_client
 
 

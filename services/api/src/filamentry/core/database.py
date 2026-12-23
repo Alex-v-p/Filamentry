@@ -11,6 +11,7 @@ from uuid import UUID
 from fastapi import Depends
 from sqlalchemy import DateTime, Dialect, Engine, MetaData, Numeric, create_engine
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -24,8 +25,12 @@ from sqlalchemy.types import TypeDecorator
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ChangedElsewhereError
 from filamentry.core.ids import new_id
+from filamentry.core.outages import CommitUnansweredError, is_database_outage
 from filamentry.core.quantities import GRAM_DIGITS, GRAM_PLACES
 from filamentry.core.settings import get_settings
+
+# A page waits 15 s for an answer, so a database that is gone has to be noticed well before that.
+CONNECT_TIMEOUT_S = 5
 
 
 class UtcDateTime(TypeDecorator[datetime]):
@@ -103,6 +108,7 @@ def get_engine() -> Engine:
         hide_parameters=True,
         pool_size=10,
         max_overflow=10,
+        connect_args={"connect_timeout": CONNECT_TIMEOUT_S},
     )
 
 
@@ -113,9 +119,23 @@ def get_session_factory() -> sessionmaker[Session]:
 
 @contextmanager
 def unit_of_work(factory: sessionmaker[Session] | None = None) -> Iterator[Session]:
-    """One transaction: commits at the end, rolls everything back on any error."""
-    with (factory or get_session_factory())() as session, session.begin():
-        yield session
+    """One transaction: commits at the end, rolls everything back on any error.
+
+    When the database drops out before the commit, nothing is stored and its own error is raised.
+    From the commit on that is no longer certain: ``CommitUnansweredError``.
+    """
+    is_committing = False
+
+    try:
+        with (factory or get_session_factory())() as session, session.begin():
+            yield session
+
+            is_committing = True
+    except DBAPIError as error:
+        if is_committing and is_database_outage(error):
+            raise CommitUnansweredError("The commit got no answer.") from error
+
+        raise
 
 
 def _request_session() -> Iterator[Session]:

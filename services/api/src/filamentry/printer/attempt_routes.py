@@ -1,5 +1,6 @@
 """Routes for attempts: the records of prints, never the printer."""
 
+from hashlib import sha256
 from typing import Annotated
 from uuid import UUID
 
@@ -9,7 +10,7 @@ from fastapi.responses import FileResponse
 from filamentry.auth.dependencies import OwnerDep
 from filamentry.core.database import SessionDep
 from filamentry.core.errors import InvalidInputError, NotFoundError
-from filamentry.core.idempotency import IdempotencyKey, run_once
+from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.library import service as library
 from filamentry.printer import attempts, completion, estimates, matching, merging, views
@@ -30,6 +31,8 @@ from filamentry.printer.schemas import (
 from filamentry.spools.contracts import UsageLine
 
 router = APIRouter()
+
+_HASH_CHUNK_BYTES = 1024 * 1024
 
 _LOGGED_STATES = {
     "started": AttemptState.RUNNING,
@@ -141,19 +144,31 @@ def list_match_candidates(session: SessionDep, attempt_id: UUID) -> list[MatchCa
 
 @router.put("/attempts/{attempt_id}/match", response_model=AttemptView)
 def match_attempt(
-    session: SessionDep, actor: OwnerDep, attempt_id: UUID, request: MatchRequest
+    session: SessionDep,
+    actor: OwnerDep,
+    key: IdempotencyKey,
+    attempt_id: UUID,
+    request: MatchRequest,
 ) -> AttemptView:
     if (request.plate_id is None) != request.not_in_library:
         raise InvalidInputError("Choose a plate, or say that it is not in the library.")
 
-    attempt = attempts.for_edit(session, attempt_id, request.version)
-    matching.apply_match(
+    def match() -> None:
+        matching.apply_match(
+            session,
+            actor,
+            attempts.for_edit(session, attempt_id, request.version),
+            plate_id=request.plate_id,
+            method=matching.NOT_IN_LIBRARY if request.not_in_library else matching.BY_OWNER,
+            planned_run_id=request.planned_run_id,
+        )
+
+    change_once(
         session,
-        actor,
-        attempt,
-        plate_id=request.plate_id,
-        method=matching.NOT_IN_LIBRARY if request.not_in_library else matching.BY_OWNER,
-        planned_run_id=request.planned_run_id,
+        scope=f"printer.match:{attempt_id}",
+        key=key,
+        request=request,
+        operation=match,
     )
 
     return _view(session, attempt_id)
@@ -161,24 +176,50 @@ def match_attempt(
 
 @router.post("/attempts/{attempt_id}/match/undo", response_model=AttemptView)
 def undo_match(
-    session: SessionDep, actor: OwnerDep, attempt_id: UUID, request: VersionRequest
+    session: SessionDep,
+    actor: OwnerDep,
+    key: IdempotencyKey,
+    attempt_id: UUID,
+    request: VersionRequest,
 ) -> AttemptView:
-    attempt = attempts.for_edit(session, attempt_id, request.version)
-    matching.undo_match(session, actor, attempt)
+    def undo() -> None:
+        attempt = attempts.for_edit(session, attempt_id, request.version)
+        matching.undo_match(session, actor, attempt)
+
+    change_once(
+        session,
+        scope=f"printer.undo_match:{attempt_id}",
+        key=key,
+        request=request,
+        operation=undo,
+    )
 
     return _view(session, attempt_id)
 
 
 @router.put("/attempts/{attempt_id}/contents", response_model=AttemptView)
 def edit_attempt_contents(
-    session: SessionDep, actor: OwnerDep, attempt_id: UUID, request: ContentsRequest
+    session: SessionDep,
+    actor: OwnerDep,
+    key: IdempotencyKey,
+    attempt_id: UUID,
+    request: ContentsRequest,
 ) -> AttemptView:
-    copies = {item.revision_id: item.copies for item in request.contents}
+    def edit() -> None:
+        copies = {item.revision_id: item.copies for item in request.contents}
 
-    if len(copies) != len(request.contents):
-        raise InvalidInputError("The same part is listed twice.", code="duplicate_part")
+        if len(copies) != len(request.contents):
+            raise InvalidInputError("The same part is listed twice.", code="duplicate_part")
 
-    attempts.edit_contents(session, actor, attempt_id, request.version, copies)
+        attempts.edit_contents(session, actor, attempt_id, request.version, copies)
+
+    change_once(
+        session,
+        scope=f"printer.contents:{attempt_id}",
+        key=key,
+        request=request,
+        operation=edit,
+    )
 
     return _view(session, attempt_id)
 
@@ -223,11 +264,29 @@ def confirm_attempt(
 
 @router.post("/attempts/{attempt_id}/merge", response_model=AttemptView)
 def merge_attempts(
-    session: SessionDep, actor: OwnerDep, attempt_id: UUID, request: MergeRequest
+    session: SessionDep,
+    actor: OwnerDep,
+    key: IdempotencyKey,
+    attempt_id: UUID,
+    request: MergeRequest,
 ) -> AttemptView:
-    survivor = merging.merge(session, actor, attempt_id, request.other_attempt_id, request.version)
+    def merge() -> AttemptReference:
+        survivor = merging.merge(
+            session, actor, attempt_id, request.other_attempt_id, request.version
+        )
 
-    return _view(session, survivor.id)
+        return AttemptReference(id=survivor.id)
+
+    reference = run_once(
+        session,
+        scope=f"printer.merge:{attempt_id}",
+        key=key,
+        request=request,
+        result_type=AttemptReference,
+        operation=merge,
+    )
+
+    return _view(session, reference.id)
 
 
 # Under "uploads" so the proxy accepts a large body.
@@ -235,11 +294,25 @@ def merge_attempts(
 def add_attempt_photo(
     session: SessionDep,
     actor: OwnerDep,
+    key: IdempotencyKey,
     attempt_id: UUID,
     version: Annotated[int, Form()],
     photo: Annotated[UploadFile, File()],
 ) -> AttemptView:
-    attempts.attach_photo(session, actor, attempt_id, version, photo.file)
+    content_hash = sha256()
+
+    while chunk := photo.file.read(_HASH_CHUNK_BYTES):
+        content_hash.update(chunk)
+
+    photo.file.seek(0)
+
+    change_once(
+        session,
+        scope=f"printer.photo:{attempt_id}",
+        key=key,
+        request={"version": version, "sha256": content_hash.hexdigest()},
+        operation=lambda: attempts.attach_photo(session, actor, attempt_id, version, photo.file),
+    )
 
     return _view(session, attempt_id)
 

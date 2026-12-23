@@ -76,8 +76,8 @@ def test_newest_comes_first_in_pages(client: TestClient, history: dict[str, Any]
     [
         ({"actor_type": "owner"}, ["weighed"]),
         ({"action": "alert.raised"}, ["warned"]),
-        ({"target_type": "spool", "target_id": str(SPOOL)}, ["weighed"]),
-        ({"outcome": "failed"}, ["failed"]),
+        ({"target_type": "spool", "item_id": str(SPOOL)}, ["weighed"]),
+        ({"result": "failed"}, ["failed"]),
         ({"q": "drive RAIL"}, ["failed"]),
         ({"q": "running"}, ["warned"]),
         # A typed % is a character, not a wildcard.

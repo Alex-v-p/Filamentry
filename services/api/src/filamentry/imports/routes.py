@@ -8,10 +8,10 @@ from fastapi import APIRouter, File, Form, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import OWNER
+from filamentry.activity.contracts import OWNER, Actor
 from filamentry.core.database import SessionDep
 from filamentry.core.errors import DomainError, InvalidInputError, NotFoundError
-from filamentry.core.idempotency import IdempotencyKey, run_once
+from filamentry.core.idempotency import IdempotencyKey, change_once, hold_key, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.core.settings import get_settings
 from filamentry.imports import decisions, intake, manual, views, watched_preview
@@ -70,6 +70,8 @@ def upload_files(
     if len(files) > MAX_FILES_PER_UPLOAD:
         raise InvalidInputError(f"Add at most {MAX_FILES_PER_UPLOAD} files at once.")
 
+    # Storing large files takes a while; a look-up in that time must not close the key.
+    hold_key(session, key)
     handed, rejected = _store(session, files)
     wanted = ImportTarget(target, model_id, revision_id, new_model_name)
     request = {
@@ -143,83 +145,114 @@ def list_imports(
     )
 
 
+def _record_out(session: Session, record_id: UUID) -> ImportOut:
+    session.flush()
+
+    return views.import_out(session, decisions.load_record(session, record_id))
+
+
 @router.get("/records/{record_id}")
 def get_import(session: SessionDep, record_id: UUID) -> ImportOut:
     return views.import_out(session, decisions.load_record(session, record_id))
 
 
 def _act_on_record(
-    session: Session, record_id: UUID, action: Callable[[ImportRecord], None]
+    session: Session,
+    key: str,
+    record_id: UUID,
+    name: str,
+    action: Callable[[Session, Actor, ImportRecord], None],
 ) -> ImportOut:
-    record = decisions.load_record(session, record_id)
-    action(record)
-    session.flush()
+    change_once(
+        session,
+        scope=f"imports.{name}:{record_id}",
+        key=key,
+        request={},
+        operation=lambda: action(session, OWNER, decisions.load_record(session, record_id)),
+    )
 
-    return views.import_out(session, record)
+    return _record_out(session, record_id)
 
 
 @router.post("/records/{record_id}/retry")
-def retry_import(session: SessionDep, record_id: UUID) -> ImportOut:
-    return _act_on_record(session, record_id, lambda record: intake.retry(session, OWNER, record))
+def retry_import(session: SessionDep, key: IdempotencyKey, record_id: UUID) -> ImportOut:
+    return _act_on_record(session, key, record_id, "retry", intake.retry)
 
 
 @router.post("/records/{record_id}/keep")
-def keep_duplicate_import(session: SessionDep, record_id: UUID) -> ImportOut:
-    return _act_on_record(
-        session, record_id, lambda record: intake.keep_duplicate(session, OWNER, record)
-    )
+def keep_duplicate_import(session: SessionDep, key: IdempotencyKey, record_id: UUID) -> ImportOut:
+    return _act_on_record(session, key, record_id, "keep_duplicate", intake.keep_duplicate)
 
 
 @router.post("/records/{record_id}/cancel")
-def cancel_duplicate_import(session: SessionDep, record_id: UUID) -> ImportOut:
-    return _act_on_record(
-        session, record_id, lambda record: intake.cancel_duplicate(session, OWNER, record)
-    )
+def cancel_duplicate_import(session: SessionDep, key: IdempotencyKey, record_id: UUID) -> ImportOut:
+    return _act_on_record(session, key, record_id, "cancel_duplicate", intake.cancel_duplicate)
 
 
 @router.post("/records/{record_id}/belongs-to")
-def answer_belongs_to(session: SessionDep, record_id: UUID, answer: BelongsToIn) -> ImportOut:
-    record = decisions.choose_owner_of_file(
+def answer_belongs_to(
+    session: SessionDep, key: IdempotencyKey, record_id: UUID, answer: BelongsToIn
+) -> ImportOut:
+    change_once(
         session,
-        OWNER,
-        record_id,
-        answer.version,
-        project_id=answer.project_id,
-        model_id=answer.model_id,
-        plate_id=answer.plate_id,
-        new_model_name=answer.new_model_name,
+        scope=f"imports.belongs_to:{record_id}",
+        key=key,
+        request=answer,
+        operation=lambda: decisions.choose_owner_of_file(
+            session,
+            OWNER,
+            record_id,
+            answer.version,
+            project_id=answer.project_id,
+            model_id=answer.model_id,
+            plate_id=answer.plate_id,
+            new_model_name=answer.new_model_name,
+        ),
     )
-    session.flush()
 
-    return views.import_out(session, record)
+    return _record_out(session, record_id)
 
 
 @router.post("/records/{record_id}/revision")
-def answer_revision(session: SessionDep, record_id: UUID, answer: RevisionAnswerIn) -> ImportOut:
-    record = decisions.decide_revision(
+def answer_revision(
+    session: SessionDep, key: IdempotencyKey, record_id: UUID, answer: RevisionAnswerIn
+) -> ImportOut:
+    change_once(
         session,
-        OWNER,
-        record_id,
-        answer.version,
-        answer.action,
-        part_ids=answer.part_ids,
-        part_name=answer.part_name,
-        existing_part_name=answer.existing_part_name,
+        scope=f"imports.revision:{record_id}",
+        key=key,
+        request=answer,
+        operation=lambda: decisions.decide_revision(
+            session,
+            OWNER,
+            record_id,
+            answer.version,
+            answer.action,
+            part_ids=answer.part_ids,
+            part_name=answer.part_name,
+            existing_part_name=answer.existing_part_name,
+        ),
     )
-    session.flush()
 
-    return views.import_out(session, record)
+    return _record_out(session, record_id)
 
 
 @router.post("/records/{record_id}/parts")
-def answer_parts(session: SessionDep, record_id: UUID, answer: PartsAnswerIn) -> ImportOut:
+def answer_parts(
+    session: SessionDep, key: IdempotencyKey, record_id: UUID, answer: PartsAnswerIn
+) -> ImportOut:
     choices = _part_choices(answer.parts)
-    record = decisions.confirm_parts(
-        session, OWNER, record_id, answer.version, choices, one_part=answer.one_part
+    change_once(
+        session,
+        scope=f"imports.parts:{record_id}",
+        key=key,
+        request=answer,
+        operation=lambda: decisions.confirm_parts(
+            session, OWNER, record_id, answer.version, choices, one_part=answer.one_part
+        ),
     )
-    session.flush()
 
-    return views.import_out(session, record)
+    return _record_out(session, record_id)
 
 
 @router.get("/models/{model_id}/plates")
@@ -241,14 +274,22 @@ def _part_choices(parts: list[PartChoiceIn]) -> list[PartChoice]:
 
 
 @router.put("/projects/{project_id}/parts", status_code=204)
-def link_project_parts(session: SessionDep, project_id: UUID, change: ProjectPartsIn) -> None:
+def link_project_parts(
+    session: SessionDep, key: IdempotencyKey, project_id: UUID, change: ProjectPartsIn
+) -> None:
     """Links objects to parts after the import, for what is still unassigned."""
     project = session.get(SlicerProject, project_id)
 
     if project is None:
         raise NotFoundError("This project does not exist.")
 
-    link_project(session, OWNER, project, _part_choices(change.parts))
+    change_once(
+        session,
+        scope=f"imports.link_parts:{project_id}",
+        key=key,
+        request=change,
+        operation=lambda: link_project(session, OWNER, project, _part_choices(change.parts)),
+    )
 
 
 def _channels(channels: list[ChannelIn]) -> tuple[ChannelRequirement, ...]:
@@ -302,9 +343,17 @@ def get_plate(session: SessionDep, plate_id: UUID) -> PlateOut:
 
 @router.put("/plates/{plate_id}/contents")
 def replace_plate_contents(
-    session: SessionDep, plate_id: UUID, change: PlateContentsIn
+    session: SessionDep, key: IdempotencyKey, plate_id: UUID, change: PlateContentsIn
 ) -> PlateOut:
-    manual.set_plate_contents(session, OWNER, plate_id, change.version, _contents(change))
+    change_once(
+        session,
+        scope=f"imports.plate_contents:{plate_id}",
+        key=key,
+        request=change,
+        operation=lambda: manual.set_plate_contents(
+            session, OWNER, plate_id, change.version, _contents(change)
+        ),
+    )
     session.flush()
 
     return views.one_plate(session, plate_id)
@@ -352,11 +401,18 @@ def add_manual_estimate(
 
 
 @router.post("/estimates/{estimate_id}/accept")
-def accept_estimate(session: SessionDep, estimate_id: UUID) -> PlateOut:
-    plate_id = manual.accept_estimate(session, OWNER, estimate_id)
+def accept_estimate(session: SessionDep, key: IdempotencyKey, estimate_id: UUID) -> PlateOut:
+    plate = run_once(
+        session,
+        scope=f"imports.accept_estimate:{estimate_id}",
+        key=key,
+        request={},
+        result_type=CreatedId,
+        operation=lambda: CreatedId(id=manual.accept_estimate(session, OWNER, estimate_id)),
+    )
     session.flush()
 
-    return views.one_plate(session, plate_id)
+    return views.one_plate(session, plate.id)
 
 
 @router.get("/watched")
@@ -365,8 +421,14 @@ def get_watched_folder(session: SessionDep) -> WatchedOut:
 
 
 @router.post("/watched/scan", status_code=202)
-def scan_watched_folder(session: SessionDep) -> WatchedOut:
-    watched_preview.request_scan(session)
+def scan_watched_folder(session: SessionDep, key: IdempotencyKey) -> WatchedOut:
+    change_once(
+        session,
+        scope="imports.scan",
+        key=key,
+        request={},
+        operation=lambda: watched_preview.request_scan(session),
+    )
 
     return views.watched_status(session)
 
@@ -379,19 +441,36 @@ def preview_watched_folder(session: SessionDep) -> PreviewOut:
 
 
 @router.post("/watched/preview/accept")
-def accept_watched_preview(session: SessionDep, choice: AcceptPreviewIn) -> AcceptPreviewOut:
+def accept_watched_preview(
+    session: SessionDep, key: IdempotencyKey, choice: AcceptPreviewIn
+) -> AcceptPreviewOut:
     groups = (
         None
         if choice.groups is None
         else [watched_preview.Group(g.name, tuple(g.paths)) for g in choice.groups]
     )
 
-    return AcceptPreviewOut(accepted_files=watched_preview.accept_preview(session, OWNER, groups))
+    return run_once(
+        session,
+        scope="imports.accept_preview",
+        key=key,
+        request=choice,
+        result_type=AcceptPreviewOut,
+        operation=lambda: AcceptPreviewOut(
+            accepted_files=watched_preview.accept_preview(session, OWNER, groups)
+        ),
+    )
 
 
 @router.post("/watched/trust-root")
-def trust_watched_folder(session: SessionDep) -> WatchedOut:
-    watched_preview.trust_root(session, OWNER)
+def trust_watched_folder(session: SessionDep, key: IdempotencyKey) -> WatchedOut:
+    change_once(
+        session,
+        scope="imports.trust_folder",
+        key=key,
+        request={},
+        operation=lambda: watched_preview.trust_root(session, OWNER),
+    )
     session.flush()
 
     return views.watched_status(session)

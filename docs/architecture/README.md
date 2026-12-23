@@ -77,11 +77,12 @@ The library learns about prints because `printer` reports them (`library.service
 | Unknown | `null`, never 0, "" or a default. Totals with an unknown part are unknown; say which part is missing | |
 | Origin of a value | `Provenance`: measured, manual, slicer, historical, predicted, observed, simulated. Stored beside the value | `core/signals.py` |
 | Live signals | `Reading`: value, `observed_at` and a state: fresh, stale, unknown, unavailable, unsupported, permission_denied. Stale keeps the last value; only fresh may look live | `core/signals.py` |
-| Errors | `application/problem+json` with a stable `code`, a readable `detail`, field `errors`, `context` and the correlation ID. Services raise a `DomainError`; routes build no error responses | `core/errors.py` |
+| Errors | `application/problem+json` with a stable `code`, a readable `detail`, field `errors`, `context`, `about_key` (see "Outcome of a save") and the correlation ID. Services raise a `DomainError`; routes build no error responses | `core/errors.py` |
 | Transactions | One per request (`SessionDep`), committed before the response is sent. Services never commit | `core/database.py` |
-| Repeated requests | Consequential requests carry `Idempotency-Key`; `run_once` returns the first result. The same key for a different request is a 409 | `core/idempotency.py` |
+| Repeated requests | Every request that creates or changes something carries `Idempotency-Key`; the key is looked up before everything except the session, and `run_once` returns the first result. Whatever can refuse a request because of the present state belongs inside `run_once`, so a repeat isn't refused. The same key for a different request is a 409. Exceptions stand with a reason in `tests/test_core_save_routes.py` | `core/idempotency.py` |
+| Saves without an answer | The page asks for the outcome by the key: done, refused, working or closed (below) | `core/idempotency.py` |
 | Repeated events | A natural key with a unique constraint (`finding_key`, `event_key`, `observation_key`), inserted with `ON CONFLICT DO NOTHING` | |
-| History | `activity.service.record(session, ActivityEvent(...))` in the same transaction. Actions are named `<thing>.<past tense>` (`spool.weighed`); `changes` is `{field: {from, to}}` | `activity/contracts.py` |
+| History | `activity.service.record(session, ActivityEvent(...))` in the same transaction. Actions are named `<thing>.<past tense>` (`spool.weighed`); `changes` is `{field: {from, to}}`. Entries are never rewritten (see "History" below) | `activity/contracts.py` |
 | Correlation | One UUID per logical task, in `X-Correlation-Id`, jobs, history and logs | `core/correlation.py` |
 | Two devices | Editable records use `VersionMixin`; an edit sends the `version` it read, and `check_version` answers 409 `changed_elsewhere` | `core/database.py` |
 | Jobs | At least once, with a lease, retries, cancellation and independent lanes (default, parsing, ask, detection, background). A handler is safe to run twice, uses short transactions and calls `checkpoint()` in long work. A `dedupe_key` merges requests while a job waits; a request during its run is done afterwards | `core/jobs.py` |
@@ -127,6 +128,16 @@ These records stay apart, because each can exist without the others:
 - **Spool codes** (such as B-07) are never reused, also not after a spool is retired.
 - **Simulated prints** never change a real spool.
 
+## History
+
+An entry is never rewritten, so it stores everything its sentence can ever need, and nothing that can change later.
+
+- **Stored:** the action code, the facts for its sentence, a readable `summary`, the linked items (kind, ID, name and spool code at that moment, and facts for the item's own history), who (`owner`, `ai`, `app` for Filamentry, `connector` for the printer), when it happened and when it was recorded, old and new values, the outcome, and `sample` for what came with the demo or the recording.
+- **Worked out on reading:** the topic (from the action and the target, `activity/topics.py`), the `result` (the outcome, or `undone` or `corrected`) and the undo state: `possible`, `undone` by an entry, or `impossible` with a reason code and, when a newer entry stands in the way, that entry. `not_offered` means that nothing about undo is shown.
+- **Undo rule.** The module that records an entry says whether it can be undone and which values must stay as they are (`UndoRule.depends_on`, such as `spool.anchor:<id>`). An entry that changes such a value names it in `ends_undo` with a reason. An undo changes those values too, without naming them: an entry can be undone while every value it depends on is still the one it left behind. Without a rule there is no undo.
+- **Undoing** is done by the module that owns the value, and adds an entry with `undoes_event_id`. It calls `activity.service.require_undoable` first, which refuses a second undo (409 `already_undone`) and one that came too late (409 `cannot_be_undone`), and compares the present value itself. An undo can be undone; the first entry can then be undone again. A better value for an earlier entry is a correction (`corrects_event_id`), not an undo.
+- **Lists.** `GET /api/v1/activity` gives single entries, `/activity/groups` one group per request (correlation ID) with its steps, oldest first; a group matches when one step does. Repeating a filter parameter widens it, different parameters narrow.
+
 ## Changing the database or the API in parallel
 
 - **One Alembic head.** The chain `0001_core` … `0009_ai` holds one reserved revision per module. During the first build, the module's owner fills in its own revision and touches no other. Development databases are recreated (`wt:rm`, or `down --volumes`) when a revision changes. After the first release these revisions are frozen; from then on each change adds a revision at the end, one at a time.
@@ -135,6 +146,20 @@ These records stay apart, because each can exist without the others:
 ## Contracts between the API and the web app
 
 - **Session.** `GET /api/v1/auth/session` returns `{state: "setup_required" | "signed_out" | "signed_in", auth_enabled, expires_at, csrf_token}` and never fails when signed out. `POST /auth/setup {setup_token, password}`, `POST /auth/sign-in {password}`, `POST /auth/sign-out`, `POST /auth/change-password {current_password, new_password}` return the same shape, as does `POST /auth/sign-out-everywhere`. The answer also has `insecure_transport` and `insecure_cookie`, so the UI can explain a sign-in that cannot work over plain http. Failed attempts are delayed per client address (up to 30 s) and over all addresses together (after 20 failures, up to 5 s); there is no lockout and signed-in devices are not affected. The session is an `HttpOnly`, `SameSite=Strict` cookie; every request that changes something also sends `X-CSRF-Token`.
+- **Outcome of a save.** `POST /api/v1/system/saves/{key}/outcome` (signed in, with the CSRF token) says what happened to the request with that `Idempotency-Key`: `{state, result, problem}`. The page never works it out from the thing itself.
+  - `done`: saved; `result` is the stored answer. It can be empty or only an ID, so read the thing afresh.
+  - `refused`: `problem` is the refusal, as in an error answer.
+  - `working`: not finished yet; ask again. It can also mean that the key is just being looked up by another tab or request.
+  - `closed`: nothing was saved, and there is no refusal to show. It is also the answer after a 401, 403, 429 or 5xx under which nothing was stored, because those are not kept.
+  - A refusal ends the key at once, and so does `closed`: the key can never save anything after that. A late request gets 409 `request_closed`, and trying again needs a new key. The look-up still gives the reason.
+  - A mistake in a field (422) is kept too, with field names and messages but never the typed values, and never for the routes under `/auth`.
+  - Asking is not reading, it closes keys. During an upload, count the waiting time from the moment the last byte was sent; the server only knows about a request once it has all of it.
+  - Results and refusals are stored, so they hold no secrets. The sign-in, setup and password routes take no key and store neither.
+- **Error answers and the key.** `about_key` in every error answer says whether it settles the key of that request.
+  - `true`: nothing was saved under the key and nothing will be. For a refusal of the change itself (that is now kept with the key) and `request_closed`.
+  - `false`: the answer proves nothing about an earlier try, so keep the key and look it up. For 401, 403 without a valid CSRF token, 429, every 5xx, `idempotency_key_reused`, a refusal that could not be kept, and requests without a key.
+  - 500 `internal_error`: this try itself may have been stored, because an error can follow the commit. Never read it as "not saved".
+  - 503 `database_unavailable`: the database was away before this try stored anything. An outage during the commit is a 500.
 - **Preview mesh.** Binary glTF (GLB) made by `imports`: one named node per component, coordinates in the file's own units with Z up, and `asset.extras = {"unit": "mm" | null, "up": "z", "simplified": bool}`. Served by the library at `/api/v1/library/files/{stored_file_id}/preview` and `/thumbnail` with an `ETag`; 404 with code `preview_not_ready`, `preview_failed` or `not_found`.
 - **Uploads.** Routes that take files are named `/api/v1/<module>/uploads…`. Only those accept large bodies; the proxy limits all others to 1 MB.
 - **Live data.** The browser polls the API's stored observations; it never talks to a printer and never multiplies printer sessions. Camera pictures come from `/api/v1/printer/printers/{id}/camera/frame`, with the server's receipt time in `X-Received-At`; 503 with code `camera_unavailable`, 404 with code `camera_unsupported`.

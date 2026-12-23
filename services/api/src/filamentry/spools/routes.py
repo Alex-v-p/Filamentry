@@ -12,7 +12,7 @@ from fastapi import APIRouter, Query
 from filamentry.activity.contracts import OWNER
 from filamentry.core.clock import utc_now
 from filamentry.core.database import SessionDep
-from filamentry.core.idempotency import IdempotencyKey, run_once
+from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.core.quantities import UtcInstant
 from filamentry.spools import service
@@ -90,9 +90,17 @@ def get_settings(session: SessionDep) -> SpoolSettingsView:
 
 
 @router.put("/settings")
-def update_settings(session: SessionDep, request: SpoolSettingsRequest) -> SpoolSettingsView:
+def update_settings(
+    session: SessionDep, key: IdempotencyKey, request: SpoolSettingsRequest
+) -> SpoolSettingsView:
     wanted = SpoolPreferences(low_stock_g=request.low_stock_g, version=request.version)
-    service.update_preferences(session, OWNER, wanted)
+    change_once(
+        session,
+        scope="spools.settings",
+        key=key,
+        request=request,
+        operation=lambda: service.update_preferences(session, OWNER, wanted),
+    )
 
     return SpoolSettingsView.model_validate(service.get_preferences(session))
 
@@ -114,14 +122,32 @@ def list_slots(session: SessionDep, printer_id: UUID, at: UtcInstant | None = No
 
 
 @router.put("/slots")
-def assign_slot(session: SessionDep, request: SlotRequest) -> SlotChangeView:
-    return SlotChangeView.model_validate(service.assign_slot(session, OWNER, request.to_change()))
+def assign_slot(session: SessionDep, key: IdempotencyKey, request: SlotRequest) -> SlotChangeView:
+    return run_once(
+        session,
+        scope="spools.assign_slot",
+        key=key,
+        request=request,
+        result_type=SlotChangeView,
+        operation=lambda: SlotChangeView.model_validate(
+            service.assign_slot(session, OWNER, request.to_change())
+        ),
+    )
 
 
 @router.post("/slots/clear")
-def clear_slot(session: SessionDep, request: SlotRequest) -> SlotClearedView:
+def clear_slot(session: SessionDep, key: IdempotencyKey, request: SlotRequest) -> SlotClearedView:
     """The slot's content becomes unknown, which is not the same as empty."""
-    return SlotClearedView(changed=service.clear_slot(session, OWNER, request.to_change()))
+    return run_once(
+        session,
+        scope="spools.clear_slot",
+        key=key,
+        request=request,
+        result_type=SlotClearedView,
+        operation=lambda: SlotClearedView(
+            changed=service.clear_slot(session, OWNER, request.to_change())
+        ),
+    )
 
 
 # --- Confirmed usage ----------------------------------------------------------------------------
@@ -141,24 +167,44 @@ def get_spool(session: SessionDep, spool_id: UUID) -> SpoolView:
 
 
 @router.put("/{spool_id}")
-def update_spool(session: SessionDep, spool_id: UUID, request: UpdateSpoolRequest) -> SpoolView:
-    service.update_spool(
-        session, OWNER, spool_id, request.to_description(), version_read=request.version
+def update_spool(
+    session: SessionDep, key: IdempotencyKey, spool_id: UUID, request: UpdateSpoolRequest
+) -> SpoolView:
+    change_once(
+        session,
+        scope=f"spools.update:{spool_id}",
+        key=key,
+        request=request,
+        operation=lambda: service.update_spool(
+            session, OWNER, spool_id, request.to_description(), version_read=request.version
+        ),
     )
 
     return SpoolView.of(service.get_spool(session, spool_id))
 
 
 @router.post("/{spool_id}/retire")
-def retire_spool(session: SessionDep, spool_id: UUID) -> SpoolView:
-    service.retire_spool(session, OWNER, spool_id)
+def retire_spool(session: SessionDep, key: IdempotencyKey, spool_id: UUID) -> SpoolView:
+    change_once(
+        session,
+        scope=f"spools.retire:{spool_id}",
+        key=key,
+        request={},
+        operation=lambda: service.retire_spool(session, OWNER, spool_id),
+    )
 
     return SpoolView.of(service.get_spool(session, spool_id))
 
 
 @router.post("/{spool_id}/restore")
-def restore_spool(session: SessionDep, spool_id: UUID) -> SpoolView:
-    service.restore_spool(session, OWNER, spool_id)
+def restore_spool(session: SessionDep, key: IdempotencyKey, spool_id: UUID) -> SpoolView:
+    change_once(
+        session,
+        scope=f"spools.restore:{spool_id}",
+        key=key,
+        request={},
+        operation=lambda: service.restore_spool(session, OWNER, spool_id),
+    )
 
     return SpoolView.of(service.get_spool(session, spool_id))
 
@@ -201,10 +247,22 @@ def preview_tare(session: SessionDep, spool_id: UUID, request: TareRequest) -> T
 
 
 @router.put("/{spool_id}/tare")
-def correct_tare(session: SessionDep, spool_id: UUID, request: TareRequest) -> TareCorrectionView:
-    correction = service.correct_tare(session, OWNER, spool_id, request.tare_g, request.reason)
+def correct_tare(
+    session: SessionDep, key: IdempotencyKey, spool_id: UUID, request: TareRequest
+) -> TareCorrectionView:
+    def correct() -> TareCorrectionView:
+        correction = service.correct_tare(session, OWNER, spool_id, request.tare_g, request.reason)
 
-    return TareCorrectionView.model_validate(correction)
+        return TareCorrectionView.model_validate(correction)
+
+    return run_once(
+        session,
+        scope=f"spools.tare:{spool_id}",
+        key=key,
+        request=request,
+        result_type=TareCorrectionView,
+        operation=correct,
+    )
 
 
 @router.post("/{spool_id}/adjustments", status_code=201)

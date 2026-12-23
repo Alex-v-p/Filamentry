@@ -103,12 +103,6 @@ def test_t4_saving_a_weigh_in_twice_adds_one(
     assert (refused.status_code, refused.json()["code"]) == (422, "below_empty_weight")
 
 
-def test_a_consequential_request_needs_a_key(client: TestClient, black_b: dict[str, Any]) -> None:
-    response = client.post(f"{SPOOLS}/{black_b['id']}/weigh-ins", json={"gross_g": "312"})
-
-    assert response.status_code == 422
-
-
 def test_a_disposal_shows_up_in_the_balance_and_the_ledger(
     client: TestClient, black_b: dict[str, Any]
 ) -> None:

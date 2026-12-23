@@ -1,5 +1,6 @@
 """Detection coverage, evidence pictures and the trial on stored frames."""
 
+from hashlib import sha256
 from typing import Annotated
 from uuid import UUID
 
@@ -14,7 +15,7 @@ from filamentry.ai.schemas import CoverageOut, DetectionOut, SampleOut, TrialCre
 from filamentry.auth.dependencies import OwnerDep
 from filamentry.core.database import SessionDep
 from filamentry.core.errors import NotFoundError
-from filamentry.core.idempotency import IdempotencyKey, run_once
+from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.printer import service as printer
 
@@ -140,23 +141,45 @@ def get_trial(trial_id: UUID, session: SessionDep) -> TrialOut:
 def add_trial_frame(
     trial_id: UUID,
     session: SessionDep,
+    key: IdempotencyKey,
     file: Annotated[UploadFile, File()],
     offset_s: Annotated[int, Form(ge=0, le=MAX_DURATION_S)],
     expected: Annotated[DetectionKind | None, Form()] = None,
 ) -> TrialOut:
     """One labelled frame; ``expected`` is left out for a fine one."""
     data = file.file.read(trials.MAX_FRAME_BYTES + 1)
-    trials.add_frame(session, trial_id, offset_s, expected, data)
+    change_once(
+        session,
+        scope=f"ai.trial_frame:{trial_id}",
+        key=key,
+        request={"offset_s": offset_s, "expected": expected, "sha256": sha256(data).hexdigest()},
+        operation=lambda: trials.add_frame(session, trial_id, offset_s, expected, data),
+    )
     session.flush()
 
     return _trial_out(session, trials.get(session, trial_id))
 
 
 @router.post("/trials/{trial_id}/run")
-def run_trial(trial_id: UUID, session: SessionDep, actor: OwnerDep) -> TrialOut:
-    return _trial_out(session, trials.start(session, actor, trial_id))
+def run_trial(
+    trial_id: UUID, session: SessionDep, actor: OwnerDep, key: IdempotencyKey
+) -> TrialOut:
+    return run_once(
+        session,
+        scope=f"ai.run_trial:{trial_id}",
+        key=key,
+        request={},
+        result_type=TrialOut,
+        operation=lambda: _trial_out(session, trials.start(session, actor, trial_id)),
+    )
 
 
 @router.delete("/trials/{trial_id}", status_code=204)
-def delete_trial(trial_id: UUID, session: SessionDep, actor: OwnerDep) -> None:
-    trials.delete(session, actor, trial_id)
+def delete_trial(trial_id: UUID, session: SessionDep, actor: OwnerDep, key: IdempotencyKey) -> None:
+    change_once(
+        session,
+        scope=f"ai.delete_trial:{trial_id}",
+        key=key,
+        request={},
+        operation=lambda: trials.delete(session, actor, trial_id),
+    )
