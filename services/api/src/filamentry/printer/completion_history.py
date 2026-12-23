@@ -9,65 +9,14 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import NO_UNDO, Actor
-from filamentry.activity.sentences import change
-from filamentry.library import service as library
-from filamentry.library.contracts import FitResult
 from filamentry.printer import history, history_text
-from filamentry.printer.contents import contents_of
-from filamentry.printer.contracts import AttemptState
+from filamentry.printer.answers import answer_changes
 from filamentry.printer.history import About
 from filamentry.printer.history_reservations import Reservations
-from filamentry.printer.history_results import Answers, PartAnswer, marked_pieces
-from filamentry.printer.history_subject import PrintSubject, part_item, subject_of
+from filamentry.printer.history_results import Answers, marked_pieces
+from filamentry.printer.history_subject import PrintSubject, subject_of
 from filamentry.printer.models import Attempt
 from filamentry.spools.contracts import PrintChanges
-
-
-def answers_of(session: Session, attempt: Attempt) -> Answers:
-    """Everything the owner said about a print except its usage, to see and record changes."""
-    rows = contents_of(session, attempt.id)
-    refs = library.revision_refs(session, [row.revision_id for row in rows])
-
-    return Answers(
-        state=AttemptState(attempt.state),
-        notes=attempt.notes,
-        elapsed_s=attempt.elapsed_s,
-        parts={
-            row.revision_id: PartAnswer(
-                part=part_item(refs[row.revision_id]) if row.revision_id in refs else None,
-                good=row.good,
-                failed=row.failed,
-                fit=FitResult(row.fit or FitResult.UNTESTED),
-            )
-            for row in rows
-        },
-    )
-
-
-def _changes(before: Answers, after: Answers) -> dict[str, Any]:
-    """Old and new per field, only those that differ."""
-    changes = {}
-
-    if before.state != after.state:
-        changes["state"] = change(before.state.value, after.state.value)
-
-    if before.notes != after.notes:
-        changes["notes"] = change(before.notes, after.notes)
-
-    if before.elapsed_s != after.elapsed_s:
-        changes["elapsed_s"] = change(before.elapsed_s, after.elapsed_s, "s")
-
-    if before.parts != after.parts:
-        changes["contents"] = change(_counts(before), _counts(after))
-
-    return changes
-
-
-def _counts(answers: Answers) -> dict[str, Any]:
-    return {
-        str(revision_id): {"good": part.good, "failed": part.failed, "fit": part.fit.value}
-        for revision_id, part in answers.parts.items()
-    }
 
 
 def words_for_ledger(
@@ -81,7 +30,7 @@ def words_for_ledger(
     return PrintChanges(
         called=words.called,
         result=words.result,
-        changes=_changes(before, after),
+        changes=answer_changes(before, after),
         facts={history.RESULT_FACT: after.state.value},
         items=history.items_of(actor, About(subject), words.own),
     )
@@ -101,21 +50,22 @@ def record_confirmed(
     session: Session, actor: Actor, attempt: Attempt, confirmed: Confirmed
 ) -> None:
     before, after = confirmed.before, confirmed.after
-    changes = _changes(before, after)
+    changes = answer_changes(before, after)
     subject = subject_of(session, attempt)
     earlier = history.last_result(session, attempt.id)
     marked = marked_pieces(before, after)
-    only_note = changes.keys() == {"notes"} and not confirmed.says_how_it_went
     about = About(subject, history.used_spools(session, attempt))
-    facts = {history.RESULT_FACT: after.state.value}
+    is_first_result = confirmed.says_how_it_went and earlier is None
+    # A duration or a note says nothing about how it went, so the result is still to come.
+    facts = {history.RESULT_FACT: after.state.value} if confirmed.says_how_it_went else {}
     corrects = None
     undo = NO_UNDO
 
-    if only_note or (changes.keys() == {"notes"} and earlier is not None):
+    if changes.keys() == {"notes"} and not is_first_result:
         words = history_text.note_changed(actor, subject, before, after)
         undo = history.while_unchanged(history.note(attempt.id))
         facts = {}
-    elif earlier is None:
+    elif is_first_result:
         kept = Reservations()
 
         if not attempt.usage_confirmed:
@@ -130,6 +80,7 @@ def record_confirmed(
         undo = history.while_unchanged(history.pieces(attempt.id))
         facts = {}
     else:
+        # Also for a duration before there is a result, which has no row of its own in D9.
         words = history_text.result_corrected(actor, subject, before, after)
         corrects = earlier
 

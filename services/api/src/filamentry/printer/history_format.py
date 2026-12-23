@@ -58,7 +58,17 @@ def quoted(note: str | None) -> str:
     return "none" if note is None else f'"{shortened(" ".join(note.split()))}"'
 
 
-def duration(seconds: int | None) -> str:
+def duration_change(before: int | None, after: int | None) -> str:
+    """``1 h to 1 h 30 min``, with the seconds only where they make the difference."""
+    old, new = _duration(before), _duration(after)
+
+    if old == new:
+        old, new = _duration(before, with_seconds=True), _duration(after, with_seconds=True)
+
+    return f"{old} to {new}"
+
+
+def _duration(seconds: int | None, *, with_seconds: bool = False) -> str:
     """``1 h 5 min``, ``40 min``, ``30 s``."""
     if seconds is None:
         return "unknown"
@@ -67,7 +77,12 @@ def duration(seconds: int | None) -> str:
         return f"{seconds} s"
 
     hours, minutes = divmod(seconds // 60, 60)
-    pieces = [f"{hours:,} h" if hours else "", f"{minutes} min" if minutes else ""]
+    rest = seconds % 60 if with_seconds else 0
+    pieces = [
+        f"{hours:,} h" if hours else "",
+        f"{minutes} min" if minutes else "",
+        f"{rest} s" if rest else "",
+    ]
 
     return " ".join(piece for piece in pieces if piece)
 

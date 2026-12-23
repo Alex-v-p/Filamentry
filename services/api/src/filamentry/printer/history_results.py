@@ -11,7 +11,7 @@ from uuid import UUID
 from filamentry.activity.contracts import LinkedItem, Wording
 from filamentry.library.contracts import FitResult
 from filamentry.printer.contracts import AttemptState
-from filamentry.printer.history_format import duration, quoted
+from filamentry.printer.history_format import duration_change, quoted
 
 _OUTCOME_WORDS = {
     AttemptState.RUNNING: "Printing",
@@ -34,6 +34,7 @@ class PartAnswer:
     """What the owner said about one part revision on the plate. None: nothing yet."""
 
     part: LinkedItem | None
+    copies: int
     good: int | None
     failed: int | None
     fit: FitResult
@@ -47,6 +48,8 @@ class Answers:
     notes: str | None = None
     elapsed_s: int | None = None
     parts: Mapping[UUID, PartAnswer] = field(default_factory=dict)
+    # False: other parts may have been on the plate too.
+    contents_known: bool = False
 
     @property
     def outcome(self) -> str:
@@ -58,6 +61,20 @@ class Answers:
             return "Partly good"
 
         return _OUTCOME_WORDS[self.state]
+
+    def is_same_result(self, other: Answers) -> bool:
+        """Leaves out parts nobody said anything about, and the note and the duration."""
+        return (self.state, self._counted) == (other.state, other._counted)
+
+    @property
+    def _counted(self) -> dict[UUID, tuple[int | None, int | None, FitResult]]:
+        nothing = (None, None, FitResult.UNTESTED)
+        said = {
+            revision_id: (part.good, part.failed, part.fit)
+            for revision_id, part in self.parts.items()
+        }
+
+        return {revision_id: answer for revision_id, answer in said.items() if answer != nothing}
 
 
 @dataclass(frozen=True)
@@ -99,7 +116,7 @@ def changed_lines(before: Answers, after: Answers) -> list[Wording]:
         lines += _part_lines(before.parts[revision_id], new, is_only=len(after.parts) == 1)
 
     if before.elapsed_s != after.elapsed_s:
-        lines.append(f"Print time {duration(before.elapsed_s)} to {duration(after.elapsed_s)}.")
+        lines.append(f"Print time {duration_change(before.elapsed_s, after.elapsed_s)}.")
 
     if before.notes != after.notes:
         lines.append(f"Note {quoted(before.notes)} to {quoted(after.notes)}.")

@@ -40,7 +40,13 @@ PRINTER = Actor(ActorType.CONNECTOR, "printer")
 # The fact that marks an entry in which the owner said how the print turned out.
 RESULT_FACT = "result"
 
-_RESULT_ACTIONS = ("attempt.updated", "ledger.consumed", "ledger.corrected", "ledger.simulated")
+_RESULT_ACTIONS = (
+    "attempt.updated",
+    "attempt.merged",
+    "ledger.consumed",
+    "ledger.corrected",
+    "ledger.simulated",
+)
 
 # Newest first, so the last result is among the first few.
 _LOOK_BACK = 50

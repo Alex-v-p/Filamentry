@@ -16,10 +16,12 @@ from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundErr
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import ExternalJobHint, MatchCandidate, PlateRequirement
 from filamentry.printer import facts, history, history_text
+from filamentry.printer.answers import answers_of, contents_changes
 from filamentry.printer.contents import known_plate, replace_contents
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
 from filamentry.printer.history import About
 from filamentry.printer.history_reservations import Reservations, ReservedFilament
+from filamentry.printer.history_results import Answers
 from filamentry.printer.history_subject import PrintSubject, subject_of
 from filamentry.printer.models import Attempt, Job, Match
 from filamentry.spools import service as spools
@@ -238,7 +240,7 @@ def undo_match(session: Session, actor: Actor, attempt: Attempt) -> None:
             history.run_items(session, before.run_id),
         ),
         history_text.print_unlinked(actor, before.subject, reservations),
-        changes=_link_changes(before, None, None),
+        changes=_link_changes(session, attempt, before),
         undo=history.while_unchanged(history.link(attempt.id), history.contents(attempt.id)),
         ends_undo=history.changed(
             history.link(attempt.id), history.contents(attempt.id), history.pieces(attempt.id)
@@ -278,6 +280,8 @@ class _Link:
     subject: PrintSubject
     plate_id: UUID | None
     run_id: UUID | None
+    # With the counts, which other contents drop.
+    answers: Answers
     reserved: Sequence[ReservedFilament]
     # What the planned print that it is about to be linked to keeps.
     reserved_for_next: Sequence[ReservedFilament]
@@ -290,6 +294,7 @@ def _link_of(
         subject=subject_of(session, attempt),
         plate_id=None if match is None else match.plate_id,
         run_id=attempt.planned_run_id,
+        answers=answers_of(session, attempt),
         reserved=history.reserved_for(session, attempt.planned_run_id),
         reserved_for_next=history.reserved_for(session, next_run_id),
     )
@@ -350,20 +355,20 @@ def _record_linked(
         attempt,
         About(subject, (*reservations.spools, *history.used_spools(session, attempt)), others),
         words,
-        changes=_link_changes(before, attempt.plate_id, attempt.planned_run_id),
+        changes=_link_changes(session, attempt, before),
         undo=undo,
         ends_undo=history.changed(*ended),
         occurred_at=occurred_at,
     )
 
 
-def _link_changes(before: _Link, plate_id: UUID | None, run_id: UUID | None) -> dict[str, Any]:
-    changes = {"plate_id": change(_text(before.plate_id), _text(plate_id))}
+def _link_changes(session: Session, attempt: Attempt, before: _Link) -> dict[str, Any]:
+    changes = {"plate_id": change(_text(before.plate_id), _text(attempt.plate_id))}
 
-    if before.run_id != run_id:
-        changes["planned_run_id"] = change(_text(before.run_id), _text(run_id))
+    if before.run_id != attempt.planned_run_id:
+        changes["planned_run_id"] = change(_text(before.run_id), _text(attempt.planned_run_id))
 
-    return changes
+    return {**changes, **contents_changes(before.answers, answers_of(session, attempt))}
 
 
 def _text(value: UUID | None) -> str | None:

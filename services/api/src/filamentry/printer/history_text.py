@@ -362,10 +362,14 @@ def prints_merged(
     records: tuple[MergedRecord, MergedRecord],
     *,
     merged_at: datetime,
+    taken_over: Answers | None,
     not_kept: str | None,
     reservations: Reservations,
 ) -> Words:
-    """``not_kept``: the result that only one of the two had, and that doesn't count any more."""
+    """``taken_over``: what counts now, when the print that stays said something else before.
+
+    ``not_kept``: the result that only one of the two had, and that doesn't count any more.
+    """
     first, second = (_times(record, merged_at) for record in records)
     what: Wording
 
@@ -382,6 +386,7 @@ def prints_merged(
         detail=joined(
             [
                 f"{first[:1].upper()}{first[1:]} and {second}.",
+                *(outcome_line(taken_over) if taken_over else []),
                 f"Not kept: {not_kept}." if not_kept else None,
                 *reservations.lines,
             ]

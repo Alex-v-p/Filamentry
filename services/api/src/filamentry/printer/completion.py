@@ -20,9 +20,9 @@ from filamentry.core.signals import Provenance
 from filamentry.library import service as library
 from filamentry.library.contracts import FitNote, FitResult
 from filamentry.printer import alerting, facts, history, matching, signals
+from filamentry.printer.answers import answers_of
 from filamentry.printer.completion_history import (
     Confirmed,
-    answers_of,
     record_confirmed,
     words_for_ledger,
 )
@@ -243,7 +243,6 @@ def confirm(
     again changes nothing.
     """
     before = answers_of(session, attempt)
-    is_first_answer = not attempt.reported_to_library
 
     if form.outcome is not None:
         if form.outcome in (AttemptState.RUNNING, AttemptState.ENDED_UNKNOWN):
@@ -277,11 +276,12 @@ def confirm(
 
     session.flush()
 
-    # After a note alone, the first answer can agree with what the printer reported.
-    if _says_how_it_went(form) and not is_first_answer:
-        is_first_answer = history.last_result(session, attempt.id) is None
+    # The first answer is news, also when it agrees with what the printer reported.
+    says_how_it_went = _says_how_it_went(form)
+    is_first_result = says_how_it_went and history.last_result(session, attempt.id) is None
+    has_news = before != after or usage_changed or is_first_result
 
-    if before == after and not usage_changed and not is_first_answer:
+    if not has_news and attempt.reported_to_library:
         return
 
     attempt.updated_at = utc_now()
@@ -294,7 +294,8 @@ def confirm(
     facts.report(session, attempt)
 
     # One act of the owner is one entry of this print, and the ledger already wrote it with
-    # everything else that changed (``PrintChanges``).
-    if not usage_changed:
-        confirmed = Confirmed(before, after, _says_how_it_went(form), ends_undo)
+    # everything else that changed (``PrintChanges``). It has no place for ``ends_undo`` yet, so
+    # after a form with new grams an older verdict or "marked as started" still offers its undo.
+    if has_news and not usage_changed:
+        confirmed = Confirmed(before, after, says_how_it_went, ends_undo)
         record_confirmed(session, actor, attempt, confirmed)

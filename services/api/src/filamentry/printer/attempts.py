@@ -17,6 +17,7 @@ from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundErr
 from filamentry.library import service as library
 from filamentry.library.contracts import RevisionRef
 from filamentry.printer import facts, history, history_text, matching, service
+from filamentry.printer.answers import answers_of, contents_changes
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contents import contents_of, known_plate, replace_contents, used_channels
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
@@ -168,7 +169,14 @@ def _record_logged(session: Session, actor: Actor, attempt: Attempt) -> None:
     """One entry for the print, its link and its planned print, which were given in one form."""
     subject = subject_of(session, attempt)
     planned = history.planned_run(session, attempt)
+    changes = {"state": change(None, str(attempt.state))}
     undo = NO_UNDO
+
+    if attempt.notes is not None:
+        changes["notes"] = change(None, attempt.notes)
+
+    if attempt.elapsed_s is not None:
+        changes["elapsed_s"] = change(None, attempt.elapsed_s, "s")
 
     if attempt.state == AttemptState.RUNNING:
         assert attempt.started_at is not None  # noqa: S101 - set for every running print
@@ -195,7 +203,7 @@ def _record_logged(session: Session, actor: Actor, attempt: Attempt) -> None:
         attempt,
         about,
         words,
-        changes={"state": change(None, str(attempt.state))},
+        changes=changes,
         facts={"origin": str(attempt.origin)},
         undo=undo,
     )
@@ -266,6 +274,7 @@ def edit_contents(
     if before == copies and known_before == known:
         return attempt
 
+    answers_before = answers_of(session, attempt)
     replace_contents(session, attempt, copies, known=known, keep_results=True)
     attempt.updated_at = utc_now()
     facts.report_again(session, attempt)
@@ -284,10 +293,7 @@ def edit_contents(
         attempt,
         About(subject, history.used_spools(session, attempt), tuple(taken_off)),
         words,
-        changes={
-            "contents": change(_as_json(before), _as_json(copies)),
-            "contents_known": change(known_before, known),
-        },
+        changes=contents_changes(answers_before, answers_of(session, attempt)),
         undo=history.while_unchanged(history.contents(attempt.id)),
         ends_undo=history.changed(history.contents(attempt.id), history.pieces(attempt.id)),
     )
@@ -305,10 +311,6 @@ def _plate_held(
     ]
 
     return PlateHeld(held, is_everything)
-
-
-def _as_json(copies: Mapping[UUID, int]) -> dict[str, int]:
-    return {str(revision): number for revision, number in copies.items()}
 
 
 def attach_photo(

@@ -13,8 +13,8 @@ from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError
 from filamentry.library import service as library
 from filamentry.printer import alerting, facts, history, history_text, matching
+from filamentry.printer.answers import answer_changes, answers_of
 from filamentry.printer.attempts import PHOTO_HOLDER, for_edit, get_attempt
-from filamentry.printer.completion_history import answers_of
 from filamentry.printer.contents import contents_of, replace_contents
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
 from filamentry.printer.history import About
@@ -196,8 +196,8 @@ def merge(
     reported = absorbed.reported_to_library
     before = _BeforeMerge(
         records=(_record_of(attempt), _record_of(other)),
+        survivor_answers=answers_of(session, survivor),
         absorbed_answers=answers_of(session, absorbed),
-        survivor_state=AttemptState(survivor.state),
     )
     # Read before the times below change: they tell an entered duration from a computed one.
     elapsed_s = _merged_duration(survivor, absorbed, observed)
@@ -285,8 +285,8 @@ def merge(
 @dataclass(frozen=True)
 class _BeforeMerge:
     records: tuple[MergedRecord, MergedRecord]
+    survivor_answers: Answers
     absorbed_answers: Answers
-    survivor_state: AttemptState
 
 
 def _record_of(attempt: Attempt) -> MergedRecord:
@@ -297,12 +297,18 @@ def _record_merged(
     session: Session, actor: Actor, survivor: Attempt, absorbed: Attempt, before: _BeforeMerge
 ) -> None:
     subject = subject_of(session, survivor)
-    states = (before.survivor_state, before.absorbed_answers.state)
+    now = answers_of(session, survivor)
+    states = (before.survivor_answers.state, before.absorbed_answers.state)
     has_just_ended = AttemptState.RUNNING in states and survivor.state != AttemptState.RUNNING
     kept = Reservations()
 
     if has_just_ended and not survivor.usage_confirmed:
         kept = Reservations(kept=history.reserved_for(session, survivor.planned_run_id))
+
+    facts = {}
+
+    if _brings_a_result(session, survivor, absorbed, before, now):
+        facts[history.RESULT_FACT] = now.state.value
 
     history.log(
         session,
@@ -319,13 +325,35 @@ def _record_merged(
             subject,
             before.records,
             merged_at=utc_now(),
-            not_kept=_result_not_kept(before, answers_of(session, survivor)),
+            taken_over=None if now.is_same_result(before.survivor_answers) else now,
+            not_kept=_result_not_kept(before, now),
             reservations=kept,
         ),
-        changes={"merged": change(str(absorbed.id), str(survivor.id))},
+        changes={
+            "merged": change(str(absorbed.id), str(survivor.id)),
+            **answer_changes(before.survivor_answers, now),
+        },
+        facts=facts,
         ends_undo=history.changed(
             *history.everything_about(survivor.id), *history.everything_about(absorbed.id)
         ),
+    )
+
+
+def _brings_a_result(
+    session: Session, survivor: Attempt, absorbed: Attempt, before: _BeforeMerge, now: Answers
+) -> bool:
+    """Whether what the owner said about the absorbed record is now the answer for the print.
+
+    An answer that the surviving print already had stays the entry that a correction points to.
+    """
+    takes_over = not now.is_same_result(before.survivor_answers)
+    is_kept = takes_over or before.absorbed_answers.state == now.state
+
+    return (
+        is_kept
+        and history.last_result(session, survivor.id) is None
+        and history.last_result(session, absorbed.id) is not None
     )
 
 
