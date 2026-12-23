@@ -8,6 +8,12 @@ export const REQUEST_CLOSED = 'request_closed';
 /** Nothing was stored, because the request didn't arrive. A form adds what to do now. */
 export const NEVER_ARRIVED = 'never_arrived';
 
+/** Newer versions kept coming first. Its text already says that what was typed is still here. */
+export const KEEPS_CHANGING = 'keeps_changing';
+
+/** A newer version came first while the form couldn't save again by itself. Says the same. */
+export const CHANGED_ONCE = 'changed_once';
+
 /** The API says these when it doesn't know what happened, or not about this request. */
 const PROVES_NOTHING = new Set(['internal_error', 'idempotency_key_reused']);
 
@@ -37,16 +43,30 @@ export function isStale(problem: ApiProblem): boolean {
 }
 
 /**
- * Another device changed other fields, and the change isn't sent again by itself any more. The form
- * already holds both changes and starts from the newest version, so the server's own advice, to
- * reload, would only lose what was typed.
+ * Another device keeps saving first, and the change isn't sent again by itself any more. The form
+ * already starts from the newest version, so the server's own advice, to reload, would only lose
+ * what was typed.
  */
-export function combinedWithNewest({ status, code, correlationId }: ApiProblem): ApiProblem {
+export function keepsChanging({ status, correlationId }: ApiProblem): ApiProblem {
   return new ApiProblem({
     kind: 'problem',
     status,
-    code,
-    detail: 'It changed on another device. Try again.',
+    code: KEEPS_CHANGING,
+    detail: 'It keeps changing on another device. Try again, what you typed is still here.',
+    correlationId,
+  });
+}
+
+/**
+ * The refusal was only looked up, for example while the form was closed, so nothing is sent again by
+ * itself.
+ */
+export function changedOnce({ status, correlationId }: ApiProblem): ApiProblem {
+  return new ApiProblem({
+    kind: 'problem',
+    status,
+    code: CHANGED_ONCE,
+    detail: 'It changed on another device. Try again, what you typed is still here.',
     correlationId,
   });
 }

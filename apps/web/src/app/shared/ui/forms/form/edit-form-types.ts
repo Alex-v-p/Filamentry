@@ -5,7 +5,7 @@ import { Observable } from 'rxjs';
 import { ApiProblem } from '../../../../core/api/problem';
 import { SaveOutcome as ServerOutcome } from '../../../../core/saves/save-outcomes';
 import { FieldMistake } from '../fields/field-base';
-import { FieldConflict, FieldDescriptions } from './merge';
+import { FieldConflict, FormShape } from './merge';
 
 export interface LoadedRecord<Model> {
   values: Model;
@@ -55,7 +55,7 @@ export interface WhenClosed<Model, Saved> {
   saved: (saved: Saved) => void;
 }
 
-export interface EditFormOptions<Model extends object, Saved> {
+export interface EditFormOptions<Model extends object, Saved> extends FormShape<Model> {
   /** Unique per form and record, such as `edit-model-12`. */
   id: string;
 
@@ -66,7 +66,6 @@ export interface EditFormOptions<Model extends object, Saved> {
   whatStays?: string;
 
   record: LoadedRecord<Model>;
-  fields: FieldDescriptions<Model>;
   rules?: SchemaFn<Model>;
   send: (request: SaveRequest<Model>) => Observable<Saved>;
 
@@ -84,6 +83,12 @@ export interface EditFormOptions<Model extends object, Saved> {
 
   /** Needed for records with a version: reads the record again after a refused save. */
   readCurrent?: () => Observable<CurrentRecord<Model>>;
+
+  /**
+   * For a section with a rule of its own for a newer version, such as accepting a plan. The form
+   * then combines nothing, asks nothing and never saves again by itself: it shows the refusal.
+   */
+  neverCombines?: boolean;
 
   /** Needed for a form that stays open after saving: the new record in the answer. */
   readSaved?: (saved: Saved) => LoadedRecord<Model>;
