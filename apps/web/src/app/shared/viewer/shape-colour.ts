@@ -26,7 +26,7 @@ export type ColourOrigin = (typeof ORIGINS_BY_PRIORITY)[number];
 export type SourceColours = readonly (string | null)[];
 
 export interface ShapeColours {
-  /** As in the preview mesh; `null` for a shape without one. */
+  /** As in the preview mesh; `null` for a shape without one, used only when it is the only one. */
   objectKey: string | null;
 
   /** `null` when it holds on every plate the object is on. */
@@ -46,6 +46,7 @@ const HEX_COLOUR = /^#[0-9a-f]{6}$/i;
 /**
  * The colour of a shape, or `null` for neutral grey. The first source that says something decides,
  * also when it can't be drawn: a lower source must not stand in for what the owner or file says.
+ * Within one source, what is said for this very plate beats what is said for every plate.
  */
 export function colourOfShape(
   known: readonly ShapeColours[],
@@ -53,13 +54,18 @@ export function colourOfShape(
 ): ShapeColour | null {
   const ofObject = known.filter((entry) => entry.objectKey === shape.objectKey);
 
-  // An answer for this very plate beats one for every plate.
-  const entry =
-    ofObject.find(({ plate }) => plate === shape.plate) ??
-    ofObject.find(({ plate }) => plate === null);
+  const ofPlate = ofObject.find(({ plate }) => plate === shape.plate);
+  const ofEveryPlate = ofObject.find(({ plate }) => plate === null);
 
-  const origin = ORIGINS_BY_PRIORITY.find((candidate) => entry?.sources[candidate] !== undefined);
-  const main = origin && entry?.sources[origin]?.[0];
+  for (const origin of ORIGINS_BY_PRIORITY) {
+    const colours = ofPlate?.sources[origin] ?? ofEveryPlate?.sources[origin];
 
-  return origin && main && HEX_COLOUR.test(main) ? { hex: main, origin } : null;
+    if (colours) {
+      const [main] = colours;
+
+      return main && HEX_COLOUR.test(main) ? { hex: main, origin } : null;
+    }
+  }
+
+  return null;
 }

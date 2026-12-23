@@ -39,6 +39,16 @@ describe('the colour of a shape', () => {
     expect(colourOfShape(known(sources), SHAPE)).toBeNull();
   });
 
+  it('lets a higher source for every plate beat a lower one for this plate', () => {
+    const app = known({ app: ['#ff0000'] });
+
+    expect(colourOfShape([...app, ...known({ file_plate: ['#0000ff'] }, '1')], SHAPE)).toEqual({
+      hex: '#ff0000',
+      origin: 'app',
+    });
+    expect(colourOfShape([...app, ...known({}, '1')], SHAPE)?.hex).toBe('#ff0000');
+  });
+
   it('keeps to the shape and its plate', () => {
     const plates = [
       ...known({ app: ['#111111'] }),

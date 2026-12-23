@@ -143,7 +143,7 @@ export function differenceText(difference: CompareDifference | null): string {
     case 'cannot_compare':
       return 'Can’t compare';
     case 'height':
-      return sideDifference(difference.mm, 'higher', 'shorter') ?? 'Same';
+      return sideDifference(difference.mm, 'taller', 'shorter') ?? 'Same';
     case 'footprint':
       return (
         [

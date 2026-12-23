@@ -59,7 +59,7 @@ function comparison(change: Partial<Comparison> = {}): Comparison {
 describe('the words of Compare', () => {
   it.each<[CompareDifference, string]>([
     [{ code: 'height', mm: -6 }, '6 mm shorter'],
-    [{ code: 'height', mm: 6.04 }, '6 mm higher'],
+    [{ code: 'height', mm: 6.04 }, '6 mm taller'],
     [{ code: 'height', mm: 0.01 }, 'Same'],
     [{ code: 'footprint', widthMm: 0, depthMm: 0 }, 'Same'],
     [{ code: 'footprint', widthMm: 4, depthMm: -2.5 }, '4 mm wider, 2.5 mm less deep'],
@@ -122,6 +122,17 @@ describe('the words of Compare', () => {
 
     expect(overlayWords(unknown, 80)).not.toContain('18 mm');
     expect(scaleWords(unknown, false)).toMatch(/Not at the same scale.*revision a/);
+  });
+
+  it('names the model of an unknown size, and says nothing of scale when both are unknown', () => {
+    const unknown = { factor: null, unitOrigin: 'unknown' } as const;
+    const twoModels = comparison({
+      right: side('1', { ...unknown, modelId: 'm2', modelName: 'Other' }),
+    });
+    const both = comparison({ left: side('a', unknown), right: side('b', unknown) });
+
+    expect(scaleWords(twoModels, false)).toMatch(/size of Other, revision 1 is unknown/);
+    expect(scaleWords(both, false)).toBeNull();
   });
 
   it('warns when one unit was chosen and the other is assumed', () => {

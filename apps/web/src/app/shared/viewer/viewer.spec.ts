@@ -468,6 +468,52 @@ describe('ViewerEngine', () => {
     expect(renderer.render).toHaveBeenCalledOnce();
   });
 
+  it.each(['#fffff0', '#050000'])('keeps %s nearly neutral when it draws it', async (hex) => {
+    const { viewer, renderer, draw } = engine();
+
+    await viewer.load(syntheticMesh([{ ...PART, objectKey: 'spool' }]));
+    viewer.present({
+      ...SHOWN,
+      colours: [{ objectKey: 'spool', plate: null, sources: { app: [hex] } }],
+    });
+    draw();
+
+    const material = meshes(renderer)[0].material as MeshStandardMaterial;
+    const { r, g, b } = material.color.getRGB({ r: 0, g: 0, b: 0 }, SRGBColorSpace);
+
+    expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThan(0.08);
+  });
+
+  it('gives no colour to any of several shapes without a key', async () => {
+    const { viewer, renderer, draw } = engine();
+
+    await viewer.load(syntheticMesh([PART, PART]));
+    viewer.present({
+      ...SHOWN,
+      colours: [{ objectKey: null, plate: null, sources: { app: ['#000000'] } }],
+    });
+    draw();
+
+    const drawn = meshes(renderer).map(
+      (mesh) => `#${(mesh.material as MeshStandardMaterial).color.getHexString()}`,
+    );
+
+    expect(drawn).toEqual([COLORS.model, COLORS.model]);
+  });
+
+  it('marks a chosen shape among filament colours also by fading the others', async () => {
+    const { viewer, renderer, draw } = engine();
+
+    await viewer.load(syntheticMesh([PART, PART]));
+    viewer.present({ ...SHOWN, colours: [] });
+    viewer.highlight([viewer.components()[0].id]);
+    draw();
+
+    const opacities = meshes(renderer).map((mesh) => (mesh.material as Material).opacity);
+
+    expect(opacities).toEqual([1, expect.closeTo(0.15)]);
+  });
+
   it('draws each shape in its filament, and grey where none is known', async () => {
     const { viewer, renderer, draw } = engine();
     const colourOf = (mesh: Mesh) => (mesh.material as MeshStandardMaterial).color;
