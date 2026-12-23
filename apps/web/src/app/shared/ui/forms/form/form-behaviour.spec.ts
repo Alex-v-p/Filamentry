@@ -4,7 +4,7 @@ import { FormField } from '@angular/forms/signals';
 import { of, throwError } from 'rxjs';
 
 import { ApiProblem } from '../../../../core/api/problem';
-import { fakeSaving } from '../../../../core/saves/save-testing';
+import { fakeSaving, forgetKeptSaves } from '../../../../core/saves/save-testing';
 import { FakeSurfaces } from '../fake-surfaces';
 import { TextAreaField } from '../fields/text-area-field';
 import { TextField } from '../fields/text-field';
@@ -106,6 +106,8 @@ describe('EditFormDirective', () => {
       providers: [...fakeSaving().providers, { provide: FORM_SURFACES, useExisting: FakeSurfaces }],
     });
   });
+
+  afterEach(forgetKeptSaves);
 
   it('saves with Enter in a one-line field, and with Ctrl or Cmd and Enter in a text area', async () => {
     const { page, form, press } = await setup(['name', 'notes']);

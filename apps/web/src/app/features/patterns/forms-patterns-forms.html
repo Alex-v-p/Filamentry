@@ -246,6 +246,9 @@
       <div class="flex flex-col items-start gap-3">
         <app-save-problem class="w-full" what="The spool" [form]="neverArrived" />
 
+        <p class="s m">After a reload, with a photo that has to be chosen again:</p>
+        <app-save-problem class="w-full" what="The spool" [form]="withoutFile" />
+
         <div class="toast">
           <app-icon name="warn" />
           <span>Black E isn’t saved.</span>

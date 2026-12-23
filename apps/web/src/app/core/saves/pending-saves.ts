@@ -15,7 +15,9 @@ import { Observable } from 'rxjs';
 import { ApiProblem } from '../api/problem';
 import { randomId } from '../api/random-id';
 import { SessionStore } from '../auth/session-store';
+import { KeptSave, keptProblem, restoreClosedForm } from './kept-save';
 import { SaveOutcome, SaveOutcomes } from './save-outcomes';
+import { TabStorage } from './tab-storage';
 import { SaveOptions, SaveWatcher, TrackedSave } from './tracked-save';
 
 /** A change that is known not to be stored; its values are kept until the tab closes. */
@@ -51,15 +53,26 @@ export interface ClosedForm<Contents, Saved> extends UnsavedThing {
 
   /** Nothing has to be kept any more: it was saved after all, or the person let it go. */
   released: () => void;
+
+  /** The same as text, for a reload; null when the form keeps nothing. */
+  kept?: KeptSave | null;
+
+  /** After a reload: the save to go on with, also when it has ended. */
+  restoredSave?: TrackedSave<Saved> | null;
+
+  /** Its form opened again and speaks for itself. */
+  taken?: () => void;
 }
 
 type AnyClosedForm = ClosedForm<unknown, unknown>;
 
 const LOOK_UP_EVERY_MS = 10_000;
 
+const KEPT = 'filamentry.unsettled.';
+
 /**
  * The saves that have not ended: still waiting for an answer, or known to be unsaved. They outlive
- * the form that sent them, in memory only: a reload ends them.
+ * the form that sent them, and in this tab also a reload.
  *
  * It uses HTTP, and every HTTP answer is reported to `Connection`, so `Connection` must not inject
  * it up front: it takes it from its `Injector` when it needs it.
@@ -73,11 +86,24 @@ export class PendingSaves {
   private readonly waitingSaves = signal<readonly TrackedSave<unknown>[]>([]);
 
   /** Sent, and without a result yet; most of them get their answer at once. */
-  private readonly openSaves = new Set<TrackedSave<unknown>>();
+  private readonly openSaves = signal<readonly TrackedSave<unknown>[]>([]);
+
+  /** Changes that already show, and are sent in a moment. */
+  private readonly upcoming = signal<readonly object[]>([]);
 
   private readonly timesDiscarded = signal(0);
 
   private readonly closedForms = signal<readonly AnyClosedForm[]>([]);
+
+  private readonly storage = inject(TabStorage);
+
+  /** From before the page was loaded. They wait until the owner is signed in. */
+  private toRestore: readonly KeptSave[];
+
+  private readonly hasRestored = signal(false);
+
+  /** True once the saves from before a reload are back. */
+  readonly restored = this.hasRestored.asReadonly();
 
   private readonly timers = new Map<TrackedSave<unknown>, ReturnType<typeof setTimeout>>();
 
@@ -93,9 +119,13 @@ export class PendingSaves {
     this.closedForms().filter(({ save }) => save === null),
   );
 
-  /** Whether leaving the app now would lose something. */
+  /**
+   * Whether leaving the app now would lose something typed, or the result of a save or action: also
+   * while its first try is on its way.
+   */
   readonly hasAny: Signal<boolean> = computed(
-    () => this.waiting() > 0 || this.closedForms().length > 0,
+    () =>
+      this.openSaves().length > 0 || this.upcoming().length > 0 || this.closedForms().length > 0,
   );
 
   /** Rises with `discardAll`: a form that is saving then has to let go of its values too. */
@@ -120,12 +150,26 @@ export class PendingSaves {
 
     this.document.addEventListener('visibilitychange', lookUpWhenVisible);
 
+    this.toRestore = this.storage.claimUnsettled();
+
+    if (this.toRestore.length > 0) {
+      this.restoreAfterSignIn();
+    }
+
+    effect(() => {
+      if (this.storage.signedOutElsewhere() > 0) {
+        untracked(() => this.letGoOfEverything());
+      }
+    });
+
     inject(DestroyRef).onDestroy(() => {
       this.isDestroyed = true;
       this.document.removeEventListener('visibilitychange', lookUpWhenVisible);
       this.document.defaultView?.removeEventListener('beforeunload', this.askBrowser);
       this.timers.forEach((timer) => clearTimeout(timer));
       this.timers.clear();
+      // The answer limit of a try can end after this.
+      this.openSaves().forEach((save) => save.forget());
     });
   }
 
@@ -137,10 +181,25 @@ export class PendingSaves {
     );
     const open = save as TrackedSave<unknown>;
 
-    this.openSaves.add(open);
-    void save.ended.then(() => this.openSaves.delete(open));
+    if (!save.hasEnded) {
+      this.openSaves.update((saves) => [...saves, open]);
+      this.askBeforeLeaving();
+    }
 
     return save;
+  }
+
+  /** A change shows already and is sent in a moment. Returns what to call once it is. */
+  announce(): () => void {
+    const change = {};
+
+    this.upcoming.update((changes) => [...changes, change]);
+    this.askBeforeLeaving();
+
+    return () => {
+      this.upcoming.update((changes) => changes.filter((other) => other !== change));
+      this.askBeforeLeaving();
+    };
   }
 
   /** Goes on for a form that closed. Its values stay until they are saved, taken or dropped. */
@@ -149,6 +208,7 @@ export class PendingSaves {
 
     this.closedForms.update((forms) => [...forms.filter(({ id }) => id !== form.id), kept]);
     this.askBeforeLeaving();
+    this.write(kept);
 
     void form.save?.ended.then((end) => {
       // The form was opened again, or dropped.
@@ -157,11 +217,20 @@ export class PendingSaves {
       }
 
       if (end.kind === 'refused' || end.kind === 'closed') {
-        this.replace(kept, { ...kept, save: null, problem: end.problem });
+        const unsaved = {
+          ...kept,
+          save: null,
+          problem: end.problem,
+          kept: kept.kept && { ...kept.kept, problem: keptProblem(end.problem) },
+        };
+
+        this.replace(kept, unsaved);
+        this.write(unsaved);
         return;
       }
 
       this.replace(kept, null);
+      this.erase(kept);
       kept.released();
 
       if (end.kind === 'done') {
@@ -170,15 +239,41 @@ export class PendingSaves {
     });
   }
 
+  /** For a form that is open: its save has to survive a reload too. */
+  keepOverReload(kept: KeptSave): void {
+    this.storage.followSession();
+    this.storage.keep(KEPT, kept.id, kept);
+  }
+
+  forgetOverReload(id: string): void {
+    this.storage.forget(KEPT, id);
+  }
+
   /** The same form opens again: it goes on with what was typed, and with its save. */
-  take<Contents, Saved>(id: string): ClosedForm<Contents, Saved> | null {
+  take<Contents, Saved>(
+    id: string,
+    fits: (contents: unknown) => boolean = () => true,
+  ): ClosedForm<Contents, Saved> | null {
+    if (this.toRestore.length > 0 && this.isSignedIn()) {
+      this.restore();
+    }
+
     const found = untracked(this.closedForms).find((form) => form.id === id);
 
     if (!found) {
       return null;
     }
 
+    // Damaged in the browser's storage, so of no use to the form. Its look-up still says how it
+    // ended. What a form of this page left behind always fits.
+    if (found.restoredSave && !fits(found.contents)) {
+      this.erase(found);
+      this.replace(found, found.save && { ...found, kept: null });
+      return null;
+    }
+
     this.replace(found, null);
+    found.taken?.();
 
     return found as unknown as ClosedForm<Contents, Saved>;
   }
@@ -212,7 +307,10 @@ export class PendingSaves {
 
     this.closedForms.update((forms) => forms.filter((form) => !dropped.includes(form)));
     this.askBeforeLeaving();
-    dropped.forEach((form) => form.released());
+    dropped.forEach((form) => {
+      this.erase(form);
+      form.released();
+    });
   }
 
   /**
@@ -220,17 +318,57 @@ export class PendingSaves {
    * is on its way, which may not come back with a message or a look-up either.
    */
   discardAll(): void {
+    this.storage.signOut();
+    this.letGoOfEverything();
+  }
+
+  private letGoOfEverything(): void {
     const forms = this.closedForms();
 
-    this.openSaves.forEach((save) => {
+    this.openSaves().forEach((save) => {
       save.forget();
       this.stopFollowing(save);
     });
-    this.openSaves.clear();
+    this.upcoming.set([]);
     this.timesDiscarded.update((count) => count + 1);
     this.closedForms.set([]);
+    this.toRestore = [];
     this.askBeforeLeaving();
     forms.forEach((form) => form.released());
+  }
+
+  private restoreAfterSignIn(): void {
+    const isSignedIn = computed(() => this.injector.get(SessionStore).state() === 'signed_in');
+
+    effect(() => {
+      if (isSignedIn()) {
+        untracked(() => this.restore());
+      }
+    });
+  }
+
+  private restore(): void {
+    const { toRestore } = this;
+
+    this.toRestore = [];
+    toRestore.forEach((kept) => this.keep(restoreClosedForm(kept, this, this.injector)));
+    this.hasRestored.set(true);
+  }
+
+  private write({ kept }: AnyClosedForm): void {
+    if (kept) {
+      this.keepOverReload(kept);
+    }
+  }
+
+  private erase({ id, kept }: AnyClosedForm): void {
+    if (kept) {
+      this.forgetOverReload(id);
+    }
+  }
+
+  private isSignedIn(): boolean {
+    return untracked(this.injector.get(SessionStore).state) === 'signed_in';
   }
 
   private replace(form: AnyClosedForm, by: AnyClosedForm | null): void {
@@ -254,6 +392,7 @@ export class PendingSaves {
     clearTimeout(this.timers.get(save));
     this.timers.delete(save);
     this.waitingSaves.update((saves) => saves.filter((other) => other !== save));
+    this.openSaves.update((saves) => saves.filter((other) => other !== save));
     this.askBeforeLeaving();
   }
 

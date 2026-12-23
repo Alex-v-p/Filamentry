@@ -4,7 +4,7 @@ import { form } from '@angular/forms/signals';
 import { ApiProblem } from '../../../../core/api/problem';
 import { ServerClock } from '../../../../core/format/server-clock';
 import { PendingSaves } from '../../../../core/saves/pending-saves';
-import { neverArrived } from '../../../../core/saves/save-rules';
+import { needsSignIn, neverArrived } from '../../../../core/saves/save-rules';
 import { OpenSurface, UnsavedChanges } from '../../surface';
 import {
   ConflictQuestion,
@@ -13,7 +13,7 @@ import {
   LoadedRecord,
   SaveOutcome,
 } from './edit-form-types';
-import { FormContents, closedForm, completeAnswer, takeOver } from './closed-form';
+import { FormContents, UnsettledForm, completeAnswer, takeOver } from './closed-form';
 import {
   AnsweredQuestion,
   NewerVersionQuestion,
@@ -24,7 +24,7 @@ import {
   keepsOther,
   questionAbout,
 } from './conflict-question';
-import { FormDrafts, draftOf, withDraft } from './form-drafts';
+import { FormDrafts } from './form-drafts';
 import {
   acceptsValues,
   createRefusals,
@@ -33,6 +33,9 @@ import {
   hasUnreadableText,
   unreadableText,
 } from './form-mistakes';
+import { keepForm } from './keep-form';
+import { areContentsFor, isDraftFor } from './kept-shape';
+import { withDraft } from './kept-values';
 import {
   capitalised,
   isNewerVersion,
@@ -40,10 +43,12 @@ import {
   isSameRecord,
   joinNouns,
   keysOf,
+  ownDescriptions,
   showTyped,
   trimmedValues,
 } from './merge';
 import { SaveAttempt, SaveResult, SaveRun } from './save-run';
+import { fillInAgainText, markSecretInputs } from './secret-fields';
 
 const SLOW_AFTER_MS = 10_000;
 
@@ -59,28 +64,23 @@ type Failed<Model, Saved> = Extract<SaveResult<Model, Saved>, { kind: 'failed' }
  * it, and the same form opened again takes over from there.
  */
 export function createEditForm<Model extends object, Saved = unknown>(
-  options: EditFormOptions<Model, Saved>,
+  givenOptions: EditFormOptions<Model, Saved>,
 ) {
+  const options = { ...givenOptions, fields: ownDescriptions(givenOptions.fields) };
   const { id, subject = '', whatStays } = options;
   const keys = keysOf(options.fields);
   const drafts = inject(FormDrafts);
   const serverClock = inject(ServerClock);
   const pending = inject(PendingSaves);
 
-  const draft = drafts.take<Model>(id);
-  const closed = untracked(() => pending.take<FormContents<Model, Saved>, Saved>(id));
-  const kept = closed?.contents.draft ?? draft;
-  const start = withDraft(options.record, kept);
-  const base = signal<LoadedRecord<Model>>(start.base);
-  const model = signal<Model>(start.values);
+  const base = signal<LoadedRecord<Model>>(options.record);
+  const model = signal<Model>(options.record.values);
 
   const asked = signal<OpenQuestion<Model> | null>(null);
-  const newer = signal<CurrentRecord<Model> | null>(start.newer);
+  const newer = signal<CurrentRecord<Model> | null>(null);
 
   /** The answer whose save found a mistake: the next save still carries it out. */
-  const unsentAnswer = signal<AnsweredQuestion<Model> | null>(
-    kept?.answered ? completeAnswer(options.record.values, kept.answered) : null,
-  );
+  const unsentAnswer = signal<AnsweredQuestion<Model> | null>(null);
   const attempts = signal(0);
   const lateMistakes = signal(0);
   const slow = signal(false);
@@ -89,7 +89,10 @@ export function createEditForm<Model extends object, Saved = unknown>(
   const savedAt = signal<string | null>(null);
 
   /** Its values are from a form that was closed and aren't saved, so there is something to lose. */
-  const reopened = signal(closed !== null);
+  const reopened = signal(false);
+
+  /** Fields whose value wasn't kept while the form was gone. */
+  const notKept = signal<readonly string[]>([]);
 
   const refusals = createRefusals(options.fields, model);
   const saveRun = new SaveRun<Model, Saved>(options, pending, {
@@ -122,6 +125,37 @@ export function createEditForm<Model extends object, Saved = unknown>(
   const changed = computed(
     () => changedKeys().length > 0 || reopened() || noAnswer() || unsentAnswer() !== null,
   );
+
+  const missing = computed(() =>
+    keys.filter(
+      (key) =>
+        notKept().includes(key) && isSame(options.fields, key, model(), options.record.values),
+    ),
+  );
+
+  /** What has to survive the form and a reload; null when there is nothing to settle. */
+  const unsettled = computed<UnsettledForm<Model, Saved> | null>(() => {
+    const open = saveRun.open();
+    const refused = saveRun.refused();
+    const isUnsaved = changed() && (refused !== null || reopened());
+
+    if (gone() || saveRun.isForgotten() || (!open && !isUnsaved)) {
+      return null;
+    }
+
+    const isAsSent = !!refused && isSameRecord(options.fields, trimmed(), refused.attempt.values);
+    const problemNow = isAsSent ? refused.problem : (problem() ?? neverArrived());
+
+    return {
+      values: model(),
+      base: base(),
+      answered: unsentAnswer(),
+      missing: missing(),
+      keys: saveRun.keys.keep(),
+      open: open ?? (isAsSent ? refused : null),
+      problem: open ? null : problemNow,
+    };
+  });
 
   const changedNouns = computed(() => changedKeys().map((key) => options.fields[key].noun));
 
@@ -171,6 +205,7 @@ export function createEditForm<Model extends object, Saved = unknown>(
     newer.set(null);
     asked.set(null);
     unsentAnswer.set(null);
+    notKept.set([]);
     reopened.set(false);
     saveRun.startOver();
   }
@@ -255,7 +290,8 @@ export function createEditForm<Model extends object, Saved = unknown>(
       return 'asking';
     }
 
-    const outcome = result.kind === 'mistakes' ? showCombined(result.attempt) : failWith(result);
+    const outcome =
+      result.kind === 'mistakes' ? showCombined(result.attempt) : failWith(result, isLate);
 
     if (outcome === 'invalid' && isLate) {
       lateMistakes.update((count) => count + 1);
@@ -271,11 +307,19 @@ export function createEditForm<Model extends object, Saved = unknown>(
     return showMistakes();
   }
 
-  function failWith({ problem: failure, next }: Failed<Model, Saved>): SaveOutcome {
+  function failWith(
+    { problem: failure, next }: Failed<Model, Saved>,
+    isLate: boolean,
+  ): SaveOutcome {
     if (next?.answered) {
       ask(next.answered.question);
     } else if (next) {
       startFromCombined(next);
+    }
+
+    // The form opened again after signing in: that reason is over.
+    if (isLate && needsSignIn(failure) && drafts.isSignedIn()) {
+      return 'failed';
     }
 
     return fail(failure);
@@ -356,6 +400,51 @@ export function createEditForm<Model extends object, Saved = unknown>(
       : showCombined(attempt);
   }
 
+  /** Goes on with what was kept of this form: after closing, a reload or a sign-in. */
+  function goOnWithKept(): void {
+    if (changed() || saveRun.open()) {
+      return;
+    }
+
+    const { values } = options.record;
+    const draft = drafts.take(id, (kept) => isDraftFor(values, kept));
+    const closed = pending.take<FormContents<Model, Saved>, Saved>(id, (contents) =>
+      areContentsFor(values, contents),
+    );
+    const kept = closed?.contents.draft ?? draft;
+
+    if (!kept) {
+      return;
+    }
+
+    const start = withDraft(options.record, kept, !!closed?.contents.open);
+
+    base.set(start.base);
+    model.set(start.values);
+    newer.set(start.newer);
+    unsentAnswer.set(kept.answered && completeAnswer(values, kept.answered));
+    notKept.set(kept.missing);
+    saveRun.keys.goOnWith(kept.keys);
+
+    if (closed) {
+      reopened.set(true);
+
+      if (closed.kept) {
+        keeping.tookOver();
+      }
+
+      problem.set(takeOver(saveRun, values, closed));
+    }
+  }
+
+  // Again when the owner signs in later: nothing typed shows before that.
+  effect(() => {
+    if (drafts.isSignedIn()) {
+      pending.restored();
+      untracked(goOnWithKept);
+    }
+  });
+
   // Before the drafts: what the owner chose to lose may not come back after signing in.
   effect(() => {
     if (saveRun.isForgotten()) {
@@ -366,12 +455,19 @@ export function createEditForm<Model extends object, Saved = unknown>(
     }
   });
 
-  effect(() => {
-    if (drafts.needsSignIn() && changed()) {
-      drafts.keep(id, draftOf(options.fields, model(), base(), unsentAnswer(), saveRun.draft()));
-    } else {
-      drafts.forget(id);
-    }
+  const keeping = keepForm(options, {
+    unsettled,
+    unsent: computed(() =>
+      changed() && !unsettled()
+        ? {
+            values: model(),
+            base: base(),
+            answered: unsentAnswer(),
+            missing: missing(),
+            keys: saveRun.keys.keep(),
+          }
+        : null,
+    ),
   });
 
   effect(() => {
@@ -420,6 +516,7 @@ export function createEditForm<Model extends object, Saved = unknown>(
     /** "This is taking longer than usual." */
     slow: slow.asReadonly(),
     problem: problem.asReadonly(),
+    fillInAgain: computed(() => fillInAgainText(options.fields, missing())),
 
     /** The record was deleted on another device (P10.14). */
     gone: gone.asReadonly(),
@@ -507,26 +604,15 @@ export function createEditForm<Model extends object, Saved = unknown>(
 
   /** Nothing typed is lost: a save without a result, or known not to be saved, goes on elsewhere. */
   function close(): void {
+    const form = unsettled();
     const isForgotten = saveRun.isForgotten();
     const open = saveRun.release();
 
     if (isForgotten) {
-      drafts.forget(id);
-      return;
+      keeping.forgetDraft();
     }
 
-    if (open || reopened()) {
-      pending.keep(
-        closedForm(options, {
-          values: model(),
-          base: base(),
-          answered: unsentAnswer(),
-          open,
-          problem: problem() ?? neverArrived(),
-          released: () => drafts.forget(id),
-        }),
-      );
-    }
+    keeping.close(form, open !== null || reopened());
   }
 
   inject(DestroyRef).onDestroy(() => {
@@ -535,7 +621,8 @@ export function createEditForm<Model extends object, Saved = unknown>(
     untracked(close);
   });
 
-  problem.set(untracked(() => takeOver(saveRun, options.record.values, closed, draft)));
+  markSecretInputs(fields, options.fields);
+  untracked(goOnWithKept);
 
   return editForm;
 }
