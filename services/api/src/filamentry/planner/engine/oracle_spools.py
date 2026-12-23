@@ -40,7 +40,10 @@ class SpoolPlans:
 
     def loadings_for(self, order: Order) -> list[Loading]:
         rules = self._problem.rules
-        accepted = {item.run_id: item.place for item in self._problem.accepted}
+        planned = {run.id for run in order}
+        in_use = sorted(self._problem.accepted, key=lambda item: item.place)
+        still_there = [item.run_id for item in in_use if item.run_id in planned]
+        accepted = {run_id: place for place, run_id in enumerate(still_there, start=1)}
         moved = sum(accepted.get(run.id, n) != n for n, run in enumerate(order, start=1))
         ranks = tuple(run.rank for run in order)
 

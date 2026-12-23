@@ -149,6 +149,19 @@ class Prepared:
 
         return places
 
+    def accepted_places(self, run_ids: Iterable[str]) -> dict[str, int]:
+        """The places in the accepted plan when exactly these runs are planned with times.
+
+        Counted over the accepted runs among them: the others move up around one that is gone.
+        """
+        planned = set(run_ids)
+        still_there = sorted(
+            (item for item in self.problem.accepted if item.run_id in planned),
+            key=lambda item: (item.place, item.run_id),
+        )
+
+        return {item.run_id: place for place, item in enumerate(still_there, start=1)}
+
     @cached_property
     def unknown_spool_ids(self) -> tuple[str, ...]:
         return tuple(sorted(s.id for s in self.problem.spools if s.available_g is None))

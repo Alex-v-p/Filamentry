@@ -1,6 +1,6 @@
 """Turns the planning problem for one printer into jobs, reviews and due moments in seconds."""
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import replace
 
 from filamentry.planner.engine.calendar import to_seconds
@@ -17,9 +17,8 @@ def build_timing(
     run_ids: Sequence[str],
     needs: Sequence[Need],
     allocation: Allocation | None,
-    accepted_places: Mapping[str, int] | None = None,
 ) -> Timing:
-    """``run_ids`` are the runs with times. ``accepted_places`` counts over the same runs."""
+    """``run_ids`` are the runs with times."""
     problem = prepared.problem
     active = prepared.active_on(printer.id)
     bits = {run_id: 1 << position for position, run_id in enumerate(run_ids)}
@@ -40,7 +39,7 @@ def build_timing(
             spools[need.run_id].update(portion.spool for portion in allocation[need.key])
 
     places = prepared.places(run_ids)
-    accepted = accepted_places or {}
+    accepted = prepared.accepted_places(run_ids)
 
     jobs = tuple(
         Job(
@@ -81,11 +80,6 @@ def build_timing(
         count_loads=problem.rules.fewer_loads,
         count_order=prepared.has_ranks,
     )
-
-
-def accepted_places(prepared: Prepared, run_ids: Collection[str]) -> dict[str, int]:
-    """The place of each run in the accepted plan, counted over the runs with times."""
-    return {item.run_id: item.place for item in prepared.problem.accepted if item.run_id in run_ids}
 
 
 def in_accepted_order(timing: Timing) -> Timing:

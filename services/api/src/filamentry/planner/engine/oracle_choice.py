@@ -26,26 +26,32 @@ def choose_and_enumerate(problem: PlanningProblem, *, windows_ahead: int = 2) ->
     for _ in problem.runs:
         needed |= {before for run_id in needed for before in waits_for.get(run_id, set())}
 
-    kept: frozenset[str] = frozenset()
-    best: OracleAnswer | None = None
-
-    for run_ids in _sets(problem, needed):
-        best = _solve(problem, waits_for, run_ids, windows_ahead)
-
-        if best is not None:
-            kept = run_ids
-            break
-
-    allowed_late = 0 if best is None else best.seconds_late
     optional = {run.id for run in problem.runs} - needed
 
-    for extra in _sets(problem, optional):
-        answer = _solve(problem, waits_for, kept | extra, windows_ahead)
+    for kept in (*_sets(problem, needed), frozenset[str]()):
+        best = BestChoice(kept, None)
 
-        if answer is not None and answer.seconds_late <= allowed_late:
-            return BestChoice(kept | extra, answer)
+        # An optional run can be what makes the needed ones possible, or less late.
+        for extra in (*_sets(problem, optional), frozenset[str]()):
+            if not kept | extra and not problem.active:
+                # Every choice so far is late, and planning nothing is not.
+                return BestChoice(frozenset(), None)
 
-    return BestChoice(kept, best)
+            answer = _solve(problem, waits_for, kept | extra, windows_ahead)
+
+            if answer is None:
+                continue
+
+            if best.answer is None or answer.seconds_late < best.answer.seconds_late:
+                best = BestChoice(kept | extra, answer)
+
+            if answer.seconds_late == 0:
+                break
+
+        if best.answer is not None:
+            return best
+
+    return BestChoice(frozenset(), None)
 
 
 def _sets(problem: PlanningProblem, run_ids: set[str]) -> Iterator[frozenset[str]]:

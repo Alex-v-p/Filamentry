@@ -161,7 +161,7 @@ def moved_spools(prepared: Prepared, allocation: Allocation) -> int:
 
 def moved_places(prepared: Prepared, draft: Draft) -> int:
     """Runs with times that start at another place than in the accepted plan."""
-    accepted = {item.run_id: item.place for item in prepared.problem.accepted}
+    accepted = prepared.accepted_places(placement.run_id for placement in draft.placements)
 
     return sum(
         1

@@ -8,6 +8,7 @@ import pytest
 
 from filamentry.planner.engine.solver import plan
 from filamentry.planner.engine.types import (
+    AcceptedPlace,
     BlockerKind,
     CompletedRun,
     DayException,
@@ -37,6 +38,7 @@ from .test_planner_engine_support import (
     planned_ids,
     run_of,
     simple_run,
+    small,
     spool,
     spool_of,
     thursday,
@@ -348,3 +350,25 @@ def test_the_frame_across_the_night_the_clock_goes_forward() -> None:
     problem = thursday(["04"], gates=(), active=(), as_of=local("2026-03-28 19:45"))
 
     assert times_of(plan(problem), "04") == ("Sat 28 Mar 20:00:00", "Sun 29 Mar 17:40:09")
+
+
+def test_the_others_keep_their_order_when_a_plate_is_left_out() -> None:
+    accepted = plan(thursday()).planned
+    places = tuple(AcceptedPlace(run.run_id, run.position) for run in accepted)
+    rest = [plate for plate in MAIN_PLATES if plate != "05"]
+    result = plan(thursday(rest, accepted=places))
+    levels = {level.level: level.value for level in result.levels}
+
+    assert [run.run_id for run in result.planned] == [
+        run.run_id for run in accepted if run.run_id != "05"
+    ]
+    assert levels[Level.MOVED_PLACES] == 0
+
+
+def test_the_others_keep_their_order_when_the_engine_leaves_one_out() -> None:
+    runs = [simple_run(name, 3600) for name in ("1", "2", "3", "4")]
+    accepted = tuple(AcceptedPlace(run.id, place) for place, run in enumerate(runs, start=1))
+    unknown = replace(runs[0], duration_s=None)
+    result = plan(small(unknown, *runs[1:], accepted=accepted))
+
+    assert [run.run_id for run in result.planned] == ["2", "3", "4"]

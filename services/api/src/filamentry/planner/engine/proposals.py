@@ -33,20 +33,27 @@ _GIVES_UP_A_RULE = {
 def find_proposals(
     prepared: Prepared, result: PlanResult, solve: Solve, meter: Meter
 ) -> tuple[Proposal, ...]:
+    most = prepared.problem.budget.most_proposals
+
+    if most <= 0:
+        return ()
+
     # Together the proposals may take as long as the plan itself.
     budget = meter.aside(meter.max_steps)
+    stop_at = meter.tally.steps + meter.max_steps
     ideas = Ideas(prepared, result, budget)
     found: dict[str, Proposal] = {}
 
+    # This one always works and costs nothing, so it keeps a place however hard the others are.
+    rest_first = ideas.rest_first()
+    room = most if rest_first is None else most - 1
+
     for idea in ideas.all():
-        if len(found) == prepared.problem.budget.most_proposals or budget.exhausted:
+        # Parts of a calculation have budgets of their own. The tally counts those too.
+        if len(found) >= room or budget.exhausted or meter.tally.steps >= stop_at:
             break
 
         if idea.group in found:
-            continue
-
-        if idea.proposal.kind is ProposalKind.PRINT_REST_FIRST:
-            found[idea.group] = replace(idea.proposal, outcome=_outcome(result, result))
             continue
 
         if idea.needs_figures:
@@ -68,7 +75,12 @@ def find_proposals(
                 idea.proposal, outcome=_outcome(result, changed), relaxes_locked=locked
             )
 
-    return tuple(found.values())
+    proposals = list(found.values())
+
+    if rest_first is not None:
+        proposals.append(replace(rest_first, outcome=_outcome(result, result)))
+
+    return tuple(proposals)
 
 
 def _places_more(before: PlanResult, after: PlanResult) -> bool:

@@ -22,6 +22,8 @@ from filamentry.planner.engine.types import (
 )
 
 _MOST_SPLITS = 4
+# A shortage of a larger share of the spool is not a matter of weighing it again.
+_MOST_WEIGHING_ERROR = Decimal("0.1")
 _FILAMENT_BLOCKERS = {
     BlockerKind.SPOOL_CAPACITY,
     BlockerKind.SPOOL_IN_USE,
@@ -58,12 +60,9 @@ class Ideas:
         self._planned = {run.run_id: run for run in result.planned}
 
     def all(self) -> Iterator[Idea]:
-        """What changes the plan least comes first, in the order of ``ProposalKind``."""
-        blocked = [
-            (blocker, self._prepared.runs[run_id])
-            for blocker in self._result.blockers
-            for run_id in blocker.run_ids
-        ]
+        """What changes the plan least comes first, in the order of ``ProposalKind``. Printing the
+        rest first comes after these: see ``rest_first``."""
+        blocked = self._blocked()
 
         yield from self._leave_out(blocked)
 
@@ -81,7 +80,24 @@ class Ideas:
         for blocker in self._result.blockers:
             yield from self._move_deadline(blocker)
 
-        yield from self._print_rest_first(blocked)
+    def rest_first(self) -> Proposal | None:
+        """The plan as it stands, with the needed runs that are blocked for later."""
+        needed = [(b, run) for b, run in self._blocked() if run.id in self._prepared.needed]
+
+        if not needed or not self._planned:
+            return None
+
+        run_ids = [run.id for _, run in needed]
+        kind = needed[0][0].kind
+
+        return self._proposal(ProposalKind.PRINT_REST_FIRST, kind, *run_ids)
+
+    def _blocked(self) -> list[tuple[Blocker, Run]]:
+        return [
+            (blocker, self._prepared.runs[run_id])
+            for blocker in self._result.blockers
+            for run_id in blocker.run_ids
+        ]
 
     # --- Leave something out ---------------------------------------------------------------------
 
@@ -125,8 +141,13 @@ class Ideas:
     # --- Filament --------------------------------------------------------------------------------
 
     def _weigh_again(self, blocker: Blocker, run: Run) -> Iterator[Idea]:
-        """Only a spool of which the caller says so. The outcome holds if the scale shows enough;
-        what other prints are expected to leave on it never counts."""
+        """Only a spool of which the caller says so, and only when the shortage is small enough to
+        be a wrong weight. The outcome holds if the scale shows enough; what other prints are
+        expected to leave on it never counts.
+
+        ASSUMPTION(weigh-share): a tenth of what this plan may use of the spool. The engine
+        doesn't know what else is on it, so with other reservations it offers this less often.
+        """
         if blocker.kind not in _SHORT_ON_FILAMENT:
             return
 
@@ -135,6 +156,7 @@ class Ideas:
         enough: list[tuple[str, Decimal | None, BlockerKind]] = [
             (shortfall.spool_id, shortfall.needed_g, BlockerKind.SPOOL_CAPACITY)
             for shortfall in left_out.shortfalls
+            if shortfall.short_g < shortfall.available_g * _MOST_WEIGHING_ERROR
         ]
         enough += [
             (spool_id, None, BlockerKind.SPOOL_IN_USE) for spool_id in left_out.in_use_spool_ids
@@ -156,7 +178,7 @@ class Ideas:
                     needs_weigh_in=True,
                     rough=True,
                 ),
-                group=f"weigh:{run.id}",
+                group=f"weigh:{spool_id}",
             )
 
     def _other_colour(self, blocker: Blocker, blocked: Run) -> Iterator[Idea]:
@@ -335,22 +357,6 @@ class Ideas:
                 replace(proposal, parts=parts, needs_new_slice=True, rough=True),
                 group=f"split:{run.id}",
             )
-
-    def _print_rest_first(self, blocked: list[tuple[Blocker, Run]]) -> Iterator[Idea]:
-        """The plan as it stands, with the needed runs that are blocked for later."""
-        needed = [(b, run) for b, run in blocked if run.id in self._prepared.needed]
-
-        if not needed or not self._planned:
-            return
-
-        run_ids = [run.id for _, run in needed]
-        kind = needed[0][0].kind
-
-        yield Idea(
-            self._problem,
-            self._proposal(ProposalKind.PRINT_REST_FIRST, kind, *run_ids),
-            group="rest-first",
-        )
 
     # --- Shared ----------------------------------------------------------------------------------
 

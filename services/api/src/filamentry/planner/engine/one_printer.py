@@ -10,7 +10,6 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from filamentry.planner.engine.build_timing import (
-    accepted_places,
     build_timing,
     in_accepted_order,
     loaded_spools,
@@ -92,7 +91,7 @@ class OnePrinter:
         self._printer = printer
         self._run_ids = sorted(run_ids, key=lambda run_id: prepared.by_rank[run_id])
         self._dated = [run_id for run_id in self._run_ids if run_id not in prepared.undated]
-        self._accepted = accepted_places(prepared, self._dated)
+        self._has_accepted_places = bool(prepared.accepted_places(self._dated))
         self._meter = meter
         self._needs = prepared.needs(self._run_ids)
         self._loading_takes_time = prepared.problem.allowances.loading_s > 0
@@ -258,7 +257,7 @@ class OnePrinter:
 
     def _best_order(self, timeline: Timeline, limits: Limits) -> tuple[Timeline, bool]:
         """The order nearest to the accepted plan, then with the lowest numbers first."""
-        if not self._accepted and not self._prepared.has_ranks:
+        if not self._has_accepted_places and not self._prepared.has_ranks:
             return timeline, True
 
         meter = self._meter.part(self._meter.remaining // 2)
@@ -309,12 +308,10 @@ class OnePrinter:
         self, choice: _SpoolChoice | None, aim: Aim, limits: Limits | None, meter: Meter
     ) -> SearchOutcome:
         allocation = choice.allocation if choice else None
-        timing = build_timing(
-            self._prepared, self._printer, self._dated, self._needs, allocation, self._accepted
-        )
+        timing = build_timing(self._prepared, self._printer, self._dated, self._needs, allocation)
         outcome = _search_timeline(timing, aim, limits, meter)
 
-        if outcome.complete or not self._accepted:
+        if outcome.complete or not self._has_accepted_places:
             return outcome
 
         # A search that had to skip something may miss the order the owner has now. That order is
