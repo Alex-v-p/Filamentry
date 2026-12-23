@@ -1,0 +1,56 @@
+<ul class="menu" role="menu" aria-label="More" (keydown)="move($event)">
+  @if (job(); as running) {
+    <li role="none">
+      <a role="menuitem" [routerLink]="running.path" (click)="surfaces.close()">
+        <app-icon name="clock" />
+
+        <span class="grow">
+          {{ running.title }}<br />
+
+          <span class="hint">{{ running.hint }}</span>
+        </span>
+      </a>
+    </li>
+
+    <li class="sep" role="separator"></li>
+  }
+
+  @for (entry of entries; track entry.path) {
+    <li role="none">
+      <a
+        role="menuitem"
+        [routerLink]="entry.path"
+        [attr.cdkFocusInitial]="$first ? '' : null"
+        (click)="surfaces.close()"
+      >
+        <app-icon [name]="entry.icon" />
+
+        <span class="grow">{{ entry.label }}</span>
+
+        @if (entry.showsArchivedCount && archived() !== null) {
+          <span class="hint">{{ archived() }}</span>
+        }
+      </a>
+    </li>
+  }
+
+  <li role="none">
+    <button type="button" role="menuitem" (click)="openShortcuts()">
+      <app-icon name="info" />
+
+      <span class="grow">Keyboard shortcuts</span>
+
+      <kbd>?</kbd>
+    </button>
+  </li>
+
+  <li class="sep" role="separator"></li>
+
+  <li role="none">
+    <button type="button" role="menuitem" (click)="signOut()">
+      <app-icon name="right" />
+
+      <span class="grow">Sign out</span>
+    </button>
+  </li>
+</ul>

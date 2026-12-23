@@ -1,0 +1,72 @@
+import { Component, computed, input, output } from '@angular/core';
+
+import { formatAge } from '../format/age';
+import { formatTime } from '../format/instant';
+import { Icon } from '../../shared/ui/icon/icon';
+import { ConnectionState, OFFLINE_REASON_ID } from './connection';
+import type { PageLine } from './page-info';
+
+export type BannerKind = 'unreachable' | 'back-online' | 'not-private' | null;
+
+/** Only the first of "not reachable" and "not private" is shown. */
+export function bannerFor(connection: ConnectionState, isNotPrivate: boolean): BannerKind {
+  if (connection === 'offline') {
+    return 'unreachable';
+  }
+
+  if (connection === 'back') {
+    return 'back-online';
+  }
+
+  return isNotPrivate ? 'not-private' : null;
+}
+
+/** The lines under the header: the app's own banner, then the page's line. */
+@Component({
+  selector: 'app-page-banner',
+  imports: [Icon],
+  templateUrl: './page-banner.html',
+  host: { class: 'block' },
+})
+export class PageBanner {
+  readonly connection = input.required<ConnectionState>();
+
+  readonly notPrivate = input(false);
+
+  readonly loadedAt = input<number | null>(null);
+
+  readonly nowMs = input.required<number>();
+
+  readonly line = input<PageLine>();
+
+  readonly tryNow = output<void>();
+
+  readonly fixPrivacy = output<void>();
+
+  protected readonly reasonId = OFFLINE_REASON_ID;
+
+  protected readonly banner = computed(() => bannerFor(this.connection(), this.notPrivate()));
+
+  /** `"18:16, 4 min ago"`; `null` when nothing was ever loaded. */
+  protected readonly loaded = computed(() => {
+    const loadedAt = this.loadedAt();
+
+    if (loadedAt === null) {
+      return null;
+    }
+
+    const instant = new Date(loadedAt).toISOString();
+
+    return `${formatTime(instant)}, ${formatAge(instant, this.nowMs())}`;
+  });
+
+  protected readonly lineUnavailable = computed(
+    () => this.connection() === 'offline' && !!this.line()?.action?.needsConnection,
+  );
+
+  protected runLine(): void {
+    if (!this.lineUnavailable()) {
+      this.line()?.action?.run();
+    }
+  }
+}
