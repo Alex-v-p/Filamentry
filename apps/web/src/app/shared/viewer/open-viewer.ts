@@ -1,3 +1,5 @@
+import { InjectionToken } from '@angular/core';
+
 import type { ViewerStart } from './viewer-engine';
 import type { ViewerOptions } from './viewer-types';
 
@@ -10,3 +12,9 @@ export async function openViewer(
 
   return createViewer(canvas, options);
 }
+
+/** Tests put an engine without a graphics card here. */
+export const OPEN_VIEWER = new InjectionToken<typeof openViewer>('OPEN_VIEWER', {
+  providedIn: 'root',
+  factory: () => openViewer,
+});

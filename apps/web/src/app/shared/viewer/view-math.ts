@@ -57,30 +57,35 @@ export function orbit(offset: Vector, azimuthRadians: number, elevationRadians: 
   return [flat * Math.cos(azimuth), flat * Math.sin(azimuth), distance * Math.sin(elevation)];
 }
 
-/** One area, or two for side by side: next to each other when wide, stacked when tall. */
+/** One area, or two next to each other for side by side, with `gap` pixels between them. */
 export function viewports(
   width: number,
   height: number,
   comparison: CompareMode | null,
+  gap = 0,
 ): Viewport[] {
   if (comparison !== 'side_by_side') {
     return [{ x: 0, y: 0, width, height }];
   }
 
-  if (width >= height) {
-    const half = Math.floor(width / 2);
+  const half = Math.max(1, (width - gap) / 2);
 
-    return [
-      { x: 0, y: 0, width: half, height },
-      { x: half, y: 0, width: width - half, height },
-    ];
-  }
-
-  const half = Math.floor(height / 2);
-
-  // The first one goes on top.
   return [
-    { x: 0, y: height - half, width, height: half },
-    { x: 0, y: 0, width, height: height - half },
+    { x: 0, y: 0, width: half, height },
+    { x: half + gap, y: 0, width: half, height },
   ];
+}
+
+/** The lowest a model in the overlay goes, so that it never disappears. */
+const LEAST_OPACITY = 0.15;
+
+/**
+ * How solid both models are for a slider from 0 (the first one) to 100 (the second one). Each stays
+ * solid up to the middle and then fades.
+ */
+export function overlayOpacities(standsOut: number): { primary: number; comparison: number } {
+  const fade = (pastMiddle: number) =>
+    1 - (Math.min(50, Math.max(0, pastMiddle)) / 50) * (1 - LEAST_OPACITY);
+
+  return { primary: fade(standsOut - 50), comparison: fade(50 - standsOut) };
 }

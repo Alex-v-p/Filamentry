@@ -2,10 +2,7 @@
 
 import type { MeshComponent } from './viewer-types';
 
-export interface NamedComponent {
-  id: string;
-  name: string | null;
-}
+export type NamedComponent = Pick<MeshComponent, 'id' | 'name' | 'objectKey' | 'plate'>;
 
 export class ComponentState {
   private readonly hidden = new Set<string>();
@@ -13,6 +10,10 @@ export class ComponentState {
   private marked: string | null = null;
 
   private components: readonly NamedComponent[] = [];
+
+  get highlighted(): string | null {
+    return this.marked;
+  }
 
   replace(components: readonly NamedComponent[]): void {
     this.components = components;
@@ -28,17 +29,6 @@ export class ComponentState {
     }
   }
 
-  /** Shows only this component. */
-  isolate(id: string): void {
-    if (!this.has(id)) {
-      return;
-    }
-
-    for (const component of this.components) {
-      this.setVisible(component.id, component.id === id);
-    }
-  }
-
   showAll(): void {
     this.hidden.clear();
   }
@@ -48,9 +38,11 @@ export class ComponentState {
   }
 
   list(): MeshComponent[] {
-    return this.components.map(({ id, name }) => ({
+    return this.components.map(({ id, name, objectKey, plate }) => ({
       id,
       name,
+      objectKey,
+      plate,
       visible: !this.hidden.has(id),
       highlighted: this.marked === id,
     }));

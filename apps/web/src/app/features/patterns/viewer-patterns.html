@@ -1,0 +1,80 @@
+<main class="page col g32 max-md:px-4">
+  <header class="row sp wrap">
+    <h1 class="t1">Patterns: 3D view</h1>
+
+    <button appButton small (click)="theme.choose(theme.theme() === 'dark' ? 'light' : 'dark')">
+      {{ theme.theme() === 'dark' ? 'Show light' : 'Show dark' }}
+    </button>
+  </header>
+
+  <!-- One at a time, because a page has one graphics context. -->
+  <div class="row g8 wrap" role="group" aria-label="View states">
+    @for (choice of viewScenes; track choice.name) {
+      <button appChip [on]="viewScene() === choice" (click)="showView(choice)">
+        {{ choice.name }}
+      </button>
+    }
+  </div>
+
+  <div class="row g8 wrap" role="group" aria-label="Compare states">
+    @for (choice of compareScenes; track choice.name) {
+      <button appChip [on]="compareScene() === choice" (click)="showCompare(choice)">
+        Compare, {{ choice.name }}
+      </button>
+    }
+  </div>
+
+  @if (viewScene(); as scene) {
+    <section class="max-w-[900px] max-[640px]:-mx-4" aria-label="3D view">
+      <app-model-view
+        [source]="scene.source"
+        [factor]="scene.factor"
+        [layout]="layout()"
+        [height]="height()"
+        [actions]="viewActions"
+        (shapeChosen)="note('Shape: ' + ($event?.name ?? 'none'))"
+        (state)="note('State: ' + $event.codes.join(', '))"
+        (asked)="note('Asked: ' + $event)"
+      >
+        @if (scene.layouts.length > 1) {
+          <ng-container ngProjectAs="[viewButtons]">
+            @for (choice of scene.layouts; track choice.name) {
+              <button
+                appButton
+                kind="quiet"
+                [class.bg-selected]="layout() === choice.layout"
+                [attr.aria-pressed]="layout() === choice.layout"
+                (click)="layout.set(choice.layout)"
+              >
+                {{ choice.name }}
+              </button>
+            }
+          </ng-container>
+        }
+
+        <ng-container ngProjectAs="[emptyView]">
+          <app-icon name="file" [size]="28" />
+          <p class="b">No shape yet</p>
+        </ng-container>
+      </app-model-view>
+    </section>
+  }
+
+  @if (compareScene(); as scene) {
+    <section aria-label="Compare">
+      <app-compare-page
+        [comparison]="compared() ?? scene.comparison"
+        [leftChoices]="revisions"
+        [rightChoices]="revisions"
+        [shown]="shown()"
+        [actions]="compareActions"
+        (shownChange)="shown.set($event)"
+        (swapped)="swap(scene.comparison)"
+        (chosen)="note('Chosen: ' + $event.side + ' ' + $event.revisionId)"
+        (requested)="note('Asked: ' + $event.action + ' ' + $event.revisionId)"
+      />
+    </section>
+  }
+
+  <p class="s m" role="status">{{ lastNote() }}</p>
+</main>
