@@ -108,9 +108,10 @@ services:
         - python
         - -m
         - filamentry.heartbeat
+      # Unhealthy about a minute after the database is gone.
       interval: 15s
       timeout: 5s
-      retries: 8
+      retries: 3
       start_period: 60s
       start_interval: 1s
     stop_grace_period: 30s

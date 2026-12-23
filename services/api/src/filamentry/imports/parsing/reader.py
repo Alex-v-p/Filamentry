@@ -12,7 +12,8 @@ import signal
 import subprocess
 import sys
 import tempfile
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import filamentry
@@ -24,14 +25,23 @@ THUMBNAIL_NAME = "thumbnail.webp"
 # Far more than a result with every text field at its cap needs.
 _MAX_ANSWER_BYTES = 64 * 1024 * 1024
 
+# How soon a read notices that the worker stops. Compose allows 30 s for the whole stop.
+_WAIT_STEP_S = 0.5
+
 
 def read_file(
-    path: Path, original_name: str, output_dir: Path, limits: ParseLimits | None = None
+    path: Path,
+    original_name: str,
+    output_dir: Path,
+    limits: ParseLimits | None = None,
+    *,
+    while_waiting: Callable[[], None] = lambda: None,
 ) -> ParsedFile:
     """Parses ``path`` in a killable child process and writes derived files to ``output_dir``.
 
     The contents decide the format; ``original_name`` is only a hint. Raises ``ParseRefused`` for
     a file that is unsafe, damaged beyond use, too large, too slow, or that crashes the reader.
+    ``while_waiting`` is called all the time; when it raises, the reader is ended.
     """
     limits = limits or ParseLimits()
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -44,8 +54,8 @@ def read_file(
     }
 
     try:
-        return _run_child(job, limits.timeout_s)
-    except ParseRefused:
+        return _run_child(job, limits.timeout_s, while_waiting)
+    except Exception:
         # A killed reader can leave half-written derived files behind.
         for name in (PREVIEW_NAME, THUMBNAIL_NAME):
             (output_dir / name).unlink(missing_ok=True)
@@ -70,7 +80,9 @@ def _child_environment() -> dict[str, str]:
     }
 
 
-def _run_child(job: Mapping[str, object], timeout_s: int) -> ParsedFile:
+def _run_child(
+    job: Mapping[str, object], timeout_s: int, while_waiting: Callable[[], None]
+) -> ParsedFile:
     with tempfile.TemporaryFile() as answer_file:
         process = subprocess.Popen(  # noqa: S603 - fixed command, the job travels on stdin
             _child_command(),
@@ -82,7 +94,7 @@ def _run_child(job: Mapping[str, object], timeout_s: int) -> ParsedFile:
         )
 
         try:
-            finished = _send_and_wait(process, json.dumps(job).encode(), timeout_s)
+            finished = _send_and_wait(process, json.dumps(job).encode(), timeout_s, while_waiting)
         finally:
             _kill_group(process)
 
@@ -100,7 +112,12 @@ def _run_child(job: Mapping[str, object], timeout_s: int) -> ParsedFile:
     return _decode_answer(process.returncode, answer)
 
 
-def _send_and_wait(process: subprocess.Popen[bytes], job: bytes, timeout_s: int) -> bool:
+def _send_and_wait(
+    process: subprocess.Popen[bytes],
+    job: bytes,
+    timeout_s: int,
+    while_waiting: Callable[[], None],
+) -> bool:
     """Whether the reader ended in time. It is not reaped yet, so its group id stays its own."""
     # A reader that died at once is judged by its exit code.
     if process.stdin is not None:
@@ -109,13 +126,20 @@ def _send_and_wait(process: subprocess.Popen[bytes], job: bytes, timeout_s: int)
             process.stdin.close()
 
     descriptor = os.pidfd_open(process.pid)
+    deadline = time.monotonic() + timeout_s
 
     try:
-        ended, _, _ = select.select([descriptor], [], [], timeout_s)
+        while (time_left := deadline - time.monotonic()) > 0:
+            ended, _, _ = select.select([descriptor], [], [], min(time_left, _WAIT_STEP_S))
+
+            if ended:
+                return True
+
+            while_waiting()
     finally:
         os.close(descriptor)
 
-    return bool(ended)
+    return False
 
 
 def _kill_group(process: subprocess.Popen[bytes]) -> None:
