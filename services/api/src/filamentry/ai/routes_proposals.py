@@ -49,16 +49,16 @@ def _decided_once(
     proposal_id: UUID,
     key: str,
     accept: bool,
-    value: str | None,
+    body: AcceptRequest,
 ) -> ProposalOut:
     return run_once(
         session,
         scope=f"ai.decide:{proposal_id}",
         key=key,
-        request={"accept": accept, "value": value},
+        request={"accept": accept, "edit": body.model_dump(mode="json", exclude_defaults=True)},
         result_type=ProposalOut,
         operation=lambda: ProposalOut.model_validate(
-            proposals.decide(session, actor, proposal_id, accept=accept, value=value)
+            proposals.decide(session, actor, proposal_id, accept=accept, value=body.edited())
         ),
     )
 
@@ -71,14 +71,14 @@ def accept_proposal(
     actor: OwnerDep,
     key: IdempotencyKey,
 ) -> ProposalOut:
-    return _decided_once(session, actor, proposal_id, key, True, body.value)
+    return _decided_once(session, actor, proposal_id, key, True, body)
 
 
 @router.post("/proposals/{proposal_id}/reject")
 def reject_proposal(
     proposal_id: UUID, session: SessionDep, actor: OwnerDep, key: IdempotencyKey
 ) -> ProposalOut:
-    return _decided_once(session, actor, proposal_id, key, False, None)
+    return _decided_once(session, actor, proposal_id, key, False, AcceptRequest())
 
 
 @router.post("/proposals/{proposal_id}/undo")
@@ -95,7 +95,7 @@ def _one_decision(session: Session, actor: Actor, decision: Decision) -> Decisio
                 actor,
                 decision.proposal_id,
                 accept=decision.accept,
-                value=decision.value,
+                value=decision.edited(),
             )
     except DomainError as error:
         return DecisionResult(

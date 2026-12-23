@@ -4,13 +4,13 @@ A finding that persists becomes one incident per attempt and kind. Nothing here 
 attempt, the printer, stock or reservations.
 """
 
-from datetime import UTC, datetime
+from collections.abc import Callable
+from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, select
-from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor, ActorType
@@ -37,14 +37,11 @@ from filamentry.alerts.contracts import AlertCategory, AlertSignal, Severity
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import ServiceUnavailableError
-from filamentry.core.ids import new_id
-from filamentry.core.jobs import JobContext, enqueue
+from filamentry.core.jobs import JobContext
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import ActiveAttempt, CameraFrame
 
 JOB_KIND = "ai.detect"
-HISTORY_LIMIT = 100
-MAX_GAP_SAMPLES = 1000
 
 INSTRUCTIONS = (
     "Look at this picture of a 3D print in progress. Report loose filament strands, a corner "
@@ -56,80 +53,6 @@ TITLES = {
     "lifted_corner": "Possible lifted corner",
     "part_moved": "Possible part moved",
 }
-
-
-def schedule_looks(factory: sessionmaker[Session]) -> None:
-    """Notes that a look is expected for each running print and asks for one."""
-    with unit_of_work(factory) as session:
-        controls = service.controls(session)
-
-        if not service.feature_is_on(controls, Feature.DETECTION):
-            return
-
-        now = utc_now()
-        slot = int(now.timestamp() // controls.detection_interval_s)
-
-        for attempt in printer.active_attempts(session):
-            _note_gap(session, attempt, slot, controls.detection_interval_s)
-            created = session.execute(
-                insert(DetectionSample)
-                .values(
-                    id=new_id(),
-                    attempt_id=attempt.attempt_id,
-                    printer_id=attempt.printer_id,
-                    slot=slot,
-                    sampled_at=now,
-                    created_at=now,
-                    status=SampleStatus.PENDING,
-                    findings={},
-                    sample_output=False,
-                    simulated=attempt.simulated,
-                )
-                .on_conflict_do_nothing()
-                .returning(DetectionSample.id)
-            ).scalar_one_or_none()
-
-            if created:
-                enqueue(
-                    session,
-                    JOB_KIND,
-                    {"printer_id": str(attempt.printer_id)},
-                    dedupe_key=f"{JOB_KIND}:{attempt.printer_id}",
-                    max_attempts=2,
-                )
-
-
-def _note_gap(session: Session, attempt: ActiveAttempt, slot: int, interval_s: int) -> None:
-    """Looks that never happened are still looks that were expected."""
-    last = session.execute(
-        select(func.max(DetectionSample.sampled_at)).where(
-            DetectionSample.attempt_id == attempt.attempt_id
-        )
-    ).scalar_one()
-
-    if last is None:
-        return
-
-    first_missing = max(int(last.timestamp() // interval_s) + 1, slot - MAX_GAP_SAMPLES)
-
-    for missing in range(first_missing, slot):
-        session.execute(
-            insert(DetectionSample)
-            .values(
-                id=new_id(),
-                attempt_id=attempt.attempt_id,
-                printer_id=attempt.printer_id,
-                slot=missing,
-                sampled_at=datetime.fromtimestamp(missing * interval_s, UTC),
-                created_at=utc_now(),
-                status=SampleStatus.MISSED,
-                reason=MissReason.NOT_RUN,
-                findings={},
-                sample_output=False,
-                simulated=attempt.simulated,
-            )
-            .on_conflict_do_nothing()
-        )
 
 
 def _miss(sample: DetectionSample, reason: MissReason) -> None:
@@ -221,7 +144,12 @@ def _prepare(
 
 
 def look(
-    provider: AiProvider, picture: Picture, sensitivity: Sensitivity, timeout_s: float
+    provider: AiProvider,
+    picture: Picture,
+    sensitivity: Sensitivity,
+    timeout_s: float,
+    *,
+    checkpoint: Callable[[], None],
 ) -> dict[str, float]:
     """The findings above the threshold, as kind -> confidence."""
     reply = ask_model(
@@ -235,6 +163,7 @@ def look(
         ),
         DetectReply,
         timeout_s=timeout_s,
+        checkpoint=checkpoint,
     )
     threshold = detection_rules.THRESHOLDS[sensitivity]
 
@@ -267,10 +196,15 @@ def execute(job: JobContext, payload: dict[str, Any]) -> None:
         sample_id, provider, frame, timeout_s = prepared
         sensitivity = Sensitivity(service.controls(session).detection_sensitivity)
 
-    job.checkpoint()
-
     try:
-        findings = look(provider, Picture(frame.media_type, frame.data), sensitivity, timeout_s)
+        # The checkpoint renews the job's lease before each model call, also before the repair.
+        findings = look(
+            provider,
+            Picture(frame.media_type, frame.data),
+            sensitivity,
+            timeout_s,
+            checkpoint=job.checkpoint,
+        )
     except AiError as error:
         with unit_of_work(job.session_factory) as session:
             sample = session.get_one(DetectionSample, sample_id, with_for_update=True)
@@ -296,17 +230,27 @@ def execute(job: JobContext, payload: dict[str, Any]) -> None:
 
 def _raise_persistent(session: Session, attempt: ActiveAttempt, findings: dict[str, float]) -> None:
     controls = service.controls(session)
+    newest = session.execute(
+        select(func.max(DetectionSample.sampled_at)).where(
+            DetectionSample.attempt_id == attempt.attempt_id,
+            DetectionSample.status == SampleStatus.CHECKED,
+        )
+    ).scalar_one()
+    # By time, not by count: enough to show the required persistence at any sampling interval.
+    reach_s = controls.detection_persistence_s + detection_rules.max_gap_s(
+        controls.detection_persistence_s, controls.detection_interval_s
+    )
     history = list(
         session.execute(
             select(DetectionSample)
             .where(
                 DetectionSample.attempt_id == attempt.attempt_id,
                 DetectionSample.status == SampleStatus.CHECKED,
+                DetectionSample.sampled_at >= newest - timedelta(seconds=reach_s),
             )
-            .order_by(DetectionSample.sampled_at.desc())
-            .limit(HISTORY_LIMIT)
+            .order_by(DetectionSample.sampled_at)
         ).scalars()
-    )[::-1]
+    )
     seen = [
         detection_rules.Seen(sample.sampled_at.timestamp(), frozenset(sample.findings))
         for sample in history

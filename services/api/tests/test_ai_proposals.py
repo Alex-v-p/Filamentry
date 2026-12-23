@@ -1,5 +1,6 @@
 """Suggestions: the owner decides, decisions survive reruns, automatic tags stay visible."""
 
+from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
@@ -10,12 +11,20 @@ from sqlalchemy.orm import Session, sessionmaker
 from filamentry.activity.contracts import OWNER
 from filamentry.activity.models import ActivityRecord
 from filamentry.ai import proposals, service, suggestions
-from filamentry.ai.contracts import Feature, ProposalKind, ProposalStatus, RunStatus
+from filamentry.ai.contracts import (
+    AiState,
+    Feature,
+    ProposalKind,
+    ProposalStatus,
+    ProviderKind,
+    RunStatus,
+)
 from filamentry.ai.models import Proposal, Run
 from filamentry.ai.providers import fake
-from filamentry.ai.providers.base import ChatRequest
+from filamentry.ai.providers.base import AiError, ChatRequest, InvalidReply, Unreachable
+from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
-from filamentry.core.errors import ConflictError
+from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.core.jobs import Lane
 from filamentry.library.contracts import SuggestionOrigin
 from tests.test_ai_fakes import FakeLibrary, run_jobs, use_fake_ai
@@ -215,9 +224,101 @@ def test_automatic_generation_is_opt_in(
     with unit_of_work(session_factory) as session:
         assert session.execute(select(Run)).first() is None
         service.controls(session).auto_generate = True
+        service.store_health(session, AiState.READY, None)
 
     suggestions.generate_missing(session_factory)
     suggestions.generate_missing(session_factory)
 
     with unit_of_work(session_factory) as session:
         assert len(session.execute(select(Run)).all()) == len(catalogue.models)
+
+
+def test_auto_accept_leaves_a_locked_tag_alone(
+    session_factory: sessionmaker[Session], catalogue: FakeLibrary
+) -> None:
+    sleeve = catalogue.by_key["sleeve"]
+    catalogue.locked.add((sleeve, "cable management"))
+    _auto_accept(session_factory)
+    _suggest(session_factory, sleeve)
+
+    assert "cable management" not in catalogue.models[sleeve].tags
+    assert [item.status for item in _proposals(session_factory)] == [ProposalStatus.PENDING]
+
+    with unit_of_work(session_factory) as session:
+        assert _events(session, "ai.proposal_accepted") == []
+
+
+def test_a_change_of_only_capitals_is_refused_instead_of_recorded(
+    session_factory: sessionmaker[Session], catalogue: FakeLibrary
+) -> None:
+    sleeve = catalogue.by_key["sleeve"]
+    _suggest(session_factory, sleeve)
+    (waiting,) = _proposals(session_factory)
+
+    with pytest.raises(InvalidInputError), unit_of_work(session_factory) as session:
+        proposals.decide(session, OWNER, waiting.id, accept=True, value="Cable Management")
+
+    assert not catalogue.decisions
+    assert [item.status for item in _proposals(session_factory)] == [ProposalStatus.PENDING]
+
+
+@pytest.mark.parametrize(
+    ("failure", "tried_again"),
+    [(Unreachable("asleep"), True), (InvalidReply("nonsense"), False)],
+)
+def test_automatic_generation_returns_only_to_models_the_ai_never_saw(
+    session_factory: sessionmaker[Session],
+    catalogue: FakeLibrary,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: AiError,
+    tried_again: bool,
+) -> None:
+    def fail(self: fake.FakeProvider, request: ChatRequest, **kwargs: Any) -> str:
+        raise failure
+
+    def generate(state: AiState) -> int:
+        with unit_of_work(session_factory) as session:
+            service.store_health(session, state, None)
+
+        suggestions.generate_missing(session_factory)
+        run_jobs(session_factory, Lane.BACKGROUND)
+
+        with unit_of_work(session_factory) as session:
+            return len(session.execute(select(Run)).all())
+
+    with unit_of_work(session_factory) as session:
+        service.controls(session).auto_generate = True
+
+    assert generate(AiState.UNREACHABLE) == 0
+
+    with monkeypatch.context() as broken:
+        broken.setattr(fake.FakeProvider, "chat", fail)
+        first_round = generate(AiState.READY)
+
+    assert first_round == len(catalogue.models)
+    # Too soon after the failure.
+    assert generate(AiState.READY) == first_round
+
+    later = utc_now() + timedelta(hours=1)
+    monkeypatch.setattr(suggestions, "utc_now", lambda: later)
+
+    assert generate(AiState.READY) == first_round * (2 if tried_again else 1)
+    assert bool(_proposals(session_factory)) is tried_again
+
+
+def test_a_run_records_the_provider_that_answered_it(
+    session_factory: sessionmaker[Session], catalogue: FakeLibrary
+) -> None:
+    with unit_of_work(session_factory) as session:
+        run = suggestions.request_suggestions(session, catalogue.by_key["sleeve"], Feature.TAGS)
+        # As it was queued under another configuration.
+        run.provider_kind = ProviderKind.OPENAI_COMPATIBLE
+        run.model_name = "llama3"
+        run.sample = False
+
+    run_jobs(session_factory, Lane.BACKGROUND)
+    (tag,) = _proposals(session_factory)
+
+    assert tag.sample and tag.provider_kind == ProviderKind.FAKE
+    assert tag.model_version != "llama3"
+    assert catalogue.suggestions[tag.id].origin is SuggestionOrigin.SAMPLE_AI

@@ -8,6 +8,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, model_validator
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from filamentry.ai import runs, service, tools
@@ -85,6 +86,10 @@ def ask(session: Session, question: str, model_id: UUID | None) -> AskResult:
     """Queues the question, or answers with plain search at once when AI cannot take it."""
     notice = None
 
+    if model_id:
+        # An unknown model is refused now, before anything is queued.
+        library.model_context(session, model_id)
+
     try:
         provider = service.provider_for(session, Feature.ASK)
     except ServiceUnavailableError as error:
@@ -138,13 +143,22 @@ def _propose_filter(session: Session, run: Run, answer: Answer) -> None:
     if filters is None:
         return
 
+    # Only the newest question's filters wait; older ones would just pile up.
+    session.execute(
+        update(Proposal)
+        .where(
+            Proposal.kind == ProposalKind.SEARCH_FILTER,
+            Proposal.status == ProposalStatus.PENDING,
+        )
+        .values(status=ProposalStatus.SUPERSEDED, version=Proposal.version + 1)
+    )
     session.add(
         Proposal(
             run_id=run.id,
             kind=ProposalKind.SEARCH_FILTER,
             value={"filter": filters.model_dump(mode="json", exclude_defaults=True)},
             normalised=str(run.id),
-            based_on={},
+            based_on={"filter_type": type(filters).__name__},
             evidence=run.inputs,
             provider_kind=run.provider_kind,
             model_version=run.model_name,
@@ -172,7 +186,13 @@ def execute(job: JobContext, payload: dict[str, Any]) -> None:
         looking_at = None
 
         if asked.model_id:
-            looking_at = library.model_context(session, asked.model_id).name
+            try:
+                looking_at = library.model_context(session, asked.model_id).name
+            except DomainError as error:
+                # The model was removed while the question waited.
+                runs.finish(session, run, RunStatus.FAILED, error=AiError(error.detail))
+                run.result = plain_answer(session, question, error.detail).model_dump(mode="json")
+                return
 
         run.inputs = {"model_id": model_id, "fields": ["question"]}
         timeout_s = service.controls(session).run_timeout_s

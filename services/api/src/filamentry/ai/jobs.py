@@ -3,9 +3,18 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.ai import ask, detection, retention, runs, service, suggestions, trials
+from filamentry.ai import (
+    ask,
+    detection,
+    detection_schedule,
+    retention,
+    runs,
+    service,
+    suggestions,
+    trials,
+)
 from filamentry.ai.contracts import Feature, ProviderKind, RunStatus
-from filamentry.ai.models import Run
+from filamentry.ai.models import Run, Trial
 from filamentry.ai.providers.base import AiError
 from filamentry.core.database import unit_of_work
 from filamentry.core.jobs import Job, JobRegistry, JobStatus, Lane, LoopTask
@@ -47,9 +56,27 @@ def close_orphaned_runs(factory: sessionmaker[Session]) -> None:
                 runs.finish(session, run, RunStatus.FAILED, error=error)
 
 
+def close_orphaned_trials(factory: sessionmaker[Session]) -> None:
+    """The same for a trial, which would otherwise stay queued and refuse to start again."""
+    with unit_of_work(factory) as session:
+        orphans = session.execute(
+            select(Trial)
+            .join(Job, Job.id == Trial.job_id)
+            .where(
+                Trial.status == trials.QUEUED,
+                Job.status.in_([JobStatus.FAILED, JobStatus.CANCELLED]),
+            )
+            .with_for_update(of=Trial)
+        ).scalars()
+
+        for trial in orphans:
+            trial.status = trials.FAILED
+
+
 def clean_up(factory: sessionmaker[Session]) -> None:
     retention.remove_old_frames(factory)
     close_orphaned_runs(factory)
+    close_orphaned_trials(factory)
 
 
 def register(registry: JobRegistry) -> None:
@@ -61,5 +88,5 @@ def register(registry: JobRegistry) -> None:
     registry.handler(trials.JOB_KIND, trials.execute, Lane.BACKGROUND)
     registry.loop(LoopTask("ai.health", HEALTH_INTERVAL_S, watch_health))
     registry.loop(LoopTask("ai.generate", HEALTH_INTERVAL_S, suggestions.generate_missing))
-    registry.loop(LoopTask("ai.detection", LOOK_INTERVAL_S, detection.schedule_looks))
+    registry.loop(LoopTask("ai.detection", LOOK_INTERVAL_S, detection_schedule.schedule_looks))
     registry.loop(LoopTask("ai.cleanup", HOUSEKEEPING_INTERVAL_S, clean_up))

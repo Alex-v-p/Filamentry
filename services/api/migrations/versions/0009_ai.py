@@ -130,6 +130,7 @@ def upgrade() -> None:
         sa.Column("attempt_id", sa.Uuid(), nullable=False),
         sa.Column("printer_id", sa.Uuid(), nullable=False),
         _integer("slot"),
+        _integer("looks"),
         _instant("sampled_at"),
         _text("status"),
         _text("reason", nullable=True),
@@ -145,6 +146,16 @@ def upgrade() -> None:
     )
     op.create_index("ix_ai_detection_samples_printer_id", "ai_detection_samples", ["printer_id"])
     op.create_table(
+        "ai_detection_watches",
+        _id(),
+        sa.Column("attempt_id", sa.Uuid(), nullable=False),
+        _instant("attempt_started_at", nullable=True),
+        _instant("seen_running_at"),
+        _instant("ended_at", nullable=True),
+        _instant("created_at"),
+        sa.UniqueConstraint("attempt_id", name="uq_ai_detection_watches_attempt_id"),
+    )
+    op.create_table(
         "ai_detection_reports",
         _id(),
         sa.Column("attempt_id", sa.Uuid(), nullable=False),
@@ -159,6 +170,7 @@ def upgrade() -> None:
         _id(),
         _text("name"),
         _text("status"),
+        sa.Column("job_id", sa.Uuid()),
         _integer("interval_s"),
         _text("sensitivity"),
         _integer("persistence_s"),
@@ -192,6 +204,7 @@ def downgrade() -> None:
         "ai_trial_frames",
         "ai_trials",
         "ai_detection_reports",
+        "ai_detection_watches",
         "ai_detection_samples",
         "ai_proposals",
         "ai_runs",

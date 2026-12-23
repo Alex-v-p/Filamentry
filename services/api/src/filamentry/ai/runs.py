@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, ActivityOutcome, Actor, ActorType
 from filamentry.ai import service
-from filamentry.ai.contracts import Feature, RunStatus
+from filamentry.ai.contracts import Feature, ProviderKind, RunStatus
 from filamentry.ai.models import Run
 from filamentry.ai.providers.base import AiError, AiProvider, TimedOut
 from filamentry.core.clock import utc_now
@@ -81,7 +81,7 @@ def create(
             status=RunStatus.QUEUED,
             provider_kind=provider.kind,
             model_name=provider.model_name(),
-            sample=provider.kind == "fake",
+            sample=provider.kind == ProviderKind.FAKE,
             model_id=model_id,
             request=request,
             inputs={},
@@ -238,6 +238,10 @@ def start(session: Session, context: JobContext, run_id: UUID) -> tuple[Run, AiP
 
     run.status = RunStatus.RUNNING
     run.started_at = utc_now()
+    # The configuration may have changed while the run waited. Record who really answers.
+    run.provider_kind = provider.kind
+    run.model_name = provider.model_name()
+    run.sample = provider.kind == ProviderKind.FAKE
 
     return run, provider
 

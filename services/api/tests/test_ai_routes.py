@@ -107,3 +107,23 @@ def test_a_trial_over_http_leaves_no_incident_and_touches_no_attempt(
     # Attempts, stock and reservations belong to other modules; a trial has no table of theirs.
     with unit_of_work(session_factory) as session:
         assert session.execute(select(func.count()).select_from(Incident)).scalar_one() == 0
+
+
+def test_values_beyond_their_limits_are_refused(client: TestClient) -> None:
+    controls = client.get("/api/v1/ai/controls").json()
+
+    too_long_expiry = client.put(
+        "/api/v1/ai/controls", json={**controls, "background_expiry_s": 2**31}
+    )
+    too_long_filter = client.post(
+        "/api/v1/ai/ask/filters", json={"library_filter": {"text": "x" * 501}}
+    )
+    too_far_frame = client.post(
+        "/api/v1/ai/uploads/trials/00000000-0000-0000-0000-000000000000/frames",
+        data={"offset_s": str(2**31)},
+        files={"file": ("frame.svg", b"<svg></svg>")},
+    )
+
+    assert too_long_expiry.status_code == 422
+    assert too_long_filter.status_code == 422
+    assert too_far_frame.status_code == 422

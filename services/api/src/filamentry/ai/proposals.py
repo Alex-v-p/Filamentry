@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, ActivityOutcome, Actor, ActorType
 from filamentry.ai import library_port
+from filamentry.ai.answers import LibraryFilter, PlateFilter
 from filamentry.ai.contracts import ProposalKind, ProposalStatus, ProviderKind
 from filamentry.ai.models import Proposal, Run
 from filamentry.core.clock import utc_now
@@ -181,6 +182,11 @@ def _record(
 ) -> None:
     outcomes = {"proposed": ActivityOutcome.PROPOSED, "rejected": ActivityOutcome.REJECTED}
     shown = next(iter((proposal.accepted_value or proposal.value).values()), None)
+
+    # A search filter holds the owner's own words, which the history does not need.
+    if proposal.kind == ProposalKind.SEARCH_FILTER:
+        shown = None
+
     label = proposal.kind.replace("_", " ")
     activity.record(
         session,
@@ -281,8 +287,18 @@ def _apply(session: Session, actor: Actor, proposal: Proposal, value: str) -> No
         raise _changed_since_suggested()
 
     suggested = proposal.value["tag"]
+    same_tag = normalise(kind, value) == normalise(kind, suggested)
 
-    if normalise(kind, value) != normalise(kind, suggested):
+    # The library offers no way to store another spelling of the same tag, so saying yes here
+    # would record a correction that did not happen.
+    if same_tag and value != suggested:
+        raise InvalidInputError(
+            "A change of only capitals or spacing cannot be applied here. Accept the tag as it "
+            "is, then correct the spelling on the model.",
+            code="tag_spelling_not_applied",
+        )
+
+    if not same_tag:
         # An edited tag: the suggested one is turned down and the owner's wording added.
         library.decide_tag(session, actor, _library_id(proposal), accept=False)
         proposal.library_proposal_id = new_id()
@@ -304,33 +320,50 @@ def _apply(session: Session, actor: Actor, proposal: Proposal, value: str) -> No
         raise ConflictError("The library did not add this tag.", code="tag_not_added")
 
 
+type EditedValue = str | LibraryFilter | PlateFilter
+
+
+def _chosen_value(proposal: Proposal, value: EditedValue | None) -> Any:
+    """What accepting would apply: the owner's edit, or else the suggestion as it is."""
+    original = next(iter(proposal.value.values()))
+
+    if value is None:
+        return original
+
+    if proposal.kind == ProposalKind.SEARCH_FILTER:
+        expected = proposal.based_on.get("filter_type")
+
+        if isinstance(value, LibraryFilter | PlateFilter) and type(value).__name__ == expected:
+            return value.model_dump(mode="json", exclude_defaults=True)
+    elif isinstance(value, str) and value.strip():
+        return value.strip()
+
+    raise InvalidInputError("This suggestion cannot be edited like that.")
+
+
 def decide(
     session: Session,
     actor: Actor,
     proposal_id: UUID,
     *,
     accept: bool,
-    value: str | None = None,
+    value: EditedValue | None = None,
     automatic: bool = False,
 ) -> Proposal:
     """Accepts (optionally edited) or rejects. The same decision again changes nothing."""
     proposal = get(session, proposal_id, lock=True)
     wanted = ProposalStatus.ACCEPTED if accept else ProposalStatus.REJECTED
     kind = ProposalKind(proposal.kind)
-    original = next(iter(proposal.value.values()))
-    chosen = value.strip() if value is not None else original
+    chosen = _chosen_value(proposal, value if accept else None)
 
     if proposal.status == wanted:
-        accepted = proposal.accepted_value
+        accepted = next(iter((proposal.accepted_value or {}).values()), None)
 
-        if not accept or value is None or next(iter((accepted or {}).values()), None) == chosen:
+        if not accept or value is None or accepted == chosen:
             return proposal
 
     if proposal.status != ProposalStatus.PENDING:
         raise ConflictError("This suggestion was already decided.", code="already_decided")
-
-    if accept and value is not None and (kind is ProposalKind.SEARCH_FILTER or not chosen):
-        raise InvalidInputError("This suggestion cannot be edited like that.")
 
     with correlation(proposal.correlation_id):
         if accept:

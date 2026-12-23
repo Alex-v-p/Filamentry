@@ -7,6 +7,7 @@ from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import FileResponse
 
 from filamentry.ai import detection_status, frames, service, trials
+from filamentry.ai.answers import MAX_DURATION_S
 from filamentry.ai.contracts import DetectionKind, Feature, ProviderKind
 from filamentry.ai.models import DetectionSample, Trial
 from filamentry.ai.schemas import CoverageOut, DetectionOut, SampleOut, TrialCreate, TrialOut
@@ -135,7 +136,7 @@ def add_trial_frame(
     trial_id: UUID,
     session: SessionDep,
     file: Annotated[UploadFile, File()],
-    offset_s: Annotated[int, Form(ge=0)],
+    offset_s: Annotated[int, Form(ge=0, le=MAX_DURATION_S)],
     expected: Annotated[DetectionKind | None, Form()] = None,
 ) -> TrialOut:
     """One labelled frame; ``expected`` is left out for a fine one."""

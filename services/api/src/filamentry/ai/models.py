@@ -117,6 +117,8 @@ class DetectionSample(IdMixin, CreatedMixin, Base):
     attempt_id: Mapped[UUID]
     printer_id: Mapped[UUID] = mapped_column(index=True)
     slot: Mapped[int]  # which sampling interval since 1970, so two loops cannot count one twice
+    # How many expected looks this row stands for: more than 1 only for a stretch never run.
+    looks: Mapped[int] = mapped_column(default=1)
     sampled_at: Mapped[datetime]
     status: Mapped[str]
     reason: Mapped[str | None]
@@ -127,6 +129,18 @@ class DetectionSample(IdMixin, CreatedMixin, Base):
     model_version: Mapped[str | None]
     sample_output: Mapped[bool]  # produced by the fake provider
     simulated: Mapped[bool]
+
+
+class DetectionWatch(IdMixin, CreatedMixin, Base):
+    """When the detector was there for one print, to say what it could not see."""
+
+    __tablename__ = "ai_detection_watches"
+    __table_args__ = (UniqueConstraint("attempt_id"),)
+
+    attempt_id: Mapped[UUID]
+    attempt_started_at: Mapped[datetime | None]  # None: the printer did not say
+    seen_running_at: Mapped[datetime]  # the last round that found the print running
+    ended_at: Mapped[datetime | None]  # the first round that no longer did
 
 
 class DetectionReport(IdMixin, CreatedMixin, Base):
@@ -146,7 +160,8 @@ class Trial(IdMixin, CreatedMixin, Base):
     __tablename__ = "ai_trials"
 
     name: Mapped[str]
-    status: Mapped[str]  # draft, queued, finished
+    status: Mapped[str]  # draft, queued, finished, failed
+    job_id: Mapped[UUID | None]
     interval_s: Mapped[int]
     sensitivity: Mapped[str]
     persistence_s: Mapped[int]

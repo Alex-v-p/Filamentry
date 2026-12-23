@@ -1,18 +1,28 @@
 """The owner's questions, answered with and without AI."""
 
 from dataclasses import replace
+from decimal import Decimal
 from typing import Any, get_args
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
-from filamentry.ai import ask, runs, service, spool_fit, suggestions, tools
-from filamentry.ai.contracts import AiState, Feature, RunStatus
+from filamentry.activity.models import ActivityRecord
+from filamentry.ai import ask, proposals, runs, service, spool_fit, suggestions, tools
+from filamentry.ai.answers import PlateFilter
+from filamentry.ai.contracts import (
+    AiState,
+    Feature,
+    ProposalKind,
+    ProposalStatus,
+    RunStatus,
+)
 from filamentry.ai.providers import base, fake
 from filamentry.core.database import unit_of_work
-from filamentry.core.errors import TooManyRequestsError
+from filamentry.core.errors import NotFoundError, TooManyRequestsError
 from filamentry.core.jobs import Lane
 from tests.test_ai_fakes import (
     FakeLibrary,
@@ -241,3 +251,99 @@ def test_a_plate_holding_an_older_version_is_named_instead_of_checked() -> None:
     shortfalls, gaps = spool_fit.check([outdated], [spool("Black A", "100")])
 
     assert shortfalls == [] and any("Old hood" in gap for gap in gaps)
+
+
+def test_plates_that_fit_when_divided_well_are_not_reported_short() -> None:
+    # With the margin: 40, 30, 30 and 30 g on spools of 70 and 60 g.
+    plates = [plate(name, grams) for name, grams in [("A", "34.25"), ("B", "25"), ("C", "25")]]
+    plates.append(plate("D", "25"))
+    stock = [spool("Black A", "70"), spool("Black B", "60")]
+
+    reserved = [spool_fit.with_margin(item.total_grams) for item in plates if item.total_grams]
+    assert reserved == [40, 30, 30, 30]
+    assert spool_fit.check(plates, stock) == ([], [])
+
+
+def test_the_shortfall_of_competing_plates_is_the_minimum() -> None:
+    plates = [plate("A", "34.25"), plate("B", "25"), plate("C", "25"), plate("D", "25.9")]
+
+    shortfalls, gaps = spool_fit.check(plates, [spool("Black A", "70"), spool("Black B", "60")])
+
+    assert [(int(item.shortfall_g), item.after_other_plates) for item in shortfalls] == [(1, True)]
+    assert gaps == []
+
+
+def test_a_search_that_gives_up_says_so_and_still_names_certain_shortfalls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(spool_fit, "SEARCH_LIMIT", 1)
+    plates = [plate("Huge", "200"), plate("A", "34.25"), plate("B", "25"), plate("C", "25")]
+
+    shortfalls, gaps = spool_fit.check(plates, [spool("Black A", "70"), spool("Black B", "30")])
+
+    assert [item.plate_name for item in shortfalls] == ["Huge"]
+    assert any("could not be determined" in gap for gap in gaps)
+
+
+def test_a_question_about_an_unknown_model_is_refused_or_fails_cleanly(
+    session_factory: sessionmaker[Session], catalogue: FakeLibrary
+) -> None:
+    with pytest.raises(NotFoundError), unit_of_work(session_factory) as session:
+        ask.ask(session, "Why does it not fit?", uuid4())
+
+    rail = catalogue.by_key["rail"]
+
+    with unit_of_work(session_factory) as session:
+        run_id = ask.ask(session, "Why does it not fit?", rail).run_id
+
+    del catalogue.models[rail]
+    run_jobs(session_factory, Lane.ASK)
+
+    assert run_id
+
+    with unit_of_work(session_factory) as session:
+        result = ask.result_of(session, run_id)
+
+    assert result.status is RunStatus.FAILED and result.answer.mode == "plain_search"
+
+
+def test_only_the_newest_filter_waits_and_can_be_accepted_as_edited(
+    session_factory: sessionmaker[Session], catalogue: FakeLibrary
+) -> None:
+    _ask(session_factory, "muurdoorvoer")
+    _ask(session_factory, "Show small parts I can print with less than 50 g of black PETG.")
+
+    with unit_of_work(session_factory) as session:
+        (waiting,), _ = proposals.list_proposals(
+            session,
+            status=ProposalStatus.PENDING,
+            kind=ProposalKind.SEARCH_FILTER,
+            model_id=None,
+            limit=10,
+            offset=0,
+        )
+        accepted = proposals.decide(
+            session, OWNER, waiting.id, accept=True, value=PlateFilter(max_grams=Decimal(30))
+        )
+
+        assert accepted.accepted_value == {"filter": {"max_grams": "30"}}
+        event = session.execute(
+            select(ActivityRecord).where(ActivityRecord.action == "ai.proposal_accepted")
+        ).scalar_one()
+        assert "PETG" not in event.summary and "30" not in event.summary
+
+
+def test_a_comparison_names_the_part_a_gap_is_about(
+    session_factory: sessionmaker[Session], catalogue: FakeLibrary
+) -> None:
+    sleeve = catalogue.by_key["sleeve"]
+    context = catalogue.models[sleeve]
+    (body,) = context.parts
+    lid = replace(body, part_id=uuid4(), name="Lid", revisions=body.revisions[-1:])
+    body = replace(body, name="Body", revisions=body.revisions[:1] * 2)
+    catalogue.models[sleeve] = replace(context, parts=(body, lid))
+
+    answer = _ask(session_factory, "Which version fit, and what did I change?", sleeve).answer
+
+    assert any("Body" in gap and "confirmed fit" in gap for gap in answer.gaps)
+    assert any("Lid" in gap and "only one version" in gap for gap in answer.gaps)

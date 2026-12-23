@@ -1,24 +1,30 @@
 """The shape of an answer to the owner's question: editable filters, evidence and named gaps."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from filamentry.core.quantities import Grams
 from filamentry.library.contracts import FitResult, LibraryQuery, PrintOutcome
+
+# Filters come from the owner's screen and from a model reply, so both are bounded.
+MAX_DURATION_S = 31 * 24 * 3600
+SearchText = Annotated[str, Field(max_length=500)]
+Term = Annotated[str, Field(max_length=100)]
+Tags = Annotated[list[Term], Field(max_length=20)]
 
 
 class LibraryFilter(BaseModel):
     """The library's filters as the owner sees and edits them."""
 
-    text: str | None = None
-    tags: list[str] = []
-    collection: str | None = None
-    material: str | None = None
-    colour_name: str | None = None
-    printer_name: str | None = None
+    text: SearchText | None = None
+    tags: Tags = []
+    collection: Term | None = None
+    material: Term | None = None
+    colour_name: Term | None = None
+    printer_name: Term | None = None
     fit: FitResult | None = None
     last_outcome: PrintOutcome | None = None
     favourites_only: bool = False
@@ -32,10 +38,10 @@ class LibraryFilter(BaseModel):
 
 
 class PlateFilter(BaseModel):
-    material: str | None = None
-    colour_name: str | None = None
+    material: Term | None = None
+    colour_name: Term | None = None
     max_grams: Grams | None = None
-    max_duration_s: int | None = None
+    max_duration_s: Annotated[int, Field(ge=0, le=MAX_DURATION_S)] | None = None
 
 
 class RevisionEvidence(BaseModel):

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import Actor
 from filamentry.ai import jobs as ai_jobs
+from filamentry.core.errors import NotFoundError
 from filamentry.core.jobs import JobRegistry, Lane, run_next_job
 from filamentry.core.settings import get_settings
 from filamentry.core.signals import Provenance
@@ -111,8 +112,13 @@ class FakeLibrary:
         self.suggestions: dict[UUID, TagSuggestion] = {}
         self.accepted: set[UUID] = set()
         self.decisions: list[tuple[UUID, bool]] = []
+        # (model, tag) pairs the owner locked: the library silently keeps them as they are.
+        self.locked: set[tuple[UUID, str]] = set()
 
     def model_context(self, session: Session, model_id: UUID) -> ModelContext:
+        if model_id not in self.models:
+            raise NotFoundError("This model does not exist.")
+
         return self.models[model_id]
 
     def search(
@@ -157,6 +163,9 @@ class FakeLibrary:
         self.decisions.append((proposal_id, accept))
         suggestion = self.suggestions[proposal_id]
         context = self.models[suggestion.model_id]
+
+        if (suggestion.model_id, suggestion.tag) in self.locked:
+            return
 
         if accept:
             self.accepted.add(proposal_id)
@@ -258,13 +267,16 @@ class FakePrinter:
             uuid4(), self.printer_id, "Sleeve", None, (), None, True, None, None
         )
         self.frame: CameraFrame | None = None
+        self.running = True
 
     def show(self, scene: str, at: datetime, key: str | None = None) -> None:
         data = f'<svg data-scene="{scene}"></svg>'.encode()
         self.frame = CameraFrame(at, None, "image/svg+xml", data, key or str(uuid4()), True)
 
     def install(self, patch: pytest.MonkeyPatch) -> None:
-        patch.setattr(printer, "active_attempts", lambda session: [self.attempt])
+        patch.setattr(
+            printer, "active_attempts", lambda session: [self.attempt] if self.running else []
+        )
         patch.setattr(printer, "latest_frame", lambda session, printer_id: self.frame)
 
 

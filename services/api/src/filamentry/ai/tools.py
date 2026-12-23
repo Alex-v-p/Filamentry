@@ -25,6 +25,9 @@ from filamentry.ai.answers import (
     PlateFilter,
     PrintCheck,
     RevisionEvidence,
+    SearchText,
+    Tags,
+    Term,
 )
 from filamentry.core.clock import utc_now
 from filamentry.imports import service as imports
@@ -55,11 +58,11 @@ class NoArgs(ToolArgs):
 
 
 class SearchArgs(ToolArgs):
-    text: str | None = None
-    tags: list[str] = []
-    collection: str | None = None
-    material: str | None = None
-    colour_name: str | None = None
+    text: SearchText | None = None
+    tags: Tags = []
+    collection: Term | None = None
+    material: Term | None = None
+    colour_name: Term | None = None
     fit: FitResult | None = None
     favourites_only: bool = False
 
@@ -69,7 +72,7 @@ class PlateArgs(PlateFilter, ToolArgs):
 
 
 class ModelArgs(ToolArgs):
-    model_text: str | None = None  # how the owner named the model, if he did
+    model_text: SearchText | None = None  # how the owner named the model, if he did
 
 
 @dataclass(frozen=True)
@@ -218,16 +221,30 @@ def compare_versions(session: Session, args: ModelArgs, asked: Asked) -> Answer:
         context = library.model_context(session, model_id)
 
         for part in context.parts:
+            # Parts are only mentioned when a model has more than one.
+            subject = context.name
+
+            if len(context.parts) > 1:
+                subject = f"{context.name}, {part.name or 'unnamed part'}"
+
             if len(part.revisions) < 2:
+                if len(context.parts) > 1:
+                    fits = [str(item.ref.fit).replace("_", " ") for item in part.revisions]
+                    gaps.append(
+                        f"{subject}: only one version, {fits[0]}."
+                        if fits
+                        else f"{subject}: no version yet."
+                    )
+
                 continue
 
             found.append(comparisons.compare_part(context, part))
 
             if not any(item.ref.fit is FitResult.FIT_CONFIRMED for item in part.revisions):
-                gaps.append(f"{context.name}: no version has a confirmed fit yet.")
+                gaps.append(f"{subject}: no version has a confirmed fit yet.")
 
             if any(not item.prints for item in part.revisions):
-                gaps.append(f"{context.name}: not every version has a recorded print.")
+                gaps.append(f"{subject}: not every version has a recorded print.")
 
     if not found:
         gaps.append("No model with two versions to compare was found.")
@@ -283,6 +300,12 @@ def print_status(session: Session, args: NoArgs, asked: Asked) -> Answer:
             )
         elif is_old:
             gaps.append("The newest camera picture is old; the stream may be interrupted.")
+
+        if coverage.expected and (coverage.start_unknown or coverage.end_unknown):
+            gaps.append(
+                "Part of this print is outside what the detector watched, so the counts do not "
+                "cover all of it."
+            )
 
         checks.append(
             PrintCheck(

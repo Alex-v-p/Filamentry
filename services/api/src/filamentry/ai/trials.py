@@ -4,7 +4,7 @@ from dataclasses import asdict
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
@@ -12,7 +12,13 @@ from filamentry.activity.contracts import APP, ActivityEvent, Actor
 from filamentry.ai import detection, detection_rules, frames, service
 from filamentry.ai.contracts import DetectionKind, ProviderKind, Sensitivity
 from filamentry.ai.models import Trial, TrialFrame
-from filamentry.ai.providers.base import AiError, InvalidReply, Picture
+from filamentry.ai.providers.base import (
+    AiError,
+    AiProvider,
+    InvalidReply,
+    Picture,
+    TimedOut,
+)
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import (
     ConflictError,
@@ -32,6 +38,8 @@ FAILED = "failed"
 MAX_FRAME_BYTES = 10 * 1024 * 1024
 MAX_FRAMES = 5000
 MAX_ATTEMPTS = 3
+# This many in a row means the model is not coming back, rather than one hard picture.
+MAX_TIMEOUTS_IN_A_ROW = 3
 
 
 def create(
@@ -148,9 +156,8 @@ def start(session: Session, actor: Actor, trial_id: UUID) -> Trial:
     # Refuses now, with the reason, when the model cannot be used at all.
     provider = service.provider_for_trial(session)
     trial.status = QUEUED
-    trial.provider_kind = provider.kind
-    trial.model_version = provider.model_name(vision=True)
-    enqueue(
+    _note_provider(session, trial, provider)
+    trial.job_id = enqueue(
         session,
         JOB_KIND,
         {"trial_id": str(trial.id)},
@@ -160,6 +167,20 @@ def start(session: Session, actor: Actor, trial_id: UUID) -> Trial:
     _record(session, actor, trial, "started")
 
     return trial
+
+
+def _note_provider(session: Session, trial: Trial, provider: AiProvider) -> None:
+    """One trial measures one model: a change of model throws the earlier findings away."""
+    used = (provider.kind, provider.model_name(vision=True))
+
+    if trial.provider_kind and (trial.provider_kind, trial.model_version) != used:
+        session.execute(
+            update(TrialFrame)
+            .where(TrialFrame.trial_id == trial.id)
+            .values(checked=None, findings=None)
+        )
+
+    trial.provider_kind, trial.model_version = used
 
 
 def delete(session: Session, actor: Actor, trial_id: UUID) -> None:
@@ -176,8 +197,11 @@ def delete(session: Session, actor: Actor, trial_id: UUID) -> None:
     _record(session, actor, trial, "deleted")
 
 
-def _give_up(job: JobContext, trial_id: UUID) -> None:
-    """The trial can be started again; frames already looked at are kept."""
+def _retry_later(job: JobContext, trial_id: UUID) -> None:
+    """On the last attempt the trial fails. It can be started again; checked frames are kept."""
+    if job.attempt < MAX_ATTEMPTS:
+        return
+
     with unit_of_work(job.session_factory) as session:
         trial = session.get_one(Trial, trial_id, with_for_update=True)
         trial.status = FAILED
@@ -196,6 +220,7 @@ def execute(job: JobContext, payload: dict[str, Any]) -> None:
 
         try:
             provider = service.provider_for_trial(session)
+            _note_provider(session, trial, provider)
         except ServiceUnavailableError as error:
             # Raising inside the transaction would take the new status back.
             trial.status = FAILED
@@ -212,6 +237,8 @@ def execute(job: JobContext, payload: dict[str, Any]) -> None:
     if unavailable:
         raise PermanentJobError(unavailable)
 
+    timeouts_in_a_row = 0
+
     for frame_id, path, media_type in waiting:
         job.checkpoint()
         findings = None
@@ -220,14 +247,21 @@ def execute(job: JobContext, payload: dict[str, Any]) -> None:
         if media_type in frames.RASTER_TYPES or (fake and media_type == "image/svg+xml"):
             try:
                 picture = Picture(media_type, frames.path_of(path).read_bytes())
-                findings = detection.look(provider, picture, sensitivity, timeout_s)
+                findings = detection.look(
+                    provider, picture, sensitivity, timeout_s, checkpoint=job.checkpoint
+                )
+                timeouts_in_a_row = 0
             except InvalidReply, OSError:
                 findings = None
+            except TimedOut:
+                timeouts_in_a_row += 1
+
+                if timeouts_in_a_row >= MAX_TIMEOUTS_IN_A_ROW:
+                    _retry_later(job, trial_id)
+                    raise
             except AiError:
                 # The model is away: try again later instead of counting every frame unchecked.
-                if job.attempt >= MAX_ATTEMPTS:
-                    _give_up(job, trial_id)
-
+                _retry_later(job, trial_id)
                 raise
 
         with unit_of_work(job.session_factory) as session:

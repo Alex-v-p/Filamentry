@@ -1,11 +1,11 @@
 """Request and response shapes of the ai routes."""
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from filamentry.ai.answers import LibraryFilter, PlateFilter
+from filamentry.ai.answers import MAX_DURATION_S, LibraryFilter, PlateFilter
 from filamentry.ai.contracts import (
     AiState,
     Feature,
@@ -33,7 +33,7 @@ class ControlValues(BaseModel):
     queue_limit: Annotated[int, Field(ge=1, le=1000)]
     # One model call must end before the job's 5-minute lease does.
     run_timeout_s: Annotated[int, Field(ge=5, le=240)]
-    background_expiry_s: Annotated[int, Field(ge=60)]
+    background_expiry_s: Annotated[int, Field(ge=60, le=MAX_DURATION_S)]
     detection_sensitivity: Sensitivity
     detection_persistence_s: Annotated[int, Field(ge=0, le=900)]
     detection_interval_s: Annotated[int, Field(ge=5, le=600)]
@@ -92,7 +92,7 @@ class FiltersRequest(BaseModel):
 
 class SuggestRequest(BaseModel):
     model_ids: Annotated[list[UUID], Field(min_length=1, max_length=100)]
-    features: Annotated[list[Feature], Field(min_length=1)] = [Feature.TAGS]
+    features: Annotated[list[Feature], Field(min_length=1, max_length=2)] = [Feature.TAGS]
 
 
 class RunList(BaseModel):
@@ -120,8 +120,24 @@ class ProposalOut(FromRecord):
 
 
 class AcceptRequest(BaseModel):
-    # The owner's wording when he edited the suggestion.
+    # The owner's wording when he edited a tag or a text.
     value: Annotated[str, Field(min_length=1, max_length=2000)] | None = None
+    # His filters when he edited a suggested search filter.
+    library_filter: LibraryFilter | None = None
+    plate_filter: PlateFilter | None = None
+
+    @model_validator(mode="after")
+    def one_edit_at_most(self) -> Self:
+        if sum(item is not None for item in self.edits()) > 1:
+            raise ValueError("Send one edited value, not several.")
+
+        return self
+
+    def edits(self) -> tuple[str | LibraryFilter | PlateFilter | None, ...]:
+        return (self.value, self.library_filter, self.plate_filter)
+
+    def edited(self) -> str | LibraryFilter | PlateFilter | None:
+        return next((item for item in self.edits() if item is not None), None)
 
 
 class Decision(AcceptRequest):
@@ -166,6 +182,11 @@ class CoverageOut(FromRecord):
     missed_reasons: dict[str, int]
     last_usable_frame_at: UtcInstant | None
     possible_issues: list[str]
+    attempt_started_at: UtcInstant | None
+    watched_from: UtcInstant | None
+    watched_until: UtcInstant | None
+    start_unknown: bool
+    end_unknown: bool
 
 
 class DetectionOut(BaseModel):
@@ -180,6 +201,7 @@ class SampleOut(FromRecord):
     attempt_id: UUID
     printer_id: UUID
     sampled_at: UtcInstant
+    looks: int  # above 1: a stretch in which the detector did not run
     status: str
     reason: str | None
     frame_at: UtcInstant | None

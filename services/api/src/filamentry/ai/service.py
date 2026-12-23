@@ -147,6 +147,13 @@ def store_health(
     )
 
 
+def is_ready(session: Session) -> bool:
+    """Whether the last health check found the AI ready."""
+    health = session.get(Health, SINGLE_ROW)
+
+    return health is not None and health.state == AiState.READY
+
+
 def note_failure(session: Session, error: AiError) -> None:
     """A slow or unusable reply says nothing about whether the server is there."""
     if error.state is not AiState.UNKNOWN:
