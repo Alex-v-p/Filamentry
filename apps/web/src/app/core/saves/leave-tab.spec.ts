@@ -5,6 +5,7 @@ import { Observable, Subject, of } from 'rxjs';
 import { createEditForm } from '../../shared/ui/forms/form/edit-form';
 import { createImmediateSave } from '../../shared/ui/forms/form/immediate-save';
 import { confirmDelete } from '../../shared/ui/surface/confirm-delete';
+import { enterTicks } from '../../shared/ui/surface/menu-ticks';
 import { cleanUpPage, find, setUpSurfaces } from '../../shared/ui/surface/surface-testing';
 import { Surfaces } from '../../shared/ui/surface/surfaces';
 import { PendingSaves } from './pending-saves';
@@ -25,6 +26,11 @@ async function pass(ms = 0): Promise<void> {
 
 type Send = () => Observable<unknown>;
 
+const promiseOf = (send: Send) =>
+  new Promise<void>((resolve, reject) =>
+    send().subscribe({ next: () => resolve(), error: reject }),
+  );
+
 const immediately = (id: string) => (send: Send) =>
   TestBed.runInInjectionContext(() =>
     createImmediateSave<boolean>({ id, name: id, current: signal(false), send }),
@@ -42,6 +48,21 @@ const action = (doing: string) => (send: Send) =>
 const KINDS: { kind: string; waitsMs: number; start: (send: Send) => void }[] = [
   { kind: 'a switch', waitsMs: 300, start: immediately('suggest-tags') },
   { kind: 'a star', waitsMs: 300, start: immediately('star-model-12') },
+  {
+    kind: 'a tick in a menu',
+    waitsMs: 300,
+    start: (send) => {
+      const tick = { id: 'workshop', text: 'Workshop', checked: false };
+      const step = {
+        title: 'Add to a collection',
+        ticks: signal([tick]),
+        save: () => promiseOf(send),
+        failed: () => 'Workshop isn’t changed.',
+      };
+
+      enterTicks(step, TestBed.inject(PendingSaves), () => undefined).change(tick, true);
+    },
+  },
   { kind: 'an Undo', waitsMs: 0, start: action('undoing this') },
   { kind: 'an action on several items', waitsMs: 0, start: action('archiving 3 models') },
   {
@@ -54,8 +75,7 @@ const KINDS: { kind: string; waitsMs: number; start: (send: Send) => void }[] = 
         consequence: 'This can’t be undone.',
         keep: 'Keep file',
         delete: 'Delete 1 file',
-        run: () =>
-          new Promise((resolve, reject) => send().subscribe({ next: resolve, error: reject })),
+        run: () => promiseOf(send),
       });
       TestBed.tick();
       (find('[data-surface-main] button') as HTMLElement).click();

@@ -1,3 +1,4 @@
+import { EnvironmentInjector, createEnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { NEVER, Observable, of, throwError } from 'rxjs';
 
@@ -373,6 +374,18 @@ describe('a form that closed', () => {
     expect(pending.unsaved()).toMatchObject([{ name: 'Black E' }]);
     expect(pending.take('add-spool')).toMatchObject({ contents: 'typed' });
     expect(pending.hasAny()).toBe(false);
+  });
+
+  it('leaves a try alone that gets no answer after its page is gone', async () => {
+    const page = createEnvironmentInjector([PendingSaves], TestBed.inject(EnvironmentInjector));
+    const save = page.get(PendingSaves).start({ send: () => NEVER });
+    const sent = save.send();
+
+    page.destroy();
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect(await sent).toBeNull();
+    expect(save.isWaiting()).toBe(false);
   });
 
   it('makes the browser ask before the tab closes, for as long as something can be lost', async () => {

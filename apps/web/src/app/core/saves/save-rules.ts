@@ -81,6 +81,8 @@ export function neverArrived(): ApiProblem {
     status: 0,
     code: NEVER_ARRIVED,
     detail: 'Something went wrong.',
+    // It is only said about a key that was closed.
+    isAboutKey: true,
   });
 }
 
@@ -89,7 +91,7 @@ export function lookedUpRefusal(body: unknown): ApiProblem {
   const problem = ApiProblem.fromBody(body);
 
   if (problem && hasKnownReason(problem)) {
-    return problem;
+    return problem.isAboutKey ? problem : aboutKey(problem);
   }
 
   return new ApiProblem({
@@ -98,5 +100,22 @@ export function lookedUpRefusal(body: unknown): ApiProblem {
     code: problem?.code ?? 'internal_error',
     detail: 'Something went wrong. Try again.',
     correlationId: problem?.correlationId,
+    isAboutKey: true,
+  });
+}
+
+/** It answered a question about the key. */
+function aboutKey(problem: ApiProblem): ApiProblem {
+  const { kind, status, code, detail, fieldErrors, context, correlationId } = problem;
+
+  return new ApiProblem({
+    kind,
+    status,
+    code,
+    detail,
+    fieldErrors,
+    context,
+    correlationId,
+    isAboutKey: true,
   });
 }

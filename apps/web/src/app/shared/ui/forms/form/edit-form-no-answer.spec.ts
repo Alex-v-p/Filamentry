@@ -13,6 +13,7 @@ import {
   NO_CONNECTION,
   apiProblem,
   fakeSaving,
+  forgetKeptSaves,
   problemBody,
 } from '../../../../core/saves/save-testing';
 import { UnsavedChanges } from '../../surface';
@@ -170,7 +171,8 @@ describe('an edit form without an answer', () => {
   });
 
   afterEach(() => {
-    TestBed.resetTestingModule();
+    forgetKeptSaves();
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
@@ -280,15 +282,15 @@ describe('an edit form without an answer', () => {
     expect(form.problem()).toBeNull();
   });
 
-  it('gives a refused save a new key, also with the same values', async () => {
+  it('gives a save whose key ended a new key, also with the same values', async () => {
     const { server, open, type } = setup();
     const { form } = open();
 
     type(form, { name: 'Black E' });
-    server.next = [apiProblem('disk_full', 507)];
+    server.next = [apiProblem('name_taken', 409, { isAboutKey: true })];
 
     expect(await form.save()).toBe('failed');
-    expect(form.problem()?.code).toBe('disk_full');
+    expect(form.problem()?.code).toBe('name_taken');
     expect(await form.save()).toBe('saved');
     expect(server.requests[1].idempotencyKey).not.toBe(server.requests[0].idempotencyKey);
   });
@@ -612,6 +614,30 @@ describe('an edit form without an answer', () => {
         });
       },
     );
+
+    it('never passes on a password that was not used, and makes no key from it', async () => {
+      const { server, open, type } = setup({ readCurrent: onServer({ password: '' }) });
+      const start = { values: { ...record.values, password: 'before' }, version: 1 };
+      const keys: string[] = [];
+
+      for (const password of ['typed by the owner', 'another one']) {
+        const { form } = open(start);
+
+        vi.spyOn(crypto, 'getRandomValues').mockImplementation((bytes) => bytes);
+        type(form, { password, notes: 'Mine' });
+        server.next = [apiProblem('changed_elsewhere')];
+        expect(await form.save()).toBe('asking');
+        expect(await form.useOther()).toBe('kept_other');
+
+        const request = server.requests.at(-1)!;
+
+        expect(request.notUsed).toEqual({});
+        expect(JSON.stringify(request)).not.toContain(password);
+        keys.push(request.idempotencyKey);
+      }
+
+      expect(keys[0].split('.')[1]).toBe(keys[1].split('.')[1]);
+    });
 
     it('never keeps a password that is in question', async () => {
       const { server, session, open, type } = setup({ readCurrent: onServer({ password: 'x1' }) });

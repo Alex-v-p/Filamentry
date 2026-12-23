@@ -83,6 +83,13 @@ export function hasSecrets<Model>(fields: FieldDescriptions<Model>, values: Mode
   return keysOf(fields).some((key) => !!fields[key].secret && !!values[key]);
 }
 
+export function withoutSecrets<Model>(
+  fields: FieldDescriptions<Model>,
+  values: Partial<Model>,
+): Partial<Model> {
+  return keptValues(fields, values as Model, 'memory');
+}
+
 export function storedAttempt<Model>(
   fields: FieldDescriptions<Model>,
   attempt: SaveAttempt<Model>,

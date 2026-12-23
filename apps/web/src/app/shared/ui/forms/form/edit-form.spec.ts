@@ -9,7 +9,7 @@ import { NEVER, Observable, of, throwError } from 'rxjs';
 
 import { ApiProblem } from '../../../../core/api/problem';
 import { PendingSaves } from '../../../../core/saves/pending-saves';
-import { fakeSaving } from '../../../../core/saves/save-testing';
+import { fakeSaving, forgetKeptSaves } from '../../../../core/saves/save-testing';
 import { UnsavedChanges } from '../../surface';
 import { typedMistake } from '../fields/field-base';
 import { sameGrams } from '../values/grams-text';
@@ -166,7 +166,10 @@ describe('createEditForm', () => {
     TestBed.configureTestingModule({ providers: saving.providers });
   });
 
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    forgetKeptSaves();
+    vi.useRealTimers();
+  });
 
   describe('changed', () => {
     it('compares with the loaded values, so putting the old one back is no change', () => {

@@ -15,7 +15,7 @@ import type { SessionState } from '../../../../core/auth/session-store';
 import { SessionStore } from '../../../../core/auth/session-store';
 import { PendingSaves } from '../../../../core/saves/pending-saves';
 import { SaveOutcome, SaveOutcomes } from '../../../../core/saves/save-outcomes';
-import { NO_CONNECTION, apiProblem } from '../../../../core/saves/save-testing';
+import { NO_CONNECTION, apiProblem, forgetKeptSaves } from '../../../../core/saves/save-testing';
 import { UnsavedChanges } from '../../surface';
 import { Toasts } from '../../toast/toasts';
 import { TextField } from '../fields/text-field';
@@ -211,8 +211,7 @@ describe('a form over a reload', () => {
   });
 
   afterEach(() => {
-    TestBed.resetTestingModule();
-    sessionStorage.clear();
+    forgetKeptSaves();
     localStorage.clear();
     vi.useRealTimers();
   });
@@ -530,6 +529,33 @@ describe('a form over a reload', () => {
       expect(new Set(tab.server.requests.map((request) => request.idempotencyKey)).size).toBe(2);
     });
 
+    it('stores one thing when the server was too busy for one of the tabs', async () => {
+      const tab = createTab();
+
+      await tab.load();
+      await tab.send('never arrives');
+
+      const copy = browserStorage();
+
+      await tab.load('signed_in', browserStorage());
+
+      const first = tab.open().form;
+
+      await tab.settle();
+      tab.server.next = [apiProblem('disk_full', 507), apiProblem('too_many_requests', 429)];
+      expect(await first.save()).toBe('failed');
+      expect(await first.save()).toBe('failed');
+      expect(await first.save()).toBe('saved');
+
+      await tab.load('signed_in', copy);
+
+      const second = tab.open().form;
+
+      await tab.settle();
+      expect(await second.save()).toBe('saved');
+      expect(tab.server.spools()).toEqual(['Black E']);
+    });
+
     it('stores one thing when both tabs send a draft from before the sign-in', async () => {
       const tab = createTab();
 
@@ -702,6 +728,29 @@ describe('a form over a reload', () => {
     function damaged(kept: Record<string, string>, damage: Damage) {
       return Object.fromEntries(Object.entries(kept).map(([key, text]) => [key, damage(text)]));
     }
+
+    it('judges nothing that a form of this page left behind', async () => {
+      const tab = createTab();
+      // A value that can be a text or an object.
+      const start = { ...EMPTY, photo: 'none' as never };
+      const overrides = { record: { values: start, version: null } };
+
+      await tab.load();
+
+      const { close } = await tab.send('never arrives', { name: 'Black E' }, overrides);
+
+      close();
+
+      const again = tab.open(overrides);
+
+      expect(again.form.values().name).toBe('Black E');
+      again.close();
+      expect(
+        tab
+          .open({ record: { values: { ...EMPTY, name: 5 as never }, version: null } })
+          .form.values().name,
+      ).toBe('Black E');
+    });
 
     it('removes the older text when a newer one can’t be written', async () => {
       const tab = createTab();

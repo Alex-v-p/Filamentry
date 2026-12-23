@@ -1,4 +1,5 @@
 import { Provider, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
 import { NEVER, Observable, of, throwError } from 'rxjs';
 
 import { ApiProblem } from '../api/problem';
@@ -53,6 +54,15 @@ export class FakeLookUps {
 
     return answer instanceof ApiProblem ? throwError(() => answer) : of(answer);
   }
+}
+
+/**
+ * Call after each test that makes forms. The spec files share one browser, and what a form keeps in it
+ * would come back in the next file. A form still keeps something while it is destroyed.
+ */
+export function forgetKeptSaves(): void {
+  TestBed.resetTestingModule();
+  sessionStorage.clear();
 }
 
 export function fakeSaving() {

@@ -168,6 +168,8 @@ export class PendingSaves {
       this.document.defaultView?.removeEventListener('beforeunload', this.askBrowser);
       this.timers.forEach((timer) => clearTimeout(timer));
       this.timers.clear();
+      // The answer limit of a try can end after this.
+      this.openSaves().forEach((save) => save.forget());
     });
   }
 
@@ -262,8 +264,9 @@ export class PendingSaves {
       return null;
     }
 
-    // Of no use to the form any more. Its look-up still says how it ended.
-    if (!fits(found.contents)) {
+    // Damaged in the browser's storage, so of no use to the form. Its look-up still says how it
+    // ended. What a form of this page left behind always fits.
+    if (found.restoredSave && !fits(found.contents)) {
       this.erase(found);
       this.replace(found, found.save && { ...found, kept: null });
       return null;

@@ -4,12 +4,7 @@ import { Observable, defer, firstValueFrom } from 'rxjs';
 import { ApiProblem } from '../../../../core/api/problem';
 import { withAnswerLimit } from '../../../../core/saves/answer-limit';
 import { PendingSaves } from '../../../../core/saves/pending-saves';
-import {
-  changedOnce,
-  isStale,
-  keepsChanging,
-  needsSignIn,
-} from '../../../../core/saves/save-rules';
+import { changedOnce, isStale, keepsChanging } from '../../../../core/saves/save-rules';
 import { SaveEnd, TrackedSave } from '../../../../core/saves/tracked-save';
 import { AnsweredQuestion, NewerVersionQuestion, afterNewerVersion } from './conflict-question';
 import {
@@ -20,7 +15,7 @@ import {
   SaveRequest,
 } from './edit-form-types';
 import { FormKeys } from './form-keys';
-import { hasSecrets } from './kept-values';
+import { hasSecrets, withoutSecrets } from './kept-values';
 import { isSame, keysOf } from './merge';
 
 export interface SaveAttempt<Model> extends LoadedRecord<Model> {
@@ -188,7 +183,8 @@ export class SaveRun<Model extends object, Saved> {
   }
 
   private start(attempt: SaveAttempt<Model>): Promise<SaveOutcome> {
-    // Nothing may be made from a password, and without it other values would get the same key.
+    // Nothing may be made from a password, and without it other values would get the same key. The
+    // other parts of the request never hold one: see `requestOf`.
     const isSecret = hasSecrets(this.options.fields, attempt.values);
     const key = this.keys.keyFor(isSecret ? null : this.requestOf(attempt));
     const save = this.pending.start<Saved>({ key, ...this.requestFor(attempt, true) });
@@ -243,8 +239,9 @@ export class SaveRun<Model extends object, Saved> {
 
     this.lastRefused.set({ ...open, problem });
 
-    // The server didn't look at it then, so the same values keep their key.
-    if (!needsSignIn(problem)) {
+    // Otherwise the server can still store something with it, for this tab or for a copy of it. So
+    // the same values keep it, also after a full disk or too many requests.
+    if (problem.isAboutKey) {
       this.keys.end(save.key);
     }
 
@@ -341,7 +338,8 @@ export class SaveRun<Model extends object, Saved> {
       changedKeys.map((key) => [key, values[key]]),
     ) as Partial<Model>;
 
-    return { values, version, notUsed, changes };
+    // It goes to Activity, where a password has no place.
+    return { values, version, notUsed: notUsed && withoutSecrets(fields, notUsed), changes };
   }
 }
 
