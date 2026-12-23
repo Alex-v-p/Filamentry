@@ -1,0 +1,60 @@
+import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
+import { Injector, inject } from '@angular/core';
+import { catchError, throwError } from 'rxjs';
+
+import { SessionStore } from '../auth/session-store';
+import { CsrfToken } from './csrf-token';
+import { ApiProblem } from './problem';
+import { randomId } from './random-id';
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/** Only this app's own API gets the token and the correlation ID, never another host. */
+function isOwnApi(url: string): boolean {
+  return url.startsWith('/api/');
+}
+
+export const csrfInterceptor: HttpInterceptorFn = (request, next) => {
+  const token = inject(CsrfToken).value;
+
+  if (!token || SAFE_METHODS.has(request.method) || !isOwnApi(request.url)) {
+    return next(request);
+  }
+
+  return next(request.clone({ setHeaders: { 'X-CSRF-Token': token } }));
+};
+
+export const correlationInterceptor: HttpInterceptorFn = (request, next) => {
+  if (!isOwnApi(request.url) || request.headers.has('X-Correlation-Id')) {
+    return next(request);
+  }
+
+  return next(request.clone({ setHeaders: { 'X-Correlation-Id': randomId() } }));
+};
+
+/**
+ * A 401 ends the session in this tab. A 403 on a change can mean that another tab signed in
+ * again and replaced the token, so the session is read again; the change is not repeated.
+ */
+export const sessionInterceptor: HttpInterceptorFn = (request, next) => {
+  const injector = inject(Injector);
+
+  return next(request).pipe(
+    catchError((error: unknown) => {
+      if (error instanceof HttpErrorResponse && isOwnApi(request.url)) {
+        const code = ApiProblem.from(error).code;
+
+        // A wrong password on the sign-in forms is also a 401, with another code.
+        if (error.status === 401 && code === 'not_signed_in') {
+          injector.get(SessionStore).expired();
+        }
+
+        if (error.status === 403 && !SAFE_METHODS.has(request.method)) {
+          void injector.get(SessionStore).load();
+        }
+      }
+
+      return throwError(() => error);
+    }),
+  );
+};

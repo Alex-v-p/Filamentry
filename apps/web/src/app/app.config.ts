@@ -1,13 +1,33 @@
-import { provideHttpClient, withFetch } from '@angular/common/http';
-import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
+import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/http';
+import {
+  ApplicationConfig,
+  inject,
+  provideBrowserGlobalErrorListeners,
+  provideEnvironmentInitializer,
+} from '@angular/core';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
 
 import { routes } from './app.routes';
+import {
+  correlationInterceptor,
+  csrfInterceptor,
+  sessionInterceptor,
+} from './core/api/interceptors';
+import { redirectWhenSessionEnds } from './core/auth/session-redirect';
+import { ThemeService } from './core/preferences/theme';
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
-    provideHttpClient(withFetch()),
+    provideHttpClient(
+      withFetch(),
+      withInterceptors([correlationInterceptor, csrfInterceptor, sessionInterceptor]),
+    ),
     provideRouter(routes, withComponentInputBinding()),
+    provideEnvironmentInitializer(() => {
+      // Applies the stored theme before the first page is shown.
+      inject(ThemeService);
+      redirectWhenSessionEnds();
+    }),
   ],
 };
