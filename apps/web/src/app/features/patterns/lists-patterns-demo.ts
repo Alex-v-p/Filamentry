@@ -18,7 +18,7 @@ import { PatternCell } from './lists-patterns-cell';
 const SPOOLS = { one: 'spool', many: 'spools' };
 
 /** As with an own printer: marks on, and the recording's dates written in full. */
-const OWN_PRINTER: DemoState = {
+const OWN_PRINTER: Pick<DemoState, 'strip' | 'showsMarks' | 'usesFullDates'> = {
   strip: signal('own-printer'),
   showsMarks: signal(true),
   usesFullDates: signal(true),
