@@ -4,7 +4,7 @@
  * fetched when a model is first shown.
  */
 
-import { HemisphereLight, Scene, Vector3, WebGLRenderer } from 'three';
+import { DirectionalLight, HemisphereLight, Scene, Vector3, WebGLRenderer } from 'three';
 
 import { CameraRig, FreeView } from './camera-rig';
 import { dimensionLines } from './dimension-lines';
@@ -92,6 +92,7 @@ export class ViewerEngine {
     this.motion = new Motion(options.mayAnimate ?? (() => false));
     this.rig = new CameraRig(canvas, this.motion, () => this.freeView(), this.requestRender);
     this.scene.add(this.rig.camera, new HemisphereLight(0xffffff, 0x666666, 1.4));
+    this.lightFromTheViewer();
 
     this.picks = new PointerPicks(canvas, {
       model: () => this.stage.single,
@@ -112,6 +113,17 @@ export class ViewerEngine {
     // The page shows through.
     this.renderer.setClearColor(0x000000, 0);
     this.measure();
+  }
+
+  /**
+   * A soft light that moves with the camera, from above the owner's shoulder. It sets the faces of a
+   * shape apart and gives black filament, which reflects almost nothing else, its highlights.
+   */
+  private lightFromTheViewer(): void {
+    const light = new DirectionalLight(0xffffff, 1.2);
+
+    light.position.set(1, 2, 2);
+    this.rig.camera.add(light, light.target);
   }
 
   /** Resolves with `null` when a newer load, `clear` or `dispose` made this one pointless. */

@@ -1,6 +1,7 @@
 /** The viewer's public types. Free of three.js, so that importing them loads nothing. */
 
 import type { DimensionLine } from './dimension-lines';
+import type { ShapeColours } from './shape-colour';
 
 export type NamedView = 'iso' | 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
 
@@ -64,6 +65,9 @@ export interface Presentation {
   dimensions: boolean;
 
   holes: boolean;
+
+  /** Filament colours of the shapes. Left out, every shape is neutral grey, as in Compare. */
+  colours?: readonly ShapeColours[];
 
   /** Pixels at the bottom that lie under the buttons: a fitted model stands above them. */
   roomBelow: number;

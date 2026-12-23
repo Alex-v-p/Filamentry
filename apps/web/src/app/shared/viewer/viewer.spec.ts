@@ -1,4 +1,14 @@
-import { BufferGeometry, Material, Mesh, Object3D, PerspectiveCamera, Scene, Vector3 } from 'three';
+import {
+  BufferGeometry,
+  Material,
+  Mesh,
+  MeshStandardMaterial,
+  Object3D,
+  PerspectiveCamera,
+  SRGBColorSpace,
+  Scene,
+  Vector3,
+} from 'three';
 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
@@ -456,6 +466,83 @@ describe('ViewerEngine', () => {
     canvas.dispatchEvent(new Event('webglcontextrestored'));
     draw();
     expect(renderer.render).toHaveBeenCalledOnce();
+  });
+
+  it.each(['#fffff0', '#050000'])('keeps %s nearly neutral when it draws it', async (hex) => {
+    const { viewer, renderer, draw } = engine();
+
+    await viewer.load(syntheticMesh([{ ...PART, objectKey: 'spool' }]));
+    viewer.present({
+      ...SHOWN,
+      colours: [{ objectKey: 'spool', plate: null, sources: { app: [hex] } }],
+    });
+    draw();
+
+    const material = meshes(renderer)[0].material as MeshStandardMaterial;
+    const { r, g, b } = material.color.getRGB({ r: 0, g: 0, b: 0 }, SRGBColorSpace);
+
+    expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThan(0.08);
+  });
+
+  it('gives no colour to any of several shapes without a key', async () => {
+    const { viewer, renderer, draw } = engine();
+
+    await viewer.load(syntheticMesh([PART, PART]));
+    viewer.present({
+      ...SHOWN,
+      colours: [{ objectKey: null, plate: null, sources: { app: ['#000000'] } }],
+    });
+    draw();
+
+    const drawn = meshes(renderer).map(
+      (mesh) => `#${(mesh.material as MeshStandardMaterial).color.getHexString()}`,
+    );
+
+    expect(drawn).toEqual([COLORS.model, COLORS.model]);
+  });
+
+  it('marks a chosen shape among filament colours also by fading the others', async () => {
+    const { viewer, renderer, draw } = engine();
+
+    await viewer.load(syntheticMesh([PART, PART]));
+    viewer.present({ ...SHOWN, colours: [] });
+    viewer.highlight([viewer.components()[0].id]);
+    draw();
+
+    const opacities = meshes(renderer).map((mesh) => (mesh.material as Material).opacity);
+
+    expect(opacities).toEqual([1, expect.closeTo(0.15)]);
+  });
+
+  it('draws each shape in its filament, and grey where none is known', async () => {
+    const { viewer, renderer, draw } = engine();
+    const colourOf = (mesh: Mesh) => (mesh.material as MeshStandardMaterial).color;
+
+    await viewer.load(
+      syntheticMesh([
+        { ...PART, objectKey: 'black' },
+        { ...PART, objectKey: 'white' },
+        { ...PART, objectKey: 'unknown' },
+      ]),
+    );
+    viewer.present({
+      ...SHOWN,
+      colours: [
+        { objectKey: 'black', plate: null, sources: { app: ['#000000'] } },
+        { objectKey: 'white', plate: null, sources: { file_shape: ['#ffffff'] } },
+      ],
+    });
+    draw();
+
+    const [black, white, unknown] = meshes(renderer).map(colourOf);
+    const lightness = (colour: typeof black) =>
+      colour.getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace).l;
+
+    // Never pure black or white: neither would show its form.
+    expect(lightness(black)).toBeGreaterThan(0.2);
+    expect(lightness(white)).toBeLessThan(0.9);
+    expect(lightness(white)).toBeGreaterThan(lightness(black));
+    expect(`#${unknown.getHexString()}`).toBe(COLORS.model);
   });
 });
 

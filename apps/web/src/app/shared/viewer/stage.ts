@@ -1,6 +1,6 @@
 /** The one or two models in the scene: where their pieces stand and how they look. */
 
-import { Box3, Scene, Vector3 } from 'three';
+import { Box3, Color, SRGBColorSpace, Scene, Vector3 } from 'three';
 
 import { Arrangement, Box, cornerOffset, union } from './arrange';
 import { ComponentState } from './component-state';
@@ -8,6 +8,7 @@ import { roomForLines } from './dimension-lines';
 import { arrangeModel, movingInto } from './placement';
 import { SceneComponent, SceneModel, disposeTree } from './scene-model';
 import { setOpacity } from './see-through';
+import { colourOfShape } from './shape-colour';
 import { LEAST_OPACITY, Vector, overlayOpacities } from './view-math';
 import { AS_SAVED, CompareMode, MeshComponent, Presentation, ViewerColors } from './viewer-types';
 
@@ -17,6 +18,14 @@ export const SLOTS: readonly Slot[] = ['primary', 'comparison'];
 
 /** Where the slider of the overlay starts: the second model stands out. */
 export const STANDS_OUT_AT_FIRST = 80;
+
+/**
+ * HSL lightness a filament colour is drawn within: pure black would show no shading at all, and
+ * pure white would lose its edges on the page.
+ */
+const DARKEST_DRAWN = 0.25;
+
+const LIGHTEST_DRAWN = 0.82;
 
 const NOTHING_ASKED: Presentation = {
   factor: null,
@@ -155,12 +164,19 @@ export class Stage {
     const states = new Map(this.placedComponents().map((state) => [state.id, state]));
     const isVisible = (id: string) => states.get(id)?.visible === true;
     const isMarked = (id: string) => states.get(id)?.highlighted === true;
+    const unkeyed = primary?.components.filter(({ objectKey }) => objectKey === null) ?? [];
 
-    for (const { id, object, material } of primary?.components ?? []) {
+    for (const { id, objectKey, plate, object, material } of primary?.components ?? []) {
       object.visible = isVisible(id);
-      material.color.set(
-        isMarked(id) && !this.fadesOthers ? this.colors.highlight : this.colors.model,
-      );
+
+      if (isMarked(id) && !this.fadesOthers) {
+        material.color.set(this.colors.highlight);
+      } else if (objectKey === null && unkeyed.length > 1) {
+        // Nothing says which of the shapes without a key a colour belongs to.
+        material.color.set(this.colors.model);
+      } else {
+        this.paintFilament(material.color, { objectKey, plate });
+      }
     }
 
     for (const { object, material, componentId } of primary?.holeEdges ?? []) {
@@ -188,6 +204,28 @@ export class Stage {
 
       setOpacity(components, this.compareMode === 'overlay' ? opacities[slot] : 1);
     }
+  }
+
+  private paintFilament(
+    target: Color,
+    shape: { objectKey: string | null; plate: string | null },
+  ): void {
+    const filament = colourOfShape(this.presentation.colours ?? [], shape);
+
+    if (!filament) {
+      target.set(this.colors.model);
+      return;
+    }
+
+    const { r, g, b } = target.set(filament.hex).getRGB({ r: 0, g: 0, b: 0 }, SRGBColorSpace);
+    const lightness = (Math.max(r, g, b) + Math.min(r, g, b)) / 2;
+    const drawn = Math.min(LIGHTEST_DRAWN, Math.max(DARKEST_DRAWN, lightness));
+
+    // All three channels move alike. Keeping the HSL saturation instead would turn a slight tint
+    // of an off-white or off-black filament into a strong colour.
+    const shift = drawn - lightness;
+
+    target.setRGB(r + shift, g + shift, b + shift, SRGBColorSpace);
   }
 
   /** Side by side draws one model per area; the other modes draw everything in one. */
@@ -232,7 +270,10 @@ export class Stage {
     );
   }
 
-  /** With nothing solid to look at, nothing fades either. */
+  /**
+   * With nothing solid to look at, nothing fades either. Among filament colours the highlight colour
+   * alone could pass for one of them, so there the others fade as well.
+   */
   private fadeUnmarked(
     components: readonly SceneComponent[],
     isSolid: (id: string) => boolean,
@@ -241,7 +282,9 @@ export class Stage {
     const others = components.filter(({ id }) => !isSolid(id));
 
     setOpacity(solid, 1);
-    setOpacity(others, this.fadesOthers && solid.length ? LEAST_OPACITY : 1);
+    const fades = this.fadesOthers || this.presentation.colours !== undefined;
+
+    setOpacity(others, fades && solid.length ? LEAST_OPACITY : 1);
   }
 
   /** On top of each other, both models stand with their lowest left front corner in one place. */

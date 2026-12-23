@@ -289,11 +289,10 @@ function lightCell(facts: ViewFacts): ViewCell | null {
 
 /** The light version is no reason to hide that the full one is on its way. */
 function fullBeingMadeCell({ load }: ViewFacts): ViewCell | null {
-  // ASSUMPTION(full-being-made): D2 has no words for this, so these are the ones of board G8.13.
   return load.kind === 'shown_light'
     ? {
         code: 'making',
-        heading: 'Making a preview',
+        heading: 'Making the full version',
         text: 'Usually ready within a minute. It appears by itself.',
         buttons: [],
       }

@@ -2,7 +2,7 @@ import { BreakpointObserver, BreakpointState } from '@angular/cdk/layout';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
-import { BehaviorSubject, of } from 'rxjs';
+import { BehaviorSubject, Observable, ReplaySubject, of } from 'rxjs';
 
 import { FORM_SURFACES } from '../../../shared/ui/forms';
 import { Surfaces } from '../../../shared/ui/surface';
@@ -65,7 +65,17 @@ describe('ComparePage', () => {
 
   let phoneLayout: BehaviorSubject<BreakpointState>;
 
-  async function open(shown: Comparison, inputs: Record<string, unknown> = {}, hasWebGl = true) {
+  const meshDone = () => ({
+    kind: 'done' as const,
+    data: syntheticMesh([{ shape: box(1, 1, 1) }]),
+  });
+
+  async function open(
+    shown: Comparison,
+    inputs: Record<string, unknown> = {},
+    hasWebGl = true,
+    meshes: Observable<ReturnType<typeof meshDone>> = of(meshDone()),
+  ) {
     opened = 0;
     lostCanvases = new WeakSet();
     phoneLayout = new BehaviorSubject<BreakpointState>({ matches: false, breakpoints: {} });
@@ -77,9 +87,7 @@ describe('ComparePage', () => {
         { provide: FORM_SURFACES, useExisting: Surfaces },
         {
           provide: PreviewMeshSource,
-          useValue: {
-            load: () => of({ kind: 'done', data: syntheticMesh([{ shape: box(1, 1, 1) }]) }),
-          },
+          useValue: { load: () => meshes },
         },
         {
           provide: OPEN_VIEWER,
@@ -175,6 +183,30 @@ describe('ComparePage', () => {
     phoneLayout.next({ matches: true, breakpoints: {} });
     fixture.detectChanges();
     expect(previews.standsOut()).toBeGreaterThan(50);
+  });
+
+  it('says that the scale differs once both shapes are there, also on a phone', async () => {
+    const meshes = new ReplaySubject<ReturnType<typeof meshDone>>(1);
+    const unknown = side('a', { factor: null, unitOrigin: 'unknown' });
+    const fixture = await open(comparison({ left: unknown }), {}, true, meshes);
+    const says = (words: string) =>
+      (fixture.nativeElement as HTMLElement).textContent!.includes(words);
+    const showPhone = async (matches: boolean) => {
+      phoneLayout.next({ matches, breakpoints: {} });
+      await settle(fixture);
+    };
+
+    expect(says('Not at the same scale')).toBe(false);
+    await showPhone(true);
+    expect(says('The view stays still')).toBe(true);
+
+    meshes.next(meshDone());
+    await settle(fixture);
+    expect(says('Not at the same scale')).toBe(true);
+    expect(says('The view stays still')).toBe(false);
+
+    await showPhone(false);
+    expect(says('Not at the same scale')).toBe(true);
   });
 
   it('asks the page to use the revision on the right, and says when to ask first', async () => {

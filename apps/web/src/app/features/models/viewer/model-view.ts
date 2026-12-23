@@ -234,6 +234,7 @@ export class ModelView {
     shown: this.shown(),
     dimensions: this.dimensions.value(),
     holes: this.showsHoles(),
+    colours: this.source().colours,
     roomBelow: BUTTONS_HEIGHT_PX,
   }));
 

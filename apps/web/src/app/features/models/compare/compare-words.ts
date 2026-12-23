@@ -78,11 +78,28 @@ export function resultWords(result: PrintResult): StatusWords {
   return RESULT[result];
 }
 
-/** `"Height, assumed mm"` only when that is so for both; one of the two gets its own message. */
-export function rowTitle(row: CompareRow, { left, right }: Comparison): string {
-  const isAssumed = left.unitOrigin === 'assumed' && right.unitOrigin === 'assumed';
+/** A side with a file whose unit nobody knows: nothing of it can be given in mm. */
+function hasUnknownUnit(side: CompareSide): boolean {
+  return side.view !== null && side.factor === null;
+}
 
-  return row.key === 'height' && isAssumed ? 'Height, assumed mm' : ROW_TITLES[row.key];
+/** `"Height, b assumed mm"`; `"Height, assumed mm"` when that is so for both. */
+export function rowTitle(row: CompareRow, comparison: Comparison): string {
+  const { left, right } = comparison;
+  const assumed = [left, right].filter((side) => side.unitOrigin === 'assumed');
+
+  if (row.key !== 'height' || !assumed.length) {
+    return ROW_TITLES[row.key];
+  }
+
+  if (assumed.length === 2) {
+    return 'Height, assumed mm';
+  }
+
+  const [side] = assumed;
+  const name = isTwoModels(comparison) ? `${side.modelName} ${side.label}` : side.label;
+
+  return `Height, ${name} assumed mm`;
 }
 
 /** Empty when that side has nothing to say; "Unknown" when it should have. */
@@ -126,7 +143,7 @@ export function differenceText(difference: CompareDifference | null): string {
     case 'cannot_compare':
       return 'Can’t compare';
     case 'height':
-      return sideDifference(difference.mm, 'higher', 'shorter') ?? 'Same';
+      return sideDifference(difference.mm, 'taller', 'shorter') ?? 'Same';
     case 'footprint':
       return (
         [
@@ -179,8 +196,50 @@ function secondsDifference(seconds: number): string {
 }
 
 /** The rows both sides have nothing for are left out. */
-export function shownRows({ rows }: Comparison): readonly CompareRow[] {
-  return rows.filter(({ left, right }) => left || right);
+export function shownRows(comparison: Comparison): readonly CompareRow[] {
+  return comparison.rows
+    .filter(({ left, right }) => left || right)
+    .map((row) => withoutUnknownSizes(row, comparison));
+}
+
+/** Whatever came with the row, a size without a unit is never given or compared in mm. */
+function withoutUnknownSizes(row: CompareRow, { left, right }: Comparison): CompareRow {
+  const isSize = row.key === 'height' || row.key === 'footprint';
+
+  if (!isSize || ![left, right].some(hasUnknownUnit)) {
+    return row;
+  }
+
+  const amountOf = (side: CompareSide, amount: CompareAmount | null) =>
+    amount && hasUnknownUnit(side) ? ({ kind: 'unknown' } as const) : amount;
+
+  return {
+    key: row.key,
+    left: amountOf(left, row.left),
+    right: amountOf(right, row.right),
+    difference: { code: 'cannot_compare' },
+  };
+}
+
+/** What the line under the two views says about their scale; `null` when nothing is to be said. */
+export function scaleWords(comparison: Comparison, isOverlay: boolean): string | null {
+  const unknown = [comparison.left, comparison.right].filter((side) => side.factor === null);
+
+  if (!unknown.length) {
+    return isOverlay
+      ? 'Both stand on the same corner, at the same scale.'
+      : 'Both views turn together. Shown at the same scale.';
+  }
+
+  // With both unknown there is no one side to name, and D2 has no words for it.
+  if (unknown.length === 2) {
+    return null;
+  }
+
+  const [side] = unknown;
+  const name = isTwoModels(comparison) ? sideName(side, true) : `revision ${side.label}`;
+
+  return `Both views turn together. Not at the same scale, the size of ${name} is unknown.`;
 }
 
 export interface CompareMessage {
@@ -238,7 +297,7 @@ function unitMessage(comparison: Comparison): CompareMessage[] {
 
 /** `", 12 mm high"`, or nothing when the height isn't known. */
 function heightOf(comparison: Comparison, side: 'left' | 'right'): string {
-  const height = comparison.rows.find((row) => row.key === 'height')?.[side];
+  const height = shownRows(comparison).find((row) => row.key === 'height')?.[side];
 
   return height?.kind === 'length' ? `, ${amountText(height)} high` : '';
 }

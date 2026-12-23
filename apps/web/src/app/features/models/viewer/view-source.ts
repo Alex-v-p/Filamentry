@@ -1,5 +1,7 @@
 /** What a page tells the 3D view about the file it shows. The view asks the server only for the mesh. */
 
+import type { ShapeColours } from '../../../shared/viewer/shape-colour';
+
 /** Whether there is a shape to load at all, and why not. */
 export type FileStanding =
   | { kind: 'readable' }
@@ -39,6 +41,9 @@ export interface ModelViewSource {
 
   /** Nobody chose a unit and the file has none, so its numbers are taken for millimetres. */
   isUnitAssumed: boolean;
+
+  /** What is known of the filament colours; left out, every shape is neutral grey. */
+  colours?: readonly ShapeColours[];
 }
 
 /** What only the page can do. It names the ones it offers; the others get no button. */
