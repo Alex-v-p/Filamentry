@@ -93,6 +93,8 @@ def _look(connection: PrinterObserver, *, telemetry: bool, camera: bool) -> inge
     error = None
     camera_error = None
     answered = False
+    # Read but not stored. It is asked again, so the provider's position must not move on.
+    is_dropped = False
 
     if telemetry:
         try:
@@ -117,6 +119,7 @@ def _look(connection: PrinterObserver, *, telemetry: bool, camera: bool) -> inge
             error = _safe_message(failure)
             answered = True
             observation = None
+            is_dropped = True
 
     resume = getattr(connection, "resume_state", None)
 
@@ -129,8 +132,7 @@ def _look(connection: PrinterObserver, *, telemetry: bool, camera: bool) -> inge
         asked_telemetry=telemetry,
         asked_camera=camera,
         answered=answered,
-        # A failed round is asked again, so the provider's position does not move on.
-        resume_state=resume() if resume is not None and observation is not None else {},
+        resume_state=resume() if resume is not None and telemetry and not is_dropped else {},
     )
 
 

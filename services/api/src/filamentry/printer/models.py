@@ -130,6 +130,8 @@ class Job(IdMixin, CreatedMixin, Base):
     printer_id: Mapped[UUID] = mapped_column(ForeignKey("printer_printers.id"))
     external_id: Mapped[str | None]
     occurrence: Mapped[int]
+    # The provider's own count, see ``PrinterObservation.print_number``.
+    print_number: Mapped[int | None]
     label: Mapped[str | None]
     nominal_duration_s: Mapped[int | None]
     payload_sha256: Mapped[str | None]

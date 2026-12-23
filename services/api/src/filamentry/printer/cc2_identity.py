@@ -6,14 +6,16 @@ another name was seen. Then, or when no print is known yet, the app waits for a 
 says anything about a print: a guess would cut one print in two, or join two different ones.
 
 Names are compared within one connection only. What proves that the last reported print is over is
-also remembered over a lost connection and a restart of the app.
+also remembered over a lost connection, a failed look and a restart of the app. Only when the app
+cannot store a look is such a proof lost with it. Each proof starts a new print number, so the rest
+of the app keeps two prints apart when neither has a name.
 """
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from filamentry.printer.cc2_protocol import number
+from filamentry.printer.cc2_protocol import number, whole_number
 from filamentry.printer.cc2_status import (
     ACTIVE,
     OUTCOMES,
@@ -25,8 +27,8 @@ from filamentry.printer.contracts import ObservedJob, PrinterStatus
 
 # ASSUMPTION(cc2-name-wait): the name follows within a minute after printing starts, or after the
 # end of a print. A print without one after that is followed as an unnamed print.
-# Known limit: a print that was waited for starts, for the app, when the wait is over. When its
-# progress is still 1% or less by then, its stored duration misses the time before.
+# A print that was waited for starts, for the app, when the wait is over, so its start was not seen
+# and its duration stays unknown.
 _NAME_WAIT = timedelta(seconds=60)
 
 # A printer may correct its progress a little. A larger step back is another print.
@@ -58,6 +60,9 @@ _UNPROVEN_END = Identity(
 @dataclass(frozen=True)
 class IdentifiedSnapshot(Snapshot):
     identity: Identity
+    # Both as in ``PrinterObservation``.
+    print_number: int
+    start_unseen: bool
 
 
 def _is_same(one: ObservedJob, other: ObservedJob) -> bool | None:
@@ -88,12 +93,17 @@ class PrintIdentity:
         self._is_another = state.get("print_is_another") == 1
         self._has_ended = state.get("print_has_ended") == 1
         self._progress = number(state.get("print_progress"), 0, 100)
+        self._print_number = whole_number(state.get("print_number")) or 0
+        # Its first statuses did not say which print it was.
+        self._start_unseen = state.get("print_start_unseen") == 1
 
     def resume_state(self) -> dict[str, str | int]:
         """Without the name: after a gap, only the printer can say which print it is."""
         state: dict[str, str | int] = {
             "print_is_another": int(self._is_another),
             "print_has_ended": int(self._has_ended),
+            "print_number": self._print_number,
+            "print_start_unseen": int(self._start_unseen),
         }
 
         if self._progress is not None:
@@ -107,10 +117,14 @@ class PrintIdentity:
         self._nameless_since = None
 
     def identified(self, snapshot: Snapshot) -> IdentifiedSnapshot:
+        identity = self._identify(snapshot)
+
         return IdentifiedSnapshot(
             received_at=snapshot.received_at,
             fields=snapshot.fields,
-            identity=self._identify(snapshot),
+            identity=identity,
+            print_number=self._print_number,
+            start_unseen=self._start_unseen,
         )
 
     def note_doubt(self, snapshot: Snapshot) -> None:
@@ -153,6 +167,10 @@ class PrintIdentity:
         seen = named_job(snapshot.fields)
 
         if self._says_which(seen):
+            # Another name right after the last one: this print was not waited for.
+            if self._known is not None and not _is_same(self._known, seen):
+                self._start_unseen = False
+
             job = self._completed(seen)
             # Without the duration: that belongs to one status, and tells nothing about the next.
             self._known = ObservedJob(external_id=job.external_id, label=job.label)
@@ -166,6 +184,7 @@ class PrintIdentity:
 
         # Preparing can take long, and ends by itself.
         if self._is_name_awaited(snapshot) or snapshot.status is PrinterStatus.PREPARING:
+            self._start_unseen = True
             return _AWAITS_NAME
 
         return Identity(job=_NAMELESS if self._is_another else None)
@@ -181,6 +200,8 @@ class PrintIdentity:
         self._is_another = True
         self._has_ended = False
         self._progress = None
+        self._print_number += 1
+        self._start_unseen = False
 
     # The end
 

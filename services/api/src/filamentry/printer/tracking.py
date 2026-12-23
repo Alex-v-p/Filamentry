@@ -79,6 +79,12 @@ def _is_same_job(job: Job, seen: ObservedJob, observation: PrinterObservation) -
     if job.external_id is not None and seen.external_id is not None:
         return job.external_id == seen.external_id
 
+    numbers = (job.print_number, observation.print_number)
+
+    # The provider saw one print end and another begin, whatever they are called.
+    if None not in numbers and numbers[0] != numbers[1]:
+        return False
+
     if job.label != seen.label:
         return False
 
@@ -101,6 +107,9 @@ def _update_job(job: Job, seen: ObservedJob | None, observation: PrinterObservat
         job.expected_finish_at = observation.observed_at + timedelta(
             seconds=observation.remaining_s.value
         )
+
+    if observation.print_number is not None:
+        job.print_number = observation.print_number
 
     if seen is not None:
         job.derived_start_at = _derived_start(seen, observation) or job.derived_start_at
@@ -200,14 +209,14 @@ def _start(
     session.flush()
 
     progress = observation.progress_pct.value
-    joined_late = progress is not None and progress > 1
+    is_part_way = progress is not None and progress > 1
 
     # Without an ID the name is all there is. With one, the same ID showing up part way is more
     # likely one print that a wrong "idle" cut in two than a second print.
     repeats_previous = previous_job is not None and (
         previous_job.label == seen.label
         if seen.external_id is None
-        else joined_late and previous_job.external_id == seen.external_id
+        else is_part_way and previous_job.external_id == seen.external_id
     )
     attempt = Attempt(
         printer_id=printer.id,
@@ -217,7 +226,7 @@ def _start(
         label=seen.label,
         simulated=printer.simulated,
         started_at=observation.observed_at,
-        joined_late=joined_late,
+        joined_late=is_part_way or observation.start_unseen,
         possible_duplicate=repeats_previous,
     )
     session.add(attempt)

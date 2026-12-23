@@ -120,6 +120,8 @@ class Cc2Observer:
             self._channel_reading(),
             (*self._diagnostics(), *remarks),
             is_job_decided=identity.is_decided,
+            print_number=snapshot.print_number,
+            start_unseen=snapshot.start_unseen,
         )
 
     def fetch_frame(self) -> CameraFrame | None:

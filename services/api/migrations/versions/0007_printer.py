@@ -100,6 +100,7 @@ def upgrade() -> None:
         sa.Column("printer_id", sa.Uuid(), nullable=False),
         sa.Column("external_id", sa.String(), nullable=True),
         sa.Column("occurrence", sa.Integer(), nullable=False),
+        sa.Column("print_number", sa.Integer(), nullable=True),
         sa.Column("label", sa.String(), nullable=True),
         sa.Column("nominal_duration_s", sa.Integer(), nullable=True),
         sa.Column("payload_sha256", sa.String(), nullable=True),

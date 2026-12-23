@@ -175,6 +175,8 @@ def observation(
     extra_diagnostics: tuple[str, ...] = (),
     *,
     is_job_decided: bool = True,
+    print_number: int | None = None,
+    start_unseen: bool = False,
 ) -> PrinterObservation:
     """``is_job_decided``: False while nobody can say which print this is. Then the status is
     unknown to the rest of the app, so that it neither ends nor starts a print."""
@@ -207,6 +209,8 @@ def observation(
         ),
         raw_status=_raw_status(fields),
         job=job,
+        print_number=print_number,
+        start_unseen=start_unseen,
         progress_pct=progress,
         remaining_s=remaining,
         nozzle_c=_reading(number(fields.get(("extruder", "temperature")), -50, 600), at),
