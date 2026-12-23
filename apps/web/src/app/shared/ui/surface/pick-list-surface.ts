@@ -2,7 +2,7 @@ import { Component, Signal } from '@angular/core';
 
 import { injectSurface } from './open-surface';
 import { PickList } from './pick-list';
-import { PickListCreate, PickListState } from './pick-list-types';
+import { PickListClosing, PickListCreate, PickListState } from './pick-list-types';
 import { SurfaceFrame } from './surface-frame';
 import { SurfaceOpener, SurfaceRef } from './surface-types';
 
@@ -31,6 +31,8 @@ export interface PickListOptions<Value> {
 
   create?: PickListCreate;
 
+  closing?: PickListClosing;
+
   retry?: () => void;
 }
 
@@ -54,7 +56,9 @@ export type PickResult<Value> = { picked: Value } | { created: string };
         [create]="surface.data.create ?? null"
         (picked)="surface.close({ picked: $event })"
         (created)="surface.close({ created: $event })"
+        [closing]="surface.data.closing ?? null"
         (retried)="surface.data.retry?.()"
+        (closingChosen)="chooseClosing()"
       />
     </app-surface-frame>
   `,
@@ -66,6 +70,11 @@ class PickListSurface<Value> {
     this.surface.data.chosen === undefined ? [] : [this.surface.data.chosen];
 
   protected readonly sameByDefault = Object.is;
+
+  protected chooseClosing(): void {
+    this.surface.close();
+    void this.surface.closed.then(() => this.surface.data.closing?.run());
+  }
 }
 
 /** Opens a list below its field, or as a sheet on a phone. Undefined means the old value stays. */

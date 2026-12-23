@@ -2,7 +2,6 @@
  * TEMPORARY: the sign-in design (D9) is not approved yet. A plain page from the existing
  * controls so that the app can be used; D9 replaces it. Board P10.9 (http) is from D0 and stays.
  */
-import { DOCUMENT } from '@angular/common';
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import { Router } from '@angular/router';
@@ -26,8 +25,6 @@ export class SignInPage {
   private readonly session = inject(SessionStore);
 
   private readonly router = inject(Router);
-
-  private readonly document = inject(DOCUMENT);
 
   protected readonly error = signal<string | null>(null);
 
@@ -57,12 +54,5 @@ export class SignInPage {
     }
 
     this.busy.set(false);
-  }
-
-  protected openSecureAddress(): void {
-    const location = this.document.location;
-
-    // ASSUMPTION(https-address): the same host name, on the usual https port.
-    location.assign(`https://${location.hostname}${location.pathname}${location.search}`);
   }
 }

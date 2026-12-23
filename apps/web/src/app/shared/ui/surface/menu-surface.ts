@@ -12,9 +12,12 @@ export interface MenuOptions {
   origin: HTMLElement;
   entries: readonly MenuEntry[];
 
-  /** Pixels; the default is 260. */
+  /** Pixels; the default is 260, or 300 when one of its steps has fields. */
   width?: number;
 }
+
+/** A step with fields needs more room, also from the menu's first list, so that it doesn't jump. */
+const WIDTH_WITH_FIELDS = 300;
 
 @Component({
   selector: 'app-menu-surface',
@@ -29,6 +32,13 @@ class MenuSurface {
   protected readonly surface = injectSurface<readonly MenuEntry[]>();
 }
 
+function hasFields(entries: readonly MenuEntry[]): boolean {
+  return entries.some(
+    (entry) =>
+      typeof entry === 'object' && 'step' in entry && !!entry.step && 'content' in entry.step,
+  );
+}
+
 /** Opens a menu below its button, or as a sheet on a phone. */
 export function openMenu(surfaces: SurfaceOpener, options: MenuOptions): SurfaceRef<void> {
   return surfaces.open(MenuSurface, {
@@ -36,6 +46,6 @@ export function openMenu(surfaces: SurfaceOpener, options: MenuOptions): Surface
     title: options.title,
     origin: options.origin,
     data: options.entries,
-    width: options.width,
+    width: options.width ?? (hasFields(options.entries) ? WIDTH_WITH_FIELDS : undefined),
   });
 }

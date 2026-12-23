@@ -80,7 +80,6 @@ export function archivedMenu(onDelete: () => void): readonly MenuEntry[] {
 export const VERSIONS_MENU: readonly MenuEntry[] = [
   { text: 'Compare versions', icon: 'compare', unavailable: 'There is only one version' },
   { text: 'Download original', icon: 'upload' },
-  { text: 'Suggest tags', icon: 'ai', unavailable: 'AI is off. Turn it on in Settings.' },
 ];
 
 export const OFFLINE_MENU: readonly MenuEntry[] = [

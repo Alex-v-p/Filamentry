@@ -8,6 +8,7 @@ import {
   SurfaceMain,
   SurfaceOther,
   SurfaceProblem,
+  createSurfaceStep,
   injectSurface,
 } from '../../shared/ui/surface';
 
@@ -257,8 +258,9 @@ export class WeighDemo {
 }
 
 const NOT_SAVED: SurfaceProblem = {
-  title: 'The weight isn’t saved',
-  text: 'Filamentry didn’t answer. Try again.',
+  title: 'No answer. It may have worked.',
+  text: 'Filamentry looks it up as soon as the server answers.',
+  tone: 'no-answer',
 };
 
 /** P3.4: a short form in a dialog. */
@@ -291,4 +293,75 @@ export class CollectionDemo {
   protected readonly surface = injectSurface();
 
   protected readonly id = `collection-demo-${(CollectionDemo.count += 1)}`;
+}
+
+/** A step inside a dialog: the ticks are kept while the name is typed. */
+@Component({
+  selector: 'app-collection-step-demo',
+  imports: [SurfaceFrame, SurfaceMain, SurfaceOther],
+  template: `
+    <app-surface-frame>
+      <div class="col g8" [hidden]="step.isOpen()">
+        @for (name of names(); track name) {
+          <label class="check">
+            <input type="checkbox" />
+            {{ name }}
+          </label>
+        }
+
+        <button type="button" class="btn sm self-start" (click)="step.open()">
+          New collection
+        </button>
+      </div>
+
+      @if (step.isOpen()) {
+        <div class="field">
+          <label [attr.for]="id">Name</label>
+
+          <div class="input">
+            <input data-surface-step-focus [id]="id" [value]="typed()" (input)="type($event)" />
+          </div>
+        </div>
+      }
+
+      @if (step.isOpen()) {
+        <button surfaceOther type="button" class="btn" (click)="step.back()">Cancel</button>
+      }
+
+      @if (step.isOpen()) {
+        <button surfaceMain type="button" class="btn pri" (click)="create()">Create</button>
+      } @else {
+        <button surfaceMain type="button" class="btn pri" (click)="surface.close()">Add</button>
+      }
+    </app-surface-frame>
+  `,
+})
+export class CollectionStepDemo {
+  protected readonly surface = injectSurface();
+
+  protected readonly names = signal(['Desk', 'Workshop']);
+
+  protected readonly typed = signal('');
+
+  protected readonly id = 'collection-step-demo-name';
+
+  protected readonly step = createSurfaceStep({
+    title: 'New collection',
+    sentence: () => (this.typed().trim() ? 'The new collection isn’t saved.' : null),
+    discard: () => this.typed.set(''),
+  });
+
+  protected type(event: Event): void {
+    this.typed.set((event.target as HTMLInputElement).value);
+  }
+
+  protected create(): void {
+    const name = this.typed().trim();
+
+    if (name) {
+      this.names.update((all) => [...all, name]);
+    }
+
+    this.step.done();
+  }
 }

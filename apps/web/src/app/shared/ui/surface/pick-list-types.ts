@@ -30,6 +30,21 @@ export type PickListState<Value> =
   | { status: 'failed'; text: string }
   | { status: 'ready'; options: readonly PickOption<Value>[] };
 
+/**
+ * A last row under the list, also when options stand above it: "No spool of your own fits." /
+ * "The sample spools aren’t offered." with "Add spool" (P12.29).
+ */
+export interface PickListClosing {
+  text: string;
+
+  detail: string;
+
+  actionLabel: string;
+
+  /** Runs after the list has closed. */
+  run: () => void;
+}
+
 /** Offers to add what was typed, only where that makes sense (P2.8). */
 export interface PickListCreate {
   /** 'No collection called “garden”' */

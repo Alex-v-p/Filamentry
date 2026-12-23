@@ -2,6 +2,7 @@ import { Component, ElementRef, input, output, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { Icon } from '../../shared/ui/icon/icon';
+import { Tooltip } from '../../shared/ui/surface/tooltip';
 import { AlertsBell } from './alerts-bell';
 import { BrandMark } from './brand-mark';
 import type { Destination } from './page-info';
@@ -18,7 +19,7 @@ const NAVIGATION: readonly { destination: Destination; label: string; path: stri
 /** The desktop header, from 900 px. It scrolls away with the page. */
 @Component({
   selector: 'app-header',
-  imports: [AlertsBell, BrandMark, Icon, RouterLink, ShellSearchField],
+  imports: [AlertsBell, BrandMark, Icon, RouterLink, ShellSearchField, Tooltip],
   templateUrl: './header.html',
   host: { class: 'block' },
 })
@@ -31,6 +32,9 @@ export class Header {
   readonly status = input.required<PrinterStatus>();
 
   readonly alerts = input.required<number | null>();
+
+  /** Failures that gave no number because failures are muted. */
+  readonly mutedFailures = input(0);
 
   /** A search in the field makes it wider. */
   readonly searching = input(false);

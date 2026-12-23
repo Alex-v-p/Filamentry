@@ -28,6 +28,25 @@ describe('DemoStrip', () => {
     expect((fixture.nativeElement as HTMLElement).querySelector('.demo')).not.toBeNull();
   });
 
+  it('asks again every 30 s, so that the words follow the server', async () => {
+    vi.useFakeTimers();
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+
+    const fixture = TestBed.createComponent(DemoStrip);
+    const http = TestBed.inject(HttpTestingController);
+
+    TestBed.tick();
+    http.expectOne('/api/v1/system/info').flush({ demo: true });
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    http.expectOne('/api/v1/system/info').flush({ demo: false });
+    TestBed.tick();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('.demo')).toBeNull();
+  });
+
   it('stays when the read after a reconnect fails, and follows the next answer', async () => {
     vi.useFakeTimers();
 

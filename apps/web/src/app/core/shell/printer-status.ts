@@ -14,6 +14,12 @@ export interface LastPrint {
 
   name: string | null;
 
+  /**
+   * False when the end happened while there was no contact: `endedAt` is then only when it was
+   * found out, and the words say "before". Left out means it was seen.
+   */
+  endSeen?: boolean;
+
   /** A failure stays on screen until its alert is handled. */
   alertHandled: boolean;
 }
@@ -55,13 +61,13 @@ export interface PrinterStatus {
   title: string;
 
   detail: string | null;
+
+  /** The print's name when the second line shows it: it may be cut, so it is also a tooltip. */
+  printName?: string;
 }
 
 export interface PrinterStatusInput {
   serverReachable: boolean;
-
-  /** When the server last answered; used if the printer itself was never heard. */
-  serverSeenAtMs: number | null;
 
   /** `null` while no printer is set up, `undefined` until that is known. */
   snapshot: PrinterSnapshot | null | undefined;
@@ -73,13 +79,12 @@ export function printerStatus(input: PrinterStatusInput): PrinterStatus {
   const { snapshot, nowMs } = input;
 
   if (!input.serverReachable) {
-    const seenAt = snapshot?.lastStatusAt ?? toIso(input.serverSeenAtMs);
-
-    return statusUnknown(seenAt);
+    // Only what the printer itself sent counts, never when the server last answered.
+    return statusUnknown(snapshot?.lastStatusAt ?? null, nowMs);
   }
 
   if (snapshot === undefined) {
-    return status('loading', 'printer', '', null);
+    return status('loading', 'printer', 'Loading', 'one moment');
   }
 
   if (snapshot === null) {
@@ -93,7 +98,7 @@ export function printerStatus(input: PrinterStatusInput): PrinterStatus {
   const pausedUntil = parseInstant(snapshot.watchingPausedUntil);
 
   if (pausedUntil !== null && pausedUntil > nowMs) {
-    const until = formatTime(snapshot.watchingPausedUntil);
+    const until = timeOrDate(snapshot.watchingPausedUntil, nowMs);
 
     return status('active', 'camoff', 'Not watching', `paused until ${until}`);
   }
@@ -105,7 +110,7 @@ export function printerStatus(input: PrinterStatusInput): PrinterStatus {
   }
 
   if (nowMs - heardAt > STALE_AFTER_MS || !snapshot.hasFreeConnection) {
-    return statusUnknown(snapshot.lastStatusAt);
+    return statusUnknown(snapshot.lastStatusAt, nowMs);
   }
 
   return currentPrint(snapshot) ?? lastPrint(snapshot.lastPrint, nowMs);
@@ -120,8 +125,10 @@ function status(
   return { kind, link: '/printer', icon, title, detail };
 }
 
-function statusUnknown(seenAt: string | null): PrinterStatus {
-  return status('unknown', 'q', 'Status unknown', `last seen ${formatTime(seenAt) ?? 'unknown'}`);
+function statusUnknown(seenAt: string | null, nowMs: number): PrinterStatus {
+  const seen = timeOrDate(seenAt, nowMs);
+
+  return status('unknown', 'q', 'Status unknown', seen && `last seen ${seen}`);
 }
 
 function currentPrint(snapshot: PrinterSnapshot): PrinterStatus | null {
@@ -130,7 +137,7 @@ function currentPrint(snapshot: PrinterSnapshot): PrinterStatus | null {
       return status('unknown', 'q', 'State unknown', 'code not recognised');
 
     case 'preparing':
-      return status('active', 'clock', 'Preparing', snapshot.printName ?? 'name unknown');
+      return named(status('active', 'clock', 'Preparing', null), snapshot.printName);
 
     case 'printing':
       return printing(snapshot);
@@ -141,6 +148,13 @@ function currentPrint(snapshot: PrinterSnapshot): PrinterStatus | null {
     default:
       return null;
   }
+}
+
+/** Puts the print's name on the second line. */
+function named(base: PrinterStatus, name: string | null): PrinterStatus {
+  return name === null
+    ? { ...base, detail: 'name unknown' }
+    : { ...base, detail: name, printName: name };
 }
 
 function printing(snapshot: PrinterSnapshot): PrinterStatus {
@@ -165,34 +179,49 @@ function lastPrint(print: LastPrint | null, nowMs: number): PrinterStatus {
     return status('idle', 'printer', 'Idle', null);
   }
 
-  const time = formatTime(print.endedAt);
-  const name = print.name ?? 'name unknown';
+  const time = timeOrDate(print.endedAt, nowMs);
+  const isSeen = print.endSeen ?? true;
   const isRecent = nowMs - endedAt < RESULT_SHOWN_FOR_MS;
 
   if (print.result === 'failed' && !print.alertHandled) {
-    return status('active', 'warn', 'Print failed', `at ${time}`);
+    return status('active', 'warn', 'Print failed', `${endedWord(print, nowMs)} ${time}`);
   }
 
   if (isRecent && print.result === 'finished') {
-    return status('active', 'check', `Finished ${time}`, name);
+    return isSeen
+      ? named(status('active', 'check', `Finished ${time}`, null), print.name)
+      : status('active', 'check', 'Finished', `before ${time}`);
   }
 
   if (isRecent && print.result === 'cancelled') {
-    return status('active', 'x', `Cancelled ${time}`, name);
+    return isSeen
+      ? named(status('active', 'x', `Cancelled ${time}`, null), print.name)
+      : status('active', 'x', 'Cancelled', `before ${time}`);
   }
 
   if (isRecent && print.result === 'unknown') {
     return status('unknown', 'q', 'Ended, result unknown', `after ${time}`);
   }
 
-  const isToday = localDay(print.endedAt) === localDay(toIso(nowMs));
+  return status('idle', 'printer', 'Idle', `last print ended ${idleWord(print)}${time}`);
+}
 
-  return status(
-    'idle',
-    'printer',
-    'Idle',
-    `last print ended ${isToday ? time : weekdayDate(endedAt)}`,
-  );
+/** Nobody knows when a print with an unknown result ended: only that it was after this moment. */
+function idleWord(print: LastPrint): string {
+  if (print.result === 'unknown') {
+    return 'after ';
+  }
+
+  return (print.endSeen ?? true) ? '' : 'before ';
+}
+
+/** The word in front of the moment a failed print ended. */
+function endedWord(print: LastPrint, nowMs: number): string {
+  if (!(print.endSeen ?? true)) {
+    return 'before';
+  }
+
+  return isSameDay(print.endedAt, nowMs) ? 'at' : 'on';
 }
 
 const WEEKDAY_DATE = new Intl.DateTimeFormat('en-GB', {
@@ -202,15 +231,25 @@ const WEEKDAY_DATE = new Intl.DateTimeFormat('en-GB', {
   month: 'short',
 });
 
-/** `"Fri 16 Jan"` */
-function weekdayDate(milliseconds: number): string {
+/** `"18:36"` today, `"Fri 16 Jan"` on another day; null when there is no such moment. */
+function timeOrDate(value: string | null, nowMs: number): string | null {
+  const instant = parseInstant(value);
+
+  if (instant === null) {
+    return null;
+  }
+
+  if (isSameDay(value, nowMs)) {
+    return formatTime(value);
+  }
+
   const parts = Object.fromEntries(
-    WEEKDAY_DATE.formatToParts(milliseconds).map((part) => [part.type, part.value]),
+    WEEKDAY_DATE.formatToParts(instant).map((part) => [part.type, part.value]),
   );
 
   return `${parts['weekday']} ${parts['day']} ${parts['month']}`;
 }
 
-function toIso(milliseconds: number | null): string | null {
-  return milliseconds === null ? null : new Date(milliseconds).toISOString();
+function isSameDay(value: string | null, nowMs: number): boolean {
+  return localDay(value) === localDay(new Date(nowMs).toISOString());
 }
