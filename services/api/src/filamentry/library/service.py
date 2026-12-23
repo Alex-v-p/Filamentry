@@ -6,8 +6,10 @@ The work lives in the files of this module; this is the one door to it.
 from filamentry.library.bulk import bulk_collections, bulk_tags
 from filamentry.library.catalogue import (
     ModelDetails,
+    added_model_item,
     create_model,
     mark_opened,
+    record_model_added,
     set_archived,
     set_description,
     set_favourite,
@@ -46,6 +48,7 @@ from filamentry.library.revisions import (
     revision_refs,
     set_preferred,
     update_revision,
+    values_changed_by_fit,
 )
 from filamentry.library.search import search
 from filamentry.library.sources import (
@@ -57,17 +60,16 @@ from filamentry.library.sources import (
     saved_elsewhere,
     update_source,
 )
-from filamentry.library.tags import (
+from filamentry.library.tag_suggestions import (
     DecidedSuggestion,
     SuggestionOutcome,
-    add_tag,
+    close_suggestion,
     decide_tag,
     decided_suggestions,
-    is_same_tag,
-    remove_tag,
-    set_tag_lock,
+    is_as_accepted,
     suggest_tag,
 )
+from filamentry.library.tags import add_tag, is_same_tag, remove_tag, set_tag_lock
 from filamentry.library.undo_values import description_value, revision_unused, tag_value
 
 __all__ = [
@@ -80,15 +82,18 @@ __all__ = [
     "add_revision",
     "add_source",
     "add_tag",
+    "added_model_item",
     "attach_file",
     "bulk_collections",
     "bulk_tags",
+    "close_suggestion",
     "create_model",
     "decide_tag",
     "decided_suggestions",
     "description_value",
     "find_source",
     "hold_file",
+    "is_as_accepted",
     "is_same_tag",
     "link_only_matches",
     "lock_models_of_prints",
@@ -101,6 +106,7 @@ __all__ = [
     "record_fit",
     "record_geometry",
     "record_imported_print",
+    "record_model_added",
     "record_parse_problem",
     "record_prints",
     "recorded_as_demo",
@@ -127,4 +133,5 @@ __all__ = [
     "update_part",
     "update_revision",
     "update_source",
+    "values_changed_by_fit",
 ]

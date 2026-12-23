@@ -37,7 +37,6 @@ class ControlValues(BaseModel):
     background_expiry_s: Annotated[int, Field(ge=60, le=MAX_DURATION_S)]
     detection_sensitivity: Sensitivity
     detection_persistence_s: Annotated[int, Field(ge=0, le=900)]
-    detection_interval_s: Annotated[int, Field(ge=5, le=600)]
 
 
 class ControlsOut(ControlValues, FromRecord):
@@ -115,6 +114,10 @@ class ProposalOut(FromRecord):
     status: ProposalStatus
     automatic: bool
     accepted_value: dict[str, Any] | None
+    # Accepted while the model had this tag already, as it is written there: nothing was added, so
+    # there is nothing to undo. ``message`` is what to show for it.
+    existing_tag: str | None
+    message: str | None = None
     correlation_id: str
     created_at: UtcInstant
     decided_at: UtcInstant | None
@@ -155,6 +158,8 @@ class DecisionResult(BaseModel):
     status: ProposalStatus | None
     error_code: str | None = None
     error: str | None = None
+    # Accepted, but the model had the tag already: what to show, without an undo.
+    message: str | None = None
 
 
 class DecisionResults(BaseModel):

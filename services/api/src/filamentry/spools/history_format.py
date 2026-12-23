@@ -7,7 +7,7 @@ from string.templatelib import Template
 from uuid import UUID
 
 from filamentry.activity.contracts import Actor, ActorType, LinkedItem, Wording
-from filamentry.activity.sentences import moment, shortened
+from filamentry.activity.sentences import amount, moment, shortened
 from filamentry.core.clock import local_timezone, utc_now
 from filamentry.spools.contracts import SlotKind
 from filamentry.spools.models import Spool
@@ -38,14 +38,6 @@ def spool_item(
 
 
 # --- Grams and prices -----------------------------------------------------------------------------
-
-
-def amount(grams: Decimal) -> str:
-    """The stored value: ``12.7 g``, ``1,209 g``, ``−2 g``. Never rounded."""
-    text = f"{abs(grams):,f}"
-    text = text.rstrip("0").rstrip(".") if "." in text else text
-
-    return f"{'−' if grams < 0 else ''}{text} g"
 
 
 def known_amount(grams: Decimal | None) -> str:

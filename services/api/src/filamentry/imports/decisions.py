@@ -10,11 +10,10 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.activity.contracts import Actor
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
-from filamentry.imports import filing, manual, parts, plate_choice, plates
+from filamentry.imports import filing, history_changes, manual, parts, plate_choice, plates
 from filamentry.imports.attaching import QuestionKind, attach, attach_to_new_model, finish_record
 from filamentry.imports.known_parts import holds_newer_revision
 from filamentry.imports.linking import (
@@ -92,19 +91,9 @@ def _parsed(record: ImportRecord) -> ParsedFile:
 
 
 def _close(session: Session, actor: Actor, record: ImportRecord) -> None:
+    """An answer has no entry of its own: the history says what it added or changed."""
     record.finished_at = utc_now()
     finish_record(session, record, actor)
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=actor,
-            action="import.confirmed",
-            target_type="import",
-            target_id=record.id,
-            target_label=record.file_name,
-            summary=f"Confirmed where “{record.file_name}” belongs",
-        ),
-    )
 
 
 def choose_owner_of_file(
@@ -126,6 +115,7 @@ def choose_owner_of_file(
         return record
 
     parsed = _parsed(record)
+    before = history_changes.state_of(session, chosen_model_id)
     record.question = None
 
     if plate_id is not None:
@@ -147,6 +137,7 @@ def choose_owner_of_file(
         attach_to_new_model(session, record, parsed, actor)
 
     _close(session, actor, record)
+    history_changes.record_file_answer(session, actor, record, before)
 
     return record
 
@@ -201,6 +192,7 @@ def decide_revision(
         session.get(SlicerProject, UUID(question["project_id"])) if question["project_id"] else None
     )
     target = record.target_revision_id
+    before = history_changes.state_of(session, model_id)
     record.question = None
 
     is_older_file = project is not None and went_on_since(session, project, record)
@@ -223,6 +215,13 @@ def decide_revision(
         )
 
     _close(session, actor, record)
+    history_changes.record_file_answer(
+        session,
+        actor,
+        record,
+        before,
+        is_new_part_or_revision=action is not RevisionAction.SAME,
+    )
 
     return record
 
@@ -322,6 +321,7 @@ def confirm_parts(
 
     project = session.get_one(SlicerProject, record.project_id)
     asked = _asked_about(session, record, question)
+    before = history_changes.state_of(session, project.model_id)
 
     if one_part:
         revision_id = parts.single_part_revision(session, actor, project.model_id)
@@ -341,6 +341,7 @@ def confirm_parts(
     record.question = None
     record.reason = None
     _close(session, actor, record)
+    history_changes.record_parts_answer(session, actor, project, before)
 
     return record
 

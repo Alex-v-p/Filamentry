@@ -15,7 +15,6 @@ from tests.test_spools_support import (
     PRINT_TIMES,
     add_spool,
     balance,
-    count_events,
     hold,
     reserve,
     settle,
@@ -53,7 +52,6 @@ def test_linking_a_settled_attempt_closes_the_reservation_once(
 
     assert balance(session, black_b) == (114, 0, 114)
     assert states(session, planned_run) == [ReservationState.CONSUMED]
-    assert count_events(session, "reservation.closed") == 1
 
 
 def test_undoing_a_link_restores_the_reservation_and_keeps_the_usage(
@@ -67,7 +65,6 @@ def test_undoing_a_link_restores_the_reservation_and_keeps_the_usage(
     assert balance(session, black_b) == (114, 100, 14)
     assert states(session, planned_run) == [ReservationState.HELD]
     assert spools.attempt_usage(session, attempt_id).planned_run_id is None
-    assert count_events(session, "reservation.restored") == 1
 
 
 def test_a_link_cannot_be_undone_when_the_filament_is_promised_elsewhere(

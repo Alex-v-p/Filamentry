@@ -101,9 +101,7 @@ def _trial_out(session: SessionDep, trial: Trial) -> TrialOut:
 
 
 @router.post("/trials", status_code=201)
-def create_trial(
-    body: TrialCreate, session: SessionDep, actor: OwnerDep, key: IdempotencyKey
-) -> TrialOut:
+def create_trial(body: TrialCreate, session: SessionDep, key: IdempotencyKey) -> TrialOut:
     return run_once(
         session,
         scope="ai.trials",
@@ -114,7 +112,6 @@ def create_trial(
             session,
             trials.create(
                 session,
-                actor,
                 body.name,
                 body.interval_s,
                 body.sensitivity,

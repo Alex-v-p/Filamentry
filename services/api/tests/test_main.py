@@ -25,7 +25,8 @@ def test_unknown_routes_use_the_problem_format() -> None:
     response = TestClient(create_app()).get("/api/v1/nothing-here")
 
     assert response.status_code == 404
-    assert response.json()["code"] == "not_found"
+    # Never the code of a deleted record.
+    assert response.json()["code"] == "unknown_route"
 
 
 def test_a_client_cannot_write_text_into_the_correlation_id() -> None:

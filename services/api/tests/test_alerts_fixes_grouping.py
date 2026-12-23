@@ -12,7 +12,7 @@ from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import AlertCategory, AlertKind, VisitForecast
 from filamentry.alerts.models import Incident
 from filamentry.core.errors import InvalidInputError
-from tests.test_alerts_support import at, signal
+from tests.test_alerts_support import at, close_by_owner, signal
 
 pytestmark = pytest.mark.postgres
 
@@ -35,7 +35,7 @@ def _only_incident(session: Session) -> Incident:
 
 def test_a_late_forecast_opens_no_second_alert_after_the_owner_closed_it(session: Session) -> None:
     alerts.report_visit(session, _forecast(5, 150))
-    inbox.close(session, OWNER, _only_incident(session).id)
+    close_by_owner(session, _only_incident(session).id)
 
     alerts.report_visit(session, _forecast(3, 170))
 
@@ -59,7 +59,7 @@ def test_a_late_finding_after_the_owner_closed_a_moved_finish_opens_nothing(
 ) -> None:
     attempt_id = uuid4()
     alerts.report(session, signal(AlertCategory.FINISH_SHIFTED, 5, attempt_id=attempt_id))
-    inbox.close(session, OWNER, _only_incident(session).id)
+    close_by_owner(session, _only_incident(session).id)
 
     late = alerts.report(session, signal(AlertCategory.FINISH_SHIFTED, 3, attempt_id=attempt_id))
 
@@ -69,7 +69,7 @@ def test_a_late_finding_after_the_owner_closed_a_moved_finish_opens_nothing(
 
 def test_a_forecast_that_moves_seconds_leaves_a_closed_alert_closed(session: Session) -> None:
     alerts.report_visit(session, _forecast(1, 150))
-    inbox.close(session, OWNER, _only_incident(session).id)
+    close_by_owner(session, _only_incident(session).id)
 
     for step in range(2, 6):
         alerts.report_visit(session, _forecast(step, 150 + step / 60))
@@ -85,7 +85,7 @@ def test_a_forecast_that_moves_seconds_leaves_a_closed_alert_closed(session: Ses
 
 def test_a_short_return_does_not_end_an_outage_the_owner_closed(session: Session) -> None:
     first = alerts.report(session, signal(CAMERA, 0, key="camera:a"))
-    inbox.close(session, OWNER, first.incident_id)
+    close_by_owner(session, first.incident_id)
 
     # Back for a few seconds, then lost again: the first one was never seen to end.
     alerts.recovering(session, "camera:a", at(2))

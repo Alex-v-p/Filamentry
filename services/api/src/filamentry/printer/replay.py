@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 
+from filamentry.alerts.contracts import CameraProblem
 from filamentry.core.clock import utc_now
 from filamentry.core.signals import Provenance, Reading, SignalState
 from filamentry.printer import bounded_http
@@ -30,6 +31,12 @@ from filamentry.printer.contracts import (
 
 LAST_STEP = 12
 BENCH_RECORDING = "bench"
+
+# What the recording calls the problems on its pictures.
+_CAMERA_PROBLEMS = {
+    "possible_extrusion_failure": CameraProblem.LOOSE_STRANDS,
+    "possible_lift": CameraProblem.LIFTED_CORNER,
+}
 
 BENCH_DESCRIPTION = ProviderDescription(
     provider="replay",
@@ -217,6 +224,7 @@ class ReplayBench:
                 observed_at=datetime.fromisoformat(event["observed_at"]),
                 detail=event["message"],
                 score=event.get("score"),
+                problem=_CAMERA_PROBLEMS.get(event.get("kind", "")),
             )
             for event in events
             if event["source"] == "camera_fixture"

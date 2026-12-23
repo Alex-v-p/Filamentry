@@ -13,7 +13,7 @@ from filamentry.alerts import service as alerts
 from filamentry.alerts.config import get_alert_settings
 from filamentry.alerts.contracts import AlertCategory, AlertKind, VisitForecast
 from filamentry.alerts.models import Incident, Period
-from tests.test_alerts_support import at, signal
+from tests.test_alerts_support import at, close_by_owner, signal
 
 pytestmark = pytest.mark.postgres
 
@@ -153,7 +153,7 @@ def test_a_visit_moving_out_of_its_window_is_one_alert(session: Session) -> None
 def test_a_closed_visit_alert_stays_closed_until_the_forecast_changes(session: Session) -> None:
     alerts.report_visit(session, _forecast(1, 150))
     (incident,) = session.scalars(select(Incident)).all()
-    inbox.close(session, OWNER, incident.id)
+    close_by_owner(session, incident.id)
 
     alerts.report_visit(session, _forecast(2, 150))
     alerts.report_visit(session, _forecast(3, 150))
@@ -171,7 +171,7 @@ def test_a_finish_that_moves_again_reopens_the_closed_alert(session: Session) ->
     attempt_id = uuid4()
     shifted = AlertCategory.FINISH_SHIFTED
     first = alerts.report(session, signal(shifted, 0, attempt_id=attempt_id))
-    inbox.close(session, OWNER, first.incident_id)
+    close_by_owner(session, first.incident_id)
 
     again = alerts.report(session, signal(shifted, 5, attempt_id=attempt_id))
 
@@ -181,7 +181,7 @@ def test_a_finish_that_moves_again_reopens_the_closed_alert(session: Session) ->
 
 def test_an_outage_after_one_the_owner_closed_is_a_new_alert(session: Session) -> None:
     first = alerts.report(session, signal(CAMERA, 0, key="camera:a"))
-    inbox.close(session, OWNER, first.incident_id)
+    close_by_owner(session, first.incident_id)
     alerts.resolve(session, "camera:a", at(2))
 
     later = alerts.report(session, signal(CAMERA, 3, key="camera:a"))

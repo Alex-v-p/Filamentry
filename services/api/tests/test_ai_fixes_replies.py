@@ -129,7 +129,7 @@ def test_a_long_trial_lets_other_background_work_go_first(
     frame_count = trials.MAX_ATTEMPTS + 2
 
     with unit_of_work(session_factory) as session:
-        trial = trials.create(session, OWNER, "Synthetic", 30, Sensitivity.NORMAL, 30)
+        trial = trials.create(session, "Synthetic", 30, Sensitivity.NORMAL, 30)
 
         for index in range(frame_count):
             trials.add_frame(session, trial.id, index * 30, None, b"<svg></svg>")

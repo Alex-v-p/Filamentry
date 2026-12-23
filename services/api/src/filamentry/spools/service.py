@@ -15,6 +15,7 @@ from filamentry.spools.catalogue import (
     update_preferences,
     update_spool,
 )
+from filamentry.spools.history import usage as usage_value
 from filamentry.spools.ledger import adjust_spool, explain_balance, spool_ledger
 from filamentry.spools.reservations import replace_reservations, reservations_for_runs
 from filamentry.spools.run_links import link_run, lock_for_settlements, unlink_run
@@ -55,4 +56,5 @@ __all__ = [
     "unlink_run",
     "update_preferences",
     "update_spool",
+    "usage_value",
 ]

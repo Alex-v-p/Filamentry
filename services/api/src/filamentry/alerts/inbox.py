@@ -12,9 +12,8 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import ColumnElement, Interval, and_, case, func, literal, not_, or_, select
 from sqlalchemy.orm import Session
 
-from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor
-from filamentry.alerts import grouping, mutes, service, sources
+from filamentry.activity.contracts import Actor
+from filamentry.alerts import grouping, history, mutes, service, sources
 from filamentry.alerts.contracts import (
     KIND_OF_CATEGORY,
     AlertCategory,
@@ -260,28 +259,6 @@ def _locked(session: Session, incident_id: UUID) -> Incident:
     return incident
 
 
-def _record(
-    session: Session,
-    actor: Actor,
-    incident: Incident,
-    action: str,
-    summary: str,
-    changes: dict[str, object],
-) -> None:
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=actor,
-            action=action,
-            target_type="alert",
-            target_id=incident.id,
-            target_label=incident.title,
-            summary=summary,
-            changes=changes,
-        ),
-    )
-
-
 def set_seen(
     session: Session, actor: Actor, incident_id: UUID, *, seen: bool, shown_new_since: datetime
 ) -> None:
@@ -301,14 +278,7 @@ def set_seen(
     incident.handled_by_answer = False
     incident.handled_at = utc_now() if seen else None
     session.flush()
-    _record(
-        session,
-        actor,
-        incident,
-        "alert.seen" if seen else "alert.marked_new",
-        "An alert was marked as seen." if seen else "An alert was marked as new.",
-        {"seen": {"from": not seen, "to": seen}},
-    )
+    history.seen_changed(session, actor, incident, seen=seen)
 
 
 def mark_all_seen(session: Session, actor: Actor, *, as_of: datetime) -> int:
@@ -331,16 +301,7 @@ def mark_all_seen(session: Session, actor: Actor, *, as_of: datetime) -> int:
     session.flush()
 
     if changed:
-        activity.record(
-            session,
-            ActivityEvent(
-                actor=actor,
-                action="alerts.all_seen",
-                target_type="alert",
-                target_id=None,
-                summary=f"{len(changed)} alerts were marked as seen.",
-            ),
-        )
+        history.all_seen(session, actor, changed)
 
     return len(changed)
 
@@ -372,6 +333,7 @@ def answer(session: Session, actor: Actor, incident_id: UUID, *, value: str | No
         )
 
     previous = incident.answer
+    was_new = incident.handled_at is None
 
     if previous == value:
         return
@@ -393,31 +355,7 @@ def answer(session: Session, actor: Actor, incident_id: UUID, *, value: str | No
         _close_by_owner(incident)
 
     session.flush()
-    _record(
-        session,
-        actor,
-        incident,
-        "alert.answered",
-        "A possible problem was answered. The print was not changed.",
-        {"answer": {"from": previous, "to": value}},
-    )
-
-
-def close(session: Session, actor: Actor, incident_id: UUID) -> None:
-    """The owner closes an alert. When the problem ended stays unknown if nobody saw it."""
-    incident = _locked(session, incident_id)
-
-    if incident.resolved_at is not None:
-        return
-
-    _close_by_owner(incident)
-    incident.handled_at = incident.handled_at or utc_now()
-    session.flush()
-    _record(
-        session,
-        actor,
-        incident,
-        "alert.resolved",
-        "An alert was closed.",
-        {"open": {"from": True, "to": False}},
+    is_new = incident.handled_at is None
+    history.answer_changed(
+        session, actor, incident, old=previous, new=value, seen_changed=is_new != was_new
     )

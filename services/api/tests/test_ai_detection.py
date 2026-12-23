@@ -10,7 +10,14 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
-from filamentry.ai import detection_schedule, detection_status, printer_clock, service, trials
+from filamentry.ai import (
+    detection_rules,
+    detection_schedule,
+    detection_status,
+    printer_clock,
+    service,
+    trials,
+)
 from filamentry.ai import jobs as ai_jobs
 from filamentry.ai.contracts import Sensitivity
 from filamentry.ai.models import DetectionSample, Trial, TrialFrame
@@ -144,7 +151,7 @@ def test_time_the_detector_did_not_run_counts_as_not_checked(camera: Camera) -> 
 
 def test_a_trial_counts_unreadable_frames_and_creates_no_incident(camera: Camera) -> None:
     with unit_of_work(camera.factory) as session:
-        trial = trials.create(session, OWNER, "Synthetic", 30, Sensitivity.NORMAL, 30)
+        trial = trials.create(session, "Synthetic", 30, Sensitivity.NORMAL, 30)
 
         for offset_s, data in enumerate(
             [b'<svg data-scene="loose_strands"></svg>'] * 2 + [b"damaged", b"<svg></svg>"]
@@ -215,14 +222,11 @@ def test_a_detector_that_stopped_early_does_not_claim_to_know_the_end(camera: Ca
     assert camera.coverage().start_unknown
 
 
-@pytest.mark.parametrize(("interval_s", "persistence_s"), [(5, 900)])
-def test_the_longest_persistence_at_the_shortest_interval_still_raises(
-    camera: Camera, interval_s: int, persistence_s: int
-) -> None:
-    _controls(camera, detection_interval_s=interval_s, detection_persistence_s=persistence_s)
-    camera.step_s = interval_s
+def test_the_longest_persistence_still_raises(camera: Camera) -> None:
+    persistence_s = 900
+    _controls(camera, detection_persistence_s=persistence_s)
 
-    for _ in range(persistence_s // interval_s + 1):
+    for _ in range(persistence_s // detection_rules.LOOK_INTERVAL_S + 1):
         camera.look("loose_strands")
 
     assert camera.coverage().possible_issues == ["loose_strands"]
@@ -273,7 +277,7 @@ def test_a_slow_trial_frame_is_not_checked_and_only_a_row_of_them_stops_the_tria
     monkeypatch.setattr(fake.FakeProvider, "chat", sometimes_slow)
 
     with unit_of_work(camera.factory) as session:
-        trial = trials.create(session, OWNER, "Synthetic", 30, Sensitivity.NORMAL, 30)
+        trial = trials.create(session, "Synthetic", 30, Sensitivity.NORMAL, 30)
 
         for index in range(9):
             trials.add_frame(session, trial.id, index * 30, None, b"<svg></svg>")
@@ -296,7 +300,7 @@ def test_a_slow_trial_frame_is_not_checked_and_only_a_row_of_them_stops_the_tria
 
 def test_a_trial_whose_job_died_can_be_started_again(camera: Camera) -> None:
     with unit_of_work(camera.factory) as session:
-        trial = trials.create(session, OWNER, "Synthetic", 30, Sensitivity.NORMAL, 30)
+        trial = trials.create(session, "Synthetic", 30, Sensitivity.NORMAL, 30)
         trials.add_frame(session, trial.id, 0, None, b"<svg></svg>")
         trials.start(session, OWNER, trial.id)
         session.execute(update(Job).values(status=JobStatus.FAILED))
@@ -310,7 +314,7 @@ def test_a_trial_whose_job_died_can_be_started_again(camera: Camera) -> None:
 
 def test_a_trial_run_again_under_another_model_keeps_nothing_of_the_first(camera: Camera) -> None:
     with unit_of_work(camera.factory) as session:
-        trial = trials.create(session, OWNER, "Synthetic", 30, Sensitivity.NORMAL, 30)
+        trial = trials.create(session, "Synthetic", 30, Sensitivity.NORMAL, 30)
         trials.add_frame(session, trial.id, 0, None, b"<svg></svg>")
         session.flush()
         trial.status = "failed"

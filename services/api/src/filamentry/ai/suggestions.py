@@ -1,5 +1,6 @@
 """Tag, summary and description suggestions for one model."""
 
+from collections.abc import Sequence
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
@@ -7,15 +8,23 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.activity.contracts import Actor, ActorType
-from filamentry.ai import library_port, new_proposals, proposals, runs, service
-from filamentry.ai.contracts import Feature, ProposalKind, RunStatus
-from filamentry.ai.models import Run
+from filamentry.activity.contracts import APP, OWNER, Actor, ActorType
+from filamentry.ai import (
+    library_port,
+    new_proposals,
+    proposal_history,
+    proposals,
+    runs,
+    service,
+)
+from filamentry.ai.contracts import Feature, ProposalKind, ProposalStatus, RunStatus
+from filamentry.ai.models import Proposal, Run
 from filamentry.ai.providers.base import AiError, ChatRequest, InvalidReply
 from filamentry.ai.replies import SummaryReply, TagsReply, ask_model
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import DomainError
+from filamentry.core.ids import new_id
 from filamentry.core.jobs import JobContext
 from filamentry.library import service as library
 from filamentry.library.contracts import ModelContext
@@ -100,11 +109,49 @@ def input_references(context: ModelContext) -> dict[str, Any]:
     }
 
 
-def request_suggestions(session: Session, model_id: UUID, feature: Feature) -> Run:
-    # Raises for an unknown model before anything is queued.
-    library.model_context(session, model_id)
+def request_suggestions(
+    session: Session, model_id: UUID, feature: Feature, *, actor: Actor = OWNER
+) -> Run:
+    (run,) = request_for_models(session, [model_id], [feature], actor=actor)
 
-    return runs.create(session, feature, request={"model_id": str(model_id)}, model_id=model_id)
+    return run
+
+
+def request_for_models(
+    session: Session,
+    model_ids: Sequence[UUID],
+    features: Sequence[Feature],
+    *,
+    actor: Actor = OWNER,
+) -> list[Run]:
+    """One run per model and feature: one group in the history, with a title per feature."""
+    group_id = str(new_id())
+    queued: list[Run] = []
+
+    for model_id in model_ids:
+        # Raises for an unknown model before anything is queued for it.
+        library.model_context(session, model_id)
+
+        for feature in features:
+            run = runs.create(
+                session,
+                feature,
+                request={"model_id": str(model_id)},
+                model_id=model_id,
+                correlation_id=group_id,
+            )
+            queued.append(run)
+
+    # One that was waiting already keeps the group it had. By ID: a model can be named twice.
+    started = {run.id: run for run in queued if run.correlation_id == group_id}
+
+    for feature in dict.fromkeys(features):
+        of_feature = [run for run in started.values() if run.feature == feature]
+
+        if of_feature:
+            runs.note_request(session, actor, of_feature)
+
+    return queued
 
 
 def _store(
@@ -114,7 +161,7 @@ def _store(
 
     if isinstance(reply, TagsReply):
         auto_accept = service.controls(session).auto_accept_tags
-        created = 0
+        created: list[Proposal] = []
 
         for suggested in reply.tags:
             # A model can name fields it never got; without a real one, all it got is the evidence.
@@ -127,7 +174,7 @@ def _store(
             if proposal is None:
                 continue
 
-            created += 1
+            created.append(proposal)
 
             if not auto_accept:
                 continue
@@ -141,18 +188,26 @@ def _store(
             except DomainError:
                 session.expire(proposal)
 
-        return created
+        # What AI added by itself has an entry of its own already.
+        waiting = [one for one in created if one.status == ProposalStatus.PENDING]
+        proposal_history.suggested(session, run, waiting)
+
+        return len(created)
 
     texts = (
         (ProposalKind.SUMMARY, reply.summary),
         (ProposalKind.DESCRIPTION, reply.description),
     )
 
-    return sum(
-        new_proposals.propose(session, run, context, kind, text, references) is not None
+    text_proposals = [
+        proposal
         for kind, text in texts
         if text
-    )
+        and (proposal := new_proposals.propose(session, run, context, kind, text, references))
+    ]
+    proposal_history.suggested(session, run, text_proposals)
+
+    return len(text_proposals)
 
 
 def execute(job: JobContext, payload: dict[str, Any]) -> None:
@@ -265,7 +320,7 @@ def generate_missing(factory: sessionmaker[Session]) -> None:
                 continue
 
             try:
-                request_suggestions(session, hit.model_id, Feature.TAGS)
+                request_suggestions(session, hit.model_id, Feature.TAGS, actor=APP)
             except DomainError:
                 # A full queue, or AI no longer available: the next round continues.
                 return

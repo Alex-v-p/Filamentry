@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.ai import (
     detection,
+    detection_rules,
     detection_schedule,
     detection_status,
     detection_unseen,
@@ -85,7 +86,8 @@ def watched(bench: Bench, others: Others, monkeypatch: pytest.MonkeyPatch) -> Wa
     with unit_of_work(bench.factory) as session:
         controls = service.controls(session)
         controls.detection_enabled = True
-        controls.detection_interval_s = STEP_S
+
+    monkeypatch.setattr(detection_rules, "LOOK_INTERVAL_S", STEP_S)
 
     return Watched(bench, monkeypatch)
 

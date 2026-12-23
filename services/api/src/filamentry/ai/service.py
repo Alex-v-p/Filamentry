@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.ai import history, history_text
 from filamentry.ai.contracts import (
     AiState,
     Feature,
@@ -42,7 +43,6 @@ DEFAULT_CONTROLS: dict[str, Any] = {
     "background_expiry_s": 24 * 3600,
     "detection_sensitivity": Sensitivity.NORMAL,
     "detection_persistence_s": 30,
-    "detection_interval_s": 30,
 }
 
 
@@ -82,6 +82,8 @@ def change_controls(
         setattr(row, name, change["to"])
 
     session.flush()
+    words = history_text.settings_changed(changes)
+    changed_values = [history.setting_value(name) for name in changes]
     activity.record(
         session,
         ActivityEvent(
@@ -89,8 +91,11 @@ def change_controls(
             action="ai.controls_changed",
             target_type="ai_controls",
             target_id=None,
-            summary="Changed the AI settings",
+            sentence=words.sentence,
+            detail=words.detail,
             changes=changes,
+            undo=history.while_unchanged(changed_values),
+            ends_undo=history.changed(changed_values),
         ),
     )
 

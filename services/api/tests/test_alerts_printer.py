@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from filamentry.activity.contracts import OWNER
-from filamentry.alerts import inbox, mutes
+from filamentry.alerts import mutes
 from filamentry.alerts.contracts import AlertCategory, AlertKind
 from filamentry.alerts.models import Period
 from filamentry.core.errors import InvalidInputError
@@ -14,6 +14,7 @@ from filamentry.printer import alerting
 from filamentry.printer import service as printers
 from filamentry.printer.contracts import PrinterStatus
 from filamentry.printer.models import Printer
+from tests.test_alerts_support import close_by_owner
 from tests.test_printer_support import (
     Bench,
     Others,
@@ -33,7 +34,7 @@ def _close_the_alert(bench: Bench, category: AlertCategory) -> None:
     (incident,) = incidents_of(bench.factory, category)
 
     with bench.factory.begin() as session:
-        inbox.close(session, OWNER, incident.id)
+        close_by_owner(session, incident.id)
 
 
 def _printer_ids(bench: Bench) -> list[UUID]:

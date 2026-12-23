@@ -8,23 +8,30 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.activity.contracts import Actor, LinkedItem
+from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
 from filamentry.core.ids import new_id
 from filamentry.core.signals import Provenance
-from filamentry.imports import plates
+from filamentry.imports import history, history_changes, history_text, plates, undo_values
 from filamentry.imports.contracts import ChannelRequirement, NewPlate, PlateContent
+from filamentry.imports.history_format import figures, part_item, pieces, sentence_case
+from filamentry.imports.history_text import PlateChange, Words
 from filamentry.imports.models import Estimate, Plate
+from filamentry.imports.values import channel_to_json
 from filamentry.library import service as library
 
 # The column is a 32-bit integer.
 MAX_DURATION_S = 2**31 - 1
 
 
-def load_plate(session: Session, plate_id: UUID) -> Plate:
-    plate = session.get(Plate, plate_id)
+def load_plate(session: Session, plate_id: UUID, *, lock: bool = False) -> Plate:
+    if lock:
+        # Unsaved changes first: the locked read replaces what the session holds.
+        session.flush()
+
+    plate = session.get(Plate, plate_id, with_for_update=lock)
 
     if plate is None or plate.archived_at is not None:
         raise NotFoundError("This plate does not exist.")
@@ -106,9 +113,10 @@ def create_plate(session: Session, actor: Actor, new: NewPlate) -> UUID:
         return winner
 
     plates.set_contents(session, plate_id, new.contents)
+    estimate = None
 
     if new.channels or new.total_grams is not None or new.duration_s is not None:
-        plates.add_estimate(
+        estimate = plates.add_estimate(
             session,
             plate_id,
             source=new.provenance,
@@ -117,7 +125,7 @@ def create_plate(session: Session, actor: Actor, new: NewPlate) -> UUID:
             duration_s=new.duration_s,
         )
 
-    _record_plate(session, actor, "plate.added", plate_id, new.name, f"Added plate “{new.name}”")
+    _record_added(session, actor, session.get_one(Plate, plate_id), estimate)
 
     return plate_id
 
@@ -135,25 +143,19 @@ def set_plate_contents(
     if plate.project_id is not None:
         raise ConflictError("This plate comes from a file, which decides what is on it.")
 
-    wanted = sorted(contents, key=lambda content: content.revision_id)
+    before = plates.contents_of(session, plate_id)
+    wanted = plates.merged_contents(contents)
 
-    if wanted == plates.contents_of(session, plate_id):
+    if wanted == before:
         return
 
     plate.check_version(version)
     _check_contents(session, contents)
-    plates.set_contents(session, plate_id, contents)
+    plates.set_contents(session, plate_id, wanted)
     plates.mark_stale(session, plate_id, "What the plate prints changed.")
     # The contents are rows of their own, so the plate is touched to move its version.
     plate.updated_at = utc_now()
-    _record_plate(
-        session,
-        actor,
-        "plate.contents_changed",
-        plate_id,
-        plate.name,
-        f"Changed what plate “{plate.name}” prints",
-    )
+    _record_contents(session, actor, plate, before, wanted)
 
 
 def set_manual_estimate(
@@ -165,12 +167,27 @@ def set_manual_estimate(
     total_grams: Decimal | None,
     duration_s: int | None,
 ) -> UUID:
-    """Stands beside the slicer's estimate and becomes the current one."""
-    plate = load_plate(session, plate_id)
+    """Stands beside the slicer's estimate and becomes the current one.
+
+    Figures that already count change nothing. When those were outdated, this confirms them.
+    """
+    # Locked, so that of two equal requests at once the second one sees the first.
+    plate = load_plate(session, plate_id, lock=True)
     _check_figures(channels, total_grams, duration_s)
 
     if total_grams is None and duration_s is None and all(c.grams is None for c in channels):
         raise InvalidInputError("Enter the grams or the print time.")
+
+    before = plates.current_estimate(session, plate_id)
+    is_same = (
+        before is not None
+        and before.source == Provenance.MANUAL
+        and before.channels == [channel_to_json(channel) for channel in channels]
+        and (before.total_grams, before.duration_s) == (total_grams, duration_s)
+    )
+
+    if before is not None and is_same and before.stale_reason is None:
+        return before.id
 
     estimate = plates.add_estimate(
         session,
@@ -180,14 +197,18 @@ def set_manual_estimate(
         total_grams=total_grams,
         duration_s=duration_s,
     )
-    _record_plate(
-        session,
-        actor,
-        "estimate.set",
-        plate_id,
-        plate.name,
-        f"Entered an estimate for plate “{plate.name}”",
-    )
+    model = history.model_item(session, plate.model_id)
+
+    if is_same:
+        words = history_text.estimate_confirmed(
+            actor, model, history.plate_item(plate), f"{sentence_case(figures(estimate))}."
+        )
+    else:
+        words = history_text.estimate_entered(
+            actor, model, _figures_changed(plate, before, estimate)
+        )
+
+    _record_estimate(session, actor, "estimate.set", words, plate, before, estimate)
 
     return estimate.id
 
@@ -210,29 +231,112 @@ def accept_estimate(session: Session, actor: Actor, estimate_id: UUID) -> UUID:
         return plate.id
 
     estimate.accepted_at = utc_now()
-    _record_plate(
-        session,
+    words = history_text.estimate_chosen(
         actor,
-        "estimate.accepted",
-        plate.id,
-        plate.name,
-        f"Chose the {estimate.source} estimate for plate “{plate.name}”",
+        history.model_item(session, plate.model_id),
+        _figures_changed(plate, current, estimate),
+        Provenance(estimate.source),
     )
+    _record_estimate(session, actor, "estimate.accepted", words, plate, current, estimate)
 
     return plate.id
 
 
-def _record_plate(
-    session: Session, actor: Actor, action: str, plate_id: UUID, label: str, summary: str
-) -> None:
-    activity.record(
+# --- History ------------------------------------------------------------------------------------
+
+
+def _part_items(session: Session, contents: Sequence[PlateContent]) -> list[LinkedItem]:
+    refs = library.revision_refs(session, [content.revision_id for content in contents])
+
+    return list({ref.part_id: part_item(ref) for ref in refs.values()}.values())
+
+
+def _record_added(session: Session, actor: Actor, plate: Plate, estimate: Estimate | None) -> None:
+    contents = plates.contents_of(session, plate.id)
+    refs = library.revision_refs(session, [content.revision_id for content in contents])
+    words = history_text.plate_added(
+        actor,
+        history.model_item(session, plate.model_id),
+        history.plate_item(plate),
+        pieces(contents, refs),
+        None if estimate is None else figures(estimate),
+    )
+    history.log(
         session,
-        ActivityEvent(
-            actor=actor,
-            action=action,
-            target_type="plate",
-            target_id=plate_id,
-            target_label=label,
-            summary=summary,
-        ),
+        actor,
+        "plate.added",
+        words.sentence,
+        words.detail,
+        target=history.plate_item(plate),
+        items=[*words.items, *_part_items(session, contents)],
+        changes={
+            "name": change(None, plate.name),
+            "contents": change(None, history_changes.contents_as_json(contents)),
+            "estimate": change(None, str(estimate.id) if estimate else None),
+        },
+        changed_values=[
+            undo_values.plate_contents(plate.id),
+            undo_values.plate_estimate(plate.id),
+        ],
+        can_undo=True,
+        undo_also_needs=[undo_values.plate_unused(plate.id)],
+    )
+
+
+def _record_contents(
+    session: Session,
+    actor: Actor,
+    plate: Plate,
+    before: Sequence[PlateContent],
+    after: Sequence[PlateContent],
+) -> None:
+    item = history.plate_item(plate)
+    words = history_text.plate_contents_changed(
+        actor,
+        history.model_item(session, plate.model_id),
+        history_changes.contents_in_words(session, [(item, before, after)]),
+    )
+    history.log(
+        session,
+        actor,
+        "plate.contents_changed",
+        words.sentence,
+        words.detail,
+        target=item,
+        items=[*words.items, *_part_items(session, [*before, *after])],
+        changes={
+            "contents": change(
+                history_changes.contents_as_json(before), history_changes.contents_as_json(after)
+            )
+        },
+        changed_values=[undo_values.plate_contents(plate.id)],
+        can_undo=True,
+    )
+
+
+def _figures_changed(plate: Plate, before: Estimate | None, after: Estimate) -> PlateChange:
+    return PlateChange(history.plate_item(plate), figures(before), figures(after))
+
+
+def _record_estimate(
+    session: Session,
+    actor: Actor,
+    action: str,
+    words: Words,
+    plate: Plate,
+    before: Estimate | None,
+    after: Estimate,
+) -> None:
+    history.log(
+        session,
+        actor,
+        action,
+        words.sentence,
+        words.detail,
+        target=history.plate_item(plate),
+        items=[*words.items, *history.estimate_files(session, [before, after])],
+        changes={"estimate": change(str(before.id) if before else None, str(after.id))},
+        facts={"source": after.source},
+        changed_values=[undo_values.plate_estimate(plate.id)],
+        can_undo=True,
     )

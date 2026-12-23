@@ -116,10 +116,14 @@ def hold_file(session: Session, stored_file_id: UUID, holder_type: str, holder_i
     )
 
 
-def attach_file(session: Session, actor: Actor, new: NewModelFile) -> UUID:
+def attach_file(
+    session: Session, actor: Actor, new: NewModelFile, *, record_event: bool = True
+) -> UUID:
     """Adds a named reference to stored bytes. The caller queues parsing when it is a model.
 
     The same bytes under the same name in the same place are one reference.
+
+    ``record_event`` False: the model was made from this file, and its own entry says so.
     """
     model = get_model(session, new.model_id, lock=True)
     get_stored_file(session, new.stored_file_id)
@@ -158,32 +162,44 @@ def attach_file(session: Session, actor: Actor, new: NewModelFile) -> UUID:
     )
     session.add(reference)
     session.flush()
-    item = model_item(model)
-    words = history_text.file_added(item, name)
-    log(
-        session,
-        actor,
-        "file.attached",
-        item,
-        words.sentence,
-        words.detail,
-        models=[item],
-        items=[file_item(reference), *belongs_to],
-        can_undo=False,
-    )
+
+    if record_event:
+        item = model_item(model)
+        words = history_text.file_added(item, name)
+        log(
+            session,
+            actor,
+            "file.attached",
+            item,
+            words.sentence,
+            words.detail,
+            models=[item],
+            items=[file_item(reference), *belongs_to],
+            can_undo=False,
+        )
+
     reindex(session, model.id)
 
     return reference.id
 
 
-def mark_file_missing(session: Session, model_file_id: UUID, missing: bool) -> None:
-    """A watched file disappeared or came back. Its metadata and stored bytes stay."""
+def mark_file_missing(
+    session: Session, model_file_id: UUID, missing: bool, *, record_event: bool = True
+) -> None:
+    """A watched file disappeared or came back. Its metadata and stored bytes stay.
+
+    ``record_event`` False: it came back under another name, which the caller records.
+    """
     reference = get_model_file(session, model_file_id)
 
     if missing == (reference.missing_since is not None):
         return
 
     reference.missing_since = utc_now() if missing else None
+
+    if not record_event:
+        return
+
     item = model_item(get_model(session, reference.model_id))
     name = reference.display_name
     words = history_text.file_missing(name) if missing else history_text.file_returned(name)

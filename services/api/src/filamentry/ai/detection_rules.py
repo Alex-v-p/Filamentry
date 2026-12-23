@@ -9,6 +9,8 @@ from filamentry.ai.contracts import DetectionKind, Sensitivity
 # The confidence a finding needs. A single frame never raises anything, whatever its score.
 THRESHOLDS = {Sensitivity.LOW: 0.85, Sensitivity.NORMAL: 0.7, Sensitivity.HIGH: 0.5}
 MIN_FRAMES = 2
+# How often a running print is looked at. Not a setting (docs/design/D7.md).
+LOOK_INTERVAL_S = 30
 SECONDS_PER_HOUR = 3600
 
 

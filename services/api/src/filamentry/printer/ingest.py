@@ -119,7 +119,9 @@ def _apply_observation(
     printer.clock_at = observation.observed_at
     printer.clock_wall_at = utc_now()
     had_contact = previous.get("status", {}).get("reported") == SignalState.FRESH
-    attempt = tracking.track(session, printer, observation, had_contact=had_contact)
+    attempt = tracking.track(
+        session, printer, observation, had_contact=had_contact, last_look_at=latest
+    )
     _prune(session, printer, settings.history_limit)
 
     return _Stored(observation, attempt)
@@ -276,5 +278,11 @@ def apply(session: Session, printer: Printer, look: Look, settings: PrinterSetti
 
     if has_camera(printer):
         alerting.track_outage(
-            session, printer, alerting.CAMERA, good=camera_good, at=at, settings=settings
+            session,
+            printer,
+            alerting.CAMERA,
+            good=camera_good,
+            at=at,
+            settings=settings,
+            printer_answered=telemetry_good,
         )

@@ -13,12 +13,12 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.activity import service as activity
-from filamentry.activity.contracts import APP, ActivityEvent, ActivityOutcome
+from filamentry.activity.contracts import APP, ActivityOutcome
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import DomainError
 from filamentry.core.settings import get_settings
+from filamentry.imports import history, history_text, watched_acceptance
 from filamentry.imports.folder_reading import Listing, read_root
 from filamentry.imports.models import WatchedFile, WatchedFolder
 from filamentry.imports.watched_files import FileState, ScanSummary, take_in
@@ -37,6 +37,11 @@ class FolderState(StrEnum):
     NOT_SCANNED = "not_scanned"
     AVAILABLE = "available"
     UNAVAILABLE = "unavailable"
+
+
+def folder_name() -> str:
+    """As the history calls it: never the whole path, which says where it is on the server."""
+    return get_settings().watched_dir.name or "watched"
 
 
 def lock_folder(session: Session) -> WatchedFolder:
@@ -83,10 +88,12 @@ def scan(
                 take_in(session, root, path, summary)
         except OSError, DomainError:
             logger.warning("A watched file could not be read", exc_info=True)
+            summary.unreadable.add(path)
 
     with unit_of_work(factory) as session:
         folder = lock_folder(session)
         _note_missing(session, listing, now, summary)
+        watched_acceptance.record_added_models(session, folder_name(), summary.unreadable)
         _finish_scan(session, folder, now, summary)
 
     return summary
@@ -112,11 +119,15 @@ def _is_trustworthy(session: Session, folder: WatchedFolder, listing: Listing | 
 
 def _set_unavailable(session: Session, folder: WatchedFolder, now: datetime) -> None:
     if folder.state == FolderState.AVAILABLE:
-        _record_folder(
+        words = history_text.folder_out_of_reach(folder_name())
+        history.log(
             session,
+            APP,
             "folder.unavailable",
-            "The watched folder is unavailable. Nothing was changed.",
-            ActivityOutcome.FAILED,
+            words.sentence,
+            words.detail,
+            target_type="watched_folder",
+            outcome=ActivityOutcome.FAILED,
         )
 
     folder.state = FolderState.UNAVAILABLE
@@ -151,10 +162,13 @@ def _observe(session: Session, folder: WatchedFolder, listing: Listing, now: dat
             row.mtime_ns = mtime_ns
             row.unchanged_since = now
 
-            if row.state != FileState.ACCEPTED:
+            if row.state in (FileState.PROPOSED, FileState.PROPOSED_CHANGED):
+                row.state = FileState.PROPOSED_CHANGED
+            elif row.state != FileState.ACCEPTED:
                 row.state = FileState.OBSERVED
         elif row.state == FileState.ACCEPTED or (
-            row.state == FileState.OBSERVED and now - row.unchanged_since >= STABLE_AFTER
+            row.state in (FileState.OBSERVED, FileState.PROPOSED_CHANGED)
+            and now - row.unchanged_since >= STABLE_AFTER
         ):
             ready.append(path)
 
@@ -177,8 +191,9 @@ def _note_missing(session: Session, listing: Listing, now: datetime, summary: Sc
                 summary.returned += 1
         elif row.absent_scans >= ABSENT_SCANS_BEFORE_MISSING:
             if row.model_file_id is None:
-                # Never imported, so there is nothing to keep.
-                session.delete(row)
+                # Never imported, so there is nothing to keep, except what the history still needs.
+                if row.added_model_id is None:
+                    session.delete(row)
             elif row.missing_since is None:
                 library.mark_file_missing(session, row.model_file_id, True)
                 row.missing_since = now
@@ -188,41 +203,33 @@ def _note_missing(session: Session, listing: Listing, now: datetime, summary: Sc
 def _finish_scan(
     session: Session, folder: WatchedFolder, now: datetime, summary: ScanSummary
 ) -> None:
-    if folder.state == FolderState.UNAVAILABLE:
-        _record_folder(session, "folder.available", "The watched folder is available again.")
+    # "Again" is only true for a folder that was read before.
+    if folder.state == FolderState.UNAVAILABLE and folder.last_successful_scan_at is not None:
+        words = history_text.folder_reached_again(folder_name())
+        history.log(
+            session,
+            APP,
+            "folder.available",
+            words.sentence,
+            words.detail,
+            target_type="watched_folder",
+            outcome=ActivityOutcome.SEEN,
+        )
 
     folder.state = FolderState.AVAILABLE
     folder.last_scan_at = now
     folder.last_successful_scan_at = now
     folder.skipped = summary.skipped[:MAX_LISTED_SKIPPED]
 
-    if summary.changed():
-        parts = [
-            (summary.imported, "new"),
-            (summary.new_versions, "changed"),
-            (summary.renamed, "renamed"),
-            (summary.missing, "missing"),
-            (summary.returned, "back"),
-            (summary.proposed, "waiting for your review"),
-        ]
-        counted = ", ".join(f"{count} {label}" for count, label in parts if count)
-        _record_folder(session, "scan.completed", f"Watched folder scanned: {counted}")
-
-
-def _record_folder(
-    session: Session,
-    action: str,
-    summary: str,
-    outcome: ActivityOutcome = ActivityOutcome.SUCCEEDED,
-) -> None:
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=APP,
-            action=action,
-            target_type="watched_folder",
-            target_id=None,
-            summary=summary,
-            outcome=outcome,
-        ),
-    )
+    # Changed, moved, missing and returned files have entries of their own.
+    if summary.found:
+        words = history_text.files_found(folder_name(), summary.found)
+        history.log(
+            session,
+            APP,
+            "scan.completed",
+            words.sentence,
+            words.detail,
+            facts={"files": len(summary.found), "waiting": summary.proposed},
+            outcome=ActivityOutcome.SEEN,
+        )

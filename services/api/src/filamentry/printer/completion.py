@@ -12,20 +12,26 @@ from uuid import UUID
 from sqlalchemy import Select, or_, select
 from sqlalchemy.orm import Session
 
-from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.activity.contracts import Actor
 from filamentry.core.clock import local_timezone, utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.core.quantities import format_decimal
 from filamentry.core.signals import Provenance
 from filamentry.library import service as library
 from filamentry.library.contracts import FitNote, FitResult
-from filamentry.printer import alerting, facts, matching, signals
+from filamentry.printer import alerting, facts, history, matching, signals
+from filamentry.printer.answers import answers_of
+from filamentry.printer.completion_history import (
+    Confirmed,
+    record_confirmed,
+    words_for_ledger,
+)
 from filamentry.printer.contents import contents_of, known_plate
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
+from filamentry.printer.history_subject import subject_of
 from filamentry.printer.models import Attempt, Job, Printer
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import SettledLine, Settlement, UsageLine
+from filamentry.spools.contracts import PrintChanges, SettledLine, Settlement, UsageLine
 
 
 @dataclass(frozen=True)
@@ -102,22 +108,12 @@ def _end_by_owner(session: Session, attempt: Attempt, outcome: AttemptState) -> 
     attempt.state = outcome
 
 
-def _record_fit(
-    session: Session, actor: Actor, attempt: Attempt, revision_id: UUID, verdict: FitResult
-) -> None:
-    today = utc_now().astimezone(local_timezone()).date()
-    library.record_fit(
-        session,
-        actor,
-        FitNote(revision_id, verdict, note=None, noted_on=today, attempt_id=attempt.id),
-    )
-
-
 def _apply_contents(
     session: Session, attempt: Attempt, results: tuple[ContentResult, ...]
-) -> list[tuple[UUID, FitResult]]:
+) -> list[FitNote]:
     """Stores the counts. Returns the verdicts that are news to the library."""
     news = []
+    today = utc_now().astimezone(local_timezone()).date()
     rows = {row.revision_id: row for row in contents_of(session, attempt.id)}
 
     if len({result.revision_id for result in results}) != len(results):
@@ -144,24 +140,15 @@ def _apply_contents(
 
         # A simulated print proves nothing about a real part.
         if result.fit is not None and is_new_verdict and not attempt.simulated:
-            news.append((row.revision_id, result.fit))
+            news.append(
+                FitNote(
+                    row.revision_id, result.fit, note=None, noted_on=today, attempt_id=attempt.id
+                )
+            )
 
     session.flush()
 
     return news
-
-
-def _answers(session: Session, attempt: Attempt) -> dict[str, Any]:
-    """Everything the owner said about a print except its usage, to see and record changes."""
-    return {
-        "state": str(attempt.state),
-        "notes": attempt.notes,
-        "elapsed_s": attempt.elapsed_s,
-        "contents": {
-            str(row.revision_id): {"good": row.good, "failed": row.failed, "fit": row.fit}
-            for row in contents_of(session, attempt.id)
-        },
-    }
 
 
 def _check_origins(session: Session, attempt: Attempt, lines: tuple[UsageLine, ...]) -> None:
@@ -186,7 +173,14 @@ def _check_origins(session: Session, attempt: Attempt, lines: tuple[UsageLine, .
 
 
 def _settle(
-    session: Session, actor: Actor, attempt: Attempt, form: Confirmation, request_key: str
+    session: Session,
+    actor: Actor,
+    attempt: Attempt,
+    form: Confirmation,
+    request_key: str,
+    also: PrintChanges,
+    *,
+    record_event: bool,
 ) -> bool:
     """Returns False when the ledger already had this usage."""
     if attempt.origin == AttemptOrigin.IMPORTED:
@@ -206,6 +200,8 @@ def _settle(
             corrects=form.corrects,
             simulated=attempt.simulated,
             label=attempt.label,
+            also=also,
+            record_event=record_event,
         ),
     )
 
@@ -230,16 +226,25 @@ def _says_how_it_went(form: Confirmation) -> bool:
 
 
 def confirm(
-    session: Session, actor: Actor, attempt: Attempt, form: Confirmation, request_key: str
-) -> None:
+    session: Session,
+    actor: Actor,
+    attempt: Attempt,
+    form: Confirmation,
+    request_key: str,
+    *,
+    record_event: bool = True,
+) -> Confirmed:
     """Saves outcome, copies and usage in one transaction, spools and library included.
 
     The caller holds the attempt's row lock; spools are locked next and models last, as everywhere
     in this module, so two requests never wait for each other in a circle. Confirming the same
     again changes nothing.
+
+    ``record_event`` False: the caller writes one entry about several prints, from what this
+    returns.
     """
-    before = _answers(session, attempt)
-    is_first_answer = not attempt.reported_to_library
+    before = answers_of(session, attempt)
+    ends_undo: dict[str, str] = {}
 
     if form.outcome is not None:
         if form.outcome in (AttemptState.RUNNING, AttemptState.ENDED_UNKNOWN):
@@ -252,55 +257,55 @@ def confirm(
 
     # While nobody knows how it ended, the alert that asks for it stays open.
     if attempt.state != AttemptState.ENDED_UNKNOWN or _says_how_it_went(form):
-        alerting.print_result_noted(session, actor, attempt)
+        ends_undo |= history.changed(*alerting.print_result_noted(session, actor, attempt))
 
     if form.notes is not None:
-        attempt.notes = form.notes
+        # Only spaces is no note.
+        attempt.notes = form.notes if form.notes.strip() else None
 
     if form.elapsed_s is not None:
         attempt.elapsed_s = form.elapsed_s
 
     new_verdicts = _apply_contents(session, attempt, form.contents)
+    after = answers_of(session, attempt)
     usage_changed = False
 
+    # Worked out before settling, whose entry needs it too: spools are locked before models.
+    for fit_note in new_verdicts:
+        ends_undo |= library.values_changed_by_fit(session, fit_note)
+
     if form.lines is not None:
-        usage_changed = _settle(session, actor, attempt, form, request_key)
+        subject = subject_of(session, attempt)
+        also = words_for_ledger(actor, attempt, subject, before, after, ends_undo)
+        usage_changed = _settle(
+            session, actor, attempt, form, request_key, also, record_event=record_event
+        )
     elif attempt.planned_run_id is not None and not attempt.usage_confirmed:
         spools.await_settlement(session, attempt.planned_run_id, matching.times_of(attempt))
 
     session.flush()
-    after = _answers(session, attempt)
-    changes = {
-        name: {"from": before[name], "to": after[name]}
-        for name in after
-        if after[name] != before[name]
-    }
 
-    if not changes and not usage_changed and not is_first_answer:
-        return
+    # The first answer is news, also when it agrees with what the printer reported.
+    says_how_it_went = _says_how_it_went(form)
+    is_first_result = says_how_it_went and history.last_result(session, attempt.id) is None
+    has_news = before != after or usage_changed or is_first_result
+    confirmed = Confirmed(before, after, says_how_it_went, ends_undo)
+
+    if not has_news and attempt.reported_to_library:
+        return confirmed
 
     attempt.updated_at = utc_now()
     facts.lock_models(session, [attempt])
 
-    for revision_id, verdict in new_verdicts:
-        _record_fit(session, actor, attempt, revision_id, verdict)
+    # The entry of the print says it.
+    for fit_note in new_verdicts:
+        library.record_fit(session, actor, fit_note, record_event=False)
 
     facts.report(session, attempt)
 
-    # One act of the owner is one event of this print, and the ledger already recorded it. That
-    # event cannot hold ``changes`` yet: see "One confirmation is one event" in the architecture.
-    if usage_changed:
-        return
+    # One act of the owner is one entry of this print, and the ledger already wrote it with
+    # everything else that changed (``PrintChanges``).
+    if record_event and has_news and not usage_changed:
+        record_confirmed(session, actor, attempt, confirmed)
 
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=actor,
-            action="attempt.updated",
-            target_type="attempt",
-            target_id=attempt.id,
-            target_label=attempt.label,
-            summary="Updated how a print turned out.",
-            changes=changes,
-        ),
-    )
+    return confirmed

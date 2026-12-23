@@ -23,7 +23,6 @@ from filamentry.library.records import (
     lock_part,
     log,
     model_item,
-    named_part,
     part_item,
 )
 from filamentry.library.standings import load_standings, revision_ref
@@ -296,12 +295,13 @@ def _update_words(
     model: Model, part: Part, old_name: str | None, changes: Mapping[str, Mapping[str, Any]]
 ) -> Words:
     item = part_item(model, part)
-    owner = history_text.piece(model_item(model), named_part(model, part))
+    # A simple model never mentions its part, so there the model is what changed.
+    shown = item if part.name else model_item(model)
 
     if len(changes) > 1:
         in_words = [_in_words(field, values) for field, values in changes.items()]
 
-        return history_text.part_details_changed(owner, in_words)
+        return history_text.part_details_changed(shown, in_words)
 
     ((field, values),) = changes.items()
 
@@ -312,12 +312,9 @@ def _update_words(
         return history_text.part_archived(model_item(model), item, values["to"])
 
     if field == "quantity":
-        # A simple model never mentions its part, so there the model is what is needed.
-        shown = item if part.name else model_item(model)
-
         return history_text.part_quantity_changed(shown, _in_words(field, values))
 
-    return history_text.part_kind_changed(owner, _in_words(field, values))
+    return history_text.part_purpose_changed(shown, _in_words(field, values))
 
 
 def _in_words(field: str, values: Mapping[str, Any]) -> FieldChange:
@@ -329,10 +326,10 @@ def _in_words(field: str, values: Mapping[str, Any]) -> FieldChange:
     if field == "kind":
         kinds = history_text.KIND_WORDS
 
-        return FieldChange("kind", kinds[PartKind(old)], kinds[PartKind(new)])
+        return FieldChange("purpose", kinds[PartKind(old)], kinds[PartKind(new)])
 
     if field == "archived":
-        return FieldChange("removed", "Yes" if old else "No", "yes" if new else "no")
+        return FieldChange("removed", "yes" if old else "no", "yes" if new else "no")
 
     return FieldChange(field, old, new)
 

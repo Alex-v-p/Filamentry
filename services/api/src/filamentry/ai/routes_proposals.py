@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import Actor
 from filamentry.ai import proposals
 from filamentry.ai.contracts import ProposalKind, ProposalStatus
+from filamentry.ai.models import Proposal
 from filamentry.ai.schemas import (
     AcceptRequest,
     Decision,
@@ -26,6 +27,12 @@ from filamentry.core.pagination import Limit, Offset, Page
 router = APIRouter()
 
 
+def _answer(proposal: Proposal) -> ProposalOut:
+    answer = ProposalOut.model_validate(proposal)
+
+    return answer.model_copy(update={"message": proposals.message_about(proposal)})
+
+
 @router.get("/proposals")
 def list_proposals(
     session: SessionDep,
@@ -38,7 +45,7 @@ def list_proposals(
     rows, total = proposals.list_proposals(
         session, status=status, kind=kind, model_id=model_id, limit=limit, offset=offset
     )
-    items = [ProposalOut.model_validate(row) for row in rows]
+    items = [_answer(row) for row in rows]
 
     return Page(items=items, total=total, limit=limit, offset=offset)
 
@@ -57,7 +64,7 @@ def _decided_once(
         key=key,
         request={"accept": accept, "edit": body.model_dump(mode="json", exclude_defaults=True)},
         result_type=ProposalOut,
-        operation=lambda: ProposalOut.model_validate(
+        operation=lambda: _answer(
             proposals.decide(session, actor, proposal_id, accept=accept, value=body.edited())
         ),
     )
@@ -91,7 +98,7 @@ def undo_proposal(
         key=key,
         request={},
         result_type=ProposalOut,
-        operation=lambda: ProposalOut.model_validate(proposals.undo(session, actor, proposal_id)),
+        operation=lambda: _answer(proposals.undo(session, actor, proposal_id)),
     )
 
 
@@ -114,7 +121,11 @@ def _one_decision(session: Session, actor: Actor, decision: Decision) -> Decisio
             error=error.detail,
         )
 
-    return DecisionResult(proposal_id=proposal.id, status=ProposalStatus(proposal.status))
+    return DecisionResult(
+        proposal_id=proposal.id,
+        status=ProposalStatus(proposal.status),
+        message=proposals.message_about(proposal),
+    )
 
 
 @router.post("/proposals/decisions")

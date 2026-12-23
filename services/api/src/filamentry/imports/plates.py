@@ -61,8 +61,8 @@ def content_of(row: PlateContentRow) -> PlateContent:
     return PlateContent(row.revision_id, row.copies, channels)
 
 
-def set_contents(session: Session, plate_id: UUID, contents: Sequence[PlateContent]) -> None:
-    """Replaces what a plate prints. Repeated revisions add up their copies."""
+def merged_contents(contents: Sequence[PlateContent]) -> list[PlateContent]:
+    """One entry per revision, ordered as in ``contents_of``. Repeated ones add up their copies."""
     merged: dict[UUID, PlateContent] = {}
 
     for content in contents:
@@ -75,6 +75,11 @@ def set_contents(session: Session, plate_id: UUID, contents: Sequence[PlateConte
 
         merged[content.revision_id] = content
 
+    return sorted(merged.values(), key=lambda content: content.revision_id)
+
+
+def set_contents(session: Session, plate_id: UUID, contents: Sequence[PlateContent]) -> None:
+    """Replaces what a plate prints."""
     session.execute(delete(PlateContentRow).where(PlateContentRow.plate_id == plate_id))
     session.add_all(
         PlateContentRow(
@@ -83,7 +88,7 @@ def set_contents(session: Session, plate_id: UUID, contents: Sequence[PlateConte
             copies=content.copies,
             channels=None if content.channels is None else list(content.channels),
         )
-        for content in merged.values()
+        for content in merged_contents(contents)
     )
     session.flush()
 

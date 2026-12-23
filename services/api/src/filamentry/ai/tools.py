@@ -296,7 +296,7 @@ def print_status(session: Session, args: NoArgs, asked: Asked) -> Answer:
         frame = printer.latest_frame(session, attempt.printer_id)
         coverage = detection_status.coverage(session, attempt.attempt_id)
         now = printer_clock.now_at(session, attempt.printer_id)
-        is_old = frame is not None and detection_status.is_stale(session, frame, now)
+        is_old = frame is not None and detection_status.is_stale(frame, now)
 
         if frame is None:
             gaps.append(

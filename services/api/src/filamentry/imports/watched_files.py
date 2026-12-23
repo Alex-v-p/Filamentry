@@ -3,18 +3,19 @@
 import os
 from dataclasses import dataclass, field
 from enum import StrEnum
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import APP
+from filamentry.activity.contracts import APP, OWNER, ActivityOutcome, LinkedItem
+from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import DomainError
 from filamentry.core.ids import new_id
 from filamentry.core.settings import get_settings
-from filamentry.imports import pipeline
+from filamentry.imports import history, history_text, pipeline
 from filamentry.imports.contracts import ImportStatus, ImportTargetKind
 from filamentry.imports.folder_reading import open_inside
 from filamentry.imports.models import ImportRecord, WatchedFile, WatchedFolder
@@ -25,6 +26,7 @@ from filamentry.library.contracts import FileRole, NewModel
 class FileState(StrEnum):
     OBSERVED = "observed"  # waiting to stay unchanged
     PROPOSED = "proposed"  # in the first preview
+    PROPOSED_CHANGED = "proposed_changed"  # saved again since; waiting to stay unchanged
     ACCEPTED = "accepted"  # chosen in the preview, about to be copied
     IMPORTED = "imported"
     DUPLICATE = "duplicate"  # same content as a file the app already has
@@ -41,24 +43,24 @@ class ScanSummary:
     returned: int = 0
     proposed: int = 0
     skipped: list[str] = field(default_factory=list)
+    # Paths that could not be opened or copied this time. The next scan tries them again.
+    unreadable: set[str] = field(default_factory=set)
+    # Names of files seen for the first time. The ones the owner accepted were found before.
+    found: list[str] = field(default_factory=list)
 
-    def changed(self) -> bool:
-        return any(
-            (
-                self.imported,
-                self.new_versions,
-                self.renamed,
-                self.missing,
-                self.returned,
-                self.proposed,
-            )
-        )
+
+def file_name_of(row: WatchedFile) -> str:
+    return PurePosixPath(row.path).name
 
 
 def take_in(session: Session, root: Path, path: str, summary: ScanSummary) -> None:
     row = session.scalar(select(WatchedFile).where(WatchedFile.path == path))
 
-    if row is None or row.state not in (FileState.OBSERVED, FileState.ACCEPTED):
+    if row is None or row.state not in (
+        FileState.OBSERVED,
+        FileState.PROPOSED_CHANGED,
+        FileState.ACCEPTED,
+    ):
         return
 
     folder = session.get_one(WatchedFolder, 1)
@@ -72,7 +74,10 @@ def take_in(session: Session, root: Path, path: str, summary: ScanSummary) -> No
         return
 
     # Until the owner accepted the first preview, new files are only proposed.
-    if is_new and row.state == FileState.OBSERVED and folder.preview_accepted_at is None:
+    if is_new and row.state != FileState.ACCEPTED and folder.preview_accepted_at is None:
+        if row.state == FileState.OBSERVED:
+            summary.found.append(file_name_of(row))
+
         row.state = FileState.PROPOSED
         summary.proposed += 1
         return
@@ -131,15 +136,38 @@ def _take_over_renamed(session: Session, row: WatchedFile, summary: ScanSummary)
     row.model_id = old.model_id
     row.model_file_id = old.model_file_id
     row.state = FileState.IMPORTED
+    # It brings no model of its own to the group it was accepted in.
+    row.group_key = old.group_key
+    row.group_name = old.group_name
+    row.added_model_id = old.added_model_id
+    row.note = f"Renamed from {old.path}"
 
     if old.missing_since is not None and old.model_file_id is not None:
-        library.mark_file_missing(session, old.model_file_id, False)
+        # Its new place is the one entry about this.
+        library.mark_file_missing(session, old.model_file_id, False, record_event=False)
 
-    row.note = f"Renamed from {old.path}"
+    _record_new_place(session, old, row)
     session.delete(old)
     summary.renamed += 1
 
     return True
+
+
+def _record_new_place(session: Session, old: WatchedFile, new: WatchedFile) -> None:
+    name = file_name_of(new)
+    model = history.model_item(session, new.model_id) if new.model_id else None
+    words = history_text.file_moved(APP, model, name, old_path=old.path, new_path=new.path)
+    history.log(
+        session,
+        APP,
+        "file.moved",
+        words.sentence,
+        words.detail,
+        target=LinkedItem("file", new.model_file_id, name) if new.model_file_id else None,
+        changes={"path": change(old.path, new.path)},
+        outcome=ActivityOutcome.SEEN,
+        items=words.items,
+    )
 
 
 def _take_in_new(
@@ -168,19 +196,37 @@ def _take_in_new(
         return
 
     model_id = row.model_id
+    starts_model = False
 
     # The files of one accepted group share one new model.
     if model_id is None and row.group_key is not None:
-        model_id = library.create_model(session, APP, NewModel(name=row.group_name or "")).model_id
+        new_model = NewModel(name=row.group_name or "", file_name=file_name_of(row))
+        # The owner accepted the group. ``watched_acceptance`` writes the entry.
+        created = library.create_model(session, OWNER, new_model, record_event=False)
+        model_id = created.model_id
+        row.added_model_id = model_id
+        starts_model = True
 
         for member in session.scalars(
             select(WatchedFile).where(WatchedFile.group_key == row.group_key)
         ):
             member.model_id = model_id
 
+    # Files from the preview were announced with it.
+    if row.state == FileState.OBSERVED and is_first_read:
+        summary.found.append(file_name_of(row))
+
     row.state = FileState.IMPORTED
     is_grouped = row.group_key is not None and is_first_read
-    _queue(session, row, stored_file_id, size, model_id, grouped=is_grouped)
+    _queue(
+        session,
+        row,
+        stored_file_id,
+        size,
+        model_id,
+        grouped=is_grouped,
+        starts_model=starts_model,
+    )
     summary.imported += 1
 
 
@@ -192,6 +238,7 @@ def _queue(
     model_id: UUID | None,
     *,
     grouped: bool = False,
+    starts_model: bool = False,
 ) -> None:
     waiting = session.scalar(
         select(ImportRecord)
@@ -214,7 +261,7 @@ def _queue(
     record = ImportRecord(
         batch_id=new_id(),
         source="watched",
-        file_name=row.path.rsplit("/", 1)[-1],
+        file_name=file_name_of(row),
         stored_file_id=stored_file_id,
         size_bytes=size,
         role=FileRole.MODEL,
@@ -223,6 +270,7 @@ def _queue(
         target_model_id=model_id,
         # Confirmed as one group; a later change of the same file is asked about again.
         grouped=grouped,
+        starts_model=starts_model,
         watched_path=row.path,
     )
     session.add(record)

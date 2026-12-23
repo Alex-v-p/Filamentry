@@ -9,11 +9,10 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.activity.contracts import Actor
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.core.ids import new_id
-from filamentry.imports import attaching, pipeline
+from filamentry.imports import attaching, history, history_text, pipeline
 from filamentry.imports.contracts import ImportStatus, ImportTarget, ImportTargetKind
 from filamentry.imports.models import ImportRecord
 from filamentry.library import service as library
@@ -125,9 +124,7 @@ def accept_files(
     """One batch: files handed in together are matched with each other."""
     check_target(session, target)
     batch_id = new_id()
-    records = [
-        _new_record(session, actor, batch_id, file, target, keep_duplicates) for file in files
-    ]
+    records = [_new_record(session, batch_id, file, target, keep_duplicates) for file in files]
 
     for record in records:
         if record.status == ImportStatus.QUEUED and record.role == FileRole.MODEL:
@@ -141,7 +138,6 @@ def accept_files(
 
 def _new_record(
     session: Session,
-    actor: Actor,
     batch_id: UUID,
     file: HandedFile,
     target: ImportTarget,
@@ -175,24 +171,7 @@ def _new_record(
     session.add(record)
     session.flush()
 
-    if original is not None and keep_duplicates:
-        _record_kept_duplicate(session, actor, record)
-
     return record
-
-
-def _record_kept_duplicate(session: Session, actor: Actor, record: ImportRecord) -> None:
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=actor,
-            action="file.duplicate_linked",
-            target_type="import",
-            target_id=record.id,
-            target_label=record.file_name,
-            summary=f"Kept “{record.file_name}” as a separate reference to a known file",
-        ),
-    )
 
 
 def place_attachments(session: Session, actor: Actor, batch_id: UUID) -> None:
@@ -232,7 +211,9 @@ def place_attachments(session: Session, actor: Actor, batch_id: UUID) -> None:
 
     if model_id is None:
         name = first.new_model_name or PurePosixPath(first.file_name).stem
-        model_id = library.create_model(session, actor, NewModel(name=name)).model_id
+        new = NewModel(name=name, file_name=first.file_name)
+        model_id = library.create_model(session, actor, new).model_id
+        first.starts_model = True
 
     attaching.attach_waiting(session, batch_id, model_id, actor)
 
@@ -247,7 +228,10 @@ def _model_of_cancelled(session: Session, records: Sequence[ImportRecord]) -> UU
 
 
 def retry(session: Session, actor: Actor, record: ImportRecord) -> None:
-    """Reads a file again after it could not be read."""
+    """Reads a file again after it could not be read.
+
+    The history gets its entry at the end of that read, with what came of it.
+    """
     # Already on its way again.
     if record.status in (ImportStatus.QUEUED, ImportStatus.PARSING):
         return
@@ -255,22 +239,14 @@ def retry(session: Session, actor: Actor, record: ImportRecord) -> None:
     if record.status != ImportStatus.FAILED:
         raise ConflictError("Only a file that could not be read can be tried again.")
 
-    pipeline.queue_parsing(session, record)
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=actor,
-            action="import.retried",
-            target_type="import",
-            target_id=record.id,
-            target_label=record.file_name,
-            summary=f"Reading “{record.file_name}” again",
-        ),
-    )
+    pipeline.queue_parsing(session, record, is_again=True)
 
 
 def keep_duplicate(session: Session, actor: Actor, record: ImportRecord) -> None:
-    """The owner wants a second, separate reference to bytes the library has."""
+    """The owner wants a second, separate reference to bytes the library has.
+
+    The history says so once the file has a model; until then there is nothing to keep apart.
+    """
     if record.status == ImportStatus.CANCELLED:
         raise ConflictError("This import was cancelled. Add the file again to keep it.")
 
@@ -278,7 +254,6 @@ def keep_duplicate(session: Session, actor: Actor, record: ImportRecord) -> None
         return
 
     record.status = ImportStatus.QUEUED
-    _record_kept_duplicate(session, actor, record)
 
     if record.role == FileRole.MODEL:
         pipeline.queue_parsing(session, record)
@@ -296,16 +271,14 @@ def cancel_duplicate(session: Session, actor: Actor, record: ImportRecord) -> No
         raise ConflictError("Only a file that is waiting for your choice can be cancelled.")
 
     record.status = ImportStatus.CANCELLED
-    activity.record(
+    words = history_text.file_left_out(record.file_name)
+    history.log(
         session,
-        ActivityEvent(
-            actor=actor,
-            action="import.cancelled",
-            target_type="import",
-            target_id=record.id,
-            target_label=record.file_name,
-            summary=f"Cancelled the second copy of “{record.file_name}”",
-        ),
+        actor,
+        "import.cancelled",
+        words.sentence,
+        words.detail,
+        target=history.import_item(record),
     )
     session.flush()
     place_attachments(session, actor, record.batch_id)

@@ -8,12 +8,13 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import APP, Actor
+from filamentry.activity.contracts import Actor
 from filamentry.imports import parts, plate_choice, plates, reslice
 from filamentry.imports.attaching import (
     QuestionKind,
     attach,
     attach_to_new_model,
+    handed_in_by,
     revision_ref,
 )
 from filamentry.imports.contracts import ImportTargetKind
@@ -38,14 +39,16 @@ def is_slice_only(parsed: ParsedFile) -> bool:
 
 
 def file_parsed(session: Session, record: ImportRecord, parsed: ParsedFile) -> None:
+    actor = handed_in_by(record)
+
     if is_slice_only(parsed):
-        _file_slice(session, record, parsed)
+        _file_slice(session, record, parsed, actor=actor)
     elif record.target_kind == ImportTargetKind.REVISION and record.target_revision_id:
-        _file_on_revision(session, record, parsed, record.target_revision_id)
+        _file_on_revision(session, actor, record, parsed, record.target_revision_id)
     elif model_id := record.model_id or record.target_model_id:
-        _file_on_model(session, record, parsed, model_id)
+        _file_on_model(session, record, parsed, model_id, actor=actor)
     else:
-        _file_as_new(session, record, parsed)
+        _file_as_new(session, actor, record, parsed)
 
 
 def file_into_model(
@@ -74,7 +77,7 @@ def _fingerprint(parsed: ParsedFile) -> str | None:
     return parsed.geometry.fingerprint if parsed.geometry else None
 
 
-def _file_as_new(session: Session, record: ImportRecord, parsed: ParsedFile) -> None:
+def _file_as_new(session: Session, actor: Actor, record: ImportRecord, parsed: ParsedFile) -> None:
     fingerprint = _fingerprint(parsed)
 
     if fingerprint and not record.keep_separate:
@@ -90,7 +93,7 @@ def _file_as_new(session: Session, record: ImportRecord, parsed: ParsedFile) -> 
             }
             return
 
-    attach_to_new_model(session, record, parsed)
+    attach_to_new_model(session, record, parsed, actor)
 
 
 def _file_on_model(
@@ -99,8 +102,8 @@ def _file_on_model(
     parsed: ParsedFile,
     model_id: UUID,
     *,
+    actor: Actor,
     chosen: SlicerProject | None = None,
-    actor: Actor = APP,
 ) -> None:
     fingerprint = _fingerprint(parsed)
     projects = model_projects(session, model_id)
@@ -173,7 +176,7 @@ def _ask_new_revision(
 
 
 def _file_on_revision(
-    session: Session, record: ImportRecord, parsed: ParsedFile, revision_id: UUID
+    session: Session, actor: Actor, record: ImportRecord, parsed: ParsedFile, revision_id: UUID
 ) -> None:
     ref = revision_ref(session, revision_id)
     projects = model_projects(session, ref.model_id)
@@ -203,6 +206,7 @@ def _file_on_revision(
         parsed,
         ref.model_id,
         project=same_shape[-1] if fingerprint and same_shape else None,
+        actor=actor,
     )
 
 
@@ -212,8 +216,8 @@ def _file_slice(
     parsed: ParsedFile,
     *,
     model_id: UUID | None = None,
+    actor: Actor,
     chosen: SlicerProject | None = None,
-    actor: Actor = APP,
 ) -> None:
     revision_id = None
 

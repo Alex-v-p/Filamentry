@@ -52,6 +52,14 @@ def counted(number: int, one: str, many: str | None = None) -> str:
     return f"{number:,} {one if number == 1 else many or f'{one}s'}"
 
 
+def amount(grams: Decimal) -> str:
+    """``12.7 g``, ``1,209 g``, ``−2 g``: the stored value, never rounded."""
+    text = f"{abs(grams):,f}"
+    text = text.rstrip("0").rstrip(".") if "." in text else text
+
+    return f"{'−' if grams < 0 else ''}{text} g"
+
+
 def old_to_new(old: Wording | LinkedItem | None, new: Wording | LinkedItem | None) -> Template:
     """``22 g to 24 g``. A value nobody knows reads "Unknown", never 0."""
     before = "Unknown" if old is None else old

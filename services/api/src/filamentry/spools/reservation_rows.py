@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.core.signals import Provenance
 from filamentry.spools.contracts import ReservationLine
-from filamentry.spools.history_text import HeldFilament
+from filamentry.spools.history_reservation_text import HeldFilament
 from filamentry.spools.models import ReservationRow, Spool
 
 

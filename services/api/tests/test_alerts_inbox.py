@@ -4,7 +4,7 @@ from datetime import timedelta
 from threading import Thread
 from typing import Any
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,7 +15,7 @@ from filamentry.activity.contracts import OWNER, ActivityFilter
 from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import AlertCategory, AlertSignal
 from filamentry.core.clock import utc_now
-from tests.test_alerts_support import signal
+from tests.test_alerts_support import close_by_owner, signal
 
 pytestmark = pytest.mark.postgres
 
@@ -94,7 +94,8 @@ def test_an_old_problem_that_is_still_going_on_stays_on_today_and_since(
     assert _list(client, today=True)["total"] == 1
     assert _list(client, since=utc_now().isoformat())["total"] == 1
 
-    client.post(f"/api/v1/alerts/{alert_id}/resolve", headers=_key())
+    with session_factory.begin() as session:
+        close_by_owner(session, UUID(alert_id))
 
     assert _list(client, today=True)["total"] == 0
 
@@ -202,23 +203,15 @@ def test_an_answer_can_be_given_changed_and_taken_back(
     assert (undone["answer"], undone["is_new"]) == (None, True)
 
 
-def test_only_a_possible_problem_takes_an_answer_and_any_alert_can_be_closed(
+def test_only_a_possible_problem_takes_an_answer(
     client: TestClient, session_factory: sessionmaker[Session]
 ) -> None:
     (alert_id,) = _report(session_factory, signal(AlertCategory.CAMERA_INTERRUPTED, 0))
     refused = client.post(
         f"/api/v1/alerts/{alert_id}/answer", json={"answer": "dismissed"}, headers=_key()
     )
-    headers = _key()
-
-    for _ in range(2):
-        closed = client.post(f"/api/v1/alerts/{alert_id}/resolve", headers=headers).json()
 
     assert (refused.status_code, refused.json()["code"]) == (409, "not_answerable")
-    assert (closed["state"], closed["closed_by"]) == ("closed", "owner")
-    # Nobody saw the problem end.
-    assert closed["periods"][0]["ended_at"] is None
-    assert _actions(session_factory).count("alert.resolved") == 1
 
 
 def test_a_failure_while_muted_comes_back_when_muting_ends(

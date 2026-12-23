@@ -1,4 +1,4 @@
-"""Every action the code records, and which of them still have no typed sentence.
+"""Every action the code records has a finished sentence.
 
 The actions are read from the source, so a new one can't be forgotten: it needs a sentence, with a
 row in docs/design/D9.md, "What is written down".
@@ -17,69 +17,6 @@ from tests.test_activity_sentences_source import (
     source_files,
 )
 
-# Recorded with only a summary. THIS LIST ONLY GETS SHORTER: a module that gives an action its
-# sentence takes it out here, and nothing is ever added.
-WITHOUT_SENTENCE: dict[str, set[str]] = {
-    "ai": {
-        "ai.controls_changed",
-        "ai.proposal_accepted",
-        "ai.proposal_proposed",
-        "ai.proposal_rejected",
-        "ai.proposal_undone",
-        "ai.run_cancelled",
-        "ai.run_finished",
-        "ai.run_retried",
-        "detection.finding_raised",
-        "detection.trial_created",
-        "detection.trial_deleted",
-        "detection.trial_finished",
-        "detection.trial_started",
-    },
-    "alerts": {
-        "alert.answered",
-        "alert.closed",
-        "alert.marked_new",
-        "alert.opened",
-        "alert.reopened",
-        "alert.resolved",
-        "alert.seen",
-        "alert_kind.muted",
-        "alert_kind.unmuted",
-        "alerts.all_seen",
-    },
-    "imports": {
-        "estimate.accepted",
-        "estimate.set",
-        "file.duplicate_linked",
-        "file.imported",
-        "folder.accepted",
-        "folder.available",
-        "folder.trusted",
-        "folder.unavailable",
-        "import.cancelled",
-        "import.confirmed",
-        "import.failed",
-        "import.retried",
-        "parts.linked",
-        "plate.added",
-        "plate.contents_changed",
-        "scan.completed",
-    },
-    "printer": {
-        "attempt.contents_changed",
-        "attempt.logged",
-        "attempt.matched",
-        "attempt.merged",
-        "attempt.observed",
-        "attempt.photo_added",
-        "attempt.state_changed",
-        "attempt.unmatched",
-        "attempt.updated",
-        "printer.monitoring_paused",
-        "printer.monitoring_resumed",
-    },
-}
-
 # Their row in D9 has nothing to link or mark, so their sentence may be plain text. Keep this short:
 # for every other action plain text means that its links were forgotten.
 PLAIN_TEXT_BY_DESIGN = {
@@ -88,6 +25,8 @@ PLAIN_TEXT_BY_DESIGN = {
     "auth.password_set",
     "auth.signed_in",
     "auth.signed_out",
+    "printer.monitoring_paused",
+    "printer.monitoring_resumed",
 }
 
 
@@ -98,17 +37,13 @@ def _is_finished(entry: Recorded) -> bool:
     return entry.sentence is SentenceForm.TYPED
 
 
-def test_every_recorded_action_has_a_sentence_or_is_still_waiting_for_one() -> None:
+def test_every_recorded_action_has_a_sentence() -> None:
     recorded = list(ActionReader(source_files()).recorded())
-    waiting: dict[str, set[str]] = {}
-
-    # One place without a sentence is enough: that action isn't finished yet.
-    for entry in recorded:
-        if not _is_finished(entry):
-            waiting.setdefault(entry.module, set()).add(entry.action)
+    # One place without a sentence is enough.
+    unfinished = {entry.action for entry in recorded if not _is_finished(entry)}
 
     assert recorded
-    assert waiting == WITHOUT_SENTENCE
+    assert unfinished == set()
     assert {entry.action for entry in recorded} >= PLAIN_TEXT_BY_DESIGN
 
 

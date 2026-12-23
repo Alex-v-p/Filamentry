@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from filamentry.imports import manual, matching, queries
+from filamentry.imports import history, manual, matching, queries, undo_values
 from filamentry.imports.contracts import (
     ExternalJobHint,
     KnownTotals,
@@ -22,6 +22,12 @@ create_plate = manual.create_plate
 set_plate_contents = manual.set_plate_contents
 set_manual_estimate = manual.set_manual_estimate
 accept_estimate = manual.accept_estimate
+
+# For loading demo data: everything in this block, also in the library, is marked as a sample.
+recorded_as_demo = history.recorded_as_demo
+
+# For ``ends_undo`` of an entry that plans or prints this plate for the first time.
+plate_unused = undo_values.plate_unused
 
 
 def plate_requirements(session: Session, plate_ids: Sequence[UUID]) -> dict[UUID, PlateRequirement]:

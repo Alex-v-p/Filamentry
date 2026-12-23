@@ -8,9 +8,11 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from filamentry.imports.contracts import MatchCandidate
 from filamentry.library import service as library
+from filamentry.library.contracts import FitResult, RevisionRef
 from filamentry.printer.contracts import PrinterStatus
 from tests.test_printer_support import (
     Bench,
@@ -525,10 +527,17 @@ def _assert_counts_survived(merged: dict[str, Any], plate: UUID, others: Others)
     assert (fact.copies, fact.copies_good) == (2, 2)
 
 
+def _named_revisions(session: Session, ids: list[UUID]) -> dict[UUID, RevisionRef]:
+    return {
+        revision: RevisionRef(uuid4(), "Hood", uuid4(), None, revision, "a", FitResult.UNTESTED)
+        for revision in ids
+    }
+
+
 def test_merging_keeps_the_counts_of_an_observed_print_without_a_plate(
     client: TestClient, bench: Bench, others: Others, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(library, "revision_refs", lambda session, ids: dict.fromkeys(ids))
+    monkeypatch.setattr(library, "revision_refs", _named_revisions)
     revision = uuid4()
     plate = others.add_plate((revision, 4), grams=("41.71",))
     bench.see(look(0))
@@ -546,7 +555,7 @@ def test_merging_keeps_the_counts_of_an_observed_print_without_a_plate(
 def test_merging_keeps_the_counts_of_a_settled_print_logged_by_name(
     client: TestClient, bench: Bench, others: Others, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(library, "revision_refs", lambda session, ids: dict.fromkeys(ids))
+    monkeypatch.setattr(library, "revision_refs", _named_revisions)
     revision = uuid4()
     plate = others.add_plate((revision, 4), grams=("41.71",))
     others.candidates = [_candidate(plate, exact=True)]

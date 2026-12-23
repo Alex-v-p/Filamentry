@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
@@ -50,6 +50,9 @@ from filamentry.library.undo_values import (
     revision_unused,
     revision_value,
 )
+
+# Why an added revision can't be taken back once somebody said how it fits.
+_FIT_RECORDED = "fit_recorded"
 
 
 def local_today() -> date:
@@ -203,6 +206,8 @@ def update_revision(
     old_label = revision.label
     changes: dict[str, dict[str, Any]] = {}
     loses_preference = False
+    # Read before anything changes. A revision can be in use without anyone having chosen it.
+    was_in_use = _best_revision_id(session, part.id) == revision.id
 
     if label != revision.label:
         _check_label_is_free(session, part.id, label, revision.id)
@@ -230,7 +235,7 @@ def update_revision(
         changed_values.append(part_value(part.id, "preferred"))
 
     item = revision_item(model, part, revision)
-    words = _update_words(_owner(model, part), old_label, label, changes)
+    words = _update_words(_owner(model, part), old_label, label, changes, was_in_use)
     log(
         session,
         actor,
@@ -243,12 +248,19 @@ def update_revision(
         changes=changes,
         facts={"was_preferred": loses_preference},
         changed_values=changed_values,
+        # A deleted revision is brought back on the model, and one that was brought back is
+        # deleted there.
+        can_undo="archived" not in changes,
     )
     reindex(session, model.id)
 
 
 def _update_words(
-    owner: Wording, old_label: str, label: str, changes: Mapping[str, Mapping[str, Any]]
+    owner: Wording,
+    old_label: str,
+    label: str,
+    changes: Mapping[str, Mapping[str, Any]],
+    was_in_use: bool,
 ) -> Words:
     if len(changes) > 1:
         in_words = [_in_words(field, values) for field, values in changes.items()]
@@ -261,7 +273,7 @@ def _update_words(
         return history_text.revision_renamed(owner, old_label, label)
 
     if field == "archived":
-        return history_text.revision_archived(owner, label, values["to"])
+        return history_text.revision_archived(owner, label, values["to"], was_in_use=was_in_use)
 
     return history_text.revision_note_changed(owner, label, _in_words(field, values))
 
@@ -270,7 +282,7 @@ def _in_words(field: str, values: Mapping[str, Any]) -> FieldChange:
     old, new = values["from"], values["to"]
 
     if field == "archived":
-        return FieldChange("archived", "Yes" if old else "No", "yes" if new else "no")
+        return FieldChange("deleted", "yes" if old else "no", "yes" if new else "no")
 
     return FieldChange("name" if field == "label" else "note", old, new)
 
@@ -358,10 +370,38 @@ def _add_fit_record(session: Session, revision: Revision, note: FitNote) -> FitR
     return record
 
 
-def record_fit(session: Session, actor: Actor, note: FitNote) -> UUID:
+def values_changed_by_fit(session: Session, note: FitNote) -> dict[str, str]:
+    """The ``ends_undo`` of the caller's entry about this verdict. Ask before ``record_fit``.
+
+    It locks nothing, so a caller can also ask it before it locks spools.
+    """
+    revision = get_revision(session, note.revision_id)
+    has_later_verdict = session.scalar(
+        select(
+            exists().where(FitRecord.revision_id == revision.id, FitRecord.noted_on > note.noted_on)
+        )
+    )
+    ends_undo = {revision_unused(revision.id): _FIT_RECORDED}
+
+    if revision.fit != note.verdict and not has_later_verdict:
+        ends_undo[revision_value(revision.id, "fit")] = CHANGED_SINCE
+
+    return ends_undo
+
+
+def record_fit(
+    session: Session,
+    actor: Actor,
+    note: FitNote,
+    *,
+    record_event: bool = True,
+) -> UUID:
     """Adds a verdict. The one with the latest date is the revision's fit.
 
     Saying again what is already the last word for that day changes nothing.
+
+    ``record_event`` False: the verdict is part of something the caller records itself, such as
+    confirming a print. That entry needs ``values_changed_by_fit`` in its ``ends_undo``.
     """
     model, part, revision = lock_revision(session, note.revision_id)
 
@@ -387,38 +427,43 @@ def record_fit(session: Session, actor: Actor, note: FitNote) -> UUID:
     previous = FitResult(revision.fit)
     record = _add_fit_record(session, revision, replace(note, note=text))
     now = FitResult(revision.fit)
-    owner = _owner(model, part)
 
-    if now is previous:
-        words = history_text.fit_noted(owner, revision.label, note.verdict, note.noted_on, now)
-        # The fit is still the one an older entry set, so that one can still be undone.
-        changed_value = fit_record_value(record.id)
-    else:
-        changed_value = revision_value(revision.id, "fit")
-        words = history_text.fit_set(owner, revision.label, previous, now)
-
-    item = revision_item(model, part, revision)
-    # The library does not know what the print module calls its print.
-    tried_on = [LinkedItem("attempt", note.attempt_id, None)] if note.attempt_id else []
-    log(
-        session,
-        actor,
-        "revision.fit_recorded",
-        item,
-        words.sentence,
-        words.detail,
-        models=[model_item(model)],
-        items=[item, part_item(model, part), *tried_on],
-        changes={"fit": change(previous, now)} if now is not previous else {},
-        facts={
-            "fit_record_id": str(record.id),
-            "verdict": note.verdict,
-            "note": text,
-            "noted_on": note.noted_on.isoformat(),
-        },
-        changed_values=[changed_value],
-        ends_undo={revision_unused(revision.id): "fit_recorded"},
+    # The fit is still the one an older entry set when this verdict changed nothing about it, so
+    # that entry can still be undone.
+    changed_value = (
+        fit_record_value(record.id) if now is previous else revision_value(revision.id, "fit")
     )
+
+    if record_event:
+        owner = _owner(model, part)
+
+        if now is previous:
+            words = history_text.fit_noted(owner, revision.label, note.verdict, note.noted_on, now)
+        else:
+            words = history_text.fit_set(owner, revision.label, previous, now)
+
+        item = revision_item(model, part, revision)
+        # The library does not know what the print module calls its print.
+        tried_on = [LinkedItem("attempt", note.attempt_id, None)] if note.attempt_id else []
+        log(
+            session,
+            actor,
+            "revision.fit_recorded",
+            item,
+            words.sentence,
+            words.detail,
+            models=[model_item(model)],
+            items=[item, part_item(model, part), *tried_on],
+            changes={"fit": change(previous, now)} if now is not previous else {},
+            facts={
+                "fit_record_id": str(record.id),
+                "verdict": note.verdict,
+                "note": text,
+                "noted_on": note.noted_on.isoformat(),
+            },
+            changed_values=[changed_value],
+            ends_undo={revision_unused(revision.id): _FIT_RECORDED},
+        )
 
     # A poor verdict on yet another revision says nothing about the one the app keeps in use.
     if note.verdict is FitResult.FIT_CONFIRMED or (

@@ -70,7 +70,7 @@ def close_orphaned_trials(factory: sessionmaker[Session]) -> None:
         ).scalars()
 
         for trial in orphans:
-            trial.status = trials.FAILED
+            trials.fail(session, trial, "It stopped unexpectedly. It can be started again.")
 
 
 def clean_up(factory: sessionmaker[Session]) -> None:

@@ -41,11 +41,17 @@ export interface GoneItemData {
 
       <p class="s" role="status">{{ copyResult() }}</p>
 
-      <button appButton surfaceOther (click)="discard()">Discard</button>
+      @if (hasText()) {
+        <button appButton surfaceOther (click)="discard()">Discard</button>
+      }
 
       @if (hasText()) {
         <button appButton surfaceMain kind="primary" data-surface-focus (click)="copy()">
           Copy my text
+        </button>
+      } @else {
+        <button appButton surfaceMain kind="primary" data-surface-focus (click)="discard()">
+          Close
         </button>
       }
     </app-surface-frame>
@@ -79,6 +85,15 @@ export class GoneItemDialog {
 
     showing(true);
     inject(DestroyRef).onDestroy(() => showing(false));
+
+    // With nothing to copy there is nothing to come back for: every way out ends it like Discard.
+    this.surface.guardClose((reason) => {
+      if (reason !== 'replaced' && !this.hasText()) {
+        this.pending.discardUnsaved(this.things());
+      }
+
+      return true;
+    });
 
     // Signed out, or nothing left: the typed text may not stay on the screen.
     effect(() => {

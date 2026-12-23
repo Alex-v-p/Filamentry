@@ -1,5 +1,6 @@
 """The life of one run: queued, running, then succeeded, failed, timed out or cancelled."""
 
+from collections.abc import Sequence
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
@@ -8,9 +9,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, ActivityOutcome, Actor, ActorType
-from filamentry.ai import service
+from filamentry.activity.contracts import APP, ActivityEvent, ActivityOutcome, Actor
+from filamentry.ai import history, history_text, service
 from filamentry.ai.contracts import Feature, ProviderKind, RunStatus
+from filamentry.ai.history_text import Words
 from filamentry.ai.models import Run
 from filamentry.ai.providers.base import AiError, AiProvider, TimedOut
 from filamentry.core.clock import utc_now
@@ -39,8 +41,12 @@ def create(
     request: dict[str, Any],
     model_id: UUID | None = None,
     retry_of: UUID | None = None,
+    correlation_id: str | None = None,
 ) -> Run:
-    """Queues a run. One that already waits for the same feature and model is returned instead."""
+    """Queues a run. One that already waits for the same feature and model is returned instead.
+
+    ``correlation_id`` puts the background runs of one request in one group of the history.
+    """
     provider = service.provider_for(session, feature)
     controls = service.controls(session, lock=True)
 
@@ -75,7 +81,11 @@ def create(
 
     run_id = new_id()
 
-    with correlation(current_correlation_id() if feature is Feature.ASK else str(new_id())):
+    if feature is Feature.ASK:
+        correlation_id = current_correlation_id()
+
+    # Without an ID this starts a new group.
+    with correlation(correlation_id):
         job_id = enqueue(session, JOB_KIND[feature], {"run_id": str(run_id)}, max_attempts=2)
         run = Run(
             id=run_id,
@@ -123,30 +133,67 @@ def list_runs(
     return list(rows), total
 
 
-def _record(session: Session, run: Run, actor: Actor, action: str, summary: str) -> None:
-    outcomes = {
-        RunStatus.FAILED: ActivityOutcome.FAILED,
-        RunStatus.TIMED_OUT: ActivityOutcome.FAILED,
-        RunStatus.CANCELLED: ActivityOutcome.CANCELLED,
-    }
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=actor,
-            action=action,
-            target_type="ai_run",
-            target_id=run.id,
-            summary=summary,
-            outcome=outcomes.get(RunStatus(run.status), ActivityOutcome.SUCCEEDED),
-            ai={
-                "capability": run.feature,
-                "model": run.model_name,
-                "sample": run.sample,
-                "references": run.inputs,
-            },
-            dedupe_key=f"{action}:{run.id}",
-        ),
-    )
+def _model_id(run: Run) -> UUID | None:
+    """The model it is about; a question can be about one too."""
+    asked_about = run.request.get("model_id")
+
+    return run.model_id or (UUID(asked_about) if asked_about else None)
+
+
+def _record(
+    session: Session,
+    runs: Sequence[Run],
+    actor: Actor,
+    action: str,
+    words: Words,
+    outcome: ActivityOutcome = ActivityOutcome.SUCCEEDED,
+) -> None:
+    """One entry in the group of these runs, whatever request it follows from.
+
+    Several runs are the same feature for different models, asked for in one request.
+    """
+    first = runs[0]
+    items = [history.run_item(run.id, Feature(run.feature)) for run in runs]
+
+    for run in runs:
+        model_id = _model_id(run)
+
+        if model_id is not None:
+            model = history.model_item(session, model_id)
+            items.append(history.with_own_words(actor.type, model, words))
+
+    with correlation(first.correlation_id):
+        activity.record(
+            session,
+            ActivityEvent(
+                actor=actor,
+                action=action,
+                target_type="ai_run",
+                target_id=first.id if len(runs) == 1 else None,
+                target_label=items[0].name,
+                sentence=words.sentence,
+                detail=words.detail,
+                items=tuple(items),
+                outcome=outcome,
+                ai=history.facts_of_runs(runs),
+                dedupe_key=f"{action}:{first.id}",
+            ),
+        )
+
+
+def note_request(session: Session, actor: Actor, started: Sequence[Run]) -> None:
+    """The first entry of the group: the runs of one feature that this request started.
+
+    Leave out a run that was waiting already: an earlier entry stands for it.
+    """
+    models = [history.model_item(session, run.model_id) for run in started if run.model_id]
+    words = history_text.run_requested(Feature(started[0].feature), models)
+    _record(session, started, actor, "ai.run_requested", words)
+
+
+def _record_cancelled(session: Session, actor: Actor, run: Run, reason: str | None = None) -> None:
+    words = history_text.run_cancelled(Feature(run.feature), reason)
+    _record(session, [run], actor, "ai.run_cancelled", words, ActivityOutcome.CANCELLED)
 
 
 def cancel(session: Session, actor: Actor, run_id: UUID) -> Run:
@@ -165,8 +212,7 @@ def cancel(session: Session, actor: Actor, run_id: UUID) -> Run:
     if run.job_id:
         request_cancel(session, run.job_id)
 
-    with correlation(run.correlation_id):
-        _record(session, run, actor, "ai.run_cancelled", "Cancelled an AI run")
+    _record_cancelled(session, actor, run)
 
     return run
 
@@ -184,7 +230,11 @@ def retry(session: Session, actor: Actor, run_id: UUID) -> Run:
         model_id=failed.model_id,
         retry_of=failed.id,
     )
-    _record(session, run, actor, "ai.run_retried", "Retried an AI run")
+
+    # Another run for the same model may wait already: then nothing new was started.
+    if run.retry_of == failed.id:
+        words = history_text.run_retried(Feature(run.feature))
+        _record(session, [run], actor, "ai.run_retried", words)
 
     return run
 
@@ -198,6 +248,7 @@ def finish(
     result: dict[str, Any] | None = None,
     error: AiError | None = None,
 ) -> None:
+    """Without an entry for a success: what came of it has its own, such as the suggested tags."""
     run.status = status
     run.finished_at = utc_now()
 
@@ -209,8 +260,18 @@ def finish(
         run.error = error.detail
 
     session.flush()
-    actor = Actor(ActorType.AI, run.model_name or run.provider_kind)
-    _record(session, run, actor, "ai.run_finished", f"AI run {status.replace('_', ' ')}")
+
+    reason = None if error is None else error.detail
+
+    if status == RunStatus.SUCCEEDED:
+        return
+
+    if status == RunStatus.CANCELLED:
+        _record_cancelled(session, APP, run, reason)
+        return
+
+    words = history_text.run_failed(Feature(run.feature), reason)
+    _record(session, [run], APP, "ai.run_failed", words, ActivityOutcome.FAILED)
 
 
 def start(session: Session, context: JobContext, run_id: UUID) -> tuple[Run, AiProvider] | None:

@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import Actor
+from filamentry.activity.contracts import Actor, LinkedItem
 from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError
@@ -23,7 +23,7 @@ from filamentry.library.memberships import (
     not_in,
 )
 from filamentry.library.models import Alias, Model, Part
-from filamentry.library.records import collection_item, get_model, log, model_item
+from filamentry.library.records import collection_item, get_model, log, model_item, with_own_words
 from filamentry.library.sources import save_link
 from filamentry.library.tags import apply_tags
 from filamentry.library.text import clean_label, fold, text_or_none
@@ -59,10 +59,15 @@ def _replace_aliases(session: Session, model_id: UUID, wanted: Mapping[str, str]
     session.add_all(Alias(model_id=model_id, key=key, label=label) for key, label in wanted.items())
 
 
-def create_model(session: Session, actor: Actor, new: NewModel) -> CreatedModel:
+def create_model(
+    session: Session, actor: Actor, new: NewModel, *, record_event: bool = True
+) -> CreatedModel:
     """Adds a model with its first part, so a simple model needs no further step.
 
     Its link, tags and collections belong to the same save, so to the same history entry.
+
+    ``record_event`` False: it is one of several models of one step, and the caller writes one entry
+    about all of them. When it turns out to be the only one: ``record_model_added``.
     """
     model = Model(
         name=clean_label(new.name, "A model name"),
@@ -87,11 +92,50 @@ def create_model(session: Session, actor: Actor, new: NewModel) -> CreatedModel:
         save_link(session, model.id, new.source_url, None)
 
     tags = apply_tags(session, model, new.tags, remove=[])
-    collections = collections_of(session, model.id)
+
+    if record_event:
+        _record_added(
+            session,
+            actor,
+            model,
+            file_name=new.file_name,
+            url=new.source_url,
+            tags=tags.new_labels if tags else (),
+        )
+
+    reindex(session, model.id)
+
+    return CreatedModel(model_id=model.id, part_id=part.id)
+
+
+def record_model_added(session: Session, actor: Actor, model_id: UUID, file_name: str) -> None:
+    """The entry of a model that ``create_model`` made without one, from this file."""
+    _record_added(session, actor, get_model(session, model_id), file_name=file_name)
+
+
+def added_model_item(session: Session, actor: Actor, model_id: UUID, file_name: str) -> LinkedItem:
+    """For an entry about several models that ``create_model`` made without one of their own.
+
+    The history of the model itself then reads as if it was added alone.
+    """
+    item = model_item(get_model(session, model_id))
+    words = history_text.model_added(item, file_name=file_name, has_link=False)
+
+    return with_own_words(actor, item, words)
+
+
+def _record_added(
+    session: Session,
+    actor: Actor,
+    model: Model,
+    *,
+    file_name: str | None,
+    url: str | None = None,
+    tags: Sequence[str] = (),
+) -> None:
     item = model_item(model)
-    words = history_text.model_added(
-        item, file_name=new.file_name, has_link=new.source_url is not None
-    )
+    collections = collections_of(session, model.id)
+    words = history_text.model_added(item, file_name=file_name, has_link=url is not None)
     log(
         session,
         actor,
@@ -102,15 +146,12 @@ def create_model(session: Session, actor: Actor, new: NewModel) -> CreatedModel:
         models=[item],
         items=[collection_item(collection) for collection in collections],
         facts={
-            "tags": list(tags.new_labels) if tags else [],
+            "tags": list(tags),
             "collections": [collection.name for collection in collections],
-            "url": new.source_url,
+            "url": url,
         },
         can_undo=False,
     )
-    reindex(session, model.id)
-
-    return CreatedModel(model_id=model.id, part_id=part.id)
 
 
 # What each field is called in the history, and how it reads when there is nothing in it.

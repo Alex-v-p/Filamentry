@@ -8,13 +8,13 @@ import pytest
 from sqlalchemy import select
 
 from filamentry.activity.contracts import OWNER
-from filamentry.alerts import inbox
 from filamentry.alerts.contracts import AlertCategory
 from filamentry.alerts.models import Incident, Period, PrinterLook
 from filamentry.core.clock import utc_now
 from filamentry.printer import service as printers
 from filamentry.printer.contracts import PrinterStatus
 from filamentry.printer.models import Printer
+from tests.test_alerts_support import close_by_owner
 from tests.test_printer_support import (
     START,
     Bench,
@@ -62,7 +62,7 @@ def _periods(bench: Bench, incident_id: UUID) -> list[tuple[datetime, datetime |
 
 def _close_by_owner(bench: Bench, incident: Incident) -> None:
     with bench.factory.begin() as session:
-        inbox.close(session, OWNER, incident.id)
+        close_by_owner(session, incident.id)
 
 
 def _time_passes(bench: Bench, seconds: float) -> None:

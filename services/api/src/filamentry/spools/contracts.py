@@ -151,6 +151,9 @@ class PrintChanges:
 
     Everything the caller changed must be in ``result`` or ``changes``: with either of them the
     history offers no undo, because spools can only take back the grams.
+
+    ``ends_undo`` is that of ``ActivityEvent``: the caller's values that this gives a new value, so
+    that older entries about them can't be undone any more. Spools adds the usage itself.
     """
 
     called: Wording | None = None
@@ -158,6 +161,11 @@ class PrintChanges:
     changes: Mapping[str, Any] = field(default_factory=dict)
     facts: Mapping[str, Any] = field(default_factory=dict)
     items: tuple[LinkedItem, ...] = ()
+    ends_undo: Mapping[str, str] = field(default_factory=dict)
+
+
+# The fact that says which settlement an entry is about, so that a correction finds it.
+SETTLEMENT_NUMBER_FACT = "settlement_number"
 
 
 @dataclass(frozen=True)
@@ -170,6 +178,10 @@ class Settlement:
     corrected; without it they conflict (``already_settled``). Lines are the same only when
     everything about them is: the spool, channel and grams, where the grams come from, and how
     much was used after a weigh-in. A correction keeps the original effective time.
+
+    ``record_event`` False: the caller writes one entry about several prints, with the action
+    ``ledger.consumed_together``. It holds an item per print with ``SETTLEMENT_NUMBER_FACT`` in
+    its facts, and ends the undo of ``spools.usage_value``. ``also`` then goes unused.
     """
 
     attempt_id: UUID
@@ -181,6 +193,7 @@ class Settlement:
     simulated: bool = False  # kept as history only: a simulated print never changes a spool
     label: str | None = None  # what the history calls the print
     also: PrintChanges = field(default_factory=PrintChanges)  # not part of what is a repeat
+    record_event: bool = True
 
 
 class LineEffect(StrEnum):
@@ -205,11 +218,29 @@ class SettledLine:
 
 
 @dataclass(frozen=True)
+class ReservationNote:
+    """What a change of reservations adds to the history entry of its plan or print.
+
+    A reservation is never an entry of its own (D9), so the caller puts ``detail`` in the line
+    under its sentence, and ``items`` and ``changes`` in its event. An item stands in an event
+    once or with the same texts, so the caller gives no spool of these a second text of its own.
+    Empty: nothing to say.
+    """
+
+    detail: Wording | None = None
+    items: tuple[LinkedItem, ...] = ()
+    changes: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class SettlementResult:
     number: int
     changed: bool  # False when this was a repeat
     complete: bool  # False while a line has unknown grams or an unknown spool
     lines: tuple[SettledLine, ...]
+    # Only when the usage was already confirmed and this request linked the planned run: there is
+    # no settlement entry then, so the caller's own entry says it.
+    reservations: ReservationNote = field(default_factory=ReservationNote)
 
 
 # --- Slots --------------------------------------------------------------------------------------
@@ -221,6 +252,14 @@ class SlotChange:
 
     ``move`` allows taking the spool out of the slot it is recorded in; without it that is a
     conflict, because one spool cannot be in two places.
+
+    ``moves_print`` is the print that the caller moves to another spool because ``since`` changed.
+    The history entry of the new time links it too, and it is refused with any other change.
+    Record the move of the print before calling: the entry can only be undone while that print's
+    usage is not changed afterwards.
+
+    ``running_print`` is the print that is going on now, which only the caller knows. The entry
+    about other content in the slot links it. A new start time for the same content leaves it out.
     """
 
     printer_id: UUID
@@ -229,6 +268,8 @@ class SlotChange:
     spool_id: UUID | None
     since: datetime | None = None
     move: bool = False
+    moves_print: LinkedItem | None = None
+    running_print: LinkedItem | None = None
 
 
 @dataclass(frozen=True)
