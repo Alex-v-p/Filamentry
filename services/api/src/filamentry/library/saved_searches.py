@@ -11,7 +11,7 @@ from filamentry.activity.contracts import Actor
 from filamentry.activity.sentences import change
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.core.ids import new_id
-from filamentry.library import history_text
+from filamentry.library import history_names_text
 from filamentry.library.contracts import LostFilter, SavedChange
 from filamentry.library.history_text import Words
 from filamentry.library.models import Collection, SavedSearch, TagName
@@ -68,7 +68,12 @@ def create_saved_search(
     )
     session.flush()
     event_id = _log(
-        session, actor, "saved_search.added", search_id, history_text.search_saved(name), before
+        session,
+        actor,
+        "saved_search.added",
+        search_id,
+        history_names_text.search_saved(name),
+        before,
     )
 
     return SavedChange(search_id, event_id)
@@ -105,9 +110,9 @@ def update_saved_search(
     } | _names(session, filters.used_names())
     is_renamed = name != old_name
     words = (
-        history_text.search_renamed(old_name, name)
+        history_names_text.search_renamed(old_name, name)
         if is_renamed and not is_changed
-        else history_text.search_changed(name)
+        else history_names_text.search_changed(name)
     )
     event_id = _log(
         session,
@@ -126,7 +131,7 @@ def update_saved_search(
 def delete_saved_search(session: Session, actor: Actor, search_id: UUID) -> SavedChange:
     search = _get(session, search_id, lock=True)
     before = rows_of(session, saved_searches=[search_id])
-    words = history_text.search_deleted(search.name)
+    words = history_names_text.search_deleted(search.name)
     session.delete(search)
     session.flush()
     event_id = _log(session, actor, "saved_search.deleted", search_id, words, before)

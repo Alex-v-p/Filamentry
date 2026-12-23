@@ -123,7 +123,7 @@ def _on_one_line(text: str) -> str:
     return shortened(" ".join(text.split()))
 
 
-def _full_stop(text: str) -> str:
+def full_stop(text: str) -> str:
     return "" if text.endswith((".", "!", "?", "…")) else "."
 
 
@@ -141,7 +141,7 @@ def _values(change: FieldChange) -> Template:
     old = _value(change.old, change)
     new = _value(change.new, change)
 
-    return t"{old} to {new}{_full_stop(new)}"
+    return t"{old} to {new}{full_stop(new)}"
 
 
 def _only_value(change: FieldChange) -> Template:
@@ -149,7 +149,7 @@ def _only_value(change: FieldChange) -> Template:
     if change.old is None:
         new = _value(change.new, change)
 
-        return t"{change.absent.capitalize()} to {new}{_full_stop(new)}"
+        return t"{change.absent.capitalize()} to {new}{full_stop(new)}"
 
     return _values(change)
 
@@ -387,57 +387,6 @@ def model_deleted(model: LinkedItem, prints: int) -> Words:
     return Words(sentence=t"Deleted {model}", detail=stays if prints else None)
 
 
-# --- Collections, tags and searches themselves --------------------------------------------------
-
-
-def named_added(thing: LinkedItem) -> Words:
-    """``thing`` is a collection or a tag."""
-    return Words(sentence=t"Added the {thing.kind} {thing}")
-
-
-def named_renamed(thing: LinkedItem, old_name: str) -> Words:
-    new_name = thing.name or ""
-
-    return Words(
-        sentence=t"Renamed the {thing.kind} {thing}",
-        detail=t"{old_name} to {new_name}{_full_stop(new_name)}",
-    )
-
-
-def named_merged(thing: LinkedItem, into: LinkedItem, models: int) -> Words:
-    return Words(
-        sentence=t"Merged {thing} into {into}", detail=f"{counted(models, 'model')} changed."
-    )
-
-
-def named_deleted(thing: LinkedItem, models: int) -> Words:
-    stay = "stays" if models == 1 else "stay"
-
-    return Words(
-        sentence=t"Deleted the {thing.kind} {thing}",
-        detail=f"{counted(models, 'model')} {stay}." if models else None,
-    )
-
-
-def search_saved(name: str) -> Words:
-    return Words(sentence=t"Saved the search {NamePart(name)}")
-
-
-def search_changed(name: str) -> Words:
-    return Words(sentence=t"Changed the search {NamePart(name)}")
-
-
-def search_renamed(old_name: str, name: str) -> Words:
-    return Words(
-        sentence=t"Renamed the search {NamePart(name)}",
-        detail=t"{old_name} to {name}{_full_stop(name)}",
-    )
-
-
-def search_deleted(name: str) -> Words:
-    return Words(sentence=t"Deleted the search {NamePart(name)}")
-
-
 # --- Links and files ----------------------------------------------------------------------------
 
 
@@ -594,7 +543,7 @@ def part_split(part: LinkedItem, new_part: LinkedItem, moved: int, effects: Move
 def revision_added(owner: Wording, label: str, notes: str | None, fit: FitResult) -> Words:
     """The line under it says what changed, in the words of the owner's note."""
     note = _on_one_line(notes or "")
-    detail: Wording | None = t"{note}{_full_stop(note)}" if note else None
+    detail: Wording | None = t"{note}{full_stop(note)}" if note else None
 
     if fit is not FitResult.UNTESTED:
         verdict = f"{FIT_WORDS[fit]}."

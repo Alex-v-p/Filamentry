@@ -12,7 +12,7 @@ from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.core.ids import new_id
-from filamentry.library import history_text
+from filamentry.library import history_names_text
 from filamentry.library.contracts import (
     SavedChange,
     SuggestionOrigin,
@@ -106,7 +106,7 @@ def create_tag(session: Session, actor: Actor, name: str) -> SavedChange:
     session.add(tag)
     session.flush()
     item = tag_item(tag)
-    words = history_text.named_added(item)
+    words = history_names_text.named_added(item)
     event_id = log(
         session,
         actor,
@@ -143,7 +143,7 @@ def rename_tag(
     tag.key = fold(name)
     _give_other_tag(session, models, old_key, tag)
     item = tag_item(tag)
-    words = history_text.named_renamed(item, old_name)
+    words = history_names_text.named_renamed(item, old_name)
     event_id = log(
         session,
         actor,
@@ -180,7 +180,7 @@ def merge_tags(session: Session, actor: Actor, tag_id: UUID, into_id: UUID) -> S
     session.delete(tag)
     _give_other_tag(session, models, tag.key, into)
     replace_in_searches(session, search_ids, tag_id, into_id, into.label)
-    words = history_text.named_merged(item, into_item, len(models))
+    words = history_names_text.named_merged(item, into_item, len(models))
     event_id = log(
         session,
         actor,
@@ -217,7 +217,7 @@ def delete_tag(session: Session, actor: Actor, tag_id: UUID) -> SavedChange:
 
     session.delete(tag)
     reindex_tags(session, models)
-    words = history_text.named_deleted(item, len(models))
+    words = history_names_text.named_deleted(item, len(models))
     event_id = log(
         session,
         actor,

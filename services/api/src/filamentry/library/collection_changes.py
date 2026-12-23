@@ -11,7 +11,7 @@ from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.core.ids import new_id
-from filamentry.library import history_text
+from filamentry.library import history_names_text
 from filamentry.library.contracts import CollectionInfo, SavedChange
 from filamentry.library.memberships import join, mark_used
 from filamentry.library.models import Collection, CollectionMember, Model
@@ -60,7 +60,7 @@ def create_collection(session: Session, actor: Actor, name: str) -> SavedChange:
     session.add(collection)
     session.flush()
     item = collection_item(collection)
-    words = history_text.named_added(item)
+    words = history_names_text.named_added(item)
     event_id = log(
         session,
         actor,
@@ -96,7 +96,7 @@ def rename_collection(
     collection.name = name
     collection.key = fold(name)
     item = collection_item(collection)
-    words = history_text.named_renamed(item, old_name)
+    words = history_names_text.named_renamed(item, old_name)
     event_id = log(
         session,
         actor,
@@ -141,7 +141,7 @@ def merge_collections(
 
     replace_in_searches(session, search_ids, collection_id, into_id, into.name)
     _remove(session, collection)
-    words = history_text.named_merged(item, into_item, len(models))
+    words = history_names_text.named_merged(item, into_item, len(models))
     event_id = log(
         session,
         actor,
@@ -184,7 +184,7 @@ def delete_collection(session: Session, actor: Actor, collection_id: UUID) -> Sa
         model.updated_at = utc_now()
 
     _remove(session, collection)
-    words = history_text.named_deleted(item, len(models))
+    words = history_names_text.named_deleted(item, len(models))
     event_id = log(
         session,
         actor,

@@ -30,6 +30,7 @@ from filamentry.library.models import (
     SourceLink,
     Tag,
 )
+from filamentry.library.old_answers import old_summary
 from filamentry.library.outcomes import (
     ModelPrint,
     good_pieces,
@@ -220,6 +221,7 @@ def _summary(model: Model, around: _Surroundings, reasons: Sequence[Reason]) -> 
         preview_file_id=pictured[0].stored_file_id if pictured else None,
         last_print=_newest_record(prints),
         reasons=list(reasons),
+        **old_summary(parts, prints, reasons),
     )
 
 

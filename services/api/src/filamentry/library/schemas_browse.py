@@ -19,6 +19,7 @@ from filamentry.library.contracts import (
     SizeMm,
     SourceKind,
 )
+from filamentry.library.old_answers import OldSummary
 from filamentry.library.plain_text import Text
 from filamentry.library.saved_filters import LONGEST_SEARCH
 from filamentry.library.schemas import PrintOut, SameFile
@@ -97,7 +98,7 @@ class PreviewState(StrEnum):
     NO_PREVIEW = "no_preview"  # files of a kind that has none
 
 
-class ModelSummary(BaseModel):
+class ModelSummary(OldSummary):
     id: UUID
     name: str
     is_demo: bool

@@ -31,7 +31,7 @@ def test_filters_repeat_and_the_list_comes_in_parts(demo: TestClient) -> None:
     answer = demo.get(f"{BASE}/models", params=params).json()
 
     assert (answer["total"], len(answer["items"]), answer["search"]) == (8, 2, None)
-    assert demo.get(f"{BASE}/models", params={"material": "PETG"}).status_code == 422
+    assert demo.get(f"{BASE}/models", params={"no_such_filter": 1}).status_code == 422
     assert demo.get(f"{BASE}/models", params={"text": "x" * 201}).status_code == 422
 
 
