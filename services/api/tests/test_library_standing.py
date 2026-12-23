@@ -201,6 +201,16 @@ def test_8_a_failure_of_a_revision_that_is_not_in_use_does_not_count(session: Se
     assert (case.standing.parts_failed, case.standing.parts_fitting) == (0, 1)
 
 
+def test_a_failed_print_without_a_verdict_is_failed_so_far(session: Session) -> None:
+    case = Design(session)
+    failed_so_far = LibraryQuery(fits=(FitState.POOR_OR_FAILED,))
+    assert library.ranked_models(session, failed_so_far).model_ids == ()
+
+    case.printed("", FAILED, on(1))
+
+    assert library.ranked_models(session, failed_so_far).model_ids == (case.id,)
+
+
 def test_9_a_failed_print_of_unknown_parts(session: Session) -> None:
     case = Design(session, "Lid", "Base")
     case.printed_something(FAILED, on(2))

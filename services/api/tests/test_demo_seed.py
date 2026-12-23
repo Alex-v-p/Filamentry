@@ -10,12 +10,13 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER, ActivityFilter
 from filamentry.core.database import Base
 from filamentry.core.errors import ConflictError
+from filamentry.demo.__main__ import main
 from filamentry.demo.data import DemoFile
 from filamentry.demo.files import open_file
 from filamentry.demo.library_data import ENCLOSURE_PLATES, MODELS
@@ -168,6 +169,21 @@ def test_loading_twice_changes_nothing(session: Session) -> None:
     assert (first, second) == (Loaded.LOADED, Loaded.ALREADY_THERE)
     assert everything(session) == before
     assert spools.list_stock(session) == stock
+
+
+@pytest.mark.postgres
+def test_the_command_says_what_it_did(
+    session_factory: sessionmaker[Session], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert (main(), main()) == (0, 0)
+    assert capsys.readouterr().out.count("loaded") == 2
+
+    with session_factory.begin() as session:
+        assert library.library_counts(session).all_models == 13
+        library.create_model(session, OWNER, NewModel("Corner clip"))
+
+    assert main() == 1
+    assert "models of your own" in capsys.readouterr().err
 
 
 @pytest.mark.postgres

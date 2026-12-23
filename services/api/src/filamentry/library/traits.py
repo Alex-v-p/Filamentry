@@ -119,13 +119,15 @@ def source_kind(model: Model, *, has_link: bool, has_file: bool) -> SourceKind:
 
 
 def fit_state(parts: Sequence[PartStanding]) -> FitState:
+    """A revision that was printed and only ever failed counts as failed, also without a verdict."""
     if model_is_proven(parts):
         return FitState.FITS
 
-    bad = (FitResult.POOR_FIT, FitResult.FAILED)
     is_bad = any(
-        not part.is_proven and any(item.fit in bad for item in part.live_revisions)
+        item.fit is FitResult.POOR_FIT or item.has_failed
         for part in needed_parts(parts)
+        if not part.is_proven
+        for item in part.live_revisions
     )
 
     return FitState.POOR_OR_FAILED if is_bad else FitState.NOT_CHECKED
