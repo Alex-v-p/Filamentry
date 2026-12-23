@@ -31,7 +31,18 @@ export class UserIntent {
 
   /** Wraps one attempt. A failure keeps the key, so that retrying cannot do the work twice. */
   run<Result>(request: unknown, send: (key: string) => Observable<Result>): Observable<Result> {
-    return defer(() => send(this.keyFor(request))).pipe(tap(() => this.reset()));
+    return defer(() => {
+      const key = this.keyFor(request);
+
+      return send(key).pipe(
+        tap(() => {
+          // A newer request may hold the key by now; its retry still needs it.
+          if (this.key === key) {
+            this.reset();
+          }
+        }),
+      );
+    });
   }
 }
 
@@ -40,6 +51,21 @@ function stableJson(value: unknown): string {
   return JSON.stringify(value ?? null, (_, item: unknown) => {
     if (item === null || typeof item !== 'object' || Array.isArray(item)) {
       return item;
+    }
+
+    if (item instanceof FormData) {
+      // The sort is stable, so repeated fields keep their order.
+      return { formData: [...item].sort(([first], [second]) => first.localeCompare(second)) };
+    }
+
+    // The bytes cannot be read at once; these tell the files an owner picks apart.
+    if (item instanceof File) {
+      return { file: [item.name, item.size, item.type, item.lastModified] };
+    }
+
+    // These would all turn into `{}` and share one key.
+    if (item instanceof Blob || item instanceof Map || item instanceof Set) {
+      throw new TypeError('This value cannot be part of a request fingerprint.');
     }
 
     return Object.fromEntries(

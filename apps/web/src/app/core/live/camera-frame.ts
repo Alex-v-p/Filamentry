@@ -7,6 +7,7 @@ import { Poller } from '../data/poller';
 import { SessionCache } from '../data/session-cache';
 import { Clock } from '../format/clock';
 import { parseInstant } from '../format/instant';
+import { ServerClock } from '../format/server-clock';
 import { CAMERA_THRESHOLDS, ageOf } from './reading';
 
 /** Identical pictures for this long mean that the camera may be frozen. */
@@ -51,6 +52,7 @@ export interface CameraFrames {
 export function createCameraFrames(url: string): CameraFrames {
   const http = inject(HttpClient);
   const clock = inject(Clock);
+  const serverClock = inject(ServerClock);
   const frame = signal<Frame | null>(null);
   const startedAt = signal<number | null>(null);
   let release: (() => void) | null = null;
@@ -128,7 +130,8 @@ export function createCameraFrames(url: string): CameraFrames {
       return waited > CAMERA_THRESHOLDS.staleAfterS || problem ? 'stalled' : 'connecting';
     }
 
-    const age = ageOf(current.receivedAt, current.arrivedAtMs, now);
+    const offset = serverClock.offsetMs();
+    const age = ageOf(current.receivedAt, current.arrivedAtMs, now, offset);
 
     if (age === null || age > CAMERA_THRESHOLDS.staleAfterS) {
       return age !== null && age > CAMERA_THRESHOLDS.unavailableAfterS ? 'unavailable' : 'stalled';

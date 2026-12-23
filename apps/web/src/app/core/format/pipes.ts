@@ -6,6 +6,7 @@ import { BoxSize, formatDimensions } from './dimensions';
 import { formatDuration } from './duration';
 import { formatGrams } from './grams';
 import { formatDate, formatDateTime, formatTime } from './instant';
+import { ServerClock } from './server-clock';
 
 /** Shown for a missing value. A template can pass its own wording as the last argument. */
 const UNKNOWN_TEXT = 'Unknown';
@@ -61,7 +62,11 @@ export class DimensionsPipe implements PipeTransform {
 export class AgePipe implements PipeTransform {
   private readonly clock = inject(Clock);
 
+  private readonly serverClock = inject(ServerClock);
+
   transform(value: string | null | undefined, unknown = UNKNOWN_TEXT): string {
-    return formatAge(value, this.clock.now()) ?? unknown;
+    const serverNow = this.clock.now() + this.serverClock.offsetMs();
+
+    return formatAge(value, serverNow) ?? unknown;
   }
 }

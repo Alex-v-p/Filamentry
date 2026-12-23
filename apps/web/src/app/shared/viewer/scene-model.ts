@@ -25,6 +25,8 @@ export interface SceneComponent extends NamedComponent {
 
 export interface SceneModel {
   group: Group;
+  /** The group position that centres this model on the floor. */
+  centredAt: Vector3;
   components: SceneComponent[];
   info: MeshInfo;
 }
@@ -86,7 +88,9 @@ function buildModel(
   const group = new Group();
 
   group.add(root);
-  group.position.set(-centre.x, -centre.y, -box.min.z);
+  const centredAt = new Vector3(-centre.x, -centre.y, -box.min.z);
+
+  group.position.copy(centredAt);
 
   const components = nodes.map((object, index) => {
     // Each component gets its own material, so that one can be highlighted.
@@ -112,6 +116,7 @@ function buildModel(
 
   return {
     group,
+    centredAt,
     components,
     info: {
       size: { x: size.x, y: size.y, z: size.z },

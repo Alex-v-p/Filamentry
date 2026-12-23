@@ -114,8 +114,13 @@ export class ViewerEngine {
     this.frameModels();
   }
 
+  /**
+   * Side by side centres each revision on its own. Overlay places the comparison with the
+   * primary's offset, so both keep the files' coordinates and only real changes differ.
+   */
   setCompareMode(mode: CompareMode): void {
     this.compareMode = mode;
+    this.place();
     this.paint();
     this.fit();
   }
@@ -188,6 +193,12 @@ export class ViewerEngine {
     this.height = height;
     this.renderer.setPixelRatio(Math.min(pixelRatio, 2));
     this.renderer.setSize(width, height, false);
+
+    // A new shape, such as a turned phone or a canvas first shown, must not crop the model.
+    if (!this.rig.isMovedByOwner) {
+      this.rig.fit();
+    }
+
     this.requestRender();
   }
 
@@ -254,7 +265,22 @@ export class ViewerEngine {
 
   /** After the set of models changed: new size, new colours, a fresh view. */
   private frameModels(): void {
+    this.place();
+    this.paint();
+    this.rig.view('iso');
+  }
+
+  /** Puts the models where the current mode wants them and tells the camera where they are. */
+  private place(): void {
+    const { primary, comparison } = this.models;
     const box = new Box3();
+
+    if (comparison) {
+      const isShared = primary !== null && this.compareMode === 'overlay';
+
+      comparison.group.position.copy(isShared ? primary.centredAt : comparison.centredAt);
+      comparison.group.updateMatrixWorld(true);
+    }
 
     for (const model of Object.values(this.models)) {
       if (model) {
@@ -262,8 +288,7 @@ export class ViewerEngine {
       }
     }
 
-    this.paint();
-    this.rig.frame(box);
+    this.rig.setBounds(box);
   }
 
   /** Width over height of the area one model is drawn in. */

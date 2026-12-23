@@ -75,6 +75,7 @@ export function urlFilters<Spec extends FilterSpec>(spec: Spec): UrlFilters<Spec
   const router = inject(Router);
   const query = toSignal(route.queryParamMap, { initialValue: route.snapshot.queryParamMap });
   let pending: Record<string, string[] | null> = {};
+  let latestChange = 0;
 
   const values = computed(
     () =>
@@ -97,6 +98,7 @@ export function urlFilters<Spec extends FilterSpec>(spec: Spec): UrlFilters<Spec
     }
 
     const queryParams = { ...pending };
+    const change = ++latestChange;
 
     return router
       .navigate([], {
@@ -105,12 +107,11 @@ export function urlFilters<Spec extends FilterSpec>(spec: Spec): UrlFilters<Spec
         queryParamsHandling: 'merge',
         replaceUrl: true,
       })
-      .then((succeeded) => {
-        if (succeeded) {
+      .finally(() => {
+        // Refused or failed changes are dropped too. Only a newer `set` keeps them collected.
+        if (change === latestChange) {
           pending = {};
         }
-
-        return succeeded;
       });
   };
 

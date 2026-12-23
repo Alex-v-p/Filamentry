@@ -3,6 +3,7 @@ import { Signal, computed, inject, untracked } from '@angular/core';
 import { CLOCK_TOLERANCE_S } from '../format/age';
 import { Clock } from '../format/clock';
 import { parseInstant } from '../format/instant';
+import { ServerClock } from '../format/server-clock';
 
 export type SignalState =
   'fresh' | 'stale' | 'unknown' | 'unavailable' | 'unsupported' | 'permission_denied';
@@ -38,20 +39,23 @@ const RANK: Partial<Record<SignalState, number>> = { fresh: 0, stale: 1, unavail
 /**
  * Seconds since something was true. The longer of two measures counts: the server's time stamp
  * and the time this browser has had it, so a wrong clock cannot make a frozen page look live.
+ * `serverOffsetMs` corrects this device's clock for the comparison with the server's stamp.
  * `null` when the stamp is missing or lies in the future.
  */
 export function ageOf(
   observedAt: string | null | undefined,
   receivedAtMs: number,
   nowMs: number,
+  serverOffsetMs = 0,
 ): number | null {
   const observed = parseInstant(observedAt);
+  const serverNowMs = nowMs + serverOffsetMs;
 
-  if (observed === null || (nowMs - observed) / 1000 < -CLOCK_TOLERANCE_S) {
+  if (observed === null || (serverNowMs - observed) / 1000 < -CLOCK_TOLERANCE_S) {
     return null;
   }
 
-  return Math.max(0, nowMs - observed, nowMs - receivedAtMs) / 1000;
+  return Math.max(0, serverNowMs - observed, nowMs - receivedAtMs) / 1000;
 }
 
 /** The server decides the state; the browser can only make it worse as time passes. */
@@ -60,6 +64,7 @@ export function ageReading<Value>(
   receivedAtMs: number,
   nowMs: number,
   thresholds: Thresholds,
+  serverOffsetMs = 0,
 ): AgedReading<Value> {
   const observedAt = reading?.observed_at ?? null;
   const provenance = reading?.provenance ?? null;
@@ -67,7 +72,7 @@ export function ageReading<Value>(
   let value = reading?.value ?? null;
 
   if (RANK[state] !== undefined) {
-    const age = ageOf(observedAt, receivedAtMs, nowMs);
+    const age = ageOf(observedAt, receivedAtMs, nowMs, serverOffsetMs);
     const isFuture = age === null && parseInstant(observedAt) !== null;
 
     if (age === null) {
@@ -94,6 +99,7 @@ export function agedReading<Value>(
   thresholds: Thresholds,
 ): Signal<AgedReading<Value>> {
   const clock = inject(Clock);
+  const serverClock = inject(ServerClock);
 
   // Runs again only for a new reading, so the receipt time does not move with the clock.
   const received = computed(() => ({ reading: source(), at: untracked(() => Date.now()) }));
@@ -101,6 +107,6 @@ export function agedReading<Value>(
   return computed(() => {
     const { reading, at } = received();
 
-    return ageReading(reading, at, clock.now(), thresholds);
+    return ageReading(reading, at, clock.now(), thresholds, serverClock.offsetMs());
   });
 }

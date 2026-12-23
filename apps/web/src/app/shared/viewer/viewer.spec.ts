@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
+import { Group, PerspectiveCamera, Scene, Vector3 } from 'three';
 
 import { ComponentState } from './component-state';
 import { openViewer } from './open-viewer';
@@ -12,8 +13,8 @@ import { fitDistance, orbit, viewDirection, viewports } from './view-math';
 const COLORS = { background: null, model: '#888888', highlight: '#ff0000', comparison: '#0000ff' };
 
 /** One triangle per name, each its own node, as the API's preview is built. */
-function glb(names: string[], extras: object = { unit: 'mm', up: 'z' }): ArrayBuffer {
-  const positions = new Float32Array([0, 0, 0, 10, 0, 0, 0, 20, 30]);
+function glb(names: string[], extras: object = { unit: 'mm', up: 'z' }, width = 10): ArrayBuffer {
+  const positions = new Float32Array([0, 0, 0, width, 0, 0, 0, 20, 30]);
   const json = JSON.stringify({
     asset: { version: '2.0', extras },
     scene: 0,
@@ -27,7 +28,7 @@ function glb(names: string[], extras: object = { unit: 'mm', up: 'z' }): ArrayBu
         count: 3,
         type: 'VEC3',
         min: [0, 0, 0],
-        max: [10, 20, 30],
+        max: [width, 20, 30],
       },
     ],
     bufferViews: [{ buffer: 0, byteLength: positions.byteLength }],
@@ -132,6 +133,78 @@ describe('ViewerEngine', () => {
     viewer.zoomBy(1.2);
     draw();
     expect(renderer.render.mock.calls.length).toBe(drawn + 1);
+  });
+
+  /** Degrees between where the last drawn camera looks and the middle of the model. */
+  function offCentre(renderer: ReturnType<typeof fakeRenderer>): number {
+    const camera = renderer.render.mock.calls.at(-1)![1] as PerspectiveCamera;
+    const toModel = new Vector3(0, 0, 15).sub(camera.position);
+
+    return (camera.getWorldDirection(new Vector3()).angleTo(toModel) * 180) / Math.PI;
+  }
+
+  it.each([
+    ['fit', (viewer: ViewerEngine) => viewer.fit()],
+    ['reset', (viewer: ViewerEngine) => viewer.resetView()],
+    ['a named view', (viewer: ViewerEngine) => viewer.view('front')],
+  ])('brings a model that was moved away back with %s', async (_, recover) => {
+    const { viewer, renderer, draw } = engine();
+
+    await viewer.load(glb(['a']), 'glb');
+    viewer.panBy(3, 0);
+    draw();
+    expect(offCentre(renderer)).toBeGreaterThan(20);
+
+    recover(viewer);
+    draw();
+    expect(offCentre(renderer)).toBeLessThan(0.1);
+  });
+
+  it('fits again on a new shape, unless the owner moved the camera', async () => {
+    const { viewer, renderer, draw } = engine();
+    const distance = () => {
+      const camera = renderer.render.mock.calls.at(-1)![1] as PerspectiveCamera;
+
+      return camera.position.distanceTo(new Vector3(0, 0, 15));
+    };
+
+    await viewer.load(glb(['a']), 'glb');
+    draw();
+
+    const wide = distance();
+
+    viewer.resize(300, 800, 1);
+    draw();
+
+    const tall = distance();
+
+    expect(tall).toBeGreaterThan(wide);
+
+    viewer.zoomBy(2);
+    viewer.resize(800, 400, 1);
+    draw();
+    expect(distance()).toBeCloseTo(tall / 2);
+  });
+
+  it('overlays revisions in the coordinates of their files', async () => {
+    const { viewer, renderer, draw } = engine();
+
+    await viewer.load(glb(['a']), 'glb');
+    await viewer.loadComparison(glb(['b'], { unit: 'mm' }, 40), 'glb');
+    viewer.setCompareMode('overlay');
+    draw();
+
+    const scene = renderer.render.mock.calls.at(-1)![0] as Scene;
+    const positions = scene.children
+      .filter((child) => child instanceof Group)
+      .map((group) => group.position.x);
+
+    expect(positions).toEqual([-5, -5]);
+
+    viewer.setCompareMode('side_by_side');
+    expect(
+      scene.children.filter((child) => child instanceof Group).map((group) => group.position.x),
+    ).toEqual([-5, -20]);
   });
 
   it('draws two revisions side by side or on top of each other', async () => {

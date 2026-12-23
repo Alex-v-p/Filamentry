@@ -33,6 +33,17 @@ interface LaterPaths {
     };
     post?: never;
   };
+  '/api/v1/things/{thing_id}/consume': {
+    post: {
+      parameters: {
+        path: { thing_id: string };
+        query?: never;
+        header: { 'Idempotency-Key': string };
+      };
+      requestBody?: never;
+      responses: { 204: { content?: never } };
+    };
+  };
 }
 
 @Injectable({ providedIn: 'root' })
@@ -123,6 +134,8 @@ describe('TypedApi', () => {
       api.post('/api/v1/things/{thing_id}', { path: { thing_id: '1' } });
       // @ts-expect-error the body is required
       api.patch('/api/v1/things/{thing_id}', { path: { thing_id: '1' } });
+      // @ts-expect-error the operation requires an idempotency key
+      api.post('/api/v1/things/{thing_id}/consume', { path: { thing_id: '1' } });
     };
 
     expect(misuse).toBeTypeOf('function');

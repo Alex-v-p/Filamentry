@@ -34,8 +34,11 @@ export interface Resource<Data> {
   readonly outdated: Signal<boolean>;
   readonly ageSeconds: Signal<number | null>;
   reload(): void;
-  /** For the answer of a write, so that no extra read is needed. */
-  set(data: Data): void;
+  /**
+   * For the answer of a write, so that no extra read is needed. Call before saving: the returned
+   * function stores the answer only while the same thing is still asked for.
+   */
+  setter(): (data: Data) => void;
 }
 
 interface State<Data> {
@@ -124,7 +127,12 @@ export function createResource<Params, Data>(
     });
   };
 
+  const cache = inject(SessionCache);
+
   effect(() => {
+    // Signing in again reads everything anew.
+    cache.generation();
+
     const params = options.params();
 
     untracked(() => {
@@ -144,8 +152,9 @@ export function createResource<Params, Data>(
     });
   });
 
-  const unregister = inject(SessionCache).register(() => {
+  const unregister = cache.register(() => {
     cancel();
+    current = null;
     state.set(INITIAL);
   });
 
@@ -186,18 +195,24 @@ export function createResource<Params, Data>(
       return updatedAt === null ? null : Math.max(0, Math.floor((clock.now() - updatedAt) / 1000));
     }),
     reload: start,
-    set: (value) => {
-      const key = current?.key ?? null;
+    setter: () => {
+      const key = current?.key;
 
-      cancel();
-      state.set({
-        data: value,
-        dataKey: key,
-        requestedKey: key,
-        updatedAt: Date.now(),
-        problem: null,
-        busy: false,
-      });
+      return (value) => {
+        if (key === undefined || current?.key !== key) {
+          return;
+        }
+
+        cancel();
+        state.set({
+          data: value,
+          dataKey: key,
+          requestedKey: key,
+          updatedAt: Date.now(),
+          problem: null,
+          busy: false,
+        });
+      };
     },
   };
 }

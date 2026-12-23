@@ -130,11 +130,83 @@ describe('SessionStore', () => {
     const loading = store.load();
     const slow = http.expectOne('/api/v1/auth/session');
 
-    store.expired();
+    const signingOut = store.signOut();
+
+    http.expectOne('/api/v1/auth/sign-out').flush(sessionInfo('signed_out'));
+    await signingOut;
     slow.flush(sessionInfo('signed_in'));
     await loading;
 
     expect(store.state()).toBe('signed_out');
+  });
+
+  it('ignores a refused old request while the password is being changed', async () => {
+    const { store, http } = await loadAs('signed_in');
+    const clear = vi.fn();
+
+    TestBed.inject(SessionCache).register(clear);
+
+    const changing = store.changePassword('synthetic-old', 'synthetic-new');
+
+    store.expired();
+    http.expectNone('/api/v1/auth/session');
+    http.expectOne('/api/v1/auth/change-password').flush(sessionInfo('signed_in'));
+    await changing;
+
+    expect(store.state()).toBe('signed_in');
+    expect(clear).not.toHaveBeenCalled();
+  });
+
+  it('stays signed in when a 401 came from an earlier session', async () => {
+    const { store, http } = await loadAs('signed_in');
+
+    store.expired();
+    store.expired();
+    http.expectOne('/api/v1/auth/session').flush(sessionInfo('signed_in'));
+
+    expect(store.state()).toBe('signed_in');
+    expect(TestBed.inject(CsrfToken).value).toBe('synthetic-token');
+  });
+
+  it('retries the first read with a longer wait each time', async () => {
+    vi.useFakeTimers();
+
+    const { store, http } = setup();
+    const unreachable = () =>
+      http.expectOne('/api/v1/auth/session').error(new ProgressEvent('error'));
+
+    void store.load();
+    unreachable();
+    await vi.advanceTimersByTimeAsync(1000);
+    unreachable();
+    await vi.advanceTimersByTimeAsync(1000);
+    http.expectNone('/api/v1/auth/session');
+    await vi.advanceTimersByTimeAsync(1000);
+    http.expectOne('/api/v1/auth/session').flush(sessionInfo('signed_in'));
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(store.state()).toBe('signed_in');
+    http.expectNone('/api/v1/auth/session');
+    vi.useRealTimers();
+  });
+
+  it('leaves a page opened while unreachable once the server says signed out', async () => {
+    const { store, http, router } = setup();
+
+    TestBed.runInInjectionContext(redirectWhenSessionEnds);
+
+    const navigation = router.navigateByUrl('/models/7');
+
+    await vi.waitFor(() =>
+      http.expectOne('/api/v1/auth/session').error(new ProgressEvent('error')),
+    );
+    await navigation;
+
+    // The first data request of the page is refused.
+    store.expired();
+    http.expectOne('/api/v1/auth/session').flush(sessionInfo('signed_out'));
+
+    await vi.waitFor(() => expect(router.url).toBe('/sign-in?returnTo=%2Fmodels%2F7'));
   });
 
   it('keeps the old session and reports why when signing in fails', async () => {

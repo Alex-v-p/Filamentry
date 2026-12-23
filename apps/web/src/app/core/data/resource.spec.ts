@@ -110,6 +110,28 @@ describe('createResource', () => {
 
     expect(resource.data()).toBeUndefined();
     expect(resource.status()).toBe('idle');
+
+    TestBed.inject(SessionCache).restore();
+    TestBed.tick();
+
+    expect(resource.status()).toBe('loading');
+  });
+
+  it('takes the answer of a save only for what was saved', () => {
+    const { resource, answer, show } = setup();
+
+    answer('model a');
+
+    const storeA = resource.setter();
+
+    storeA('model a, saved');
+    expect(resource.data()).toBe('model a, saved');
+
+    show('b');
+    storeA('model a, late');
+
+    expect(resource.data()).toBeUndefined();
+    expect(resource.status()).toBe('loading');
   });
 });
 
@@ -158,6 +180,34 @@ describe('urlFilters', () => {
   class Listing {
     readonly filters = urlFilters({ q: textFilter(), proven: flagFilter(), page: pageFilter() });
   }
+
+  it('forgets a change that was refused', async () => {
+    let allow = true;
+
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          {
+            path: 'list',
+            component: Listing,
+            canActivate: [() => allow],
+            runGuardsAndResolvers: 'always',
+          },
+        ]),
+      ],
+    });
+
+    const harness = await RouterTestingHarness.create();
+    const { filters } = await harness.navigateByUrl('/list', Listing);
+
+    allow = false;
+    expect(await filters.set({ q: 'refused' })).toBe(false);
+
+    allow = true;
+    await filters.set({ proven: true });
+
+    expect(TestBed.inject(Router).url).toBe('/list?proven=true');
+  });
 
   it('reads the URL, resets the page on a new filter and drops defaults', async () => {
     TestBed.configureTestingModule({

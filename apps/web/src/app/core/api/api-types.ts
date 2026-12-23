@@ -48,12 +48,21 @@ type BodyOption<Op> = [RequestBodyOf<Op>] extends [never]
     ? { body: BodyValue<ContentOf<RequestBodyOf<Op>>> }
     : { body?: BodyValue<ContentOf<RequestBodyOf<Op>>> };
 
+type HeaderOf<Op> = 'header' extends keyof Parameters<Op>
+  ? Exclude<Parameters<Op>['header'], undefined>
+  : never;
+
+/** Required where the operation requires the `Idempotency-Key` header; see `UserIntent`. */
+type IdempotencyOption<Op> = [HeaderOf<Op>] extends [never]
+  ? { idempotencyKey?: string }
+  : HeaderOf<Op> extends { 'Idempotency-Key': string }
+    ? { idempotencyKey: string }
+    : { idempotencyKey?: string };
+
 export type RequestOptions<Op> = PathOption<Op> &
   QueryOption<Op> &
-  BodyOption<Op> & {
-    /** Required by consequential requests; see `UserIntent`. */
-    idempotencyKey?: string;
-  };
+  BodyOption<Op> &
+  IdempotencyOption<Op>;
 
 /** The options argument may be left out when nothing in it is required. */
 export type RequestArguments<Op> =

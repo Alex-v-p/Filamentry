@@ -13,6 +13,11 @@ export class CameraRig {
 
   private radius = 1;
 
+  /** The middle of the framed models, where every fit and named view looks again. */
+  private readonly centre = new Vector3();
+
+  private turnedByOwner = false;
+
   constructor(
     canvas: HTMLCanvasElement,
     private readonly viewAspect: () => number,
@@ -30,19 +35,24 @@ export class CameraRig {
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.addEventListener('change', this.onChange);
+    this.controls.addEventListener('start', this.onOwnerMove);
   }
 
-  /** Looks at everything inside `box`, from the starting direction. */
-  frame(box: Box3): void {
+  /** The owner zoomed, turned or moved the camera since the last fit or view. */
+  get isMovedByOwner(): boolean {
+    return this.turnedByOwner;
+  }
+
+  /** Takes `box` as what there is to look at, without moving yet. */
+  setBounds(box: Box3): void {
     this.radius = box.isEmpty() ? 1 : box.getBoundingSphere(new Sphere()).radius || 1;
 
     if (!box.isEmpty()) {
-      box.getCenter(this.controls.target);
+      box.getCenter(this.centre);
     }
 
     this.camera.near = this.radius / 100;
     this.camera.far = this.radius * 100;
-    this.view('iso');
   }
 
   fit(): void {
@@ -63,6 +73,7 @@ export class CameraRig {
     );
 
     this.camera.position.copy(this.controls.target).add(offset.setLength(distance));
+    this.onOwnerMove();
     this.moved();
   }
 
@@ -71,6 +82,7 @@ export class CameraRig {
     const turned = orbit([x, y, z], azimuthRadians, elevationRadians);
 
     this.camera.position.copy(this.controls.target).add(new Vector3(...turned));
+    this.onOwnerMove();
     this.moved();
   }
 
@@ -88,11 +100,13 @@ export class CameraRig {
 
     this.camera.position.add(step);
     this.controls.target.add(step);
+    this.onOwnerMove();
     this.moved();
   }
 
   dispose(): void {
     this.controls.removeEventListener('change', this.onChange);
+    this.controls.removeEventListener('start', this.onOwnerMove);
     this.controls.dispose();
   }
 
@@ -104,12 +118,19 @@ export class CameraRig {
   private lookFrom(direction: Vector): void {
     const distance = fitDistance(this.radius, this.camera.fov, this.viewAspect());
 
+    // Panning moves the target, so it goes back to the models first.
+    this.controls.target.copy(this.centre);
+    this.turnedByOwner = false;
     this.camera.position
       .set(...direction)
       .multiplyScalar(distance)
       .add(this.controls.target);
     this.moved();
   }
+
+  private readonly onOwnerMove = (): void => {
+    this.turnedByOwner = true;
+  };
 
   private moved(): void {
     this.controls.update();

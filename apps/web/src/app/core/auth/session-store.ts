@@ -8,6 +8,10 @@ import { AuthApi, SessionInfo, SessionState } from './auth-api';
 
 export const SESSION_CHANNEL = 'filamentry-session';
 
+const FIRST_RETRY_MS = 1000;
+
+const MAX_RETRY_MS = 30_000;
+
 /**
  * Who is signed in. Other tabs are only told that something changed; each one then asks the
  * server itself, so no token or state travels between tabs.
@@ -28,6 +32,15 @@ export class SessionStore {
 
   private loading: Promise<void> | null = null;
 
+  /** Sign-ins, sign-outs and password changes still under way. Their answers decide. */
+  private changing = 0;
+
+  private confirming = false;
+
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+  private retryMs = FIRST_RETRY_MS;
+
   private readonly info = signal<SessionInfo | null>(null);
 
   private readonly problem = signal<ApiProblem | null>(null);
@@ -44,7 +57,10 @@ export class SessionStore {
       this.channel.onmessage = () => void this.load();
     }
 
-    inject(DestroyRef).onDestroy(() => this.channel?.close());
+    inject(DestroyRef).onDestroy(() => {
+      clearTimeout(this.retryTimer);
+      this.channel?.close();
+    });
   }
 
   /** Reads the session once; later calls return at once. */
@@ -62,6 +78,11 @@ export class SessionStore {
 
     const loading: Promise<void> = firstValueFrom(this.api.session()).then(
       (info) => {
+        // While a change is under way, this answer may describe the session before it.
+        if (this.changing > 0) {
+          return undefined;
+        }
+
         if (revision !== this.revision) {
           // A newer read or change replaced this one; wait for that instead.
           return this.loading === loading ? undefined : (this.loading ?? undefined);
@@ -72,6 +93,7 @@ export class SessionStore {
       (error: unknown) => {
         if (revision === this.revision) {
           this.problem.set(ApiProblem.from(error));
+          this.retryWhileUnknown();
         }
       },
     );
@@ -99,47 +121,81 @@ export class SessionStore {
     return this.change(this.api.changePassword(body));
   }
 
-  /** The API refused a request because the session is gone. */
+  /**
+   * The API refused a request because there is no session. That request may belong to an earlier
+   * session (before a password change, or a sign-out and sign-in), so the server is asked again.
+   */
   expired(): void {
     const current = this.info();
+    const isSignedOut = current !== null && current.state !== 'signed_in';
 
-    if (current && current.state !== 'signed_in') {
+    if (isSignedOut || this.changing > 0 || this.confirming) {
       return;
     }
 
-    this.revision++;
-    this.apply({
-      state: 'signed_out',
-      auth_enabled: true,
-      expires_at: null,
-      csrf_token: null,
+    // Many polls can be refused at once; one read answers them all.
+    this.confirming = true;
+
+    void this.load().then(() => {
+      this.confirming = false;
+
+      if (current && this.info()?.state !== 'signed_in') {
+        this.channel?.postMessage('changed');
+      }
     });
-    this.channel?.postMessage('changed');
   }
 
   private async change(request: Observable<SessionInfo>): Promise<void> {
     let info: SessionInfo;
 
+    this.changing++;
+
     try {
       info = await firstValueFrom(request);
     } catch (error) {
-      throw ApiProblem.from(error);
+      const problem = ApiProblem.from(error);
+
+      this.changing--;
+
+      if (problem.code === 'not_signed_in') {
+        this.expired();
+      }
+
+      throw problem;
     }
 
+    this.changing--;
     this.revision++;
     this.apply(info);
     this.channel?.postMessage('changed');
   }
 
-  private apply(info: SessionInfo): void {
-    const wasSignedIn = this.info()?.state === 'signed_in';
+  /** Without a first answer there is no CSRF token and no guard decision, so ask again. */
+  private retryWhileUnknown(): void {
+    if (this.info()) {
+      return;
+    }
 
+    clearTimeout(this.retryTimer);
+    this.retryTimer = setTimeout(() => void this.load(), this.retryMs);
+    this.retryMs = Math.min(this.retryMs * 2, MAX_RETRY_MS);
+  }
+
+  private apply(info: SessionInfo): void {
+    const previous = this.info()?.state;
+
+    clearTimeout(this.retryTimer);
+    this.retryMs = FIRST_RETRY_MS;
     this.csrf.value = info.csrf_token;
     this.problem.set(null);
     this.info.set(info);
 
-    if (wasSignedIn && info.state !== 'signed_in') {
+    if (previous === 'signed_in' && info.state !== 'signed_in') {
       this.cache.clear();
+    }
+
+    if (previous !== undefined && previous !== 'signed_in' && info.state === 'signed_in') {
+      this.cache.restore();
     }
   }
 }

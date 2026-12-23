@@ -11,6 +11,7 @@ import { routes } from './app.routes';
 import {
   correlationInterceptor,
   csrfInterceptor,
+  serverTimeInterceptor,
   sessionInterceptor,
 } from './core/api/interceptors';
 import { redirectWhenSessionEnds } from './core/auth/session-redirect';
@@ -21,7 +22,12 @@ export const appConfig: ApplicationConfig = {
     provideBrowserGlobalErrorListeners(),
     provideHttpClient(
       withFetch(),
-      withInterceptors([correlationInterceptor, csrfInterceptor, sessionInterceptor]),
+      withInterceptors([
+        correlationInterceptor,
+        csrfInterceptor,
+        serverTimeInterceptor,
+        sessionInterceptor,
+      ]),
     ),
     provideRouter(routes, withComponentInputBinding()),
     provideEnvironmentInitializer(() => {

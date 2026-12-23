@@ -1,8 +1,9 @@
-import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
+import { HttpErrorResponse, HttpInterceptorFn, HttpResponse } from '@angular/common/http';
 import { Injector, inject } from '@angular/core';
-import { catchError, throwError } from 'rxjs';
+import { catchError, tap, throwError } from 'rxjs';
 
 import { SessionStore } from '../auth/session-store';
+import { ServerClock } from '../format/server-clock';
 import { CsrfToken } from './csrf-token';
 import { ApiProblem } from './problem';
 import { randomId } from './random-id';
@@ -32,8 +33,27 @@ export const correlationInterceptor: HttpInterceptorFn = (request, next) => {
   return next(request.clone({ setHeaders: { 'X-Correlation-Id': randomId() } }));
 };
 
+/** Answers that are never cached, so their `Date` header is the server's time right now. */
+const UNCACHED_PREFIXES = ['/api/v1/printer/', '/api/v1/auth/session'];
+
+export const serverTimeInterceptor: HttpInterceptorFn = (request, next) => {
+  if (!UNCACHED_PREFIXES.some((prefix) => request.url.startsWith(prefix))) {
+    return next(request);
+  }
+
+  const clock = inject(ServerClock);
+
+  return next(request).pipe(
+    tap((event) => {
+      if (event instanceof HttpResponse) {
+        clock.observe(event.headers.get('Date'));
+      }
+    }),
+  );
+};
+
 /**
- * A 401 ends the session in this tab. A 403 on a change can mean that another tab signed in
+ * A 401 makes the session be checked and ended in this tab. A 403 on a change can mean that another tab signed in
  * again and replaced the token, so the session is read again; the change is not repeated.
  */
 export const sessionInterceptor: HttpInterceptorFn = (request, next) => {

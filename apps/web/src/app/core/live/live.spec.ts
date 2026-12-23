@@ -4,6 +4,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { createCameraFrames } from './camera-frame';
+import { ServerClock } from '../format/server-clock';
 import { Reading, TELEMETRY_THRESHOLDS, agedReading, ageReading } from './reading';
 
 const START = Date.parse('2026-01-15T17:00:00Z');
@@ -35,6 +36,20 @@ describe('readings', () => {
     const reading = { state: 'fresh', value: 1, observed_at: at(0) } as const;
 
     expect(ageReading(reading, START - 60_000, START, TELEMETRY_THRESHOLDS).state).toBe('stale');
+  });
+
+  it('shows live data on a device whose clock is wrong', () => {
+    const source = signal<Reading<number>>({ state: 'fresh', value: 1, observed_at: at(600) });
+    const serverClock = TestBed.inject(ServerClock);
+
+    serverClock.observe(new Date(START + 600_000).toUTCString());
+
+    const reading = TestBed.runInInjectionContext(() => agedReading(source, TELEMETRY_THRESHOLDS));
+
+    expect(reading().isLive).toBe(true);
+
+    vi.advanceTimersByTime(31_000);
+    expect(reading().state).toBe('stale');
   });
 
   it('never shows a future or missing time as live', () => {
