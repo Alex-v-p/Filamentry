@@ -25,6 +25,7 @@ from filamentry.core.jobs import (
     Job,
     JobContext,
     JobRegistry,
+    JobReleased,
     JobStatus,
     Lane,
     run_next_job,
@@ -34,6 +35,7 @@ from filamentry.imports import intake, jobs, pipeline
 from filamentry.imports.contracts import ImportStatus, ImportTarget, ImportTargetKind
 from filamentry.imports.models import ImportRecord
 from filamentry.imports.parsing import reader
+from filamentry.imports.parsing.types import ParseRefused
 from filamentry.library import service as library
 from tests import parsing_samples as samples
 
@@ -57,9 +59,12 @@ from filamentry.imports import pipeline
 from filamentry.imports.parsing import reader
 
 folder = Path(sys.argv[1])
+# Leaves its process ID in one step, so the file is never seen half-written.
 slow_reader = (
-    "import pathlib, sys, time; sys.stdin.read();"
-    f"pathlib.Path({str(folder / 'reading')!r}).touch(); time.sleep(60)"
+    "import os, pathlib, sys, time; sys.stdin.read();"
+    f"started = pathlib.Path({str(folder / 'starting')!r});"
+    "started.write_text(str(os.getpid()));"
+    f"started.rename({str(folder / 'reading')!r}); time.sleep(60)"
 )
 
 
@@ -172,21 +177,61 @@ def _be_killed(factory: Factory, monkeypatch: pytest.MonkeyPatch) -> None:
     _make_due(factory)
 
 
+def _is_running(process_id: int) -> bool:
+    try:
+        os.kill(process_id, 0)
+    except ProcessLookupError:
+        return False
+
+    return True
+
+
 def test_two_stops_during_a_read_leave_a_good_file_readable(
-    session_factory: Factory, record_id: UUID, start_worker: StartWorker
+    session_factory: Factory, record_id: UUID, start_worker: StartWorker, tmp_path: Path
 ) -> None:
     for _ in range(2):
         process = start_worker()
+        reader_id = int((tmp_path / "reading").read_text())
+        assert _is_running(reader_id)
+
         process.send_signal(signal.SIGTERM)
 
         # Compose kills it after 30 s.
         assert process.wait(PATIENCE_S) == 0
+        assert not _is_running(reader_id)
 
         job = _job(session_factory)
         assert (job.status, job.attempts) == (JobStatus.QUEUED, 0)
 
     assert _run_once(session_factory) is True
     assert _load(session_factory, record_id).status == ImportStatus.DONE
+
+
+@pytest.mark.parametrize("ending", [JobReleased(), ParseRefused("took_too_long", "Too slow.")])
+def test_an_unfinished_read_leaves_the_preview_of_an_earlier_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ending: Exception
+) -> None:
+    """The same bytes handed in twice share one folder, and the first preview is in use."""
+    source = samples.binary_stl(tmp_path / "part.stl")
+    folder = tmp_path / "out"
+    folder.mkdir()
+    preview = folder / reader.PREVIEW_NAME
+    preview.write_bytes(b"earlier preview")
+    half_a_preview = (
+        "import json, pathlib, sys, time; job = json.load(sys.stdin);"
+        "pathlib.Path(job['output_dir'], 'preview.glb').write_bytes(b'half'); time.sleep(60)"
+    )
+    monkeypatch.setattr(reader, "_child_command", lambda: [sys.executable, "-c", half_a_preview])
+
+    def end_once_it_writes() -> None:
+        if len(list(folder.rglob(reader.PREVIEW_NAME))) > 1:
+            raise ending
+
+    with pytest.raises(type(ending)):
+        reader.read_file(source, source.name, folder, while_waiting=end_once_it_writes)
+
+    assert preview.read_bytes() == b"earlier preview"
+    assert list(folder.iterdir()) == [preview]
 
 
 def test_a_killed_worker_loses_its_job_soon_and_a_living_one_never(

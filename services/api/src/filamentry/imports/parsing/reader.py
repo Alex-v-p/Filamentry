@@ -24,6 +24,7 @@ THUMBNAIL_NAME = "thumbnail.webp"
 
 # Far more than a result with every text field at its cap needs.
 _MAX_ANSWER_BYTES = 64 * 1024 * 1024
+_WORKING_PREFIX = ".reading-"
 
 # How soon a read notices that the worker stops. Compose allows 30 s for the whole stop.
 _WAIT_STEP_S = 0.5
@@ -46,21 +47,39 @@ def read_file(
     limits = limits or ParseLimits()
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    job = {
-        "path": str(path.resolve()),
-        "original_name": original_name,
-        "output_dir": str(output_dir.resolve()),
-        "limits": limits.model_dump(),
-    }
+    # The reader writes aside, so a failed or repeated read never damages files already in use.
+    with tempfile.TemporaryDirectory(dir=output_dir, prefix=_WORKING_PREFIX) as working_dir:
+        job = {
+            "path": str(path.resolve()),
+            "original_name": original_name,
+            "output_dir": str(Path(working_dir).resolve()),
+            "limits": limits.model_dump(),
+        }
+        parsed = _run_child(job, limits.timeout_s, while_waiting)
+        published = _publish(Path(working_dir), output_dir)
 
-    try:
-        return _run_child(job, limits.timeout_s, while_waiting)
-    except Exception:
-        # A killed reader can leave half-written derived files behind.
-        for name in (PREVIEW_NAME, THUMBNAIL_NAME):
-            (output_dir / name).unlink(missing_ok=True)
+    # The answer comes from the reader of an untrusted file, so it cannot name other files.
+    return parsed.model_copy(
+        update={
+            "preview_file": PREVIEW_NAME if PREVIEW_NAME in published else None,
+            "thumbnail_file": THUMBNAIL_NAME if THUMBNAIL_NAME in published else None,
+        }
+    )
 
-        raise
+
+def _publish(working_dir: Path, output_dir: Path) -> set[str]:
+    """Moves the derived files into place, each in one step, and says which there were."""
+    published = set()
+
+    for name in (PREVIEW_NAME, THUMBNAIL_NAME):
+        made = working_dir / name
+
+        # A link could point anywhere, and the app serves what stands here.
+        if made.is_file() and not made.is_symlink():
+            made.replace(output_dir / name)
+            published.add(name)
+
+    return published
 
 
 def _child_command() -> list[str]:
