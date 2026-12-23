@@ -108,7 +108,7 @@ def test_naming_the_first_part_on_the_way_is_no_entry_of_its_own(
 
     entries = entries_of(session, model_id)
     assert len(entries) == known + 1
-    assert written_out(entries[0].detail) == "The part it already had is now [Body]."
+    assert written_out(entries[0].detail) == "The part it already had is now called [Body]."
     assert entries_of(session, first_id)[0].id == entries[0].id
 
 
@@ -119,14 +119,14 @@ def test_naming_the_first_part_on_the_way_is_no_entry_of_its_own(
         ({"quantity": 4}, "Changed how many [Rail] are needed", "2 to 4."),
         (
             {"kind": PartKind.OPTIONAL},
-            "Changed the kind of [Rail] in [NAS enclosure]",
+            "Changed the purpose of [Rail]",
             "Needed to Optional.",
         ),
         ({"archived": True}, "Removed the part [Rail] from [NAS enclosure]", ""),
         (
             {"name": "Slide", "quantity": 1},
-            "Changed 2 details of [Slide] in [NAS enclosure]",
-            "Name: Rail to Slide. Number needed: 2 to 1.",
+            "Changed 2 details of [Slide]",
+            "Name Rail to Slide. Number needed 2 to 1.",
         ),
     ],
 )
@@ -197,7 +197,7 @@ def test_order_merge_and_split(session: Session, enclosure: Enclosure) -> None:
         library.merge_parts(session, OWNER, enclosure.rail, enclosure.frame)
 
     merged = the_entry(session, "part.merged")
-    under = "Revision 1 is now 1 (Rail)."
+    under = "Revision 1 is now called 1 (Rail)."
     check_entry(
         merged,
         reads="Merged [Rail] into [Frame]",
@@ -228,7 +228,7 @@ def test_changing_a_revision(session: Session, enclosure: Enclosure) -> None:
     update_revision(session, rail_1, notes="Stiffer")
     assert newest(session, enclosure.id) == (
         "Added a note to revision 1 of [Rail] in [NAS enclosure]",
-        "None to Stiffer.",
+        'None to "Stiffer".',
     )
 
     update_revision(session, rail_1, label="2", notes="Stiffer")
@@ -239,7 +239,7 @@ def test_changing_a_revision(session: Session, enclosure: Enclosure) -> None:
 
     update_revision(session, rail_1, label="2", notes="Stiffer", archived=True)
     assert newest(session, enclosure.id) == (
-        "Archived revision 2 of [Rail] in [NAS enclosure]",
+        "Deleted revision 2 of [Rail] in [NAS enclosure]",
         "",
     )
 
@@ -277,9 +277,9 @@ def test_a_fit_is_found_from_the_model_and_from_its_print(
     check_entry(
         entry,
         reads="Set the fit of [Rail] in [NAS enclosure], revision 1",
-        under="Not tried to Fits.",
+        under="Not checked to Fits.",
         linked={enclosure.rail, enclosure.rail_1, attempt_id},
-        own={enclosure.id: ("You set the fit of [Rail], revision 1", "Not tried to Fits.")},
+        own={enclosure.id: ("You set the fit of [Rail], revision 1", "Not checked to Fits.")},
     )
 
     # An older verdict is kept, but it does not change the fit.
@@ -323,7 +323,7 @@ def test_a_print_from_before_the_app(session: Session, enclosure: Enclosure) -> 
     for _ in range(2):
         library.record_imported_print(session, imported)
 
-    under = "Good. 22.50 g of black PETG."
+    under = "Good. 22.5 g of black PETG."
     entry = the_entry(session, "print.recorded")
     check_entry(
         entry,
@@ -335,12 +335,12 @@ def test_a_print_from_before_the_app(session: Session, enclosure: Enclosure) -> 
     assert entry.sample
 
 
-def test_unknown_grams_of_an_old_print_are_not_mentioned(
-    session: Session, enclosure: Enclosure
-) -> None:
+def test_an_old_print_with_nothing_known_says_so(session: Session, enclosure: Enclosure) -> None:
     library.record_imported_print(session, ImportedPrint(enclosure.rail_1, PrintOutcome.UNKNOWN))
 
-    assert written_out(the_entry(session, "print.recorded").detail) == "Result unknown."
+    assert (
+        written_out(the_entry(session, "print.recorded").detail) == "Result unknown. Grams unknown."
+    )
 
 
 def test_a_reported_print_leaves_the_entry_to_the_printer_module(

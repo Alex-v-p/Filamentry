@@ -102,7 +102,7 @@ def test_a_model_made_from_a_file_names_it(session: Session) -> None:
     created = library.create_model(session, OWNER, NewModel("Comb", file_name="comb <v2>.3mf"))
 
     [entry] = entries_of(session, created.model_id)
-    assert written_out(entry.detail) == "From **comb <v2>.3mf**."
+    assert written_out(entry.detail) == "From **comb <v2>.3mf**. 1 part, no estimate yet."
 
 
 def test_a_renamed_model_keeps_its_old_name_in_older_entries(session: Session, comb: UUID) -> None:
@@ -142,21 +142,21 @@ def test_other_words_in_the_code_leave_stored_entries_alone(
             {"notes": "Print flat"},
             "Added a note to [Cable comb]",
             "You added a note",
-            "None to Print flat.",
+            'None to "Print flat".',
         ),
         (
             {"notes": "Print flat."},
             {"notes": "Print\nupright!"},
             "Changed the note of [Cable comb]",
             "You changed the note",
-            "Print flat. to Print upright!",
+            '"Print flat." to "Print upright!".',
         ),
         (
             {"description": "A comb"},
             {"description": "  "},
             "Removed the description of [Cable comb]",
             "You removed the description",
-            "A comb to none.",
+            '"A comb" to none.',
         ),
         (
             {},
@@ -177,7 +177,7 @@ def test_other_words_in_the_code_leave_stored_entries_alone(
             {"licence": "MIT", "notes": "x" * 100},
             "Changed 2 details of [Cable comb]",
             "You changed 2 details",
-            f"Licence: unknown to MIT. Note: none to {'x' * 79}…",
+            f'Licence unknown to MIT. Note none to "{"x" * 79}…".',
         ),
     ],
 )
@@ -282,7 +282,7 @@ def test_links(session: Session, comb: UUID) -> None:
     entries = list(reversed(entries_of(session, comb)))[1:]
     assert [(written_out(entry.sentence), written_out(entry.detail)) for entry in entries] == [
         ("Added a link to [Cable comb]", old),
-        ("Changed the link of [Cable comb]", "Label: none to Shop."),
+        ("Changed the link of [Cable comb]", "Label none to Shop."),
         ("Changed the link of [Cable comb]", f"{old} to {new}"),
         ("Removed the link of [Cable comb]", new),
     ]

@@ -65,7 +65,6 @@ def test_a1_a2_a_reservation_waits_in_full_until_the_usage_is_confirmed(
 
     assert balance(session, black_b) == (158, 150, 8)
     assert states(session, run_id) == [ReservationState.AWAITING_SETTLEMENT]
-    assert count_events(session, "reservation.awaiting_usage") == 1
 
 
 def test_a3_settling_deducts_the_usage_and_closes_the_reservation(

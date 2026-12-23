@@ -205,11 +205,29 @@ class SettledLine:
 
 
 @dataclass(frozen=True)
+class ReservationNote:
+    """What a change of reservations adds to the history entry of its plan or print.
+
+    A reservation is never an entry of its own (D9), so the caller puts ``detail`` in the line
+    under its sentence, and ``items`` and ``changes`` in its event. An item stands in an event
+    once or with the same texts, so the caller gives no spool of these a second text of its own.
+    Empty: nothing to say.
+    """
+
+    detail: Wording | None = None
+    items: tuple[LinkedItem, ...] = ()
+    changes: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class SettlementResult:
     number: int
     changed: bool  # False when this was a repeat
     complete: bool  # False while a line has unknown grams or an unknown spool
     lines: tuple[SettledLine, ...]
+    # Only when the usage was already confirmed and this request linked the planned run: there is
+    # no settlement entry then, so the caller's own entry says it.
+    reservations: ReservationNote = field(default_factory=ReservationNote)
 
 
 # --- Slots --------------------------------------------------------------------------------------
@@ -221,6 +239,11 @@ class SlotChange:
 
     ``move`` allows taking the spool out of the slot it is recorded in; without it that is a
     conflict, because one spool cannot be in two places.
+
+    ``moves_print`` is the print that the caller moves to another spool because ``since`` changed.
+    The history entry of the new time links it too, and it is refused with any other change.
+    Record the move of the print before calling: the entry can only be undone while that print's
+    usage is not changed afterwards.
     """
 
     printer_id: UUID
@@ -229,6 +252,7 @@ class SlotChange:
     spool_id: UUID | None
     since: datetime | None = None
     move: bool = False
+    moves_print: LinkedItem | None = None
 
 
 @dataclass(frozen=True)

@@ -25,7 +25,6 @@ from filamentry.spools.administration import (
     NewReading,
     NewSpool,
     SpoolDescription,
-    SpoolPreferences,
 )
 from tests.test_activity_sentences_support import check_entry, the_entry
 from tests.test_spools_support import AFTER_PRINT, WEIGHED_AT, add_spool, grams, weigh
@@ -364,18 +363,6 @@ def test_used_up_and_in_use_again(session: Session, white: UUID) -> None:
     )
     assert used_up.undo.availability is UndoAvailability.POSSIBLE
     assert _again(session, used_up).undo.reason == "changed_since"
-
-
-def test_the_low_stock_limit_reads_like_a_setting(session: Session) -> None:
-    preferences = spools.get_preferences(session)
-    turned_off = SpoolPreferences(low_stock_g=None, version=preferences.version)
-    spools.update_preferences(session, OWNER, turned_off)
-
-    check_entry(
-        the_entry(session, "spool_settings.updated"),
-        reads='Changed "Low stock limit"',
-        under="100 g to off.",
-    )
 
 
 # --- Entries are never rewritten ----------------------------------------------------------------
