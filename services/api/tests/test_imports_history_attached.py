@@ -53,9 +53,9 @@ def test_a_file_that_finds_its_plate_by_itself_says_old_and_new(
         reads="Attached **comb.gcode.3mf** to [Plate 1] of [comb]",
         under=under,
         linked={on_plate.plate_id, second.model_file_id},
-        own={first.model_id: ("You attached **comb.gcode.3mf** to [Plate 1]", under)},
+        own={first.model_id: ("Filamentry attached **comb.gcode.3mf** to [Plate 1]", under)},
     )
-    assert attached.actor_type is ActorType.OWNER
+    assert attached.actor_type is ActorType.APP
     assert can_undo(attached)
 
 
@@ -79,7 +79,7 @@ def test_a_file_that_replaces_an_estimate_by_hand_says_so_and_ends_its_undo(
     assert can_undo(attached)
 
 
-def test_the_same_figures_from_a_newer_file_are_no_change(
+def test_the_same_figures_from_a_newer_file_stay(
     importer: Importer, session_factory: Factory
 ) -> None:
     first = importer.one("comb.3mf", b"comb", project(plate("1", grams="20")))
@@ -88,8 +88,11 @@ def test_the_same_figures_from_a_newer_file_are_no_change(
     importer.one("comb.3mf", b"same", project(plate("1", grams="22")), target)
 
     with session_factory() as session:
+        newest, older = entries(session, "estimate.attached")
+        assert written_out(newest.detail) == "The estimate stays: 22.00 g PETG, unknown time."
         # Undoing the older one would now replace the figures of the newest file.
-        assert not can_undo(the_entry(session, "estimate.attached"))
+        assert can_undo(newest)
+        assert not can_undo(older)
         assert len(entries(session, "import.read")) == 3
 
 
@@ -107,9 +110,8 @@ def test_a_plate_by_hand_that_gets_a_file_can_no_longer_be_taken_back(
         attached = the_entry(session, "estimate.attached")
         assert not can_undo(the_entry(session, "plate.added"))
 
-    # The file has no figures, so there is no old and new to show.
     assert written_out(attached.sentence) == "Attached **comb.gcode** to [Plate 1] of [Comb]"
-    assert attached.detail == ()
+    assert written_out(attached.detail) == "No estimate yet."
 
 
 CHOICES = [

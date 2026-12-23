@@ -178,28 +178,6 @@ def test_marking_all_with_one_new_alert_names_it(session: Session) -> None:
     assert written_out(entry.sentence) == "Marked the alert [Possible loose strands] as seen"
 
 
-def test_closing_an_alert_twice_is_one_entry_without_undo(session: Session) -> None:
-    alert_id = _strands(session, uuid4())
-
-    for _ in range(2):
-        inbox.close(session, OWNER, alert_id)
-
-    entry = the_entry(session, "alert.resolved")
-    assert entry.changes == {
-        "open": {"from": True, "to": False},
-        "seen": {"from": False, "to": True},
-    }
-    assert entry.undo.reason == "not_offered"
-
-
-def test_closing_an_alert_that_was_seen_does_not_say_so_again(session: Session) -> None:
-    alert_id = _strands(session, uuid4())
-    _mark(session, alert_id, seen=True)
-    inbox.close(session, OWNER, alert_id)
-
-    assert [entry.action for entry in _entries(session, alert_id)] == ["alert.seen", "alert.opened"]
-
-
 # --- Changed without an entry -------------------------------------------------------------------
 
 

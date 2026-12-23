@@ -108,6 +108,13 @@ def subject_of(session: Session, attempt: Attempt) -> PrintSubject:
     )
 
 
+def print_and_models(session: Session, attempt: Attempt) -> tuple[LinkedItem, ...]:
+    """What the history finds an alert of this print under."""
+    subject = subject_of(session, attempt)
+
+    return (subject.print, *(item for item in subject.items if item.kind == "model"))
+
+
 def subject_on_plate(session: Session, attempt: Attempt, plate_id: UUID) -> PrintSubject:
     """As it will be when the print is linked to this plate."""
     plate = known_plate(session, plate_id)

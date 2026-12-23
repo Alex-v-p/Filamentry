@@ -339,5 +339,6 @@ def test_objects_on_no_plate_are_still_written_down(
     with session_factory() as session:
         linked = the_entry(session, "parts.linked")
 
-    assert written_out(linked.sentence) == "Changed 2 parts of [kit]"
+    assert written_out(linked.sentence) == "Linked shapes of **kit.3mf** to 2 parts of [kit]"
+    assert written_out(linked.detail) == "[Frame] and [Rail]"
     assert {item.name for item in linked.items if item.kind == "part"} == {"Frame", "Rail"}

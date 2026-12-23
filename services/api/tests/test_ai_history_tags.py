@@ -53,7 +53,7 @@ def _add_by_ai(factory: sessionmaker[Session], model_id: UUID) -> UUID:
     return proposal_of(factory, model_id)
 
 
-def test_asking_suggesting_and_accepting_are_one_group_of_three_entries(
+def test_asking_suggesting_and_accepting_are_one_group_of_four_steps(
     session_factory: sessionmaker[Session], clip: UUID
 ) -> None:
     proposal_id = _accept(session_factory, clip)
@@ -62,7 +62,7 @@ def test_asking_suggesting_and_accepting_are_one_group_of_three_entries(
         proposals.decide(session, OWNER, proposal_id, accept=True)
 
     with session_factory() as session:
-        accepted, suggested, asked, _ = entries_of(session, clip)
+        added, accepted, suggested, asked, _ = entries_of(session, clip)
         run_id = UUID(accepted.ai["run_id"]) if accepted.ai else None
 
         assert run_id is not None
@@ -93,9 +93,20 @@ def test_asking_suggesting_and_accepting_are_one_group_of_three_entries(
         assert accepted.changes == {"tags": {"from": ["desk"], "to": [TAG, "desk"]}}
         assert accepted.ai and accepted.ai["sample"] and accepted.ai["model"] == "sample-text-1"
 
+        # What the app did with it is the last step. The step of the owner has the undo.
+        assert added.actor_type is ActorType.APP
+        check_entry(
+            added,
+            reads=f"Added the tag #{TAG}#",
+            linked={clip, run_id},
+            own={clip: (f"Filamentry added the tag #{TAG}#", "")},
+        )
+        assert accepted.undo.availability is UndoAvailability.POSSIBLE
+        assert added.undo.reason == "not_offered"
+
         # What AI made about a model is a real record, on the real clock.
-        assert not any(entry.sample for entry in (asked, suggested, accepted))
-        assert len({entry.correlation_id for entry in (asked, suggested, accepted)}) == 1
+        assert not any(entry.sample for entry in (asked, suggested, accepted, added))
+        assert len({entry.correlation_id for entry in (asked, suggested, accepted, added)}) == 1
 
 
 def test_a_rejection_is_one_entry_without_undo(
@@ -241,40 +252,6 @@ def test_a_tag_accepted_in_the_library_is_taken_back_as_a_removed_tag(
         proposals.list_proposals(session, status=None, kind=None, model_id=clip, limit=10, offset=0)
         assert proposals.undo(session, OWNER, proposal_id).status == ProposalStatus.UNDONE
         assert actions_of(session, clip)[-2:] == ["tag.accepted", "ai.proposal_undone"]
-
-
-def test_a_tag_the_owner_typed_himself_gives_no_second_entry(
-    session_factory: sessionmaker[Session], clip: UUID
-) -> None:
-    suggest(session_factory, clip)
-    proposal_id = proposal_of(session_factory, clip)
-
-    with unit_of_work(session_factory) as session:
-        library.add_tag(session, OWNER, clip, TAG)
-        proposals.decide(session, OWNER, proposal_id, accept=True)
-        assert actions_of(session, clip)[-1] == "tag.added"
-
-
-def test_a_tag_that_is_there_in_another_spelling_is_written_down_as_rejected(
-    session_factory: sessionmaker[Session], clip: UUID
-) -> None:
-    suggest(session_factory, clip)
-    proposal_id = proposal_of(session_factory, clip)
-
-    # For the library this is another tag; for the suggestions it is the same one.
-    with unit_of_work(session_factory) as session:
-        library.add_tag(session, OWNER, clip, "cablemanagement")
-
-    for _ in range(2):
-        with unit_of_work(session_factory) as session:
-            decided = proposals.decide(session, OWNER, proposal_id, accept=True)
-            assert decided.status == ProposalStatus.SUPERSEDED
-
-    with session_factory() as session:
-        entry = the_entry(session, "ai.proposal_rejected")
-        assert written_out(entry.sentence) == f"Rejected ?{TAG}?"
-        assert entry.correlation_id == the_entry(session, "ai.run_requested").correlation_id
-        assert library.model_context(session, clip).tags == ("cablemanagement", "desk")
 
 
 def test_stored_entries_keep_their_words(

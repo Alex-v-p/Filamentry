@@ -42,7 +42,7 @@ def silence(session: Session, attempt: ActiveAttempt) -> PrinterSilence:
 
     now = printer_clock.look_time(session, attempt)
     age = max(now - last_at, timedelta(0))
-    is_silent = age > timedelta(seconds=detection_status.stale_after_s(session))
+    is_silent = age > timedelta(seconds=detection_status.stale_after_s())
     expected_end = max(attempt.expected_finish_at or last_at, last_at)
 
     return PrinterSilence(

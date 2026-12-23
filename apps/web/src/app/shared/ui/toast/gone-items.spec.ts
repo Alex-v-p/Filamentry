@@ -54,6 +54,11 @@ const toast = () => document.querySelector('app-toast span')?.textContent ?? '';
 
 const dialog = () => openPanes()[0]?.textContent ?? '';
 
+const labels = () =>
+  [...document.querySelectorAll<HTMLElement>('[data-surface-buttons] button')].map((button) =>
+    button.textContent?.trim(),
+  );
+
 async function click(label: string, within = '.cdk-overlay-pane'): Promise<void> {
   const buttons = [...document.querySelectorAll<HTMLElement>(`${within} button`)];
 
@@ -182,17 +187,33 @@ describe('a record that was deleted elsewhere', () => {
     expect(dialog()).toContain('Holds five cables.');
   });
 
-  it('offers no copy when there is no text, so the clipboard stays as it is', async () => {
-    const { goneItems, pending, add } = await setUp({ hasUnsaved: false });
+  describe('without any typed text', () => {
+    const waysOut: [string, () => Promise<void>][] = [
+      ['the button', () => click('Close', '[data-surface-buttons]')],
+      ['the cross', () => click('Close')],
+      [
+        'Escape',
+        async () => {
+          press('Escape');
+          await settle();
+        },
+      ],
+    ];
 
-    await add('edit-model-12', 'Picture', '');
-    goneItems.report(MODEL, DELETED);
-    await settle();
-    expect(dialog()).not.toContain('Copy my text');
-    expect(dialog()).not.toContain('What you typed is still here.');
+    it.each(waysOut)('has only a button to close, and %s ends it for good', async (_, leave) => {
+      const { goneItems, pending, add } = await setUp({ hasUnsaved: false });
 
-    await click('Discard');
-    expect(pending.hasAny()).toBe(false);
+      await add('edit-model-12', 'Picture', '');
+      goneItems.report(MODEL, DELETED);
+      await settle();
+      expect(labels()).toEqual(['Close']);
+      expect(dialog()).not.toContain('What you typed is still here.');
+
+      await leave();
+      expect(openPanes()).toHaveLength(0);
+      expect(toast()).toBe('');
+      expect(pending.hasAny()).toBe(false);
+    });
   });
 
   it('stays open while copying, and says when that fails', async () => {

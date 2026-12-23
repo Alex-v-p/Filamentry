@@ -12,6 +12,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from filamentry.alerts.contracts import CameraProblem
 from filamentry.core.quantities import Seconds, UtcInstant
 from filamentry.core.signals import Reading
 
@@ -183,6 +184,8 @@ class RaisedFinding:
     observed_at: datetime
     detail: str
     score: float | None
+    # None: the source doesn't say which sort of problem it is.
+    problem: CameraProblem | None = None
 
 
 class FindingSource(Protocol):

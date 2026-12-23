@@ -186,13 +186,13 @@ def test_a_suggestion_from_a_rule_and_its_answer(session: Session) -> None:
         own={comb: ("Filamentry suggested the tag ?small?", under)},
     )
     assert (waiting.outcome, waiting.actor_type) == (ActivityOutcome.PROPOSED, APP.type)
-    assert written_out(accepted.sentence) == "Accepted the tag #small# for [Comb]"
+    assert written_out(accepted.sentence) == "Accepted #small# for [Comb]"
     under = "Petg won't be suggested again for this model."
     check_entry(
         rejected,
-        reads="Rejected the tag ?petg? for [Comb]",
+        reads="Rejected ?petg? for [Comb]",
         under=under,
-        own={comb: ("You rejected the tag ?petg?", under)},
+        own={comb: ("You rejected ?petg?", under)},
     )
     assert rejected.outcome is ActivityOutcome.REJECTED
 
@@ -229,6 +229,6 @@ def test_a_decision_past_the_ai_module_is_still_written_down(
 
     session.rollback()
     entry = entries_of(session, comb)[0]
-    assert written_out(entry.sentence) == "Accepted the tag #desk# for [Comb]"
+    assert written_out(entry.sentence) == "Accepted #desk# for [Comb]"
     assert entry.ai is not None
     assert entry.ai["proposal_id"] == str(proposal_id)

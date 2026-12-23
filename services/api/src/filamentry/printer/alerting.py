@@ -22,6 +22,7 @@ from filamentry.printer.contracts import (
     CapabilitySupport,
     RaisedFinding,
 )
+from filamentry.printer.history_subject import print_and_models
 from filamentry.printer.models import Attempt, Job, Printer
 from filamentry.printer.reading_alerts import check_readings as check_readings
 
@@ -136,11 +137,12 @@ def track_outage(
     good: bool,
     at: datetime,
     settings: PrinterSettings,
+    printer_answered: bool = False,
 ) -> None:
     """Opens after the unavailable threshold, closes after a period of good data.
 
     All instants are those of the observations, so a replay gives the same alerts. Call
-    ``note_look`` first.
+    ``note_look`` first. ``printer_answered``: for the camera, whether the same look got a status.
     """
     # A recording that can't be read stands still: that says nothing about the printer in it.
     if printer.has_recording_clock and at != printer.clock_at:
@@ -196,6 +198,7 @@ def track_outage(
             started_at=last_good,
             printer_id=printer.id,
             simulated=printer.simulated,
+            printer_answered=printer_answered,
         ),
     )
     setattr(printer, open_field, True)
@@ -305,6 +308,7 @@ def attempt_ended(session: Session, attempt: Attempt, at: datetime) -> None:
             attempt_id=attempt.id,
             simulated=attempt.simulated,
             evidence={"label": attempt.label},
+            about=print_and_models(session, attempt),
         ),
     )
 
@@ -341,5 +345,7 @@ def report_raised(session: Session, printer: Printer, findings: tuple[RaisedFind
                 attempt_id=attempt.id if attempt else None,
                 evidence={"scripted": True, "score": finding.score},
                 simulated=True,
+                problem=finding.problem,
+                about=print_and_models(session, attempt) if attempt else (),
             ),
         )

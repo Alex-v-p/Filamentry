@@ -15,13 +15,13 @@ from filamentry.activity.contracts import (
     ActorType,
     LinkedItem,
 )
-from filamentry.alerts import history_text, inbox
+from filamentry.alerts import history_text
 from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import AlertCategory, AlertSignal
 from filamentry.alerts.history_text import Words
 from filamentry.alerts.models import Incident
 from tests.test_activity_sentences_support import check_entry, the_entry, written_out
-from tests.test_alerts_support import at, signal
+from tests.test_alerts_support import at, close_by_owner, signal
 
 pytestmark = pytest.mark.postgres
 
@@ -86,7 +86,7 @@ def test_contact_that_returns_after_the_owner_closed_its_alert_is_still_written_
     session: Session,
 ) -> None:
     reported = alerts.report(session, _outage(CAMERA, 0, 2))
-    inbox.close(session, OWNER, reported.incident_id)
+    close_by_owner(session, reported.incident_id)
 
     for minute in (11, 12):
         alerts.resolve(session, "stream:a", at(minute), recovered_at=at(10))

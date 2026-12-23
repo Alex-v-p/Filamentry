@@ -89,7 +89,7 @@ def _newest_pending(session: Session, printer_id: UUID) -> DetectionSample | Non
 def _unusable(session: Session, sample: DetectionSample, frame: CameraFrame) -> MissReason | None:
     now = printer_clock.now_at(session, sample.printer_id)
 
-    if detection_status.is_stale(session, frame, now):
+    if detection_status.is_stale(frame, now):
         return MissReason.STALE_FRAME
 
     last_key = session.execute(
@@ -244,7 +244,7 @@ def _raise_persistent(session: Session, attempt: ActiveAttempt, findings: dict[s
     ).scalar_one()
     # By time, not by count: enough to show the required persistence at any sampling interval.
     reach_s = controls.detection_persistence_s + detection_rules.max_gap_s(
-        controls.detection_persistence_s, controls.detection_interval_s
+        controls.detection_persistence_s, detection_rules.LOOK_INTERVAL_S
     )
     history = list(
         session.execute(
@@ -277,7 +277,7 @@ def _raise_persistent(session: Session, attempt: ActiveAttempt, findings: dict[s
             seen,
             kind,
             persistence_s=controls.detection_persistence_s,
-            interval_s=controls.detection_interval_s,
+            interval_s=detection_rules.LOOK_INTERVAL_S,
         )
 
         if positions:

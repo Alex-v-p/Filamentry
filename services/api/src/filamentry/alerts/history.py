@@ -162,9 +162,9 @@ def alert_opened(session: Session, incident: Incident, signal: AlertSignal) -> N
     if history_text.is_outage(category):
         # An outage stands at the time it began, not when the limit had passed.
         at = incident.started_at
-        words = history_text.contact_lost(category, at)
+        words = history_text.contact_lost(category, at, printer_answered=signal.printer_answered)
     elif category is AlertCategory.VISUAL_FAILURE and signal.simulated:
-        words = history_text.problem_on_recording(named_print(incident))
+        words = history_text.problem_on_recording(signal.problem, named_print(incident))
     else:
         words = history_text.alert_opened(alert_item(incident), incident.detail)
 
@@ -274,29 +274,6 @@ def seen_changed(session: Session, actor: Actor, incident: Incident, *, seen: bo
         changes={"seen": {"from": not seen, "to": seen}},
         undo=UndoRule(possible=True, depends_on=(value,)),
         changed_values=[value],
-    )
-
-
-def closed_by_owner(session: Session, actor: Actor, incident: Incident, *, was_new: bool) -> None:
-    """Closing also marks a new alert as seen, and that is what this says. It can't be reopened.
-
-    D9 has no words for closing itself. So for an alert that was seen before there is no entry: the
-    alert keeps when it was closed and by whom.
-    """
-    if not was_new:
-        return
-
-    _record_done(
-        session,
-        actor,
-        incident,
-        "alert.resolved",
-        history_text.marked_as_seen([alert_item(incident)]),
-        changes={
-            "open": {"from": True, "to": False},
-            "seen": {"from": False, "to": True},
-        },
-        changed_values=[seen_value(incident.id)],
     )
 
 

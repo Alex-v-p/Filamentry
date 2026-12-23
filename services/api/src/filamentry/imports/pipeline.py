@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.activity.contracts import APP, OWNER, ActivityOutcome, Actor
+from filamentry.activity.contracts import APP, OWNER, ActivityOutcome
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.jobs import (
@@ -116,12 +116,11 @@ def _parse_and_file(context: JobContext, record_id: UUID) -> None:
         record.finished_at = utc_now()
         actor = attaching.handed_in_by(record)
         attaching.finish_record(session, record, actor)
-        _record_filed(session, actor, record, found_in(parsed), before)
+        _record_filed(session, record, found_in(parsed), before)
 
 
 def _record_filed(
     session: Session,
-    actor: Actor,
     record: ImportRecord,
     result: str,
     before: history_changes.ModelState,
@@ -133,13 +132,11 @@ def _record_filed(
         return
 
     found = history_changes.difference(session, record.model_id, before)
-
-    if found.changed_plates:
-        _record_read(session, record, result)
-        history_changes.record_file_changes(session, actor, record, found)
-    else:
-        # The same figures from a newer file are no change, but older ones can't be put back.
-        _record_read(session, record, result, changed_values=found.changed_values)
+    is_told = history_changes.has_own_entry(session, record, found)
+    # Without an entry about what changed, this one ends the undo of older ones.
+    _record_read(session, record, result, changed_values=() if is_told else found.changed_values)
+    # The file found its place by itself.
+    history_changes.record_file_changes(session, APP, record, found)
 
 
 def _known_model_id(session: Session, record: ImportRecord) -> UUID | None:

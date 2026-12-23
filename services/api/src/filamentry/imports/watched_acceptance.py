@@ -83,8 +83,11 @@ def _record(
 
         return True
 
-    models = [history.model_item(session, model_id) for model_id in added]
-    words = history_text.models_added(OWNER, models)
+    models = [
+        library.added_model_item(session, OWNER, model_id, file_name_of(row))
+        for model_id, row in added.items()
+    ]
+    words = history_text.models_added(models)
     history.log(
         session,
         OWNER,

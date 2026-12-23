@@ -15,6 +15,7 @@ from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import AlertCategory, AlertSignal, OpenAlert, Severity
 from filamentry.printer.config import PrinterSettings
 from filamentry.printer.contracts import PrinterObservation, PrinterStatus
+from filamentry.printer.history_subject import print_and_models
 from filamentry.printer.models import Attempt, Observation, Printer
 
 # How far back the nozzle's highest reading counts (D7, "A sudden temperature change").
@@ -54,6 +55,7 @@ def _report_reading(
             attempt_id=attempt.id,
             simulated=attempt.simulated,
             evidence=evidence,
+            about=print_and_models(session, attempt),
         ),
     )
 

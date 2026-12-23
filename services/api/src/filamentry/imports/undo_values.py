@@ -11,6 +11,11 @@ def plate_contents(plate_id: UUID) -> str:
     return f"plate.contents:{plate_id}"
 
 
+def plate_slice(plate_id: UUID) -> str:
+    """The file of a slicer that the plate goes by."""
+    return f"plate.slice:{plate_id}"
+
+
 def plate_estimate(plate_id: UUID) -> str:
     """Which figures count for the plate."""
     return f"plate.estimate:{plate_id}"

@@ -6,6 +6,7 @@ The work lives in the files of this module; this is the one door to it.
 from filamentry.library.bulk import bulk_collections, bulk_tags
 from filamentry.library.catalogue import (
     ModelDetails,
+    added_model_item,
     create_model,
     mark_opened,
     record_model_added,
@@ -63,6 +64,7 @@ from filamentry.library.tags import (
     DecidedSuggestion,
     SuggestionOutcome,
     add_tag,
+    close_suggestion,
     decide_tag,
     decided_suggestions,
     is_same_tag,
@@ -82,9 +84,11 @@ __all__ = [
     "add_revision",
     "add_source",
     "add_tag",
+    "added_model_item",
     "attach_file",
     "bulk_collections",
     "bulk_tags",
+    "close_suggestion",
     "create_model",
     "decide_tag",
     "decided_suggestions",

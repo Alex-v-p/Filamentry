@@ -380,6 +380,29 @@ def decide_tag(
         _log_decision(session, actor, model, tag, tag_change(tag, before), old_labels)
 
 
+def close_suggestion(session: Session, proposal_id: UUID) -> None:
+    """The owner accepted a tag that the model already has, perhaps in another spelling.
+
+    The suggestion is done and adds nothing. It doesn't count as refused either, so its spelling
+    isn't listed among the rejected tags. The caller writes the history.
+    """
+    proposal = session.get(TagProposal, proposal_id)
+
+    if proposal is None:
+        raise NotFoundError("This tag suggestion does not exist.")
+
+    model = get_model(session, proposal.model_id, lock=True)
+    session.refresh(proposal)
+    tag = find_tag(session, model.id, proposal.key)
+
+    if tag is not None and tag.state == TagState.SUGGESTED:
+        session.delete(tag)
+
+    proposal.accepted = True
+    proposal.decided_at = utc_now()
+    session.flush()
+
+
 def _log_decision(
     session: Session,
     actor: Actor,

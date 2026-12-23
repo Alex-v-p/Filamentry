@@ -229,6 +229,12 @@ def undo_match(session: Session, actor: Actor, attempt: Attempt) -> None:
     facts.report_again(session, attempt)
 
     reservations = _reservations_after(session, attempt, before)
+
+    if match is not None and match.plate_id is None:
+        words = history_text.model_question_opened(actor, before.subject, reservations)
+    else:
+        words = history_text.print_unlinked(actor, before.subject, reservations)
+
     history.log(
         session,
         actor,
@@ -239,7 +245,7 @@ def undo_match(session: Session, actor: Actor, attempt: Attempt) -> None:
             (*reservations.spools, *history.used_spools(session, attempt)),
             history.run_items(session, before.run_id),
         ),
-        history_text.print_unlinked(actor, before.subject, reservations),
+        words,
         changes=_link_changes(session, attempt, before),
         undo=history.while_unchanged(history.link(attempt.id), history.contents(attempt.id)),
         ends_undo=history.changed(

@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 
 from filamentry.activity.contracts import LinkedItem, Wording
 from filamentry.activity.sentences import counted, moment
-from filamentry.alerts.contracts import AlertCategory, AlertKind
+from filamentry.alerts.contracts import AlertCategory, AlertKind, CameraProblem
 from filamentry.core.clock import local_timezone
 
 
@@ -82,10 +82,15 @@ def is_outage(category: AlertCategory) -> bool:
     return category in _STREAMS
 
 
-def contact_lost(category: AlertCategory, since: datetime) -> Words:
+def contact_lost(category: AlertCategory, since: datetime, *, printer_answered: bool) -> Words:
+    """``printer_answered``: only the camera was lost, as far as anyone knows."""
     stream, reading = _STREAMS[category]
+    detail = f"No new {reading} since {_at(since, since)}."
 
-    return Words(sentence=t"{stream} lost", detail=f"No new {reading} since {_at(since, since)}.")
+    if category is AlertCategory.CAMERA_INTERRUPTED and printer_answered:
+        detail = f"{detail} The printer itself still answered."
+
+    return Words(sentence=t"{stream} lost", detail=detail)
 
 
 def contact_lost_again(
@@ -118,10 +123,16 @@ def contact_back(category: AlertCategory, *, lost_at: datetime, back_at: datetim
 # --- Other alerts -------------------------------------------------------------------------------
 
 
-def problem_on_recording(print_item: LinkedItem | None) -> Words:
+_PROBLEMS = {
+    CameraProblem.LOOSE_STRANDS: "possible loose strands",
+    CameraProblem.LIFTED_CORNER: "a possible lifted corner",
+    CameraProblem.PART_MOVED: "a possible part off the bed",
+}
+
+
+def problem_on_recording(problem: CameraProblem | None, print_item: LinkedItem | None) -> Words:
     """Found on a picture by the recording. What a model found is written down by the AI module."""
-    # The alert does not say which sort of problem it is, so its kind is named.
-    what = "a possible problem"
+    what = "a possible problem" if problem is None else _PROBLEMS[problem]
 
     return Words(
         sentence=t"Found {what} on {print_item}" if print_item else t"Found {what}",

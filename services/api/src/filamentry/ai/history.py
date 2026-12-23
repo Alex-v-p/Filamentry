@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
@@ -94,6 +95,15 @@ def own_sentence(actor_type: ActorType, sentence: Wording) -> Sentence:
     verb = f"{first.text[:1].lower()}{first.text[1:]}"
 
     return Sentence((TextPart(f"{_WHO[actor_type]} {verb}"), *others))
+
+
+def is_for_several_models(session: Session, correlation_id: str) -> bool:
+    """Whether one request asked about more than one model, so that its title has only a number."""
+    number = session.scalar(
+        select(func.count(Run.model_id.distinct())).where(Run.correlation_id == correlation_id)
+    )
+
+    return (number or 0) > 1
 
 
 # --- Facts about a run --------------------------------------------------------------------------

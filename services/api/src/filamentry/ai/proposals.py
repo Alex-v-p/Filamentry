@@ -14,9 +14,10 @@ from filamentry.activity.contracts import Actor
 from filamentry.ai import library_port, proposal_history, tag_closing
 from filamentry.ai.answers import LibraryFilter, PlateFilter
 from filamentry.ai.contracts import ProposalKind, ProposalStatus, ProviderKind
+from filamentry.ai.history_text import already_has
 from filamentry.ai.models import Proposal
 from filamentry.core.clock import utc_now
-from filamentry.core.correlation import correlation, current_correlation_id
+from filamentry.core.correlation import correlation
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
 from filamentry.core.ids import new_id
 from filamentry.library import service as library
@@ -33,10 +34,15 @@ def normalise(kind: ProposalKind, text: str) -> str:
     return separator.join(text.casefold().split())
 
 
-def has_tag(context: ModelContext, tag: str) -> bool:
+def existing_tag(context: ModelContext, tag: str) -> str | None:
+    """How this tag is written on the model, or None when it isn't there."""
     wanted = normalise(ProposalKind.TAG, tag)
 
-    return any(normalise(ProposalKind.TAG, existing) == wanted for existing in context.tags)
+    return next((one for one in context.tags if normalise(ProposalKind.TAG, one) == wanted), None)
+
+
+def has_tag(context: ModelContext, tag: str) -> bool:
+    return existing_tag(context, tag) is not None
 
 
 def accepted_summary(session: Session, model_id: UUID) -> Proposal | None:
@@ -141,30 +147,38 @@ def _is_edited_tag(proposal: Proposal, value: str) -> bool:
     return normalise(ProposalKind.TAG, value) != proposal.normalised
 
 
-def _is_overtaken(session: Session, actor: Actor, proposal: Proposal, value: Any) -> bool:
-    """Whether the owner put the suggested tag on the model himself. Then it closes."""
+def _tag_already_there(session: Session, proposal: Proposal, value: Any) -> str | None:
+    """The suggested tag as the model has it by now, perhaps in another spelling."""
     if proposal.kind != ProposalKind.TAG or proposal.model_id is None:
-        return False
+        return None
 
     if proposal.status not in (ProposalStatus.PENDING, ProposalStatus.SUPERSEDED):
-        return False
+        return None
 
-    if _is_edited_tag(proposal, value) or not has_tag(
-        library.model_context(session, proposal.model_id), value
-    ):
-        return False
+    if _is_edited_tag(proposal, value):
+        return None
 
-    if proposal.status == ProposalStatus.PENDING:
-        # Still open there when the library sees two tags, such as "wall mount" and "wallmount".
-        # The library then never suggests this spelling again, which the history has to explain.
-        with correlation(proposal.correlation_id):
-            _reject_tag(session, actor, proposal)
-            proposal.status = ProposalStatus.SUPERSEDED
-            proposal.decided_at = utc_now()
-            session.flush()
-            proposal_history.rejected(session, actor, proposal)
+    return existing_tag(library.model_context(session, proposal.model_id), value)
 
-    return True
+
+def _accept_as_it_is(
+    session: Session, actor: Actor, proposal: Proposal, value: str, existing: str
+) -> None:
+    """The model has this tag already: nothing is added, and the suggestion counts as accepted."""
+    with correlation(proposal.correlation_id):
+        # The library can see two tags there, such as "wall mount" and "wallmount".
+        library.close_suggestion(session, _library_id(proposal))
+        proposal.status = ProposalStatus.ACCEPTED
+        proposal.accepted_value = {"tag": value}
+        proposal.existing_tag = existing
+        proposal.decided_at = utc_now()
+        session.flush()
+        proposal_history.tag_was_there(session, actor, proposal, value)
+
+
+def message_about(proposal: Proposal) -> str | None:
+    """What the page tells the owner when accepting changed nothing."""
+    return None if proposal.existing_tag is None else already_has(proposal.existing_tag)
 
 
 def _apply(session: Session, actor: Actor, proposal: Proposal, value: str) -> None:
@@ -261,7 +275,8 @@ def decide(
     """Accepts (optionally edited) or rejects. The same decision again changes nothing.
 
     A tag that the owner decided in the library stays as he left it there: that closes the
-    suggestion, and turning down a waiting suggestion never conflicts.
+    suggestion, and turning down a waiting suggestion never conflicts. Accepting a tag that the
+    model has by now adds nothing; ``message_about`` then says so.
     """
     proposal = get(session, proposal_id, lock=True)
     wanted = ProposalStatus.ACCEPTED if accept else ProposalStatus.REJECTED
@@ -286,18 +301,18 @@ def decide(
     if not accept and proposal.status in (ProposalStatus.SUPERSEDED, ProposalStatus.UNDONE):
         return proposal
 
-    if accept and _is_overtaken(session, actor, proposal, chosen):
+    existing = _tag_already_there(session, proposal, chosen) if accept else None
+
+    if existing is not None:
+        _accept_as_it_is(session, actor, proposal, chosen, existing)
+
         return proposal
 
     if proposal.status != ProposalStatus.PENDING:
         raise ConflictError("This suggestion was already decided.", code="already_decided")
 
-    # A decision about a model is a step of the run. One about filters belongs to the owner's own
-    # request: never a step of the question (D9, "What is written down").
-    is_about_filters = kind is ProposalKind.SEARCH_FILTER
-    group_id = current_correlation_id() if is_about_filters else proposal.correlation_id
-
-    with correlation(group_id):
+    # A decision about a model is a step of its run in the history.
+    with correlation(proposal.correlation_id):
         is_news = not accept or _changes_something(session, proposal, chosen)
 
         if accept:
@@ -312,9 +327,11 @@ def decide(
         proposal.decided_at = utc_now()
         session.flush()
 
-        if is_about_filters:
-            proposal_history.filters_decided(session, actor, proposal, accept=accept)
-        elif not accept:
+        # Filters belong to no model and change nothing, so they have no entry (D9).
+        if kind is ProposalKind.SEARCH_FILTER:
+            return proposal
+
+        if not accept:
             proposal_history.rejected(session, actor, proposal)
         elif kind is ProposalKind.TAG:
             proposal_history.tag_accepted(session, actor, proposal, chosen)
@@ -333,6 +350,11 @@ def undo(session: Session, actor: Actor, proposal_id: UUID) -> Proposal:
 
     if proposal.status != ProposalStatus.ACCEPTED or proposal.kind != ProposalKind.TAG:
         raise ConflictError("Only an accepted tag can be undone here.", code="not_undoable")
+
+    if proposal.existing_tag is not None:
+        raise ConflictError(
+            "This suggestion added nothing. Change the tag on the model.", code="not_undoable"
+        )
 
     assert proposal.model_id is not None  # noqa: S101 - every tag is for a model
     tag = proposal.accepted_value["tag"] if proposal.accepted_value else proposal.value["tag"]

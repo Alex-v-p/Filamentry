@@ -3025,12 +3025,6 @@
             "title": "Detection Enabled",
             "type": "boolean"
           },
-          "detection_interval_s": {
-            "maximum": 600.0,
-            "minimum": 5.0,
-            "title": "Detection Interval S",
-            "type": "integer"
-          },
           "detection_persistence_s": {
             "maximum": 900.0,
             "minimum": 0.0,
@@ -3082,7 +3076,6 @@
           "background_expiry_s",
           "detection_sensitivity",
           "detection_persistence_s",
-          "detection_interval_s",
           "version"
         ],
         "title": "ControlsOut",
@@ -3112,12 +3105,6 @@
             "title": "Detection Enabled",
             "type": "boolean"
           },
-          "detection_interval_s": {
-            "maximum": 600.0,
-            "minimum": 5.0,
-            "title": "Detection Interval S",
-            "type": "integer"
-          },
           "detection_persistence_s": {
             "maximum": 900.0,
             "minimum": 0.0,
@@ -3169,7 +3156,6 @@
           "background_expiry_s",
           "detection_sensitivity",
           "detection_persistence_s",
-          "detection_interval_s",
           "version"
         ],
         "title": "ControlsUpdate",
@@ -3438,6 +3424,17 @@
               }
             ],
             "title": "Error Code"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
           },
           "proposal_id": {
             "format": "uuid",
@@ -8309,6 +8306,17 @@
             "title": "Evidence",
             "type": "object"
           },
+          "existing_tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Existing Tag"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -8316,6 +8324,17 @@
           },
           "kind": {
             "$ref": "#/components/schemas/ProposalKind"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
           },
           "model_id": {
             "anyOf": [
@@ -8387,6 +8406,7 @@
           "status",
           "automatic",
           "accepted_value",
+          "existing_tag",
           "correlation_id",
           "created_at",
           "decided_at"
@@ -14599,61 +14619,6 @@
           }
         },
         "summary": "Answer Alert",
-        "tags": [
-          "alerts"
-        ]
-      }
-    },
-    "/api/v1/alerts/{alert_id}/resolve": {
-      "post": {
-        "operationId": "alerts_resolve_alert",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "alert_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Alert Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "maxLength": 200,
-              "minLength": 8,
-              "pattern": "^[A-Za-z0-9._:-]+$",
-              "title": "Idempotency-Key",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AlertDetail"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Any failure"
-          }
-        },
-        "summary": "Resolve Alert",
         "tags": [
           "alerts"
         ]

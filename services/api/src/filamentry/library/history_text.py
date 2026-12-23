@@ -252,12 +252,12 @@ def tag_suggested(model: LinkedItem, label: str) -> Words:
 
 
 def tag_accepted(model: LinkedItem, label: str) -> Words:
-    return Words(sentence=t"Accepted the tag {AcceptedTagPart(label)} for {model}")
+    return Words(sentence=t"Accepted {AcceptedTagPart(label)} for {model}")
 
 
 def tag_rejected(model: LinkedItem, label: str) -> Words:
     return Words(
-        sentence=t"Rejected the tag {SuggestedTagPart(label)} for {model}",
+        sentence=t"Rejected {SuggestedTagPart(label)} for {model}",
         detail=t"{label[:1].upper()}{label[1:]} won't be suggested again for this model.",
     )
 

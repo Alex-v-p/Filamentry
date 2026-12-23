@@ -6,7 +6,13 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.ai import detection_status, detection_unseen, printer_clock, service
+from filamentry.ai import (
+    detection_rules,
+    detection_status,
+    detection_unseen,
+    printer_clock,
+    service,
+)
 from filamentry.ai.contracts import Feature, MissReason, SampleStatus
 from filamentry.ai.detection import JOB_KIND
 from filamentry.ai.models import DetectionSample, DetectionWatch
@@ -31,7 +37,7 @@ def schedule_looks(factory: sessionmaker[Session]) -> None:
         controls = service.controls(session)
         is_on = service.feature_is_on(controls, Feature.DETECTION)
         now = utc_now()
-        interval_s = controls.detection_interval_s
+        interval_s = detection_rules.LOOK_INTERVAL_S
         watches = {
             watch.attempt_id: watch
             for watch in session.execute(
@@ -81,7 +87,7 @@ def _leave_out_unseen(session: Session, watch: DetectionWatch, interval_s: int) 
     unseen_s = (watch.ended_at - watch.seen_running_at).total_seconds()
     last_status_at = printer.last_status_at(session, watch.attempt_id)
 
-    if last_status_at is None or unseen_s <= detection_status.stale_after_s(session):
+    if last_status_at is None or unseen_s <= detection_status.stale_after_s():
         return
 
     detection_unseen.stop_counting_after(session, watch.attempt_id, last_status_at, interval_s)

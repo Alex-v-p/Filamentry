@@ -96,5 +96,5 @@ def test_tags_and_descriptions_of_one_request_are_two_titles_in_one_group(
 
         descriptions, tags, _ = entries_of(session, clip)
         assert written_out(tags.sentence) == "Asked for tag suggestions for 2 models"
-        assert written_out(descriptions.sentence) == "Asked for a description for 2 models"
+        assert written_out(descriptions.sentence) == "Asked for descriptions of 2 models"
         assert descriptions.correlation_id == tags.correlation_id

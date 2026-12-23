@@ -16,7 +16,6 @@ from typing import Any
 from filamentry.activity.contracts import (
     AcceptedTagPart,
     LinkedItem,
-    NamePart,
     SuggestedTagPart,
     Wording,
 )
@@ -51,16 +50,16 @@ def run_requested(feature: Feature, models: Sequence[LinkedItem]) -> Words:
 
         return Words(sentence=t"Asked AI {a_question}")
 
-    several = f"for {counted(len(models), 'model')}"
+    whom = t"{models[0]}" if len(models) == 1 else t"{len(models):,} models"
 
     if feature is Feature.TAGS:
-        in_model = "Asked for tag suggestions"
-        for_whom = t"for {models[0]}" if len(models) == 1 else several
-    else:
-        in_model = "Asked for a description"
-        for_whom = t"of {models[0]}" if len(models) == 1 else several
+        return Words(
+            sentence=t"Asked for tag suggestions for {whom}", in_model="Asked for tag suggestions"
+        )
 
-    return Words(sentence=t"{in_model} {for_whom}", in_model=in_model)
+    what = "a description" if len(models) == 1 else "descriptions"
+
+    return Words(sentence=t"Asked for {what} of {whom}", in_model="Asked for a description")
 
 
 def run_cancelled(feature: Feature, reason: str | None = None) -> Words:
@@ -104,38 +103,84 @@ def _based_on(fields: Sequence[str]) -> Template | None:
     return t"Based on its {known}." if known else None
 
 
-def tags_suggested(tags: Sequence[str], fields: Sequence[str]) -> Words:
+# A step leaves out what the title of its group names already. In a group for several models the
+# title only has their number: then ``model`` is given, and the step names it.
+
+
+def _step(step: Wording, model: LinkedItem | None, *, word: str, detail: Wording | None) -> Words:
+    """``word`` stands before the name of the model: "for", "of" or "to"."""
+    if model is None:
+        return Words(sentence=step, detail=detail)
+
+    return Words(sentence=t"{step} {word} {model}", detail=detail, in_model=step)
+
+
+def tags_suggested(
+    tags: Sequence[str], fields: Sequence[str], model: LinkedItem | None = None
+) -> Words:
     word = "tag" if len(tags) == 1 else "tags"
     suggested = [SuggestedTagPart(tag) for tag in tags]
 
-    return Words(sentence=t"Suggested the {word} {suggested}", detail=_based_on(fields))
+    return _step(t"Suggested the {word} {suggested}", model, word="for", detail=_based_on(fields))
 
 
-def description_suggested(fields: Sequence[str]) -> Words:
+def description_suggested(fields: Sequence[str], model: LinkedItem | None = None) -> Words:
     """Also for a summary, which comes with it: No row in D9."""
-    field = "description"
+    what = "a description"
 
-    return Words(sentence=t"Suggested a {field}", detail=_based_on(fields))
+    return _step(t"Suggested {what}", model, word="of", detail=_based_on(fields))
 
 
 def _not_again(tag: str) -> str:
     return f"{tag[:1].upper()}{tag[1:]} won't be suggested again for this model."
 
 
-def tag_accepted(tag: str) -> Words:
-    return Words(sentence=t"Accepted {AcceptedTagPart(tag)}")
+def tag_accepted(tag: str, model: LinkedItem | None = None) -> Words:
+    return _step(t"Accepted {AcceptedTagPart(tag)}", model, word="for", detail=None)
 
 
-def tag_changed_and_accepted(tag: str, suggested: str) -> Words:
-    """The owner made another tag of it."""
-    return Words(
-        sentence=t"Accepted {AcceptedTagPart(tag)}, rejected {SuggestedTagPart(suggested)}",
-        detail=_not_again(suggested),
+def tag_accepted_that_was_there(tag: str, existing: str, model: LinkedItem | None = None) -> Words:
+    """``existing`` is how the model has it: the same tag, perhaps in another spelling."""
+    return _step(
+        t"Accepted {AcceptedTagPart(tag)}",
+        model,
+        word="for",
+        detail=f'It already had the tag "{existing}".',
     )
 
 
-def tag_rejected(tag: str) -> Words:
-    return Words(sentence=t"Rejected {SuggestedTagPart(tag)}", detail=_not_again(tag))
+def already_has(existing: str) -> str:
+    """The message that the page shows after such an acceptance."""
+    return f"It already has “{existing}”."
+
+
+def tag_changed_and_accepted(tag: str, suggested: str, model: LinkedItem | None = None) -> Words:
+    """The owner made another tag of it."""
+    accepted = t"Accepted {AcceptedTagPart(tag)}"
+    rejected = t"rejected {SuggestedTagPart(suggested)}"
+    short = t"{accepted}, {rejected}"
+
+    return Words(
+        sentence=short if model is None else t"{accepted} for {model}, {rejected}",
+        detail=_not_again(suggested),
+        in_model=short,
+    )
+
+
+def tag_rejected(tag: str, model: LinkedItem | None = None) -> Words:
+    return _step(t"Rejected {SuggestedTagPart(tag)}", model, word="for", detail=_not_again(tag))
+
+
+def tag_added(tag: str, model: LinkedItem | None = None) -> Words:
+    """What the app did after the owner accepted it."""
+    return _step(t"Added the tag {AcceptedTagPart(tag)}", model, word="to", detail=None)
+
+
+def description_added(model: LinkedItem | None = None) -> Words:
+    """What the app did after the owner accepted it."""
+    what = "the description"
+
+    return _step(t"Added {what}", model, word="of", detail=None)
 
 
 def tag_added_by_ai(model: LinkedItem, tag: str, fields: Sequence[str]) -> Words:
@@ -149,20 +194,18 @@ def tag_added_by_ai(model: LinkedItem, tag: str, fields: Sequence[str]) -> Words
     )
 
 
-def description_accepted(*, edited: bool) -> Words:
+def description_accepted(*, edited: bool, model: LinkedItem | None = None) -> Words:
     """Also for a summary: No row in D9."""
-    field = "description"
+    what = "the description"
+    detail = "Suggested by AI. Edited by you." if edited else "Suggested by AI, accepted by you."
 
-    return Words(
-        sentence=t"Accepted the {field}",
-        detail="Suggested by AI. Edited by you." if edited else "Suggested by AI, accepted by you.",
-    )
+    return _step(t"Accepted {what}", model, word="of", detail=detail)
 
 
-def description_rejected() -> Words:
-    field = "description"
+def description_rejected(model: LinkedItem | None = None) -> Words:
+    what = "the description"
 
-    return Words(sentence=t"Rejected the {field}")
+    return _step(t"Rejected {what}", model, word="of", detail=None)
 
 
 def tags_line(before: Sequence[str], after: Sequence[str]) -> str:
@@ -189,21 +232,6 @@ def tag_removed(
     )
 
 
-# --- Proposed filters ---------------------------------------------------------------------------
-
-# No row in D9 for these: only a proposed change has one. The filters hold the owner's own words,
-# which the history leaves out.
-_FILTERS = NamePart("Filters from a question")
-
-
-def filters_accepted() -> Words:
-    return Words(sentence=t"Accepted the proposal {_FILTERS}")
-
-
-def filters_turned_down() -> Words:
-    return Words(sentence=t"Turned down the proposal {_FILTERS}")
-
-
 # --- Settings -----------------------------------------------------------------------------------
 
 SETTINGS = {
@@ -219,8 +247,6 @@ SETTINGS = {
     "background_expiry_s": "Drop after",
     "detection_sensitivity": "Sensitivity",
     "detection_persistence_s": "How long it must last",
-    # No row in D9 and on no screen: there it is always 30 s.
-    "detection_interval_s": "Time between pictures",
 }
 
 _SENSITIVITY = {

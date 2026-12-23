@@ -54,7 +54,6 @@ def print_started(
     seen = clock(seen_at, seen_at)
 
     if not_yet_at is None:
-        # No row in D9 for a print that was already going on.
         began = f"before {seen}"
     elif clock(not_yet_at, seen_at) == seen:
         began = f"at {seen}"
@@ -185,7 +184,7 @@ def print_without_model(actor: Actor, subject: PrintSubject, reservations: Reser
 
 
 def print_unlinked(actor: Actor, subject: PrintSubject, reservations: Reservations) -> Words:
-    """``subject`` as it was. No row in D9 for taking back "without a model"."""
+    """``subject`` as it was."""
     source: Wording = "" if subject.model is None else t" from {subject.model}"
 
     return Words(
@@ -193,6 +192,16 @@ def print_unlinked(actor: Actor, subject: PrintSubject, reservations: Reservatio
         detail=joined(reservations.lines),
         in_print=t"{who(actor)} unlinked it{source}",
         in_model=t"{who(actor)} unlinked {subject.called}",
+    )
+
+
+def model_question_opened(actor: Actor, subject: PrintSubject, reservations: Reservations) -> Words:
+    """Taking back "without a model": which model it is of has to be asked again."""
+    return Words(
+        sentence=t"Opened the question about the model of {subject.called} again",
+        detail=joined(reservations.lines),
+        in_print=f"{who(actor)} opened the question about its model again",
+        in_model=t"{who(actor)} opened the question about the model of {subject.called} again",
     )
 
 
@@ -288,7 +297,6 @@ def note_changed(actor: Actor, subject: PrintSubject, before: Answers, after: An
         )
 
     if after.notes is None:
-        # No row in D9 for a print; as for a model.
         return Words(
             sentence=t"Removed the note of {subject.print_of}",
             in_print=f"{who(actor)} removed the note",
@@ -345,8 +353,7 @@ def _held(plate: PlateHeld, unclear: set[UUID], unknown: str) -> Wording:
         )
 
     if not plate.is_everything:
-        # No row in D9 for a plate that is only partly known.
-        pieces.append("unknown other parts")
+        pieces.append("other parts, unknown which")
 
     return t"{pieces}"
 

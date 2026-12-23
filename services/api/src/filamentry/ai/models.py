@@ -33,7 +33,6 @@ class Controls(VersionMixin, TimestampMixin, Base):
     background_expiry_s: Mapped[int]
     detection_sensitivity: Mapped[str]
     detection_persistence_s: Mapped[int]
-    detection_interval_s: Mapped[int]
 
 
 class Health(Base):
@@ -101,6 +100,8 @@ class Proposal(IdMixin, VersionMixin, TimestampMixin, Base):
     status: Mapped[str]
     automatic: Mapped[bool]
     accepted_value: Mapped[dict[str, Any] | None]
+    # Accepted while the model had this tag already, as it is written there: nothing was added.
+    existing_tag: Mapped[str | None]
     # The id the library knows this tag suggestion by; an edited tag gets a new one.
     library_proposal_id: Mapped[UUID | None]
     correlation_id: Mapped[str]

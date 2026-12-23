@@ -6,11 +6,9 @@ from typing import Any, get_args
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
-from filamentry.activity.models import ActivityRecord
 from filamentry.ai import ask, proposals, runs, service, spool_fit, suggestions, tools
 from filamentry.ai.answers import PlateFilter
 from filamentry.ai.contracts import (
@@ -327,10 +325,6 @@ def test_only_the_newest_filter_waits_and_can_be_accepted_as_edited(
         )
 
         assert accepted.accepted_value == {"filter": {"max_grams": "30"}}
-        event = session.execute(
-            select(ActivityRecord).where(ActivityRecord.action == "ai.proposal_accepted")
-        ).scalar_one()
-        assert "PETG" not in event.summary and "30" not in event.summary
 
 
 def test_a_comparison_names_the_part_a_gap_is_about(

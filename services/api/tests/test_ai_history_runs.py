@@ -204,8 +204,9 @@ def test_a_rejected_description_is_one_entry(
         assert entry.outcome is ActivityOutcome.REJECTED
 
 
-def test_filters_from_a_question_never_show_the_owners_words(
-    session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("accept", [True, False])
+def test_deciding_filters_from_a_question_is_not_written_down(
+    session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, accept: bool
 ) -> None:
     use_fake_ai(monkeypatch)
 
@@ -223,13 +224,12 @@ def test_filters_from_a_question_never_show_the_owners_words(
             limit=10,
             offset=0,
         )
-        proposals.decide(session, OWNER, waiting.id, accept=False)
+        before, _ = activity.list_events(session, ActivityFilter(), limit=100)
+        decided = proposals.decide(session, OWNER, waiting.id, accept=accept)
+        after, _ = activity.list_events(session, ActivityFilter(), limit=100)
 
-        entry = the_entry(session, "ai.proposal_rejected")
-        # An entry of its own, never a step of the question.
-        assert entry.correlation_id != the_entry(session, "ai.run_requested").correlation_id
-        assert written_out(entry.sentence) == "Turned down the proposal **Filters from a question**"
-        assert "bracket" not in repr(entry)
+        assert decided.status == ("accepted" if accept else "rejected")
+        assert after == before
 
 
 # --- Settings -----------------------------------------------------------------------------------

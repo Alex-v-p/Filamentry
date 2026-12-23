@@ -9,7 +9,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from filamentry.ai import service
+from filamentry.ai import detection_rules
 from filamentry.ai.contracts import MissReason, SampleStatus
 from filamentry.ai.models import DetectionReport, DetectionSample, DetectionWatch
 from filamentry.core.clock import utc_now
@@ -19,17 +19,17 @@ from filamentry.printer.contracts import CameraFrame
 MIN_STALE_AFTER_S = 60
 
 
-def stale_after_s(session: Session) -> int:
+def stale_after_s() -> int:
     """A camera picture older than this says nothing about the print now."""
-    return max(MIN_STALE_AFTER_S, 3 * service.controls(session).detection_interval_s)
+    return max(MIN_STALE_AFTER_S, 3 * detection_rules.LOOK_INTERVAL_S)
 
 
-def is_stale(session: Session, frame: CameraFrame, now: datetime) -> bool:
+def is_stale(frame: CameraFrame, now: datetime) -> bool:
     """``now`` is the time on the clock of the picture's printer."""
     age_s = (now - frame.received_at).total_seconds()
 
     # A time in the future is a clock problem, not a sign of freshness.
-    return age_s > stale_after_s(session) or age_s < -CLOCK_TOLERANCE_S
+    return age_s > stale_after_s() or age_s < -CLOCK_TOLERANCE_S
 
 
 @dataclass(frozen=True)
@@ -64,7 +64,7 @@ def _end_unknown(session: Session, watch: DetectionWatch | None) -> bool:
 
     until = watch.ended_at or utc_now()
 
-    return (until - watch.seen_running_at).total_seconds() > stale_after_s(session)
+    return (until - watch.seen_running_at).total_seconds() > stale_after_s()
 
 
 def _looks(rows: Sequence[DetectionSample]) -> int:

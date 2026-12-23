@@ -552,23 +552,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/alerts/{alert_id}/resolve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Resolve Alert */
-        post: operations["alerts_resolve_alert"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/alerts/{alert_id}/seen": {
         parameters: {
             query?: never;
@@ -3249,8 +3232,6 @@ export interface components {
             background_expiry_s: number;
             /** Detection Enabled */
             detection_enabled: boolean;
-            /** Detection Interval S */
-            detection_interval_s: number;
             /** Detection Persistence S */
             detection_persistence_s: number;
             detection_sensitivity: components["schemas"]["Sensitivity"];
@@ -3279,8 +3260,6 @@ export interface components {
             background_expiry_s: number;
             /** Detection Enabled */
             detection_enabled: boolean;
-            /** Detection Interval S */
-            detection_interval_s: number;
             /** Detection Persistence S */
             detection_persistence_s: number;
             detection_sensitivity: components["schemas"]["Sensitivity"];
@@ -3373,6 +3352,8 @@ export interface components {
             error?: string | null;
             /** Error Code */
             error_code?: string | null;
+            /** Message */
+            message?: string | null;
             /**
              * Proposal Id
              * Format: uuid
@@ -4938,12 +4919,16 @@ export interface components {
             evidence: {
                 [key: string]: unknown;
             };
+            /** Existing Tag */
+            existing_tag: string | null;
             /**
              * Id
              * Format: uuid
              */
             id: string;
             kind: components["schemas"]["ProposalKind"];
+            /** Message */
+            message?: string | null;
             /** Model Id */
             model_id: string | null;
             /** Model Name */
@@ -7295,39 +7280,6 @@ export interface operations {
                 "application/json": components["schemas"]["AnswerRequest"];
             };
         };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AlertDetail"];
-                };
-            };
-            /** @description Any failure */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    alerts_resolve_alert: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": string;
-            };
-            path: {
-                alert_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

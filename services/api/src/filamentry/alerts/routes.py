@@ -167,24 +167,3 @@ def answer_alert(
     )
 
     return _detail(session, alert_id)
-
-
-@router.post("/{alert_id}/resolve", response_model=AlertDetail)
-def resolve_alert(
-    session: SessionDep, actor: OwnerDep, alert_id: UUID, key: IdempotencyKey
-) -> AlertDetail:
-    def operation() -> AlertReference:
-        inbox.close(session, actor, alert_id)
-
-        return AlertReference(id=alert_id)
-
-    run_once(
-        session,
-        scope=f"alerts.resolve:{alert_id}",
-        key=key,
-        request={},
-        result_type=AlertReference,
-        operation=operation,
-    )
-
-    return _detail(session, alert_id)

@@ -364,7 +364,7 @@ def test_a_print_of_nothing_in_the_library(
 
     assert [reads(entry)[0] for entry in history_of(session_factory, attempt)[1:]] == [
         "Kept the print [Clip] without a model",
-        "Unlinked the print [Clip]",
+        "Opened the question about the model of the print [Clip] again",
     ]
 
 

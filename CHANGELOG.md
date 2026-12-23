@@ -42,3 +42,7 @@ First version in progress. No finished screens yet; the parts below work through
 - The history stores a finished sentence for every change, with links to what it is about, and says whether the change can still be undone. It reads the same after something is renamed.
 - The 3D viewer shows the colours of the filament, and says "Can't compare" for sizes when the unit of a file is unknown.
 - When something you are editing was deleted on another device, a dialog says so and shows what you typed, so you can still copy it.
+- Accepting a suggested tag that the model already has, also in another spelling, adds nothing, says so and no longer counts as rejecting it.
+- The dialog for a deleted item has one button, "Close", when nothing you typed can be shown.
+- The time between two looks of the camera detection is always 30 seconds and no longer a setting.
+- An alert can't be closed as an action of its own any more: it closes by itself or with "Looks fine".

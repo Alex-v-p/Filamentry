@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import (
+    APP,
     NO_UNDO,
     ActivityEvent,
     ActivityOutcome,
@@ -30,7 +31,6 @@ _FEATURE = {
     ProposalKind.TAG: Feature.TAGS,
     ProposalKind.SUMMARY: Feature.SUMMARIES,
     ProposalKind.DESCRIPTION: Feature.SUMMARIES,
-    ProposalKind.SEARCH_FILTER: Feature.ASK,
 }
 
 
@@ -54,6 +54,11 @@ def _model(session: Session, proposal: Proposal) -> LinkedItem:
     assert proposal.model_id is not None  # noqa: S101 - only proposed filters have no model
 
     return history.model_item(session, proposal.model_id, proposal.model_name)
+
+
+def _named_model(session: Session, correlation_id: str, model: LinkedItem) -> LinkedItem | None:
+    """The model when a step has to name it: the title of its group only has a number then."""
+    return model if history.is_for_several_models(session, correlation_id) else None
 
 
 def _record(
@@ -101,12 +106,13 @@ def suggested(session: Session, run: Run, waiting: Sequence[Proposal]) -> None:
 
     tags = [one.value["tag"] for one in waiting if one.kind == ProposalKind.TAG]
     fields = [field for one in waiting for field in one.evidence.get("fields", ())]
-    words = (
-        history_text.tags_suggested(tags, fields)
-        if tags
-        else history_text.description_suggested(fields)
-    )
     model = _model(session, waiting[0])
+    named = _named_model(session, run.correlation_id, model)
+    words = (
+        history_text.tags_suggested(tags, fields, named)
+        if tags
+        else history_text.description_suggested(fields, named)
+    )
     actor = Actor(ActorType.AI, run.model_name or run.provider_kind)
     activity.record(
         session,
@@ -146,14 +152,15 @@ def tag_accepted(session: Session, actor: Actor, proposal: Proposal, tag: str) -
     before = [one for one in after if one != label]
     suggested_tag = proposal.value["tag"]
     changed_values = [library.tag_value(model.id, label)]
+    named = _named_model(session, proposal.correlation_id, model)
 
     if proposal.automatic:
         fields = proposal.evidence.get("fields", ())
         words = history_text.tag_added_by_ai(model, label, fields)
     elif library.is_same_tag(label, suggested_tag):
-        words = history_text.tag_accepted(label)
+        words = history_text.tag_accepted(label, named)
     else:
-        words = history_text.tag_changed_and_accepted(label, suggested_tag)
+        words = history_text.tag_changed_and_accepted(label, suggested_tag, named)
         # The suggested one was turned down in the same step.
         changed_values.append(library.tag_value(model.id, suggested_tag))
 
@@ -168,6 +175,27 @@ def tag_accepted(session: Session, actor: Actor, proposal: Proposal, tag: str) -
         changed_values=changed_values,
         can_undo=True,
     )
+
+    # What AI added by itself is one entry (D9, "A tag that AI added by itself").
+    if not proposal.automatic:
+        _record_added(session, proposal, model, history_text.tag_added(label, named))
+
+
+def tag_was_there(session: Session, actor: Actor, proposal: Proposal, tag: str) -> None:
+    """Accepted, while the model had the tag already: nothing was added, so nothing to undo."""
+    assert proposal.existing_tag is not None  # noqa: S101 - the caller found it on the model
+    model = _model(session, proposal)
+    named = _named_model(session, proposal.correlation_id, model)
+    words = history_text.tag_accepted_that_was_there(tag, proposal.existing_tag, named)
+    _record(session, actor, "ai.proposal_accepted", proposal, words, model=model)
+
+
+def _record_added(session: Session, proposal: Proposal, model: LinkedItem, words: Words) -> None:
+    """The last step of the group: the app put what the owner accepted on the model.
+
+    The step of the owner holds the old and new value and the undo.
+    """
+    _record(session, APP, "ai.proposal_applied", proposal, words, model=model)
 
 
 def tag_undone(
@@ -245,29 +273,35 @@ def text_accepted(session: Session, actor: Actor, proposal: Proposal, text: str)
         if proposal.kind == ProposalKind.DESCRIPTION
         else history.summary_value(model.id)
     )
+    named = _named_model(session, proposal.correlation_id, model)
     _record(
         session,
         actor,
         "ai.proposal_accepted",
         proposal,
-        history_text.description_accepted(edited=text != proposal.value["text"]),
+        history_text.description_accepted(edited=text != proposal.value["text"], model=named),
         model=model,
         changes={proposal.kind: change(before, text)},
         changed_values=[value],
         can_undo=True,
     )
 
+    # An accepted summary stays in this module: nothing is added to the model.
+    if proposal.kind == ProposalKind.DESCRIPTION:
+        _record_added(session, proposal, model, history_text.description_added(named))
+
 
 def rejected(session: Session, actor: Actor, proposal: Proposal) -> None:
     """Nothing on the model changes, but the same suggestion won't come back."""
     model = _model(session, proposal)
+    named = _named_model(session, proposal.correlation_id, model)
 
     if proposal.kind == ProposalKind.TAG:
         tag = proposal.value["tag"]
-        words = history_text.tag_rejected(tag)
+        words = history_text.tag_rejected(tag, named)
         changed_values = [library.tag_value(model.id, tag)]
     else:
-        words = history_text.description_rejected()
+        words = history_text.description_rejected(named)
         changed_values = []
 
     _record(
@@ -279,29 +313,4 @@ def rejected(session: Session, actor: Actor, proposal: Proposal) -> None:
         model=model,
         outcome=ActivityOutcome.REJECTED,
         changed_values=changed_values,
-    )
-
-
-# --- Proposed filters ---------------------------------------------------------------------------
-
-
-def filters_decided(session: Session, actor: Actor, proposal: Proposal, *, accept: bool) -> None:
-    """Filters belong to no model and change nothing, so there is nothing to undo."""
-    words = history_text.filters_accepted() if accept else history_text.filters_turned_down()
-    action = "ai.proposal_accepted" if accept else "ai.proposal_rejected"
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=actor,
-            action=action,
-            target_type="ai_proposal",
-            target_id=proposal.id,
-            sentence=words.sentence,
-            detail=words.detail,
-            items=(_run_item(proposal),),
-            facts={"proposal_id": str(proposal.id), "kind": proposal.kind},
-            outcome=ActivityOutcome.SUCCEEDED if accept else ActivityOutcome.REJECTED,
-            ai=_facts_about_run(proposal),
-            dedupe_key=f"{action}:{proposal.id}",
-        ),
     )

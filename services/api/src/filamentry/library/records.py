@@ -101,8 +101,7 @@ def log(
 
     same_words = Words(sentence=sentence, detail=detail)
     own_models = [
-        _with_own_words(actor, model, (in_model or {}).get(model.id, same_words))
-        for model in models
+        with_own_words(actor, model, (in_model or {}).get(model.id, same_words)) for model in models
     ]
     activity.record(
         session,
@@ -127,7 +126,8 @@ def log(
     )
 
 
-def _with_own_words(actor: Actor, model: LinkedItem, words: Words) -> LinkedItem:
+def with_own_words(actor: Actor, model: LinkedItem, words: Words) -> LinkedItem:
+    """The model with the sentence for its own history: "You added it"."""
     sentence = _in_own_history(actor, model.id, words.sentence)
 
     return replace(model, sentence=sentence, detail=words.detail)

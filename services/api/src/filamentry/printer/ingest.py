@@ -278,5 +278,11 @@ def apply(session: Session, printer: Printer, look: Look, settings: PrinterSetti
 
     if has_camera(printer):
         alerting.track_outage(
-            session, printer, alerting.CAMERA, good=camera_good, at=at, settings=settings
+            session,
+            printer,
+            alerting.CAMERA,
+            good=camera_good,
+            at=at,
+            settings=settings,
+            printer_answered=telemetry_good,
         )

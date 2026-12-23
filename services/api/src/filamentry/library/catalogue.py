@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import Actor
+from filamentry.activity.contracts import Actor, LinkedItem
 from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError
@@ -23,7 +23,7 @@ from filamentry.library.memberships import (
     not_in,
 )
 from filamentry.library.models import Alias, Model, Part
-from filamentry.library.records import collection_item, get_model, log, model_item
+from filamentry.library.records import collection_item, get_model, log, model_item, with_own_words
 from filamentry.library.sources import save_link
 from filamentry.library.tags import apply_tags
 from filamentry.library.text import clean_label, fold, text_or_none
@@ -111,6 +111,17 @@ def create_model(
 def record_model_added(session: Session, actor: Actor, model_id: UUID, file_name: str) -> None:
     """The entry of a model that ``create_model`` made without one, from this file."""
     _record_added(session, actor, get_model(session, model_id), file_name=file_name)
+
+
+def added_model_item(session: Session, actor: Actor, model_id: UUID, file_name: str) -> LinkedItem:
+    """For an entry about several models that ``create_model`` made without one of their own.
+
+    The history of the model itself then reads as if it was added alone.
+    """
+    item = model_item(get_model(session, model_id))
+    words = history_text.model_added(item, file_name=file_name, has_link=False)
+
+    return with_own_words(actor, item, words)
 
 
 def _record_added(

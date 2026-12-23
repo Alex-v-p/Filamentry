@@ -10,7 +10,14 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
-from filamentry.ai import detection_schedule, detection_status, printer_clock, service, trials
+from filamentry.ai import (
+    detection_rules,
+    detection_schedule,
+    detection_status,
+    printer_clock,
+    service,
+    trials,
+)
 from filamentry.ai import jobs as ai_jobs
 from filamentry.ai.contracts import Sensitivity
 from filamentry.ai.models import DetectionSample, Trial, TrialFrame
@@ -215,14 +222,11 @@ def test_a_detector_that_stopped_early_does_not_claim_to_know_the_end(camera: Ca
     assert camera.coverage().start_unknown
 
 
-@pytest.mark.parametrize(("interval_s", "persistence_s"), [(5, 900)])
-def test_the_longest_persistence_at_the_shortest_interval_still_raises(
-    camera: Camera, interval_s: int, persistence_s: int
-) -> None:
-    _controls(camera, detection_interval_s=interval_s, detection_persistence_s=persistence_s)
-    camera.step_s = interval_s
+def test_the_longest_persistence_still_raises(camera: Camera) -> None:
+    persistence_s = 900
+    _controls(camera, detection_persistence_s=persistence_s)
 
-    for _ in range(persistence_s // interval_s + 1):
+    for _ in range(persistence_s // detection_rules.LOOK_INTERVAL_S + 1):
         camera.look("loose_strands")
 
     assert camera.coverage().possible_issues == ["loose_strands"]

@@ -43,6 +43,15 @@ class PlateChange:
     new: Wording
 
 
+@dataclass(frozen=True)
+class PlateFigures:
+    """The estimate of a plate that a file was attached to. None: it has none."""
+
+    plate: LinkedItem
+    old: str | None
+    new: str | None
+
+
 def _own(model: LinkedItem, sentence: Wording, detail: Wording | None) -> LinkedItem:
     return replace(model, sentence=sentence, detail=detail)
 
@@ -75,9 +84,24 @@ def _per_plate(changes: Sequence[PlateChange], plates: Sequence[LinkedItem]) -> 
         return None
 
     is_one_plate = len({plate.id for plate in plates}) == 1
-    first, *others = [
-        _old_to_new(change) if is_one_plate else _of_plate(change) for change in changes
-    ]
+
+    return _one_after_the_other(
+        [_old_to_new(change) if is_one_plate else _of_plate(change) for change in changes]
+    )
+
+
+def _figures_line(one: PlateFigures, *, names_plate: bool) -> Wording:
+    """``15.00 g to 20.00 g.``, ``The estimate stays: 20.00 g.`` or ``No estimate yet.``"""
+    if one.old == one.new:
+        line = "no estimate yet." if one.new is None else f"the estimate stays: {one.new}."
+    else:
+        line = f"{one.old or 'unknown'} to {one.new or 'unknown'}."
+
+    return t"{one.plate}: {line}" if names_plate else sentence_case(line)
+
+
+def _one_after_the_other(lines: Sequence[Wording]) -> Wording:
+    first, *others = lines
     text = first
 
     for line in others:
@@ -177,15 +201,18 @@ def plate_contents_changed(
     )
 
 
-def parts_linked(actor: Actor, model: LinkedItem, parts: Sequence[LinkedItem]) -> Words:
-    """No row in D9: objects that are on no plate are now copies of these parts."""
+def shapes_linked(
+    actor: Actor, model: LinkedItem, files: Sequence[LinkedItem], parts: Sequence[LinkedItem]
+) -> Words:
+    """No plate changes: with one, ``plate_contents_changed`` says it."""
+    names = [NamePart(file.name or "") for file in files]
     number = counted(len(parts), "part")
     detail = t"{list(parts)}"
 
     return Words(
-        sentence=t"Changed {number} of {model}",
+        sentence=t"Linked shapes of {names} to {number} of {model}",
         detail=detail,
-        items=(_own(model, t"{_who(actor)} changed {number}", detail),),
+        items=(_own(model, t"{_who(actor)} linked shapes of {names} to {number}", detail),),
     )
 
 
@@ -222,8 +249,8 @@ def estimate_chosen(
     elif source is Provenance.MANUAL:
         whose = "your own"
     else:
-        # No row in D9: figures of another origin, such as earlier prints.
-        return estimate_confirmed(actor, model, change.plate, detail)
+        # Of another origin, such as earlier prints.
+        whose = "other"
 
     return Words(
         sentence=t"Chose {whose} figures for {change.plate} of {model}",
@@ -236,15 +263,23 @@ def file_attached(
     actor: Actor,
     model: LinkedItem,
     file_name: str,
-    plates: Sequence[LinkedItem],
+    figures: Sequence[PlateFigures],
     *,
-    figures: Sequence[PlateChange],
     contents: Sequence[PlateChange],
 ) -> Words:
-    """``contents``: what the file also changed about what plates print, in the same entry."""
+    """``figures``: every plate the file is attached to.
+
+    ``contents``: what the file also changed about what plates print, in the same entry.
+    """
     file = NamePart(file_name)
-    changes = [*figures, *contents]
-    detail = _per_plate(changes, [*plates, *(change.plate for change in changes)])
+    plates = [one.plate for one in figures]
+    is_one_plate = len({plate.id for plate in [*plates, *(one.plate for one in contents)]}) == 1
+    detail = _one_after_the_other(
+        [
+            *(_figures_line(one, names_plate=not is_one_plate) for one in figures),
+            *(_old_to_new(one) if is_one_plate else _of_plate(one) for one in contents),
+        ]
+    )
 
     return Words(
         sentence=t"Attached {file} to {plates} of {model}",
@@ -256,11 +291,12 @@ def file_attached(
 # --- The watched folder -------------------------------------------------------------------------
 
 
-def models_added(actor: Actor, models: Sequence[LinkedItem]) -> Words:
+def models_added(models: Sequence[LinkedItem]) -> Words:
+    """``models`` have the words of their own history, from ``library.added_model_item``."""
     return Words(
         sentence=t"Added {counted(len(models), 'model')}",
-        detail=t"{list(models)}",
-        items=tuple(_own(model, t"{_who(actor)} added it", None) for model in models),
+        detail=t"{[replace(model, sentence=None, detail=None) for model in models]}",
+        items=tuple(models),
     )
 
 

@@ -359,17 +359,3 @@ def answer(session: Session, actor: Actor, incident_id: UUID, *, value: str | No
     history.answer_changed(
         session, actor, incident, old=previous, new=value, seen_changed=is_new != was_new
     )
-
-
-def close(session: Session, actor: Actor, incident_id: UUID) -> None:
-    """The owner closes an alert. When the problem ended stays unknown if nobody saw it."""
-    incident = _locked(session, incident_id)
-
-    if incident.resolved_at is not None:
-        return
-
-    was_new = incident.handled_at is None
-    _close_by_owner(incident)
-    incident.handled_at = incident.handled_at or utc_now()
-    session.flush()
-    history.closed_by_owner(session, actor, incident, was_new=was_new)

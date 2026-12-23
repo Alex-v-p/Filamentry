@@ -52,13 +52,19 @@ def test_the_first_look_and_its_acceptance_are_one_entry_each(
 
     # The third file holds the same as the first one, so it made no model.
     model_ids = {item.id for item in accepted.items if item.kind == "model"}
+    files: dict[str | None, str] = {"copy": "copy.stl", "rail": "rail.3mf"}
     assert len(model_ids) == 2
     check_entry(
         accepted,
         reads="Added 2 models",
         under="[copy] and [rail]",
         linked={*model_ids, watched_acceptance.WATCHED_FOLDER_ID},
-        own=dict.fromkeys(model_ids, ("You added it", "")),
+        # As if each of them was added alone, with the file it was made from.
+        own={
+            item.id: ("You added it", f"From **{files[item.name]}**. 1 part, no estimate yet.")
+            for item in accepted.items
+            if item.kind == "model"
+        },
     )
     assert accepted.actor_type is ActorType.OWNER
     assert accepted.undo.availability is UndoAvailability.POSSIBLE

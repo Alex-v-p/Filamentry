@@ -43,7 +43,6 @@ DEFAULT_CONTROLS: dict[str, Any] = {
     "background_expiry_s": 24 * 3600,
     "detection_sensitivity": Sensitivity.NORMAL,
     "detection_persistence_s": 30,
-    "detection_interval_s": 30,
 }
 
 
