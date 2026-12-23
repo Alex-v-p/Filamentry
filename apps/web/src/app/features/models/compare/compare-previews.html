@@ -1,0 +1,110 @@
+@let columns = tiles();
+
+<div class="relative" [style.height.px]="height()">
+  <div
+    class="grid size-full"
+    [style.gap.px]="gap"
+    [style.grid-template-columns]="'repeat(' + columns.length + ', minmax(0, 1fr))'"
+  >
+    @for (tile of columns; track $index) {
+      <div
+        class="relative overflow-hidden"
+        [class.rounded-l]="!isPhone()"
+        [class]="tileClass(tile.state)"
+      >
+        @switch (tile.state.kind) {
+          @case ('picture') {
+            <img
+              class="absolute inset-0 size-full object-contain"
+              [src]="tile.state.url"
+              [alt]="tile.name"
+            />
+          }
+
+          @case ('words') {
+            <div
+              class="s absolute inset-0 flex flex-col items-center justify-center gap-2 p-3 text-center"
+            >
+              @if (tile.state.icon === 'busy') {
+                <span class="spin" aria-hidden="true"></span>
+              } @else {
+                <app-icon [name]="tile.state.icon" />
+              }
+
+              <span class="wrap-anywhere">{{ tile.state.text }}</span>
+            </div>
+          }
+        }
+      </div>
+    }
+  </div>
+
+  <!-- One canvas over both places, so that the page has one graphics context. -->
+  @for (number of [session.canvasNumber()]; track number) {
+    <canvas
+      #canvas
+      class="absolute inset-0 block size-full"
+      role="application"
+      aria-roledescription="3D view"
+      [class.invisible]="!hasModel()"
+      [tabIndex]="hasModel() ? 0 : -1"
+      [attr.aria-label]="name()"
+      [attr.aria-describedby]="keysId"
+      (keydown)="pressKey($event)"
+    ></canvas>
+  }
+
+  <p class="sr" [id]="keysId">
+    Arrow keys rotate, Shift with arrow keys moves, plus and minus zoom, 0 fits the model.
+  </p>
+
+  @if (hasModel()) {
+    <!-- Here a finger or the wheel scrolls the page instead of the models. -->
+    <div class="edge left-0"></div>
+    <div class="edge right-0"></div>
+  }
+
+  @if (isOverlay() && hasModel() && !isPhone()) {
+    <span class="s tag absolute top-4 right-4 left-4 ml-auto w-fit bg-surface">
+      {{ overlayWords() }}
+    </span>
+
+    <div class="panel absolute bottom-4 left-4 flex gap-1 rounded-m p-1">
+      <button
+        appButton
+        icon
+        kind="quiet"
+        aria-label="Fit to view"
+        appTooltip="Fit to view"
+        (click)="session.current?.fit()"
+      >
+        <app-icon name="fit" />
+      </button>
+
+      <button
+        appButton
+        icon
+        kind="quiet"
+        aria-label="Reset rotation"
+        appTooltip="Reset rotation"
+        (click)="session.current?.resetView()"
+      >
+        <app-icon name="reset" />
+      </button>
+    </div>
+  }
+</div>
+
+@if (loadingCount(); as count) {
+  <p class="s m row g8 mt-3" role="status">
+    <span class="spin" aria-hidden="true"></span>
+    {{ count === 2 ? 'Loading two previews' : 'Loading one preview' }}
+  </p>
+}
+
+@if (canRetry()) {
+  <button appButton small class="mt-3 max-[640px]:mx-4" (click)="loadAgain()">
+    <app-icon name="reset" />
+    {{ session.isContextLost() ? 'Show in 3D' : 'Try again' }}
+  </button>
+}

@@ -20,4 +20,8 @@ export const patternRoutes: Routes = guardPages([
     path: 'lists',
     loadComponent: () => import('./lists-patterns').then((module) => module.ListsPatterns),
   },
+  {
+    path: 'viewer',
+    loadComponent: () => import('./viewer-patterns').then((module) => module.ViewerPatterns),
+  },
 ]);
