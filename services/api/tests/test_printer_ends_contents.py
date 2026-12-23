@@ -132,9 +132,8 @@ def test_unlinked_objects_are_reported_to_every_model_with_a_known_part(
 def test_unlinked_objects_beside_another_models_part_can_be_stored(
     client: TestClient, session_factory: sessionmaker[Session], plates: Others
 ) -> None:
-    """The library keeps the plate's own model until its index has room for every model."""
     model_id, own = add_model(session_factory)
-    _, guest = add_model(session_factory, "Desk hook")
+    guest_model, guest = add_model(session_factory, "Desk hook")
     plate_id = plates.add_plate((own, 1), (guest, 1), grams=("30",))
     plates.plates[plate_id] = replace(
         plates.plates[plate_id], model_id=model_id, unassigned_objects=("Object_7",)
@@ -145,13 +144,10 @@ def test_unlinked_objects_beside_another_models_part_can_be_stored(
     assert saved.status_code == 200, saved.text
 
     with session_factory() as session:
-        assert len(library.model_context(session, model_id).prints_with_unknown_contents) == 1
+        for model in (model_id, guest_model):
+            assert len(library.model_context(session, model).prints_with_unknown_contents) == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="uq_library_prints_unknown_contents has room for one model per print",
-)
 def test_unlinked_objects_make_the_counts_of_every_model_on_the_plate_unknown(
     client: TestClient, session_factory: sessionmaker[Session], plates: Others
 ) -> None:

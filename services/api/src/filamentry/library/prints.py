@@ -111,7 +111,8 @@ def _log_unknown_print(session: Session, model_id: UUID, summary: str) -> None:
     )
 
 
-# One attempt has at most one report per revision, and one for what is unknown about the plate.
+# One attempt has at most one report per revision, and one per model for what is unknown about
+# the plate.
 _ReportKey = tuple[UUID, UUID | None]
 _Reports = dict[_ReportKey, PrintFact | UnknownContentsPrint]
 
@@ -187,12 +188,8 @@ def record_prints(
 
     Called again when a match is moved or undone, or when a copy turns out bad later. Give
     ``unknown_contents`` when not everything on the plate is known, one per model that may have
-    been on it and the plate's own model first: an empty list alone would read as "never printed".
+    been on it: an empty list alone would read as "never printed".
     """
-    # Stopgap: ``uq_library_prints_unknown_contents`` has room for one of these per attempt. Once
-    # it is unique per attempt and model, this line goes and every model gets its own.
-    unknown_contents = unknown_contents[:1]
-
     named_attempts = {fact.attempt_id for fact in facts}
     named_attempts |= {unknown.attempt_id for unknown in unknown_contents}
 

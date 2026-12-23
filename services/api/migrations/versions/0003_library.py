@@ -237,7 +237,7 @@ def upgrade() -> None:
     op.create_index(
         "uq_library_prints_unknown_contents",
         "library_prints",
-        ["attempt_id"],
+        ["attempt_id", "model_id"],
         unique=True,
         postgresql_where=sa.text("revision_id IS NULL"),
     )
