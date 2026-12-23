@@ -188,7 +188,7 @@ def test_unknown_plate_contents_are_reported_as_unknown(client: TestClient, othe
 
     assert attempt["contents"] == []
     assert others.facts[UUID(attempt["id"])] == []
-    unknown = others.unknown_contents[UUID(attempt["id"])]
+    [unknown] = others.unknown_contents[UUID(attempt["id"])]
     assert (unknown.model_id, unknown.plate_grams) == (
         others.plates[plate].model_id,
         Decimal("41.71"),
@@ -470,6 +470,7 @@ def test_merging_loses_nothing_the_owner_recorded(
     plate = others.add_plate((uuid4(), 2), grams=("41.71",))
     # Seen from the very start, so the printer's own record has a duration.
     bench.see(look(0, progress=0))
+    bench.see(look(598, progress=99))
     bench.see(look(600, PrinterStatus.FINISHED, progress=100))
     observed = client.get(ATTEMPTS).json()["items"][0]
     manual = _log_beside_the_observed_print(client, plate_id=str(plate))
@@ -566,6 +567,7 @@ def test_a_rough_logged_time_does_not_replace_what_the_printer_showed(
 ) -> None:
     # Seen from the very start, so the printer's own record has a duration.
     bench.see(look(0, progress=0))
+    bench.see(look(588, progress=99))
     bench.see(look(590, PrinterStatus.FINISHED, progress=100))
     observed = client.get(ATTEMPTS).json()["items"][0]
     manual = _log_beside_the_observed_print(client)

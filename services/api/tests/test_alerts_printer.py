@@ -42,13 +42,13 @@ def _printer_ids(bench: Bench) -> list[UUID]:
 
 
 def test_a_nozzle_back_near_its_value_closes_after_a_while(bench: Bench, others: Others) -> None:
-    for seconds, nozzle in ((0, 230), (10, 200), (20, 228), (50, 229)):
+    for seconds, nozzle in ((0, 230), (10, 200), (20, 228), (45, 229), (70, 229)):
         bench.see(look(seconds, nozzle=nozzle))
 
     (still_open,) = incidents_of(bench.factory, AlertCategory.TEMPERATURE)
     assert still_open.resolved_at is None
 
-    bench.see(look(90, nozzle=229))
+    bench.see(look(85, nozzle=229))
 
     (closed,) = incidents_of(bench.factory, AlertCategory.TEMPERATURE)
     assert closed.resolved_at is not None

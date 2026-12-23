@@ -22,7 +22,6 @@ x-api-environment: &api-environment
   FILAMENTRY_PRINTER_CAMERA_UNAVAILABLE_S: ${FILAMENTRY_PRINTER_CAMERA_UNAVAILABLE_S:-60}
   FILAMENTRY_PRINTER_FROZEN_AFTER_S: ${FILAMENTRY_PRINTER_FROZEN_AFTER_S:-30}
   FILAMENTRY_PRINTER_RECOVERY_S: ${FILAMENTRY_PRINTER_RECOVERY_S:-60}
-  FILAMENTRY_PRINTER_ELAPSED_TOLERANCE_S: ${FILAMENTRY_PRINTER_ELAPSED_TOLERANCE_S:-900}
   FILAMENTRY_PRINTER_TEMPERATURE_DROP_C: ${FILAMENTRY_PRINTER_TEMPERATURE_DROP_C:-25}
   FILAMENTRY_PRINTER_FINISH_SHIFT_S: ${FILAMENTRY_PRINTER_FINISH_SHIFT_S:-600}
   FILAMENTRY_ALERTS_REOPEN_S: ${FILAMENTRY_ALERTS_REOPEN_S:-600}
@@ -108,9 +107,10 @@ services:
         - python
         - -m
         - filamentry.heartbeat
+      # Unhealthy about a minute after the database is gone.
       interval: 15s
       timeout: 5s
-      retries: 8
+      retries: 3
       start_period: 60s
       start_interval: 1s
     stop_grace_period: 30s

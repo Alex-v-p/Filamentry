@@ -6,7 +6,7 @@ open; "Pause monitoring" closes it.
 """
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -14,6 +14,7 @@ from filamentry.core.clock import utc_now
 from filamentry.core.settings import Settings
 from filamentry.core.signals import Provenance, Reading, SignalState
 from filamentry.printer import cc2_camera, cc2_status
+from filamentry.printer.cc2_identity import IdentifiedSnapshot
 from filamentry.printer.cc2_link import Cc2Link, Refused, Target, is_host
 from filamentry.printer.cc2_memory import StatusMemory
 from filamentry.printer.cc2_protocol import (
@@ -23,7 +24,6 @@ from filamentry.printer.cc2_protocol import (
     is_serial,
     text,
 )
-from filamentry.printer.cc2_status import Snapshot
 from filamentry.printer.config import PrinterSettings
 from filamentry.printer.contracts import (
     CameraFrame,
@@ -57,7 +57,12 @@ _UNKNOWN_QUESTION = 1001
 class Cc2Observer:
     """Asks for a full status now and then, and applies the changes the printer sends between."""
 
-    def __init__(self, target: Target, settings: PrinterSettings) -> None:
+    def __init__(
+        self,
+        target: Target,
+        settings: PrinterSettings,
+        state: Mapping[str, object] | None = None,
+    ) -> None:
         self._target = target
         self._settings = settings
 
@@ -70,7 +75,7 @@ class Cc2Observer:
         self._try_again_at = 0.0
 
         # What the printer said
-        self._memory = StatusMemory()
+        self._memory = StatusMemory(state)
         self._channels: tuple[ObservedChannel, ...] = ()
         self._channels_at: datetime | None = None
         self._channels_supported = True
@@ -90,17 +95,34 @@ class Cc2Observer:
 
         try:
             snapshot = self._look()
-        except Refused as refused:
+        except Exception as failure:
+            # An end that arrived just before the failure is still true. The failure itself, when
+            # it lasts, shows at the next look.
+            outcome = self._memory.take_outcome()
             self._disconnect()
-            return self._refuse(refused)
-        except Exception:
-            self._disconnect()
-            raise
+
+            if outcome is not None:
+                snapshot = outcome
+            elif isinstance(failure, Refused):
+                return self._refuse(failure)
+            else:
+                raise
 
         self._refusal = None
         self._refusals = 0
 
-        return cc2_status.observation(snapshot, self._channel_reading(), self._diagnostics())
+        identity = snapshot.identity
+        remarks = (identity.remark,) if identity.remark else ()
+
+        return cc2_status.observation(
+            snapshot,
+            identity.job,
+            self._channel_reading(),
+            (*self._diagnostics(), *remarks),
+            is_job_decided=identity.is_decided,
+            print_number=snapshot.print_number,
+            start_unseen=snapshot.start_unseen,
+        )
 
     def fetch_frame(self) -> CameraFrame | None:
         """The newest picture. Between two fetches that is the same one, with its own time."""
@@ -111,12 +133,16 @@ class Cc2Observer:
 
         return self._frame
 
+    def resume_state(self) -> dict[str, str | int]:
+        """Stored with each look, and given back when the app connects again."""
+        return self._memory.resume_state()
+
     def close(self) -> None:
         self._disconnect()
 
     # Connection
 
-    def _look(self) -> Snapshot:
+    def _look(self) -> IdentifiedSnapshot:
         link = self._link or self._connect()
         link.read()
 
@@ -129,7 +155,7 @@ class Cc2Observer:
 
         return link.wait_for(self._next_look)
 
-    def _next_look(self) -> Snapshot | None:
+    def _next_look(self) -> IdentifiedSnapshot | None:
         """The end of a print goes first, or nobody would know how it ended."""
         outcome = self._memory.take_outcome()
 
@@ -332,7 +358,7 @@ def _connector(
         reason = str(problem)
         return lambda state: Cc2NotSetUp(reason)
 
-    return lambda state: Cc2Observer(target, printer_settings)
+    return lambda state: Cc2Observer(target, printer_settings, state)
 
 
 def cc2_printers(settings: Settings, printer_settings: PrinterSettings) -> list[PrinterSpec]:

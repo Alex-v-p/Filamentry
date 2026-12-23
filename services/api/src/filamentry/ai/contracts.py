@@ -67,6 +67,8 @@ class SampleStatus(StrEnum):
     PENDING = "pending"
     CHECKED = "checked"
     MISSED = "missed"
+    # Neither checked nor missed: after the last printer status, when nobody saw the print end.
+    NOT_COUNTED = "not_counted"
 
 
 class MissReason(StrEnum):

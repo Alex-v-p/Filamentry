@@ -8,9 +8,10 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from filamentry.core.signals import Provenance
+from filamentry.imports.contracts import PlateRequirement
 from filamentry.library import service as library
 from filamentry.library.contracts import PrintFact, PrintOutcome, UnknownContentsPrint
-from filamentry.printer.contents import contents_of, known_plate
+from filamentry.printer.contents import contents_of, known_plate, used_channels
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
 from filamentry.printer.models import Attempt, AttemptContentRow, Printer
 
@@ -98,6 +99,47 @@ def _facts(shared: _SharedFacts, contents: Sequence[AttemptContentRow]) -> list[
     ]
 
 
+def lock_models(session: Session, attempts: Sequence[Attempt]) -> None:
+    """Locks every model these prints can say something about, in one go and in a fixed order.
+
+    Call it after the prints and spools are locked, and before the first verdict or report.
+    """
+    revision_ids: set[UUID] = set()
+    model_ids: set[UUID] = set()
+
+    for attempt in attempts:
+        revision_ids |= {row.revision_id for row in contents_of(session, attempt.id)}
+        plate = known_plate(session, attempt.plate_id)
+
+        if plate is not None:
+            model_ids.add(plate.model_id)
+            # A merge can still take the contents over from the plate.
+            revision_ids |= {content.revision_id for content in plate.contents}
+
+    library.lock_models_of_prints(
+        session,
+        attempt_ids=[attempt.id for attempt in attempts],
+        revision_ids=revision_ids,
+        model_ids=model_ids,
+    )
+
+
+def _models_with_unknown_contents(
+    session: Session, plate: PlateRequirement | None, contents: Sequence[AttemptContentRow]
+) -> list[UUID]:
+    """The plate's own model first, then every other model with a known part on it.
+
+    What nobody linked can be another part of any of them.
+    """
+    revisions = library.revision_refs(session, [content.revision_id for content in contents])
+    model_ids = sorted({ref.model_id for ref in revisions.values()})
+
+    if plate is None:
+        return model_ids
+
+    return [plate.model_id, *(item for item in model_ids if item != plate.model_id)]
+
+
 def report(session: Session, attempt: Attempt) -> None:
     """Tells the library what is now known, replacing everything said about this attempt."""
     attempt.reported_to_library = True
@@ -109,7 +151,8 @@ def report(session: Session, attempt: Attempt) -> None:
         return
 
     plate = known_plate(session, attempt.plate_id)
-    channel = plate.channels[0] if plate and len(plate.channels) == 1 else None
+    channels = used_channels(plate) if plate else []
+    channel = channels[0] if len(channels) == 1 else None
     printer = session.get(Printer, attempt.printer_id) if attempt.printer_id else None
     shared = _SharedFacts(
         attempt=attempt,
@@ -119,16 +162,20 @@ def report(session: Session, attempt: Attempt) -> None:
         colour_name=channel.colour_name if channel else None,
         total_g=total_grams(attempt),
     )
-    unknown_contents = None
+    contents = contents_of(session, attempt.id)
+    unknown_contents = []
 
-    # Without a plate nobody knows which model it was, so there is nothing to report it to.
-    if plate is not None and not attempt.contents_known:
-        unknown_contents = _unknown_contents(shared, plate.model_id)
+    # Without a plate and without a known part there is no model to report it to.
+    if not attempt.contents_known:
+        unknown_contents = [
+            _unknown_contents(shared, model_id)
+            for model_id in _models_with_unknown_contents(session, plate, contents)
+        ]
 
     library.record_prints(
         session,
         attempt.id,
-        _facts(shared, contents_of(session, attempt.id)),
+        _facts(shared, contents),
         unknown_contents=unknown_contents,
     )
 

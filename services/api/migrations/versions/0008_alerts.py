@@ -37,6 +37,7 @@ def upgrade() -> None:
         sa.Column("new_since", sa.DateTime(timezone=True), nullable=False),
         sa.Column("handled_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("answer", sa.String(), nullable=True),
+        sa.Column("handled_by_answer", sa.Boolean(), nullable=False),
         sa.Column("result_noted_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
@@ -101,14 +102,38 @@ def upgrade() -> None:
         sa.Column("muted", sa.Boolean(), nullable=False),
         sa.Column("muted_until", sa.DateTime(timezone=True), nullable=True),
         sa.Column("until_attempt_id", sa.Uuid(), nullable=True),
+        sa.Column("until_on_recording", sa.Boolean(), nullable=False),
         sa.Column("version", sa.Integer(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("kind", name=op.f("pk_alerts_kind_choices")),
     )
+    op.create_table(
+        "alerts_noted_results",
+        sa.Column("attempt_id", sa.Uuid(), nullable=False),
+        sa.Column("noted_at", sa.DateTime(timezone=True), nullable=False),
+        sa.PrimaryKeyConstraint("attempt_id", name=op.f("pk_alerts_noted_results")),
+    )
+    op.create_table(
+        "alerts_printer_looks",
+        sa.Column("printer_id", sa.Uuid(), nullable=False),
+        sa.Column("recorded_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("looked_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("next_look_after_s", sa.Float(), nullable=False),
+        sa.PrimaryKeyConstraint("printer_id", name=op.f("pk_alerts_printer_looks")),
+    )
+    op.create_table(
+        "alerts_finish_references",
+        sa.Column("attempt_id", sa.Uuid(), nullable=False),
+        sa.Column("finish_at", sa.DateTime(timezone=True), nullable=False),
+        sa.PrimaryKeyConstraint("attempt_id", name=op.f("pk_alerts_finish_references")),
+    )
 
 
 def downgrade() -> None:
+    op.drop_table("alerts_finish_references")
+    op.drop_table("alerts_printer_looks")
+    op.drop_table("alerts_noted_results")
     op.drop_table("alerts_kind_choices")
     op.drop_table("alerts_periods")
     op.drop_table("alerts_findings")

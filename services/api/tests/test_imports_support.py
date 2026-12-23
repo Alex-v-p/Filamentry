@@ -123,7 +123,7 @@ class FakeReader:
     results: dict[bytes, ParsedFile | Exception] = field(default_factory=dict)
 
     def __call__(
-        self, path: Path, original_name: str, output_dir: Path, limits: Any = None
+        self, path: Path, original_name: str, output_dir: Path, limits: Any = None, **_: Any
     ) -> ParsedFile:
         result = self.results.get(path.read_bytes())
 

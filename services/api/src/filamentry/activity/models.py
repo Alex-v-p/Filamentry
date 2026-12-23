@@ -37,6 +37,7 @@ class ActivityRecord(IdMixin, Base):
     )
 
     occurred_at: Mapped[datetime] = mapped_column(default=utc_now)
+    # Always the real clock at the moment of writing: it decides what is newer than a backup.
     recorded_at: Mapped[datetime] = mapped_column(default=utc_now)
     actor_type: Mapped[str]
     actor_name: Mapped[str]
@@ -45,6 +46,10 @@ class ActivityRecord(IdMixin, Base):
     target_id: Mapped[UUID | None]
     target_label: Mapped[str | None]
     outcome: Mapped[str]
+    # The finished text, as typed parts (``contracts.SentencePart``).
+    sentence: Mapped[list[dict[str, Any]]] = mapped_column(JSONB(none_as_null=True))
+    detail: Mapped[list[dict[str, Any]]] = mapped_column(JSONB(none_as_null=True))
+    # The same words without the parts, for search.
     summary: Mapped[str] = mapped_column(Text)
     changes: Mapped[dict[str, Any]]
     source: Mapped[str | None]

@@ -55,6 +55,10 @@ TITLES = {
 
 
 def _miss(sample: DetectionSample, reason: MissReason) -> None:
+    """Only for a look that still waits: one that was left out meanwhile stays left out."""
+    if sample.status != SampleStatus.PENDING:
+        return
+
     sample.status = SampleStatus.MISSED
     sample.reason = reason
 

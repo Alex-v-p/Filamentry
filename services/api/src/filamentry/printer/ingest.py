@@ -19,7 +19,7 @@ from filamentry.printer.contracts import (
     PrinterObservation,
     RaisedFinding,
 )
-from filamentry.printer.models import Observation, Printer
+from filamentry.printer.models import Attempt, Observation, Printer
 
 
 @dataclass(frozen=True)
@@ -37,6 +37,14 @@ class Look:
     # The printer said something, even if it could not be understood.
     answered: bool = False
     resume_state: dict[str, str | int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class _Stored:
+    """A new observation, and the print that runs according to it."""
+
+    observation: PrinterObservation
+    attempt: Attempt | None
 
 
 CAMERA_PREFIX = "Camera: "
@@ -97,27 +105,24 @@ def _apply_observation(
     printer: Printer,
     observation: PrinterObservation,
     settings: PrinterSettings,
-) -> bool:
-    """False for a repeat or an older observation: attempts only move forward."""
+) -> _Stored | None:
+    """None for a repeat or an older observation: attempts only move forward."""
     is_new = _remember(session, printer, observation)
     latest = printer.last_observed_at
 
     if not is_new or (latest is not None and observation.observed_at <= latest):
-        return False
+        return None
 
     previous = printer.signals
     printer.signals = signals.updated_signals(previous, observation)
     printer.last_observed_at = observation.observed_at
     printer.clock_at = observation.observed_at
     printer.clock_wall_at = utc_now()
-    attempt = tracking.track(session, printer, observation)
-
-    if attempt is not None:
-        alerting.check_readings(session, printer, previous, observation, attempt, settings)
-
+    had_contact = previous.get("status", {}).get("reported") == SignalState.FRESH
+    attempt = tracking.track(session, printer, observation, had_contact=had_contact)
     _prune(session, printer, settings.history_limit)
 
-    return True
+    return _Stored(observation, attempt)
 
 
 def _keep_frame(session: Session, printer: Printer, look: Look, settings: PrinterSettings) -> bool:
@@ -162,9 +167,14 @@ def _retry_at(failures: int, settings: PrinterSettings) -> datetime:
     return utc_now() + timedelta(seconds=wait_s)
 
 
-def _record_connection(printer: Printer, look: Look, settings: PrinterSettings) -> None:
+def _record_connection(
+    printer: Printer, look: Look, stored: _Stored | None, settings: PrinterSettings
+) -> None:
     now = signals.printer_now(printer)
-    printer.watch_started_at = printer.watch_started_at or now
+
+    if printer.watch_started_at is None:
+        # A new status arrived a moment before now, and is the first that counts.
+        printer.watch_started_at = stored.observation.observed_at if stored else now
 
     if look.observation is not None or look.frame is not None or look.answered:
         printer.last_contact_at = now
@@ -181,6 +191,10 @@ def _record_connection(printer: Printer, look: Look, settings: PrinterSettings) 
         return
 
     if look.error is None:
+        # "Not set up" or "code refused" is an answer of the provider, not a connection.
+        if look.observation is None or look.observation.status.state is not SignalState.FRESH:
+            return
+
         if printer.consecutive_failures:
             printer.reconnect_count += 1
 
@@ -213,13 +227,13 @@ def _diagnostics(printer: Printer, look: Look) -> list[str]:
 def apply(session: Session, printer: Printer, look: Look, settings: PrinterSettings) -> None:
     """The caller holds the printer's row lock, so two workers cannot apply at once."""
     printer.diagnostics = _diagnostics(printer, look)
-    applied = False
+    stored = None
 
     if look.observation is not None:
         printer.diagnostics = [*printer.diagnostics, *look.observation.diagnostics]
-        applied = _apply_observation(session, printer, look.observation, settings)
+        stored = _apply_observation(session, printer, look.observation, settings)
 
-    _record_connection(printer, look, settings)
+    _record_connection(printer, look, stored, settings)
 
     if look.resume_state:
         printer.provider_state = dict(look.resume_state)
@@ -228,17 +242,22 @@ def apply(session: Session, printer: Printer, look: Look, settings: PrinterSetti
         look.asked_camera and has_camera(printer) and _keep_frame(session, printer, look, settings)
     )
 
+    at = stored.observation.observed_at if stored else signals.printer_now(printer)
+    alerting.note_look(session, printer, at, settings, is_answered=look.observation is not None)
+
     # A repeat carries no news. A failed or skipped round does: the silence is getting longer.
-    if not applied and look.asked_telemetry and look.error is None:
+    if stored is None and look.asked_telemetry and look.error is None:
         return
 
-    at = signals.printer_now(printer)
+    if stored is not None:
+        if stored.attempt is not None:
+            alerting.check_readings(session, printer, stored.observation, stored.attempt, settings)
 
-    if applied and look.observation is not None:
-        at = look.observation.observed_at
         alerting.report_raised(session, printer, look.findings)
 
-    telemetry_good = applied and printer.signals["status"]["reported"] == SignalState.FRESH
+    telemetry_good = (
+        stored is not None and printer.signals["status"]["reported"] == SignalState.FRESH
+    )
     alerting.track_outage(
         session,
         printer,

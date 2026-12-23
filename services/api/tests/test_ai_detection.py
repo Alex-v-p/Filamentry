@@ -38,6 +38,7 @@ class Camera:
         self.now = START
         self.step_s = 30
         patch.setattr(printer_clock, "now_at", lambda session, printer_id: self.now)
+        patch.setattr(printer_clock, "look_time", lambda session, attempt: self.now)
         patch.setattr(detection_schedule, "utc_now", lambda: self.now)
         patch.setattr(detection_status, "utc_now", lambda: self.now)
 
@@ -235,7 +236,7 @@ def test_a_finding_and_its_dismissal_change_no_print_or_spool(
 
     for module in (printer_service, spools_service):
         for name, value in vars(module).items():
-            reads = name in ("active_attempts", "latest_frame")
+            reads = name in ("active_attempts", "latest_frame", "last_status_at")
 
             if inspect.isfunction(value) and value.__module__ == module.__name__ and not reads:
                 monkeypatch.setattr(module, name, forbidden)

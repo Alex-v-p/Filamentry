@@ -46,6 +46,15 @@ def _mute(client: TestClient, kind: str, *, muted: bool, version: int, **extra: 
     return int(client.put(f"/api/v1/alerts/kinds/{kind}", json=body).status_code)
 
 
+def _mark(client: TestClient, alert_id: str, *, seen: bool) -> dict[str, Any]:
+    """Like the page does: with the ``new_since`` it shows."""
+    url = f"/api/v1/alerts/{alert_id}"
+    body = {"seen": seen, "new_since": client.get(url).json()["new_since"]}
+    detail: dict[str, Any] = client.put(f"{url}/seen", json=body).json()
+
+    return detail
+
+
 def _actions(factory: sessionmaker[Session]) -> list[str]:
     with factory() as session:
         entries, _ = activity.list_events(session, ActivityFilter(), limit=100, offset=0)
@@ -80,7 +89,7 @@ def test_an_old_problem_that_is_still_going_on_stays_on_today_and_since(
     client: TestClient, session_factory: sessionmaker[Session]
 ) -> None:
     (alert_id,) = _report(session_factory, signal(AlertCategory.CAMERA_INTERRUPTED, 0))
-    client.put(f"/api/v1/alerts/{alert_id}/seen", json={"seen": True})
+    _mark(client, alert_id, seen=True)
 
     assert _list(client, today=True)["total"] == 1
     assert _list(client, since=utc_now().isoformat())["total"] == 1
@@ -105,7 +114,7 @@ def test_an_answered_problem_or_a_noted_failure_marked_as_new_is_not_to_look_at(
         alerts.handle_print_result(session, OWNER, attempt_id)
 
     for alert_id in (problem, failure):
-        client.put(f"/api/v1/alerts/{alert_id}/seen", json={"seen": False})
+        _mark(client, alert_id, seen=False)
 
     assert _bell(client) == (2, 0)
     assert _list(client, to_look_at=True)["total"] == 0
@@ -151,7 +160,7 @@ def test_opening_changes_nothing_and_marking_seen_is_repeat_safe(
     assert detail["is_new"] and detail["finding_count"] == 1 and _bell(client) == (1, 0)
 
     for _ in range(2):
-        seen = client.put(f"/api/v1/alerts/{alert_id}/seen", json={"seen": True}).json()
+        seen = _mark(client, alert_id, seen=True)
 
     assert not seen["is_new"] and seen["state"] == "open" and _bell(client) == (0, 0)
     assert _actions(session_factory).count("alert.seen") == 1

@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.ai import printer_clock, service
+from filamentry.ai import detection_status, detection_unseen, printer_clock, service
 from filamentry.ai.contracts import Feature, MissReason, SampleStatus
 from filamentry.ai.detection import JOB_KIND
 from filamentry.ai.models import DetectionSample, DetectionWatch
@@ -23,6 +23,9 @@ def schedule_looks(factory: sessionmaker[Session]) -> None:
 
     While detection is off, prints it already watched keep counting missed looks, so switching
     it off can never make the coverage look better.
+
+    A printer without a status may still be printing, so looks go on until long after the
+    expected end. What came after the last status only counts once the print is seen again.
     """
     with unit_of_work(factory) as session:
         controls = service.controls(session)
@@ -43,7 +46,18 @@ def schedule_looks(factory: sessionmaker[Session]) -> None:
             if watch is None:
                 continue
 
-            watch.seen_running_at = now
+            silence = detection_unseen.silence(session, attempt)
+            # The printer decides what was seen running, not this round.
+            watch.seen_running_at = now - silence.age
+
+            if silence.is_over_limit and silence.last_status_at is not None:
+                detection_unseen.stop_counting_after(
+                    session, attempt.attempt_id, silence.last_status_at, interval_s
+                )
+                continue
+
+            if not silence.is_silent:
+                detection_unseen.count_again(session, attempt.attempt_id)
 
             # Looks belong to the print, so they are counted on the clock of its printer.
             look_at = printer_clock.look_time(session, attempt)
@@ -56,6 +70,21 @@ def schedule_looks(factory: sessionmaker[Session]) -> None:
         # The rest stopped running since the last round.
         for watch in watches.values():
             watch.ended_at = now
+            _leave_out_unseen(session, watch, interval_s)
+
+
+def _leave_out_unseen(session: Session, watch: DetectionWatch, interval_s: int) -> None:
+    """When nobody saw the print end, its coverage ends at the last status before that."""
+    if watch.ended_at is None:
+        return
+
+    unseen_s = (watch.ended_at - watch.seen_running_at).total_seconds()
+    last_status_at = printer.last_status_at(session, watch.attempt_id)
+
+    if last_status_at is None or unseen_s <= detection_status.stale_after_s(session):
+        return
+
+    detection_unseen.stop_counting_after(session, watch.attempt_id, last_status_at, interval_s)
 
 
 def _watch(

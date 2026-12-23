@@ -7,8 +7,11 @@ change later (undone, corrected, whether undo is still possible) is worked out f
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from string.templatelib import Template
+from typing import Any, Literal, Never
 from uuid import UUID
+
+from pydantic import ConfigDict
 
 
 class ActorType(StrEnum):
@@ -65,12 +68,117 @@ class ActivityTopic(StrEnum):
     SETTINGS = "settings"
 
 
+# --- What a sentence is made of -----------------------------------------------------------------
+#
+# ``type`` tells the parts apart in the database and in the API. Every part holds plain data: a name
+# with < or { in it is a name, never markup.
+
+
+class _OnlyInTemplates:
+    """Refuses to become text, so that f"…" written for t"…" fails instead of being stored."""
+
+    def __str__(self) -> Never:
+        raise self._not_text()
+
+    def __format__(self, format_spec: str) -> Never:
+        raise self._not_text()
+
+    def _not_text(self) -> TypeError:
+        return TypeError(f'A {type(self).__name__} is not text. Write the sentence as t"…".')
+
+
+class _Part(_OnlyInTemplates):
+    # The API always sends the fields with a default too, so its schema lists them as required.
+    __pydantic_config__ = ConfigDict(json_schema_serialization_defaults_required=True)
+
+
 @dataclass(frozen=True)
-class LinkedItem:
+class TextPart(_Part):
+    text: str
+    type: Literal["text"] = "text"
+
+    @property
+    def plain(self) -> str:
+        return self.text
+
+
+@dataclass(frozen=True)
+class LinkPart(_Part):
+    """A link to an item, with the name (and for a spool the code) of that moment."""
+
+    kind: str
+    id: UUID
+    name: str
+    code: str | None = None
+    type: Literal["link"] = "link"
+
+    @property
+    def plain(self) -> str:
+        return f"{self.name} {self.code}" if self.code else self.name
+
+
+@dataclass(frozen=True)
+class NamePart(_Part):
+    """A bold name without a link, such as the name a model had before."""
+
+    text: str
+    type: Literal["name"] = "name"
+
+    @property
+    def plain(self) -> str:
+        return self.text
+
+
+@dataclass(frozen=True)
+class SuggestedTagPart(_Part):
+    text: str
+    type: Literal["suggested_tag"] = "suggested_tag"
+
+    @property
+    def plain(self) -> str:
+        return self.text
+
+
+@dataclass(frozen=True)
+class AcceptedTagPart(_Part):
+    text: str
+    type: Literal["accepted_tag"] = "accepted_tag"
+
+    @property
+    def plain(self) -> str:
+        return self.text
+
+
+SentencePart = TextPart | LinkPart | NamePart | SuggestedTagPart | AcceptedTagPart
+
+
+@dataclass(frozen=True)
+class Sentence(_OnlyInTemplates):
+    """A finished sentence. Inside another one it is taken over as it is."""
+
+    parts: tuple[SentencePart, ...]
+
+
+# How a module writes a sentence: close to its row in docs/design/D9.md, "What is written down".
+#
+#     t"Moved {grams} of {print} from {old_spool} to {new_spool}"
+#
+# Between the braces goes a ``LinkedItem`` (becomes a link and is added to the items of the entry),
+# one of the parts above, text, a whole number, another wording, or a list of these ("A, B and C").
+# None is refused: say in words what is unknown. ``activity/sentences.py`` has helpers.
+Wording = str | Template | Sentence
+
+
+@dataclass(frozen=True)
+class LinkedItem(_OnlyInTemplates):
     """One thing an entry belongs to, as it was called at that moment.
 
-    ``code`` is the code on a spool. ``facts`` are for the sentence in the history of this item
-    when it differs from the entry's own, such as the grams reserved on this one spool.
+    ``code`` is the code on a spool, and required for one. ``sentence`` and ``detail`` are what the
+    history of this item shows when that differs from the entry's own: "You reserved 565 g", "For
+    six plates of NAS enclosure". ``facts`` are for filters and tests, never for making text.
+
+    The same item may stand in an entry more than once, for example as a bare link too. Its texts
+    and facts are then put together; different ones are refused.
     """
 
     kind: str
@@ -78,6 +186,8 @@ class LinkedItem:
     name: str | None
     code: str | None = None
     facts: dict[str, Any] = field(default_factory=dict)
+    sentence: Wording | None = None
+    detail: Wording | None = None
 
 
 @dataclass(frozen=True)
@@ -105,20 +215,23 @@ NO_UNDO = UndoRule(possible=False, reason=NOT_OFFERED)
 
 @dataclass(frozen=True)
 class ActivityEvent:
-    """One meaningful action. ``summary`` is a sentence the owner can read.
+    """One meaningful action, with the finished ``sentence`` and the line under it (``detail``).
 
-    ``facts`` holds what that sentence is made of (amounts, percentages, causes), so it can be
-    written differently later. ``changes`` holds ``{"field": {"from": ..., "to": ...}}``; an
-    unknown value is null. Both hold JSON values only: grams as strings, instants as ISO text. No
-    secrets, raw prompts, file contents or polling results. ``dedupe_key`` makes a redelivered
-    event a no-op.
+    Both are stored as they are and never made again. ``facts`` and ``changes`` are for filters,
+    undo and tests. ``changes`` holds ``{"field": {"from": ..., "to": ..., "unit": ...}}``; an
+    unknown value is null, the unit is left out where there is none (``sentences.change``). Both
+    hold JSON values only: grams as strings, instants as ISO text. No secrets, raw prompts, file
+    contents or polling results. ``dedupe_key`` makes a redelivered event a no-op.
+
+    ``summary`` is for callers that have no ``sentence`` yet: their text is stored as one plain
+    part. An event has one of the two.
     """
 
     actor: Actor
     action: str  # "<thing>.<past tense>", for example "spool.weighed"
     target_type: str
     target_id: UUID | None
-    summary: str
+    summary: str | None = None
     outcome: ActivityOutcome = ActivityOutcome.SUCCEEDED
     target_label: str | None = None
     changes: dict[str, Any] = field(default_factory=dict)
@@ -129,7 +242,8 @@ class ActivityEvent:
     corrects_event_id: UUID | None = None
     dedupe_key: str | None = None
     facts: dict[str, Any] = field(default_factory=dict)
-    # Everything the entry belongs to. The target is added when it is missing.
+    # Everything the entry belongs to. The target and the links in the text are added when they are
+    # missing, and for an undo the items of the entry it undoes.
     items: tuple[LinkedItem, ...] = ()
     # When it happened, if that is not now: an outage that began before it was noticed.
     occurred_at: datetime | None = None
@@ -141,6 +255,12 @@ class ActivityEvent:
     # Makes this entry the undo of another one, which must still be possible to undo. It can be
     # undone itself under the rule of that entry.
     undoes_event_id: UUID | None = None
+    sentence: Wording | None = None
+    detail: Wording | None = None
+
+    def __post_init__(self) -> None:
+        if (self.summary is None) == (self.sentence is None):
+            raise ValueError("An event has a sentence, or a summary while it has none yet.")
 
 
 class UndoAvailability(StrEnum):
@@ -165,8 +285,24 @@ class UndoState:
 
 
 @dataclass(frozen=True)
+class EntryItem:
+    """A linked item as it was stored. No sentence of its own: the entry's sentence counts."""
+
+    kind: str
+    id: UUID
+    name: str | None
+    code: str | None
+    facts: dict[str, Any]
+    sentence: tuple[SentencePart, ...]
+    detail: tuple[SentencePart, ...]
+
+
+@dataclass(frozen=True)
 class ActivityEntry:
-    """A stored event, as it is read back."""
+    """A stored event, as it is read back.
+
+    ``summary`` is the sentence and the line under it as plain text, for search.
+    """
 
     id: UUID
     occurred_at: datetime
@@ -177,6 +313,8 @@ class ActivityEntry:
     target_id: UUID | None
     target_label: str | None
     outcome: ActivityOutcome
+    sentence: tuple[SentencePart, ...]
+    detail: tuple[SentencePart, ...]
     summary: str
     changes: dict[str, Any]
     source: str | None
@@ -186,12 +324,20 @@ class ActivityEntry:
     recorded_at: datetime
     topic: ActivityTopic
     facts: dict[str, Any]
-    items: tuple[LinkedItem, ...]
+    items: tuple[EntryItem, ...]
     sample: bool
     undoes_event_id: UUID | None
     result: ActivityResult
     corrected_by_event_id: UUID | None
     undo: UndoState
+
+
+@dataclass(frozen=True)
+class UndoText:
+    """The words of an undo, or of putting something back."""
+
+    sentence: Wording
+    detail: Wording
 
 
 @dataclass(frozen=True)
@@ -213,7 +359,7 @@ class ActivityFilter:
     """Different fields narrow the result; the choices inside one field widen it.
 
     An empty field leaves it open. ``since`` is included, ``until`` is not. ``text`` is searched in
-    the summary and in the names and codes of the linked items.
+    the sentence, the line under it and the names and codes of the linked items.
     """
 
     since: datetime | None = None

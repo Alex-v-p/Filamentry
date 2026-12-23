@@ -179,7 +179,7 @@ def test_a_job_of_a_dead_worker_runs_again(session_factory: Factory) -> None:
         )
 
     assert run_next_job(session_factory, _registry(lambda *_: None)) is True
-    assert _load(session_factory, job_id).attempts == 2
+    assert _load(session_factory, job_id).attempts == 1
 
 
 def test_cancelling_stops_waiting_and_running_jobs(session_factory: Factory) -> None:

@@ -29,6 +29,7 @@ def sync_printers(session: Session, specs: list[registry.PrinterSpec]) -> None:
             "provider": description.provider,
             "display_name": description.display_name,
             "simulated": description.simulated,
+            "has_recording_clock": description.has_recording_clock,
             "verified_hardware": description.verified_hardware,
             "capabilities": description.model_dump(mode="json")["capabilities"],
             "configured": True,
@@ -92,6 +93,8 @@ def _look(connection: PrinterObserver, *, telemetry: bool, camera: bool) -> inge
     error = None
     camera_error = None
     answered = False
+    # Read but not stored. It is asked again, so the provider's position must not move on.
+    is_dropped = False
 
     if telemetry:
         try:
@@ -116,6 +119,7 @@ def _look(connection: PrinterObserver, *, telemetry: bool, camera: bool) -> inge
             error = _safe_message(failure)
             answered = True
             observation = None
+            is_dropped = True
 
     resume = getattr(connection, "resume_state", None)
 
@@ -128,8 +132,7 @@ def _look(connection: PrinterObserver, *, telemetry: bool, camera: bool) -> inge
         asked_telemetry=telemetry,
         asked_camera=camera,
         answered=answered,
-        # A failed round is asked again, so the provider's position does not move on.
-        resume_state=resume() if resume is not None and observation is not None else {},
+        resume_state=resume() if resume is not None and telemetry and not is_dropped else {},
     )
 
 
@@ -168,8 +171,12 @@ class Observation:
                 logger.error("Printer %s: observing failed (%s)", spec.key, type(failure).__name__)
 
     def close(self) -> None:
+        """Hangs up on every printer. One that fails must not keep the others connected."""
         for key in list(self._connections):
-            self._disconnect(key)
+            try:
+                self._disconnect(key)
+            except Exception as failure:
+                logger.error("Printer %s: hanging up failed (%s)", key, type(failure).__name__)
 
     def _disconnect(self, key: str) -> None:
         connection = self._connections.pop(key, None)

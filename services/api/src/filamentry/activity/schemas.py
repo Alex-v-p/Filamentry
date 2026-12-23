@@ -1,18 +1,22 @@
 """Response shapes of the history routes."""
 
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from filamentry.activity.contracts import (
     ActivityOutcome,
     ActivityResult,
     ActivityTopic,
     ActorType,
+    SentencePart,
     UndoAvailability,
 )
+
+# Shown in this order, without spaces added. The page never makes or changes a sentence.
+SentenceOut = list[Annotated[SentencePart, Field(discriminator="type")]]
 
 
 class LinkedItemOut(BaseModel):
@@ -24,6 +28,9 @@ class LinkedItemOut(BaseModel):
     name: str | None
     code: str | None
     facts: dict[str, Any]
+    # For the history of this item. Empty: the sentence of the entry counts.
+    sentence: SentenceOut
+    detail: SentenceOut
 
 
 class UndoStateOut(BaseModel):
@@ -42,6 +49,7 @@ class ActivityEventOut(BaseModel):
 
     id: UUID
     occurred_at: datetime
+    # When it was written, by the real clock. Never shown; it tells which entries are new.
     recorded_at: datetime
     actor_type: ActorType
     actor_name: str
@@ -54,6 +62,10 @@ class ActivityEventOut(BaseModel):
     # ``outcome`` is what was recorded, ``result`` how the entry reads now.
     outcome: ActivityOutcome
     result: ActivityResult
+    sentence: SentenceOut
+    # The line under the sentence; empty when there is none.
+    detail: SentenceOut
+    # Both as plain text.
     summary: str
     facts: dict[str, Any]
     changes: dict[str, Any]

@@ -68,6 +68,8 @@ class ProviderDescription(BaseModel):
     display_name: str
     verified_hardware: bool
     simulated: bool
+    # Its observations carry the times of a recording, which stands still between two steps.
+    has_recording_clock: bool = False
     capabilities: dict[Capability, CapabilitySupport]
 
 
@@ -110,6 +112,11 @@ class PrinterObservation(BaseModel):
     # The printer's own state code, kept for diagnosis. An unknown code is never read as idle.
     raw_status: str | None = None
     job: ObservedJob | None
+    # Counts the prints that the provider can tell apart without a name. Another number is another
+    # print, also under the same name; None when the provider does not count them.
+    print_number: int | None = None
+    # The print may have begun before the first look that says which one it is.
+    start_unseen: bool = False
     progress_pct: Reading[float]
     remaining_s: Reading[int]
     nozzle_c: Reading[float]
@@ -153,10 +160,13 @@ class PrinterObserver(Protocol):
 
 
 class ResumableObserver(Protocol):
-    """A provider that remembers where it was between restarts, such as the replay's cursor."""
+    """A provider that remembers something between restarts, such as the replay's cursor.
+
+    After a failed ``observe`` it is asked too, so its state must then still say what was read.
+    """
 
     def resume_state(self) -> dict[str, str | int]:
-        """Stored with the printer in the same transaction as the latest observation."""
+        """Stored with the printer in the same transaction as the result of the look."""
         ...
 
 
