@@ -166,6 +166,31 @@ describe('SessionStore', () => {
     expect(clear).not.toHaveBeenCalled();
   });
 
+  it('sends a new key with every try to set up or to change the password', async () => {
+    const { store, http } = await loadAs('setup_required');
+    const keys: (string | null)[] = [];
+
+    const answer = (path: string) => {
+      const request = http.expectOne(`/api/v1/auth/${path}`);
+
+      keys.push(request.request.headers.get('Idempotency-Key'));
+      request.flush(sessionInfo('signed_in'));
+    };
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const settingUp = store.setup('synthetic-code', 'synthetic-password');
+      answer('setup');
+      await settingUp;
+
+      const changing = store.changePassword('synthetic-password', 'synthetic-new');
+      answer('change-password');
+      await changing;
+    }
+
+    expect(keys).not.toContain(null);
+    expect(new Set(keys).size).toBe(4);
+  });
+
   it('stays signed in when a 401 came from an earlier session', async () => {
     const { store, http } = await loadAs('signed_in');
 

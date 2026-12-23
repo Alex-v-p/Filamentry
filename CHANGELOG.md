@@ -39,3 +39,6 @@ First version in progress. No finished screens yet; the parts below work through
 - An alert that became new again while you were looking at it stays new.
 - The share of a print that the camera checked ends at the last printer status when nobody saw the print end.
 - Centauri Carbon 2: a status without the print's name no longer cuts a print in two or joins two prints, and a print that waited for its name has no duration.
+- When the answer to a first setup or a new password gets lost, the API can look up whether it was saved, also before anybody is signed in. The API now tells a first password from one after a reset, and where to find the code.
+- A new password says how many other devices it signed out, and the history counts wrong passwords in one entry per series.
+- With `FILAMENTRY_HTTPS_ADDRESS` set, the server tells a page opened over http where the app can be opened safely.

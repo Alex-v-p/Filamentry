@@ -5,6 +5,7 @@ import { ApiClient } from '../api/api-client';
 import { CsrfToken } from '../api/csrf-token';
 import type { components } from '../api/generated/api';
 import { ApiProblem } from '../api/problem';
+import { randomId } from '../api/random-id';
 import { SessionCache } from '../data/session-cache';
 
 /** What every sign-in endpoint answers. */
@@ -110,9 +111,10 @@ export class SessionStore {
   }
 
   setup(setupToken: string, password: string): Promise<void> {
-    return this.change(
-      this.api.post('/api/v1/auth/setup', { body: { setup_token: setupToken, password } }),
-    );
+    const body = { setup_token: setupToken, password };
+
+    // A new key for every try: these pages don't look up a lost answer yet.
+    return this.change(this.api.post('/api/v1/auth/setup', { body, idempotencyKey: randomId() }));
   }
 
   signIn(password: string): Promise<void> {
@@ -126,7 +128,9 @@ export class SessionStore {
   changePassword(currentPassword: string, newPassword: string): Promise<void> {
     const body = { current_password: currentPassword, new_password: newPassword };
 
-    return this.change(this.api.post('/api/v1/auth/change-password', { body }));
+    return this.change(
+      this.api.post('/api/v1/auth/change-password', { body, idempotencyKey: randomId() }),
+    );
   }
 
   /**

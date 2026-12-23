@@ -663,7 +663,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Change Password */
+        /**
+         * Change Password
+         * @description Ends every session and starts a new one for this device.
+         *
+         *     The outcome stays with the key after the session that asked has ended, for the look-up of
+         *     ``/system/saves``.
+         */
         post: operations["auth_change_password"];
         delete?: never;
         options?: never;
@@ -697,8 +703,34 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Set Up */
+        /**
+         * Set Up
+         * @description Saves the first password, or the one after a reset, and signs in.
+         *
+         *     A repeat of a finished setup is answered with the state of this browser: signed out, unless it
+         *     got the first answer.
+         */
         post: operations["auth_set_up"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/setup/{key}/outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look Up Setup
+         * @description For a setup that got no answer. Needs no session, and never gives one.
+         */
+        post: operations["auth_look_up_setup"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4545,6 +4577,38 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** PasswordChanged */
+        PasswordChanged: {
+            /** Auth Enabled */
+            auth_enabled: boolean;
+            /** Csrf Token */
+            csrf_token?: string | null;
+            /** Expires At */
+            expires_at?: string | null;
+            /** Https Address */
+            https_address?: string | null;
+            /**
+             * Insecure Cookie
+             * @default false
+             */
+            insecure_cookie: boolean;
+            /**
+             * Insecure Transport
+             * @default false
+             */
+            insecure_transport: boolean;
+            /** Other Sessions */
+            other_sessions?: number | null;
+            /** Restored From */
+            restored_from?: string | null;
+            /** Sessions Ended */
+            sessions_ended?: number | null;
+            setup_code_kind?: components["schemas"]["SetupCodeKind"] | null;
+            setup_reason?: components["schemas"]["SetupReason"] | null;
+            /** Signed In Since */
+            signed_in_since?: string | null;
+            state: components["schemas"]["SessionStatus"];
+        };
         /** PlateAnswer */
         PlateAnswer: {
             /** Copies */
@@ -5436,6 +5500,8 @@ export interface components {
             csrf_token?: string | null;
             /** Expires At */
             expires_at?: string | null;
+            /** Https Address */
+            https_address?: string | null;
             /**
              * Insecure Cookie
              * @default false
@@ -5446,6 +5512,14 @@ export interface components {
              * @default false
              */
             insecure_transport: boolean;
+            /** Other Sessions */
+            other_sessions?: number | null;
+            /** Restored From */
+            restored_from?: string | null;
+            setup_code_kind?: components["schemas"]["SetupCodeKind"] | null;
+            setup_reason?: components["schemas"]["SetupReason"] | null;
+            /** Signed In Since */
+            signed_in_since?: string | null;
             state: components["schemas"]["SessionStatus"];
         };
         /**
@@ -5472,6 +5546,26 @@ export interface components {
             /** Superseded By */
             superseded_by: number | null;
         };
+        /**
+         * SetupCodeKind
+         * @description Where the owner finds the setup code.
+         * @enum {string}
+         */
+        SetupCodeKind: "log" | "reset" | "fixed";
+        /**
+         * SetupOutcome
+         * @description What happened to one try to finish setup. ``problem`` belongs to refused.
+         */
+        SetupOutcome: {
+            problem?: components["schemas"]["Problem"] | null;
+            state: components["schemas"]["SaveState"];
+        };
+        /**
+         * SetupReason
+         * @description Why a password has to be chosen.
+         * @enum {string}
+         */
+        SetupReason: "first" | "reset";
         /** SetupRequest */
         SetupRequest: {
             /**
@@ -7515,7 +7609,9 @@ export interface operations {
     auth_change_password: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -7531,7 +7627,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SessionState"];
+                    "application/json": components["schemas"]["PasswordChanged"];
                 };
             };
             /** @description Any failure */
@@ -7577,7 +7673,9 @@ export interface operations {
     auth_set_up: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -7594,6 +7692,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionState"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    auth_look_up_setup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupOutcome"];
                 };
             };
             /** @description Any failure */
