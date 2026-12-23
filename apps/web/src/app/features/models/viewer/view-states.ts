@@ -170,6 +170,7 @@ function whileLoading(facts: ViewFacts): ViewDescription | null {
 
   switch (load.kind) {
     case 'shown':
+    case 'shown_light':
       return null;
     case 'idle':
     // The light version follows at once.
@@ -232,9 +233,13 @@ function didNotLoadText(isFileFine: boolean, source: ModelViewSource): string | 
 
 /** The model is there. What is true of it adds up: a light version can be damaged too. */
 function shown(facts: ViewFacts): ViewDescription {
-  const cells = [lightCell(facts), damagedCell(facts), unitCell(facts), hiddenCell(facts)].filter(
-    (cell) => cell !== null,
-  );
+  const cells = [
+    lightCell(facts),
+    fullBeingMadeCell(facts),
+    damagedCell(facts),
+    unitCell(facts),
+    hiddenCell(facts),
+  ].filter((cell) => cell !== null);
 
   return { stage: 'model', cells: cells.length ? cells : [{ code: 'shown', buttons: [] }] };
 }
@@ -242,7 +247,7 @@ function shown(facts: ViewFacts): ViewDescription {
 const LIGHT_VERSION = { icon: 'info', text: 'Light version' } as const;
 
 function lightCell(facts: ViewFacts): ViewCell | null {
-  const { source, isLight, fullVersion, info, shapes } = facts;
+  const { source, load, isLight, fullVersion, info, shapes } = facts;
 
   if (!source.full) {
     // The preview itself says that it left something out, but not how much.
@@ -265,7 +270,9 @@ function lightCell(facts: ViewFacts): ViewCell | null {
       ? 'You see a light version instead.'
       : `${trianglesText(triangles)}, ${bytesText(bytes)}.${warning}`,
     buttons: [
-      { does: 'open_full', label: 'Open the full version' },
+      ...(load.kind === 'shown_light'
+        ? []
+        : [{ does: 'open_full', label: 'Open the full version' } as const]),
       ...(shapes.length > 1
         ? [
             {
@@ -278,6 +285,19 @@ function lightCell(facts: ViewFacts): ViewCell | null {
         : []),
     ],
   };
+}
+
+/** The light version is no reason to hide that the full one is on its way. */
+function fullBeingMadeCell({ load }: ViewFacts): ViewCell | null {
+  // ASSUMPTION(full-being-made): D2 has no words for this, so these are the ones of board G8.13.
+  return load.kind === 'shown_light'
+    ? {
+        code: 'making',
+        heading: 'Making a preview',
+        text: 'Usually ready within a minute. It appears by itself.',
+        buttons: [],
+      }
+    : null;
 }
 
 function damagedCell(facts: ViewFacts): ViewCell | null {

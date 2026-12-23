@@ -153,6 +153,55 @@ describe('MeshLoad', () => {
     expect(refused.load.state()).toEqual({ kind: 'full_failed' });
   });
 
+  it('shows the light version meanwhile, and the full one as soon as it is made', async () => {
+    const { load, http, show, refuse } = await start('full');
+    const whole = new ArrayBuffer(16);
+
+    await refuse('preview_not_ready');
+    http.expectOne(URL).flush(new ArrayBuffer(8));
+    await settle();
+    expect(load.state()).toEqual({ kind: 'shown_light' });
+
+    // Neither a lost connection nor the download takes the model away.
+    await vi.advanceTimersByTimeAsync(10_000);
+    http.expectOne(`${URL}?version=full`).error(new ProgressEvent('error'));
+    expect(load.state()).toEqual({ kind: 'shown_light' });
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    const request = http.expectOne(`${URL}?version=full`);
+
+    request.event({ type: HttpEventType.DownloadProgress, loaded: 8, total: 16 });
+    expect(load.state()).toEqual({ kind: 'shown_light' });
+
+    request.flush(whole);
+    await settle();
+    expect(show).toHaveBeenLastCalledWith(whole, 'full');
+    expect(load.state()).toEqual({ kind: 'shown' });
+  });
+
+  it('waits for the full version when the light one is not there either', async () => {
+    const { load, http, refuse } = await start('full');
+
+    await refuse('preview_not_ready');
+    await refuse('preview_not_ready');
+    expect(load.state()).toEqual({ kind: 'making' });
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    http.expectOne(`${URL}?version=full`);
+  });
+
+  it('cancels the light version that was fetched meanwhile', async () => {
+    const { load, http, refuse } = await start('full');
+
+    await refuse('preview_not_ready');
+
+    const light = http.expectOne(URL);
+
+    load.reset();
+    expect(light.cancelled).toBe(true);
+  });
+
   it('does not call a file damaged when the memory ran out', async () => {
     const show = vi.fn(() => Promise.reject(new RangeError('Array buffer allocation failed')));
     const { load, http } = await start('light', show);

@@ -93,11 +93,23 @@ describe('ModelView', () => {
 
   let viewerOptions: ViewerOptions[] = [];
 
+  /** Every canvas a viewer was asked for, in order. */
+  let openedCanvases: HTMLCanvasElement[] = [];
+
+  /** As in a browser: a canvas whose context is gone never gets a second one. */
+  let lostCanvases = new WeakSet<HTMLCanvasElement>();
+
+  /** The browser gives out no context at all for now, as after the graphics card had trouble. */
+  let refusesContexts = false;
+
   beforeEach(() => {
     loads.length = 0;
     renderers = [];
     engines = [];
     viewerOptions = [];
+    openedCanvases = [];
+    lostCanvases = new WeakSet();
+    refusesContexts = false;
     localStorage.clear();
   });
 
@@ -131,11 +143,16 @@ describe('ModelView', () => {
         {
           provide: OPEN_VIEWER,
           useValue: async (canvas: HTMLCanvasElement, givenOptions: ViewerOptions) => {
-            if (!hasWebGl) {
+            openedCanvases.push(canvas);
+
+            if (!hasWebGl || refusesContexts || lostCanvases.has(canvas)) {
               return { kind: 'webgl_unavailable' };
             }
 
             const renderer = fakeRenderer();
+
+            renderer.forceContextLoss.mockImplementation(() => lostCanvases.add(canvas));
+
             const viewer = new ViewerEngine(
               canvas,
               renderer as unknown as ViewerRenderer,
@@ -241,18 +258,11 @@ describe('ModelView', () => {
     expect(codes(fixture)).toEqual(['shown']);
   });
 
+  const refusal = (code: string) =>
+    throwError(() => new ApiProblem({ kind: 'problem', status: 404, code, detail: 'x' }));
+
   const fullFails = (version: MeshVersion) =>
-    version === 'light'
-      ? DONE
-      : throwError(
-          () =>
-            new ApiProblem({
-              kind: 'problem',
-              status: 404,
-              code: 'preview_failed',
-              detail: 'x',
-            }),
-        );
+    version === 'light' ? DONE : refusal('preview_failed');
 
   const press = async (fixture: ComponentFixture<unknown>, name: string) => {
     button(fixture, name)!.click();
@@ -260,9 +270,10 @@ describe('ModelView', () => {
   };
 
   const loseContext = async (fixture: ComponentFixture<unknown>) => {
-    fixture.nativeElement
-      .querySelector('canvas')
-      .dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    const canvas = fixture.nativeElement.querySelector('canvas') as HTMLCanvasElement;
+
+    lostCanvases.add(canvas);
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
     await settle(fixture);
   };
 
@@ -307,6 +318,62 @@ describe('ModelView', () => {
     await press(fixture, 'Show in 3D');
     expect(loads).toEqual(['f1 light', 'f1 full', 'f1 light']);
     expect(codes(fixture)).toEqual(['light']);
+
+    // Never the lost one again.
+    expect(openedCanvases).toHaveLength(2);
+    expect(openedCanvases[1]).toBe(fixture.nativeElement.querySelector('canvas'));
+  });
+
+  it('opens only the new canvas when the page shows another file at the same moment', async () => {
+    const fixture = await open();
+
+    await loseContext(fixture);
+    button(fixture, 'Show in 3D')!.click();
+    fixture.componentInstance.source.set({ ...SOURCE, fileId: 'f2' });
+    await settle(fixture);
+
+    expect(loads).toEqual(['f1 light', 'f2 light']);
+    expect(openedCanvases).toHaveLength(2);
+    expect(codes(fixture)).toEqual(['shown']);
+  });
+
+  it('offers 3D again when the context is lost a second time, or refused for now', async () => {
+    const fixture = await open();
+
+    await loseContext(fixture);
+    refusesContexts = true;
+    await press(fixture, 'Show in 3D');
+    expect(codes(fixture)).toEqual(['picture_only']);
+
+    refusesContexts = false;
+    await press(fixture, 'Show in 3D');
+    expect(codes(fixture)).toEqual(['shown']);
+
+    await loseContext(fixture);
+    await press(fixture, 'Show in 3D');
+    expect(codes(fixture)).toEqual(['shown']);
+  });
+
+  const stillMakingFull = (version: MeshVersion) =>
+    version === 'light' ? DONE : refusal('preview_not_ready');
+
+  it('keeps the light version, and its way of looking, while the full one is made', async () => {
+    const fixture = await open({ source: { full: LARGE }, download: stillMakingFull });
+
+    await pick(fixture, 0);
+    await press(fixture, 'Open the full version');
+
+    expect(codes(fixture)).toEqual(['light', 'making']);
+    expect(loads).toEqual(['f1 light', 'f1 full']);
+    expect(fixture.componentInstance.chosen).toHaveLength(1);
+    expect(button(fixture, 'Open the full version')).toBeUndefined();
+  });
+
+  it('shows the light version when a full one that comes by itself is still being made', async () => {
+    const fixture = await open({ source: { full: SMALL }, download: stillMakingFull });
+
+    expect(loads).toEqual(['f1 full', 'f1 light']);
+    expect(codes(fixture)).toEqual(['light', 'making']);
   });
 
   it('closes a list opened from under the view with Escape, and gives the focus back', async () => {

@@ -9,6 +9,8 @@ export type MeshLoadState =
   | { kind: 'idle' }
   | { kind: 'loading'; loaded: number; total: number | null }
   | { kind: 'shown' }
+  /** The light version, while the server still makes the full one; asked again by itself. */
+  | { kind: 'shown_light' }
   | { kind: 'stopped' }
   /** No answer, or an answer that isn't about the shape. */
   | { kind: 'failed'; isConnection: boolean }
@@ -43,6 +45,9 @@ export class MeshLoad {
   /** Raised on every start and stop, so that nothing of an earlier attempt arrives late. */
   private attempt = 0;
 
+  /** The light version of the requested file is in the view. */
+  private isLightShown = false;
+
   /** When the making began, by the clock of this device. */
   private makingSinceMs: number | null = null;
 
@@ -51,13 +56,18 @@ export class MeshLoad {
     /** Makes the view ready before anything is fetched; false when this browser has no 3D. */
     private readonly prepare: () => Promise<boolean>,
     /** Resolves with false when the view no longer wants this mesh. */
-    private readonly show: (data: ArrayBuffer) => Promise<boolean>,
+    private readonly show: (data: ArrayBuffer, version: MeshVersion) => Promise<boolean>,
   ) {
     this.state = this.current.asReadonly();
   }
 
-  start(request: MeshRequest): void {
+  /**
+   * While the server still makes a full version, the light one takes its place. `isLightShown` says
+   * that the view kept it, so that it isn't fetched again.
+   */
+  start(request: MeshRequest, { isLightShown = false } = {}): void {
     this.cancel();
+    this.isLightShown = isLightShown;
     this.makingSinceMs = null;
     this.current.set({ kind: 'loading', loaded: 0, total: null });
     void this.prepareAndFetch(request);
@@ -107,27 +117,80 @@ export class MeshLoad {
   private fetch(request: MeshRequest): void {
     const attempt = this.attempt;
 
-    this.subscription = this.source.load(request.fileId, request.version).subscribe({
-      next: (download) => {
-        if (download.kind === 'progress') {
-          this.current.set({
-            kind: 'loading',
-            loaded: download.loaded,
-            total: download.total,
-          });
-        } else {
-          void this.handOver(download.data, request, attempt);
-        }
-      },
-      error: (error: unknown) => this.refused(ApiProblem.from(error), request),
+    this.download(request.fileId, request.version, {
+      done: (data) => void this.handOver(data, request, attempt),
+      refused: (problem) => this.refused(problem, request),
     });
+  }
+
+  /** Whatever goes wrong with it, the full version may still come and is asked for again. */
+  private fetchLightMeanwhile(request: MeshRequest): void {
+    const attempt = this.attempt;
+
+    const waitWithoutModel = () => {
+      this.current.set({ kind: 'making' });
+      this.askAgainLater(request);
+    };
+
+    const showLight = async (data: ArrayBuffer) => {
+      const isShown = await this.show(data, 'light').catch(() => false);
+
+      if (attempt !== this.attempt) {
+        return;
+      }
+
+      if (isShown) {
+        this.isLightShown = true;
+        this.waitBesideLight(request);
+      } else {
+        waitWithoutModel();
+      }
+    };
+
+    this.download(request.fileId, 'light', {
+      done: (data) => void showLight(data),
+      refused: waitWithoutModel,
+    });
+  }
+
+  private waitBesideLight(request: MeshRequest): void {
+    this.current.set({ kind: 'shown_light' });
+    this.askAgainLater(request);
+  }
+
+  private download(
+    fileId: string,
+    version: MeshVersion,
+    on: { done: (data: ArrayBuffer) => void; refused: (problem: ApiProblem) => void },
+  ): void {
+    // Kept before it starts, because a refusal can start the next download at once.
+    const subscription = new Subscription();
+
+    this.subscription = subscription;
+    subscription.add(
+      this.source.load(fileId, version).subscribe({
+        next: (download) => {
+          if (download.kind === 'done') {
+            on.done(download.data);
+          } else if (this.current().kind !== 'shown_light') {
+            // Beside the light version the full one arrives without taking the model away.
+            this.current.set({
+              kind: 'loading',
+              loaded: download.loaded,
+              total: download.total,
+            });
+          }
+        },
+        error: (error: unknown) => on.refused(ApiProblem.from(error)),
+      }),
+    );
   }
 
   private async handOver(data: ArrayBuffer, request: MeshRequest, attempt: number): Promise<void> {
     let next: MeshLoadState;
 
     try {
-      next = (await this.show(data)) ? { kind: 'shown' } : { kind: 'idle' };
+      next = (await this.show(data, request.version)) ? { kind: 'shown' } : { kind: 'idle' };
     } catch (error) {
       next = failureOf(
         request,
@@ -145,6 +208,12 @@ export class MeshLoad {
   private refused(problem: ApiProblem, request: MeshRequest): void {
     if (problem.code === 'preview_failed') {
       this.current.set(failureOf(request, { kind: 'unreadable' }));
+      return;
+    }
+
+    if (problem.isConnectionProblem && this.current().kind === 'shown_light') {
+      // No reason to take the light version away.
+      this.askAgainLater(request);
       return;
     }
 
@@ -166,8 +235,14 @@ export class MeshLoad {
       return;
     }
 
-    this.current.set({ kind: 'making' });
-    this.askAgainLater(request);
+    if (request.version === 'light') {
+      this.current.set({ kind: 'making' });
+      this.askAgainLater(request);
+    } else if (this.isLightShown) {
+      this.waitBesideLight(request);
+    } else {
+      this.fetchLightMeanwhile(request);
+    }
   }
 
   private askAgainLater(request: MeshRequest): void {

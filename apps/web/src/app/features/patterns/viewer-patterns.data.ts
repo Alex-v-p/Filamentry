@@ -113,6 +113,7 @@ const MESHES: Record<string, () => ArrayBuffer> = {
   rack,
   heavy: () => heavyMesh(300_000),
   'full-fails': rack,
+  'full-making': rack,
   damaged: () => new ArrayBuffer(16),
 };
 
@@ -133,6 +134,10 @@ export class SyntheticMeshSource implements Pick<PreviewMeshSource, 'load'> {
 
     if (fileId === 'full-fails' && version === 'full') {
       return refuse('preview_failed');
+    }
+
+    if (fileId === 'full-making' && version === 'full') {
+      return refuse('preview_not_ready');
     }
 
     const mesh = MESHES[fileId];
@@ -214,6 +219,10 @@ export const VIEW_SCENES: readonly ViewScene[] = [
   scene('2. Didn’t load', source('no-connection')),
   scene('3. Light version', source('rack', { full: { triangles: 4_200_000, bytes: 212_000_000 } })),
   scene('3. Full one fails', source('full-fails', { full: { triangles: 250_000, bytes: 9e6 } })),
+  scene(
+    '3. Full one being made',
+    source('full-making', { full: { triangles: 250_000, bytes: 9e6 } }),
+  ),
   scene('4. Damaged', source('open-box', { holeCount: 1 })),
   scene('5. Unit unknown', source('sleeve-a'), { factor: null }),
   scene(

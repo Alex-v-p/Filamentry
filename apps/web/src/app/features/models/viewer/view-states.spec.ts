@@ -123,6 +123,14 @@ describe('describeView', () => {
     expect(text('failed')).not.toContain('freeze');
   });
 
+  it('3: keeps the model while the full version is being made', () => {
+    const waiting = facts({ isLight: true, load: { kind: 'shown_light' } }, { full: FULL });
+
+    expect(describeView(waiting).stage).toBe('model');
+    expect(codesOf(waiting)).toEqual(['light', 'making']);
+    expect(buttonsOf(waiting)).toEqual(['show_shapes']);
+  });
+
   it('4: tells of holes, and shows them only when the preview has them', () => {
     const damaged = { holeCount: 3 };
 

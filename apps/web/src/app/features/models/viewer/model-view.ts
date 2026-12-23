@@ -25,6 +25,7 @@ import type { DimensionLine } from '../../../shared/viewer/dimension-lines';
 import { MeshLoad, MeshRequest } from '../../../shared/viewer/mesh-load';
 import { injectOnScreen } from '../../../shared/viewer/on-screen';
 import { PreviewMeshSource } from '../../../shared/viewer/preview-mesh-source';
+import type { MeshVersion } from '../../../shared/viewer/preview-mesh-source';
 import { handleViewKey } from '../../../shared/viewer/view-keys';
 import { AS_SAVED, MeshInfo, Presentation, ViewLayout } from '../../../shared/viewer/viewer-types';
 import { ViewerSession } from '../../../shared/viewer/viewer-session';
@@ -46,6 +47,12 @@ export interface ViewReport {
 
   /** The file says how its parts fit together; `null` until the shape is there. */
   canAssemble: boolean | null;
+}
+
+interface MeshInView {
+  fileId: string;
+  version: MeshVersion;
+  canvas: HTMLCanvasElement | null;
 }
 
 /**
@@ -159,12 +166,12 @@ export class ModelView {
     () => this.fullButton()?.nativeElement,
   );
 
-  protected readonly session = new ViewerSession((id) => this.shapesInView.choose(id));
+  protected readonly session = new ViewerSession(this.canvas, (id) => this.shapesInView.choose(id));
 
   protected readonly load = new MeshLoad(
     inject(PreviewMeshSource),
-    () => this.openViewer(),
-    (data) => this.showMesh(data),
+    async () => (await this.session.open()) !== null,
+    (data, version) => this.showMesh(data, version),
   );
 
   private readonly injector = inject(Injector);
@@ -198,6 +205,9 @@ export class ModelView {
   private readonly attempt = signal(0);
 
   private readonly info = signal<MeshInfo | null>(null);
+
+  /** What the viewer holds. Another version than the requested one while that is on its way. */
+  private readonly meshInView = signal<MeshInView | null>(null);
 
   private readonly shapesInView = new ShapesInView({
     viewer: () => this.session.current,
@@ -236,7 +246,7 @@ export class ModelView {
       load: this.load.state(),
       hasWebGl: this.session.hasWebGl(),
       isContextLost: this.session.isContextLost(),
-      isLight: this.mesh.version() === 'light',
+      isLight: (this.meshInView()?.version ?? this.mesh.version()) === 'light',
       fullVersion: this.mesh.fullVersion(),
       info: this.info(),
       factor: this.factor(),
@@ -250,15 +260,25 @@ export class ModelView {
 
   constructor() {
     effect((onCleanup) => {
-      const canvas = this.canvas();
+      const canvas = this.session.canvas();
       const request = this.request();
 
       this.attempt();
-      untracked(() => this.forgetMesh());
 
-      if (canvas && request) {
-        untracked(() => this.load.start(request));
-      }
+      untracked(() => {
+        // The light version stays until the full one is there, which may still have to be made.
+        const isLightShown = request?.version === 'full' && this.holdsLight(request.fileId, canvas);
+
+        if (isLightShown) {
+          this.isListOpen.set(false);
+        } else {
+          this.forgetMesh();
+        }
+
+        if (canvas && request) {
+          this.load.start(request, { isLightShown });
+        }
+      });
 
       // Another file, or leaving: nothing goes on downloading.
       onCleanup(() => this.load.reset());
@@ -391,14 +411,16 @@ export class ModelView {
     }
   }
 
-  private async openViewer(): Promise<boolean> {
-    const canvas = this.canvas()?.nativeElement;
+  private holdsLight(fileId: string, canvas: HTMLCanvasElement | null): boolean {
+    const mesh = this.meshInView();
 
-    return !!canvas && (await this.session.open(canvas)) !== null;
+    return mesh?.version === 'light' && mesh.fileId === fileId && mesh.canvas === canvas;
   }
 
-  private async showMesh(data: ArrayBuffer): Promise<boolean> {
+  private async showMesh(data: ArrayBuffer, version: MeshVersion): Promise<boolean> {
     const viewer = this.session.current;
+    const fileId = this.fileId();
+    const canvas = this.session.canvas();
 
     // Before loading, so that the pieces appear in their places instead of moving there.
     viewer?.present(this.presentation());
@@ -407,6 +429,7 @@ export class ModelView {
 
     if (info) {
       this.info.set(info);
+      this.meshInView.set({ fileId, version, canvas });
       this.shapesInView.refresh();
     }
 
@@ -416,6 +439,7 @@ export class ModelView {
   private forgetMesh(): void {
     this.session.current?.clear();
     this.info.set(null);
+    this.meshInView.set(null);
     this.shapesInView.forget();
     this.isListOpen.set(false);
     this.showsHoles.set(false);

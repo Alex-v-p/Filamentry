@@ -1,4 +1,13 @@
-import { DestroyRef, ElementRef, Signal, effect, inject, signal, untracked } from '@angular/core';
+import {
+  DestroyRef,
+  ElementRef,
+  Signal,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 
 import { ThemeService } from '../../core/preferences/theme';
 import type { DimensionLine } from './dimension-lines';
@@ -20,6 +29,12 @@ export class ViewerSession {
   /** Draw the canvas anew when this changes: a canvas never gets a second context. */
   readonly canvasNumber: Signal<number>;
 
+  /**
+   * The canvas to draw on now. `null` from `startAfresh` until the template has put a new one in its
+   * place: the old one is still in the page then, but its context is gone for good.
+   */
+  readonly canvas: Signal<HTMLCanvasElement | null>;
+
   private readonly webGl = signal(true);
 
   private readonly contextLost = signal(false);
@@ -27,6 +42,8 @@ export class ViewerSession {
   private readonly lines = signal<readonly DimensionLine[]>([]);
 
   private readonly canvases = signal(1);
+
+  private readonly retiredCanvas = signal<HTMLCanvasElement | null>(null);
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
@@ -36,17 +53,29 @@ export class ViewerSession {
 
   private viewer: ViewerEngine | null = null;
 
-  private canvas: HTMLCanvasElement | null = null;
+  private openedCanvas: HTMLCanvasElement | null = null;
+
+  /** This browser can show 3D, whatever it answers later. */
+  private hasShown3d = false;
 
   private opening: Promise<ViewerEngine | null> = Promise.resolve(null);
 
   private isDestroyed = false;
 
-  constructor(private readonly onPick: (id: string | null) => void = () => undefined) {
+  constructor(
+    private readonly canvasInPage: Signal<ElementRef<HTMLCanvasElement> | undefined>,
+    private readonly onPick: (id: string | null) => void = () => undefined,
+  ) {
     this.hasWebGl = this.webGl.asReadonly();
     this.isContextLost = this.contextLost.asReadonly();
     this.dimensionLines = this.lines.asReadonly();
     this.canvasNumber = this.canvases.asReadonly();
+
+    this.canvas = computed(() => {
+      const canvas = this.canvasInPage()?.nativeElement ?? null;
+
+      return canvas === this.retiredCanvas() ? null : canvas;
+    });
 
     effect(() => {
       this.theme();
@@ -64,16 +93,27 @@ export class ViewerSession {
     return this.viewer;
   }
 
-  /** Resolves with `null` when this browser can't show 3D, or the component has gone. */
-  open(canvas: HTMLCanvasElement): Promise<ViewerEngine | null> {
-    if (canvas !== this.canvas) {
+  /**
+   * Opens the viewer on `canvas()`, or gives the one that is open there. Resolves with `null` when
+   * there is no canvas now, when it gets no context, or when the component has gone.
+   */
+  async open(): Promise<ViewerEngine | null> {
+    const canvas = this.canvas();
+
+    if (!canvas) {
+      return null;
+    }
+
+    if (canvas !== this.openedCanvas) {
       this.close();
-      this.canvas = canvas;
+      this.openedCanvas = canvas;
       this.opening = this.start(canvas);
 
       // Without the code of the viewer, which didn't download, the next attempt starts afresh.
       this.opening.catch(() => {
-        this.canvas = null;
+        if (canvas === this.openedCanvas) {
+          this.openedCanvas = null;
+        }
       });
     }
 
@@ -83,6 +123,7 @@ export class ViewerSession {
   /** After a lost context: frees the old one and asks for a new canvas. */
   startAfresh(): void {
     this.close();
+    this.retiredCanvas.set(this.canvasInPage()?.nativeElement ?? null);
     this.canvases.update((number) => number + 1);
   }
 
@@ -96,16 +137,27 @@ export class ViewerSession {
       onDimensions: (lines) => this.lines.set(lines),
     });
 
+    // First of all, because the answer for an earlier canvas says nothing about this one.
+    if (this.isDestroyed || canvas !== this.openedCanvas) {
+      if (started.kind === 'ready') {
+        started.viewer.dispose();
+      }
+
+      return null;
+    }
+
     if (started.kind === 'webgl_unavailable') {
-      this.webGl.set(false);
+      // After a loss a browser may refuse for a while. That can be tried again.
+      if (this.hasShown3d) {
+        this.contextLost.set(true);
+      } else {
+        this.webGl.set(false);
+      }
+
       return null;
     }
 
-    if (this.isDestroyed || canvas !== this.canvas) {
-      started.viewer.dispose();
-      return null;
-    }
-
+    this.hasShown3d = true;
     this.viewer = started.viewer;
 
     return started.viewer;
@@ -114,7 +166,7 @@ export class ViewerSession {
   private close(): void {
     this.viewer?.dispose();
     this.viewer = null;
-    this.canvas = null;
+    this.openedCanvas = null;
     this.contextLost.set(false);
     this.lines.set([]);
   }

@@ -49,6 +49,7 @@ export function sideState({ side, isBothWithoutFile, load, canDraw }: SideFacts)
 
   switch (load.kind) {
     case 'shown':
+    case 'shown_light':
       return { kind: 'shown' };
     case 'idle':
     case 'loading':

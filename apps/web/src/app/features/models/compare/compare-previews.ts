@@ -77,9 +77,9 @@ export class ComparePreviews {
 
   protected readonly keysId = inject(_IdGenerator).getId('compare-keys-');
 
-  protected readonly session = new ViewerSession();
-
   private readonly canvas = viewChild<ElementRef<HTMLCanvasElement>>('canvas');
+
+  protected readonly session = new ViewerSession(this.canvas);
 
   private readonly source = inject(PreviewMeshSource);
 
@@ -264,11 +264,7 @@ export class ComparePreviews {
 
     const load = new MeshLoad(
       this.source,
-      async () => {
-        const canvas = this.canvas()?.nativeElement;
-
-        return !!canvas && (await this.session.open(canvas)) !== null;
-      },
+      async () => (await this.session.open()) !== null,
       async (data) => {
         const viewer = this.session.current;
 
@@ -297,7 +293,7 @@ export class ComparePreviews {
     });
 
     effect((onCleanup) => {
-      const canvas = this.canvas();
+      const canvas = this.session.canvas();
       const id = fileId();
 
       side.attempt();

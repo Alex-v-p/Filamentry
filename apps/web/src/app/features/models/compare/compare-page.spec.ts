@@ -60,10 +60,14 @@ function comparison(change: Partial<Comparison> = {}): Comparison {
 describe('ComparePage', () => {
   let opened = 0;
 
+  /** As in a browser: a canvas whose context is gone never gets a second one. */
+  let lostCanvases = new WeakSet<HTMLCanvasElement>();
+
   let phoneLayout: BehaviorSubject<BreakpointState>;
 
   async function open(shown: Comparison, inputs: Record<string, unknown> = {}, hasWebGl = true) {
     opened = 0;
+    lostCanvases = new WeakSet();
     phoneLayout = new BehaviorSubject<BreakpointState>({ matches: false, breakpoints: {} });
 
     TestBed.configureTestingModule({
@@ -87,7 +91,7 @@ describe('ComparePage', () => {
 
             const renderer = fakeRenderer() as unknown as ViewerRenderer;
 
-            return hasWebGl
+            return hasWebGl && !lostCanvases.has(canvas)
               ? { kind: 'ready', viewer: new ViewerEngine(canvas, renderer, options) }
               : { kind: 'webgl_unavailable' };
           },
@@ -102,13 +106,17 @@ describe('ComparePage', () => {
       fixture.componentRef.setInput(name, value);
     }
 
+    await settle(fixture);
+
+    return fixture;
+  }
+
+  async function settle(fixture: ComponentFixture<unknown>): Promise<void> {
     for (let turn = 0; turn < 5; turn++) {
       await fixture.whenStable();
       await new Promise((resolve) => setTimeout(resolve));
       fixture.detectChanges();
     }
-
-    return fixture;
   }
 
   const button = (fixture: ComponentFixture<unknown>, name: string) =>
@@ -121,6 +129,24 @@ describe('ComparePage', () => {
 
     expect(opened).toBe(1);
     expect(fixture.nativeElement.querySelectorAll('canvas')).toHaveLength(1);
+    expect(button(fixture, 'Overlay')!.ariaDisabled).toBeNull();
+  });
+
+  it('gets both back in one new context when the sides change at the same moment', async () => {
+    const fixture = await open(comparison());
+    const canvas = fixture.nativeElement.querySelector('canvas') as HTMLCanvasElement;
+
+    lostCanvases.add(canvas);
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    await settle(fixture);
+    expect(fixture.nativeElement.querySelectorAll('img')).toHaveLength(2);
+
+    button(fixture, 'Show in 3D')!.click();
+    fixture.componentRef.setInput('comparison', comparison({ left: side('c'), right: side('a') }));
+    await settle(fixture);
+
+    expect(opened).toBe(2);
+    expect(fixture.nativeElement.querySelectorAll('img')).toHaveLength(0);
     expect(button(fixture, 'Overlay')!.ariaDisabled).toBeNull();
   });
 
