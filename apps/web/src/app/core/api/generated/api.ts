@@ -1076,6 +1076,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imports/watched/missing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Missing Watched Files
+         * @description The files that aren't in their place any more, newest first, with where they can be now.
+         */
+        get: operations["imports_list_missing_watched_files"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/watched/missing/{file_id}/forget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Forget Watched File
+         * @description Only stops looking: the model and its copy of the file stay.
+         */
+        post: operations["imports_forget_watched_file"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/watched/missing/{file_id}/use-place": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Use New Watched Place */
+        post: operations["imports_use_new_watched_place"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/imports/watched/preview": {
         parameters: {
             query?: never;
@@ -1851,6 +1908,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/printer/demo-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Demo State */
+        get: operations["printer_get_demo_state"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/printer/printers": {
         parameters: {
             query?: never;
@@ -2542,6 +2616,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Is Demo */
+            is_demo: boolean;
             /** Is Muted */
             is_muted: boolean;
             /** Is New */
@@ -2667,6 +2743,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Is Demo */
+            is_demo: boolean;
             /** Is Muted */
             is_muted: boolean;
             /** Is New */
@@ -2906,6 +2984,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Is Demo */
+            is_demo: boolean;
             /** Joined Late */
             joined_late: boolean;
             /** Label */
@@ -3404,6 +3484,17 @@ export interface components {
             decisions: components["schemas"]["Decision"][];
         };
         /**
+         * DemoState
+         * @description What the strip above every page and the "Demo" marks go by.
+         */
+        DemoState: {
+            /** Demo Data Loaded */
+            demo_data_loaded: boolean;
+            printer_source: components["schemas"]["PrinterSource"];
+            /** Show Demo Marks */
+            show_demo_marks: boolean;
+        };
+        /**
          * DetectionKind
          * @enum {string}
          */
@@ -3630,7 +3721,7 @@ export interface components {
          * FolderState
          * @enum {string}
          */
-        FolderState: "not_scanned" | "available" | "unavailable";
+        FolderState: "not_scanned" | "available" | "unavailable" | "other_disk" | "checking";
         /**
          * FoundOut
          * @description What the file held. Unknown figures are counted, never added as zero.
@@ -3995,6 +4086,27 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** MissingFileOut */
+        MissingFileOut: {
+            /** File Name */
+            file_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Missing Since
+             * Format: date-time
+             */
+            missing_since: string;
+            /** Model Id */
+            model_id: string | null;
+            /** Path */
+            path: string;
+            /** Places */
+            places: components["schemas"]["WatchedPlaceOut"][];
+        };
         /** ModelChoice */
         ModelChoice: {
             /**
@@ -4225,6 +4337,14 @@ export interface components {
              */
             type: "name";
         };
+        /** NewPlaceIn */
+        NewPlaceIn: {
+            /**
+             * Place Id
+             * Format: uuid
+             */
+            place_id: string;
+        };
         /** ObservationView */
         ObservationView: {
             /** Bed C */
@@ -4332,6 +4452,17 @@ export interface components {
         Page_LedgerStepView_: {
             /** Items */
             items: components["schemas"]["LedgerStepView"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** Page[MissingFileOut] */
+        Page_MissingFileOut_: {
+            /** Items */
+            items: components["schemas"]["MissingFileOut"][];
             /** Limit */
             limit: number;
             /** Offset */
@@ -4791,6 +4922,12 @@ export interface components {
             printer_id: string;
         };
         /**
+         * PrinterSource
+         * @description Which printer the app follows. ``demo`` is the recorded demo, ``cc2`` the owner's own.
+         * @enum {string}
+         */
+        PrinterSource: "demo" | "cc2" | "off";
+        /**
          * PrinterStatus
          * @enum {string}
          */
@@ -4816,6 +4953,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Is Demo */
+            is_demo: boolean;
             /** Job Label */
             job_label: string | null;
             last_known: components["schemas"]["LastKnown"] | null;
@@ -6234,7 +6373,10 @@ export interface components {
             /** Version */
             version: number;
         };
-        /** WatchedOut */
+        /**
+         * WatchedOut
+         * @description ``other_disk`` waits for the owner's answer (``trust-root``); "try again" is a new scan.
+         */
         WatchedOut: {
             /** Duplicate Files */
             duplicate_files: string[];
@@ -6244,6 +6386,8 @@ export interface components {
             last_successful_scan_at: string | null;
             /** Missing Files */
             missing_files: string[];
+            /** Name */
+            name: string;
             /** Preview Accepted At */
             preview_accepted_at: string | null;
             /** Proposed Files */
@@ -6251,6 +6395,18 @@ export interface components {
             /** Skipped */
             skipped: string[];
             state: components["schemas"]["FolderState"];
+            /** State Since */
+            state_since: string | null;
+        };
+        /** WatchedPlaceOut */
+        WatchedPlaceOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Path */
+            path: string;
         };
     };
     responses: never;
@@ -8390,6 +8546,104 @@ export interface operations {
             };
         };
     };
+    imports_list_missing_watched_files: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_MissingFileOut_"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_forget_watched_file: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_use_new_watched_place: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPlaceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     imports_preview_watched_folder: {
         parameters: {
             query?: never;
@@ -10085,6 +10339,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_AttemptView_"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    printer_get_demo_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoState"];
                 };
             };
             /** @description Any failure */

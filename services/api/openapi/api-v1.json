@@ -803,6 +803,10 @@
             "title": "Id",
             "type": "string"
           },
+          "is_demo": {
+            "title": "Is Demo",
+            "type": "boolean"
+          },
           "is_muted": {
             "title": "Is Muted",
             "type": "boolean"
@@ -890,6 +894,7 @@
           "printer_id",
           "attempt_id",
           "simulated",
+          "is_demo",
           "first_observed_at",
           "started_at",
           "last_observed_at",
@@ -1123,6 +1128,10 @@
             "title": "Id",
             "type": "string"
           },
+          "is_demo": {
+            "title": "Is Demo",
+            "type": "boolean"
+          },
           "is_muted": {
             "title": "Is Muted",
             "type": "boolean"
@@ -1203,6 +1212,7 @@
           "printer_id",
           "attempt_id",
           "simulated",
+          "is_demo",
           "first_observed_at",
           "started_at",
           "last_observed_at",
@@ -1753,6 +1763,10 @@
             "title": "Id",
             "type": "string"
           },
+          "is_demo": {
+            "title": "Is Demo",
+            "type": "boolean"
+          },
           "joined_late": {
             "title": "Joined Late",
             "type": "boolean"
@@ -1905,6 +1919,7 @@
           "state",
           "label",
           "simulated",
+          "is_demo",
           "plate_id",
           "planned_run_id",
           "started_at",
@@ -3489,6 +3504,29 @@
         "title": "DecisionsRequest",
         "type": "object"
       },
+      "DemoState": {
+        "description": "What the strip above every page and the \"Demo\" marks go by.",
+        "properties": {
+          "demo_data_loaded": {
+            "title": "Demo Data Loaded",
+            "type": "boolean"
+          },
+          "printer_source": {
+            "$ref": "#/components/schemas/PrinterSource"
+          },
+          "show_demo_marks": {
+            "title": "Show Demo Marks",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "demo_data_loaded",
+          "printer_source",
+          "show_demo_marks"
+        ],
+        "title": "DemoState",
+        "type": "object"
+      },
       "DetectionKind": {
         "enum": [
           "loose_strands",
@@ -4110,7 +4148,9 @@
         "enum": [
           "not_scanned",
           "available",
-          "unavailable"
+          "unavailable",
+          "other_disk",
+          "checking"
         ],
         "title": "FolderState",
         "type": "string"
@@ -5301,6 +5341,57 @@
         "title": "MergeRequest",
         "type": "object"
       },
+      "MissingFileOut": {
+        "properties": {
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "missing_since": {
+            "format": "date-time",
+            "title": "Missing Since",
+            "type": "string"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/WatchedPlaceOut"
+            },
+            "title": "Places",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "file_name",
+          "model_id",
+          "missing_since",
+          "places"
+        ],
+        "title": "MissingFileOut",
+        "type": "object"
+      },
       "ModelChoice": {
         "properties": {
           "model_id": {
@@ -6029,6 +6120,20 @@
         "title": "NamePart",
         "type": "object"
       },
+      "NewPlaceIn": {
+        "properties": {
+          "place_id": {
+            "format": "uuid",
+            "title": "Place Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "place_id"
+        ],
+        "title": "NewPlaceIn",
+        "type": "object"
+      },
       "ObservationView": {
         "properties": {
           "bed_c": {
@@ -6364,6 +6469,37 @@
           "offset"
         ],
         "title": "Page[LedgerStepView]",
+        "type": "object"
+      },
+      "Page_MissingFileOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MissingFileOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[MissingFileOut]",
         "type": "object"
       },
       "Page_ModelSummary_": {
@@ -8095,6 +8231,16 @@
         "title": "PrintOutcome",
         "type": "string"
       },
+      "PrinterSource": {
+        "description": "Which printer the app follows. ``demo`` is the recorded demo, ``cc2`` the owner's own.",
+        "enum": [
+          "demo",
+          "cc2",
+          "off"
+        ],
+        "title": "PrinterSource",
+        "type": "string"
+      },
       "PrinterStatus": {
         "enum": [
           "idle",
@@ -8157,6 +8303,10 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "is_demo": {
+            "title": "Is Demo",
+            "type": "boolean"
           },
           "job_label": {
             "anyOf": [
@@ -8230,6 +8380,7 @@
           "display_name",
           "provider",
           "simulated",
+          "is_demo",
           "verified_hardware",
           "configured",
           "monitoring_paused",
@@ -12251,6 +12402,7 @@
         "type": "object"
       },
       "WatchedOut": {
+        "description": "``other_disk`` waits for the owner's answer (``trust-root``); \"try again\" is a new scan.",
         "properties": {
           "duplicate_files": {
             "items": {
@@ -12290,6 +12442,10 @@
             "title": "Missing Files",
             "type": "array"
           },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
           "preview_accepted_at": {
             "anyOf": [
               {
@@ -12315,10 +12471,24 @@
           },
           "state": {
             "$ref": "#/components/schemas/FolderState"
+          },
+          "state_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State Since"
           }
         },
         "required": [
+          "name",
           "state",
+          "state_since",
           "last_scan_at",
           "last_successful_scan_at",
           "preview_accepted_at",
@@ -12328,6 +12498,25 @@
           "skipped"
         ],
         "title": "WatchedOut",
+        "type": "object"
+      },
+      "WatchedPlaceOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path"
+        ],
+        "title": "WatchedPlaceOut",
         "type": "object"
       },
       "filamentry__ai__answers__Comparison": {
@@ -16211,6 +16400,171 @@
         ]
       }
     },
+    "/api/v1/imports/watched/missing": {
+      "get": {
+        "description": "The files that aren't in their place any more, newest first, with where they can be now.",
+        "operationId": "imports_list_missing_watched_files",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_MissingFileOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "List Missing Watched Files",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/watched/missing/{file_id}/forget": {
+      "post": {
+        "description": "Only stops looking: the model and its copy of the file stay.",
+        "operationId": "imports_forget_watched_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Forget Watched File",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/watched/missing/{file_id}/use-place": {
+      "post": {
+        "operationId": "imports_use_new_watched_place",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPlaceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Use New Watched Place",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
     "/api/v1/imports/watched/preview": {
       "get": {
         "operationId": "imports_preview_watched_folder",
@@ -19442,6 +19796,37 @@
           }
         },
         "summary": "Get Attempt Photo",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
+    "/api/v1/printer/demo-state": {
+      "get": {
+        "operationId": "printer_get_demo_state",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemoState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Get Demo State",
         "tags": [
           "printer"
         ]

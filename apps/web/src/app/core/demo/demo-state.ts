@@ -8,7 +8,7 @@ import { Connection } from '../shell/connection';
 /** Which text the demo strip shows. */
 export type DemoStrip = 'demo' | 'demo-marked' | 'own-printer' | 'off';
 
-type SystemInfo = components['schemas']['SystemInfo'];
+type Answer = components['schemas']['DemoState'];
 
 /** How often the server is asked while the page is visible: docs/design/D0.md, "Freshness". */
 const REFRESH_MS = 30_000;
@@ -19,22 +19,25 @@ const RETRY_MS = 10_000;
 /** What the server says about sample data and the printer source. */
 @Injectable({ providedIn: 'root' })
 export class DemoState {
-  private readonly info = signal<SystemInfo | null>(null);
+  private readonly answer = signal<Answer | null>(null);
 
-  /**
-   * Null shows no strip from here.
-   *
-   * ASSUMPTION(demo-state): the API only says whether sample data is loaded, not which printer
-   * source is used or whether marks show. Until it does, loaded sample data means the first text,
-   * with no marks and no full dates.
-   */
-  readonly strip: Signal<DemoStrip | null> = computed(() => (this.info()?.demo ? 'demo' : null));
+  /** Null shows no strip: nothing known yet, or no sample data loaded. */
+  readonly strip: Signal<DemoStrip | null> = computed(() => {
+    const answer = this.answer();
 
-  /** Whether demo items carry the "Demo" mark. */
-  readonly showsMarks: Signal<boolean> = signal(false);
+    return answer?.demo_data_loaded ? stripFor(answer) : null;
+  });
+
+  /** Whether demo items carry the "Demo" mark. They can stay after the sample data is gone. */
+  readonly showsMarks: Signal<boolean> = computed(() => this.answer()?.show_demo_marks ?? false);
 
   /** Whether demo items show full dates with the year, never "today" or an age. */
-  readonly usesFullDates: Signal<boolean> = signal(false);
+  readonly usesFullDates: Signal<boolean> = computed(() => {
+    const answer = this.answer();
+
+    // Only the recorded demo gives them a clock of their own to be "today" on.
+    return answer !== null && answer.printer_source !== 'demo';
+  });
 
   /**
    * Asks now, every 30 s while visible and after a lost connection, until the caller is destroyed.
@@ -43,10 +46,10 @@ export class DemoState {
   watch(): void {
     const api = inject(ApiClient);
     const connection = inject(Connection);
-    const poller = inject(Polling).watch('system-info', {
-      load: () => api.get('/api/v1/system/info'),
+    const poller = inject(Polling).watch('demo-state', {
+      load: () => api.get('/api/v1/printer/demo-state'),
       intervalMs: REFRESH_MS,
-      onData: (info) => this.info.set(info),
+      onData: (answer) => this.answer.set(answer),
     });
 
     // The server may have restarted with other data.
@@ -65,5 +68,17 @@ export class DemoState {
 
       onCleanup(() => clearTimeout(retry));
     });
+  }
+}
+
+/** The text of docs/design/D0.md, "Shell", that fits the printer source. */
+function stripFor(answer: Answer): DemoStrip {
+  switch (answer.printer_source) {
+    case 'cc2':
+      return 'own-printer';
+    case 'off':
+      return 'off';
+    case 'demo':
+      return answer.show_demo_marks ? 'demo-marked' : 'demo';
   }
 }
