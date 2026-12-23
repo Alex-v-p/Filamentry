@@ -86,8 +86,7 @@ def test_an_unusable_number_is_unknown_and_not_zero(
     for reading in (seen.progress_pct, seen.remaining_s, seen.nozzle_c, seen.bed_c):
         assert (reading.state, reading.value) == (SignalState.UNKNOWN, None)
 
-    assert seen.job is not None
-    assert (seen.job.label, seen.job.external_id, seen.job.nominal_duration_s) == (None,) * 3
+    assert seen.job is None
 
 
 def test_a_download_is_not_print_progress(fake_printer: FakePrinter) -> None:
