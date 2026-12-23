@@ -71,6 +71,16 @@ def test_deleting_the_revision_in_use_says_that_it_no_longer_is(
     assert newest(session, enclosure.id)[1] == "Revision 1 is no longer in use."
 
 
+def test_deleting_or_removing_beside_another_change_reads_on_in_the_line(
+    session: Session, enclosure: Enclosure
+) -> None:
+    update_revision(session, enclosure.rail_1, label="2", archived=True)
+    assert newest(session, enclosure.id)[1] == "Name 1 to 2. Deleted no to yes."
+
+    library.update_part(session, OWNER, enclosure.frame, quantity=2, archived=True)
+    assert newest(session, enclosure.id)[1] == "Number needed 1 to 2. Removed no to yes."
+
+
 def test_a_failed_fit_reads_as_on_the_model_page(session: Session, enclosure: Enclosure) -> None:
     library.record_fit(
         session, OWNER, FitNote(enclosure.rail_1, FitResult.FAILED, None, local_today())

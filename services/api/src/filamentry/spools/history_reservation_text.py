@@ -11,11 +11,10 @@ from string.templatelib import Template
 from uuid import UUID
 
 from filamentry.activity.contracts import Actor, LinkedItem, Wording
-from filamentry.activity.sentences import change
+from filamentry.activity.sentences import amount, change
 from filamentry.core.quantities import format_decimal
 from filamentry.spools.contracts import ReservationNote
 from filamentry.spools.history_format import (
-    amount,
     in_code_order,
     number_word,
     spool_item,

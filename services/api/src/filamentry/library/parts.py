@@ -329,7 +329,7 @@ def _in_words(field: str, values: Mapping[str, Any]) -> FieldChange:
         return FieldChange("purpose", kinds[PartKind(old)], kinds[PartKind(new)])
 
     if field == "archived":
-        return FieldChange("removed", "Yes" if old else "No", "yes" if new else "no")
+        return FieldChange("removed", "yes" if old else "no", "yes" if new else "no")
 
     return FieldChange(field, old, new)
 

@@ -220,3 +220,22 @@ def test_an_older_verdict_leaves_the_undo_of_the_fit_alone(
 
     assert not can_undo(session, rail_1, fits)
     assert can_undo(session, rail_1, noted)
+
+
+def test_a_caller_is_told_what_its_verdict_is_going_to_change(
+    session: Session, enclosure: Enclosure
+) -> None:
+    rail_1, today = enclosure.rail_1, local_today()
+    unused = library.revision_unused(rail_1)
+    fits = FitNote(rail_1, FitResult.FIT_CONFIRMED, None, today)
+    earlier = FitNote(rail_1, FitResult.POOR_FIT, None, today - timedelta(days=1))
+    entries_before = len(entries_of(session, rail_1))
+
+    first = library.values_changed_by_fit(session, fits)
+    library.record_fit(session, OWNER, fits, record_event=False)
+
+    assert first == {unused: "fit_recorded", f"revision.fit:{rail_1}": CHANGED_SINCE}
+    # The same verdict and an older one leave the fit as it is.
+    assert library.values_changed_by_fit(session, fits).keys() == {unused}
+    assert library.values_changed_by_fit(session, earlier).keys() == {unused}
+    assert len(entries_of(session, rail_1)) == entries_before

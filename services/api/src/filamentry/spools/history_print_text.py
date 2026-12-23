@@ -7,9 +7,9 @@ from string.templatelib import Template
 from uuid import UUID
 
 from filamentry.activity.contracts import Actor, LinkedItem, Wording
+from filamentry.activity.sentences import amount
 from filamentry.spools.contracts import PrintChanges
 from filamentry.spools.history_format import (
-    amount,
     balances,
     in_code_order,
     joined,

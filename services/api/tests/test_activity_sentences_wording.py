@@ -156,6 +156,14 @@ def test_unknown_values_and_counts_are_worded() -> None:
     assert sentences.change("22", "24", "g") == {"from": "22", "to": "24", "unit": "g"}
 
 
+@pytest.mark.parametrize(
+    ("grams", "text"),
+    [("12.700", "12.7 g"), ("1209", "1,209 g"), ("0.005", "0.005 g"), ("-20.0", "−20 g")],
+)
+def test_an_amount_is_never_rounded(grams: str, text: str) -> None:
+    assert sentences.amount(Decimal(grams)) == text
+
+
 def test_a_moment_is_local_and_names_another_year(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sentences, "utc_now", lambda: datetime(2026, 7, 1, tzinfo=UTC))
 

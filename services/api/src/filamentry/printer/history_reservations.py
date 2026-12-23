@@ -6,7 +6,7 @@ from decimal import Decimal
 from string.templatelib import Template
 
 from filamentry.activity.contracts import LinkedItem, Wording
-from filamentry.printer.history_format import amount
+from filamentry.activity.sentences import amount
 
 
 @dataclass(frozen=True)

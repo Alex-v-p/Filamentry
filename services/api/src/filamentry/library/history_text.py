@@ -22,7 +22,7 @@ from filamentry.activity.contracts import (
     SuggestedTagPart,
     Wording,
 )
-from filamentry.activity.sentences import counted, old_to_new, shortened
+from filamentry.activity.sentences import amount, counted, old_to_new, shortened
 from filamentry.library.contracts import FitResult, PartKind, PrintOutcome
 
 
@@ -120,14 +120,6 @@ def _per_field(changes: Sequence[FieldChange]) -> Template:
         lines = t"{lines}{space}{change.name.capitalize()} {_values(change)}"
 
     return lines
-
-
-def _grams(grams: Decimal) -> str:
-    """``22.5 g``, ``1,209 g``: as the spools write an amount, so one print reads the same."""
-    text = f"{grams:,f}"
-    text = text.rstrip("0").rstrip(".") if "." in text else text
-
-    return f"{text} g"
 
 
 def _tags(labels: Sequence[str]) -> Template:
@@ -549,7 +541,7 @@ def print_logged(
 ) -> Words:
     """The row "logged by hand"."""
     of_what = f" of {filament}" if filament else ""
-    used = " Grams unknown." if grams is None else f" {_grams(grams)}{of_what}."
+    used = " Grams unknown." if grams is None else f" {amount(grams)}{of_what}."
 
     return Words(
         sentence=t"Logged a print of {owner}, revision {label}",

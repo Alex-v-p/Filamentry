@@ -12,9 +12,10 @@ from decimal import Decimal
 from uuid import UUID
 
 from filamentry.activity.contracts import Actor, LinkedItem, Wording
+from filamentry.activity.sentences import amount
 from filamentry.core.clock import utc_now
 from filamentry.printer.contracts import AttemptState
-from filamentry.printer.history_format import amount, clock, joined, quoted, who
+from filamentry.printer.history_format import clock, joined, quoted, who
 from filamentry.printer.history_reservations import Reservations
 from filamentry.printer.history_results import (
     Answers,
@@ -407,10 +408,7 @@ def _times(record: MergedRecord, merged_at: datetime) -> str:
 
 
 def monitoring_changed(*, paused: bool) -> Words:
-    # Nothing to link: both rows of D9 are plain text, picked by the value between the braces.
-    what_happened = "Paused monitoring" if paused else "Started monitoring again"
-
-    return Words(sentence=t"{what_happened}")
+    return Words(sentence="Paused monitoring" if paused else "Started monitoring again")
 
 
 def _name(subject: PrintSubject, unnamed: str) -> LinkedItem | str:

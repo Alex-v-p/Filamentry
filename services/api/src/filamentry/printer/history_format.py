@@ -2,7 +2,6 @@
 
 from collections.abc import Iterable
 from datetime import datetime
-from decimal import Decimal
 from string.templatelib import Template
 
 from filamentry.activity.contracts import Actor, ActorType, Sentence, TextPart, Wording
@@ -44,13 +43,6 @@ def joined(pieces: Iterable[Wording | None]) -> Template | None:
             whole = t"{piece}" if whole is None else whole + t" {piece}"
 
     return whole
-
-
-def amount(grams: Decimal) -> str:
-    """``12.7 g``, ``1,209 g``. Never rounded."""
-    text = f"{grams:,f}"
-
-    return f"{text.rstrip('0').rstrip('.') if '.' in text else text} g"
 
 
 def quoted(note: str | None) -> str:

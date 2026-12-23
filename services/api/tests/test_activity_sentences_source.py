@@ -47,7 +47,7 @@ class SourceFile:
         """The feature module it belongs to."""
         return self.path.relative_to(SOURCE).parts[0]
 
-    @property
+    @cached_property
     def dotted(self) -> str:
         """The name it is imported by."""
         return ".".join(["filamentry", *self.path.relative_to(SOURCE).with_suffix("").parts])

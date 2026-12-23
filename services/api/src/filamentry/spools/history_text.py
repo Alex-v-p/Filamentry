@@ -13,11 +13,10 @@ from datetime import datetime
 from decimal import Decimal
 
 from filamentry.activity.contracts import Actor, LinkedItem, NamePart, Wording
-from filamentry.activity.sentences import moment
+from filamentry.activity.sentences import amount, moment
 from filamentry.spools.administration import EntryKind, ReadingResult, TareCorrection
 from filamentry.spools.contracts import SlotKind
 from filamentry.spools.history_format import (
-    amount,
     into_slot,
     joined,
     known_amount,

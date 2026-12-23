@@ -282,7 +282,7 @@ def _in_words(field: str, values: Mapping[str, Any]) -> FieldChange:
     old, new = values["from"], values["to"]
 
     if field == "archived":
-        return FieldChange("deleted", "Yes" if old else "No", "yes" if new else "no")
+        return FieldChange("deleted", "yes" if old else "no", "yes" if new else "no")
 
     return FieldChange("name" if field == "label" else "note", old, new)
 
