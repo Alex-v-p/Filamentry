@@ -6,6 +6,7 @@ import { CsrfToken } from '../api/csrf-token';
 import type { components } from '../api/generated/api';
 import { ApiProblem } from '../api/problem';
 import { SessionCache } from '../data/session-cache';
+import { withAnswerLimit } from '../saves/answer-limit';
 import { PageHold } from './page-hold';
 import { normalisedPassword } from './password-rules';
 
@@ -21,7 +22,7 @@ export type SessionEnding = 'ended' | 'signed_out' | 'signed_out_everywhere';
 
 export const SESSION_CHANNEL = 'filamentry-session';
 
-/** How often the server is asked again while it never answered (docs/design/D9.md, F3.10). */
+/** How often the server is asked again while it doesn't answer (docs/design/D9.md, F3.10). */
 const RETRY_MS = 10_000;
 
 /**
@@ -59,12 +60,17 @@ export class SessionStore {
 
   private readonly ending = signal<SessionEnding | null>(null);
 
+  private readonly signInProblem = signal<ApiProblem | null>(null);
+
   readonly session = this.info.asReadonly();
 
   /** `unknown` until the server answered for the first time. */
   readonly state = computed<SessionState | 'unknown'>(() => this.info()?.state ?? 'unknown');
 
   readonly loadError = this.problem.asReadonly();
+
+  /** Why a sign-in got no answer, until the server answers again. */
+  readonly unansweredSignIn = this.signInProblem.asReadonly();
 
   /** Null while signed in, and when this tab never saw a session end. */
   readonly endedHow = this.ending.asReadonly();
@@ -109,8 +115,15 @@ export class SessionStore {
       },
       (error: unknown) => {
         if (revision === this.revision) {
-          this.problem.set(ApiProblem.from(error));
-          this.retryWhileUnknown();
+          const problem = ApiProblem.from(error);
+
+          this.problem.set(problem);
+
+          if (this.signInProblem()) {
+            this.signInProblem.set(problem);
+          }
+
+          this.retryWhileAway();
         }
       },
     );
@@ -133,7 +146,18 @@ export class SessionStore {
   signIn(password: string): Promise<void> {
     const body = { password: normalisedPassword(password) };
 
-    return this.change(this.api.post('/api/v1/auth/sign-in', { body }));
+    this.signInProblem.set(null);
+
+    return this.change(withAnswerLimit(this.api.post('/api/v1/auth/sign-in', { body })));
+  }
+
+  /**
+   * A sign-in got no answer. The session is read until the server answers, which also shows whether
+   * the sign-in worked after all.
+   */
+  waitForServer(problem: ApiProblem): void {
+    this.signInProblem.set(problem);
+    this.retryWhileAway();
   }
 
   signOut(): Promise<void> {
@@ -230,9 +254,12 @@ export class SessionStore {
     });
   }
 
-  /** Without a first answer there is no CSRF token and no guard decision, so ask again. */
-  private retryWhileUnknown(): void {
-    if (this.info()) {
+  /**
+   * Without a first answer there is no CSRF token and no guard decision, and a sign-in without an
+   * answer may have worked, so ask again.
+   */
+  private retryWhileAway(): void {
+    if (this.info() && !this.signInProblem()) {
       return;
     }
 
@@ -246,6 +273,7 @@ export class SessionStore {
     clearTimeout(this.retryTimer);
     this.csrf.value = info.csrf_token ?? null;
     this.problem.set(null);
+    this.signInProblem.set(null);
     this.info.set(info);
 
     if (previous === 'signed_in' && info.state !== 'signed_in') {

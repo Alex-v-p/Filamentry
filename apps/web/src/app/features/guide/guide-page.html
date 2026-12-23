@@ -58,6 +58,10 @@
             {{ copied() === block.text ? 'Copied' : 'Copy' }}
           </button>
         </div>
+
+        @if (notCopied() === block.text) {
+          <p class="s" role="status">Couldn’t copy. Select the text and copy it yourself.</p>
+        }
       }
     }
   }

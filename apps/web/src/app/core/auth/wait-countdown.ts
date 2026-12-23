@@ -11,6 +11,11 @@ export function waitSecondsOf(problem: ApiProblem): number | null {
   return typeof seconds === 'number' && seconds > 0 ? Math.ceil(seconds) : null;
 }
 
+/** "1 second", "8 seconds". */
+export function inSeconds(seconds: number): string {
+  return seconds === 1 ? '1 second' : `${seconds} seconds`;
+}
+
 /** Counts a wait down. Nothing is sent by itself at 0. Call in an injection context. */
 export function createWaitCountdown(over: () => void = () => undefined) {
   const secondsLeft = signal(0);

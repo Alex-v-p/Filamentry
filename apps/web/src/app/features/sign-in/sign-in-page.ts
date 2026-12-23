@@ -16,6 +16,7 @@ import { PasswordField } from '../../core/auth/password-field';
 import { createPasswordSignIn } from '../../core/auth/password-sign-in';
 import { SETUP_PATH, safeReturnUrl } from '../../core/auth/return-url';
 import { SessionStore } from '../../core/auth/session-store';
+import { inSeconds } from '../../core/auth/wait-countdown';
 import { DISPLAY_TIME_ZONE, formatTime, parseInstant } from '../../core/format/instant';
 import { Button } from '../../shared/ui/button/button';
 import { Note, NoteKind } from '../../shared/ui/feedback/note';
@@ -72,7 +73,7 @@ export class SignInPage {
       return {
         kind: 'warn',
         icon: 'clock',
-        heading: `Wait ${this.login.wait.seconds()} seconds`,
+        heading: `Wait ${inSeconds(this.login.wait.seconds())}`,
         body: 'Too many wrong passwords. Devices that are already signed in stay signed in.',
       };
     }

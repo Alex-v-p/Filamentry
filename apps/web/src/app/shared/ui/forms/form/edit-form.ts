@@ -457,12 +457,18 @@ export function createEditForm<Model extends object, Saved = unknown>(
     }
   });
 
+  const isStillHeld = drafts.followHeldPage();
+
   // Before the drafts: what the owner chose to lose may not come back after signing in.
   effect(() => {
     if (saveRun.isForgotten()) {
       untracked(() => {
         saveRun.release();
-        startFrom(base());
+
+        // A page that was held for "Sign in again" keeps what was typed.
+        if (!isStillHeld()) {
+          startFrom(base());
+        }
       });
     }
   });

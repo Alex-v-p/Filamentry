@@ -1,9 +1,18 @@
-import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
+import {
+  Injectable,
+  InjectionToken,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { Router } from '@angular/router';
 
 import { PendingSaves } from '../saves/pending-saves';
 import { TabStorage } from '../saves/tab-storage';
 import { SessionCache } from '../data/session-cache';
+import { Toasts } from '../../shared/ui/toast';
 import { UnsavedChanges } from '../../shared/ui/surface/leave-page';
 import type { SurfaceRef } from '../../shared/ui/surface/surface-types';
 import { Surfaces } from '../../shared/ui/surface/surfaces';
@@ -12,6 +21,18 @@ import { PageHold } from './page-hold';
 import { SIGN_IN_PATH } from './return-url';
 import { SessionStore } from './session-store';
 import type { SignInAgainData, SignInAgainDialog } from './sign-in-again-dialog';
+
+/** Loads the dialog, which isn't part of the first download. */
+export const SIGN_IN_DIALOG_CODE = new InjectionToken('SIGN_IN_DIALOG_CODE', {
+  providedIn: 'root',
+  factory: () => () => import('./sign-in-again-dialog'),
+});
+
+/** `TabStorage` keeps it under this name, in local storage. */
+const SIGN_OUT_MARK = 'filamentry.last-sign-out';
+
+const NO_DIALOG =
+  'Couldn’t open “Sign in again”. What you typed is still here. Sign in in another tab, or try again.';
 
 /**
  * "Sign in again" (docs/design/D9.md, F19 and F39). When a session ends while something is typed,
@@ -45,10 +66,14 @@ export class SignInAgain {
 
   private dialog: SurfaceRef<void> | null = null;
 
-  /**
-   * Fetched at the start, so that it is there when a session ends, but outside the first download.
-   */
-  private readonly dialogCode = import('./sign-in-again-dialog');
+  private readonly toasts = inject(Toasts);
+
+  private readonly loadDialog = inject(SIGN_IN_DIALOG_CODE);
+
+  /** Fetched at the start, so that it is there when a session ends. */
+  private dialogCode = this.fetchDialog();
+
+  private closeFailure: (() => void) | null = null;
 
   constructor() {
     this.hold.keepWhen(() => this.hasSomethingToKeep());
@@ -87,7 +112,7 @@ export class SignInAgain {
 
     // A save that is still being looked up holds typed values too.
     if (this.pending.hasAny()) {
-      this.pending.discardAll();
+      keepingSignOutMark(() => this.pending.discardAll());
     }
 
     this.storage.forgetAll('filamentry.draft.');
@@ -105,17 +130,33 @@ export class SignInAgain {
     );
   }
 
+  private fetchDialog() {
+    // A failure is dealt with when the dialog is needed.
+    return this.loadDialog().catch(() => null);
+  }
+
   private async open(): Promise<void> {
-    const { SignInAgainDialog } = await this.dialogCode;
+    let code = await this.dialogCode;
+
+    if (!code) {
+      this.dialogCode = this.fetchDialog();
+      code = await this.dialogCode;
+    }
 
     // Signed in again, or let go, while the code was on its way.
     if (!this.hold.isHeld() || this.dialog) {
       return;
     }
 
-    const changed = this.works.changed();
+    if (!code) {
+      this.sayThatTheDialogFailed();
+      return;
+    }
 
-    this.dialog = this.surfaces.open<SignInAgainDialog, SignInAgainData>(SignInAgainDialog, {
+    const changed = this.works.changed();
+    const dialogComponent = code.SignInAgainDialog;
+
+    this.dialog = this.surfaces.open<SignInAgainDialog, SignInAgainData>(dialogComponent, {
       kind: 'dialog',
       title: 'Sign in again',
       data: { kept: keptSentence(sentenceOf(changed)) },
@@ -128,9 +169,37 @@ export class SignInAgain {
     });
   }
 
+  /** The page stays held and usable: a sign-in in another tab lets it go on. */
+  private sayThatTheDialogFailed(): void {
+    const toast = this.toasts.noAnswer(NO_DIALOG, {
+      action: { label: 'Try again', run: () => this.open() },
+    });
+
+    this.closeFailure = () => this.toasts.close(toast);
+  }
+
   private close(): void {
+    this.closeFailure?.();
+    this.closeFailure = null;
+
     this.dialog?.close();
     this.dialog = null;
+  }
+}
+
+/**
+ * Stopgap: `PendingSaves.discardAll` also writes the sign-out mark that all tabs share, and "Leave
+ * without saving" signs nobody out. Without the old mark other tabs would drop what they keep.
+ */
+function keepingSignOutMark(discard: () => void): void {
+  const mark = localStorage.getItem(SIGN_OUT_MARK);
+
+  discard();
+
+  if (mark === null) {
+    localStorage.removeItem(SIGN_OUT_MARK);
+  } else {
+    localStorage.setItem(SIGN_OUT_MARK, mark);
   }
 }
 

@@ -7,16 +7,28 @@
 
       <p class="s m">Sign in with your password. Forgot it? Run the reset command on the server.</p>
 
-      <div>
-        <button type="button" class="btn pri" (click)="goToSignIn()">Go to sign-in</button>
+      <div class="col g8">
+        @if (isAway()) {
+          <p class="s" role="status">Filamentry isn’t answering. Try again.</p>
+        }
+
+        <div>
+          <button type="button" class="btn pri" (click)="goToSignIn()">Go to sign-in</button>
+        </div>
       </div>
     </div>
   } @else if (phase() === 'saved') {
     <div class="panel col g16 p-6">
       <app-note kind="ok" heading="Your password was already saved" body="Sign in with it." />
 
-      <div>
-        <button type="button" class="btn pri" (click)="goToSignIn()">Go to sign-in</button>
+      <div class="col g8">
+        @if (isAway()) {
+          <p class="s" role="status">Filamentry isn’t answering. Try again.</p>
+        }
+
+        <div>
+          <button type="button" class="btn pri" (click)="goToSignIn()">Go to sign-in</button>
+        </div>
       </div>
     </div>
   } @else {
@@ -83,7 +95,7 @@
           <app-note
             kind="warn"
             icon="clock"
-            [heading]="'Wait ' + wait.seconds() + ' seconds'"
+            [heading]="'Wait ' + inSeconds(wait.seconds())"
             body="Too many wrong codes. What you typed stays."
           />
         }

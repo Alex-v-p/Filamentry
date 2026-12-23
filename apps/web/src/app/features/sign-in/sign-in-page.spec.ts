@@ -1,12 +1,16 @@
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import {
+  HttpTestingController,
+  TestRequest,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { SessionStore } from '../../core/auth/session-store';
 import { SignInPage } from './sign-in-page';
 
-async function openSignIn() {
+async function openSignIn(isOverHttp = false) {
   TestBed.configureTestingModule({
     providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
   });
@@ -20,7 +24,7 @@ async function openSignIn() {
     state: 'signed_out',
     auth_enabled: true,
     insecure_cookie: false,
-    insecure_transport: false,
+    insecure_transport: isOverHttp,
   });
   await loading;
   fixture.detectChanges();
@@ -73,5 +77,53 @@ describe('sign-in page', () => {
     submit();
 
     http.expectNone('/api/v1/auth/sign-in');
+  });
+
+  it('has no password field when it was opened over http', async () => {
+    const { element } = await openSignIn(true);
+
+    expect(element.querySelector('input')).toBeNull();
+  });
+
+  it.each([
+    [
+      'no answer within 15 s',
+      async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      },
+    ],
+    [
+      'no connection',
+      async (request: TestRequest) => {
+        request.error(new ProgressEvent('error'));
+      },
+    ],
+  ])('reads the session until the server answers after %s', async (_, lose) => {
+    const { http, fixture, element, type, submit } = await openSignIn();
+
+    vi.useFakeTimers();
+    await type('synthetic-password');
+    submit();
+    await lose(http.expectOne('/api/v1/auth/sign-in'));
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+
+    expect(element.querySelector('form')).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    http.expectOne('/api/v1/auth/session').error(new ProgressEvent('error'));
+    await vi.advanceTimersByTimeAsync(10_000);
+    http.expectOne('/api/v1/auth/session').flush({
+      state: 'signed_out',
+      auth_enabled: true,
+      insecure_cookie: false,
+      insecure_transport: false,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+    vi.useRealTimers();
+    await fixture.whenStable();
+
+    expect(element.querySelector('input')!.value).toBe('synthetic-password');
   });
 });

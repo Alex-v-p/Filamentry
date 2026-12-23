@@ -1,5 +1,6 @@
 import { Component, Signal, computed, inject, input } from '@angular/core';
 
+import type { ApiProblem } from '../../core/api/problem';
 import { SessionStore } from '../../core/auth/session-store';
 import { Button } from '../../shared/ui/button/button';
 import { Note } from '../../shared/ui/feedback/note';
@@ -19,19 +20,29 @@ export function injectServerBlock(): Signal<ServerBlockKind | null> {
   return computed(() => {
     const info = session.session();
 
+    if (info?.insecure_transport) {
+      return 'http';
+    }
+
+    const unanswered = session.unansweredSignIn();
+
+    if (unanswered) {
+      return awayKind(unanswered);
+    }
+
     if (info) {
-      return info.insecure_transport ? 'http' : null;
+      return null;
     }
 
     const problem = session.loadError();
 
-    if (!problem) {
-      return 'waiting';
-    }
-
-    // The API answered that it isn't ready; a proxy without an API behind it doesn't answer so.
-    return problem.kind === 'problem' && problem.status === 503 ? 'starting' : 'unreachable';
+    return problem ? awayKind(problem) : 'waiting';
   });
+}
+
+/** The API answered that it isn't ready; a proxy without an API behind it doesn't answer so. */
+export function awayKind(problem: ApiProblem): 'starting' | 'unreachable' {
+  return problem.kind === 'problem' && problem.status === 503 ? 'starting' : 'unreachable';
 }
 
 @Component({

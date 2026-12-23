@@ -18,7 +18,7 @@ import { Router } from '@angular/router';
 import { PasswordField } from '../../core/auth/password-field';
 import { SIGN_IN_PATH } from '../../core/auth/return-url';
 import { SessionInfo, SessionStore } from '../../core/auth/session-store';
-import { createWaitCountdown, waitSecondsOf } from '../../core/auth/wait-countdown';
+import { createWaitCountdown, inSeconds, waitSecondsOf } from '../../core/auth/wait-countdown';
 import type { ApiProblem } from '../../core/api/problem';
 import type { SaveEnd } from '../../core/saves/tracked-save';
 import { Button } from '../../shared/ui/button/button';
@@ -70,6 +70,11 @@ export class SetupPage implements FormChecks {
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   protected readonly block = injectServerBlock();
+
+  protected readonly inSeconds = inSeconds;
+
+  /** The last read of the session failed, so "Go to sign-in" leads nowhere yet. */
+  protected readonly isAway = computed(() => this.session.loadError() !== null);
 
   protected readonly attempt = createSetupAttempt((end) => void this.finish(end));
 
@@ -156,8 +161,10 @@ export class SetupPage implements FormChecks {
     this.isChecking.set(false);
   }
 
-  protected goToSignIn(): void {
-    void this.router.navigateByUrl(SIGN_IN_PATH);
+  /** The guard decides by the session as it was read last, so it is read again first. */
+  protected async goToSignIn(): Promise<void> {
+    await this.session.load();
+    await this.router.navigateByUrl(SIGN_IN_PATH);
   }
 
   protected askBeforeClosing(event: Event): void {
@@ -217,6 +224,8 @@ export class SetupPage implements FormChecks {
       afterNextRender(() => this.focusFirstMistake(), { injector: this.injector });
     } else if (problem.code === 'already_set_up') {
       this.phase.set('already');
+      // Set up elsewhere, which this page didn't hear of.
+      void this.session.load();
     } else {
       this.problem.set(problem.detail);
     }

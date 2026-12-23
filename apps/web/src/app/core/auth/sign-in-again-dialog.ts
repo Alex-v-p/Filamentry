@@ -10,6 +10,7 @@ import { createPasswordSignIn } from './password-sign-in';
 import { SETUP_PATH } from './return-url';
 import { SessionStore } from './session-store';
 import { SignInAgain } from './sign-in-again';
+import { inSeconds } from './wait-countdown';
 
 export interface SignInAgainData {
   /** What stays on the page behind it. */
@@ -38,11 +39,20 @@ const TRIES_WITH_BOTH = 2;
             <p>{{ surface.data.kept }}</p>
           }
 
+          @if (session.unansweredSignIn()) {
+            <app-note
+              kind="bad"
+              icon="nolink"
+              heading="Filamentry isn’t answering"
+              body="What you typed is still here. Try again in a moment."
+            />
+          }
+
           @if (login.wait.isWaiting()) {
             <app-note
               kind="warn"
               icon="clock"
-              [heading]="'Wait ' + login.wait.seconds() + ' seconds'"
+              [heading]="'Wait ' + inSeconds(login.wait.seconds())"
               body="Too many wrong passwords. Devices that are already signed in stay signed in."
             />
           }
@@ -92,7 +102,9 @@ export class SignInAgainDialog {
 
   protected readonly triesWithBoth = TRIES_WITH_BOTH;
 
-  private readonly session = inject(SessionStore);
+  protected readonly inSeconds = inSeconds;
+
+  protected readonly session = inject(SessionStore);
 
   private readonly field = viewChild(PasswordField);
 

@@ -7,7 +7,7 @@ import { Router, provideRouter } from '@angular/router';
 import { UnsavedChanges } from '../../shared/ui/surface/leave-page';
 import { sessionInterceptor } from '../api/interceptors';
 import { SessionCache } from '../data/session-cache';
-import { requireSignedIn, requireSignedOut, stayWhileSigningIn } from './guards';
+import { loadSession, requireSignedIn, requireSignedOut, stayWhileSigningIn } from './guards';
 import { redirectWhenSessionEnds } from './session-redirect';
 import { SessionInfo, SessionState, SessionStore } from './session-store';
 import { SignInAgain } from './sign-in-again';
@@ -41,6 +41,7 @@ async function openPage(typed: string | null) {
           canDeactivate: [stayWhileSigningIn],
         },
         { path: 'sign-in', component: Empty, canActivate: [requireSignedOut] },
+        { path: 'setup', component: Empty, canActivate: [loadSession] },
       ]),
     ],
   });
@@ -147,5 +148,38 @@ describe('Sign in again', () => {
     expect(JSON.stringify([{ ...sessionStorage }, { ...localStorage }, history.state])).not.toMatch(
       /password/i,
     );
+  });
+
+  it('keeps the password and unlocks the field when signing in gets no answer', async () => {
+    const { http, endSession } = await openPage('You changed the name of A.');
+
+    await endSession();
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    submitPassword('synthetic-password');
+    http.expectOne('/api/v1/auth/sign-in').error(new ProgressEvent('error'));
+    TestBed.tick();
+
+    const input = dialog()!.querySelector('input')!;
+
+    await vi.waitFor(() => expect(dialog()!.querySelector('app-note')).not.toBeNull());
+    expect(input.value).toBe('synthetic-password');
+    expect(input.readOnly).toBe(false);
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('goes to setup when the password was reset on the server', async () => {
+    const { http, router, store, endSession } = await openPage('You changed the name of A.');
+
+    await endSession();
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+
+    const reading = store.load();
+
+    http.expectOne('/api/v1/auth/session').flush(sessionInfo('setup_required'));
+    await reading;
+    submitPassword('synthetic-password');
+
+    await vi.waitFor(() => expect(router.url).toBe('/setup'));
+    http.expectNone('/api/v1/auth/sign-in');
   });
 });

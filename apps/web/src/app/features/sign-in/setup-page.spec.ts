@@ -2,11 +2,13 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
 import { sessionInterceptor } from '../../core/api/interceptors';
+import { loadSession, requireSignedOut } from '../../core/auth/guards';
 import { SessionInfo, SessionState, SessionStore } from '../../core/auth/session-store';
+import { Toasts } from '../../shared/ui/toast';
 import { SetupPage } from './setup-page';
 
 @Component({ template: '' })
@@ -27,14 +29,15 @@ function sessionInfo(state: SessionState): SessionInfo {
   };
 }
 
-async function openSetup() {
+async function openSetup(state: SessionState = 'setup_required', overrides = {}) {
   TestBed.configureTestingModule({
     providers: [
       provideHttpClient(withInterceptors([sessionInterceptor])),
       provideHttpClientTesting(),
       provideRouter([
         { path: '', component: Empty },
-        { path: 'setup', component: SetupPage },
+        { path: 'setup', component: SetupPage, canActivate: [loadSession] },
+        { path: 'sign-in', component: Empty, canActivate: [requireSignedOut] },
       ]),
     ],
   });
@@ -42,18 +45,20 @@ async function openSetup() {
   const http = TestBed.inject(HttpTestingController);
   const harness = await RouterTestingHarness.create();
 
-  await harness.navigateByUrl('/setup');
-
-  const page = () => harness.routeNativeElement!;
-
-  const answerSession = async (state: SessionState) => {
-    await vi.waitFor(() => http.expectOne('/api/v1/auth/session').flush(sessionInfo(state)));
+  const answerSession = async (answered: SessionState, changes = {}) => {
+    await vi.waitFor(() =>
+      http.expectOne('/api/v1/auth/session').flush({ ...sessionInfo(answered), ...changes }),
+    );
     await harness.fixture.whenStable();
   };
 
-  // The guard of the real route reads the session; here the test does.
-  void TestBed.inject(SessionStore).load();
-  await answerSession('setup_required');
+  const opening = harness.navigateByUrl('/setup');
+
+  // The guard of the route reads the session.
+  await answerSession(state, overrides);
+  await opening;
+
+  const page = () => harness.routeNativeElement!;
 
   const inputs = () => [...page().querySelectorAll('input')];
 
@@ -70,7 +75,22 @@ async function openSetup() {
     await harness.fixture.whenStable();
   };
 
-  return { http, harness, page, inputs, fill, finish, answerSession };
+  /** The first try, refused with this answer. */
+  const refuse = async (code: string, status: number, context = {}) => {
+    await fill(CODE, PASSWORD);
+    await finish();
+    http
+      .expectOne('/api/v1/auth/setup')
+      .flush({ code, detail: 'd', context, about_key: true }, { status, statusText: 'x' });
+    await harness.fixture.whenStable();
+  };
+
+  const press = async (selector: string) => {
+    page().querySelector<HTMLButtonElement>(selector)!.click();
+    await harness.fixture.whenStable();
+  };
+
+  return { http, harness, page, inputs, fill, finish, answerSession, refuse, press };
 }
 
 function everythingTheBrowserKeeps(): string {
@@ -164,5 +184,78 @@ describe('setup page', () => {
     await finish();
 
     http.expectNone('/api/v1/auth/setup');
+  });
+
+  it('leads to the sign-in page after the server refused as already set up', async () => {
+    const { refuse, press, answerSession, page } = await openSetup();
+
+    await refuse('already_set_up', 409);
+    await answerSession('signed_out');
+    expect(page().querySelector('form')).toBeNull();
+
+    await press('button.pri');
+    await answerSession('signed_out');
+
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/sign-in'));
+  });
+
+  it('offers no fields when a password is set already', async () => {
+    const { page } = await openSetup('signed_out');
+
+    expect(page().querySelector('input')).toBeNull();
+    expect(page().querySelector('button.pri')).not.toBeNull();
+  });
+
+  it('offers no fields over http', async () => {
+    const { page } = await openSetup('setup_required', { insecure_transport: true });
+
+    expect(page().querySelector('input')).toBeNull();
+  });
+
+  it('confirms a new password after a reset, which a first setup does not', async () => {
+    const { http, fill, finish } = await openSetup('setup_required', {
+      setup_reason: 'reset',
+      setup_code_kind: 'reset',
+    });
+    const toast = vi.spyOn(TestBed.inject(Toasts), 'success');
+
+    await fill(CODE, PASSWORD);
+    await finish();
+    http.expectOne('/api/v1/auth/setup').flush(sessionInfo('signed_in'));
+
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/'));
+    expect(toast).toHaveBeenCalledOnce();
+  });
+
+  it('sends nothing during a wait and keeps what was typed', async () => {
+    const { http, refuse, finish, inputs } = await openSetup();
+
+    await refuse('too_many_attempts', 429, { retry_after_s: 30 });
+    await finish();
+
+    http.expectNone('/api/v1/auth/setup');
+    expect(inputs()[1].value).toBe(PASSWORD);
+  });
+
+  it('can be sent again when the server never saw the try', async () => {
+    const { http, fill, finish, page } = await openSetup();
+
+    await fill(CODE, PASSWORD);
+    await finish();
+
+    const sent = http.expectOne('/api/v1/auth/setup');
+    const key = sent.request.headers.get('Idempotency-Key');
+
+    sent.error(new ProgressEvent('error'));
+    await vi.waitFor(() =>
+      http.expectOne(`/api/v1/auth/setup/${key}/outcome`).flush({ state: 'closed', problem: null }),
+    );
+    // The result is in once the form offers to send again.
+    await vi.waitFor(() => expect(page().querySelector('button[type="submit"]')).not.toBeNull());
+    await finish();
+
+    const again = http.expectOne('/api/v1/auth/setup');
+
+    expect(again.request.headers.get('Idempotency-Key')).not.toBe(key);
   });
 });

@@ -23,6 +23,9 @@ export class GuidePage {
   /** The command that was copied last. */
   protected readonly copied = signal<string | null>(null);
 
+  /** The command that the browser didn't let us copy, such as over http on the home network. */
+  protected readonly notCopied = signal<string | null>(null);
+
   private readonly clipboard = inject(Clipboard);
 
   constructor() {
@@ -41,8 +44,9 @@ export class GuidePage {
   }
 
   protected async copy(command: string): Promise<void> {
-    if (await this.clipboard.write(command)) {
-      this.copied.set(command);
-    }
+    const isCopied = await this.clipboard.write(command);
+
+    this.copied.set(isCopied ? command : null);
+    this.notCopied.set(isCopied ? null : command);
   }
 }

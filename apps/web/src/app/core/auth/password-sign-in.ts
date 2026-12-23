@@ -35,6 +35,12 @@ export function createPasswordSignIn(options: {
       return;
     }
 
+    // Nothing says that the password was wrong. The page and the dialog say what is the matter.
+    if (problem.isConnectionProblem || problem.status === 503) {
+      session.waitForServer(problem);
+      return;
+    }
+
     // Such as a reset meanwhile: the state says where to go.
     if (problem.code === 'setup_required') {
       void session.load();
