@@ -1,0 +1,135 @@
+import { TestBed } from '@angular/core/testing';
+import { Observable, of, throwError } from 'rxjs';
+
+import { cleanUpPage, setUpSurfaces } from '../../shared/ui/surface/surface-testing';
+import { ApiProblem } from '../api/problem';
+import { readItemAnswers } from './item-answers';
+import { PendingSaves } from './pending-saves';
+import { SaveAction, SaveActions } from './save-actions';
+import { SaveOutcomes } from './save-outcomes';
+import { FakeLookUps, NO_CONNECTION, apiProblem } from './save-testing';
+
+async function setup() {
+  const lookUps = new FakeLookUps();
+
+  await setUpSurfaces({ providers: [{ provide: SaveOutcomes, useValue: lookUps }] });
+  vi.useFakeTimers();
+
+  const keys: string[] = [];
+
+  /** Archiving Fan guard, with these answers one after the other. */
+  const archive = (...answers: (Observable<unknown> | ApiProblem)[]): SaveAction<unknown> => ({
+    doing: 'archiving Fan guard',
+    notDone: 'Fan guard isn’t archived.',
+    send: (key) => {
+      const answer = answers.shift()!;
+
+      keys.push(key);
+      return answer instanceof ApiProblem ? throwError(() => answer) : answer;
+    },
+    done: () => ({
+      text: 'Fan guard archived',
+      undo: {
+        doing: 'putting Fan guard back',
+        notDone: 'Couldn’t undo this.',
+        send: () => of(null),
+        done: () => ({ text: 'Fan guard is back in the library' }),
+      },
+    }),
+  });
+
+  return {
+    actions: TestBed.inject(SaveActions),
+    keys,
+    archive,
+    lookUp: async (answer: FakeLookUps['answer']) => {
+      lookUps.answer = answer;
+      await TestBed.inject(PendingSaves).lookUpNow();
+      await vi.advanceTimersByTimeAsync(0);
+    },
+  };
+}
+
+function shown(): string {
+  TestBed.tick();
+
+  return document.querySelector('app-toast span')?.textContent ?? '';
+}
+
+async function press(label: string): Promise<void> {
+  TestBed.tick();
+  [...document.querySelectorAll<HTMLElement>('app-toast button')]
+    .find((button) => button.textContent?.trim() === label)!
+    .click();
+  await vi.advanceTimersByTimeAsync(0);
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  cleanUpPage();
+});
+
+describe('an action without a form', () => {
+  it('says that it worked, and can be undone', async () => {
+    const { actions, archive } = await setup();
+
+    expect(await actions.run(archive(of(null)))).toBe('done');
+    expect(shown()).toBe('Fan guard archived');
+
+    await press('Undo');
+    expect(shown()).toBe('Fan guard is back in the library');
+  });
+
+  it('says why the server refused it; trying again is a new save', async () => {
+    const { actions, archive, keys } = await setup();
+
+    expect(await actions.run(archive(apiProblem('disk_full', 507), of(null)))).toBe('refused');
+    expect(shown()).toBe('Fan guard isn’t archived. Why: disk_full.');
+
+    await press('Try again');
+    expect(shown()).toBe('Fan guard archived');
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
+  it('says that nobody knows, until its own result takes that place', async () => {
+    const { actions, archive, lookUp } = await setup();
+
+    expect(await actions.run(archive(NO_CONNECTION))).toBe('no_answer');
+    expect(shown()).toBe('No answer about archiving Fan guard. It may have worked.');
+
+    await press('Check again');
+    expect(shown()).toContain('No answer');
+
+    await lookUp({ state: 'done' });
+    expect(shown()).toBe('Fan guard archived');
+  });
+
+  it('only says that it did not work once the server never saw it', async () => {
+    const { actions, archive, lookUp } = await setup();
+
+    await actions.run(archive(NO_CONNECTION));
+    await lookUp({ state: 'closed' });
+
+    expect(shown()).toBe('Fan guard isn’t archived. It didn’t reach the server.');
+  });
+});
+
+describe('readItemAnswers', () => {
+  it('tells what happened per item', () => {
+    const problem = { code: 'in_plan', status: 409, detail: 'It’s in your plan.' };
+    const answers = readItemAnswers({
+      items: [
+        { id: 'a', state: 'done' },
+        { id: 'b', state: 'refused', problem },
+      ],
+    });
+
+    expect(answers?.done).toEqual(['a']);
+    expect(answers?.failed).toMatchObject([{ id: 'b', problem: { code: 'in_plan' } }]);
+  });
+
+  it('knows nothing from an answer without items', () => {
+    expect(readItemAnswers({ id: '7' })).toBeNull();
+    expect(readItemAnswers(null)).toBeNull();
+  });
+});

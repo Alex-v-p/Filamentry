@@ -137,6 +137,56 @@ describe('one toast at a time', () => {
     expect(shown()).toBe('');
   });
 
+  it('a success waits at most 60 s, and its time for Undo starts when it shows', async () => {
+    const { toasts } = await setUp();
+
+    toasts.error('Broken');
+    toasts.success('Fan guard archived', undo());
+    vi.advanceTimersByTime(59_000);
+    button('Close').click();
+    vi.advanceTimersByTime(9_999);
+    expect(shown()).toBe('Fan guard archived');
+
+    toasts.error('Broken again');
+    toasts.success('Too old');
+    vi.advanceTimersByTime(60_001);
+    button('Close').click();
+    expect(shown()).toBe('');
+  });
+
+  it('"No answer" stays for a success, and goes for a newer error or its own result', async () => {
+    const { toasts } = await setUp();
+    const first = toasts.noAnswer('No answer about A.');
+
+    toasts.success('B archived');
+    vi.advanceTimersByTime(600_000);
+    expect(shown()).toBe('No answer about A.');
+
+    toasts.success('A archived', { inPlaceOf: first });
+    expect(shown()).toBe('A archived');
+
+    toasts.noAnswer('No answer about C.');
+    toasts.error('Broken');
+    expect(shown()).toBe('Broken');
+  });
+
+  it('an action that stays open runs once at a time', async () => {
+    const { toasts } = await setUp();
+    let finish!: () => void;
+    const run = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+
+    toasts.noAnswer('No answer.', { action: { label: 'Check again', staysOpen: true, run } });
+    button('Check again').click();
+    button('Check again').click();
+    expect(run).toHaveBeenCalledOnce();
+    expect(shown()).toBe('No answer.');
+
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    button('Check again').click();
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
   it('an error replaces an error', async () => {
     const { toasts } = await setUp();
 

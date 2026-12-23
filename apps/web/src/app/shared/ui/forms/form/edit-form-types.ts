@@ -3,6 +3,7 @@ import { SchemaFn } from '@angular/forms/signals';
 import { Observable } from 'rxjs';
 
 import { ApiProblem } from '../../../../core/api/problem';
+import { SaveOutcome as ServerOutcome } from '../../../../core/saves/save-outcomes';
 import { FieldMistake } from '../fields/field-base';
 import { FieldConflict, FieldDescriptions } from './merge';
 
@@ -34,6 +35,26 @@ export type FieldRefusals<Model> = Partial<
   Record<keyof Model & string, Pick<FieldMistake, 'message' | 'summary'>>
 >;
 
+export type SaveOutcomeResult = ServerOutcome['result'];
+
+/** How the messages speak of a form that is closed, and what they lead to. */
+export interface WhenClosed<Model, Saved> {
+  /** In a sentence: "Black E", "the weight of Black B". */
+  name: (values: Model) => string;
+
+  /** Its line in the list "Not saved", such as "356 g". By default the name. */
+  title?: (values: Model) => string;
+
+  /** "New spool", "Weight of Black B" */
+  about: string;
+
+  /** Opens the form again; it finds its values by itself. */
+  reopen: () => void;
+
+  /** It was saved after all: the normal message, such as "Black E added" with Undo. */
+  saved: (saved: Saved) => void;
+}
+
 export interface EditFormOptions<Model extends object, Saved> {
   /** Unique per form and record, such as `edit-model-12`. */
   id: string;
@@ -49,12 +70,17 @@ export interface EditFormOptions<Model extends object, Saved> {
   rules?: SchemaFn<Model>;
   send: (request: SaveRequest<Model>) => Observable<Saved>;
 
+  /** `send` counts the time by itself, such as with `withUploadLimit`. */
+  hasOwnLimit?: boolean;
+
   /**
-   * For new records: an earlier try can have added the record although its answer never came. Saves
-   * what the owner changed since then to that record; `added` is the answer of the earlier try.
-   * Without this the owner is told that it was already added.
+   * Reads the saved thing afresh, after a save without an answer turned out to have worked. The
+   * stored `result` can be empty or only an ID.
    */
-  sendToAdded?: (added: Saved, request: SaveRequest<Model>) => Observable<Saved>;
+  readStored: (result: SaveOutcomeResult) => Observable<Saved>;
+
+  /** What goes on when the form is closed while nobody knows whether it was saved. */
+  whenClosed: WhenClosed<Model, Saved>;
 
   /** Needed for records with a version: reads the record again after a refused save. */
   readCurrent?: () => Observable<CurrentRecord<Model>>;
@@ -76,10 +102,11 @@ export interface EditFormOptions<Model extends object, Saved> {
  * - `invalid`: there are mistakes, and they are shown now.
  * - `asking`: both sides changed the same field; see `question`.
  * - `gone`: the record was deleted elsewhere.
- * - `busy`: a save was already under way.
+ * - `no_answer`: it may have worked. The fields stay locked while the app looks it up.
+ * - `busy`: a save was already under way, or the form was closed meanwhile.
  */
 export type SaveOutcome =
-  'saved' | 'kept_other' | 'invalid' | 'failed' | 'asking' | 'gone' | 'busy';
+  'saved' | 'kept_other' | 'invalid' | 'failed' | 'asking' | 'gone' | 'no_answer' | 'busy';
 
 export interface ConflictQuestion<Model> {
   conflicts: readonly FieldConflict<Model>[];
@@ -100,7 +127,15 @@ export interface AnyEditForm {
   readonly mistakes: Signal<FormMistake[]>;
   readonly saving: Signal<boolean>;
   readonly slow: Signal<boolean>;
+
+  /** Nobody knows whether the last save worked. The fields are locked and Cancel is "Close". */
+  readonly noAnswer: Signal<boolean>;
+
+  /** Why it isn't saved. */
   readonly problem: Signal<ApiProblem | null>;
+
+  /** Rises when a look-up finds mistakes in fields, while nobody was waiting for them. */
+  readonly lateMistakes: Signal<number>;
   readonly savedAt: Signal<string | null>;
   readonly question: Signal<ConflictQuestion<never> | null>;
   readonly changedElsewhere: Signal<ConflictQuestion<never> | null>;

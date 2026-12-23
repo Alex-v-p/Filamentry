@@ -1,0 +1,116 @@
+import { Injectable, inject } from '@angular/core';
+import { Observable } from 'rxjs';
+
+import { RememberedPlace } from '../../shared/ui/surface/focus-return';
+import { ToastAction } from '../../shared/ui/toast/toast-types';
+import { Toasts } from '../../shared/ui/toast/toasts';
+import { ApiProblem } from '../api/problem';
+import { PendingSaves } from './pending-saves';
+import { SaveEnd } from './tracked-save';
+
+/** What the toast says once it worked. */
+export interface ActionDone {
+  /** "Fan guard archived" */
+  text: string;
+
+  /** The action behind "Undo". */
+  undo?: SaveAction<unknown>;
+}
+
+/** A change without a form: from a menu, a list, or Undo. */
+export interface SaveAction<Result> {
+  /** What it does to what, after "No answer about": "archiving Fan guard". */
+  doing: string;
+
+  /** "Fan guard isn’t archived.", "Couldn’t undo this." The reason follows it. */
+  notDone: string;
+
+  send: (idempotencyKey: string) => Observable<Result>;
+
+  /**
+   * It worked: refresh what is on screen and say what the toast says, or nothing when the new state
+   * shows it. The result is null when only the look-up knows that it worked.
+   */
+  done: (result: Result | null) => ActionDone | void;
+
+  /** Nothing was changed. The toast says it already. */
+  refused?: (problem: ApiProblem) => void;
+
+  /** Instead of "Try again", such as "Open Activity" after an Undo. */
+  refusedAction?: ToastAction;
+
+  /** The item it is about, for the focus. See `ToastOptions`. */
+  about?: HTMLElement | RememberedPlace;
+}
+
+/** What is known when the first try is over. */
+export type ActionOutcome = 'done' | 'refused' | 'no_answer';
+
+/**
+ * Runs actions without a form, each with a key of its own, and reports them in toasts: P8.2 when it
+ * worked, P8.4 or P8.5 when the server said no, and P8.13 while nobody knows. An action on several
+ * items is one action: one request with the list, whose answer `readItemAnswers` can read.
+ */
+@Injectable({ providedIn: 'root' })
+export class SaveActions {
+  private readonly pending = inject(PendingSaves);
+
+  private readonly toasts = inject(Toasts);
+
+  async run<Result>(action: SaveAction<Result>): Promise<ActionOutcome> {
+    const save = this.pending.start<Result>({ send: action.send });
+    const end = await save.send();
+
+    if (end) {
+      return this.report(action, end, null);
+    }
+
+    const toastId = this.toasts.noAnswer(`No answer about ${action.doing}. It may have worked.`, {
+      action: {
+        label: 'Check again',
+        staysOpen: true,
+        run: () => this.pending.lookUp(save),
+      },
+      about: action.about,
+    });
+
+    void save.ended.then((later) => this.report(action, later, toastId));
+
+    return 'no_answer';
+  }
+
+  /** `toastId` is the "No answer" that this result takes the place of. */
+  private report<Result>(
+    action: SaveAction<Result>,
+    end: SaveEnd<Result>,
+    toastId: number | null,
+  ): ActionOutcome {
+    const { about } = action;
+
+    if (end.kind === 'refused' || end.kind === 'closed') {
+      this.toasts.error(`${action.notDone} ${end.problem.detail}`, {
+        action: action.refusedAction ?? { label: 'Try again', run: () => void this.run(action) },
+        about,
+        inPlaceOf: toastId,
+      });
+      action.refused?.(end.problem);
+
+      return 'refused';
+    }
+
+    const done = action.done(end.kind === 'done' ? end.saved : null);
+    const undo = done?.undo;
+
+    if (done) {
+      this.toasts.success(done.text, {
+        action: undo && { label: 'Undo', run: () => void this.run(undo) },
+        about,
+        inPlaceOf: toastId,
+      });
+    } else if (toastId !== null) {
+      this.toasts.close(toastId);
+    }
+
+    return 'done';
+  }
+}

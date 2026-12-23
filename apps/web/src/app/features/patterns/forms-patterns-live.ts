@@ -1,8 +1,10 @@
-import { Component, computed, signal } from '@angular/core';
+import { Component, Injectable, computed, inject, signal } from '@angular/core';
 import { FormField } from '@angular/forms/signals';
-import { NEVER, Observable, delay, of, throwError } from 'rxjs';
+import { Observable, delay, of, throwError } from 'rxjs';
 
 import { ApiProblem } from '../../core/api/problem';
+import { PendingSaves } from '../../core/saves/pending-saves';
+import { SaveOutcome, SaveOutcomes } from '../../core/saves/save-outcomes';
 import { Button } from '../../shared/ui/button/button';
 import {
   ChangedElsewhereNote,
@@ -33,9 +35,37 @@ interface SpoolValues {
   notes: string;
 }
 
-type Answer = 'works' | 'silent' | 'changed';
+type Answer = 'works' | 'lost' | 'silent' | 'refused' | 'changed';
 
 const ANSWER_AFTER_MS = 800;
+
+const LOOK_UP_AFTER_MS = 4_000;
+
+const NO_ANSWER = new ApiProblem({
+  kind: 'unreachable',
+  status: 0,
+  code: 'unreachable',
+  detail: '',
+});
+
+const DISK_FULL = new ApiProblem({
+  kind: 'problem',
+  status: 507,
+  code: 'disk_full',
+  detail: 'The server’s disk is full.',
+});
+
+/** Knows which keys were saved, and takes its time to say so. */
+@Injectable()
+class PretendServer {
+  readonly saved = new Map<string, CurrentRecord<SpoolValues>>();
+
+  read(key: string): Observable<SaveOutcome> {
+    const state = this.saved.has(key) ? 'done' : 'closed';
+
+    return of<SaveOutcome>({ state, result: {} }).pipe(delay(LOOK_UP_AFTER_MS));
+  }
+}
 
 /** One working form with a pretend server, to try the keys, the focus and the questions. */
 @Component({
@@ -56,15 +86,21 @@ const ANSWER_AFTER_MS = 800;
     TextField,
   ],
   templateUrl: './forms-patterns-live.html',
+  // Its own, so that no look-up of this example leaves the page.
+  providers: [PendingSaves, PretendServer, { provide: SaveOutcomes, useExisting: PretendServer }],
 })
 export class FormsPatternsLive {
   protected readonly answers: Choice<Answer>[] = [
     { value: 'works', text: 'Saves' },
-    { value: 'silent', text: 'Doesn’t answer' },
+    { value: 'lost', text: 'Saves, answer lost' },
+    { value: 'silent', text: 'Never gets it' },
+    { value: 'refused', text: 'Says no' },
     { value: 'changed', text: 'Has a newer version' },
   ];
 
   protected readonly answer = signal<Answer | null>('works');
+
+  private readonly server = inject(PretendServer);
 
   private record: CurrentRecord<SpoolValues> = {
     values: { name: 'Black E', weight: '1214.00', notes: '' },
@@ -92,15 +128,33 @@ export class FormsPatternsLive {
       lengthRule(path.notes);
     },
     send: (request) => this.send(request),
+    readStored: () => of(this.record),
     readCurrent: () => of(this.record),
+    // The pretend server is gone with the page, so nothing goes on after it.
+    whenClosed: {
+      name: ({ name }) => name,
+      about: 'Example spool',
+      reopen: () => undefined,
+      saved: () => undefined,
+    },
     readSaved: (saved) => saved,
   });
 
   protected readonly unchanged = computed(() => !this.form.changed());
 
   private send(request: SaveRequest<SpoolValues>): Observable<CurrentRecord<SpoolValues>> {
+    const known = this.server.saved.get(request.idempotencyKey);
+
+    if (known) {
+      return of(known);
+    }
+
     if (this.answer() === 'silent') {
-      return NEVER;
+      return throwError(() => NO_ANSWER);
+    }
+
+    if (this.answer() === 'refused') {
+      return throwError(() => DISK_FULL);
     }
 
     if (this.answer() === 'changed') {
@@ -129,6 +183,10 @@ export class FormsPatternsLive {
       changedAt: null,
     };
 
-    return of(this.record).pipe(delay(ANSWER_AFTER_MS));
+    this.server.saved.set(request.idempotencyKey, this.record);
+
+    return this.answer() === 'lost'
+      ? throwError(() => NO_ANSWER)
+      : of(this.record).pipe(delay(ANSWER_AFTER_MS));
   }
 }

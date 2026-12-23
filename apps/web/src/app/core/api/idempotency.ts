@@ -1,13 +1,11 @@
-import { Observable, defer, tap } from 'rxjs';
-
 import { randomId } from './random-id';
 
 /**
- * One thing the owner wants to happen, such as saving one weigh-in. A retry sends the same
- * `Idempotency-Key`; a changed request or a new intent after success gets a new one.
- * Keep one instance per form or button.
+ * The `Idempotency-Key` of one form or button. The same request keeps its key, another request gets
+ * a new one: a key never goes out with other values. Call `reset` when the result of the request is
+ * known.
  */
-export class UserIntent {
+export class RequestKey {
   private key: string | null = null;
 
   private fingerprint: string | null = null;
@@ -23,27 +21,22 @@ export class UserIntent {
     return this.key;
   }
 
-  /** The next request is a new intent, even when it looks the same. */
+  /** Goes on with a key from before, such as from a draft. */
+  restore(key: string, request: unknown): void {
+    this.key = key;
+    this.fingerprint = stableJson(request);
+  }
+
+  /** The next request is a new one, even when it looks the same. */
   reset(): void {
     this.key = null;
     this.fingerprint = null;
   }
+}
 
-  /** Wraps one attempt. A failure keeps the key, so that retrying cannot do the work twice. */
-  run<Result>(request: unknown, send: (key: string) => Observable<Result>): Observable<Result> {
-    return defer(() => {
-      const key = this.keyFor(request);
-
-      return send(key).pipe(
-        tap(() => {
-          // A newer request may hold the key by now; its retry still needs it.
-          if (this.key === key) {
-            this.reset();
-          }
-        }),
-      );
-    });
-  }
+/** Whether the same request can be sent after it was kept as JSON; a file, for one, is lost. */
+export function survivesJson(request: unknown): boolean {
+  return stableJson(JSON.parse(JSON.stringify(request ?? null))) === stableJson(request);
 }
 
 /** JSON with sorted keys, so that the order in which a form was filled makes no difference. */

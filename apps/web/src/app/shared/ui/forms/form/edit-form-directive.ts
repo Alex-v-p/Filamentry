@@ -47,7 +47,8 @@ export class EditFormDirective implements FormChecks {
 
   readonly attempts = computed(() => this.form().attempts());
 
-  readonly locked = computed(() => this.form().saving());
+  /** Also without an answer: a second try may not go out with other values. */
+  readonly locked = computed(() => this.form().saving() || this.form().noAnswer());
 
   /** The last save found mistakes in a long form. */
   readonly needsSummary = signal(false);
@@ -59,6 +60,8 @@ export class EditFormDirective implements FormChecks {
   private summary: HTMLElement | null = null;
 
   constructor() {
+    this.followLateMistakes();
+
     let attemptsBefore: number | null = null;
 
     effect(() => {
@@ -80,7 +83,7 @@ export class EditFormDirective implements FormChecks {
   }
 
   async save(): Promise<void> {
-    if (this.saveUnavailable()) {
+    if (this.saveUnavailable() && !this.form().noAnswer()) {
       return;
     }
 
@@ -126,6 +129,33 @@ export class EditFormDirective implements FormChecks {
     if (target.matches(FIELD_CONTROLS)) {
       this.form().rememberField(target);
     }
+  }
+
+  /** A look-up found them. The focus only moves when it isn't somewhere else by now. */
+  private followLateMistakes(): void {
+    let before = 0;
+
+    effect(() => {
+      const count = this.form().lateMistakes();
+      const hasNew = count > before;
+
+      before = count;
+
+      if (!hasNew) {
+        return;
+      }
+
+      const focused = document.activeElement;
+      const isHere = !focused || focused === document.body || this.element.contains(focused);
+
+      untracked(() => {
+        if (isHere) {
+          this.showMistakes();
+        } else {
+          this.needsSummary.set(this.isLong());
+        }
+      });
+    });
   }
 
   private isLong(): boolean {

@@ -1,10 +1,10 @@
-import { Component, signal } from '@angular/core';
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { FormField } from '@angular/forms/signals';
 import { of, throwError } from 'rxjs';
 
 import { ApiProblem } from '../../../../core/api/problem';
-import { SessionStore } from '../../../../core/auth/session-store';
+import { fakeSaving } from '../../../../core/saves/save-testing';
 import { FakeSurfaces } from '../fake-surfaces';
 import { TextAreaField } from '../fields/text-area-field';
 import { TextField } from '../fields/text-field';
@@ -62,6 +62,13 @@ class Host {
       }
     },
     send: () => Host.send(),
+    readStored: () => of(null),
+    whenClosed: {
+      name: ({ name }) => name,
+      about: 'Spool',
+      reopen: () => undefined,
+      saved: () => undefined,
+    },
     readCurrent: () => of({ values: Host.current, version: 2, changedAt: null }),
   });
 
@@ -96,10 +103,7 @@ async function setup(keys: readonly (keyof Values)[]) {
 describe('EditFormDirective', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [
-        { provide: SessionStore, useValue: { state: signal('signed_in') } },
-        { provide: FORM_SURFACES, useExisting: FakeSurfaces },
-      ],
+      providers: [...fakeSaving().providers, { provide: FORM_SURFACES, useExisting: FakeSurfaces }],
     });
   });
 

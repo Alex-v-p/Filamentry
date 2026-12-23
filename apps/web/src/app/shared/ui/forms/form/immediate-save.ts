@@ -1,18 +1,41 @@
-import { DestroyRef, Signal, computed, inject, linkedSignal, signal } from '@angular/core';
-import { Observable, take } from 'rxjs';
+import {
+  DestroyRef,
+  Signal,
+  computed,
+  inject,
+  linkedSignal,
+  signal,
+  untracked,
+} from '@angular/core';
+import { Observable, defer, firstValueFrom } from 'rxjs';
 
-import { UserIntent } from '../../../../core/api/idempotency';
 import { ApiProblem } from '../../../../core/api/problem';
-import { withAnswerLimit } from './answer-limit';
+import { withAnswerLimit } from '../../../../core/saves/answer-limit';
+import { PendingSaves } from '../../../../core/saves/pending-saves';
+import { isStale } from '../../../../core/saves/save-rules';
+import { SaveEnd } from '../../../../core/saves/tracked-save';
+import { Toasts } from '../../toast/toasts';
 
 const SEND_AFTER_MS = 300;
 
-export type ImmediateSaveStatus = 'idle' | 'saving' | 'saved' | 'failed';
+/** `checking`: no answer, so the app looks up what is saved. */
+export type ImmediateSaveStatus = 'idle' | 'saving' | 'checking' | 'saved' | 'failed';
 
 export interface ImmediateSaveOptions<State> {
+  /** What it is, for a message after the page was left: "Suggest tags". */
+  name: string;
+
   /** Reads the state the server last told us. */
   current: () => State;
+
   send: (state: State, idempotencyKey: string) => Observable<unknown>;
+
+  /**
+   * For a record with a version: reads it again, so that the next `send` uses that version. Used
+   * after a save without an answer, and for "Show newest".
+   */
+  readNewest?: () => Observable<State>;
+
   same?: (first: State, second: State) => boolean;
 }
 
@@ -26,14 +49,17 @@ export interface ImmediateSave<State> {
 
 /**
  * For a switch, star or tag, which save without a button (P7.11). The change shows at once. Of
- * quick taps in a row only the last state is sent, 300 ms after it; when that fails the control
- * goes back to the state the server has. Call in an injection context.
+ * quick taps in a row only the last state is sent, 300 ms after it.
+ *
+ * The server says no: the control goes back. No answer: it stays as it was set until the look-up
+ * knows; what is tapped meanwhile is sent after that. Call in an injection context.
  */
 export function createImmediateSave<State>(
   options: ImmediateSaveOptions<State>,
 ): ImmediateSave<State> {
   const same = options.same ?? Object.is;
-  const intent = new UserIntent();
+  const toasts = inject(Toasts);
+  const pending = inject(PendingSaves);
   const confirmed = linkedSignal(options.current);
   const wanted = signal<{ state: State } | null>(null);
   const status = signal<ImmediateSaveStatus>('idle');
@@ -41,75 +67,138 @@ export function createImmediateSave<State>(
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let isSending = false;
-
-  // After a request without an answer the server may have either state.
-  let isUncertain = false;
+  let isLeft = false;
 
   const finish = (result: ImmediateSaveStatus) => {
     wanted.set(null);
     status.set(result);
   };
 
-  const sendWanted = () => {
+  const readNewest = async () => {
+    if (!options.readNewest) {
+      return;
+    }
+
+    try {
+      confirmed.set(await firstValueFrom(withAnswerLimit(defer(options.readNewest))));
+    } catch {
+      // What the save itself told is still right.
+    }
+  };
+
+  const showNewest = async () => {
+    await readNewest();
+
+    if (!isSending && timer === undefined) {
+      finish('idle');
+      problem.set(null);
+    }
+  };
+
+  /** Nothing was saved, so the control goes back and says why. */
+  const takeBack = (target: { state: State }, refusal: ApiProblem) => {
+    // The control follows the server again.
+    finish('failed');
+
+    if (isStale(refusal) && options.readNewest) {
+      status.set('idle');
+      toasts.error('Changed on another device', {
+        action: { label: 'Show newest', run: showNewest },
+      });
+      return;
+    }
+
+    problem.set(refusal);
+
+    if (isLeft) {
+      // There is no control any more to say it.
+      toasts.error(`${options.name} isn’t saved. ${refusal.detail}`, {
+        action: { label: 'Try again', run: () => set(target.state) },
+      });
+    }
+  };
+
+  const settle = async (
+    target: { state: State },
+    end: SaveEnd<unknown>,
+    wasUnanswered: boolean,
+  ) => {
+    const isSaved = end.kind === 'done' || end.kind === 'removed';
+
+    if (isSaved) {
+      confirmed.set(target.state);
+    }
+
+    // So that the next change isn't refused because of this one.
+    if (wasUnanswered) {
+      await readNewest();
+    }
+
+    isSending = false;
+
+    if (untracked(wanted) !== target) {
+      // Tapped again meanwhile: that is the state that counts.
+      status.set('saving');
+
+      if (timer === undefined) {
+        void sendWanted();
+      }
+    } else if (isSaved) {
+      finish('saved');
+    } else {
+      takeBack(target, end.problem);
+    }
+  };
+
+  async function sendWanted(): Promise<void> {
     timer = undefined;
 
-    const target = wanted();
+    const target = untracked(wanted);
 
     // One request at a time, so that a slow older answer can't win.
     if (!target || isSending) {
       return;
     }
 
-    if (!isUncertain && same(target.state, confirmed())) {
+    if (same(target.state, untracked(confirmed))) {
       finish('idle');
       return;
     }
 
     isSending = true;
 
-    const settle = (after: () => void) => {
-      isSending = false;
+    const save = pending.start({ send: (key) => options.send(target.state, key) });
+    const end = await save.send();
 
-      const isLatest = wanted() === target;
+    if (end) {
+      await settle(target, end, false);
+      return;
+    }
 
-      after();
+    status.set('checking');
+    await settle(target, await save.ended, true);
+  }
 
-      if (!isLatest && timer === undefined) {
-        sendWanted();
-      }
-    };
+  function set(state: State): void {
+    wanted.set({ state });
+    problem.set(null);
+    status.update((current) => (isSending && current === 'checking' ? current : 'saving'));
+    clearTimeout(timer);
 
-    intent
-      .run(target.state, (key) => withAnswerLimit(options.send(target.state, key)).pipe(take(1)))
-      .subscribe({
-        complete: () =>
-          settle(() => {
-            confirmed.set(target.state);
-            isUncertain = false;
-
-            if (wanted() === target) {
-              finish('saved');
-            }
-          }),
-        error: (error: unknown) =>
-          settle(() => {
-            const failure = ApiProblem.from(error);
-
-            isUncertain ||= failure.isConnectionProblem;
-
-            if (wanted() === target) {
-              problem.set(failure);
-              finish('failed');
-            }
-          }),
-      });
-  };
+    if (isLeft) {
+      void sendWanted();
+    } else {
+      timer = setTimeout(() => void sendWanted(), SEND_AFTER_MS);
+    }
+  }
 
   inject(DestroyRef).onDestroy(() => {
+    isLeft = true;
+
     // Leaving the page within the 300 ms must not lose the change.
     if (timer !== undefined) {
       clearTimeout(timer);
-      sendWanted();
+      void sendWanted();
     }
   });
 
@@ -121,12 +210,6 @@ export function createImmediateSave<State>(
     }),
     status: status.asReadonly(),
     problem: problem.asReadonly(),
-    set: (state) => {
-      wanted.set({ state });
-      problem.set(null);
-      status.set('saving');
-      clearTimeout(timer);
-      timer = setTimeout(sendWanted, SEND_AFTER_MS);
-    },
+    set,
   };
 }

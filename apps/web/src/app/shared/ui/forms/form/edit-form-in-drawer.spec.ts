@@ -4,6 +4,7 @@ import { of } from 'rxjs';
 
 import { SurfaceFrame, Surfaces, UnsavedChanges } from '../../surface';
 import { cleanUpPage, find, openPanes, setUpSurfaces, settle } from '../../surface/surface-testing';
+import { ConflictDialog } from './conflict-dialog';
 import { createEditForm } from './edit-form';
 
 const NAME = { name: 'Black E' };
@@ -25,6 +26,13 @@ class EditDrawer {
     record: { values: NAME, version: 1 },
     fields: { name: { label: 'Name', noun: 'the name' } },
     send: () => of(NAME),
+    readStored: () => of(NAME),
+    whenClosed: {
+      name: ({ name }) => name,
+      about: 'Spool',
+      reopen: () => undefined,
+      saved: () => undefined,
+    },
     readCurrent: () => of({ values: NAME, version: 1, changedAt: null }),
   });
 
@@ -79,5 +87,28 @@ describe('an edit form in a drawer', () => {
 
     expect(ref.isOpen()).toBe(true);
     expect(find('[data-surface-keep]')).toBeTruthy();
+  });
+});
+
+describe('the question about a newer version, in a dialog', () => {
+  afterEach(cleanUpPage);
+
+  it('starts on its title, so that a second Enter chooses nothing', async () => {
+    await onChangedDrawer();
+
+    const { form } = opened;
+
+    form.refresh({ values: { name: 'Theirs' }, version: 2, changedAt: null });
+    form.showChangedElsewhere();
+    TestBed.inject(Surfaces).open(ConflictDialog, {
+      kind: 'dialog',
+      title: 'This spool changed on another device',
+      data: { what: 'The spool', form },
+      keepsBelow: true,
+    });
+    await settle();
+    await settle();
+
+    expect(document.activeElement?.textContent).toContain('This spool changed on another device');
   });
 });

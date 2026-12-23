@@ -39,9 +39,6 @@ export interface MergeInput<Model> {
   base: Model;
   mine: Model;
   theirs: Model;
-
-  /** Sent earlier without an answer: when the other value is this one, it was the owner's own. */
-  unconfirmed?: Model | null;
 }
 
 export function keysOf<Model>(fields: FieldDescriptions<Model>): (keyof Model & string)[] {
@@ -95,15 +92,14 @@ export function isNewerVersion(version: number | null, than: number | null): boo
 /** Combines what only one side changed; what both changed differently is left to the owner. */
 export function mergeChanges<Model>(
   fields: FieldDescriptions<Model>,
-  { base, mine, theirs, unconfirmed }: MergeInput<Model>,
+  { base, mine, theirs }: MergeInput<Model>,
 ): { merged: Model; conflicts: FieldConflict<Model>[] } {
   const merged = { ...theirs };
   const conflicts: FieldConflict<Model>[] = [];
 
   for (const key of keysOf(fields)) {
     const isMineChanged = !isSame(fields, key, mine, base);
-    const isOwnEarlierSave = !!unconfirmed && isSame(fields, key, theirs, unconfirmed);
-    const isTheirsChanged = !isSame(fields, key, theirs, base) && !isOwnEarlierSave;
+    const isTheirsChanged = !isSame(fields, key, theirs, base);
 
     if (!isMineChanged) {
       continue;
