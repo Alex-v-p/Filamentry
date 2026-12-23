@@ -1,28 +1,34 @@
-"""Parts of a model: adding, naming, ordering, archiving, merging and splitting."""
+"""Parts of a model: adding, naming, ordering and archiving."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import PurePosixPath
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import Actor
+from filamentry.activity.contracts import CHANGED_SINCE, Actor
+from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
+from filamentry.library import history_text
 from filamentry.library.contracts import NewPart, PartInfo, PartKind
+from filamentry.library.history_text import FieldChange, Words
 from filamentry.library.indexing import reindex
 from filamentry.library.models import Model, ModelFile, Part, Revision
 from filamentry.library.records import (
     active_parts,
     get_model,
-    get_part,
     lock_part,
     log,
-    owner_name,
+    model_item,
+    named_part,
+    part_item,
 )
 from filamentry.library.standings import load_standings, revision_ref
 from filamentry.library.text import clean_label
+from filamentry.library.undo_values import model_value, part_revisions, part_value, parts_joined
 
 
 def _check_quantity(quantity: int) -> None:
@@ -30,7 +36,7 @@ def _check_quantity(quantity: int) -> None:
         raise InvalidInputError("A model needs at least one of each part.")
 
 
-def _check_name_is_free(session: Session, model_id: UUID, name: str, own_id: UUID | None) -> None:
+def check_name_is_free(session: Session, model_id: UUID, name: str, own_id: UUID | None) -> None:
     names = session.execute(
         select(Part.id, Part.name).where(Part.model_id == model_id, Part.name.is_not(None))
     ).all()
@@ -60,22 +66,92 @@ def suggest_first_part_name(session: Session, model_id: UUID) -> str:
     return PurePosixPath(file_name).stem if file_name else model.name
 
 
-def _next_position(session: Session, model_id: UUID) -> int:
+def next_position(session: Session, model_id: UUID) -> int:
     last = session.scalar(select(func.max(Part.position)).where(Part.model_id == model_id))
 
     return 0 if last is None else last + 1
 
 
-def _log_added(session: Session, actor: Actor, model: Model, part: Part) -> None:
+def _log_added(
+    session: Session, actor: Actor, model: Model, part: Part, first_part: Part | None
+) -> None:
+    """``first_part`` got its name in the same save, so that belongs to this entry."""
+    item = part_item(model, part)
+    first_item = part_item(model, first_part) if first_part else None
+    changes = {"name": change(None, part.name), "quantity": change(None, part.quantity)}
+    changed_values = [part_value(part.id, "archived")]
+    undo_also_needs = [part_revisions(part.id)]
+
+    if first_part is not None:
+        changes["first_part_name"] = change(None, first_part.name)
+        changed_values.append(part_value(first_part.id, "name"))
+        undo_also_needs.append(parts_joined(model.id))
+
+    words = history_text.part_added(model_item(model), item, first_item)
     log(
         session,
         actor,
         "part.added",
-        "part",
-        part.id,
-        f"Added part “{part.name}” to “{model.name}”",
-        label=owner_name(model, part),
+        item,
+        words.sentence,
+        words.detail,
+        models=[model_item(model)],
+        items=[item, *([first_item] if first_item else [])],
+        changes=changes,
+        changed_values=changed_values,
+        undo_also_needs=undo_also_needs,
+        ends_undo={parts_joined(model.id): CHANGED_SINCE},
     )
+
+
+def _take_over_placeholder(
+    session: Session, actor: Actor, model: Model, part: Part, name: str, new: NewPart
+) -> None:
+    """Turns the unnamed part of a model without revisions into the part that is added.
+
+    An undo makes it the placeholder again instead of archiving it: a model keeps one part.
+    """
+    placeholder = {"quantity": part.quantity, "kind": str(part.kind)}
+    changes = {"name": change(None, name)}
+
+    if new.quantity != part.quantity:
+        changes["quantity"] = change(part.quantity, new.quantity)
+
+    if new.kind != part.kind:
+        changes["kind"] = change(str(part.kind), str(new.kind))
+
+    part.name = name
+    part.quantity = new.quantity
+    part.kind = new.kind
+    unchanged = [field for field in ("quantity", "kind", "archived") if field not in changes]
+    item = part_item(model, part)
+    words = history_text.part_added(model_item(model), item, None)
+    log(
+        session,
+        actor,
+        "part.added",
+        item,
+        words.sentence,
+        words.detail,
+        models=[model_item(model)],
+        items=[item],
+        changes=changes,
+        facts={"placeholder": placeholder},
+        changed_values=[part_value(part.id, field) for field in changes],
+        undo_also_needs=[
+            *[part_value(part.id, field) for field in unchanged],
+            part_revisions(part.id),
+            parts_joined(model.id),
+        ],
+    )
+
+
+def name_first_part(session: Session, part: Part, name: str) -> None:
+    """Without an entry of its own: it is a step of adding or splitting off another part."""
+    name = clean_label(name, "A part name")
+    check_name_is_free(session, part.model_id, name, part.id)
+    part.name = name
+    session.flush()
 
 
 def add_part(session: Session, actor: Actor, new: NewPart) -> UUID:
@@ -102,11 +178,8 @@ def add_part(session: Session, actor: Actor, new: NewPart) -> UUID:
     )
 
     if unnamed is not None and is_placeholder:
-        _check_name_is_free(session, model.id, name, unnamed.id)
-        unnamed.name = name
-        unnamed.quantity = new.quantity
-        unnamed.kind = new.kind
-        _log_added(session, actor, model, unnamed)
+        check_name_is_free(session, model.id, name, unnamed.id)
+        _take_over_placeholder(session, actor, model, unnamed, name, new)
         reindex(session, model.id)
 
         return unnamed.id
@@ -125,19 +198,19 @@ def add_part(session: Session, actor: Actor, new: NewPart) -> UUID:
         if new.first_part_name.strip().casefold() == name.casefold():
             raise ConflictError("The two parts need different names.", code="name_taken")
 
-        rename_part(session, actor, unnamed.id, new.first_part_name)
+        name_first_part(session, unnamed, new.first_part_name)
 
-    _check_name_is_free(session, model.id, name, None)
+    check_name_is_free(session, model.id, name, None)
     part = Part(
         model_id=model.id,
         name=name,
         quantity=new.quantity,
         kind=new.kind,
-        position=_next_position(session, model.id),
+        position=next_position(session, model.id),
     )
     session.add(part)
     session.flush()
-    _log_added(session, actor, model, part)
+    _log_added(session, actor, model, part, first_part=unnamed)
     reindex(session, model.id)
 
     return part.id
@@ -165,23 +238,24 @@ def update_part(
     if version is not None:
         part.check_version(version)
 
-    changes: dict[str, dict[str, object]] = {}
+    old_name = part.name
+    changes: dict[str, dict[str, Any]] = {}
 
     if name is not None:
         name = clean_label(name, "A part name")
-        _check_name_is_free(session, model.id, name, part.id)
+        check_name_is_free(session, model.id, name, part.id)
 
         if name != part.name:
-            changes["name"] = {"from": part.name, "to": name}
+            changes["name"] = change(part.name, name)
             part.name = name
 
     if quantity is not None and quantity != part.quantity:
         _check_quantity(quantity)
-        changes["quantity"] = {"from": part.quantity, "to": quantity}
+        changes["quantity"] = change(part.quantity, quantity)
         part.quantity = quantity
 
     if kind is not None and kind != part.kind:
-        changes["kind"] = {"from": part.kind, "to": kind}
+        changes["kind"] = change(str(part.kind), str(kind))
         part.kind = kind
 
     if archived is not None and archived != (part.archived_at is not None):
@@ -191,24 +265,76 @@ def update_part(
         if archived and [other.id for other in active_parts(session, model.id)] == [part.id]:
             raise ConflictError("A model keeps at least one part.", code="last_part")
 
-        changes["archived"] = {"from": not archived, "to": archived}
+        changes["archived"] = change(not archived, archived)
         part.archived_at = utc_now() if archived else None
 
     if not changes:
         return
 
+    got_first_name = "name" in changes and old_name is None
+    is_back = "archived" in changes and not archived
+    words = _update_words(model, part, old_name, changes)
     log(
         session,
         actor,
         "part.updated",
-        "part",
-        part.id,
-        # A simple model never mentions its part.
-        f"Changed a part of “{model.name}”" if part.name else f"Changed “{model.name}”",
-        label=owner_name(model, part),
+        part_item(model, part),
+        words.sentence,
+        words.detail,
+        in_model=words.in_model,
+        models=[model_item(model)],
+        items=[part_item(model, part)],
         changes=changes,
+        changed_values=[part_value(part.id, field) for field in changes],
+        undo_also_needs=[parts_joined(model.id)] if got_first_name else [],
+        ends_undo={parts_joined(model.id): CHANGED_SINCE} if is_back else {},
     )
     reindex(session, model.id)
+
+
+def _update_words(
+    model: Model, part: Part, old_name: str | None, changes: Mapping[str, Mapping[str, Any]]
+) -> Words:
+    item = part_item(model, part)
+    owner = history_text.piece(model_item(model), named_part(model, part))
+
+    if len(changes) > 1:
+        in_words = [_in_words(field, values) for field, values in changes.items()]
+
+        return history_text.part_details_changed(owner, in_words)
+
+    ((field, values),) = changes.items()
+
+    if field == "name":
+        return history_text.part_renamed(model_item(model), item, old_name)
+
+    if field == "archived":
+        return history_text.part_archived(model_item(model), item, values["to"])
+
+    if field == "quantity":
+        # A simple model never mentions its part, so there the model is what is needed.
+        shown = item if part.name else model_item(model)
+
+        return history_text.part_quantity_changed(shown, _in_words(field, values))
+
+    return history_text.part_kind_changed(owner, _in_words(field, values))
+
+
+def _in_words(field: str, values: Mapping[str, Any]) -> FieldChange:
+    old, new = values["from"], values["to"]
+
+    if field == "quantity":
+        return FieldChange("number needed", str(old), str(new))
+
+    if field == "kind":
+        kinds = history_text.KIND_WORDS
+
+        return FieldChange("kind", kinds[PartKind(old)], kinds[PartKind(new)])
+
+    if field == "archived":
+        return FieldChange("removed", "Yes" if old else "No", "yes" if new else "no")
+
+    return FieldChange(field, old, new)
 
 
 def reorder_parts(session: Session, actor: Actor, model_id: UUID, part_ids: Sequence[UUID]) -> None:
@@ -224,158 +350,23 @@ def reorder_parts(session: Session, actor: Actor, model_id: UUID, part_ids: Sequ
     for position, part_id in enumerate(part_ids):
         parts[part_id].position = position
 
+    item = model_item(model)
+    in_new_order = [part_item(model, parts[part_id]) for part_id in part_ids]
+    words = history_text.parts_reordered(item, in_new_order)
     log(
         session,
         actor,
         "part.reordered",
-        "model",
-        model.id,
-        f"Changed the order of the parts of “{model.name}”",
-        label=model.name,
-    )
-
-
-def _move_revisions(
-    session: Session, revisions: Sequence[Revision], target: Part, source_name: str | None
-) -> dict[str, dict[str, object]]:
-    """Moves revisions with their files, verdicts and prints, which all hang on the revision.
-
-    Returns the history of what else changed on the way: new labels and lost preferences.
-    """
-    in_target = session.scalars(select(Revision).where(Revision.part_id == target.id)).all()
-    labels = {revision.label for revision in in_target}
-    has_preferred = any(revision.preferred_at for revision in in_target)
-    old_labels: dict[str, str] = {}
-    new_labels: dict[str, str] = {}
-    unpreferred: list[str] = []
-
-    for revision in revisions:
-        if revision.label in labels:
-            old_labels[str(revision.id)] = revision.label
-            suffix = f" ({source_name or 'merged'})"
-
-            while revision.label in labels:
-                revision.label += suffix
-
-            new_labels[str(revision.id)] = revision.label
-
-        if has_preferred and revision.preferred_at is not None:
-            unpreferred.append(str(revision.id))
-            revision.preferred_at = None
-
-        labels.add(revision.label)
-        revision.part_id = target.id
-        session.flush()
-
-    changes: dict[str, dict[str, object]] = {}
-
-    if new_labels:
-        changes["labels"] = {"from": old_labels, "to": new_labels}
-
-    if unpreferred:
-        changes["preferred"] = {"from": unpreferred, "to": []}
-
-    return changes
-
-
-def merge_parts(session: Session, actor: Actor, part_id: UUID, into_part_id: UUID) -> None:
-    """Moves every revision of one part to another and archives the emptied part."""
-    model, source = lock_part(session, part_id)
-    target = get_part(session, into_part_id)
-    session.refresh(target)
-
-    if source.merged_into_id == target.id:
-        return
-
-    if source.id == target.id or target.model_id != model.id:
-        raise InvalidInputError("Pick another part of the same model.")
-
-    if source.archived_at is not None or target.archived_at is not None:
-        raise ConflictError("Only parts in use can be merged.")
-
-    revisions = session.scalars(
-        select(Revision).where(Revision.part_id == source.id).order_by(Revision.created_at)
-    ).all()
-    moved = [str(revision.id) for revision in revisions]
-    also_changed = _move_revisions(session, revisions, target, source.name)
-    source.archived_at = utc_now()
-    source.merged_into_id = target.id
-    log(
-        session,
-        actor,
-        "part.merged",
-        "part",
-        target.id,
-        f"Merged part “{source.name}” into “{target.name}” of “{model.name}”",
-        label=owner_name(model, target),
+        item,
+        words.sentence,
+        words.detail,
+        models=[item],
+        items=in_new_order,
         changes={
-            "revisions": {"from": str(source.id), "to": str(target.id), "moved": moved},
-            **also_changed,
+            "order": change([str(part_id) for part_id in parts], [str(one) for one in part_ids])
         },
+        changed_values=[model_value(model.id, "part_order")],
     )
-    reindex(session, model.id)
-
-
-def split_part(
-    session: Session,
-    actor: Actor,
-    part_id: UUID,
-    revision_ids: Sequence[UUID],
-    name: str,
-    first_part_name: str | None = None,
-) -> UUID:
-    """Makes a new part out of some revisions of a part."""
-    model, source = lock_part(session, part_id)
-    name = clean_label(name, "A part name")
-
-    if source.name is None:
-        if first_part_name is None:
-            raise ConflictError(
-                "Name the part this model already has before splitting it.",
-                code="name_first_part",
-                context={
-                    "part_id": str(source.id),
-                    "suggested_name": suggest_first_part_name(session, model.id),
-                },
-            )
-
-        rename_part(session, actor, source.id, first_part_name)
-
-    revisions = session.scalars(
-        select(Revision).where(Revision.part_id == source.id, Revision.id.in_(revision_ids))
-    ).all()
-
-    if not revisions or len(revisions) != len(set(revision_ids)):
-        raise InvalidInputError("Pick revisions of this part to move.")
-
-    _check_name_is_free(session, model.id, name, None)
-    part = Part(
-        model_id=model.id,
-        name=name,
-        quantity=source.quantity,
-        kind=source.kind,
-        position=_next_position(session, model.id),
-    )
-    session.add(part)
-    session.flush()
-    moved = [str(revision.id) for revision in revisions]
-    also_changed = _move_revisions(session, revisions, part, source.name)
-    log(
-        session,
-        actor,
-        "part.split",
-        "part",
-        part.id,
-        f"Split part “{name}” off “{source.name}” in “{model.name}”",
-        label=owner_name(model, part),
-        changes={
-            "revisions": {"from": str(source.id), "to": str(part.id), "moved": moved},
-            **also_changed,
-        },
-    )
-    reindex(session, model.id)
-
-    return part.id
 
 
 def parts_of(session: Session, model_id: UUID) -> list[PartInfo]:

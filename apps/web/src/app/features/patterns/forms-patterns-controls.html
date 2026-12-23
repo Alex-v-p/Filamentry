@@ -71,22 +71,24 @@
           <th scope="row">
             Quiet button
             <br />
-            <span class="s m font-normal">Cancel and small extras</span>
+            <span class="s m font-normal">Small extras</span>
           </th>
-          <td><button appButton kind="quiet" class="">Cancel</button></td>
-          <td><button appButton kind="quiet" class="is-hover">Cancel</button></td>
+          <td><button appButton kind="quiet" class="">Stop upload</button></td>
+          <td><button appButton kind="quiet" class="is-hover">Stop upload</button></td>
           <td>
-            <div class="show-focus"><button appButton kind="quiet" class="">Cancel</button></div>
+            <div class="show-focus">
+              <button appButton kind="quiet" class="">Stop upload</button>
+            </div>
           </td>
-          <td><button appButton kind="quiet" class="is-active">Cancel</button></td>
+          <td><button appButton kind="quiet" class="is-active">Stop upload</button></td>
           <td>
             <button appButton kind="quiet" [unavailable]="true" reasonId="why-quiet" class="">
-              Cancel</button
+              Stop upload</button
             ><span class="s m mt-1.5 block" id="why-quiet">Saving, wait a moment</span>
           </td>
           <td>
             <button appButton kind="quiet" [saving]="true" busyText="Stopping" class="">
-              Cancel
+              Stop upload
             </button>
           </td>
           <td><span class="sr">Doesn’t apply</span></td>

@@ -50,6 +50,8 @@ class Incident(IdMixin, TimestampMixin, Base):
     new_since: Mapped[datetime]
     handled_at: Mapped[datetime | None] = mapped_column(index=True)
     answer: Mapped[str | None]
+    # The answer took the dot away, so taking the answer back returns it.
+    handled_by_answer: Mapped[bool] = mapped_column(default=False)
     # When the owner noted how the print ended; such an alert is never "to look at" again.
     result_noted_at: Mapped[datetime | None]
 
@@ -85,3 +87,37 @@ class KindChoice(VersionMixin, TimestampMixin, Base):
     # Both empty on a muted kind: until the owner turns it on again.
     muted_until: Mapped[datetime | None]
     until_attempt_id: Mapped[UUID | None]
+    # ``muted_until`` is a time of the demo recording, not of the real clock.
+    until_on_recording: Mapped[bool] = mapped_column(default=False)
+
+
+class NotedResult(Base):
+    """A print whose result the owner noted, also when no alert said that it ended."""
+
+    __tablename__ = "alerts_noted_results"
+
+    attempt_id: Mapped[UUID] = mapped_column(primary_key=True)
+    noted_at: Mapped[datetime]
+
+
+class PrinterLook(Base):
+    """The last look at a printer, good or not."""
+
+    __tablename__ = "alerts_printer_looks"
+
+    printer_id: Mapped[UUID] = mapped_column(primary_key=True)
+    # How far a recording was read, on its own clock. Empty for a printer on the real clock, which
+    # a demo printer can be too.
+    recorded_at: Mapped[datetime | None]
+    # On the server's clock, with how long after it the next look was planned.
+    looked_at: Mapped[datetime]
+    next_look_after_s: Mapped[float]
+
+
+class FinishReference(Base):
+    """The finish of a print that a new one is compared with, so small steps add up."""
+
+    __tablename__ = "alerts_finish_references"
+
+    attempt_id: Mapped[UUID] = mapped_column(primary_key=True)
+    finish_at: Mapped[datetime]

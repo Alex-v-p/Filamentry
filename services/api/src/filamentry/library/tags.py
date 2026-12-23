@@ -9,46 +9,43 @@ from sqlalchemy import and_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import Actor, ActorType
+from filamentry.activity.contracts import APP, ActivityOutcome, Actor, ActorType
+from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
-from filamentry.library.contracts import TagAppliedBy, TagState, TagSuggestion
+from filamentry.library import history_text
+from filamentry.library.contracts import (
+    SuggestionOrigin,
+    TagAppliedBy,
+    TagState,
+    TagSuggestion,
+)
 from filamentry.library.indexing import VISIBLE_TAG_STATES, reindex
 from filamentry.library.models import Model, Tag, TagProposal
-from filamentry.library.records import get_model, log
+from filamentry.library.records import get_model, model_item
+from filamentry.library.tag_history import (
+    TagChange,
+    TagsChange,
+    find_tag,
+    known_tag,
+    log_rejected,
+    log_tag,
+    log_turned_down,
+    snapshot,
+    tag_change,
+    visible_labels,
+)
 from filamentry.library.text import clean_label, fold
 
 
-def _find(session: Session, model_id: UUID, key: str) -> Tag | None:
-    return session.scalar(select(Tag).where(Tag.model_id == model_id, Tag.key == key))
-
-
-def _log_tag(
-    session: Session, actor: Actor, action: str, model: Model, tag: Tag, previous: str | None
-) -> None:
-    log(
-        session,
-        actor,
-        f"tag.{action}",
-        "model",
-        model.id,
-        f"Tag “{tag.label}” {action} on “{model.name}”",
-        label=model.name,
-        changes={"tag": {"from": previous, "to": tag.state, "label": tag.label}},
-        ai=(
-            {"proposal_id": str(tag.proposal_id), "origin": tag.origin} if tag.proposal_id else None
-        ),
-    )
-
-
-def _add(session: Session, actor: Actor, model: Model, label: str) -> bool:
+def _add(session: Session, model: Model, label: str) -> TagChange | None:
     label = clean_label(label, "A tag")
-    tag = _find(session, model.id, fold(label))
+    tag = find_tag(session, model.id, fold(label))
 
     if tag is not None and tag.state in VISIBLE_TAG_STATES:
-        return False
+        return None
 
-    previous = tag.state if tag else None
+    before = snapshot(tag)
 
     if tag is None:
         tag = Tag(model_id=model.id, key=fold(label))
@@ -60,51 +57,97 @@ def _add(session: Session, actor: Actor, model: Model, label: str) -> bool:
     tag.origin = None
     tag.applied_by = None
     tag.owner_changed_at = utc_now()
-    _log_tag(session, actor, "added", model, tag, previous)
 
-    return True
+    return tag_change(tag, before)
 
 
-def _remove(session: Session, actor: Actor, model: Model, label: str) -> bool:
-    tag = _find(session, model.id, fold(label))
+def _remove(session: Session, model: Model, label: str) -> TagChange | None:
+    tag = find_tag(session, model.id, fold(label))
 
     if tag is None or tag.state == TagState.REJECTED:
-        return False
+        return None
 
-    previous = tag.state
+    before = snapshot(tag)
     tag.state = TagState.REJECTED
     tag.applied_by = None
     tag.owner_changed_at = utc_now()
-    _log_tag(session, actor, "removed", model, tag, previous)
 
-    return True
+    return tag_change(tag, before)
 
 
-def change_tags(
-    session: Session, actor: Actor, model_id: UUID, add: Sequence[str], remove: Sequence[str]
-) -> None:
-    """Several tags of one model at once, so that its search index is rebuilt only once."""
-    model = get_model(session, model_id, lock=True)
-    added = [_add(session, actor, model, label) for label in add]
-    removed = [_remove(session, actor, model, label) for label in remove]
+def apply_tags(
+    session: Session, model: Model, add: Sequence[str], remove: Sequence[str]
+) -> TagsChange | None:
+    """Changes several tags of a locked model, or None when it already was so.
 
-    if any(added) or any(removed):
-        reindex(session, model.id)
+    The caller writes the history: one entry for everything it does.
+    """
+    old_labels = visible_labels(session, model.id)
+    added = [changed for label in add if (changed := _add(session, model, label))]
+    removed = [changed for label in remove if (changed := _remove(session, model, label))]
+
+    if not added and not removed:
+        return None
+
+    reindex(session, model.id)
+    # A tag that was added and taken away again in the same request is no news.
+    both = {tag.key for tag in added} & {tag.key for tag in removed}
+
+    return TagsChange(
+        added=[tag for tag in added if tag.key not in both],
+        removed=[tag for tag in removed if tag.key not in both and tag.was_visible],
+        turned_down=[tag for tag in removed if tag.key not in both and not tag.was_visible],
+        old_labels=old_labels,
+        new_labels=visible_labels(session, model.id),
+    )
 
 
 def add_tag(session: Session, actor: Actor, model_id: UUID, label: str) -> None:
     """The owner types a tag. It also overrides an earlier rejection or an open suggestion."""
-    change_tags(session, actor, model_id, add=[label], remove=[])
+    model = get_model(session, model_id, lock=True)
+    changed = apply_tags(session, model, add=[label], remove=[])
+
+    if changed is not None:
+        log_tag(
+            session,
+            actor,
+            "tag.added",
+            model,
+            known_tag(session, model, label),
+            changed.words(model_item(model)),
+            changes=changed.changes(),
+            facts=changed.facts(),
+            can_undo=True,
+        )
 
 
 def remove_tag(session: Session, actor: Actor, model_id: UUID, label: str) -> None:
     """Removes a tag, also one that a proposal put there. It does not come back by itself."""
-    change_tags(session, actor, model_id, add=[], remove=[label])
+    model = get_model(session, model_id, lock=True)
+    changed = apply_tags(session, model, add=[], remove=[label])
+
+    if changed is None:
+        return
+
+    if changed.removed:
+        log_tag(
+            session,
+            actor,
+            "tag.removed",
+            model,
+            known_tag(session, model, label),
+            changed.words(model_item(model)),
+            changes=changed.changes(),
+            facts=changed.facts(),
+            can_undo=True,
+        )
+
+    log_turned_down(session, actor, model, changed)
 
 
 def set_tag_lock(session: Session, actor: Actor, model_id: UUID, label: str, locked: bool) -> None:
     model = get_model(session, model_id, lock=True)
-    tag = _find(session, model.id, fold(label))
+    tag = find_tag(session, model.id, fold(label))
 
     if tag is None or tag.state not in VISIBLE_TAG_STATES:
         raise NotFoundError("This model does not have that tag.")
@@ -112,7 +155,7 @@ def set_tag_lock(session: Session, actor: Actor, model_id: UUID, label: str, loc
     if locked == (tag.state == TagState.LOCKED):
         return
 
-    previous = tag.state
+    before = snapshot(tag)
 
     if locked:
         tag.state = TagState.LOCKED
@@ -120,7 +163,17 @@ def set_tag_lock(session: Session, actor: Actor, model_id: UUID, label: str, loc
         tag.state = TagState.ACCEPTED if tag.proposal_id else TagState.MANUAL
 
     tag.owner_changed_at = utc_now()
-    _log_tag(session, actor, "locked" if locked else "unlocked", model, tag, previous)
+    log_tag(
+        session,
+        actor,
+        "tag.locked" if locked else "tag.unlocked",
+        model,
+        tag,
+        history_text.tag_kept(model_item(model), tag.label, locked),
+        changes={"locked": change(not locked, locked)},
+        facts={tag.key: change(before, snapshot(tag))},
+        can_undo=True,
+    )
 
 
 def is_same_tag(first: str, second: str) -> bool:
@@ -128,10 +181,15 @@ def is_same_tag(first: str, second: str) -> bool:
     return fold(first) == fold(second)
 
 
+def _is_from_ai(origin: str | None) -> bool:
+    return origin in (SuggestionOrigin.AI, SuggestionOrigin.SAMPLE_AI)
+
+
 def suggest_tag(session: Session, suggestion: TagSuggestion) -> bool:
     """Stores a suggestion and returns whether there is something for the owner to decide.
 
     False means the owner already did: the tag is on the model, or he refused or removed it.
+    A suggestion from AI gets its history entry from the AI module, which knows the run behind it.
     """
     model = get_model(session, suggestion.model_id, lock=True)
     label = clean_label(suggestion.tag, "A tag")
@@ -149,7 +207,7 @@ def suggest_tag(session: Session, suggestion: TagSuggestion) -> bool:
     )
 
     # Any row for this tag means it is already there, already proposed or already refused.
-    known = _find(session, model.id, key)
+    known = find_tag(session, model.id, key)
 
     if known is not None:
         return known.state == TagState.SUGGESTED
@@ -164,16 +222,20 @@ def suggest_tag(session: Session, suggestion: TagSuggestion) -> bool:
     )
     session.add(tag)
     session.flush()
-    log(
-        session,
-        Actor(ActorType.AI, suggestion.origin),
-        "tag.suggested",
-        "model",
-        model.id,
-        f"Suggested the tag “{label}” for “{model.name}”",
-        label=model.name,
-        ai={"proposal_id": str(suggestion.proposal_id), "origin": suggestion.origin},
-    )
+
+    if not _is_from_ai(suggestion.origin):
+        log_tag(
+            session,
+            APP,
+            "tag.suggested",
+            model,
+            tag,
+            history_text.tag_suggested(model_item(model), tag.label),
+            changes={},
+            facts={key: change(None, snapshot(tag))},
+            can_undo=False,
+            outcome=ActivityOutcome.PROPOSED,
+        )
 
     return True
 
@@ -240,6 +302,7 @@ def decide_tag(
     *,
     accept: bool,
     spelling: str | None = None,
+    logged_by_ai_module: bool = True,
 ) -> None:
     """Applies a decision on a suggested tag. Repeating it changes nothing.
 
@@ -247,6 +310,9 @@ def decide_tag(
     An AI actor is an automatic acceptance: it only settles a suggestion that is still open.
     Accepting a tag that the owner removed in the meantime is refused. Rejecting always works: it
     closes the suggestion and leaves alone what the owner chose himself.
+
+    A decision on a suggestion from AI is one entry in the history, and the AI module writes it. Who
+    decides without that module says so with ``logged_by_ai_module=False``.
     """
     proposal = session.get(TagProposal, proposal_id)
 
@@ -258,7 +324,7 @@ def decide_tag(
 
     model = get_model(session, proposal.model_id, lock=True)
     session.refresh(proposal)
-    tag = _find(session, model.id, proposal.key)
+    tag = find_tag(session, model.id, proposal.key)
 
     if tag is None:
         raise NotFoundError("This tag suggestion does not exist.")
@@ -291,7 +357,8 @@ def decide_tag(
     if already_so or (not accept and _is_owners_choice(tag, proposal)):
         return
 
-    previous = tag.state
+    before = snapshot(tag)
+    old_labels = visible_labels(session, model.id)
     tag.state = TagState.ACCEPTED if accept else TagState.REJECTED
     tag.proposal_id = proposal.proposal_id
     tag.origin = proposal.origin
@@ -307,5 +374,44 @@ def decide_tag(
     if not automatic:
         tag.owner_changed_at = now
 
-    _log_tag(session, actor, "accepted" if accept else "rejected", model, tag, previous)
     reindex(session, model.id)
+
+    if not (logged_by_ai_module and _is_from_ai(proposal.origin)):
+        _log_decision(session, actor, model, tag, tag_change(tag, before), old_labels)
+
+
+def _log_decision(
+    session: Session,
+    actor: Actor,
+    model: Model,
+    tag: Tag,
+    changed: TagChange,
+    old_labels: Sequence[str],
+) -> None:
+    is_accepted = tag.state == TagState.ACCEPTED
+    facts = {changed.key: change(changed.before, changed.after)}
+
+    if not is_accepted and not changed.was_visible:
+        log_rejected(session, actor, model, tag, facts)
+        return
+
+    # Turning down what was accepted before takes the tag off the model again.
+    tags_change = TagsChange(
+        added=[changed] if is_accepted else [],
+        removed=[] if is_accepted else [changed],
+        turned_down=[],
+        old_labels=old_labels,
+        new_labels=visible_labels(session, model.id),
+    )
+    item = model_item(model)
+    log_tag(
+        session,
+        actor,
+        "tag.accepted" if is_accepted else "tag.removed",
+        model,
+        tag,
+        history_text.tag_accepted(item, tag.label) if is_accepted else tags_change.words(item),
+        changes=tags_change.changes(),
+        facts=facts,
+        can_undo=not is_accepted,
+    )

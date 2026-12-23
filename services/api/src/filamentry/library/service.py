@@ -3,10 +3,9 @@
 The work lives in the files of this module; this is the one door to it.
 """
 
+from filamentry.library.bulk import bulk_collections, bulk_tags
 from filamentry.library.catalogue import (
     ModelDetails,
-    bulk_collections,
-    bulk_tags,
     create_model,
     mark_opened,
     set_archived,
@@ -25,17 +24,21 @@ from filamentry.library.files import (
     store_file,
     stored_file_path,
 )
+from filamentry.library.part_moves import merge_parts, split_part
 from filamentry.library.parts import (
     add_part,
-    merge_parts,
     parts_of,
     rename_part,
     reorder_parts,
-    split_part,
     suggest_first_part_name,
     update_part,
 )
-from filamentry.library.prints import record_imported_print, record_prints
+from filamentry.library.prints import (
+    lock_models_of_prints,
+    record_imported_print,
+    record_prints,
+)
+from filamentry.library.records import recorded_as_demo
 from filamentry.library.revisions import (
     add_older_revision,
     add_revision,
@@ -55,17 +58,23 @@ from filamentry.library.sources import (
     update_source,
 )
 from filamentry.library.tags import (
+    DecidedSuggestion,
+    SuggestionOutcome,
     add_tag,
     decide_tag,
+    decided_suggestions,
     is_same_tag,
     remove_tag,
     set_tag_lock,
     suggest_tag,
 )
+from filamentry.library.undo_values import description_value, revision_unused, tag_value
 
 __all__ = [
+    "DecidedSuggestion",
     "ModelDetails",
     "ModelMatch",
+    "SuggestionOutcome",
     "add_older_revision",
     "add_part",
     "add_revision",
@@ -76,10 +85,13 @@ __all__ = [
     "bulk_tags",
     "create_model",
     "decide_tag",
+    "decided_suggestions",
+    "description_value",
     "find_source",
     "hold_file",
     "is_same_tag",
     "link_only_matches",
+    "lock_models_of_prints",
     "mark_file_missing",
     "mark_opened",
     "merge_parts",
@@ -91,11 +103,13 @@ __all__ = [
     "record_imported_print",
     "record_parse_problem",
     "record_prints",
+    "recorded_as_demo",
     "remove_source",
     "remove_tag",
     "rename_part",
     "reorder_parts",
     "revision_refs",
+    "revision_unused",
     "saved_elsewhere",
     "search",
     "set_archived",
@@ -108,6 +122,7 @@ __all__ = [
     "stored_file_path",
     "suggest_first_part_name",
     "suggest_tag",
+    "tag_value",
     "update_model",
     "update_part",
     "update_revision",

@@ -109,6 +109,7 @@ class PrintRecord(IdMixin, TimestampMixin, Base):
         Index(
             "uq_library_prints_unknown_contents",
             "attempt_id",
+            "model_id",
             unique=True,
             postgresql_where=text("revision_id IS NULL"),
         ),

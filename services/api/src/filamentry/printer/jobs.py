@@ -1,5 +1,7 @@
 """Background work of the printer module."""
 
+import atexit
+
 from filamentry.core.jobs import JobRegistry, LoopTask
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.observer import Observation
@@ -8,6 +10,9 @@ from filamentry.printer.observer import Observation
 def register(registry: JobRegistry) -> None:
     """Observation is a loop, not a job: only the newest look matters."""
     observation = Observation()
+    # A loop hears nothing when the worker stops. This runs after its last round, and frees the
+    # printer's few connection slots at once instead of after the printer's own timeout.
+    atexit.register(observation.close)
     registry.loop(
         LoopTask(
             name="printer-observe",

@@ -13,7 +13,6 @@ from filamentry.core.database import SessionDep
 from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.library import service, views
-from filamentry.library.catalogue import list_collection_names
 from filamentry.library.contracts import (
     FitResult,
     LibraryQuery,
@@ -22,6 +21,7 @@ from filamentry.library.contracts import (
     PrintOutcome,
 )
 from filamentry.library.facets import facets
+from filamentry.library.memberships import list_collection_names
 from filamentry.library.schemas import (
     ArchivedState,
     BulkChange,
@@ -255,7 +255,9 @@ def decide_tag(
         scope=f"library.decide_tag:{proposal_id}",
         key=key,
         request=body,
-        operation=lambda: service.decide_tag(session, OWNER, proposal_id, accept=body.accept),
+        operation=lambda: service.decide_tag(
+            session, OWNER, proposal_id, accept=body.accept, logged_by_ai_module=False
+        ),
     )
 
     return Done(id=proposal_id)

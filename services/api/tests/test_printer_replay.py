@@ -86,7 +86,8 @@ def test_each_step_shows_only_what_is_known_then(
     first, second = attempts_of(session_factory)
     assert (first.state, second.state) == (AttemptState.FAILED, AttemptState.SUCCEEDED)
     assert first.simulated and second.simulated
-    assert first.elapsed_s == 2100 and second.elapsed_s == 1800
+    # The first ended while there was no status, the second was seen from start to end.
+    assert first.elapsed_s is None and second.elapsed_s == 1800
     assert first.usage_lines == [] and not first.usage_confirmed
     assert others.settlements == []
 

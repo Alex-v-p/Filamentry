@@ -14,11 +14,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.activity.contracts import ActivityEvent, Actor, LinkedItem, Wording
+from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.core.quantities import format_decimal
-from filamentry.spools import slots, tares, weighing
+from filamentry.spools import history, history_text, slots, tares, weighing
 from filamentry.spools.administration import (
     NewSpool,
     SpoolDescription,
@@ -26,9 +27,10 @@ from filamentry.spools.administration import (
     SpoolFilter,
     SpoolPreferences,
 )
-from filamentry.spools.contracts import SpoolStock
+from filamentry.spools.contracts import SlotKind, SpoolStock
+from filamentry.spools.history_format import out_of_slot
 from filamentry.spools.inputs import exact_grams, grams_change
-from filamentry.spools.models import CodeCounter, Spool, SpoolSettings, Tare
+from filamentry.spools.models import CodeCounter, SlotInterval, Spool, SpoolSettings, Tare
 from filamentry.spools.stock import (
     SpoolBook,
     current_tares,
@@ -47,6 +49,9 @@ _DESCRIPTION_FIELDS = tuple(field.name for field in fields(SpoolDescription))
 
 # A plan was matched on these, so changing one makes an earlier preview outdated.
 _FIELDS_A_PLAN_USES = {"material", "colour_name", "colour_hex", "brand", "finish", "family"}
+
+# What the history says beside the old and the new value.
+_UNITS = {"price": "€", "bought_net_g": "g"}
 
 _COLOUR_HEX = re.compile(r"#[0-9a-f]{6}")
 _HIGHEST_PRICE = Decimal(10) ** 8
@@ -144,13 +149,15 @@ def add_spool(session: Session, actor: Actor, new: NewSpool) -> UUID:
     spool = Spool(**asdict(description), code=_next_code(session, description), stock_revision=1)
     _save_with_unique_label(session, spool)
 
+    reading = None
+
     if new.tare_g is not None:
         tares.add_tare(session, spool.id, new.tare_g, reason=None)
     if new.reading is not None:
-        weighing.save_reading(session, spool, new.reading)
+        reading = weighing.save_reading(session, spool, new.reading)
 
     net_g = load_book(session, spool.id).balance.net_g
-    amount = "amount unknown" if net_g is None else f"{format_decimal(net_g)} g left"
+    words = history_text.spool_added(actor, spool, reading)
     activity.record(
         session,
         ActivityEvent(
@@ -159,7 +166,9 @@ def add_spool(session: Session, actor: Actor, new: NewSpool) -> UUID:
             target_type="spool",
             target_id=spool.id,
             target_label=spool.label,
-            summary=f"Added {spool.label} ({spool.code}), {amount}.",
+            sentence=words.sentence,
+            detail=words.detail,
+            items=words.items,
             changes={"net_g": grams_change(None, net_g)},
         ),
     )
@@ -192,6 +201,14 @@ def update_spool(
     if changed & _FIELDS_A_PLAN_USES:
         mark_stock_changed(session, [spool.id])
 
+    in_order = [name for name in _DESCRIPTION_FIELDS if name in changed]
+    words = history_text.spool_described(
+        actor,
+        spool,
+        {name: before[name] for name in in_order},
+        {name: after[name] for name in in_order},
+    )
+    values = [history.described(spool.id, name) for name in in_order]
     activity.record(
         session,
         ActivityEvent(
@@ -200,11 +217,15 @@ def update_spool(
             target_type="spool",
             target_id=spool.id,
             target_label=spool.label,
-            summary=f"Changed the details of {spool.label}.",
+            sentence=words.sentence,
+            detail=words.detail,
+            items=words.items,
             changes={
-                name: {"from": _loggable(before[name]), "to": _loggable(after[name])}
-                for name in sorted(changed)
+                name: change(_loggable(before[name]), _loggable(after[name]), _UNITS.get(name))
+                for name in in_order
             },
+            undo=history.while_unchanged(*values),
+            ends_undo=history.changed(*values),
         ),
     )
 
@@ -312,10 +333,23 @@ def retire_spool(session: Session, actor: Actor, spool_id: UUID) -> None:
         )
 
     now = utc_now()
-    slots.unload_spool(session, spool_id, now)
+    left_slots = slots.unload_spool(session, spool_id, now)
     spool.retired_at = now
     mark_stock_changed(session, [spool_id])
-    _record_retirement(session, actor, spool, "spool.retired", f"Retired {spool.label}.")
+    out_of = [out_of_slot(SlotKind(slot.slot_kind), slot.channel) for slot in left_slots]
+    net_g = load_book(session, spool_id).balance.net_g
+    words = history_text.spool_used_up(actor, spool, net_g, out_of[-1] if out_of else None)
+
+    _record_retirement(
+        session,
+        actor,
+        spool,
+        "spool.retired",
+        sentence=words.sentence,
+        detail=words.detail,
+        items=words.items,
+        left_slots=left_slots,
+    )
 
 
 def restore_spool(session: Session, actor: Actor, spool_id: UUID) -> None:
@@ -327,13 +361,39 @@ def restore_spool(session: Session, actor: Actor, spool_id: UUID) -> None:
     spool.retired_at = None
     _save_with_unique_label(session, spool)
     mark_stock_changed(session, [spool_id])
-    _record_retirement(session, actor, spool, "spool.restored", f"Restored {spool.label}.")
+    net_g = load_book(session, spool_id).balance.net_g
+    words = history_text.spool_in_use_again(actor, spool, net_g)
+
+    _record_retirement(
+        session,
+        actor,
+        spool,
+        "spool.restored",
+        sentence=words.sentence,
+        detail=words.detail,
+        items=words.items,
+    )
 
 
 def _record_retirement(
-    session: Session, actor: Actor, spool: Spool, action: str, summary: str
+    session: Session,
+    actor: Actor,
+    spool: Spool,
+    action: str,
+    *,
+    sentence: Wording,
+    detail: Wording | None,
+    items: tuple[LinkedItem, ...],
+    left_slots: Sequence[SlotInterval] = (),
 ) -> None:
     retired = spool.retired_at is not None
+    in_use = history.in_use(spool.id)
+    emptied = [
+        history.slot_content(slot.printer_id, SlotKind(slot.slot_kind), slot.channel)
+        for slot in left_slots
+    ]
+    left_places = [*emptied, history.place(spool.id)] if left_slots else []
+
     activity.record(
         session,
         ActivityEvent(
@@ -342,8 +402,13 @@ def _record_retirement(
             target_type="spool",
             target_id=spool.id,
             target_label=spool.label,
-            summary=summary,
-            changes={"retired": {"from": not retired, "to": retired}},
+            sentence=sentence,
+            detail=detail,
+            items=items,
+            changes={"retired": change(not retired, retired)},
+            # Not the slot: when that holds another spool by then, the undo leaves it alone.
+            undo=history.while_unchanged(in_use),
+            ends_undo=history.changed(in_use, *left_places),
         ),
     )
 
@@ -389,6 +454,7 @@ def update_preferences(session: Session, actor: Actor, wanted: SpoolPreferences)
 
     row.low_stock_g = wanted.low_stock_g
     session.flush()
+    words = history_text.low_stock_changed(before_g, wanted.low_stock_g)
     activity.record(
         session,
         ActivityEvent(
@@ -396,7 +462,10 @@ def update_preferences(session: Session, actor: Actor, wanted: SpoolPreferences)
             action="spool_settings.updated",
             target_type="spool_settings",
             target_id=None,
-            summary="Changed when a spool counts as low.",
+            sentence=words.sentence,
+            detail=words.detail,
             changes={"low_stock_g": grams_change(before_g, wanted.low_stock_g)},
+            undo=history.while_unchanged(history.LOW_STOCK),
+            ends_undo=history.changed(history.LOW_STOCK),
         ),
     )

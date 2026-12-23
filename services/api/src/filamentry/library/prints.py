@@ -1,6 +1,6 @@
 """Finished prints, as reported by the printer module or imported as history."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import asdict
 from uuid import UUID
 
@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import APP
 from filamentry.core.errors import InvalidInputError
 from filamentry.core.signals import Provenance
+from filamentry.library import history_text
 from filamentry.library.contracts import (
     ImportedPrint,
     PrintFact,
@@ -17,8 +18,18 @@ from filamentry.library.contracts import (
     UnknownContentsPrint,
 )
 from filamentry.library.indexing import reindex
-from filamentry.library.models import PrintRecord
-from filamentry.library.records import get_model, get_revision, log, owner_name, revision_owner
+from filamentry.library.models import Model, Part, PrintRecord, Revision
+from filamentry.library.records import (
+    get_model,
+    get_revision,
+    log,
+    model_item,
+    named_part,
+    part_item,
+    revision_item,
+    revision_owner,
+)
+from filamentry.library.undo_values import revision_unused
 
 
 def print_fact(record: PrintRecord) -> PrintFact:
@@ -82,36 +93,34 @@ def unknown_contents_print(record: PrintRecord) -> UnknownContentsPrint:
     )
 
 
-def _log_print(session: Session, revision_id: UUID, summary: str) -> None:
-    """History for one affected revision."""
+def _log_imported(session: Session, revision_id: UUID, imported: ImportedPrint) -> None:
     revision = get_revision(session, revision_id)
     model, part = revision_owner(session, revision)
-    name = owner_name(model, part)
+    item = revision_item(model, part, revision)
+    words = history_text.print_logged(
+        history_text.piece(model_item(model), named_part(model, part)),
+        revision.label,
+        PrintOutcome(imported.outcome),
+        grams=imported.grams,
+        filament=" ".join(filter(None, [imported.colour_name, imported.material])),
+    )
     log(
         session,
         APP,
         "print.recorded",
-        "revision",
-        revision.id,
-        f"{summary} of revision “{revision.label}” of “{name}”",
-        label=f"{name} · {revision.label}",
+        item,
+        words.sentence,
+        words.detail,
+        models=[model_item(model)],
+        items=[item, part_item(model, part)],
+        can_undo=False,
+        ends_undo={revision_unused(revision.id): "printed"},
+        sample=imported.simulated,
     )
 
 
-def _log_unknown_print(session: Session, model_id: UUID, summary: str) -> None:
-    model = get_model(session, model_id)
-    log(
-        session,
-        APP,
-        "print.recorded",
-        "model",
-        model.id,
-        f"{summary} of “{model.name}”; not everything on the plate is known",
-        label=model.name,
-    )
-
-
-# One attempt has at most one report per revision, and one for what is unknown about the plate.
+# One attempt has at most one report per revision, and one per model for what is unknown about
+# the plate.
 _ReportKey = tuple[UUID, UUID | None]
 _Reports = dict[_ReportKey, PrintFact | UnknownContentsPrint]
 
@@ -126,7 +135,9 @@ def _known_reports(records: Sequence[PrintRecord]) -> _Reports:
 
 
 def _wanted_reports(
-    session: Session, facts: Sequence[PrintFact], unknown_contents: UnknownContentsPrint | None
+    session: Session,
+    facts: Sequence[PrintFact],
+    unknown_contents: Sequence[UnknownContentsPrint],
 ) -> _Reports:
     """Reads the revisions and the model, so an unknown one is refused before anything changes."""
     wanted: _Reports = {}
@@ -135,11 +146,43 @@ def _wanted_reports(
         model, _ = revision_owner(session, get_revision(session, fact.revision_id))
         wanted[model.id, fact.revision_id] = fact
 
-    if unknown_contents is not None:
-        model = get_model(session, unknown_contents.model_id)
-        wanted[model.id, None] = unknown_contents
+    for unknown in unknown_contents:
+        model = get_model(session, unknown.model_id)
+        wanted[model.id, None] = unknown
 
     return wanted
+
+
+def lock_models_of_prints(
+    session: Session,
+    *,
+    attempt_ids: Collection[UUID] = (),
+    revision_ids: Collection[UUID] = (),
+    model_ids: Collection[UUID] = (),
+) -> None:
+    """Locks the models these prints are or will be about, always in ID order.
+
+    Call it before several verdicts and reports in one transaction. Each of them locks its own
+    models, so without this two requests could wait for each other in a circle.
+    """
+    of_revisions = (
+        select(Part.model_id)
+        .join(Revision, Revision.part_id == Part.id)
+        .where(Revision.id.in_(revision_ids))
+    )
+    # What was reported earlier may have to be taken back.
+    of_attempts = select(PrintRecord.model_id).where(PrintRecord.attempt_id.in_(attempt_ids))
+    named = {*model_ids, *session.scalars(of_revisions), *session.scalars(of_attempts)}
+
+    # Unsaved changes first: the locked read replaces what the session holds.
+    session.flush()
+    session.scalars(
+        select(Model)
+        .where(Model.id.in_(named))
+        .order_by(Model.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).all()
 
 
 def record_prints(
@@ -147,18 +190,18 @@ def record_prints(
     attempt_id: UUID,
     facts: Sequence[PrintFact],
     *,
-    unknown_contents: UnknownContentsPrint | None = None,
+    unknown_contents: Sequence[UnknownContentsPrint] = (),
 ) -> None:
     """Replaces everything known about one attempt; nothing at all takes it back.
 
     Called again when a match is moved or undone, or when a copy turns out bad later. Give
-    ``unknown_contents`` when not everything on the plate is known: an empty list alone would
-    read as "never printed".
+    ``unknown_contents`` when not everything on the plate is known, one per model that may have
+    been on it: an empty list alone would read as "never printed".
+
+    No history here: the printer module writes the one entry about what happened to the print.
     """
     named_attempts = {fact.attempt_id for fact in facts}
-
-    if unknown_contents is not None:
-        named_attempts.add(unknown_contents.attempt_id)
+    named_attempts |= {unknown.attempt_id for unknown in unknown_contents}
 
     if named_attempts - {attempt_id}:
         raise InvalidInputError("Every print fact must belong to the same attempt.")
@@ -179,6 +222,11 @@ def record_prints(
     if known == wanted:
         return
 
+    # Before the first new row: its foreign key would already lock a model, in any order.
+    lock_models_of_prints(
+        session, model_ids={model_id for model_id, _ in known.keys() | wanted.keys()}
+    )
+
     for record in records:
         session.delete(record)
 
@@ -188,16 +236,6 @@ def record_prints(
         for (model_id, _), report in wanted.items()
     )
     changed = [key for key in known.keys() | wanted.keys() if known.get(key) != wanted.get(key)]
-
-    for key in sorted(changed, key=str):
-        model_id, revision_id = key
-        report = wanted.get(key)
-        summary = f"Noted a print ({report.outcome})" if report else "Took back a print"
-
-        if revision_id is None:
-            _log_unknown_print(session, model_id, summary)
-        else:
-            _log_print(session, revision_id, summary)
 
     # A fixed order, so two reports cannot wait for each other's model locks.
     for model_id in sorted({model_id for model_id, _ in changed}):
@@ -225,5 +263,5 @@ def record_imported_print(session: Session, imported: ImportedPrint) -> None:
             grams_provenance=None if imported.grams is None else Provenance.HISTORICAL,
         )
     )
-    _log_print(session, revision.id, f"Imported a print ({imported.outcome})")
+    _log_imported(session, revision.id, imported)
     reindex(session, model.id)

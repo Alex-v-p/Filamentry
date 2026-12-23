@@ -20,7 +20,7 @@ from filamentry.core.quantities import format_decimal
 from filamentry.core.signals import Provenance
 from filamentry.library import service as library
 from filamentry.library.contracts import FitNote, FitResult
-from filamentry.printer import facts, matching, signals
+from filamentry.printer import alerting, facts, matching, signals
 from filamentry.printer.contents import contents_of, known_plate
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
 from filamentry.printer.models import Attempt, Job, Printer
@@ -114,8 +114,10 @@ def _record_fit(
 
 
 def _apply_contents(
-    session: Session, actor: Actor, attempt: Attempt, results: tuple[ContentResult, ...]
-) -> None:
+    session: Session, attempt: Attempt, results: tuple[ContentResult, ...]
+) -> list[tuple[UUID, FitResult]]:
+    """Stores the counts. Returns the verdicts that are news to the library."""
+    news = []
     rows = {row.revision_id: row for row in contents_of(session, attempt.id)}
 
     if len({result.revision_id for result in results}) != len(results):
@@ -142,9 +144,11 @@ def _apply_contents(
 
         # A simulated print proves nothing about a real part.
         if result.fit is not None and is_new_verdict and not attempt.simulated:
-            _record_fit(session, actor, attempt, row.revision_id, result.fit)
+            news.append((row.revision_id, result.fit))
 
     session.flush()
+
+    return news
 
 
 def _answers(session: Session, attempt: Attempt) -> dict[str, Any]:
@@ -214,12 +218,25 @@ def _settle(
     return result.changed
 
 
+def _says_how_it_went(form: Confirmation) -> bool:
+    """A note or a duration alone does not, and neither does a part listed without an answer."""
+    counted = any(
+        answer is not None
+        for result in form.contents
+        for answer in (result.good, result.failed, result.fit)
+    )
+
+    return form.outcome is not None or form.lines is not None or counted
+
+
 def confirm(
     session: Session, actor: Actor, attempt: Attempt, form: Confirmation, request_key: str
 ) -> None:
     """Saves outcome, copies and usage in one transaction, spools and library included.
 
-    The caller holds the attempt's row lock. Confirming the same again changes nothing.
+    The caller holds the attempt's row lock; spools are locked next and models last, as everywhere
+    in this module, so two requests never wait for each other in a circle. Confirming the same
+    again changes nothing.
     """
     before = _answers(session, attempt)
     is_first_answer = not attempt.reported_to_library
@@ -233,13 +250,17 @@ def confirm(
     if attempt.state == AttemptState.RUNNING:
         raise ConflictError("This print is still running.", code="still_running")
 
+    # While nobody knows how it ended, the alert that asks for it stays open.
+    if attempt.state != AttemptState.ENDED_UNKNOWN or _says_how_it_went(form):
+        alerting.print_result_noted(session, actor, attempt)
+
     if form.notes is not None:
         attempt.notes = form.notes
 
     if form.elapsed_s is not None:
         attempt.elapsed_s = form.elapsed_s
 
-    _apply_contents(session, actor, attempt, form.contents)
+    new_verdicts = _apply_contents(session, attempt, form.contents)
     usage_changed = False
 
     if form.lines is not None:
@@ -259,10 +280,16 @@ def confirm(
         return
 
     attempt.updated_at = utc_now()
+    facts.lock_models(session, [attempt])
+
+    for revision_id, verdict in new_verdicts:
+        _record_fit(session, actor, attempt, revision_id, verdict)
+
     facts.report(session, attempt)
 
-    # The ledger records changed usage itself, as an event of this same print.
-    if usage_changed and not changes:
+    # One act of the owner is one event of this print, and the ledger already recorded it. That
+    # event cannot hold ``changes`` yet: see "One confirmation is one event" in the architecture.
+    if usage_changed:
         return
 
     activity.record(

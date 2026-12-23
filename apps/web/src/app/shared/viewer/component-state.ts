@@ -2,22 +2,23 @@
 
 import type { MeshComponent } from './viewer-types';
 
-export interface NamedComponent {
-  id: string;
-  name: string | null;
-}
+export type NamedComponent = Pick<MeshComponent, 'id' | 'name' | 'objectKey' | 'plate'>;
 
 export class ComponentState {
   private readonly hidden = new Set<string>();
 
-  private marked: string | null = null;
+  private readonly marked = new Set<string>();
 
   private components: readonly NamedComponent[] = [];
+
+  get highlighted(): readonly string[] {
+    return [...this.marked];
+  }
 
   replace(components: readonly NamedComponent[]): void {
     this.components = components;
     this.hidden.clear();
-    this.marked = null;
+    this.marked.clear();
   }
 
   setVisible(id: string, visible: boolean): void {
@@ -28,31 +29,24 @@ export class ComponentState {
     }
   }
 
-  /** Shows only this component. */
-  isolate(id: string): void {
-    if (!this.has(id)) {
-      return;
-    }
-
-    for (const component of this.components) {
-      this.setVisible(component.id, component.id === id);
-    }
-  }
-
   showAll(): void {
     this.hidden.clear();
   }
 
-  highlight(id: string | null): void {
-    this.marked = id !== null && this.has(id) ? id : null;
+  /** Marks these and no others. */
+  highlight(ids: readonly string[]): void {
+    this.marked.clear();
+    ids.filter((id) => this.has(id)).forEach((id) => this.marked.add(id));
   }
 
   list(): MeshComponent[] {
-    return this.components.map(({ id, name }) => ({
+    return this.components.map(({ id, name, objectKey, plate }) => ({
       id,
       name,
+      objectKey,
+      plate,
       visible: !this.hidden.has(id),
-      highlighted: this.marked === id,
+      highlighted: this.marked.has(id),
     }));
   }
 

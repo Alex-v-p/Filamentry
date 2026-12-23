@@ -242,6 +242,38 @@ describe('createImmediateSave', () => {
     expect(save.state()).toBe(true);
   });
 
+  it('takes the fresher state of a new control as long as nothing was saved here', async () => {
+    const { save, open, states } = setup();
+
+    expect(save.state()).toBe(false);
+
+    // Another device set it since the list was loaded.
+    const drawer = open({ current: () => true }).save;
+
+    expect(save.state()).toBe(true);
+    expect(drawer.state()).toBe(true);
+
+    drawer.set(false);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(states()).toEqual([false]);
+  });
+
+  it('goes by the version when the controls know it, whichever opened last', async () => {
+    const { save, tap, answer, open } = setup({ version: () => 3 });
+
+    expect(open({ current: () => true, version: () => 2 }).save.state()).toBe(false);
+    expect(open({ current: () => true, version: () => 4 }).save.state()).toBe(true);
+
+    await tap(false);
+    await answer(0);
+
+    // From before the own save, and from after it.
+    open({ current: () => true, version: () => 4 });
+    expect(save.state()).toBe(false);
+    open({ current: () => true, version: () => 6 });
+    expect(save.state()).toBe(true);
+  });
+
   it('follows any of its controls whose own value changes', async () => {
     const { save, tap, answer, open, current } = setup();
 

@@ -1,4 +1,4 @@
-import { Location } from '@angular/common';
+import { DOCUMENT, Location } from '@angular/common';
 import { Injectable, inject } from '@angular/core';
 import {
   ChildActivationEnd,
@@ -42,6 +42,8 @@ export class SurfaceHistory {
   private readonly location = inject(Location);
 
   private readonly router = inject(Router);
+
+  private readonly window = inject(DOCUMENT).defaultView;
 
   private readonly pageNumber = new PageNumber(this.location);
 
@@ -251,6 +253,12 @@ export class SurfaceHistory {
   }
 
   private addEntry(entry: HistoryEntry): void {
+    // The page is locked, which the browser notes as "at the top", and it would go there on the way
+    // back. The lock itself puts the page back where it was.
+    if (this.window) {
+      this.window.history.scrollRestoration = 'manual';
+    }
+
     if (this.present === 0) {
       const current = this.location.path(true);
 

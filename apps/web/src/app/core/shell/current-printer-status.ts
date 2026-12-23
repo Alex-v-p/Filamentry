@@ -13,11 +13,16 @@ export function currentPrinterStatus(): Signal<PrinterStatus> {
   const clock = inject(Clock);
   const serverClock = inject(ServerClock);
 
-  return computed(() =>
-    printerStatus({
-      serverReachable: !connection.isOffline(),
-      snapshot: source.snapshot(),
-      nowMs: clock.now() + serverClock.offsetMs(),
-    }),
-  );
+  source.watch?.();
+
+  return computed(() => {
+    const snapshot = source.snapshot();
+    const isUnanswered = source.isUnanswered?.() === true;
+
+    return printerStatus({
+      serverReachable: !connection.isOffline() && !isUnanswered,
+      snapshot,
+      nowMs: clock.now() + (snapshot?.clockOffsetMs ?? serverClock.offsetMs()),
+    });
+  });
 }

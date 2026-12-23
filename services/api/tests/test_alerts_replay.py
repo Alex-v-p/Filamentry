@@ -11,7 +11,14 @@ from filamentry.alerts.contracts import AlertCategory
 from filamentry.alerts.models import Incident, Period
 from filamentry.printer.models import Printer
 from filamentry.printer.observer import Observation
-from tests.test_printer_support import Others, others, printer_settings, replay_requests
+from tests.test_printer_support import (
+    Others,
+    findings_of,
+    incidents_of,
+    others,
+    printer_settings,
+    replay_requests,
+)
 
 pytestmark = pytest.mark.postgres
 __all__ = ["others", "printer_settings", "replay_requests"]
@@ -83,6 +90,23 @@ def test_the_recording_gives_one_camera_and_one_status_alert(
 
     assert [len(steps[12][category]) for category in OUTAGES] == [1, 1]
     assert [len(steps[12][category][0][0]) for category in OUTAGES] == [2, 2]
+
+
+def test_only_the_drop_at_step_4_of_the_recording_is_a_temperature_alert(
+    session_factory: sessionmaker[Session],
+    others: Others,
+    replay_requests: list[httpx.Request],
+) -> None:
+    loop = Observation()
+
+    for _ in range(13):
+        loop.run(session_factory)
+
+    (dropped,) = incidents_of(session_factory, AlertCategory.TEMPERATURE)
+
+    assert _clock(dropped.first_observed_at) == time(17, 21)
+    assert dropped.evidence == {"nozzle_c": 205, "before_c": 235}
+    assert findings_of(session_factory, dropped.id) == 1
 
 
 def test_delivering_the_recording_again_reopens_nothing(

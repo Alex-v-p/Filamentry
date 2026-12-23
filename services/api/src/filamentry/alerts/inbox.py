@@ -5,15 +5,16 @@ Owner actions never touch a print, a spool, the plan or the printer.
 
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import ColumnElement, and_, func, or_, select, update
+from sqlalchemy import ColumnElement, Interval, and_, case, func, literal, not_, or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor
-from filamentry.alerts import grouping, mutes, service
+from filamentry.alerts import grouping, mutes, service, sources
 from filamentry.alerts.contracts import (
     KIND_OF_CATEGORY,
     AlertCategory,
@@ -46,7 +47,8 @@ class InboxFilter:
     kinds: tuple[AlertKind, ...] = ()
     since: datetime | None = None
     until: datetime | None = None
-    # Today in the owner's time zone, plus everything older that is still new.
+    # Today in the owner's time zone, on the clock of the alert's source, plus everything older
+    # that is still new or going on.
     today: bool = False
     new_only: bool = False
     to_look_at: bool = False
@@ -54,10 +56,48 @@ class InboxFilter:
     attempt_id: UUID | None = None
 
 
-def _start_of_today() -> datetime:
+def _start_of_day(now: datetime) -> datetime:
     zone = ZoneInfo(get_settings().timezone)
 
-    return utc_now().astimezone(zone).replace(hour=0, minute=0, second=0, microsecond=0)
+    return now.astimezone(zone).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def _is_on_recording() -> ColumnElement[bool]:
+    """Demo alerts are on the recording's clock, except those of a demo printer without one."""
+    return and_(Incident.simulated, not_(sources.is_on_real_clock(Incident.printer_id)))
+
+
+def _happened_today(clocks: sources.Clocks) -> ColumnElement[bool]:
+    """Judged by the clock of the alert's source.
+
+    A demo alert is never "today" while the recording is not the source.
+    """
+    since_real_midnight = Incident.last_observed_at >= _start_of_day(clocks.real)
+
+    if clocks.recording is None:
+        return and_(Incident.simulated.is_(False), since_real_midnight)
+
+    since_recorded_midnight = Incident.last_observed_at >= _start_of_day(clocks.recording)
+
+    return or_(
+        and_(_is_on_recording(), since_recorded_midnight),
+        and_(not_(_is_on_recording()), since_real_midnight),
+    )
+
+
+def _smallest_age_first(clocks: sources.Clocks) -> list[ColumnElement[Any]]:
+    if clocks.recording is None:
+        # Demo alerts have no age then: they follow the owner's own.
+        return [Incident.simulated.asc(), Incident.started_at.desc(), Incident.id.desc()]
+
+    # Puts both clocks at the same "now", so equal ages stand together.
+    behind = literal(clocks.real - clocks.recording, Interval())
+    started_at = case(
+        (_is_on_recording(), Incident.started_at + behind),
+        else_=Incident.started_at,
+    )
+
+    return [started_at.desc(), Incident.id.desc()]
 
 
 def _still_going_on() -> ColumnElement[bool]:
@@ -84,7 +124,7 @@ def _needs_the_owner() -> ColumnElement[bool]:
     )
 
 
-def _conditions(wanted: InboxFilter) -> list[ColumnElement[bool]]:
+def _conditions(wanted: InboxFilter, clocks: sources.Clocks) -> list[ColumnElement[bool]]:
     """Every filter except the kinds, which the counts per kind must not narrow by."""
     conditions: list[ColumnElement[bool]] = []
 
@@ -97,7 +137,7 @@ def _conditions(wanted: InboxFilter) -> list[ColumnElement[bool]]:
     if wanted.today:
         conditions.append(
             or_(
-                Incident.last_observed_at >= _start_of_today(),
+                _happened_today(clocks),
                 Incident.handled_at.is_(None),
                 _still_going_on(),
             )
@@ -130,8 +170,9 @@ def _not_muted(session: Session) -> ColumnElement[bool]:
 def list_incidents(
     session: Session, wanted: InboxFilter, *, limit: int, offset: int
 ) -> tuple[list[Incident], int]:
-    """Newest first. A muted kind shows only when the owner asks for that kind."""
-    conditions = _conditions(wanted)
+    """Newest first, each by its own clock. A muted kind shows only when the owner asks for it."""
+    clocks = sources.clocks(session)
+    conditions = _conditions(wanted, clocks)
 
     if wanted.kinds:
         conditions.append(Incident.category.in_(mutes.muted_categories(set(wanted.kinds))))
@@ -142,7 +183,7 @@ def list_incidents(
     incidents = session.scalars(
         select(Incident)
         .where(*conditions)
-        .order_by(Incident.started_at.desc(), Incident.id.desc())
+        .order_by(*_smallest_age_first(clocks))
         .limit(limit)
         .offset(offset)
     )
@@ -154,7 +195,7 @@ def kind_counts(session: Session, wanted: InboxFilter) -> dict[AlertKind, int]:
     """How many alerts each kind would give with the other filters as they are."""
     rows = session.execute(
         select(Incident.category, func.count(Incident.id))
-        .where(*_conditions(wanted))
+        .where(*_conditions(wanted, sources.clocks(session)))
         .group_by(Incident.category)
     )
     counts = dict.fromkeys(AlertKind, 0)
@@ -165,13 +206,21 @@ def kind_counts(session: Session, wanted: InboxFilter) -> dict[AlertKind, int]:
     return counts
 
 
+def _counts_on_the_bell() -> ColumnElement[bool]:
+    """New, and not of the demo while the owner's own printer is the source."""
+    is_new = Incident.handled_at.is_(None)
+
+    if sources.printer_source() is sources.PrinterSource.OWN:
+        return and_(is_new, Incident.simulated.is_(False))
+
+    return is_new
+
+
 def new_count(session: Session) -> int:
     """The number on the bell."""
     return (
         session.scalar(
-            select(func.count(Incident.id)).where(
-                Incident.handled_at.is_(None), _not_muted(session)
-            )
+            select(func.count(Incident.id)).where(_counts_on_the_bell(), _not_muted(session))
         )
         or 0
     )
@@ -185,7 +234,7 @@ def failures_while_muted(session: Session) -> int:
     return (
         session.scalar(
             select(func.count(Incident.id)).where(
-                Incident.handled_at.is_(None),
+                _counts_on_the_bell(),
                 Incident.category == AlertCategory.PRINTER_FAILURE,
             )
         )
@@ -233,13 +282,23 @@ def _record(
     )
 
 
-def set_seen(session: Session, actor: Actor, incident_id: UUID, *, seen: bool) -> None:
-    """Takes the dot away or puts it back. The answer and the closing stay as they are."""
+def set_seen(
+    session: Session, actor: Actor, incident_id: UUID, *, seen: bool, shown_new_since: datetime
+) -> None:
+    """Takes the dot away or puts it back. The answer and the closing stay as they are.
+
+    ``shown_new_since`` is the ``new_since`` on the owner's page. An alert that became new again
+    after that was not seen yet, so an old page or a late retry leaves it new.
+    """
     incident = _locked(session, incident_id)
 
     if (incident.handled_at is not None) == seen:
         return
 
+    if seen and incident.new_since > shown_new_since:
+        return
+
+    incident.handled_by_answer = False
     incident.handled_at = utc_now() if seen else None
     session.flush()
     _record(
@@ -256,13 +315,20 @@ def mark_all_seen(session: Session, actor: Actor, *, as_of: datetime) -> int:
     """Only what was already new when the owner's page was read; muted kinds are left alone."""
     # A page cannot have held what had not happened yet.
     as_of = min(as_of, utc_now())
+    # Locked in one fixed order, so two requests can never wait for each other.
     changed = session.scalars(
-        update(Incident)
+        select(Incident)
         .where(Incident.handled_at.is_(None), Incident.new_since <= as_of, _not_muted(session))
-        .values(handled_at=utc_now())
-        .returning(Incident.id)
-        .execution_options(synchronize_session="fetch")
+        .order_by(Incident.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     ).all()
+    handled_at = utc_now()
+
+    for incident in changed:
+        incident.handled_at = handled_at
+
+    session.flush()
 
     if changed:
         activity.record(
@@ -315,7 +381,13 @@ def answer(session: Session, actor: Actor, incident_id: UUID, *, value: str | No
         incident.closed_by = None
 
     incident.answer = value
-    incident.handled_at = None if value is None else utc_now()
+
+    if value is not None:
+        incident.handled_by_answer = incident.handled_by_answer or incident.handled_at is None
+        incident.handled_at = utc_now()
+    elif incident.handled_by_answer:
+        incident.handled_by_answer = False
+        incident.handled_at = None
 
     if value == DISMISSED and incident.resolved_at is None:
         _close_by_owner(incident)

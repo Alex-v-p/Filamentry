@@ -105,7 +105,7 @@ class ReportedAlert:
 
 @dataclass(frozen=True)
 class OpenAlert:
-    """What the reporting module may know about an incident that is still open."""
+    """What the reporting module may know about a problem that was not seen to end."""
 
     incident_id: UUID
     evidence: dict[str, Any]

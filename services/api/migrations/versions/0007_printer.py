@@ -24,6 +24,7 @@ def upgrade() -> None:
         sa.Column("provider", sa.String(), nullable=False),
         sa.Column("display_name", sa.String(), nullable=False),
         sa.Column("simulated", sa.Boolean(), nullable=False),
+        sa.Column("has_recording_clock", sa.Boolean(), nullable=False),
         sa.Column("verified_hardware", sa.Boolean(), nullable=False),
         sa.Column(
             "capabilities",
@@ -99,6 +100,7 @@ def upgrade() -> None:
         sa.Column("printer_id", sa.Uuid(), nullable=False),
         sa.Column("external_id", sa.String(), nullable=True),
         sa.Column("occurrence", sa.Integer(), nullable=False),
+        sa.Column("print_number", sa.Integer(), nullable=True),
         sa.Column("label", sa.String(), nullable=True),
         sa.Column("nominal_duration_s", sa.Integer(), nullable=True),
         sa.Column("payload_sha256", sa.String(), nullable=True),

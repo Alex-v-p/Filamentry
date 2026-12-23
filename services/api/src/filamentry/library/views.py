@@ -8,10 +8,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.core.errors import ConflictError
-from filamentry.library.catalogue import alias_labels, collection_names
+from filamentry.library.catalogue import alias_labels
 from filamentry.library.contracts import FileRole, FitResult, LibraryQuery, TagState
 from filamentry.library.files import file_facts, size_in_mm
 from filamentry.library.indexing import VISIBLE_TAG_STATES
+from filamentry.library.memberships import collection_names
 from filamentry.library.models import (
     Collection,
     CollectionMember,

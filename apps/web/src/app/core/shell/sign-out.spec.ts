@@ -7,7 +7,7 @@ import { createEditForm } from '../../shared/ui/forms/form/edit-form';
 import { nameRule } from '../../shared/ui/forms/values/text-rules';
 import { SessionState, SessionStore } from '../auth/session-store';
 import { PendingSaves } from '../saves/pending-saves';
-import { FakeLookUps } from '../saves/save-testing';
+import { FakeLookUps, forgetKeptSaves } from '../saves/save-testing';
 import { SaveOutcomes } from '../saves/save-outcomes';
 import { SURFACE_OPENER } from './shell-sources';
 import { SignOut } from './sign-out';
@@ -66,7 +66,7 @@ const drafts = () =>
 beforeEach(() => sessionStorage.clear());
 
 afterEach(() => {
-  sessionStorage.clear();
+  forgetKeptSaves();
   vi.useRealTimers();
 });
 

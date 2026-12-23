@@ -10,6 +10,7 @@ from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor
 from filamentry.core.errors import InvalidInputError
 from filamentry.core.quantities import format_decimal
+from filamentry.spools import history, history_text
 from filamentry.spools.administration import RestatedReading, TareCorrection
 from filamentry.spools.balance import ZERO
 from filamentry.spools.inputs import grams_change, grams_text, not_negative_grams
@@ -53,8 +54,9 @@ def correct_tare(
 
     The old version stays stored. The same weight again changes nothing.
     """
-    spool = lock_spool(session, spool_id)
-    correction, readings = _restate(session, load_book(session, spool_id), tare_g)
+    lock_spool(session, spool_id)
+    book = load_book(session, spool_id)
+    correction, readings = _restate(session, book, tare_g)
 
     if correction.previous_tare_g == tare_g:
         return correction
@@ -65,6 +67,36 @@ def correct_tare(
         reading.tare = corrected
     mark_stock_changed(session, [spool_id])
 
+    _record_correction(session, actor, book, correction, readings)
+
+    return correction
+
+
+def _record_correction(
+    session: Session,
+    actor: Actor,
+    book: SpoolBook,
+    correction: TareCorrection,
+    readings: list[WeighIn],
+) -> None:
+    spool = book.spool
+    weighed_at = None
+    corrected = None
+
+    if len(readings) == 1:
+        # The time that the history shows for that weighing.
+        entry = history.entry_of_reading(session, readings[0])
+        weighed_at = readings[0].measured_at if entry is None else entry.occurred_at
+
+    anchor = history.anchor(spool.id)
+    empty_weight = history.empty_weight(spool.id)
+    ends_undo = history.changed(empty_weight)
+
+    if book.reading is not None and book.reading in readings:
+        corrected = history.entry_of_reading(session, book.reading)
+        ends_undo[anchor] = history.CORRECTED_SINCE
+
+    words = history_text.empty_weight_corrected(actor, spool, correction, weighed_at)
     activity.record(
         session,
         ActivityEvent(
@@ -73,18 +105,18 @@ def correct_tare(
             target_type="spool",
             target_id=spool.id,
             target_label=spool.label,
-            summary=(
-                f"Corrected the empty weight of {spool.label} to {grams_text(tare_g)};"
-                f" {len(readings)} weighing(s) were recalculated."
-            ),
+            sentence=words.sentence,
+            detail=words.detail,
+            items=words.items,
             changes={
-                "tare_g": grams_change(correction.previous_tare_g, tare_g),
+                "tare_g": grams_change(correction.previous_tare_g, correction.tare_g),
                 "net_g": grams_change(correction.previous_net_g, correction.net_g),
             },
+            corrects_event_id=corrected.id if corrected else None,
+            undo=history.while_unchanged(empty_weight, anchor),
+            ends_undo=ends_undo,
         ),
     )
-
-    return correction
 
 
 def _restate(

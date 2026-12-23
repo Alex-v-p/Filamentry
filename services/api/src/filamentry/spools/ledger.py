@@ -13,6 +13,7 @@ from filamentry.activity.contracts import ActivityEvent, Actor
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.core.signals import Provenance
+from filamentry.spools import history, history_text
 from filamentry.spools.administration import (
     BalanceExplanation,
     EntryKind,
@@ -77,20 +78,69 @@ def adjust_spool(session: Session, actor: Actor, spool_id: UUID, new: NewAdjustm
     mark_stock_changed(session, [spool_id])
     after = load_book(session, spool_id)
 
+    _record_adjustment(session, actor, before, after, entry, counts=counts)
+
+    return entry.id
+
+
+def _record_adjustment(
+    session: Session,
+    actor: Actor,
+    before: SpoolBook,
+    after: SpoolBook,
+    entry: LedgerEntry,
+    *,
+    counts: bool,
+) -> None:
+    spool = after.spool
+    kind = EntryKind(entry.kind)
+    assert before.balance.net_g is not None  # noqa: S101 - an unknown amount was refused
+    assert after.balance.net_g is not None  # noqa: S101 - a change by hand never makes it unknown
+    words = history_text.amount_adjusted(
+        actor,
+        spool,
+        history_text.AdjustedAmount(
+            kind=kind,
+            grams=entry.grams,
+            before_g=before.balance.net_g,
+            after_g=after.balance.net_g,
+            counts=counts,
+            note=entry.reason or "",
+            occurred_at=entry.occurred_at,
+        ),
+    )
+
+    undo = history.while_unchanged()
+    ends_undo: dict[str, str] = {}
+    corrected = None
+
+    # Only a corrected amount says what is really left. Filament thrown away or added can still be
+    # taken back after a newer weighing.
+    if kind is EntryKind.CORRECTION and counts:
+        anchor = history.anchor(spool.id)
+        undo = history.while_unchanged(anchor)
+        ends_undo = {anchor: history.CORRECTED_SINCE}
+        assert before.reading is not None  # noqa: S101 - the amount is known
+        corrected = history.entry_of_reading(session, before.reading)
+
     activity.record(
         session,
         ActivityEvent(
             actor=actor,
             action="ledger.adjusted",
             target_type="spool",
-            target_id=spool_id,
+            target_id=spool.id,
             target_label=spool.label,
-            summary=f"{new.kind.capitalize()} on {spool.label}: {grams_text(change_g)}. {reason}",
+            sentence=words.sentence,
+            detail=words.detail,
+            items=words.items,
             changes={"net_g": grams_change(before.balance.net_g, after.balance.net_g)},
+            facts={"kind": kind.value, "ledger_entry_id": str(entry.id)},
+            corrects_event_id=corrected.id if corrected else None,
+            undo=undo,
+            ends_undo=ends_undo,
         ),
     )
-
-    return entry.id
 
 
 def _signed_change(new: NewAdjustment) -> Decimal:

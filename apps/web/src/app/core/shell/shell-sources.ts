@@ -6,19 +6,14 @@ import { InjectionToken, Signal, Type, signal } from '@angular/core';
 
 import type { SurfaceOpener } from '../../shared/ui/surface/surface-types';
 import { AlertCountSource, alertSummarySource } from './alert-summary';
-import type { PrinterSnapshot } from './printer-status';
+import { PrinterStatusSource, apiPrinterStatusSource } from './printer-source';
 
 /** Opens the shell's menu and dialogs: the `Surfaces` service in the app, a fake in tests. */
 export const SURFACE_OPENER = new InjectionToken<SurfaceOpener>('SURFACE_OPENER');
 
-export interface PrinterStatusSource {
-  /** `null` while no printer is set up, `undefined` until that is known. */
-  readonly snapshot: Signal<PrinterSnapshot | null | undefined>;
-}
-
 export const PRINTER_STATUS_SOURCE = new InjectionToken<PrinterStatusSource>(
   'PRINTER_STATUS_SOURCE',
-  { providedIn: 'root', factory: () => ({ snapshot: signal(null) }) },
+  { providedIn: 'root', factory: apiPrinterStatusSource },
 );
 
 export interface CountSource {

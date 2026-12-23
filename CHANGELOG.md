@@ -28,3 +28,13 @@ First version in progress. No finished screens yet; the parts below work through
 - A tag you typed or refused yourself no longer leaves a suggestion stuck.
 - A save without an answer is looked up: nothing is stored twice and nothing you typed is lost.
 - Closing a form, drawer or dialog with something typed in it asks first, whichever way you close it.
+- With an unlinked object on a plate shared by several models, every one of those models now shows its counts as unknown, not only the first.
+- A nozzle that cools down in small steps within a minute now gives an alert too, and a restart, outage or pause no longer causes a false one.
+- A finish that moves a little at a time gives an alert once it moved 10 minutes in all.
+- Time in which Filamentry itself was off no longer counts as an outage of the printer or its camera.
+- Pausing the monitoring closes an open pause or temperature alert, without saying that the problem ended.
+- Saying how a print went handles its alerts. A note alone leaves the question open, also after merging two records of one print.
+- When nobody saw a print end, the app shows between which two moments it ended, and leaves its duration unknown.
+- An alert that became new again while you were looking at it stays new.
+- The share of a print that the camera checked ends at the last printer status when nobody saw the print end.
+- Centauri Carbon 2: a status without the print's name no longer cuts a print in two or joins two prints, and a print that waited for its name has no duration.

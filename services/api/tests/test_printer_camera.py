@@ -116,11 +116,7 @@ def test_an_old_picture_turns_stale_then_unavailable(
     states = []
 
     for silence_s in (20, 60):
-        with bench.factory.begin() as session:
-            printer = session.scalars(select(Printer)).one()
-            assert printer.clock_wall_at is not None
-            printer.clock_wall_at -= timedelta(seconds=silence_s)
-
+        bench.clock_ahead += timedelta(seconds=silence_s)
         states.append(_printer(client)["camera"]["state"])
 
     assert states == ["stale", "unavailable"]

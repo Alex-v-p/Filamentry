@@ -13,6 +13,7 @@ import {
   NO_CONNECTION,
   apiProblem,
   fakeSaving,
+  forgetKeptSaves,
   problemBody,
 } from '../../../../core/saves/save-testing';
 import { UnsavedChanges } from '../../surface';
@@ -170,7 +171,8 @@ describe('an edit form without an answer', () => {
   });
 
   afterEach(() => {
-    TestBed.resetTestingModule();
+    forgetKeptSaves();
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
@@ -280,15 +282,15 @@ describe('an edit form without an answer', () => {
     expect(form.problem()).toBeNull();
   });
 
-  it('gives a refused save a new key, also with the same values', async () => {
+  it('gives a save whose key ended a new key, also with the same values', async () => {
     const { server, open, type } = setup();
     const { form } = open();
 
     type(form, { name: 'Black E' });
-    server.next = [apiProblem('disk_full', 507)];
+    server.next = [apiProblem('name_taken', 409, { isAboutKey: true })];
 
     expect(await form.save()).toBe('failed');
-    expect(form.problem()?.code).toBe('disk_full');
+    expect(form.problem()?.code).toBe('name_taken');
     expect(await form.save()).toBe('saved');
     expect(server.requests[1].idempotencyKey).not.toBe(server.requests[0].idempotencyKey);
   });
@@ -458,7 +460,7 @@ describe('an edit form without an answer', () => {
   describe('and the session ends', () => {
     it('keeps the key with the draft when a first try needs the sign-in', async () => {
       const { server, session, open, type } = setup();
-      const { form } = open();
+      const { form, close } = open();
 
       type(form, { name: 'Black E' });
       server.next = [apiProblem('not_signed_in', 401)];
@@ -467,9 +469,12 @@ describe('an edit form without an answer', () => {
 
       session.set('signed_out');
       TestBed.tick();
+      close();
       session.set('signed_in');
 
       const again = open().form;
+
+      await vi.advanceTimersByTimeAsync(0);
 
       expect(await again.save()).toBe('saved');
       expect(server.requests[1].idempotencyKey).toBe(server.requests[0].idempotencyKey);
@@ -477,35 +482,40 @@ describe('an edit form without an answer', () => {
 
     it('gives other values another key after that sign-in', async () => {
       const { server, session, open, type } = setup();
-      const { form } = open();
+      const { form, close } = open();
 
       type(form, { name: 'Black E' });
       server.next = [apiProblem('not_signed_in', 401)];
       await form.save();
       session.set('signed_out');
       TestBed.tick();
+      close();
       session.set('signed_in');
 
       const again = open().form;
+
+      await vi.advanceTimersByTimeAsync(0);
 
       type(again, { name: 'Black F' });
       await again.save();
       expect(server.requests[1].idempotencyKey).not.toBe(server.requests[0].idempotencyKey);
     });
 
-    it('goes on from the draft with the same key, also after the page was loaded again', async () => {
+    it('goes on with the same key after signing in again', async () => {
       const { server, session, events, open, type, reach } = setup();
-      const { form } = open();
+      const { form, close } = open();
 
       type(form, { name: 'Black E' });
       server.next = ['lost', NO_CONNECTION];
       await form.save();
       session.set('signed_out');
       TestBed.tick();
+      close();
       session.set('signed_in');
 
-      // The first form was never closed here, so only the draft can know.
       const again = open().form;
+
+      await vi.advanceTimersByTimeAsync(0);
 
       expect(again.noAnswer()).toBe(true);
       expect(await again.save()).toBe('no_answer');
@@ -524,11 +534,11 @@ describe('an edit form without an answer', () => {
       problem: problemBody('changed_elsewhere', 409, 'Reload and try again.'),
     };
 
-    function onServer(values: Partial<Values>) {
+    function onServer(values: Partial<Values>, version = 2) {
       return () =>
         of({
           values: { ...record.values, ...values },
-          version: 2,
+          version,
           changedAt: '2026-01-15T17:14:00Z',
         });
     }
@@ -567,6 +577,158 @@ describe('an edit form without an answer', () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(again.question()?.conflicts).toMatchObject([{ mine: 'Mine', theirs: 'Theirs' }]);
     });
+
+    it.each([
+      { choice: 'useMine', outcome: 'saved', notUsed: 'Theirs' },
+      { choice: 'useOther', outcome: 'kept_other', notUsed: 'Mine' },
+    ] as const)(
+      'keeps the question when $choice got no answer and was refused while the form was closed',
+      async ({ choice, outcome, notUsed }) => {
+        let newest = onServer({ name: 'Theirs' });
+        const { server, lookUps, open, type, lookUp } = setup({ readCurrent: () => newest() });
+        const { form, close } = open(record);
+
+        type(form, { name: 'Mine' });
+        server.next = [apiProblem('changed_elsewhere'), 'never arrives'];
+        await form.save();
+        expect(await form[choice]()).toBe('no_answer');
+        close();
+
+        newest = onServer({ name: 'Theirs', notes: 'Newer' }, 3);
+        lookUps.answer = refusal;
+        await lookUp();
+
+        const again = open(record).form;
+
+        await vi.advanceTimersByTimeAsync(0);
+        expect(server.requests).toHaveLength(2);
+        expect(again.question()?.conflicts).toMatchObject([{ mine: 'Mine', theirs: 'Theirs' }]);
+        expect(again.problem()).not.toBeNull();
+        expect(again.values().name).toBe('Mine');
+
+        expect(await again[choice]()).toBe(outcome);
+        expect(server.requests[2]).toMatchObject({
+          version: 3,
+          values: { notes: 'Newer' },
+          notUsed: { name: notUsed },
+        });
+      },
+    );
+
+    it('never passes on a password that was not used, and makes no key from it', async () => {
+      const { server, open, type } = setup({ readCurrent: onServer({ password: '' }) });
+      const start = { values: { ...record.values, password: 'before' }, version: 1 };
+      const keys: string[] = [];
+
+      for (const password of ['typed by the owner', 'another one']) {
+        const { form } = open(start);
+
+        vi.spyOn(crypto, 'getRandomValues').mockImplementation((bytes) => bytes);
+        type(form, { password, notes: 'Mine' });
+        server.next = [apiProblem('changed_elsewhere')];
+        expect(await form.save()).toBe('asking');
+        expect(await form.useOther()).toBe('kept_other');
+
+        const request = server.requests.at(-1)!;
+
+        expect(request.notUsed).toEqual({});
+        expect(JSON.stringify(request)).not.toContain(password);
+        keys.push(request.idempotencyKey);
+      }
+
+      expect(keys[0].split('.')[1]).toBe(keys[1].split('.')[1]);
+    });
+
+    it('never keeps a password that is in question', async () => {
+      const { server, session, open, type } = setup({ readCurrent: onServer({ password: 'x1' }) });
+      const { form } = open(record);
+
+      type(form, { password: 'typed by the owner' });
+      server.next = [apiProblem('changed_elsewhere'), 'never arrives'];
+      await form.save();
+      await form.useMine();
+      session.set('signed_out');
+      TestBed.tick();
+
+      expect(sessionStorage).toHaveLength(1);
+      expect(JSON.stringify({ ...sessionStorage })).not.toContain('typed by the owner');
+      expect(JSON.stringify({ ...sessionStorage })).not.toContain('x1');
+    });
+
+    it('shows the normal "No answer" when its own second save gets none', async () => {
+      const { server, open, type } = setup({ readCurrent: onServer({ notes: 'Theirs' }) });
+      const { form } = open(record);
+
+      type(form, { name: 'Mine' });
+      server.next = [apiProblem('changed_elsewhere'), 'never arrives'];
+
+      expect(await form.save()).toBe('no_answer');
+      expect(form.noAnswer()).toBe(true);
+      expect(form.problem()).toBeNull();
+      expect(server.requests[1].idempotencyKey).not.toBe(server.requests[0].idempotencyKey);
+    });
+
+    it('shows the reason when its own second save is refused for another one', async () => {
+      const { server, open, type } = setup({ readCurrent: onServer({ notes: 'Theirs' }) });
+      const { form } = open(record);
+
+      type(form, { name: 'Mine' });
+      server.next = [apiProblem('changed_elsewhere'), apiProblem('disk_full', 507)];
+
+      expect(await form.save()).toBe('failed');
+      expect(form.problem()?.code).toBe('disk_full');
+      expect(form.values()).toMatchObject({ name: 'Mine', notes: 'Theirs' });
+    });
+
+    it.each([
+      { what: 'a field, form closed', isReload: false, isGroup: false },
+      { what: 'a group, form closed', isReload: false, isGroup: true },
+      { what: 'a field, page loaded again', isReload: true, isGroup: false },
+      { what: 'a group, page loaded again', isReload: true, isGroup: true },
+    ])(
+      'still starts from the first version when it opens again ($what)',
+      async ({ isReload, isGroup }) => {
+        const newest = onServer(isGroup ? { notes: 'Theirs' } : { name: 'Theirs' });
+        const overrides: Parameters<typeof setup>[0] = {
+          readCurrent: newest,
+          groups: isGroup ? [{ keys: ['name', 'notes'], label: 'Text', noun: 'the text' }] : [],
+        };
+        let page = setup(overrides);
+        const { form, close } = page.open(record);
+
+        page.type(form, { name: 'Mine' });
+        page.server.next = ['never arrives'];
+        await form.save();
+
+        if (isReload) {
+          page.session.set('signed_out');
+          TestBed.tick();
+          TestBed.resetTestingModule();
+          page = setup(overrides);
+        } else {
+          close();
+        }
+
+        page.lookUps.answer = refusal;
+        await page.lookUp();
+
+        // The page has the newest record by now.
+        const again = page.open({ values: { ...record.values, name: 'Theirs' }, version: 2 }).form;
+
+        await vi.advanceTimersByTimeAsync(0);
+        expect(again.values().name).toBe('Mine');
+        again.dismissQuestion();
+
+        const sentBefore = page.server.requests.length;
+
+        page.server.next = [apiProblem('changed_elsewhere')];
+        expect(await again.save()).toBe('asking');
+        expect(again.question()?.conflicts).toHaveLength(1);
+        expect(page.server.requests).toHaveLength(sentBefore + 1);
+        expect(page.server.requests.at(-1)?.version).toBe(1);
+        expect(page.server.spools).toHaveLength(0);
+      },
+    );
 
     it('combines other fields and saves again by itself, with a new key', async () => {
       const { server, lookUps, events, open, type, lookUp } = setup({
@@ -628,9 +790,8 @@ describe('an edit form without an answer', () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(server.requests).toHaveLength(1);
       expect(again.values()).toMatchObject({ name: 'Mine', notes: 'Theirs' });
-      expect(again.problem()?.code).toBe('changed_elsewhere');
-      // The form already starts from the newest version.
-      expect(again.problem()?.detail).not.toContain('Reload');
+      // The form already starts from the newest version, so not the server's advice to reload.
+      expect(again.problem()?.code).toBe('changed_once');
 
       expect(await again.save()).toBe('saved');
       expect(server.requests[1]).toMatchObject({ version: 2, changes: { name: 'Mine' } });
@@ -653,7 +814,7 @@ describe('an edit form without an answer', () => {
       await lookUp();
 
       expect(server.requests).toHaveLength(1);
-      expect(again.problem()?.code).toBe('changed_elsewhere');
+      expect(again.problem()?.code).toBe('changed_once');
     });
   });
 });

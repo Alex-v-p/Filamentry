@@ -55,6 +55,11 @@ def clean_label(value: str, what: str) -> str:
     return label
 
 
+def text_or_none(value: str | None) -> str | None:
+    """A text field as typed. An emptied one has no value; only blanks is empty too."""
+    return value if value and value.strip() else None
+
+
 def check_url(url: str) -> str:
     """The address as typed, after checking that it is a plain web link."""
     url = url.strip()

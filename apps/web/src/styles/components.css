@@ -175,6 +175,15 @@
     padding: 0;
     height: 40px;
   }
+  /* The ring goes round the whole box, also for a focus that came with the mouse. */
+  .search:has(input:focus) {
+    outline: 2.5px solid var(--focus);
+    outline-offset: 2px;
+  }
+  /* Our own X empties the field; the browser's would be a second one. */
+  input[type='search']::-webkit-search-cancel-button {
+    appearance: none;
+  }
   .search input::placeholder {
     color: var(--ink-2);
     opacity: 1;

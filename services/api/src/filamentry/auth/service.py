@@ -11,7 +11,14 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import APP, OWNER, ActivityEvent, ActivityOutcome, Actor
+from filamentry.activity.contracts import (
+    APP,
+    OWNER,
+    ActivityEvent,
+    ActivityFilter,
+    ActivityOutcome,
+    Actor,
+)
 from filamentry.auth import sessions, throttle
 from filamentry.auth.contracts import Attempt, Refused
 from filamentry.auth.models import CREDENTIAL_ID, Credential
@@ -96,10 +103,15 @@ def _setup_code_matches(credential: Credential, given: str) -> bool:
     return expected_hash is not None and same_text(expected_hash, hash_secret(given.strip()))
 
 
+# The words are those of docs/design/D9.md, "What is written down". They link to nothing, and never
+# hold a password, a code or an address.
+
+
 def _record(
     session: Session,
     action: str,
-    summary: str,
+    sentence: str,
+    detail: str | None = None,
     *,
     actor: Actor = OWNER,
     outcome: ActivityOutcome = ActivityOutcome.SUCCEEDED,
@@ -111,7 +123,8 @@ def _record(
             action=action,
             target_type="account",
             target_id=None,
-            summary=summary,
+            sentence=sentence,
+            detail=detail,
             outcome=outcome,
         ),
     )
@@ -132,11 +145,29 @@ def _refuse_if_waiting(counters: throttle.Counters) -> Refused | None:
     )
 
 
-def _count_failure(session: Session, counters: throttle.Counters, summary: str) -> None:
+def _count_failure(session: Session, counters: throttle.Counters) -> None:
+    """A wrong setup code or present password counts, and reads, like a wrong password."""
     throttle.count_failure(counters)
 
     # Nobody proved to be the owner, so the app is the actor. The delay limits how often.
-    _record(session, "auth.failed", summary, actor=APP, outcome=ActivityOutcome.FAILED)
+    # ASSUMPTION(wrong-password-series): one entry per attempt. D9 wants one per series, which only
+    # can be written when the series has ended.
+    _record(
+        session,
+        "auth.failed",
+        "Refused 1 wrong password",
+        actor=APP,
+        outcome=ActivityOutcome.FAILED,
+    )
+
+
+def _was_reset(session: Session) -> bool:
+    """Only the history still knows it: a reset leaves the installation without a password."""
+    _, resets = activity.list_events(
+        session, ActivityFilter(actions=("auth.password_reset",)), limit=1
+    )
+
+    return resets > 0
 
 
 def set_up(session: Session, setup_code: str, password: str, address: str) -> Attempt:
@@ -153,7 +184,7 @@ def set_up(session: Session, setup_code: str, password: str, address: str) -> At
         )
 
     if not _setup_code_matches(credential, setup_code):
-        _count_failure(session, counters, "Someone entered a wrong setup code.")
+        _count_failure(session, counters)
 
         return Refused(
             InvalidInputError(
@@ -168,8 +199,12 @@ def set_up(session: Session, setup_code: str, password: str, address: str) -> At
     credential.setup_code_hash = None
     throttle.forget_address(session, counters)
 
-    _record(session, "auth.password_set", "The password was chosen.")
-    _record(session, "auth.signed_in", "Signed in.")
+    _record(
+        session,
+        "auth.password_set",
+        "Chose a new password" if _was_reset(session) else "Set up Filamentry",
+    )
+    _record(session, "auth.signed_in", "Signed in")
 
     return sessions.start(session)
 
@@ -189,7 +224,7 @@ def sign_in(
         return Refused(ConflictError("Choose a password first.", code="setup_required"))
 
     if not password_matches(credential.password_hash, password):
-        _count_failure(session, counters, "Someone tried to sign in with a wrong password.")
+        _count_failure(session, counters)
 
         return Refused(NotSignedInError("That password is not right.", code="wrong_password"))
 
@@ -201,19 +236,19 @@ def sign_in(
     if replaces_token:
         sessions.end(session, replaces_token)
 
-    _record(session, "auth.signed_in", "Signed in.")
+    _record(session, "auth.signed_in", "Signed in")
 
     return sessions.start(session)
 
 
 def sign_out(session: Session, token: str) -> None:
     if sessions.end(session, token):
-        _record(session, "auth.signed_out", "Signed out.")
+        _record(session, "auth.signed_out", "Signed out")
 
 
 def sign_out_everywhere(session: Session) -> None:
     if sessions.end_all(session):
-        _record(session, "auth.signed_out", "Signed out on every device.")
+        _record(session, "auth.signed_out", "Signed out every device")
 
 
 def change_password(
@@ -231,7 +266,7 @@ def change_password(
         return Refused(ConflictError("Choose a password first.", code="setup_required"))
 
     if not password_matches(credential.password_hash, current_password):
-        _count_failure(session, counters, "A password change had a wrong current password.")
+        _count_failure(session, counters)
 
         # Not a 401: the caller is still signed in.
         return Refused(
@@ -245,11 +280,26 @@ def change_password(
     credential.password_hash = hash_password(new_password)
     credential.password_set_at = utc_now()
     throttle.forget_address(session, counters)
-    sessions.end_all(session)
 
-    _record(session, "auth.password_set", "The password was changed. Other devices are signed out.")
+    # One of them is the device that asked.
+    other_devices = sessions.end_all(session) - 1
+    _record(
+        session,
+        "auth.password_set",
+        "Changed the password",
+        _other_devices_signed_out(other_devices),
+    )
 
     return sessions.start(session)
+
+
+def _other_devices_signed_out(count: int) -> str | None:
+    if count < 1:
+        return None
+    if count == 1:
+        return "Your other device was signed out."
+
+    return f"Your {count:,} other devices were signed out."
 
 
 def reset_password(session: Session) -> str | None:
@@ -269,7 +319,8 @@ def reset_password(session: Session) -> str | None:
     _record(
         session,
         "auth.password_reset",
-        "The password was reset from the server. Every device is signed out.",
+        "Reset the password",
+        "By the command on the server. Every device was signed out.",
         actor=APP,
     )
 

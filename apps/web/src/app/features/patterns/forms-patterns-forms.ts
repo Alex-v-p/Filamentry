@@ -2,7 +2,12 @@ import { Component, Directive, signal } from '@angular/core';
 import { of, throwError } from 'rxjs';
 
 import { ApiProblem } from '../../core/api/problem';
-import { combinedWithNewest, lookedUpRefusal, neverArrived } from '../../core/saves/save-rules';
+import {
+  changedOnce,
+  keepsChanging,
+  lookedUpRefusal,
+  neverArrived,
+} from '../../core/saves/save-rules';
 import { Button } from '../../shared/ui/button/button';
 import {
   GramsField,
@@ -68,13 +73,23 @@ export class FormsPatternsForms {
 
   protected readonly neverArrived = { problem: signal(neverArrived()), noAnswer: signal(false) };
 
+  protected readonly withoutFile = {
+    ...this.neverArrived,
+    fillInAgain: signal('Choose the file again'),
+  };
+
   protected readonly unknownReason = {
     problem: signal(lookedUpRefusal(null)),
     noAnswer: signal(false),
   };
 
-  protected readonly combined = {
-    problem: signal(combinedWithNewest(CHANGED_ELSEWHERE)),
+  protected readonly keepsChanging = {
+    problem: signal(keepsChanging(CHANGED_ELSEWHERE)),
+    noAnswer: signal(false),
+  };
+
+  protected readonly changedOnce = {
+    problem: signal(changedOnce(CHANGED_ELSEWHERE)),
     noAnswer: signal(false),
   };
 

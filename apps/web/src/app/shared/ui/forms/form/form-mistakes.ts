@@ -1,4 +1,4 @@
-import { Signal, computed, signal } from '@angular/core';
+import { Signal, WritableSignal, computed, signal } from '@angular/core';
 import {
   FieldState,
   FieldTree,
@@ -11,6 +11,7 @@ import { ApiProblem } from '../../../../core/api/problem';
 import { FieldMistake, TypedMistake } from '../fields/field-base';
 import { FieldRefusals, FormMistake } from './edit-form-types';
 import { FieldDescriptions, isSame, keysOf } from './merge';
+import type { SaveAttempt } from './save-run';
 
 interface Refusal<Model> {
   mistake: Pick<FieldMistake, 'message' | 'summary'>;
@@ -77,9 +78,46 @@ function typedMistakeOf<Model>(tree: FieldTree<Model>, key: string): TypedMistak
     .find((error): error is typeof error & TypedMistake => 'typed' in error);
 }
 
-/** Whether one of these fields has a mistake. */
-export function haveMistakes<Model>(tree: FieldTree<Model>, keys: readonly string[]): boolean {
-  return keys.some((key) => stateOf(tree, key).errorSummary().length > 0);
+/**
+ * Whether the fields have a mistake that counts for the answer to a question. One in a value that
+ * the other one replaces doesn't matter any more.
+ */
+export function hasMistakesWith<Model>(
+  { values, answered }: SaveAttempt<Model>,
+  fields: FieldDescriptions<Model>,
+  tree: FieldTree<Model>,
+): boolean {
+  if (!answered?.otherKeys.length) {
+    return tree().invalid();
+  }
+
+  const { question, otherKeys } = answered;
+  const replaced = new Set<string>(otherKeys);
+
+  return keysOf(fields)
+    .filter((key) => !replaced.has(key))
+    .filter((key) => isSame(fields, key, values, question.mine) || hasUnreadableText(tree, key))
+    .some((key) => stateOf(tree, key).errorSummary().length > 0);
+}
+
+/** Runs the checks on other values than those in the fields, which stay as they are. */
+export function acceptsValues<Model>(
+  tree: FieldTree<Model>,
+  model: WritableSignal<Model>,
+  values: Model,
+): boolean {
+  const typed = model();
+
+  model.set(values);
+
+  // A text that can't be read belongs to the field, not to these values.
+  const hasMistakes = tree()
+    .errorSummary()
+    .some((error) => !('typed' in error));
+
+  model.set(typed);
+
+  return !hasMistakes;
 }
 
 /** The first mistake of every field, in the order on screen. */

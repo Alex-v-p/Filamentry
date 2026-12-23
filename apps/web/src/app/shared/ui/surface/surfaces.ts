@@ -191,6 +191,11 @@ export class Surfaces implements SurfaceOpener {
     this.focusFirst(entry);
   }
 
+  /** Whether it is on the screen, opened by this service. */
+  holds(surface: OpenSurface): boolean {
+    return this.entries.some((entry) => entry.surface === surface);
+  }
+
   /**
    * Closes what lies on this surface, so that it can ask something. False when one of them has to
    * stay, or when it is no longer open.

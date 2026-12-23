@@ -3,15 +3,18 @@
 Alerts calls nobody: it records what is reported and shows it in the local inbox.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import APP, ActivityEvent, Actor
-from filamentry.alerts import grouping, mutes
+from filamentry.alerts import grouping, mutes, sources
+from filamentry.alerts.config import get_alert_settings
 from filamentry.alerts.contracts import (
     PRINT_END_CATEGORIES,
     AlertCategory,
@@ -21,7 +24,7 @@ from filamentry.alerts.contracts import (
     Severity,
     VisitForecast,
 )
-from filamentry.alerts.models import Finding, Incident
+from filamentry.alerts.models import Finding, FinishReference, Incident, NotedResult
 from filamentry.core.clock import utc_now
 
 _RESULT_CATEGORIES = (
@@ -173,10 +176,16 @@ def stop_watching(session: Session, incident_key: str, at: datetime) -> None:
 
 
 def is_still_there(session: Session, incident_key: str) -> bool:
-    """Whether the problem was reported and not seen to end since, also if the owner closed it."""
+    """Whether the problem was reported and not seen to end since, also if the owner closed it.
+
+    After a pause in the monitoring nobody knows, so the next time it is seen counts as new.
+    """
     incident = grouping.latest_incident(session, incident_key)
 
-    return incident is not None and grouping.latest_period(session, incident).ended_at is None
+    if incident is None or incident.closed_by == grouping.MONITORING_PAUSED:
+        return False
+
+    return grouping.latest_period(session, incident).ended_at is None
 
 
 def recovering(session: Session, incident_key: str, since: datetime | None) -> None:
@@ -205,27 +214,95 @@ def open_alert(session: Session, incident_key: str) -> OpenAlert | None:
     return OpenAlert(incident.id, incident.evidence, back_since)
 
 
+def unfinished_alert(session: Session, incident_key: str) -> OpenAlert | None:
+    """Like ``open_alert``, and also one the owner closed while the problem was still there."""
+    current = open_alert(session, incident_key)
+
+    if current is not None or not is_still_there(session, incident_key):
+        return current
+
+    incident = grouping.latest_incident(session, incident_key)
+
+    return None if incident is None else OpenAlert(incident.id, incident.evidence, back_since=None)
+
+
+def note_look(
+    session: Session,
+    printer_id: UUID,
+    *,
+    recorded_at: datetime | None,
+    next_look_after_s: float,
+) -> datetime | None:
+    """Tells that a printer was looked at. Returns when this look was planned; None for the first.
+
+    ``recorded_at`` is how far a recording was read, None for a printer on the real clock. The
+    answer is on the server's clock.
+    """
+    return sources.note_look(
+        session, printer_id, recorded_at=recorded_at, next_look_after_s=next_look_after_s
+    )
+
+
+def finish_reference(session: Session, attempt_id: UUID) -> datetime | None:
+    """The finish a new one of this print is compared with; None before the first."""
+    reference = session.get(FinishReference, attempt_id)
+
+    return None if reference is None else reference.finish_at
+
+
+def keep_finish_reference(session: Session, attempt_id: UUID, finish_at: datetime) -> None:
+    reference = session.get(FinishReference, attempt_id)
+
+    if reference is None:
+        session.add(FinishReference(attempt_id=attempt_id, finish_at=finish_at))
+    else:
+        reference.finish_at = finish_at
+
+    session.flush()
+
+
+def _is_same_forecast(evidence: dict[str, Any], forecast: VisitForecast) -> bool:
+    """The same window, and needed at about the time the alert already shows."""
+    window = (forecast.window_start_at.isoformat(), forecast.window_end_at.isoformat())
+
+    if (evidence["window_start_at"], evidence["window_end_at"]) != window:
+        return False
+
+    moved = abs(forecast.needed_at - datetime.fromisoformat(evidence["needed_at"]))
+
+    return moved < timedelta(seconds=get_alert_settings().visit_moved_s)
+
+
 def report_visit(session: Session, forecast: VisitForecast) -> None:
     """Raises when the next needed visit moves out of its window; closes when it fits again."""
     incident_key = f"visit:{forecast.visit_key}"
+    lock_incident_key(session, incident_key)
+    latest = grouping.latest_incident(session, incident_key)
+
+    # Delivered late: a newer forecast has already been judged.
+    if latest is not None and forecast.observed_at < latest.last_observed_at:
+        return
 
     if forecast.window_start_at <= forecast.needed_at <= forecast.window_end_at:
         resolve(session, incident_key, forecast.observed_at)
         return
 
-    lock_incident_key(session, incident_key)
+    # About the same forecast again adds nothing, also after the owner closed its alert.
+    if (
+        latest is not None
+        and _is_same_forecast(latest.evidence, forecast)
+        and is_still_there(session, incident_key)
+    ):
+        latest.last_observed_at = forecast.observed_at
+        session.flush()
+        return
+
     needed_at = forecast.needed_at.isoformat()
     evidence = {
         "needed_at": needed_at,
         "window_start_at": forecast.window_start_at.isoformat(),
         "window_end_at": forecast.window_end_at.isoformat(),
     }
-
-    # The same forecast again adds nothing, also after the owner closed its alert.
-    latest = grouping.latest_incident(session, incident_key)
-
-    if latest is not None and latest.evidence == evidence and is_still_there(session, incident_key):
-        return
 
     report(
         session,
@@ -250,6 +327,12 @@ def handle_print_result(session: Session, actor: Actor, attempt_id: UUID) -> Non
 
     A mute that waited for the end of this print ends too: the printer may never report it.
     """
+    noted_at = utc_now()
+    session.execute(
+        insert(NotedResult)
+        .values(attempt_id=attempt_id, noted_at=noted_at)
+        .on_conflict_do_nothing()
+    )
     mutes.end_print_mutes(session, attempt_id)
     incidents = list(
         session.scalars(
@@ -262,12 +345,12 @@ def handle_print_result(session: Session, actor: Actor, attempt_id: UUID) -> Non
     )
 
     for incident in incidents:
-        incident.result_noted_at = utc_now()
+        incident.result_noted_at = noted_at
 
         if incident.handled_at is not None:
             continue
 
-        incident.handled_at = incident.result_noted_at
+        incident.handled_at = noted_at
         activity.record(
             session,
             ActivityEvent(

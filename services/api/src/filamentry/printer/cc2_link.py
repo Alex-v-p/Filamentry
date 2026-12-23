@@ -111,6 +111,16 @@ class _ObservingClient(Client):
         ):
             raise LinkError("Sending failed.")
 
+    def _handle_publish(self) -> MQTTErrorCode:
+        """Every subscription asks for delivery without receipts. The library would keep a message
+        that wants one until the printer releases it, without a limit: end the connection."""
+        quality_of_service = (self._in_packet["command"] & 0b0110) >> 1
+
+        if quality_of_service > 0:
+            return MQTTErrorCode.MQTT_ERR_PROTOCOL
+
+        return super()._handle_publish()
+
     def _sock_recv(self, bufsize: int) -> bytes:
         """The library asks for the announced packet size here: refuse before it is collected."""
         if bufsize > _MAX_PACKET_BYTES:

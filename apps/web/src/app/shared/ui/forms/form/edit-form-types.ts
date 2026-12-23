@@ -5,7 +5,7 @@ import { Observable } from 'rxjs';
 import { ApiProblem } from '../../../../core/api/problem';
 import { SaveOutcome as ServerOutcome } from '../../../../core/saves/save-outcomes';
 import { FieldMistake } from '../fields/field-base';
-import { FieldConflict, FieldDescriptions } from './merge';
+import { FieldConflict, FormShape } from './merge';
 
 export interface LoadedRecord<Model> {
   values: Model;
@@ -51,11 +51,23 @@ export interface WhenClosed<Model, Saved> {
   /** Opens the form again; it finds its values by itself. */
   reopen: () => void;
 
+  /**
+   * After a reload the page that knew `reopen` and `saved` is gone. The address then opens the form
+   * again; by default the one the form was opened at, so a form without an address needs this.
+   */
+  address?: string;
+
+  /** After a reload, after "No answer about": "adding Black E". By default "saving Black E". */
+  doing?: (values: Model) => string;
+
+  /** After a reload: "Black E added". By default "Black E saved". */
+  savedText?: (values: Model) => string;
+
   /** It was saved after all: the normal message, such as "Black E added" with Undo. */
   saved: (saved: Saved) => void;
 }
 
-export interface EditFormOptions<Model extends object, Saved> {
+export interface EditFormOptions<Model extends object, Saved> extends FormShape<Model> {
   /** Unique per form and record, such as `edit-model-12`. */
   id: string;
 
@@ -66,7 +78,6 @@ export interface EditFormOptions<Model extends object, Saved> {
   whatStays?: string;
 
   record: LoadedRecord<Model>;
-  fields: FieldDescriptions<Model>;
   rules?: SchemaFn<Model>;
   send: (request: SaveRequest<Model>) => Observable<Saved>;
 
@@ -84,6 +95,18 @@ export interface EditFormOptions<Model extends object, Saved> {
 
   /** Needed for records with a version: reads the record again after a refused save. */
   readCurrent?: () => Observable<CurrentRecord<Model>>;
+
+  /**
+   * For a section with a rule of its own for a newer version, such as accepting a plan. The form
+   * then combines nothing, asks nothing and never saves again by itself: it shows the refusal.
+   */
+  neverCombines?: boolean;
+
+  /**
+   * Nothing about it stays in the browser, not over a reload and not during a sign-in: no values, no
+   * key and no result. For changing the password and the first setup.
+   */
+  keepsNothing?: boolean;
 
   /** Needed for a form that stays open after saving: the new record in the answer. */
   readSaved?: (saved: Saved) => LoadedRecord<Model>;
@@ -133,6 +156,9 @@ export interface AnyEditForm {
 
   /** Why it isn't saved. */
   readonly problem: Signal<ApiProblem | null>;
+
+  /** "Choose the file again": what wasn't kept while the form was gone. Null when nothing is missing. */
+  readonly fillInAgain?: Signal<string | null>;
 
   /** Rises when a look-up finds mistakes in fields, while nobody was waiting for them. */
   readonly lateMistakes: Signal<number>;

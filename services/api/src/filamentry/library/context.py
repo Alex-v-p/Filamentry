@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.core.signals import Provenance
-from filamentry.library.catalogue import alias_labels, collection_names
+from filamentry.library.catalogue import alias_labels
 from filamentry.library.contracts import (
     GeometryFacts,
     ModelContext,
@@ -16,6 +16,7 @@ from filamentry.library.contracts import (
 )
 from filamentry.library.files import file_facts
 from filamentry.library.indexing import VISIBLE_TAG_STATES
+from filamentry.library.memberships import collection_names
 from filamentry.library.models import FileFacts, ModelFile, SourceLink, Tag
 from filamentry.library.prints import imported_print, print_fact, unknown_contents_print
 from filamentry.library.records import get_model

@@ -246,6 +246,9 @@
       <div class="flex flex-col items-start gap-3">
         <app-save-problem class="w-full" what="The spool" [form]="neverArrived" />
 
+        <p class="s m">After a reload, with a photo that has to be chosen again:</p>
+        <app-save-problem class="w-full" what="The spool" [form]="withoutFile" />
+
         <div class="toast">
           <app-icon name="warn" />
           <span>Black E isn’t saved.</span>
@@ -259,7 +262,10 @@
         <p class="s m">
           Another device changed other fields each time, so saving again by itself stopped:
         </p>
-        <app-save-problem class="w-full" what="The spool" [form]="combined" />
+        <app-save-problem class="w-full" what="The spool" [form]="keepsChanging" />
+
+        <p class="s m">Another device changed it once, while the form was closed:</p>
+        <app-save-problem class="w-full" what="The spool" [form]="changedOnce" />
       </div>
     </app-patterns-block>
   </div>

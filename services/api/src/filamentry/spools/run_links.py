@@ -10,7 +10,7 @@ from filamentry.core.errors import ConflictError
 from filamentry.spools import run_outcomes
 from filamentry.spools.attempts import active_lines, lock_attempt
 from filamentry.spools.contracts import AttemptTimes
-from filamentry.spools.models import AttemptUsage, Spool
+from filamentry.spools.models import AttemptUsage, ReservationRow, Spool
 from filamentry.spools.reservation_rows import lock_runs
 from filamentry.spools.stock import lock_spools, mark_stock_changed
 
@@ -64,8 +64,8 @@ def unlink_run(session: Session, attempt_id: UUID, planned_run_id: UUID) -> None
         restored = run_outcomes.restore_reservations(session, planned_run_id, attempt_id)
 
         if restored:
-            mark_stock_changed(session, restored)
-            run_outcomes.record_run_restored(session, planned_run_id)
+            mark_stock_changed(session, {row.spool_id for row in restored})
+            run_outcomes.record_run_restored(session, restored, attempt_id)
 
 
 def link(session: Session, attempt: AttemptUsage, planned_run_id: UUID | None) -> bool:
@@ -103,10 +103,15 @@ def _attempt_of_run(session: Session, planned_run_id: UUID) -> UUID | None:
     )
 
 
-def close_run(session: Session, attempt: AttemptUsage, *, record_event: bool) -> None:
-    """Brings the reservations of the linked run in line with the confirmed usage."""
+def close_run(
+    session: Session, attempt: AttemptUsage, *, record_event: bool
+) -> list[ReservationRow]:
+    """Brings the reservations of the linked run in line with the confirmed usage.
+
+    Returns the ones that changed, for the caller that records them in an event of its own.
+    """
     if attempt.planned_run_id is None or attempt.settlement_number == 0 or attempt.simulated:
-        return
+        return []
 
     lock_spools(session, run_outcomes.spools_of_run(session, attempt.planned_run_id))
     changed = run_outcomes.close_reservations(
@@ -120,7 +125,9 @@ def close_run(session: Session, attempt: AttemptUsage, *, record_event: bool) ->
     )
 
     if changed:
-        mark_stock_changed(session, changed)
+        mark_stock_changed(session, {row.spool_id for row in changed})
 
         if record_event:
-            run_outcomes.record_run_closed(session, attempt.planned_run_id)
+            run_outcomes.record_run_closed(session, changed, attempt.attempt_id)
+
+    return changed

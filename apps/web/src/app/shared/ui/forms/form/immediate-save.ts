@@ -17,6 +17,7 @@ import { PendingSaves } from '../../../../core/saves/pending-saves';
 import { isStale } from '../../../../core/saves/save-rules';
 import { SaveEnd, TrackedSave } from '../../../../core/saves/tracked-save';
 import { Toasts } from '../../toast/toasts';
+import { KnownState, Reading, newestVersion, withReadings } from './known-state';
 
 const SEND_AFTER_MS = 300;
 
@@ -32,6 +33,12 @@ export interface ImmediateSaveOptions<State> {
 
   /** Reads the state the server last told us. */
   current: () => State;
+
+  /**
+   * The version of the item that `current` is from, for an item whose saves are refused when they
+   * start from an older version. Then the newest copy counts when two places show the same item.
+   */
+  version?: () => number | null;
 
   send: (state: State, idempotencyKey: string) => Observable<unknown>;
 
@@ -102,12 +109,6 @@ class ImmediateSaves {
   }
 }
 
-/** The state that one control has for the item. */
-interface Reading<State> {
-  control: ImmediateSaveOptions<State>;
-  state: State;
-}
-
 /** The state of one item, shared by its controls. It lives on without them until it is saved. */
 class ImmediateSaveItem<State> implements ImmediateSave<State> {
   /** The newest control; after the last one left, that one. */
@@ -116,25 +117,13 @@ class ImmediateSaveItem<State> implements ImmediateSave<State> {
   /** The controls on the screen. */
   private readonly controls = signal<readonly ImmediateSaveOptions<State>[]>([]);
 
-  /**
-   * What is saved, as far as this browser knows. The controls can each have their own copy of the
-   * item, and an old one doesn't count: only a copy that changes says something new.
-   */
-  private readonly confirmed = linkedSignal<readonly Reading<State>[], State>({
+  /** What is saved, as far as this browser knows. */
+  private readonly known = linkedSignal<readonly Reading<State>[], KnownState<State>>({
     source: () => this.readControls(),
     computation: (readings, previous) => {
-      if (!previous) {
-        return readings.at(-1)!.state;
-      }
-
       const { same = Object.is } = untracked(this.options);
-      const changedReadings = readings.filter(({ control, state }) => {
-        const before = previous.source.find((reading) => reading.control === control);
 
-        return before !== undefined && !same(before.state, state);
-      });
-
-      return changedReadings.at(-1)?.state ?? previous.value;
+      return withReadings(previous?.value ?? null, readings, previous?.source ?? [], same);
     },
   });
 
@@ -146,13 +135,19 @@ class ImmediateSaveItem<State> implements ImmediateSave<State> {
 
   private timer: ReturnType<typeof setTimeout> | undefined;
 
+  /** From a tap until its request goes out, leaving the page would lose it. */
+  private sent: (() => void) | null = null;
+
   /** The request whose result isn't known; one at a time, so that a slow older one can't win. */
   private sending: TrackedSave<unknown> | null = null;
+
+  /** The version it started from: anything that isn't newer is from before it. */
+  private sentVersion: number | null = null;
 
   readonly state = computed(() => {
     const target = this.wanted();
 
-    return target ? target.state : this.confirmed();
+    return target ? target.state : this.known().state;
   });
 
   readonly status = this.currentStatus.asReadonly();
@@ -199,6 +194,7 @@ class ImmediateSaveItem<State> implements ImmediateSave<State> {
   set(state: State): void {
     const isChecking = this.sending !== null && untracked(this.status) === 'checking';
 
+    this.sent ??= this.pending.announce();
     this.wanted.set({ state });
     this.refusal.set(null);
     this.currentStatus.set(isChecking ? 'checking' : 'saving');
@@ -220,7 +216,11 @@ class ImmediateSaveItem<State> implements ImmediateSave<State> {
     const controls = this.controls();
     const read = controls.length ? controls : [this.options()];
 
-    return read.map((control) => ({ control, state: control.current() }));
+    return read.map((control) => ({
+      control,
+      state: control.current(),
+      version: control.version?.() ?? null,
+    }));
   }
 
   private async sendWanted(): Promise<void> {
@@ -232,9 +232,9 @@ class ImmediateSaveItem<State> implements ImmediateSave<State> {
       return;
     }
 
-    const { same = Object.is, send } = untracked(this.options);
+    const { same = Object.is, send, version } = untracked(this.options);
 
-    if (same(target.state, untracked(this.confirmed))) {
+    if (same(target.state, untracked(this.known).state)) {
       this.finish('idle');
       return;
     }
@@ -242,6 +242,8 @@ class ImmediateSaveItem<State> implements ImmediateSave<State> {
     const save = this.pending.start({ send: (key) => send(target.state, key) });
 
     this.sending = save;
+    this.endAnnouncement();
+    this.sentVersion = untracked(() => version?.() ?? null);
 
     const end = await save.send();
 
@@ -262,7 +264,11 @@ class ImmediateSaveItem<State> implements ImmediateSave<State> {
     const isSaved = end.kind === 'done' || end.kind === 'removed';
 
     if (isSaved) {
-      this.confirmed.set(target.state);
+      this.known.update(({ version }) => ({
+        state: target.state,
+        version: newestVersion(version, this.sentVersion),
+        isOwnSave: true,
+      }));
     }
 
     // So that the next change isn't refused because of this one.
@@ -323,14 +329,21 @@ class ImmediateSaveItem<State> implements ImmediateSave<State> {
   }
 
   private async readNewest(): Promise<void> {
-    const { readNewest } = untracked(this.options);
+    const { readNewest, version } = untracked(this.options);
 
     if (!readNewest) {
       return;
     }
 
     try {
-      this.confirmed.set(await firstValueFrom(withAnswerLimit(defer(readNewest))));
+      const state = await firstValueFrom(withAnswerLimit(defer(readNewest)));
+      const readVersion = untracked(() => version?.() ?? null);
+
+      this.known.update((known) => ({
+        ...known,
+        state,
+        version: newestVersion(known.version, readVersion),
+      }));
     } catch {
       // What the save itself told is still right.
     }
@@ -341,7 +354,13 @@ class ImmediateSaveItem<State> implements ImmediateSave<State> {
     return this.items.itemFor(untracked(this.options));
   }
 
+  private endAnnouncement(): void {
+    this.sent?.();
+    this.sent = null;
+  }
+
   private finish(result: ImmediateSaveStatus): void {
+    this.endAnnouncement();
     this.wanted.set(null);
     this.currentStatus.set(result);
     this.removeWhenOver();

@@ -10,7 +10,14 @@ import {
 } from '@angular/core';
 
 import { LocalTimePipe } from '../../../../core/format/pipes';
-import { NEVER_ARRIVED, hasKnownReason } from '../../../../core/saves/save-rules';
+import {
+  CHANGED_ONCE,
+  KEEPS_CHANGING,
+  NEVER_ARRIVED,
+  STILL_HERE,
+  TRY_AGAIN_STILL_HERE,
+  hasKnownReason,
+} from '../../../../core/saves/save-rules';
 import { TechnicalDetails, TechnicalFacts, technicalFacts } from '../../feedback/technical-details';
 import { Icon } from '../../icon/icon';
 import { EditFormDirective } from './edit-form-directive';
@@ -119,7 +126,7 @@ export class MistakeSummary {
   `,
 })
 export class SaveProblem {
-  readonly form = input.required<Pick<AnyEditForm, 'problem' | 'noAnswer'>>();
+  readonly form = input.required<Pick<AnyEditForm, 'problem' | 'noAnswer' | 'fillInAgain'>>();
 
   /** "The spool" */
   readonly what = input.required<string>();
@@ -129,10 +136,18 @@ export class SaveProblem {
 
   protected readonly whyText = computed(() => {
     const problem = this.form().problem();
+    const fillInAgain = this.form().fillInAgain?.() ?? null;
+    const whatStays = fillInAgain && `${fillInAgain}, the rest is still here.`;
 
-    return problem?.code === NEVER_ARRIVED
-      ? 'Something went wrong. Try again, what you typed is still here.'
-      : `${problem?.detail} What you typed is still here.`;
+    switch (problem?.code) {
+      case NEVER_ARRIVED:
+        return `Something went wrong. ${whatStays ?? TRY_AGAIN_STILL_HERE}`;
+      case CHANGED_ONCE:
+      case KEEPS_CHANGING:
+        return problem.detail.replace(TRY_AGAIN_STILL_HERE, whatStays ?? TRY_AGAIN_STILL_HERE);
+      default:
+        return `${problem?.detail} ${whatStays ?? STILL_HERE}`;
+    }
   });
 
   /** Only without a known reason: the message then says nothing the owner can act on. */
