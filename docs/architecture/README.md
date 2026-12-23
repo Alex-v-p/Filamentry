@@ -99,6 +99,8 @@ These records stay apart, because each can exist without the others:
 - **Reserving.** `ceil(grams × factor + fixed)` per plate and per colour channel (default 1.08 and 3 g). The factor, fixed grams and scope are stored on the schedule revision. The margin is never consumption. Accepting a plan reserves; what-if plans write nothing.
 - **Deducting.** Only when the owner confirms. Until then the reservation waits in full (`awaiting_settlement`).
 - **Weigh-ins are anchors.** Balance = the latest weigh-in + entries that took effect after it. Usage that ended before the weigh-in is history and does not change the balance. When the order is unclear, ask.
+- **Cost.** A spool has one optional purchase price. Changing it is a correction, so the cost of every print from that spool follows. No price, or no grams: unknown, never 0.
+- **Spool codes** (such as B-07) are never reused, also not after a spool is retired.
 - **Simulated prints** never change a real spool.
 
 ## Changing the database or the API in parallel
