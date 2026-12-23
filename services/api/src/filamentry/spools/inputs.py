@@ -2,7 +2,9 @@
 
 from datetime import datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
+from filamentry.activity.sentences import change
 from filamentry.core.errors import InvalidInputError
 from filamentry.core.quantities import GRAM_DIGITS, GRAM_PLACES, format_decimal
 
@@ -46,9 +48,10 @@ def grams_text(value: Decimal) -> str:
     return f"{format_decimal(value)} g"
 
 
-def grams_change(before: Decimal | None, after: Decimal | None) -> dict[str, str | None]:
-    """The ``{from, to}`` pair of an activity event."""
-    return {
-        "from": None if before is None else format_decimal(before),
-        "to": None if after is None else format_decimal(after),
-    }
+def grams_change(before: Decimal | None, after: Decimal | None) -> dict[str, Any]:
+    """One value of ``ActivityEvent.changes``."""
+    return change(
+        None if before is None else format_decimal(before),
+        None if after is None else format_decimal(after),
+        "g",
+    )

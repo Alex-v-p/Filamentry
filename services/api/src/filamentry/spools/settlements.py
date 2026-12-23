@@ -4,34 +4,41 @@ An attempt's usage is counted once. Repeated requests change nothing, and a corr
 single lines with compensating entries at the time the print ended.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
+from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.activity.contracts import NO_UNDO, ActivityEvent, Actor, ActorType
+from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.core.idempotency import run_once
 from filamentry.core.quantities import format_decimal
 from filamentry.core.signals import Provenance
-from filamentry.spools import run_outcomes
+from filamentry.spools import history, history_text, run_outcomes
 from filamentry.spools.administration import EntryKind
-from filamentry.spools.attempts import active_lines, entries_of, lock_attempt
-from filamentry.spools.contracts import Settlement, SettlementResult, UsageLine
-from filamentry.spools.inputs import grams_text, not_negative_grams
+from filamentry.spools.attempts import active_lines, entries_of, is_complete, lock_attempt
+from filamentry.spools.contracts import ReservationState, Settlement, SettlementResult, UsageLine
+from filamentry.spools.history_text import SettledPrint, UsedFilament
+from filamentry.spools.inputs import not_negative_grams
 from filamentry.spools.models import (
     AttemptUsage,
     LedgerEntry,
+    ReservationRow,
     SettlementLine,
     SettlementRow,
     Spool,
     WeighIn,
 )
 from filamentry.spools.placement import place_usage
+from filamentry.spools.reservation_rows import held_filament
 from filamentry.spools.run_links import close_run, link
 from filamentry.spools.settlement_result import describe_settlement
 from filamentry.spools.stock import latest_readings, load_books, lock_spools, mark_stock_changed
@@ -150,6 +157,9 @@ def _settle(session: Session, actor: Actor, settlement: Settlement) -> bool:
     run_spools = set() if run_id is None else run_outcomes.spools_of_run(session, run_id)
     spools = lock_spools(session, touched | run_spools)
 
+    used_before = None if is_first else [_as_usage(line) for line in current]
+    left_before = _left_on(session, spools)
+
     attempt.settlement_number += 1
     numbered = SettlementRow(attempt_id=attempt.attempt_id, number=attempt.settlement_number)
     session.add(numbered)
@@ -158,11 +168,14 @@ def _settle(session: Session, actor: Actor, settlement: Settlement) -> bool:
     _replace_lines(session, replaced, numbered)
     _add_lines(session, attempt, numbered, added, spools)
 
+    changed_holds: Sequence[ReservationRow] = ()
+
     if not attempt.simulated:
         mark_stock_changed(session, touched)
-        close_run(session, attempt, record_event=False)
+        changed_holds = close_run(session, attempt, record_event=False)
 
-    _record_settlement(session, actor, attempt, spools, settlement.label)
+    settled = _describe(session, attempt, settlement, used_before, left_before, changed_holds)
+    _record_settlement(session, actor, attempt, settled)
 
     return True
 
@@ -286,54 +299,129 @@ def _measured_at(reading: WeighIn | None) -> datetime | None:
     return None if reading is None else reading.measured_at
 
 
-def _record_settlement(
+# --- History --------------------------------------------------------------------------------------
+
+
+def _left_on(session: Session, spool_ids: Iterable[UUID]) -> dict[UUID, Decimal | None]:
+    return {
+        spool_id: book.balance.net_g for spool_id, book in load_books(session, spool_ids).items()
+    }
+
+
+def _describe(
     session: Session,
-    actor: Actor,
     attempt: AttemptUsage,
-    spools: dict[UUID, Spool],
-    label: str | None,
+    settlement: Settlement,
+    used_before: Sequence[UsageLine] | None,
+    left_before: dict[UUID, Decimal | None],
+    changed_holds: Sequence[ReservationRow],
+) -> SettledPrint:
+    """Everything the history says about it. Lines that stay the same are told too."""
+    lines = [*(used_before or ()), *settlement.lines]
+    named = {line.spool_id for line in lines if line.spool_id is not None}
+    spools = {
+        spool.id: spool for spool in session.scalars(select(Spool).where(Spool.id.in_(named)))
+    }
+
+    def told(usage: Sequence[UsageLine]) -> list[UsedFilament]:
+        return [
+            UsedFilament(None if line.spool_id is None else spools[line.spool_id], line.grams)
+            for line in usage
+        ]
+
+    # The spools of lines that stayed the same were not locked, and their balance is the same.
+    left_after = _left_on(session, named | left_before.keys())
+    released = [row for row in changed_holds if row.state == ReservationState.RELEASED]
+
+    return SettledPrint(
+        attempt_id=attempt.attempt_id,
+        label=settlement.label,
+        simulated=attempt.simulated,
+        also=settlement.also,
+        used_before=None if used_before is None else told(used_before),
+        used_after=told(settlement.lines),
+        left_before={**left_after, **left_before},
+        left_after=left_after,
+        released=held_filament(session, released),
+    )
+
+
+def _record_settlement(
+    session: Session, actor: Actor, attempt: AttemptUsage, settled: SettledPrint
 ) -> None:
-    """One event per settlement, whatever the number of spools."""
-    parts = []
-
-    for line in active_lines(session, attempt.attempt_id):
-        source = "an unknown spool" if line.spool_id is None else _label(session, line.spool_id)
-        amount = "an unknown amount" if line.grams is None else grams_text(line.grams)
-        parts.append(f"{amount} from {source}")
-
-    if attempt.simulated:
-        action, prefix = "ledger.simulated", "Simulated print, no spool changed"
-    elif attempt.settlement_number == 1:
-        action, prefix = "ledger.consumed", "Confirmed usage"
-    else:
-        action, prefix = "ledger.corrected", "Corrected usage"
-
+    """One event per settlement, whatever the number of spools, with what the caller changed."""
     number = attempt.settlement_number
-    books = {} if attempt.simulated else load_books(session, spools)
+    action = "ledger.consumed" if number == 1 else "ledger.corrected"
+    usage = history.usage(attempt.attempt_id)
+    words = history_text.print_settled(actor, settled)
+    corrected = None
+
+    if number > 1:
+        corrected = history.entry_of_settlement(session, attempt.attempt_id, number - 1)
+
+    changes = {
+        "settlement_number": change(number - 1 or None, number),
+        "used": change(_loggable_usage(settled.used_before), _loggable_usage(settled.used_after)),
+        "net_g": change(
+            _loggable_balances(session, settled.left_before),
+            _loggable_balances(session, settled.left_after),
+            "g",
+        ),
+    }
+    facts = {
+        "settlement_number": number,
+        "complete": is_complete(active_lines(session, attempt.attempt_id)),
+        "simulated": attempt.simulated,
+    }
+
     activity.record(
         session,
         ActivityEvent(
             actor=actor,
-            action=action,
+            action="ledger.simulated" if attempt.simulated else action,
             target_type="attempt",
             target_id=attempt.attempt_id,
-            target_label=label,
-            summary=f"{prefix}: {', '.join(parts)}.",
-            changes={
-                "settlement_number": {"from": number - 1 or None, "to": number},
-                "balances": {
-                    "from": None,
-                    "to": {
-                        book.spool.code: None
-                        if book.balance.net_g is None
-                        else format_decimal(book.balance.net_g)
-                        for book in books.values()
-                    },
-                },
-            },
+            target_label=settled.label,
+            sentence=words.sentence,
+            detail=words.detail,
+            items=words.items,
+            changes=_together(changes, settled.also.changes),
+            facts=_together(facts, settled.also.facts),
+            corrects_event_id=corrected.id if corrected else None,
+            # What the owner does is never a sample, also not on a recorded print.
+            sample=attempt.simulated and actor.type is not ActorType.OWNER,
+            # Only moving grams to another spool is undone here; the rest is changed on the print.
+            undo=history.while_unchanged(usage) if words.can_be_undone else NO_UNDO,
+            ends_undo=history.changed(usage),
         ),
     )
 
 
-def _label(session: Session, spool_id: UUID) -> str:
-    return session.get_one(Spool, spool_id).label
+def _together(own: Mapping[str, Any], given: Mapping[str, Any]) -> dict[str, Any]:
+    if twice := own.keys() & given.keys():
+        raise ValueError(f"The settlement records {', '.join(sorted(twice))} itself.")
+
+    return {**own, **given}
+
+
+def _loggable_usage(used: Sequence[UsedFilament] | None) -> list[dict[str, str | None]] | None:
+    if used is None:
+        return None
+
+    return [
+        {
+            "spool_id": None if line.spool is None else str(line.spool.id),
+            "grams": None if line.grams is None else format_decimal(line.grams),
+        }
+        for line in used
+    ]
+
+
+def _loggable_balances(
+    session: Session, left: Mapping[UUID, Decimal | None]
+) -> dict[str, str | None]:
+    """By the code on the spool."""
+    return {
+        session.get_one(Spool, spool_id).code: None if grams is None else format_decimal(grams)
+        for spool_id, grams in left.items()
+    }

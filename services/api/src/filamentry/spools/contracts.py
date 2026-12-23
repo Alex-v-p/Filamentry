@@ -1,11 +1,14 @@
 """What other modules may know about filament on hand."""
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
+from typing import Any
 from uuid import UUID
 
+from filamentry.activity.contracts import LinkedItem, Wording
 from filamentry.core.signals import Provenance
 
 
@@ -133,6 +136,28 @@ class UsageLine:
 
 
 @dataclass(frozen=True)
+class PrintChanges:
+    """What the caller changed about the print in the same act, for the one history entry of both.
+
+    A confirmation with grams, counts and an outcome is one act, so it has one entry: that of the
+    settlement. It is only written when ``SettlementResult.changed`` is True. Otherwise the usage
+    was already confirmed, and the caller records its own changes itself.
+
+    ``called`` is what was printed: ``t"{model}, revision b"``. ``result`` stands before the grams:
+    "Printed, fits." ``changes`` and ``facts`` are those of ``ActivityEvent`` and are added to the
+    ones of the settlement (``settlement_number``, ``used``, ``net_g``; ``settlement_number``,
+    ``complete``, ``simulated``); the same name twice is refused. ``items`` are the other things it
+    belongs to: the model, the plate.
+    """
+
+    called: Wording | None = None
+    result: Wording | None = None
+    changes: Mapping[str, Any] = field(default_factory=dict)
+    facts: Mapping[str, Any] = field(default_factory=dict)
+    items: tuple[LinkedItem, ...] = ()
+
+
+@dataclass(frozen=True)
 class Settlement:
     """The complete usage of one attempt, as confirmed by the owner.
 
@@ -152,6 +177,7 @@ class Settlement:
     corrects: int | None = None
     simulated: bool = False  # kept as history only: a simulated print never changes a spool
     label: str | None = None  # what the history calls the print
+    also: PrintChanges = field(default_factory=PrintChanges)  # not part of what is a repeat
 
 
 class LineEffect(StrEnum):
