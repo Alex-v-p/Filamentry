@@ -75,6 +75,23 @@ export function pickConflicting<Model>(
   return Object.fromEntries(conflicts.map(({ key }) => [key, values[key]])) as Partial<Model>;
 }
 
+/** Names go without the spaces around them, also when the field was never left. */
+export function trimmedValues<Model>(fields: FieldDescriptions<Model>, values: Model): Model {
+  const entries = keysOf(fields).map((key) => {
+    const value: unknown = values[key];
+    const isText = typeof value === 'string' && !fields[key].secret;
+
+    return [key, isText ? value.trim() : value];
+  });
+
+  return { ...values, ...Object.fromEntries(entries) };
+}
+
+/** Versions only go up. `null` is something new, without a version yet. */
+export function isNewerVersion(version: number | null, than: number | null): boolean {
+  return version !== null && (than === null || version > than);
+}
+
 /** Combines what only one side changed; what both changed differently is left to the owner. */
 export function mergeChanges<Model>(
   fields: FieldDescriptions<Model>,

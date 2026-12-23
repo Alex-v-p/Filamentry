@@ -97,6 +97,16 @@ export function dayText(day: LocalDay | null, omitYearOf?: LocalDay): string {
   return omitYearOf?.startsWith(year) ? text : `${text} ${year}`;
 }
 
+/**
+ * For a narrow field that is typed in (P6.4): without the year only where reading the text again
+ * gives the same day.
+ */
+export function shortDayText(day: LocalDay | null, rules: DateRules): string {
+  const text = dayText(day, rules.today);
+
+  return parseDay(text, rules).value === day ? text : dayText(day);
+}
+
 /** "5 to 14 Jan", "28 Dec 2025 to 4 Jan 2026" */
 export function dayRangeText({ from, to }: DayRange, today: LocalDay): string {
   const isThisYear = [from, to].every((day) => day.startsWith(today.slice(0, 4)));

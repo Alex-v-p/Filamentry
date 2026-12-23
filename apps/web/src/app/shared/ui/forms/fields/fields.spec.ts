@@ -241,6 +241,47 @@ describe('fields', () => {
     expect(since.error()).toBeNull();
   });
 
+  it.each([
+    ['2026-01-15', '2026-01-15', '11/12/2026', '2026-12-11'],
+    ['2026-12-23', '2026-12-23', '2/1/2026', '2026-01-02'],
+  ])('keeps a typed day in the same year but far from %s', async (today, start, text, day) => {
+    vi.setSystemTime(new Date(`${today}T11:00:00Z`));
+
+    const { host, field, stable } = await setup();
+    const since = field('app-date-time-fields');
+
+    host.values.update((values) => ({ ...values, since: { day: start, time: null } }));
+    await stable();
+    await since.type(text);
+    await since.leave();
+    expect(host.values().since.day).toBe(day);
+
+    // Once more, from the text that the field wrote itself.
+    await since.type(since.inputs()[0].value);
+    await since.leave();
+    expect(host.values().since.day).toBe(day);
+  });
+
+  it('keeps a chosen day in the same year but more than six months away', async () => {
+    const { host, field, stable } = await setup();
+    const since = field('app-date-time-fields');
+    const input = since.inputs()[0];
+
+    host.values.update((values) => ({ ...values, since: { day: '2026-12-10', time: null } }));
+    await stable();
+    input.focus();
+    press(input, 'ArrowDown');
+    await stable();
+    press(document.activeElement!, 'ArrowRight');
+    await stable();
+    (document.activeElement as HTMLElement).click();
+    await stable();
+    expect(host.values().since.day).toBe('2026-12-11');
+
+    await since.leave();
+    expect(host.values().since.day).toBe('2026-12-11');
+  });
+
   it('opens the calendar with Down, keeps the old day on closing and takes a chosen one', async () => {
     const { host, field, surfaces, stable } = await setup();
     const input = field('app-date-field').inputs()[0];
@@ -307,6 +348,20 @@ describe('fields', () => {
     await stable();
     expect(host.values().hours).toMatchObject([{ from: '07:00', to: '08:00' }]);
     expect(document.activeElement).toBe(hours.inputs()[0]);
+  });
+
+  it('says which field of the hours has its time list open', async () => {
+    const { field, surfaces, stable } = await setup();
+    const hours = field('app-hours-field');
+    const expanded = () => hours.inputs().map((input) => input.getAttribute('aria-expanded'));
+
+    press(hours.inputs()[1], 'ArrowDown');
+    await stable();
+    expect(expanded()).toEqual(['false', 'true']);
+
+    surfaces.current!.ref.close();
+    await stable();
+    expect(expanded()).toEqual(['false', 'false']);
   });
 
   it('keeps the last good colour until a wrong code is fixed', async () => {

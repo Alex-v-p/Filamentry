@@ -7,6 +7,7 @@ import {
   inject,
   linkedSignal,
   model,
+  signal,
   viewChildren,
 } from '@angular/core';
 import { FormValueControl, transformedValue } from '@angular/forms/signals';
@@ -102,6 +103,9 @@ export class HoursField extends FieldBase implements FormValueControl<readonly H
 
   protected readonly picker = createPicker();
 
+  /** The field that opened the time list last. */
+  private readonly openedFrom = signal<{ row: number; part: HoursPart } | null>(null);
+
   private readonly now = injectLocalNow();
 
   private readonly inputs = viewChildren<ElementRef<HTMLInputElement>>('time');
@@ -124,6 +128,12 @@ export class HoursField extends FieldBase implements FormValueControl<readonly H
 
   protected mistakeOf(row: number, part: HoursPart): HoursMistake | undefined {
     return this.rows()[row].mistakes.find((mistake) => mistake.part === part);
+  }
+
+  protected isListOpen(row: number, part: HoursPart): boolean {
+    const field = this.openedFrom();
+
+    return this.picker.isOpen() && field?.row === row && field.part === part;
   }
 
   protected type(row: number, part: HoursPart, text: string): void {
@@ -182,9 +192,11 @@ export class HoursField extends FieldBase implements FormValueControl<readonly H
   protected open(row: number, part: HoursPart, event?: Event): void {
     event?.preventDefault();
 
-    if (this.isLocked()) {
+    if (this.isLocked() || this.picker.isOpen()) {
       return;
     }
+
+    this.openedFrom.set({ row, part });
 
     const input = this.inputs()[this.inputIndex(row, part)].nativeElement;
     const box = input.parentElement!;

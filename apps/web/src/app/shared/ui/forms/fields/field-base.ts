@@ -16,7 +16,7 @@ import { nextId } from './next-id';
 
 /** What a form tells its fields. Without a form every field stands on its own. */
 export interface FormChecks {
-  /** Rises on every attempt to save, which shows all mistakes. */
+  /** Rises when an attempt to save finds mistakes, which shows all of them. */
   readonly attempts: Signal<number>;
 
   /** The form is being saved: fields show their value and can't be changed. */

@@ -8,6 +8,7 @@ import {
   inject,
   input,
   signal,
+  untracked,
 } from '@angular/core';
 
 import { FORM_CHECKS, FormChecks } from '../fields/field-base';
@@ -58,16 +59,19 @@ export class EditFormDirective implements FormChecks {
   private summary: HTMLElement | null = null;
 
   constructor() {
-    let hadQuestion = false;
+    let attemptsBefore: number | null = null;
 
     effect(() => {
       const hasQuestion = this.form().question() !== null;
 
-      if (hadQuestion && !hasQuestion) {
-        afterNextRender(() => this.restoreFocus(), { injector: this.injector });
-      }
-
-      hadQuestion = hasQuestion;
+      untracked(() => {
+        if (hasQuestion) {
+          attemptsBefore ??= this.attempts();
+        } else if (attemptsBefore !== null) {
+          this.leaveQuestion(this.attempts() > attemptsBefore);
+          attemptsBefore = null;
+        }
+      });
     });
   }
 
@@ -86,10 +90,10 @@ export class EditFormDirective implements FormChecks {
       return;
     }
 
-    this.needsSummary.set(outcome === 'invalid' && this.isLong());
-
     if (outcome === 'invalid') {
-      afterNextRender(() => this.focusMistakes(), { injector: this.injector });
+      this.showMistakes();
+    } else {
+      this.needsSummary.set(false);
     }
   }
 
@@ -128,6 +132,20 @@ export class EditFormDirective implements FormChecks {
     const isLongerThanWindow = this.element.offsetHeight > window.innerHeight;
 
     return this.form().fieldCount > MOST_FIELDS_WITHOUT_SUMMARY || isLongerThanWindow;
+  }
+
+  /** The answer to a question can find mistakes too: "Use mine" checks the form like Save. */
+  private leaveQuestion(wasChecked: boolean): void {
+    if (wasChecked && this.form().mistakes().length > 0) {
+      this.showMistakes();
+    } else {
+      afterNextRender(() => this.restoreFocus(), { injector: this.injector });
+    }
+  }
+
+  private showMistakes(): void {
+    this.needsSummary.set(this.isLong());
+    afterNextRender(() => this.focusMistakes(), { injector: this.injector });
   }
 
   /** The buttons of a question about a newer version are gone, and the focus with them. */

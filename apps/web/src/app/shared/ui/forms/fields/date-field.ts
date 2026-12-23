@@ -3,8 +3,9 @@ import { FormValueControl, transformedValue } from '@angular/forms/signals';
 
 import { Icon } from '../../icon/icon';
 import { DateCalendar, DateCalendarData } from '../pickers/date-calendar';
-import { DateRules, dayProblem, dayText, parseDay } from '../values/date-text';
+import { DateRules, dayProblem, dayText, parseDay, shortDayText } from '../values/date-text';
 import { LocalDay } from '../values/local-time';
+import { parsedValue } from '../values/parsed';
 import { typedMistake } from './field-base';
 import { FieldFrame } from './field-frame';
 import { injectLocalNow } from './local-now';
@@ -64,7 +65,7 @@ export class DateField extends TypedPickerBase implements FormValueControl<Local
 
   readonly latest = input<LocalDay | null>(null);
 
-  /** Leaves out this year where the field is narrow (P6.4). */
+  /** Leaves out the year where the field is narrow and the day is clear without it (P6.4). */
   readonly short = input(false, { transform: booleanAttribute });
 
   private readonly now = injectLocalNow();
@@ -77,7 +78,11 @@ export class DateField extends TypedPickerBase implements FormValueControl<Local
 
   protected readonly typed = transformedValue<LocalDay | null, string>(this.value, {
     parse: (text) => {
-      const { value, problem } = parseDay(text, this.rules());
+      const current = this.value();
+
+      // The field's own text stands for the day it was written from, also without its year.
+      const isOwnText = current !== null && text === this.write(current);
+      const { value, problem } = isOwnText ? parsedValue(current) : parseDay(text, this.rules());
 
       if (problem !== null) {
         return { value: null, error: typedMistake(problem) };
@@ -99,6 +104,7 @@ export class DateField extends TypedPickerBase implements FormValueControl<Local
       rules: this.rules(),
       selected: this.value(),
       choose: (day) => {
+        this.value.set(day);
         this.typed.set(this.write(day));
         void this.picker.close();
       },
@@ -123,8 +129,8 @@ export class DateField extends TypedPickerBase implements FormValueControl<Local
 
   private write(value: LocalDay | null): string {
     // Not tracked: a new day must not write over what is being typed.
-    const omitYearOf = this.short() ? untracked(this.now).day : undefined;
+    const rules = untracked(this.rules);
 
-    return dayText(value, omitYearOf);
+    return this.short() ? shortDayText(value, rules) : dayText(value);
   }
 }

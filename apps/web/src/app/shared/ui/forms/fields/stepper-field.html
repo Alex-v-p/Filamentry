@@ -1,3 +1,4 @@
+<!-- On a phone the buttons are 44 px wide and high: ::before reaches over the border. -->
 <app-field-frame
   group
   [fieldId]="id"
@@ -9,7 +10,7 @@
 >
   <div>
     <div
-      class="stepper inline-flex h-11 items-center overflow-hidden rounded-m"
+      class="stepper inline-flex h-11 items-center overflow-hidden rounded-m max-md:overflow-visible"
       [class]="
         shownError()
           ? 'border-2 border-bad bg-surface'
@@ -20,7 +21,7 @@
     >
       <button
         type="button"
-        class="grid h-full w-10.5 touch-manipulation place-items-center select-none"
+        class="relative grid h-full w-10.5 touch-manipulation place-items-center select-none max-md:w-11 max-md:rounded-l-m max-md:before:absolute max-md:before:inset-x-0 max-md:before:-inset-y-0.5"
         aria-label="Less"
         [class]="
           atLeast() || isLocked()
@@ -65,7 +66,7 @@
 
       <button
         type="button"
-        class="grid h-full w-10.5 touch-manipulation place-items-center select-none"
+        class="relative grid h-full w-10.5 touch-manipulation place-items-center select-none max-md:w-11 max-md:rounded-r-m max-md:before:absolute max-md:before:inset-x-0 max-md:before:-inset-y-0.5"
         aria-label="More"
         [class]="
           atMost() || isLocked()

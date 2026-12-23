@@ -11,8 +11,15 @@ import {
   SaveOutcome,
 } from './edit-form-types';
 import { FormDrafts, draftOf, withDraft } from './form-drafts';
-import { createRefusals, formMistakes, hasUnreadableText } from './form-mistakes';
-import { isSame, isSameRecord, keysOf, pickConflicting } from './merge';
+import { createRefusals, formMistakes, hasUnreadableText, haveMistakes } from './form-mistakes';
+import {
+  isNewerVersion,
+  isSame,
+  isSameRecord,
+  keysOf,
+  pickConflicting,
+  trimmedValues,
+} from './merge';
 import { SaveAttempt, SaveRun } from './save-run';
 import { UnsavedChanges } from './unsaved-changes';
 
@@ -70,6 +77,8 @@ export function createEditForm<Model extends object, Saved = unknown>(
     ),
   );
 
+  const trimmed = computed(() => trimmedValues(options.fields, model()));
+
   const changed = computed(() => changedKeys().length > 0);
 
   const changedElsewhere = computed<ConflictQuestion<Model> | null>(() => {
@@ -79,7 +88,7 @@ export function createEditForm<Model extends object, Saved = unknown>(
       return null;
     }
 
-    const { conflicts } = saveRun.merge(base().values, model(), current.values);
+    const { conflicts } = saveRun.merge(base().values, trimmed(), current.values);
 
     return conflicts.length > 0 ? { conflicts, changedAt: current.changedAt } : null;
   });
@@ -92,6 +101,7 @@ export function createEditForm<Model extends object, Saved = unknown>(
     problem.set(null);
     newer.set(null);
     asked.set(null);
+    saveRun.startOver();
   }
 
   function ask(
@@ -110,16 +120,24 @@ export function createEditForm<Model extends object, Saved = unknown>(
     }
   }
 
+  /** A question gives way to the mistakes: they are in the fields. */
+  function showMistakes(): SaveOutcome {
+    asked.set(null);
+    attempts.update((count) => count + 1);
+
+    return 'invalid';
+  }
+
   function fail(failure: ApiProblem): SaveOutcome {
     if (failure.status === 404 && base().version !== null) {
       gone.set(true);
+      asked.set(null);
+      newer.set(null);
       return 'gone';
     }
 
     if (refusals.take(failure, options.explain?.(failure) ?? null)) {
-      asked.set(null);
-      attempts.update((count) => count + 1);
-      return 'invalid';
+      return showMistakes();
     }
 
     problem.set(failure);
@@ -160,15 +178,14 @@ export function createEditForm<Model extends object, Saved = unknown>(
     // The server gets to judge again: a name that was taken may be free by now.
     refusals.clear();
     problem.set(null);
-    attempts.update((count) => count + 1);
 
     if (fields().invalid()) {
-      return 'invalid';
+      return showMistakes();
     }
 
     const { values, version } = base();
 
-    return run({ values: trimmed(model(), options), base: values, version, notUsed: null });
+    return run({ values: trimmed(), base: values, version, notUsed: null });
   }
 
   async function answer(choice: 'mine' | 'other'): Promise<SaveOutcome> {
@@ -182,7 +199,14 @@ export function createEditForm<Model extends object, Saved = unknown>(
     const { values, version } = question.current;
     const { merged } = saveRun.merge(question.base, mine, values);
 
+    refusals.clear();
+    problem.set(null);
+
     if (choice === 'mine') {
+      if (fields().invalid()) {
+        return showMistakes();
+      }
+
       const notUsed = pickConflicting(values, conflicts);
 
       return run({ values: merged, base: values, version, notUsed });
@@ -190,6 +214,18 @@ export function createEditForm<Model extends object, Saved = unknown>(
 
     const kept = { ...merged, ...pickConflicting(values, conflicts) };
     const notUsed = pickConflicting(mine, conflicts);
+
+    // A mistake in a value that the other one replaces doesn't matter any more.
+    const ownKeys = keys.filter(
+      (key) =>
+        !(key in notUsed) &&
+        (isSame(options.fields, key, kept, mine) || hasUnreadableText(fields, key)),
+    );
+
+    if (haveMistakes(fields, ownKeys)) {
+      return showMistakes();
+    }
+
     let outcome: SaveOutcome = 'saved';
 
     if (isSameRecord(options.fields, kept, values)) {
@@ -289,21 +325,24 @@ export function createEditForm<Model extends object, Saved = unknown>(
       const question = changedElsewhere();
 
       if (current && question) {
-        ask(question, current, model(), base().values);
+        ask(question, current, trimmed(), base().values);
       }
     },
 
     /**
      * Hands over what a refresh read. Without changes the new values appear in place (P10.11);
-     * with changes the fields stay as they are and `changedElsewhere` says what is new.
+     * with changes the fields stay as they are and `changedElsewhere` says what is new. An answer
+     * that comes late, from before a save, changes nothing.
      */
     refresh(current: CurrentRecord<Model>): void {
-      if (saving() || current.version === base().version) {
+      if (saving() || !isNewerVersion(current.version, base().version)) {
         return;
       }
 
       if (changed()) {
-        newer.set(current);
+        const known = newer()?.version ?? null;
+
+        newer.update((record) => (isNewerVersion(known, current.version) ? record : current));
       } else {
         load(current);
       }
@@ -338,18 +377,3 @@ export function createEditForm<Model extends object, Saved = unknown>(
 export type EditForm<Model extends object, Saved = unknown> = ReturnType<
   typeof createEditForm<Model, Saved>
 >;
-
-/** Names go without the spaces around them, also when the field was never left. */
-function trimmed<Model extends object, Saved>(
-  values: Model,
-  { fields }: EditFormOptions<Model, Saved>,
-): Model {
-  const entries = keysOf(fields).map((key) => {
-    const value: unknown = values[key];
-    const isText = typeof value === 'string' && !fields[key].secret;
-
-    return [key, isText ? value.trim() : value];
-  });
-
-  return { ...values, ...Object.fromEntries(entries) };
-}

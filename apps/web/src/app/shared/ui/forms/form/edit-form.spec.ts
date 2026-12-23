@@ -1,9 +1,11 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { validate } from '@angular/forms/signals';
 import { EMPTY, NEVER, Observable, of, throwError } from 'rxjs';
 
 import { ApiProblem } from '../../../../core/api/problem';
 import { SessionStore } from '../../../../core/auth/session-store';
+import { typedMistake } from '../fields/field-base';
 import { sameGrams } from '../values/grams-text';
 import { nameRule } from '../values/text-rules';
 import { createEditForm } from './edit-form';
@@ -368,6 +370,111 @@ describe('createEditForm', () => {
 
       expect(await form.save()).toBe('saved');
       expect(server.record.values.name).toBe('Second');
+    });
+
+    it('checks the form before "Use mine", like saving does', async () => {
+      const { form, server, type } = setup();
+
+      type({ name: '  ' });
+      server.changeElsewhere({ name: 'Theirs' });
+      form.refresh(server.record);
+      form.showChangedElsewhere();
+      expect(form.question()).not.toBeNull();
+
+      const { attempts } = form;
+      const attemptsBefore = attempts();
+
+      expect(await form.useMine()).toBe('invalid');
+      expect(server.requests).toHaveLength(0);
+      expect(form.question()).toBeNull();
+      expect(attempts()).toBeGreaterThan(attemptsBefore);
+      expect(form.mistakes()).toHaveLength(1);
+    });
+
+    it('never sends unreadable grams as Unknown, whatever the answer is', async () => {
+      // What a grams field reports for "abc": no value, and a mistake in the typed text.
+      const { form, server, type } = setup({
+        rules: (path) =>
+          validate(path.weight, ({ value }) => (value() === null ? typedMistake('abc') : null)),
+      });
+
+      type({ name: 'Mine', weight: null as never });
+      server.changeElsewhere({ name: 'Theirs' });
+      form.refresh(server.record);
+
+      form.showChangedElsewhere();
+      expect(await form.useMine()).toBe('invalid');
+
+      form.showChangedElsewhere();
+      expect(await form.useOther()).toBe('invalid');
+      expect(server.requests).toHaveLength(0);
+      expect(form.values().name).toBe('Mine');
+    });
+
+    it('accepts "Use the other" when the mistake is in the value it replaces', async () => {
+      const { form, server, type } = setup();
+
+      type({ name: '', notes: 'Mine' });
+      server.changeElsewhere({ name: 'Theirs' });
+      form.refresh(server.record);
+      form.showChangedElsewhere();
+
+      expect(await form.useOther()).toBe('kept_other');
+      expect(server.record.values).toMatchObject({ name: 'Theirs', notes: 'Mine' });
+    });
+
+    it('sends the name without the spaces around it after "Show"', async () => {
+      const { form, server, type } = setup();
+
+      type({ name: ' Mine ' });
+      server.changeElsewhere({ name: 'Theirs' });
+      form.refresh(server.record);
+      form.showChangedElsewhere();
+      await form.useMine();
+
+      expect(server.record.values.name).toBe('Mine');
+    });
+
+    it.each(['useMine', 'useOther'] as const)(
+      'takes the question back when the record is gone at %s',
+      async (answer) => {
+        let isGone = false;
+        const { form, server, type } = setup({
+          send: (request) =>
+            isGone ? throwError(() => refused('not_found', 404)) : server.save(request),
+        });
+
+        type({ name: 'Mine', notes: 'Mine' });
+        server.changeElsewhere({ name: 'Theirs' });
+        form.refresh(server.record);
+        form.showChangedElsewhere();
+        isGone = true;
+
+        expect(await form[answer]()).toBe('gone');
+        expect(form.question()).toBeNull();
+        expect(form.changedElsewhere()).toBeNull();
+        expect(form.gone()).toBe(true);
+      },
+    );
+
+    it('ignores what was read before the last save, or before a newer version', async () => {
+      const { form, server, type } = setup();
+      const beforeSave = server.record;
+
+      type({ name: 'Mine' });
+      await form.save();
+      form.refresh(beforeSave);
+      expect(form.values().name).toBe('Mine');
+
+      type({ name: 'Mine again' });
+      server.changeElsewhere({ name: 'Second' });
+
+      const second = server.record;
+
+      server.changeElsewhere({ name: 'Third' });
+      form.refresh(server.record);
+      form.refresh(second);
+      expect(form.changedElsewhere()?.conflicts[0].theirs).toBe('Third');
     });
 
     it('takes over a refresh when only looking, and says it while editing', () => {

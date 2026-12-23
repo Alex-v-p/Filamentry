@@ -1,4 +1,4 @@
-import { DateRules, dayProblem, dayRangeText, dayText, parseDay } from './date-text';
+import { DateRules, dayProblem, dayRangeText, dayText, parseDay, shortDayText } from './date-text';
 import { localMoment, missingTimeProblem, resolveLocalTime } from './local-time';
 import { parseTime } from './time-text';
 
@@ -66,6 +66,12 @@ describe('parseDay', () => {
     expect(dayProblem('2026-01-14', upcoming)).toBe('That’s yesterday. Choose today or later.');
     expect(dayProblem('2026-01-16', past)).toBe('That’s after today. Choose today or earlier.');
     expect(dayProblem(TODAY, upcoming)).toBeNull();
+  });
+
+  it('leaves out the year only where the same day is read back', () => {
+    expect(shortDayText('2026-01-19', { today: TODAY })).toBe('Mon 19 Jan');
+    expect(shortDayText('2026-12-11', { today: TODAY })).toBe('Fri 11 Dec 2026');
+    expect(shortDayText('2026-12-11', { today: TODAY, earliest: TODAY })).toBe('Fri 11 Dec');
   });
 
   it('writes days and ranges, with the year where it is needed', () => {

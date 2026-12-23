@@ -5,7 +5,7 @@ import { FieldBase } from './field-base';
 import { ErrorText } from './field-frame';
 
 /**
- * On or off (P1, P7.11). With `saveStatus` it is a switch that saves at once: see
+ * On or off (P1, P7.11). On a phone the switch can be tapped in 44 px, without looking bigger. With `saveStatus` it is a switch that saves at once: see
  * `createImmediateSave`.
  */
 @Component({
@@ -14,7 +14,9 @@ import { ErrorText } from './field-frame';
   host: { class: 'block' },
   template: `
     <div class="flex items-center justify-between gap-3">
-      <span class="b" [class.sr]="hideLabel()" [id]="id + '-label'">{{ label() }}</span>
+      <label class="b" [class.sr]="hideLabel()" [id]="id + '-label'" [attr.for]="id">
+        {{ label() }}
+      </label>
 
       <span class="s flex items-center gap-2" [class.flex-row-reverse]="hideLabel()">
         <span role="status">{{ statusText() }}</span>
@@ -22,8 +24,9 @@ import { ErrorText } from './field-frame';
         <button
           #control
           type="button"
-          class="switch"
+          class="switch max-md:before:absolute max-md:before:-inset-x-px max-md:before:-inset-y-2.5"
           role="switch"
+          [id]="id"
           [class]="
             isLocked()
               ? 'cursor-not-allowed border-line bg-hover'

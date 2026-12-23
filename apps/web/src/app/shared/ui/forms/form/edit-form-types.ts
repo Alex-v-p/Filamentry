@@ -46,6 +46,13 @@ export interface EditFormOptions<Model extends object, Saved> {
   rules?: SchemaFn<Model>;
   send: (request: SaveRequest<Model>) => Observable<Saved>;
 
+  /**
+   * For new records: an earlier try can have added the record although its answer never came. Saves
+   * what the owner changed since then to that record; `added` is the answer of the earlier try.
+   * Without this the owner is told that it was already added.
+   */
+  sendToAdded?: (added: Saved, request: SaveRequest<Model>) => Observable<Saved>;
+
   /** Needed for records with a version: reads the record again after a refused save. */
   readCurrent?: () => Observable<CurrentRecord<Model>>;
 

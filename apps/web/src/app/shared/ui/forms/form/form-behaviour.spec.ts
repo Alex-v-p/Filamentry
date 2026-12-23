@@ -167,4 +167,24 @@ describe('EditFormDirective', () => {
     expect(document.activeElement).toBe(input);
     expect(form.fields.name().value()).toBe('Mine');
   });
+
+  it('goes to the mistake when "Use mine" finds one', async () => {
+    const { fixture, form, page } = await setup(['brand', 'name']);
+    const [brand, name] = page.querySelectorAll('input');
+    const surfaces = TestBed.inject(FakeSurfaces);
+
+    brand.focus();
+    form.refresh({ values: { ...form.values(), name: 'Theirs' }, version: 2, changedAt: null });
+    form.fields.name().value.set(' ');
+    form.refresh({ values: { ...form.values(), name: 'Third' }, version: 3, changedAt: null });
+    form.showChangedElsewhere();
+    await fixture.whenStable();
+
+    [...surfaces.current!.element.querySelectorAll('button')].at(-1)!.click();
+    await fixture.whenStable();
+
+    expect(surfaces.current).toBeNull();
+    expect(Host.send).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(name);
+  });
 });

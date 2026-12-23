@@ -2,7 +2,7 @@ import { Injectable, effect, inject } from '@angular/core';
 
 import { SessionStore } from '../../../../core/auth/session-store';
 import { LoadedRecord } from './edit-form-types';
-import { FieldDescriptions, keysOf } from './merge';
+import { FieldDescriptions, isNewerVersion, keysOf } from './merge';
 
 /** What has to survive the sign-in page: the typed values and what they were based on. */
 export interface FormDraft<Model> {
@@ -90,7 +90,7 @@ export function withDraft<Model>(record: LoadedRecord<Model>, draft: FormDraft<M
     return { values: record.values, base: record, newer: null };
   }
 
-  const isNewer = draft.version !== record.version;
+  const isNewer = isNewerVersion(record.version, draft.version);
 
   return {
     values: { ...record.values, ...draft.values },

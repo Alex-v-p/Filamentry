@@ -4,6 +4,7 @@ import { LocalTimePipe } from '../../../../core/format/pipes';
 import { Icon } from '../../icon/icon';
 import { EditFormDirective } from './edit-form-directive';
 import { AnyEditForm, FormMistake } from './edit-form-types';
+import { ALREADY_ADDED } from './save-run';
 
 /** The list on top of a long form with mistakes (P7.5). Put it first inside the form. */
 @Component({
@@ -77,7 +78,7 @@ export class MistakeSummary {
         <app-icon class="mt-0.5 text-bad" name="warn" />
 
         <div class="grow">
-          <p class="b">{{ what() }} isn’t saved</p>
+          <p class="b">{{ what() }} {{ wasAdded() ? 'was already added' : 'isn’t saved' }}</p>
 
           <p class="s">
             {{ problem.isConnectionProblem ? 'Filamentry didn’t answer.' : problem.detail }}
@@ -93,6 +94,8 @@ export class SaveProblem {
 
   /** "The spool" */
   readonly what = input.required<string>();
+
+  protected readonly wasAdded = computed(() => this.form().problem()?.code === ALREADY_ADDED);
 }
 
 /** Next to the button: "Saved at 18:16" on pages that stay open, or that it takes long (P7.8). */

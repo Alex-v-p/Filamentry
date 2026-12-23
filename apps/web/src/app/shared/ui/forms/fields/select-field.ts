@@ -1,4 +1,12 @@
-import { Component, ElementRef, computed, input, model, output, viewChild } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  input,
+  linkedSignal,
+  model,
+  output,
+  viewChild,
+} from '@angular/core';
 import { FormValueControl } from '@angular/forms/signals';
 
 import { FilamentDot } from '../../filament/filament-dot';
@@ -9,6 +17,12 @@ import { FieldBase } from './field-base';
 import { FieldFrame } from './field-frame';
 
 export const LEAST_LIST_WIDTH = 240;
+
+interface ChosenSource<Value> {
+  value: Value | null;
+  options: readonly PickOption<Value>[];
+  valueText: string | null;
+}
 
 /** Opens a list to choose from (P1, P2.6 to P2.9). `null` is not chosen yet. */
 @Component({
@@ -70,6 +84,9 @@ export class SelectField<Value> extends FieldBase implements FormValueControl<Va
 
   readonly placeholder = input('Choose');
 
+  /** The current value in words, for as long as the options that say it aren't there. */
+  readonly valueText = input<string | null>(null);
+
   readonly emptyText = input<((query: string) => string) | undefined>(undefined);
 
   readonly failedText = input<string | undefined>(undefined);
@@ -84,9 +101,27 @@ export class SelectField<Value> extends FieldBase implements FormValueControl<Va
 
   protected readonly picker = createPicker();
 
-  protected readonly chosen = computed(() =>
-    this.options().find((option) => option.value === this.value()),
-  );
+  /** The current value stays readable while the options load, fail or no longer contain it. */
+  protected readonly chosen = linkedSignal<ChosenSource<Value>, PickOption<Value> | null>({
+    source: () => ({
+      value: this.value(),
+      options: this.options(),
+      valueText: this.valueText(),
+    }),
+    computation: ({ value, options, valueText }, previous) => {
+      const option = options.find((candidate) => candidate.value === value);
+
+      if (option || value === null) {
+        return option ?? null;
+      }
+
+      if (valueText !== null) {
+        return { value, text: valueText };
+      }
+
+      return previous?.value?.value === value ? previous.value : null;
+    },
+  });
 
   private readonly control = viewChild.required<ElementRef<HTMLButtonElement>>('control');
 

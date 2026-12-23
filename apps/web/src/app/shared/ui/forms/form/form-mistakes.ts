@@ -66,6 +66,11 @@ export function hasUnreadableText<Model>(tree: FieldTree<Model>, key: string): b
     .some((error) => 'typed' in error);
 }
 
+/** Whether one of these fields has a mistake. */
+export function haveMistakes<Model>(tree: FieldTree<Model>, keys: readonly string[]): boolean {
+  return keys.some((key) => stateOf(tree, key).errorSummary().length > 0);
+}
+
 /** The first mistake of every field, in the order on screen. */
 export function formMistakes<Model>(
   tree: FieldTree<Model>,

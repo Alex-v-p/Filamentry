@@ -28,7 +28,7 @@
               type="text"
               role="combobox"
               aria-haspopup="listbox"
-              aria-expanded="false"
+              [attr.aria-expanded]="isListOpen(index, part)"
               autocomplete="off"
               [value]="row.text[part]"
               [readOnly]="isLocked()"
