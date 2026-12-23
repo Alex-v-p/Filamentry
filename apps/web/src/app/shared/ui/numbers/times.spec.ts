@@ -22,6 +22,13 @@ describe('formatWhen', () => {
     expect(text('2025-11-12T08:00:00Z')).toBe('12 Nov 2025');
   });
 
+  it('keeps the hours of the next six days across New Year', () => {
+    const newYearsEve = Date.parse('2025-12-30T11:00:00Z');
+    const when = formatWhen('2026-01-02T08:49:00Z', newYearsEve, { style: 'moment' });
+
+    expect(when?.text).toBe('Fri 2 Jan 09:49');
+  });
+
   it('marks a time that is not certain', () => {
     expect(text('2026-01-15T18:01:00Z', { expected: true })).toBe('about 19:01');
   });

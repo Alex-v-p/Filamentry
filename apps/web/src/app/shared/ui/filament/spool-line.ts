@@ -31,7 +31,7 @@ function drawnGrams(value: string | null): number | null {
           [fullGrams]="fullGrams()"
         />
       } @else {
-        <app-filament-dot [colour]="colour()" />
+        <app-filament-dot [colour]="colour()" [unknownWeight]="netGrams() === null" />
       }
 
       <span class="min-w-0 wrap-anywhere">

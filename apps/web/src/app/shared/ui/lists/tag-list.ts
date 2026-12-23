@@ -22,7 +22,7 @@ export interface SuggestedTagChoice {
         <button
           #trigger
           type="button"
-          class="tag sug max-w-full max-md:h-11"
+          class="tag sug h-auto min-h-7 max-w-full py-0.5 wrap-anywhere whitespace-normal max-md:min-h-11"
           aria-haspopup="dialog"
           (click)="suggestion.emit({ tag: tag.name, origin: trigger })"
         >
@@ -31,7 +31,9 @@ export interface SuggestedTagChoice {
           <span class="sr">, suggested</span>
         </button>
       } @else {
-        <span class="tag max-w-full">{{ tag.name }}</span>
+        <span class="tag h-auto min-h-7 max-w-full py-0.5 wrap-anywhere whitespace-normal">{{
+          tag.name
+        }}</span>
       }
     }
 

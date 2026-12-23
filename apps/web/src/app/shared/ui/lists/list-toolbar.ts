@@ -41,7 +41,7 @@ import { SelectionBar } from './selection-bar';
 
       <span class="grow"></span>
 
-      <button #select type="button" class="btn sm" (click)="selection().start()">Select</button>
+      <button #select type="button" class="btn sm" (click)="startSelecting()">Select</button>
     </div>
   `,
 })
@@ -58,6 +58,8 @@ export class ListToolbar {
   readonly actions = output<HTMLElement>();
 
   private readonly selectButton = viewChild.required<ElementRef<HTMLButtonElement>>('select');
+
+  private readonly bar = viewChild(SelectionBar);
 
   private readonly injector = inject(Injector);
 
@@ -80,5 +82,12 @@ export class ListToolbar {
         );
       }
     });
+  }
+
+  protected startSelecting(): void {
+    this.selection().start();
+
+    // "Select" is hidden now, so the focus moves to what took its place.
+    afterNextRender(() => this.bar()?.focus(), { injector: this.injector });
   }
 }

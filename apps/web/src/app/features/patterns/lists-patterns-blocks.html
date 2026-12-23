@@ -28,6 +28,12 @@
     <app-spool-line name="Spool 7" [colour]="null" onSpoolGrams="300" />
   </div>
 
+  <div class="row wrap g32 top">
+    <app-spool-line picture="dot" name="Black B" colour="#2A2D2B" onSpoolGrams="158" />
+    <app-spool-line picture="dot" name="Orange 1" colour="#E0682A" [onSpoolGrams]="null" />
+    <app-spool-line picture="dot" name="Spool 7" [colour]="null" onSpoolGrams="300" />
+  </div>
+
   <ul class="row wrap g16">
     @for (colour of colours; track colour.name) {
       <li class="row g6 s">

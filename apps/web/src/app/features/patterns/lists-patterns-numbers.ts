@@ -7,8 +7,10 @@ import {
   formatGramsTotal,
 } from '../../shared/ui/numbers/amounts';
 import { aboutAmount, earlierPrintsCaption } from '../../shared/ui/numbers/certainty';
+import { TagList } from '../../shared/ui/lists/tag-list';
 import { Figure } from '../../shared/ui/numbers/figure';
 import { Hatch } from '../../shared/ui/numbers/hatch';
+import { SampleMark } from '../../shared/ui/numbers/sample-mark';
 import { TimeText } from '../../shared/ui/numbers/time-text';
 import { formatDayPeriod, formatTimePeriod } from '../../shared/ui/numbers/times';
 import {
@@ -27,7 +29,7 @@ const PLATES = { one: 'plate', many: 'plates' };
 
 @Component({
   selector: 'app-lists-patterns-numbers',
-  imports: [Figure, Hatch, PatternCell, TimeText, WeightAgeText],
+  imports: [Figure, Hatch, PatternCell, SampleMark, TagList, TimeText, WeightAgeText],
   templateUrl: './lists-patterns-numbers.html',
   host: { class: 'col g32' },
 })

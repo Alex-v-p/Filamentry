@@ -65,8 +65,10 @@ export function technicalFacts(
       <dd>{{ facts().reference ?? 'Unknown' }}</dd>
     </dl>
 
-    <div>
+    <div class="row g12">
       <button type="button" class="btn sm" (click)="copy()">Copy details</button>
+
+      <span class="s m" role="status">{{ copied() ? 'Details copied' : '' }}</span>
     </div>
 
     @if (copyFailed()) {
@@ -81,6 +83,8 @@ export class TechnicalDetails {
 
   protected readonly copyFailed = signal(false);
 
+  protected readonly copied = signal(false);
+
   private readonly text = computed(() => {
     const { when, what, answer, reference } = this.facts();
 
@@ -93,6 +97,11 @@ export class TechnicalDetails {
   });
 
   protected async copy(): Promise<void> {
-    this.copyFailed.set(!(await this.clipboard.write(this.text())));
+    this.copied.set(false);
+
+    const isCopied = await this.clipboard.write(this.text());
+
+    this.copied.set(isCopied);
+    this.copyFailed.set(!isCopied);
   }
 }

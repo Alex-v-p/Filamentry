@@ -4,13 +4,21 @@
   <p class="s row g8 wrap mb-3">
     All {{ rows().length }} on this page are selected
 
-    <button type="button" class="link border-0 bg-transparent p-0" (click)="selectAllFound.emit()">
+    <button type="button" class="link border-0 bg-transparent p-0" (click)="takeAllFound()">
       Select all {{ total() }}
     </button>
   </p>
 }
 
 @if (isList()) {
+  @if (isSelecting()) {
+    <div class="row justify-end">
+      <button #selectAll type="button" class="btn quiet sm" (click)="togglePage()">
+        Select all {{ rows().length }}
+      </button>
+    </div>
+  }
+
   <ul [attr.aria-label]="caption()">
     @for (row of rows(); track rowId()(row); let first = $first) {
       <li
@@ -68,146 +76,155 @@
     }
   </ul>
 } @else {
-  <table class="t panel">
-    <caption class="sr">
-      {{
-        caption()
-      }}
-    </caption>
+  <div
+    #scroller
+    class="panel relative overflow-x-auto"
+    [attr.tabindex]="isScrolling() ? 0 : null"
+    [attr.role]="isScrolling() ? 'region' : null"
+    [attr.aria-label]="isScrolling() ? caption() : null"
+  >
+    <table class="t">
+      <caption class="sr">
+        {{
+          caption()
+        }}
+      </caption>
 
-    <thead>
-      <tr>
-        @if (isSelecting()) {
-          <th scope="col" class="w-13">
-            <label class="check min-h-6">
-              <input
-                type="checkbox"
-                [attr.aria-label]="'Select all ' + rows().length"
-                [checked]="isPageSelected()"
-                [indeterminate]="!isPageSelected() && selectedOnPage() > 0"
-                (click)="togglePage()"
-              />
-            </label>
-          </th>
-        }
-
-        @for (column of columns(); track column.key) {
-          <th
-            scope="col"
-            [class.r]="column.end"
-            [attr.aria-sort]="
-              sort()?.key === column.key
-                ? sort()?.direction === 'asc'
-                  ? 'ascending'
-                  : 'descending'
-                : null
-            "
-          >
-            @if (column.sort) {
-              <button
-                type="button"
-                class="-mx-2 inline-flex min-h-8 items-center gap-1.5 rounded-s border-0 bg-transparent px-2 py-1 hover:bg-hover"
-                [class]="sort()?.key === column.key ? 'font-semibold text-ink' : 'font-medium'"
-                (click)="sortBy(column)"
-              >
-                {{ column.title }}
-
-                @if (sort()?.key === column.key) {
-                  <app-icon
-                    name="down"
-                    [size]="15"
-                    [class.rotate-180]="sort()?.direction === 'asc'"
-                  />
-                }
-              </button>
-            } @else {
-              {{ column.title }}
-            }
-          </th>
-        }
-
-        @if (hasActions()) {
-          <th scope="col">
-            <span class="sr">Actions</span>
-          </th>
-        }
-      </tr>
-    </thead>
-
-    <tbody>
-      @for (row of rows(); track rowId()(row)) {
-        <tr class="group h-[72px]" [class]="isSelected(row) ? 'bg-selected' : 'hover:bg-hover'">
+      <thead>
+        <tr>
           @if (isSelecting()) {
-            <td>
+            <th scope="col" class="w-13">
               <label class="check min-h-6">
                 <input
+                  #selectAll
                   type="checkbox"
-                  [attr.aria-label]="'Select ' + rowName()(row)"
-                  [checked]="isSelected(row)"
-                  (click)="toggle(row, $event)"
+                  [attr.aria-label]="'Select all ' + rows().length"
+                  [checked]="isPageSelected()"
+                  [indeterminate]="!isPageSelected() && selectedOnPage() > 0"
+                  (click)="togglePage()"
                 />
               </label>
-            </td>
+            </th>
           }
 
-          @for (column of columns(); track column.key; let isName = $first) {
-            @if (isName) {
-              <th scope="row">
-                <span class="row g12">
-                  @if (picture(); as slot) {
-                    <span class="size-12 flex-none">
-                      <ng-container
-                        [ngTemplateOutlet]="slot.template"
-                        [ngTemplateOutletContext]="{ $implicit: row }"
-                      />
-                    </span>
-                  }
+          @for (column of columns(); track column.key) {
+            <th
+              scope="col"
+              [class.r]="column.end"
+              [attr.aria-sort]="
+                sort()?.key === column.key
+                  ? sort()?.direction === 'asc'
+                    ? 'ascending'
+                    : 'descending'
+                  : null
+              "
+            >
+              @if (column.sort) {
+                <button
+                  type="button"
+                  class="-mx-2 inline-flex min-h-8 items-center gap-1.5 rounded-s border-0 bg-transparent px-2 py-1 hover:bg-hover"
+                  [class]="sort()?.key === column.key ? 'font-semibold text-ink' : 'font-medium'"
+                  (click)="sortBy(column)"
+                >
+                  {{ column.title }}
 
-                  @if (rowLink(); as link) {
-                    <a
-                      class="wrap-anywhere underline-offset-[3px] hyphens-auto group-hover:underline"
-                      data-row-name
-                      [routerLink]="link(row)"
-                      >{{ rowName()(row) }}</a
-                    >
-                  } @else {
-                    <span class="wrap-anywhere hyphens-auto" data-row-name tabindex="-1">{{
-                      rowName()(row)
-                    }}</span>
+                  @if (sort()?.key === column.key) {
+                    <app-icon
+                      name="down"
+                      [size]="15"
+                      [class.rotate-180]="sort()?.direction === 'asc'"
+                    />
                   }
-                </span>
-              </th>
-            } @else {
-              <td [class]="column.end ? 'r nw' : 'nw'">
-                @if (cellTemplates().get(column.key); as template) {
-                  <ng-container
-                    [ngTemplateOutlet]="template"
-                    [ngTemplateOutletContext]="{ $implicit: row }"
-                  />
-                } @else if (column.text?.(row); as text) {
-                  {{ text }}
-                } @else {
-                  <span class="m">Unknown</span>
-                }
-              </td>
-            }
+                </button>
+              } @else {
+                {{ column.title }}
+              }
+            </th>
           }
 
           @if (hasActions()) {
-            <td class="r">
-              <button
-                #trigger
-                type="button"
-                class="btn quiet icon"
-                [attr.aria-label]="'More for ' + rowName()(row)"
-                (click)="more.emit({ row, origin: trigger })"
-              >
-                <app-icon name="more" />
-              </button>
-            </td>
+            <th scope="col">
+              <span class="sr">Actions</span>
+            </th>
           }
         </tr>
-      }
-    </tbody>
-  </table>
+      </thead>
+
+      <tbody>
+        @for (row of rows(); track rowId()(row)) {
+          <tr class="group h-[72px]" [class]="isSelected(row) ? 'bg-selected' : 'hover:bg-hover'">
+            @if (isSelecting()) {
+              <td>
+                <label class="check min-h-6">
+                  <input
+                    type="checkbox"
+                    [attr.aria-label]="'Select ' + rowName()(row)"
+                    [checked]="isSelected(row)"
+                    (click)="toggle(row, $event)"
+                  />
+                </label>
+              </td>
+            }
+
+            @for (column of columns(); track column.key; let isName = $first) {
+              @if (isName) {
+                <th scope="row">
+                  <span class="row g12 min-w-48">
+                    @if (picture(); as slot) {
+                      <span class="size-12 flex-none">
+                        <ng-container
+                          [ngTemplateOutlet]="slot.template"
+                          [ngTemplateOutletContext]="{ $implicit: row }"
+                        />
+                      </span>
+                    }
+
+                    @if (rowLink(); as link) {
+                      <a
+                        class="wrap-anywhere underline-offset-[3px] hyphens-auto group-hover:underline"
+                        data-row-name
+                        [routerLink]="link(row)"
+                        >{{ rowName()(row) }}</a
+                      >
+                    } @else {
+                      <span class="wrap-anywhere hyphens-auto" data-row-name tabindex="-1">{{
+                        rowName()(row)
+                      }}</span>
+                    }
+                  </span>
+                </th>
+              } @else {
+                <td [class]="column.end ? 'r nw' : 'nw'">
+                  @if (cellTemplates().get(column.key); as template) {
+                    <ng-container
+                      [ngTemplateOutlet]="template"
+                      [ngTemplateOutletContext]="{ $implicit: row }"
+                    />
+                  } @else if (column.text?.(row); as text) {
+                    {{ text }}
+                  } @else {
+                    <span class="m">Unknown</span>
+                  }
+                </td>
+              }
+            }
+
+            @if (hasActions()) {
+              <td class="r">
+                <button
+                  #trigger
+                  type="button"
+                  class="btn quiet icon"
+                  [attr.aria-label]="'More for ' + rowName()(row)"
+                  (click)="more.emit({ row, origin: trigger })"
+                >
+                  <app-icon name="more" />
+                </button>
+              </td>
+            }
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
 }

@@ -22,4 +22,35 @@ describe('TimeText', () => {
 
     expect(time.textContent).toBe('2 min ago');
   });
+
+  it('shows the full time for a mouse or keyboard, not for a finger, and outside the page', () => {
+    const fixture = TestBed.createComponent(TimeText);
+
+    fixture.componentRef.setInput('value', new Date(Date.now() - 300_000).toISOString());
+    fixture.detectChanges();
+
+    const element = fixture.nativeElement as HTMLElement;
+    const target = element.querySelector<HTMLElement>('[tabindex]')!;
+    const tip = () => document.querySelector('.tip');
+    const fire = (type: string, pointerType = '') => {
+      const event = new Event(type);
+
+      Object.assign(event, { pointerType });
+      target.dispatchEvent(event);
+    };
+
+    fire('pointerdown', 'touch');
+    fire('pointerenter', 'touch');
+    fire('focus');
+    expect(tip()).toBeNull();
+
+    fire('blur');
+    fire('focus');
+    fire('pointerleave', 'mouse');
+    expect(tip()).not.toBeNull();
+    expect(element.contains(tip())).toBe(false);
+
+    fire('blur');
+    expect(tip()).toBeNull();
+  });
 });

@@ -29,10 +29,25 @@ interface Model {
       [sort]="sort()"
       (sortChange)="sort.set($event)"
     />
+
+    <app-data-table
+      caption="Models on a phone"
+      form="list"
+      [columns]="columns"
+      [rows]="rows"
+      [rowId]="id"
+      [rowName]="id"
+      [phoneLine]="id"
+      [selection]="phoneSelection"
+      [total]="212"
+      (selectAllFound)="selectAllFound()"
+    />
   `,
 })
 class Host {
   readonly selection = createSelection();
+
+  readonly phoneSelection = createSelection();
 
   readonly sort = signal<SortState>({ key: 'id', direction: 'asc' });
 
@@ -47,6 +62,10 @@ class Host {
   ];
 
   readonly id = (model: Model) => model.id;
+
+  selectAllFound(): void {
+    this.phoneSelection.selectAll(['Comb', 'Hook', 'Guard']);
+  }
 }
 
 async function setup() {
@@ -100,6 +119,38 @@ describe('DataTable', () => {
     expect(host.selection.selecting()).toBe(false);
     expect(host.selection.count()).toBe(0);
     expect(document.activeElement).toBe(select);
+
+    fixture.nativeElement.remove();
+  });
+
+  it('takes all rows of the page on a phone, then everything found', async () => {
+    const { fixture, host, all, click } = await setup();
+    const button = (text: string) =>
+      all('button').find((candidate) => candidate.textContent?.trim() === text)!;
+
+    document.body.append(fixture.nativeElement);
+    host.phoneSelection.start();
+    await fixture.whenStable();
+
+    await click(button('Select all 2'));
+    expect(host.phoneSelection.count()).toBe(2);
+
+    await click(button('Select all 212'));
+    expect(host.phoneSelection.count()).toBe(3);
+    expect(document.activeElement).toBe(button('Select all 2'));
+
+    fixture.nativeElement.remove();
+  });
+
+  it('moves the focus to the bar when "Select" goes away', async () => {
+    const { fixture, all, click } = await setup();
+    const select = all('button').find((button) => button.textContent?.trim() === 'Select')!;
+
+    document.body.append(fixture.nativeElement);
+    select.focus();
+    await click(select);
+
+    expect(document.activeElement).toBe(all('[role="region"]')[0]);
 
     fixture.nativeElement.remove();
   });

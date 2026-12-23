@@ -32,7 +32,12 @@ export class Working {
   private readonly clock = inject(Clock);
 
   // Hidden from screen readers above: a live region would read it out every second.
-  protected readonly elapsed = computed(() =>
-    formatPrintTime(Math.max(0, Math.floor((this.clock.now() - this.startedAtMs()) / 1000))),
-  );
+  protected readonly elapsed = computed(() => {
+    const seconds = Math.max(0, Math.floor((this.clock.now() - this.startedAtMs()) / 1000));
+
+    // Print times round up, but time that has passed must not be overstated.
+    const wholeMinutes = seconds - (seconds % 60);
+
+    return formatPrintTime(seconds < 60 ? seconds : wholeMinutes);
+  });
 }

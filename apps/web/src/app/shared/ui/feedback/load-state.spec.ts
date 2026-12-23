@@ -15,6 +15,7 @@ import { LoadState } from './load-state';
       safeText="Safe"
       [resource]="resource"
       [filtered]="filtered"
+      (refreshFailed)="failures.push($event.code)"
     >
       <ng-template appLoadContent let-data
         ><p id="content">{{ data }}</p></ng-template
@@ -26,6 +27,8 @@ import { LoadState } from './load-state';
 })
 class Host {
   readonly answers: Subject<string[]>[] = [];
+
+  readonly failures: string[] = [];
 
   filtered = false;
 
@@ -83,6 +86,39 @@ describe('LoadState', () => {
     await settle();
 
     expect(host.answers.length).toBe(2);
+  });
+
+  it('keeps the focus when "Try again" goes away', async () => {
+    const { fixture, host, find, settle } = await setup();
+
+    document.body.append(fixture.nativeElement);
+    host.answers[0].error(
+      new ApiProblem({ kind: 'problem', status: 503, code: 'not_ready', detail: 'x' }),
+    );
+    await settle();
+
+    find('button')!.focus();
+    find('button')!.click();
+    await settle();
+
+    expect(document.activeElement).toBe(find('app-load-state'));
+
+    fixture.nativeElement.remove();
+  });
+
+  it('reports a failed refresh and keeps the old content', async () => {
+    const { host, find, settle } = await setup();
+
+    host.answers[0].next(['a']);
+    await settle();
+    host.resource.reload();
+    host.answers[1].error(
+      new ApiProblem({ kind: 'problem', status: 500, code: 'broken', detail: 'x' }),
+    );
+    await settle();
+
+    expect(host.failures).toEqual(['broken']);
+    expect(find('#content')).not.toBeNull();
   });
 
   it('says "Loaded" only after it said "Loading"', () => {

@@ -3,6 +3,7 @@ export * from './certainty';
 export * from './figure';
 export * from './hatch';
 export * from './pipes';
+export * from './sample-mark';
 export * from './time-text';
 export * from './times';
 export * from './units';

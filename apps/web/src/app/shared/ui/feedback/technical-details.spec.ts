@@ -1,5 +1,8 @@
+import { TestBed } from '@angular/core/testing';
+
 import { ApiProblem } from '../../../core/api/problem';
-import { technicalFacts } from './technical-details';
+import { Clipboard } from './clipboard';
+import { TechnicalDetails, technicalFacts } from './technical-details';
 
 describe('technicalFacts', () => {
   it('never carries the message of the error', () => {
@@ -23,5 +26,23 @@ describe('technicalFacts', () => {
       answer: '503, database not ready',
       reference: '7f3a-21c9',
     });
+  });
+});
+
+describe('TechnicalDetails', () => {
+  it('says that the details were copied', async () => {
+    TestBed.configureTestingModule({
+      providers: [{ provide: Clipboard, useValue: { write: () => Promise.resolve(true) } }],
+    });
+
+    const fixture = TestBed.createComponent(TechnicalDetails);
+    const element = fixture.nativeElement as HTMLElement;
+
+    fixture.componentRef.setInput('facts', technicalFacts(null, 'Loading the library', 0));
+    await fixture.whenStable();
+    element.querySelector('button')!.click();
+    await fixture.whenStable();
+
+    expect(element.querySelector('[role="status"]')!.textContent).toBe('Details copied');
   });
 });

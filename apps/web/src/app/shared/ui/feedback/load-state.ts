@@ -1,14 +1,19 @@
 import { NgTemplateOutlet } from '@angular/common';
 import {
   Component,
+  ElementRef,
   computed,
   contentChild,
   effect,
+  inject,
   input,
   linkedSignal,
+  output,
   signal,
+  untracked,
 } from '@angular/core';
 
+import { ApiProblem } from '../../../core/api/problem';
 import { Resource } from '../../../core/data/resource';
 import { Icon } from '../icon/icon';
 import { createLoadPhase } from './load-phase';
@@ -21,12 +26,16 @@ import { TechnicalDetails, technicalFacts } from './technical-details';
  * Everything a page or a part of a page shows while its data comes from a `core/data` resource:
  * nothing, skeleton, slow, failed, empty, no results or the content. Data that was loaded before
  * stays on screen while it is refreshed, also when the refresh fails.
+ *
+ * Callers must listen to `refreshFailed` and show a toast with "Try again": the content stays as it
+ * was, so nothing else says that it is old.
  */
 @Component({
   selector: 'app-load-state',
   imports: [Icon, NgTemplateOutlet, ProblemBlock, Status, TechnicalDetails],
   templateUrl: './load-state.html',
-  host: { class: 'block' },
+  // Focusable, to receive the focus of a "Try again" button that goes away.
+  host: { class: 'block', tabindex: '-1' },
 })
 export class LoadState<Data = unknown> {
   readonly resource = input.required<Resource<Data>>();
@@ -48,6 +57,11 @@ export class LoadState<Data = unknown> {
 
   /** Read out after a wait: `"Loaded, 13 models"`. */
   readonly loadedText = input('Loaded');
+
+  /** Once for every refresh that fails while older data is shown. */
+  readonly refreshFailed = output<ApiProblem>();
+
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly content = contentChild(LoadContent);
 
@@ -101,12 +115,21 @@ export class LoadState<Data = unknown> {
         this.failedAt.set(Date.now());
       }
     });
+
+    effect(() => {
+      const problem = this.resource().problem();
+
+      if (problem && untracked(() => this.resource().refreshFailed())) {
+        untracked(() => this.refreshFailed.emit(problem));
+      }
+    });
   }
 
   protected retry(): void {
     this.showDetails.set(false);
     this.phase.restart();
     this.resource().reload();
+    this.element.nativeElement.focus();
   }
 
   protected toggleDetails(): void {

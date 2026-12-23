@@ -86,19 +86,22 @@ function momentText(value: string, nowMs: number, options: WhenOptions): string 
     return `yesterday ${time}`;
   }
 
-  // "12 Nov 2025" for another year, "Mon 19 Jan" within this one.
   const date = formatDate(value)!;
+  const weekdayAndDate = `${WEEKDAY_FORMAT.format(parseInstant(value)!)} ${date.slice(0, -5)}`;
+
+  // Comes before the year: a plan moment keeps its hours across New Year.
+  if (days > 0 && days <= 6) {
+    return `${weekdayAndDate} ${time}`;
+  }
+
+  // "12 Nov 2025" for another year, "Mon 19 Jan" within this one.
   const thisYear = localDay(new Date(nowMs).toISOString())!.slice(0, 4);
 
   if (localDay(value)!.slice(0, 4) !== thisYear) {
     return date;
   }
 
-  const dayMonth = date.slice(0, -5);
-  const text = `${WEEKDAY_FORMAT.format(parseInstant(value)!)} ${dayMonth}`;
-  const isSoon = days > 0 && days <= 6;
-
-  return isSoon || options.withTime ? `${text} ${time}` : text;
+  return options.withTime ? `${weekdayAndDate} ${time}` : weekdayAndDate;
 }
 
 export function formatWhen(

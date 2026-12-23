@@ -76,7 +76,8 @@ export class ListsPatternsLists {
   protected readonly manyTags = [
     'kabels',
     'muurdoorvoer',
-    ...Array.from({ length: 10 }, (_, i) => `tag ${i + 3}`),
+    'Kabeldoorvoerbeschermingshuls voor netwerkkabels',
+    ...Array.from({ length: 9 }, (_, i) => `tag ${i + 4}`),
   ];
 
   constructor() {

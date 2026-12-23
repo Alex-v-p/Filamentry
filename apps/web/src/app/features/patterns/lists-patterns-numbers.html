@@ -73,6 +73,21 @@
   >
     <app-figure [value]="difference">than the 158 g on record</app-figure>
   </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="13. Made by the sample AI"
+    explains="Only with demo data. On every answer, suggestion and run, next to its text. Never left out."
+  >
+    <div class="col g12 items-start">
+      <app-sample-mark words="Sample answer, no real AI" />
+
+      <div class="row g8 wrap">
+        <app-tag-list [tags]="[]" [suggested]="['two halves']" />
+
+        <app-sample-mark />
+      </div>
+    </div>
+  </app-pattern-cell>
 </div>
 
 <div class="grid items-start gap-8 md:grid-cols-2">

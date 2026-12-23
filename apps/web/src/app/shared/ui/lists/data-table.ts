@@ -2,13 +2,18 @@ import { NgTemplateOutlet } from '@angular/common';
 import {
   Component,
   ElementRef,
+  Injector,
+  afterNextRender,
   computed,
   contentChild,
   contentChildren,
+  effect,
   inject,
   input,
   linkedSignal,
   output,
+  signal,
+  viewChild,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
@@ -89,6 +94,15 @@ export class DataTable<Row> {
 
   private readonly isNarrow = phoneViewport();
 
+  private readonly injector = inject(Injector);
+
+  private readonly selectAllControl = viewChild<ElementRef<HTMLElement>>('selectAll');
+
+  private readonly scroller = viewChild<ElementRef<HTMLElement>>('scroller');
+
+  /** The table is wider than its panel, so the panel has to be reachable with the keyboard. */
+  protected readonly isScrolling = signal(false);
+
   protected readonly isList = computed(() =>
     this.form() === 'auto' ? this.isNarrow() : this.form() === 'list',
   );
@@ -133,6 +147,27 @@ export class DataTable<Row> {
     },
   });
 
+  constructor() {
+    effect((onCleanup) => {
+      const scroller = this.scroller()?.nativeElement;
+
+      this.isScrolling.set(false);
+
+      // Without layout, as in unit tests, nothing is ever too wide.
+      if (!scroller || typeof ResizeObserver === 'undefined') {
+        return;
+      }
+
+      const observer = new ResizeObserver(() =>
+        this.isScrolling.set(scroller.scrollWidth > scroller.clientWidth),
+      );
+
+      observer.observe(scroller);
+      observer.observe(scroller.firstElementChild!);
+      onCleanup(() => observer.disconnect());
+    });
+  }
+
   /** After "Show 24 more" or an archived row: focus goes to that row's name. */
   focusRow(index: number): void {
     const names = this.element.nativeElement.querySelectorAll<HTMLElement>('[data-row-name]');
@@ -150,6 +185,15 @@ export class DataTable<Row> {
 
   protected togglePage(): void {
     this.selection()?.setPage(this.pageIds(), !this.isPageSelected());
+  }
+
+  protected takeAllFound(): void {
+    this.selectAllFound.emit();
+
+    // The offer goes away once everything is selected.
+    afterNextRender(() => this.selectAllControl()?.nativeElement.focus(), {
+      injector: this.injector,
+    });
   }
 
   protected sortBy(column: TableColumn<Row>): void {
