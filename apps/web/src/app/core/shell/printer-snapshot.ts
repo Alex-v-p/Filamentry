@@ -12,6 +12,9 @@ type AlertView = components['schemas']['AlertView'];
 /** An end is seen when the first report after it follows this closely on the last one before it. */
 const SEEN_END_WITHIN_MS = 30_000;
 
+/** A print logged while the status was on its way ends a moment after the printer's `now`. */
+const CLOCK_TOLERANCE_MS = 60_000;
+
 const LAST_PRINT_RESULTS: Partial<Record<AttemptView['state'], LastPrint['result']>> = {
   succeeded: 'finished',
   failed: 'failed',
@@ -20,14 +23,14 @@ const LAST_PRINT_RESULTS: Partial<Record<AttemptView['state'], LastPrint['result
 };
 
 /**
- * The printer the header speaks about; null only when the API lists none.
+ * The printer the header speaks about; null when none is set up. The API keeps the row of a
+ * printer that was removed from the settings, with `configured` off (docs/design/D9.md).
  *
- * ASSUMPTION(header-printer): D0 has one place for one printer. A set up one goes before one that
- * no longer is, a real one before a replay, then the one that can tell the most.
+ * ASSUMPTION(header-printer): D0 has one place for one printer. A real one goes before a replay,
+ * then the one that can tell the most.
  */
 export function choosePrinter(printers: readonly PrinterView[]): PrinterView | null {
   const rank = (printer: PrinterView) => [
-    Number(printer.configured),
     Number(!printer.simulated),
     Object.values(printer.capabilities).filter((support) => support !== 'unsupported').length,
   ];
@@ -41,7 +44,7 @@ export function choosePrinter(printers: readonly PrinterView[]): PrinterView | n
     );
   };
 
-  return [...printers].sort(compare)[0] ?? null;
+  return printers.filter((printer) => printer.configured).sort(compare)[0] ?? null;
 }
 
 /** Whether a print is under way, so that the last one has nothing to add. */
@@ -53,31 +56,40 @@ export function isPrintUnderWay(printer: PrinterView): boolean {
 
 /**
  * The newest ended print, from the newest records of one printer. Imported history is no news.
+ *
+ * `printerNow` is the printer's clock: an end that lies after it was timed by another one (a
+ * print logged by hand for a recording gets today's date), so it can't be compared.
  */
-export function newestEnded(attempts: readonly AttemptView[]): AttemptView | null {
+export function newestEnded(
+  attempts: readonly AttemptView[],
+  printerNow: string,
+): AttemptView | null {
+  const latest = parseInstant(printerNow)! + CLOCK_TOLERANCE_MS;
+  const at = (attempt: AttemptView) => parseInstant(endOf(attempt))!;
   const ended = attempts.filter(
     (attempt) =>
       attempt.origin !== 'imported' &&
       LAST_PRINT_RESULTS[attempt.state] !== undefined &&
-      endOf(attempt) !== null,
+      endOf(attempt) !== null &&
+      at(attempt) <= latest,
   );
-  const at = (attempt: AttemptView) => parseInstant(endOf(attempt))!;
 
   return ended.sort((first, second) => at(second) - at(first))[0] ?? null;
 }
 
 /**
- * A failure is handled once none of its alerts counts as new. One the owner logged by hand has
- * nothing to handle.
+ * A failure is handled once none of its alerts counts as new. The end of a print and its alert are
+ * written together, so without an alert there is none to wait for: the printer never reported the
+ * failure, the owner said so.
  */
 export function isFailureHandled(attempt: AttemptView, alerts: readonly AlertView[]): boolean {
   if (attempt.origin === 'manual') {
     return true;
   }
 
-  const failures = alerts.filter((alert) => alert.category === 'printer_failure');
-
-  return failures.length > 0 && failures.every((alert) => !alert.is_new);
+  return alerts
+    .filter((alert) => alert.category === 'printer_failure')
+    .every((alert) => !alert.is_new);
 }
 
 export function lastPrintOf(attempt: AttemptView, isHandled: boolean): LastPrint {

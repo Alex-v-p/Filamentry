@@ -32,6 +32,19 @@ function printer(changes: Record<string, unknown> = {}) {
   };
 }
 
+/** A failure that was found out after a gap in the contact. */
+function attempt(changes: Record<string, unknown> = {}) {
+  return {
+    id: 'a1',
+    origin: 'observed',
+    state: 'failed',
+    label: 'Test clip',
+    ended_after: '2026-01-15T17:00:00Z',
+    ended_by: '2026-01-15T17:36:00Z',
+    ...changes,
+  };
+}
+
 const page = (items: unknown[]) => ({ items, total: items.length, limit: 50, offset: 0 });
 
 @Component({ template: '' })
@@ -107,20 +120,65 @@ describe('the printer status from the API', () => {
 
   it('keeps a failure up until its alert is handled, saying before for an unseen end', () => {
     const { expect1, lines } = setup();
-    const failed = {
-      id: 'a1',
-      origin: 'observed',
-      state: 'failed',
-      label: 'Test clip',
-      ended_after: '2026-01-15T17:00:00Z',
-      ended_by: '2026-01-15T17:36:00Z',
-    };
 
     expect1(PRINTERS).flush(page([printer()]));
-    expect1(ATTEMPTS).flush(page([failed]));
+    expect1(ATTEMPTS).flush(page([attempt()]));
+
+    const request = expect1(ALERTS);
+
+    // Asking for the kind gets the alert also while that kind is muted.
+    expect(request.request.params.getAll('kind')).toEqual(['printer_failure']);
+
+    request.flush(page([{ category: 'printer_failure', is_new: true }]));
+
+    expect(lines()).toEqual(['Print failed', 'before 18:36']);
+  });
+
+  it.each([
+    ['its alert was handled', [{ category: 'printer_failure', is_new: false }]],
+    ['the printer never reported it, so there is no alert', []],
+  ])('lets a failure go once %s', (_, alerts) => {
+    const { expect1, lines } = setup();
+
+    expect1(PRINTERS).flush(page([printer()]));
+    expect1(ATTEMPTS).flush(page([attempt()]));
+    expect1(ALERTS).flush(page(alerts));
+
+    expect(lines()).toEqual(['Idle', 'last print ended before 18:36']);
+  });
+
+  it('ignores an end that lies after the printer’s own now', () => {
+    const { expect1, lines } = setup();
+    const loggedToday = attempt({
+      id: 'a2',
+      origin: 'manual',
+      state: 'succeeded',
+      ended_after: '2026-12-23T10:00:00Z',
+      ended_by: '2026-12-23T10:00:00Z',
+    });
+
+    expect1(PRINTERS).flush(page([printer()]));
+    expect1(ATTEMPTS).flush(page([loggedToday, attempt()]));
     expect1(ALERTS).flush(page([{ category: 'printer_failure', is_new: true }]));
 
     expect(lines()).toEqual(['Print failed', 'before 18:36']);
+  });
+
+  it('asks again soon enough that a status never turns stale between answers', async () => {
+    const { expect1 } = setup();
+
+    expect1(PRINTERS).flush(page([]));
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect1(PRINTERS).flush(page([]));
+  });
+
+  it('says there is no printer once none is set up, though the old ones stay listed', () => {
+    const { expect1, lines } = setup();
+
+    expect1(PRINTERS).flush(page([printer({ configured: false, monitoring_paused: true })]));
+
+    expect(lines()[0]).toBe('No printer connected');
   });
 
   it('asks nothing while the tab is hidden', async () => {
@@ -144,7 +202,7 @@ describe('the printer status from the API', () => {
 
     expect(chosen(basic, gone, printer())).toBe('bench');
     expect(chosen(printer(), own)).toBe('own');
-    expect(chosen(gone)).toBe('gone');
+    expect(chosen(gone)).toBeUndefined();
     expect(chosen()).toBeUndefined();
   });
 });

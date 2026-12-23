@@ -21,8 +21,11 @@ import {
 } from './printer-snapshot';
 import type { LastPrint, PrinterSnapshot } from './printer-status';
 
-/** How often the header asks while the page is visible: docs/design/D6.md, "Freshness". */
-const REFRESH_MS = 15_000;
+/**
+ * How often the header asks while the page is visible: docs/design/D0.md, "Freshness". Often
+ * enough that a status doesn't turn stale between two answers.
+ */
+const REFRESH_MS = 5_000;
 
 /** Without an answer by then the request counts as failed, well before the status is stale. */
 const ANSWER_WITHIN_MS = 10_000;
@@ -109,7 +112,7 @@ function loadLastPrint(api: ApiClient, printer: PrinterView): Observable<LastPri
     .get('/api/v1/printer/attempts', {
       query: { printer_id: printer.id, limit: RECENT_PRINTS },
     })
-    .pipe(switchMap(({ items }) => loadResult(api, newestEnded(items))));
+    .pipe(switchMap(({ items }) => loadResult(api, newestEnded(items, printer.now))));
 }
 
 /** Only a failure needs its alerts: it stays on screen until they are handled. */
@@ -122,7 +125,8 @@ function loadResult(api: ApiClient, attempt: AttemptView | null): Observable<Las
     return of(lastPrintOf(attempt, true));
   }
 
+  // Without the kind the API leaves out a muted one, and a muted failure is still not handled.
   return api
-    .get('/api/v1/alerts', { query: { attempt_id: attempt.id } })
+    .get('/api/v1/alerts', { query: { attempt_id: attempt.id, kind: ['printer_failure'] } })
     .pipe(map(({ items }) => lastPrintOf(attempt, isFailureHandled(attempt, items))));
 }
