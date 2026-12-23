@@ -2,6 +2,7 @@ import { Component, booleanAttribute, computed, inject, input } from '@angular/c
 
 import { Clock } from '../../../core/format/clock';
 import { ServerClock } from '../../../core/format/server-clock';
+import { DemoState } from '../../../core/demo/demo-state';
 import { Tooltip } from '../surface';
 import { TimeStyle, formatWhen } from './times';
 
@@ -45,17 +46,27 @@ export class TimeText {
 
   readonly withTime = input(false, { transform: booleanAttribute });
 
+  /** The time belongs to a demo item. */
+  readonly demo = input(false, { transform: booleanAttribute });
+
+  /** The time starts a line, so its first word gets a capital. */
+  readonly capital = input(false, { transform: booleanAttribute });
+
   protected readonly tipId = `time-tip-${nextTipId++}`;
 
   private readonly clock = inject(Clock);
 
   private readonly serverClock = inject(ServerClock);
 
+  private readonly demoState = inject(DemoState);
+
   protected readonly when = computed(() =>
     formatWhen(this.value(), this.clock.now() + this.serverClock.offsetMs(), {
       style: this.timeStyle(),
       expected: this.expected(),
       withTime: this.withTime(),
+      capital: this.capital(),
+      fullDate: this.demo() && this.demoState.usesFullDates(),
     }),
   );
 }

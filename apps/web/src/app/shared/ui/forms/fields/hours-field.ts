@@ -4,19 +4,26 @@ import {
   Injector,
   afterNextRender,
   computed,
+  effect,
   inject,
+  input,
   linkedSignal,
   model,
   signal,
+  untracked,
   viewChildren,
 } from '@angular/core';
 import { FormValueControl, transformedValue } from '@angular/forms/signals';
 
 import { Button } from '../../button/button';
 import { Icon } from '../../icon/icon';
+import { PhoneForm } from '../../surface';
 import { createPicker } from '../pickers/form-surfaces';
 import { openTimeList } from '../pickers/time-list';
 import {
+  EVERY_DAY,
+  HoursContext,
+  HoursGroup,
   HoursMistake,
   HoursPart,
   HoursRow,
@@ -37,7 +44,8 @@ function keyOf({ row, part }: { row: number; part: HoursPart }): string {
 
 /**
  * Rows of hours that repeat, such as when the owner can swap plates (P6.5, P6.6). Every mistake
- * stands under its own row; an overlap is never fixed silently.
+ * stands under its own row; an overlap is never fixed silently. On a phone there is no time list:
+ * a tap on a field opens the number keyboard.
  */
 @Component({
   selector: 'app-hours-field',
@@ -47,13 +55,26 @@ function keyOf({ row, part }: { row: number; part: HoursPart }): string {
 export class HoursField extends FieldBase implements FormValueControl<readonly HoursRow[]> {
   readonly value = model<readonly HoursRow[]>([]);
 
+  /** The days of the week these rows stand for, 0 for Monday. */
+  readonly days = input<readonly number[]>(EVERY_DAY);
+
+  /** The other groups of the week, which these rows can't overlap either. */
+  readonly others = input<readonly HoursGroup[]>([]);
+
+  protected readonly isPhone = inject(PhoneForm).isPhone;
+
+  private readonly context = computed<HoursContext>(() => ({
+    days: this.days(),
+    others: this.others(),
+  }));
+
   protected readonly parts: readonly HoursPart[] = ['from', 'to'];
 
   protected readonly typed = transformedValue<readonly HoursRow[], readonly HoursText[]>(
     this.value,
     {
       parse: (rows) => {
-        const { value, mistakes } = readHours(rows);
+        const { value, mistakes } = readHours(rows, this.context());
 
         return { value, error: mistakes.map(({ message }) => typedMistake(message)) };
       },
@@ -61,7 +82,7 @@ export class HoursField extends FieldBase implements FormValueControl<readonly H
     },
   );
 
-  private readonly mistakes = computed(() => readHours(this.typed()).mistakes);
+  private readonly mistakes = computed(() => readHours(this.typed(), this.context()).mistakes);
 
   /** The mistakes the owner has been told about: only those of fields that were left or saved. */
   private readonly revealed = linkedSignal<
@@ -110,6 +131,25 @@ export class HoursField extends FieldBase implements FormValueControl<readonly H
   private readonly addButton = viewChildren('addHours', { read: ElementRef<HTMLButtonElement> });
 
   private readonly injector = inject(Injector);
+
+  constructor() {
+    super();
+
+    let readFor: HoursContext | null = null;
+
+    // The form only learns of a mistake when the rows are read, so another group reads them again.
+    effect(() => {
+      const context = this.context();
+
+      untracked(() => {
+        if (readFor !== null && readFor !== context) {
+          this.typed.set([...this.typed()]);
+        }
+
+        readFor = context;
+      });
+    });
+  }
 
   focus(options?: FocusOptions): void {
     const wrong = this.mistakes()[0];
@@ -189,7 +229,7 @@ export class HoursField extends FieldBase implements FormValueControl<readonly H
   protected async open(row: number, part: HoursPart, event?: Event): Promise<void> {
     event?.preventDefault();
 
-    if (this.isLocked() || this.picker.isOpen()) {
+    if (this.isPhone() || this.isLocked() || this.picker.isOpen()) {
       return;
     }
 

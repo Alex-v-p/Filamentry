@@ -1,6 +1,6 @@
 /** Board P9: loading, skeletons, progress, background jobs. */
 import { Component, signal } from '@angular/core';
-import { NEVER, Observable, of, timer, map } from 'rxjs';
+import { NEVER, Observable, of, timer, map, throwError } from 'rxjs';
 
 import { createResource } from '../../core/data/resource';
 import { Button } from '../../shared/ui/button/button';
@@ -51,6 +51,22 @@ export class ListsPatternsLoading {
       return delay === 'quick'
         ? of('13 models')
         : timer(DELAY_MS.slow).pipe(map(() => '13 models'));
+    },
+  });
+
+  private hasAnswered = false;
+
+  /** Answers once; every load after that fails, as a refresh without a server does. */
+  protected readonly stale = createResource<string, string>({
+    params: () => 'library',
+    load: () => {
+      if (this.hasAnswered) {
+        return throwError(() => new Error('No connection'));
+      }
+
+      this.hasAnswered = true;
+
+      return of('13 models');
     },
   });
 

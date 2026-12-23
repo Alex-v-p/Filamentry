@@ -18,6 +18,9 @@ export class FakeSurfaces implements SurfaceOpener {
 
   private readonly environmentInjector = inject(EnvironmentInjector);
 
+  /** Set to true before opening to get the phone forms, such as a sheet. */
+  readonly isPhone = signal(false);
+
   /** The surface that is open now. */
   current: {
     element: HTMLElement;
@@ -31,7 +34,7 @@ export class FakeSurfaces implements SurfaceOpener {
   ): SurfaceRef<Result> {
     const element = document.body.appendChild(document.createElement('div'));
 
-    const surface = new OpenSurface<Data, Result>(options, signal(false), () => {
+    const surface = new OpenSurface<Data, Result>(options, this.isPhone, () => {
       this.current = null;
       content.destroy();
       element.remove();

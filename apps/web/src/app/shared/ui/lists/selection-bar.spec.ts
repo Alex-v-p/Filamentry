@@ -219,3 +219,64 @@ describe('SelectionBar', () => {
     expect(selection.selecting()).toBe(false);
   });
 });
+
+describe('SelectionBar with nothing selected', () => {
+  @Component({
+    imports: [SelectionBar],
+    template: `
+      <app-selection-bar label="Selected models" form="desktop" [selection]="selection">
+        <button type="button" id="archive" (click)="archived = archived + 1">Archive</button>
+      </app-selection-bar>
+
+      <app-selection-bar
+        label="On a phone"
+        form="phone"
+        [docked]="false"
+        [selection]="selection"
+        (actions)="opened = opened + 1"
+      />
+    `,
+  })
+  class EmptyHost {
+    readonly selection = createSelection();
+
+    archived = 0;
+
+    opened = 0;
+  }
+
+  it('keeps the actions, unavailable, until something is selected', async () => {
+    TestBed.configureTestingModule({ providers: [provideRouter([])] });
+
+    const fixture = TestBed.createComponent(EmptyHost);
+    const host = fixture.componentInstance;
+    const page = fixture.nativeElement as HTMLElement;
+
+    host.selection.start();
+    await fixture.whenStable();
+
+    const archive = page.querySelector<HTMLButtonElement>('#archive')!;
+    const actions = [...page.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Actions',
+    )!;
+
+    for (const button of [archive, actions]) {
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      expect(button.disabled).toBe(false);
+      expect(
+        page.querySelector(`#${button.getAttribute('aria-describedby')}`)?.textContent,
+      ).toBeTruthy();
+      button.click();
+    }
+
+    expect([host.archived, host.opened]).toEqual([0, 0]);
+
+    host.selection.setPage(['comb'], true);
+    await fixture.whenStable();
+    archive.click();
+    actions.click();
+
+    expect(archive.getAttribute('aria-disabled')).toBeNull();
+    expect([host.archived, host.opened]).toEqual([1, 1]);
+  });
+});

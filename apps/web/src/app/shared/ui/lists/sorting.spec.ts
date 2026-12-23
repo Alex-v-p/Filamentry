@@ -48,4 +48,13 @@ describe('sorting', () => {
     expect(codec.read(['-time'])).toEqual({ key: 'time', direction: 'desc' });
     expect(codec.read(['nonsense'])).toEqual({ key: 'name', direction: 'asc' });
   });
+
+  it('writes the default while this browser remembers another order', () => {
+    const fallback = { key: 'name', direction: 'asc' } as const;
+    const saved = { key: 'time', direction: 'desc' } as const;
+    const codec = sortFilter(['name', 'time'], fallback, () => saved);
+
+    expect(codec.read([])).toEqual(saved);
+    expect(codec.write(fallback)).toEqual(['name']);
+  });
 });

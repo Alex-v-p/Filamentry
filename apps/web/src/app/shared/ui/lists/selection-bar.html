@@ -1,35 +1,52 @@
 <div
-  #region
-  tabindex="-1"
-  class="row g12 min-h-13 flex-wrap rounded-m bg-ink py-2 pr-2 pl-4 text-ground"
-  role="region"
-  [attr.aria-label]="label()"
+  class="flex flex-col items-start gap-1.5"
   [class]="
     isPhone() && docked()
       ? 'fixed inset-x-4 bottom-[calc(80px+env(safe-area-inset-bottom))] z-10'
       : ''
   "
 >
-  <span class="b grow" role="status">{{ selection().count() }} selected</span>
-
-  @if (isPhone()) {
-    @if (selection().count() > 0) {
-      <button #trigger type="button" class="btn text-ink" (click)="actions.emit(trigger)">
-        Actions
-      </button>
-    }
-  } @else if (selection().count() > 0) {
-    <div class="row g12 wrap text-ink">
-      <ng-content />
-    </div>
+  @if (isEmpty() && isPhone()) {
+    <p class="s m rounded-s bg-ground px-2" [id]="reasonId">Select something first</p>
   }
 
-  <button
-    type="button"
-    class="grid size-9 flex-none place-items-center rounded-s border-0 bg-transparent max-md:size-11"
-    aria-label="Clear selection"
-    (click)="selection().end()"
+  <div
+    #region
+    tabindex="-1"
+    class="row g12 min-h-13 flex-wrap self-stretch rounded-m bg-ink py-2 pr-2 pl-4 text-ground"
+    role="region"
+    [attr.aria-label]="label()"
   >
-    <app-icon name="x" />
-  </button>
+    <span class="b grow" role="status">{{ selection().count() }} selected</span>
+
+    @if (isPhone()) {
+      <button
+        #trigger
+        type="button"
+        class="btn text-ink"
+        [attr.aria-disabled]="isEmpty() || null"
+        [attr.aria-describedby]="isEmpty() ? reasonId : null"
+        (click)="openActions(trigger)"
+      >
+        Actions
+      </button>
+    } @else {
+      <div #actionsRow class="row g12 wrap text-ink">
+        <ng-content />
+      </div>
+    }
+
+    <button
+      type="button"
+      class="grid size-9 flex-none place-items-center rounded-s border-0 bg-transparent max-md:size-11"
+      aria-label="Clear selection"
+      (click)="selection().end()"
+    >
+      <app-icon name="x" />
+    </button>
+  </div>
+
+  @if (isEmpty() && !isPhone()) {
+    <p class="s m" [id]="reasonId">Select something first</p>
+  }
 </div>

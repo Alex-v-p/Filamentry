@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 
@@ -15,7 +15,7 @@ import { LoadState } from './load-state';
       safeText="Safe"
       [resource]="resource"
       [filtered]="filtered"
-      (refreshFailed)="failures.push($event.code)"
+      (stepFailed)="failures.push($event.code)"
     >
       <ng-template appLoadContent let-data
         ><p id="content">{{ data }}</p></ng-template
@@ -32,8 +32,10 @@ class Host {
 
   filtered = false;
 
+  readonly page = signal(1);
+
   readonly resource = createResource<number, string[]>({
-    params: () => 1,
+    params: () => this.page(),
     load: () => {
       const answer = new Subject<string[]>();
 
@@ -41,8 +43,11 @@ class Host {
       return answer;
     },
     isEmpty: (items) => items.length === 0,
+    keepPrevious: true,
   });
 }
+
+const broken = () => new ApiProblem({ kind: 'problem', status: 500, code: 'broken', detail: 'x' });
 
 async function setup() {
   const fixture = TestBed.createComponent(Host);
@@ -106,19 +111,35 @@ describe('LoadState', () => {
     fixture.nativeElement.remove();
   });
 
-  it('reports a failed refresh and keeps the old content', async () => {
+  it('keeps the content of a failed refresh and offers to try again', async () => {
     const { host, find, settle } = await setup();
 
     host.answers[0].next(['a']);
     await settle();
     host.resource.reload();
-    host.answers[1].error(
-      new ApiProblem({ kind: 'problem', status: 500, code: 'broken', detail: 'x' }),
-    );
+    host.answers[1].error(broken());
+    await settle();
+
+    expect(host.failures).toEqual([]);
+    expect(find('#content')).not.toBeNull();
+
+    find('button')!.click();
+    expect(host.answers.length).toBe(3);
+  });
+
+  it('reports a failed change of parameters and keeps the old rows', async () => {
+    const { host, find, settle } = await setup();
+
+    host.answers[0].next(['a']);
+    await settle();
+    host.page.set(2);
+    await settle();
+    host.answers[1].error(broken());
     await settle();
 
     expect(host.failures).toEqual(['broken']);
     expect(find('#content')).not.toBeNull();
+    expect(find('button')).toBeNull();
   });
 
   it('says "Loaded" only after it said "Loading"', () => {

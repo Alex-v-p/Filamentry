@@ -25,19 +25,41 @@ export interface HoursMistake {
 
 export const WHOLE_DAY: HoursRow = { from: '00:00', to: '24:00' };
 
+/** Weekdays count from Monday, 0, as `weekday` does. */
+export const EVERY_DAY: readonly number[] = [0, 1, 2, 3, 4, 5, 6];
+
+/** Rows that hold for the same days of the week. */
+export interface HoursGroup {
+  days: readonly number[];
+  rows: readonly HoursRow[];
+}
+
+export interface HoursContext {
+  /** The days the rows being read stand for. */
+  days?: readonly number[];
+
+  /** The other groups of the week; they can't overlap these rows either. */
+  others?: readonly HoursGroup[];
+}
+
 const DAY_MINUTES = 24 * 60;
+const WEEK_MINUTES = 7 * DAY_MINUTES;
 
 export function endsNextDay({ from, to }: HoursRow): boolean {
   return minutesOf(to) < minutesOf(from);
 }
 
-export function readHours(rows: readonly HoursText[]): {
+export function readHours(
+  rows: readonly HoursText[],
+  { days = EVERY_DAY, others = [] }: HoursContext = {},
+): {
   /** Rows that can't be read yet are left out. */
   value: HoursRow[];
   mistakes: HoursMistake[];
 } {
   const mistakes: HoursMistake[] = [];
-  const read: { index: number; row: HoursRow }[] = [];
+  const read: HoursRow[] = [];
+  const otherRows = others.flatMap((group) => group.rows.map((row) => ({ row, days: group.days })));
 
   rows.forEach((text, index) => {
     const from = readPart(text.from, index, 'from', mistakes);
@@ -51,7 +73,7 @@ export function readHours(rows: readonly HoursText[]): {
     const message =
       from === to
         ? 'Start and end are the same. Remove this row if you’re never home.'
-        : overlapMistake(row, read);
+        : overlapMistake(row, days, [...read.map((item) => ({ row: item, days })), ...otherRows]);
 
     if (message) {
       const isAboutEnd = typeof message !== 'string';
@@ -64,10 +86,10 @@ export function readHours(rows: readonly HoursText[]): {
       });
     }
 
-    read.push({ index, row });
+    read.push(row);
   });
 
-  return { value: read.map(({ row }) => row), mistakes };
+  return { value: read, mistakes };
 }
 
 /**
@@ -113,42 +135,59 @@ function readPart(
 /** Text about the start, or `{ end }` when only the end runs into the other period. */
 function overlapMistake(
   row: HoursRow,
-  earlier: readonly { row: HoursRow }[],
+  days: readonly number[],
+  earlier: readonly { row: HoursRow; days: readonly number[] }[],
 ): string | { end: string } | null {
-  const other = earlier.find((item) => overlaps(item.row, row))?.row;
+  for (const other of earlier) {
+    const clash = findClash(weekSpans(row, days), weekSpans(other.row, other.days));
 
-  if (!other) {
-    return null;
+    if (!clash) {
+      continue;
+    }
+
+    const { from, to } = other.row;
+    const lead = `This overlaps with ${from} to ${to}.`;
+
+    if (!clash.startsInside) {
+      return { end: `${lead} End at ${from} or earlier.` };
+    }
+
+    // After a period that lasts until midnight there is no later start on the same day.
+    return to === '24:00' ? lead : `${lead} Start at ${to} or later.`;
   }
 
-  const lead = `This overlaps with ${other.from} to ${other.to}.`;
-  const startsInside = pieces(other).some(
-    ([start, end]) => minutesOf(row.from) >= start && minutesOf(row.from) < end,
-  );
-
-  if (!startsInside) {
-    return { end: `${lead} End at ${other.from} or earlier.` };
-  }
-
-  // After a period that lasts until midnight there is no later start on the same day.
-  return other.to === '24:00' ? lead : `${lead} Start at ${other.to} or later.`;
+  return null;
 }
 
-function overlaps(first: HoursRow, second: HoursRow): boolean {
-  return pieces(first).some(([start, end]) =>
-    pieces(second).some(([otherStart, otherEnd]) => start < otherEnd && otherStart < end),
-  );
+/** A period in minutes since Monday 00:00. A night runs on into the next day. */
+interface WeekSpan {
+  start: number;
+  end: number;
 }
 
-/** Minutes of the day. The part after midnight counts too, because the hours repeat daily. */
-function pieces(row: HoursRow): [number, number][] {
+function weekSpans(row: HoursRow, days: readonly number[]): WeekSpan[] {
   const from = minutesOf(row.from);
-  const to = minutesOf(row.to);
+  const to = minutesOf(row.to) + (endsNextDay(row) ? DAY_MINUTES : 0);
 
-  return endsNextDay(row)
-    ? [
-        [from, DAY_MINUTES],
-        [0, to],
-      ]
-    : [[from, to]];
+  return days.map((day) => ({ start: day * DAY_MINUTES + from, end: day * DAY_MINUTES + to }));
+}
+
+function findClash(
+  mine: readonly WeekSpan[],
+  theirs: readonly WeekSpan[],
+): { startsInside: boolean } | null {
+  for (const own of mine) {
+    for (const other of theirs) {
+      // A week earlier or later too: Sunday night runs into Monday.
+      for (const shift of [-WEEK_MINUTES, 0, WEEK_MINUTES]) {
+        const start = other.start + shift;
+
+        if (own.start < other.end + shift && start < own.end) {
+          return { startsInside: own.start >= start };
+        }
+      }
+    }
+  }
+
+  return null;
 }

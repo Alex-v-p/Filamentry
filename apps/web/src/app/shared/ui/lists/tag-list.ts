@@ -29,8 +29,6 @@ export interface SuggestedTagChoice {
           (click)="suggestion.emit({ tag: tag.name, origin: $any($event.currentTarget) })"
         >
           {{ tag.name }}
-
-          <span class="sr">, suggested</span>
         </button>
       } @else {
         <span class="tag h-auto min-h-7 max-w-full py-0.5 wrap-anywhere whitespace-normal">{{

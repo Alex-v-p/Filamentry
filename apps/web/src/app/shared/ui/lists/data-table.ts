@@ -42,7 +42,8 @@ export interface RowAction<Row> {
 
 /**
  * A table that is a list below 900 px: name, one line with two values in words, and "…". The first
- * column is the name; only the name is the link, so that the rest of a row can be selected.
+ * column is the name. In the table only the name is the link, so that the rest of a row can be
+ * selected; in the list the whole row opens it, or ticks it while selecting.
  */
 @Component({
   selector: 'app-data-table',
@@ -180,6 +181,15 @@ export class DataTable<Row> {
 
   protected toggle(row: Row, event: MouseEvent): void {
     this.selection()?.toggle(this.rowId()(row), this.pageIds(), event.shiftKey);
+  }
+
+  protected tapRow(row: Row, event: MouseEvent): void {
+    // The tick box and "…" do their own work.
+    const isOwnControl = (event.target as Element).closest('label, button') !== null;
+
+    if (this.isSelecting() && !isOwnControl) {
+      this.toggle(row, event);
+    }
   }
 
   protected togglePage(): void {

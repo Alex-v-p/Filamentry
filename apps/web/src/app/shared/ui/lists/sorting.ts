@@ -73,19 +73,36 @@ export function sortRows<Row>(
   });
 }
 
-/** The sort in the address, as `print-time` or `-print-time`; the default is left out. */
-export function sortFilter(keys: readonly string[], fallback: SortState): FilterCodec<SortState> {
+/**
+ * The sort in the address, as `print-time` or `-print-time`. Without one the sort this browser
+ * remembers counts, else the default. The default is left out, unless the browser remembers another:
+ * then it is written, so that Back and reload give it again.
+ */
+export function sortFilter(
+  keys: readonly string[],
+  fallback: SortState,
+  remembered: () => SortState | null = () => null,
+): FilterCodec<SortState> {
+  const isFallback = (sort: SortState) =>
+    sort.key === fallback.key && sort.direction === fallback.direction;
+
   return {
     fallback,
+    isOrder: true,
     read: ([text = '']) => {
       const direction = text.startsWith('-') ? 'desc' : 'asc';
       const key = direction === 'desc' ? text.slice(1) : text;
 
-      return keys.includes(key) ? { key, direction } : fallback;
+      return keys.includes(key) ? { key, direction } : (remembered() ?? fallback);
     },
-    write: ({ key, direction }) =>
-      key === fallback.key && direction === fallback.direction
-        ? []
-        : [direction === 'desc' ? `-${key}` : key],
+    write: (sort) => {
+      const saved = remembered();
+
+      if (isFallback(sort) && (saved === null || isFallback(saved))) {
+        return [];
+      }
+
+      return [sort.direction === 'desc' ? `-${sort.key}` : sort.key];
+    },
   };
 }

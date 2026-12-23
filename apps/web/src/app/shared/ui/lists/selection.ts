@@ -21,8 +21,11 @@ export interface Selection {
   setPage(pageIds: readonly string[], selected: boolean): void;
   /** Everything found, over all pages. */
   selectAll(ids: readonly string[]): void;
-  /** After an action on several: what failed stays selected, else selecting ends. */
-  finishAction(failedIds: readonly string[]): void;
+  /**
+   * After an action on several. When some failed, only those stay selected; else the ticks stay,
+   * except those of `goneIds`, the rows that left the list, such as archived ones.
+   */
+  finishAction(failedIds: readonly string[], goneIds?: readonly string[]): void;
 }
 
 export function createSelection(options: SelectionOptions = {}): Selection {
@@ -74,11 +77,11 @@ export function createSelection(options: SelectionOptions = {}): Selection {
     },
     setPage: change,
     selectAll: (all) => ids.set(new Set(all)),
-    finishAction: (failedIds) => {
-      if (failedIds.length === 0) {
-        end();
-      } else {
+    finishAction: (failedIds, goneIds = []) => {
+      if (failedIds.length > 0) {
         ids.set(new Set(failedIds));
+      } else {
+        change(goneIds, false);
       }
     },
   };

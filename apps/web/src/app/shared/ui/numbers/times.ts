@@ -24,6 +24,13 @@ export interface WhenOptions {
   expected?: boolean;
   /** On the item itself the time shows also for a day further away. */
   withTime?: boolean;
+  /**
+   * The full date and time with the year, never "today" or an age: for a demo item while another
+   * printer source is set, because its dates are those of the recording.
+   */
+  fullDate?: boolean;
+  /** The text starts a line: `"Today 19:01"`. */
+  capital?: boolean;
 }
 
 export interface WhenText {
@@ -35,7 +42,7 @@ export interface WhenText {
 
 export interface WeightAge {
   days: number;
-  /** `"today"`, `"1 day ago"`, `"94 days ago"`. */
+  /** `"today"`, `"yesterday"`, `"94 days ago"`. */
   text: string;
   /** Still used, but marked. */
   isOld: boolean;
@@ -43,7 +50,7 @@ export interface WeightAge {
 
 const DAY_MS = 86_400_000;
 
-const OLD_AFTER_DAYS = 30;
+export const DEFAULT_OLD_AFTER_DAYS = 30;
 
 const WEEKDAY_FORMAT = new Intl.DateTimeFormat('en-GB', {
   timeZone: DISPLAY_TIME_ZONE,
@@ -116,21 +123,34 @@ export function formatWhen(
   }
 
   const full = `${WEEKDAY_FORMAT.format(instant)} ${formatDate(value)}, ${formatTime(value)}`;
+  const written = (text: string) =>
+    options.capital ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+
+  if (options.fullDate) {
+    const text = options.expected ? `about ${full}` : full;
+
+    return { text: written(text), full, isRelative: false };
+  }
+
   const style = options.expected ? 'moment' : (options.style ?? 'recent');
   const relative = relativeText((nowMs - instant) / 1000, style);
 
   if (relative !== null) {
-    return { text: relative, full, isRelative: true };
+    return { text: written(relative), full, isRelative: true };
   }
 
   const moment = momentText(value!, nowMs, options);
   const text = options.expected ? `about ${moment}` : moment;
 
-  return { text, full, isRelative: false };
+  return { text: written(text), full, isRelative: false };
 }
 
 /** A weight is always aged in days; `null` when it isn't known when it was taken. */
-export function weightAge(measuredAt: string | null | undefined, nowMs: number): WeightAge | null {
+export function weightAge(
+  measuredAt: string | null | undefined,
+  nowMs: number,
+  oldAfterDays = DEFAULT_OLD_AFTER_DAYS,
+): WeightAge | null {
   if (parseInstant(measuredAt) === null) {
     return null;
   }
@@ -141,10 +161,10 @@ export function weightAge(measuredAt: string | null | undefined, nowMs: number):
   if (days === 0) {
     text = 'today';
   } else if (days === 1) {
-    text = '1 day ago';
+    text = 'yesterday';
   }
 
-  return { days, text, isOld: days > OLD_AFTER_DAYS };
+  return { days, text, isOld: days > oldAfterDays };
 }
 
 /** `"07:00 to 08:00"` */

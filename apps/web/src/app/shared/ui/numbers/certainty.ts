@@ -8,6 +8,11 @@ export const CERTAINTY_WORDS: Record<Certainty, string> = {
   history: 'From earlier prints',
 };
 
+/** An upper limit, such as a spool before its reservations: `"At most 192 g"`. */
+export function atMostAmount(amount: string | null): string | null {
+  return amount === null ? null : `At most ${amount}`;
+}
+
 /** `"From 3 earlier prints"` */
 export function earlierPrintsCaption(prints: number): string {
   return `From ${prints} earlier ${prints === 1 ? 'print' : 'prints'}`;

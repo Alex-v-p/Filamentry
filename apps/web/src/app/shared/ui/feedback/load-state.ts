@@ -15,6 +15,7 @@ import {
 
 import { ApiProblem } from '../../../core/api/problem';
 import { Resource } from '../../../core/data/resource';
+import { formatTime } from '../../../core/format/instant';
 import { Icon } from '../icon/icon';
 import { createLoadPhase } from './load-phase';
 import { LoadContent, LoadEmpty, LoadNoResults, LoadSkeleton } from './load-slots';
@@ -25,10 +26,11 @@ import { TechnicalDetails, technicalFacts } from './technical-details';
 /**
  * Everything a page or a part of a page shows while its data comes from a `core/data` resource:
  * nothing, skeleton, slow, failed, empty, no results or the content. Data that was loaded before
- * stays on screen while it is refreshed, also when the refresh fails.
+ * stays on screen while it is refreshed, also when that fails; then a line above it says from when
+ * it is.
  *
- * Callers must listen to `refreshFailed` and show a toast with "Try again": the content stays as it
- * was, so nothing else says that it is old.
+ * A list also keeps its rows when a change of page, filter or sort fails. Its caller must listen to
+ * `stepFailed`: undo the step (`UrlFilters.undoStep`) and show a toast with "Try again".
  */
 @Component({
   selector: 'app-load-state',
@@ -58,8 +60,20 @@ export class LoadState<Data = unknown> {
   /** Read out after a wait: `"Loaded, 13 models"`. */
   readonly loadedText = input('Loaded');
 
-  /** Once for every refresh that fails while older data is shown. */
-  readonly refreshFailed = output<ApiProblem>();
+  /** Once for every failed load of other parameters, while the earlier rows stay. */
+  readonly stepFailed = output<ApiProblem>();
+
+  /** `"18:16"` while the data on screen couldn't be refreshed, else null. */
+  protected readonly staleSince = computed(() => {
+    const resource = this.resource();
+    const loadedAt = resource.updatedAt();
+
+    if (!resource.refreshFailed() || resource.outdated() || loadedAt === null) {
+      return null;
+    }
+
+    return formatTime(new Date(loadedAt).toISOString());
+  });
 
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
 
@@ -119,8 +133,12 @@ export class LoadState<Data = unknown> {
     effect(() => {
       const problem = this.resource().problem();
 
-      if (problem && untracked(() => this.resource().refreshFailed())) {
-        untracked(() => this.refreshFailed.emit(problem));
+      const isFailedStep = untracked(
+        () => this.resource().refreshFailed() && this.resource().outdated(),
+      );
+
+      if (problem && isFailedStep) {
+        untracked(() => this.stepFailed.emit(problem));
       }
     });
   }
@@ -128,6 +146,12 @@ export class LoadState<Data = unknown> {
   protected retry(): void {
     this.showDetails.set(false);
     this.phase.restart();
+    this.resource().reload();
+    this.element.nativeElement.focus();
+  }
+
+  /** The content stays on screen, so this doesn't start the waiting states again. */
+  protected refresh(): void {
     this.resource().reload();
     this.element.nativeElement.focus();
   }

@@ -1,12 +1,15 @@
-import { Signal, computed, inject } from '@angular/core';
+import { Location } from '@angular/common';
+import { DestroyRef, Signal, computed, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Event, NavigationEnd, NavigationStart, Router } from '@angular/router';
 
 /** How one filter is written in the query string. An empty list leaves it out of the URL. */
 export interface FilterCodec<Value> {
   fallback: Value;
   read(values: string[]): Value;
   write(value: Value): string[];
+  /** A sort order: in the address, but it doesn't narrow the list. */
+  isOrder?: boolean;
 }
 
 export function textFilter(): FilterCodec<string> {
@@ -65,20 +68,60 @@ export interface UrlFilters<Spec extends FilterSpec> {
   /** Changing a filter goes back to the first page. */
   set(changes: Partial<FilterValues<Spec>>): Promise<boolean>;
   clear(): Promise<boolean>;
+
+  /**
+   * Writes to the address without a step in the history, such as how many items "Show 24 more"
+   * shows. The page stays.
+   */
+  replace(changes: Partial<FilterValues<Spec>>): Promise<boolean>;
+
+  /**
+   * For a change whose list didn't load: the address goes back to the rows still shown, one step
+   * back, or one forward when the change was itself Back. Returns what tries the change again, or
+   * null when there is no step to undo.
+   */
+  undoStep(): (() => void) | null;
 }
 
 const PAGE = 'page';
 
+/** Angular's number of the page in the history (`canceledNavigationResolution: 'computed'`). */
+function pageNumberOf(state: unknown): number {
+  const number = (state as Record<string, unknown> | null | undefined)?.['ɵrouterPageId'];
+
+  return typeof number === 'number' ? number : 0;
+}
+
 /**
- * Keeps filters in the URL, so that reload and a shared link show the same list. Every change is a
- * step in the history: Back undoes it.
+ * Keeps filters in the URL, so that reload and a shared link show the same list. Every change made
+ * with `set` is a step in the history: Back undoes it.
  */
 export function urlFilters<Spec extends FilterSpec>(spec: Spec): UrlFilters<Spec> {
   const route = inject(ActivatedRoute);
   const router = inject(Router);
+  const location = inject(Location);
   const query = toSignal(route.queryParamMap, { initialValue: route.snapshot.queryParamMap });
   let pending: Record<string, string[] | null> = {};
   let latestChange = 0;
+  let pageNumber = pageNumberOf(location.getState());
+
+  // The step in the history that led here; null when the last change made none.
+  let lastStep: 'forward' | 'back' | null = null;
+
+  const follow = (event: Event) => {
+    if (event instanceof NavigationStart) {
+      if (event.navigationTrigger === 'popstate') {
+        lastStep = pageNumberOf(event.restoredState) < pageNumber ? 'back' : 'forward';
+      } else {
+        lastStep = router.currentNavigation()?.extras.replaceUrl ? null : 'forward';
+      }
+    } else if (event instanceof NavigationEnd) {
+      pageNumber = pageNumberOf(location.getState());
+    }
+  };
+  const events = router.events.subscribe(follow);
+
+  inject(DestroyRef).onDestroy(() => events.unsubscribe());
 
   const values = computed(
     () =>
@@ -88,7 +131,7 @@ export function urlFilters<Spec extends FilterSpec>(spec: Spec): UrlFilters<Spec
     { equal: (first, second) => JSON.stringify(first) === JSON.stringify(second) },
   );
 
-  const set = (changes: Partial<FilterValues<Spec>>) => {
+  const navigate = (changes: Partial<FilterValues<Spec>>, replaceUrl: boolean) => {
     // A second change may arrive before the first navigation finished, so they are collected.
     for (const [name, value] of Object.entries(changes)) {
       const written = spec[name].write(value);
@@ -96,7 +139,8 @@ export function urlFilters<Spec extends FilterSpec>(spec: Spec): UrlFilters<Spec
       pending[name] = written.length ? written : null;
     }
 
-    if (PAGE in spec && !(PAGE in changes)) {
+    // A step to other results starts at their first page.
+    if (!replaceUrl && PAGE in spec && !(PAGE in changes)) {
       pending[PAGE] = null;
     }
 
@@ -108,20 +152,46 @@ export function urlFilters<Spec extends FilterSpec>(spec: Spec): UrlFilters<Spec
         relativeTo: route,
         queryParams,
         queryParamsHandling: 'merge',
+        replaceUrl,
       })
       .finally(() => {
-        // Refused or failed changes are dropped too. Only a newer `set` keeps them collected.
+        // Refused or failed changes are dropped too. Only a newer change keeps them collected.
         if (change === latestChange) {
           pending = {};
         }
       });
   };
 
+  const set = (changes: Partial<FilterValues<Spec>>) => navigate(changes, false);
+
+  const undoStep = () => {
+    const step = lastStep;
+
+    if (step === null) {
+      return null;
+    }
+
+    const failedUrl = router.url;
+
+    lastStep = null;
+
+    if (step === 'back') {
+      location.forward();
+
+      return () => location.back();
+    }
+
+    location.back();
+
+    return () => void router.navigateByUrl(failedUrl);
+  };
+
   return {
     values,
     isFiltered: computed(() =>
       Object.entries(spec).some(
-        ([name, codec]) => name !== PAGE && codec.write(values()[name]).length > 0,
+        ([name, codec]) =>
+          name !== PAGE && !codec.isOrder && codec.write(values()[name]).length > 0,
       ),
     ),
     set,
@@ -131,5 +201,7 @@ export function urlFilters<Spec extends FilterSpec>(spec: Spec): UrlFilters<Spec
           Object.entries(spec).map(([name, codec]) => [name, codec.fallback]),
         ) as Partial<FilterValues<Spec>>,
       ),
+    replace: (changes) => navigate(changes, true),
+    undoStep,
   };
 }

@@ -118,6 +118,29 @@
   </app-pattern-cell>
 
   <app-pattern-cell
+    heading="11. Nothing selected"
+    explains="The actions stay, unavailable, and the bar says why."
+  >
+    <div class="col g24 max-w-[343px]">
+      <app-selection-bar
+        label="Nothing selected"
+        form="desktop"
+        [docked]="false"
+        [selection]="emptySelection"
+      >
+        <button type="button" class="btn sm">Archive</button>
+      </app-selection-bar>
+
+      <app-selection-bar
+        label="Nothing selected on a phone"
+        form="phone"
+        [docked]="false"
+        [selection]="emptySelection"
+      />
+    </div>
+  </app-pattern-cell>
+
+  <app-pattern-cell
     heading="9. Sort and filter on a phone"
     explains="Two buttons above the list. The number says how many filters are on."
   >

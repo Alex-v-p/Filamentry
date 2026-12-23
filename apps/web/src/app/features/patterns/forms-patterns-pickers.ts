@@ -13,6 +13,7 @@ import {
   DurationField,
   FilamentColour,
   HoursField,
+  HoursGroup,
   HoursRow,
   StepperField,
   TimeField,
@@ -75,6 +76,12 @@ export class FormsPatternsPickers {
     { from: '07:00', to: '08:00' },
     { from: '07:30', to: '09:00' },
   ]);
+
+  protected readonly saturdayHours = signal<readonly HoursRow[]>([{ from: '00:30', to: '09:00' }]);
+
+  protected readonly fridayNight: HoursGroup[] = [
+    { days: [4], rows: [{ from: '22:00', to: '01:00' }] },
+  ];
 
   protected readonly count = () => of(4);
 
