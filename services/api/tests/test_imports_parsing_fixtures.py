@@ -76,7 +76,7 @@ def test_sleeve_stl_size_and_derived_files(version: str, height: int, tmp_path: 
     geometry = parsed.geometry
 
     assert geometry is not None
-    assert (geometry.size_x, geometry.size_y, geometry.size_z) == (25, 27, height)
+    assert [geometry.size_x, geometry.size_y, geometry.size_z] == [25, 27, height]
     assert (geometry.triangle_count, geometry.unit) == (776, None)
     assert parsed.preview_file and parsed.thumbnail_file and not parsed.problems
 

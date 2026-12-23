@@ -3,6 +3,7 @@
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
 from PIL import Image
 
 from filamentry.imports.parsing.document import parse_document
@@ -182,8 +183,9 @@ def test_embedded_thumbnail_is_re_encoded(tmp_path: Path) -> None:
     assert parsed.thumbnail_file == "thumbnail.webp" and not parsed.problems
 
     with Image.open(tmp_path / "picture.3mf.derived" / parsed.thumbnail_file) as thumbnail:
-        red, green, _, _ = thumbnail.convert("RGBA").getpixel((32, 32))
-        assert red > 150 > green  # the embedded picture, not a rendered grey view
+        # The embedded picture is a red square; a rendered view would be grey.
+        colours = thumbnail.convert("RGB").resize((1, 1)).tobytes()
+        assert colours[0] > 150 > colours[1]
 
 
 def test_unusable_thumbnails_are_skipped_and_the_model_still_imports(tmp_path: Path) -> None:
@@ -250,7 +252,9 @@ def test_large_mesh_is_simplified_for_the_preview(tmp_path: Path) -> None:
     assert parsed.geometry.triangle_count == len(faces)  # measured on the original
 
 
-def test_a_failing_preview_does_not_fail_the_import(tmp_path: Path, monkeypatch) -> None:
+def test_a_failing_preview_does_not_fail_the_import(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     def fail(*_: object) -> None:
         raise RuntimeError("synthetic")
 
