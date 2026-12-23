@@ -8,7 +8,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Events */
+        /**
+         * List Events
+         * @description Single entries, newest first.
+         */
         get: operations["activity_list_events"];
         put?: never;
         post?: never;
@@ -27,6 +30,26 @@ export interface paths {
         };
         /** Get Event */
         get: operations["activity_get_event"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/activity/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Groups
+         * @description Entries grouped per request; ``total``, ``limit`` and ``offset`` count groups.
+         */
+        get: operations["activity_list_groups"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2209,6 +2232,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/saves/{key}/outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look Up Save Outcome
+         * @description For a page whose save got no answer. A POST, because it closes a key that saved nothing.
+         */
+        post: operations["system_look_up_save_outcome"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -2294,21 +2337,37 @@ export interface components {
             changes: {
                 [key: string]: unknown;
             };
+            /** Corrected By Event Id */
+            corrected_by_event_id: string | null;
             /** Corrects Event Id */
             corrects_event_id: string | null;
             /** Correlation Id */
             correlation_id: string | null;
+            /** Facts */
+            facts: {
+                [key: string]: unknown;
+            };
             /**
              * Id
              * Format: uuid
              */
             id: string;
+            /** Items */
+            items: components["schemas"]["LinkedItemOut"][];
             /**
              * Occurred At
              * Format: date-time
              */
             occurred_at: string;
             outcome: components["schemas"]["ActivityOutcome"];
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+            result: components["schemas"]["ActivityResult"];
+            /** Sample */
+            sample: boolean;
             /** Source */
             source: string | null;
             /** Summary */
@@ -2319,12 +2378,45 @@ export interface components {
             target_label: string | null;
             /** Target Type */
             target_type: string;
+            topic: components["schemas"]["ActivityTopic"];
+            undo: components["schemas"]["UndoStateOut"];
+            /** Undoes Event Id */
+            undoes_event_id: string | null;
+        };
+        /**
+         * ActivityGroupOut
+         * @description What followed from one request. A single entry is a group of one step.
+         */
+        ActivityGroupOut: {
+            /** Correlation Id */
+            correlation_id: string | null;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Step Count */
+            step_count: number;
+            /** Steps */
+            steps: components["schemas"]["ActivityEventOut"][];
         };
         /**
          * ActivityOutcome
          * @enum {string}
          */
-        ActivityOutcome: "succeeded" | "failed" | "cancelled" | "proposed" | "rejected";
+        ActivityOutcome: "succeeded" | "failed" | "cancelled" | "proposed" | "rejected" | "seen";
+        /**
+         * ActivityResult
+         * @description How an entry reads now: its outcome, unless a newer entry undid or corrected it.
+         * @enum {string}
+         */
+        ActivityResult: "succeeded" | "failed" | "cancelled" | "proposed" | "rejected" | "seen" | "corrected" | "undone";
+        /**
+         * ActivityTopic
+         * @description What an entry is about, worked out from its action and target (``activity/topics.py``).
+         * @enum {string}
+         */
+        ActivityTopic: "models" | "filament" | "plans" | "prints" | "alerts" | "settings";
         /**
          * ActorType
          * @enum {string}
@@ -3716,6 +3808,24 @@ export interface components {
          * @enum {string}
          */
         LibrarySort: "relevance" | "recent" | "added" | "updated" | "name";
+        /** LinkedItemOut */
+        LinkedItemOut: {
+            /** Code */
+            code: string | null;
+            /** Facts */
+            facts: {
+                [key: string]: unknown;
+            };
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string | null;
+        };
         /** LinkMatch */
         LinkMatch: {
             /**
@@ -4073,6 +4183,17 @@ export interface components {
         Page_ActivityEventOut_: {
             /** Items */
             items: components["schemas"]["ActivityEventOut"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** Page[ActivityGroupOut] */
+        Page_ActivityGroupOut_: {
+            /** Items */
+            items: components["schemas"]["ActivityGroupOut"][];
             /** Limit */
             limit: number;
             /** Offset */
@@ -4654,8 +4775,17 @@ export interface components {
         /**
          * Problem
          * @description What every failed request returns. ``detail`` is a sentence the owner can act on.
+         *
+         *     ``about_key`` is true when this answer settles the request's ``Idempotency-Key``: nothing was
+         *     saved under it and nothing ever will be. False means that the answer proves nothing about an
+         *     earlier try with the key, so the page looks it up.
          */
         Problem: {
+            /**
+             * About Key
+             * @default false
+             */
+            about_key: boolean;
             /** Code */
             code: string;
             /**
@@ -5196,6 +5326,23 @@ export interface components {
             /** Status */
             status: string;
         };
+        /**
+         * SaveOutcome
+         * @description What happened to one save. ``result`` belongs to done, ``problem`` to refused.
+         */
+        SaveOutcome: {
+            problem?: components["schemas"]["Problem"] | null;
+            /** Result */
+            result?: {
+                [key: string]: unknown;
+            } | null;
+            state: components["schemas"]["SaveState"];
+        };
+        /**
+         * SaveState
+         * @enum {string}
+         */
+        SaveState: "done" | "refused" | "working" | "closed";
         /** SeenRequest */
         SeenRequest: {
             /** Seen */
@@ -5818,6 +5965,21 @@ export interface components {
             /** Planned Run Id */
             planned_run_id: string | null;
         };
+        /**
+         * UndoAvailability
+         * @enum {string}
+         */
+        UndoAvailability: "possible" | "undone" | "impossible";
+        /** UndoStateOut */
+        UndoStateOut: {
+            availability: components["schemas"]["UndoAvailability"];
+            /** By Event Id */
+            by_event_id: string | null;
+            /** By Occurred At */
+            by_occurred_at: string | null;
+            /** Reason */
+            reason: string | null;
+        };
         /** UpdateSpoolRequest */
         UpdateSpoolRequest: {
             /** Bought Net G */
@@ -5928,16 +6090,17 @@ export interface operations {
     activity_list_events: {
         parameters: {
             query?: {
-                action?: string | null;
-                actor_type?: components["schemas"]["ActorType"] | null;
-                correlation_id?: string | null;
+                action?: string[] | null;
+                actor_type?: components["schemas"]["ActorType"][] | null;
+                correlation_id?: string[] | null;
+                item_id?: string[] | null;
                 limit?: number;
                 offset?: number;
-                outcome?: components["schemas"]["ActivityOutcome"] | null;
                 q?: string | null;
+                result?: components["schemas"]["ActivityResult"][] | null;
                 since?: string | null;
-                target_id?: string | null;
-                target_type?: string | null;
+                target_type?: string[] | null;
+                topic?: components["schemas"]["ActivityTopic"][] | null;
                 until?: string | null;
             };
             header?: never;
@@ -5984,6 +6147,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActivityEventDetail"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    activity_list_groups: {
+        parameters: {
+            query?: {
+                action?: string[] | null;
+                actor_type?: components["schemas"]["ActorType"][] | null;
+                correlation_id?: string[] | null;
+                item_id?: string[] | null;
+                limit?: number;
+                offset?: number;
+                q?: string | null;
+                result?: components["schemas"]["ActivityResult"][] | null;
+                since?: string | null;
+                target_type?: string[] | null;
+                topic?: components["schemas"]["ActivityTopic"][] | null;
+                until?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ActivityGroupOut_"];
                 };
             };
             /** @description Any failure */
@@ -6128,7 +6333,9 @@ export interface operations {
     ai_update_controls: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -6419,7 +6626,9 @@ export interface operations {
     ai_undo_proposal: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 proposal_id: string;
             };
@@ -6549,7 +6758,9 @@ export interface operations {
     ai_cancel_run: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 run_id: string;
             };
@@ -6804,7 +7015,9 @@ export interface operations {
     ai_delete_trial: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 trial_id: string;
             };
@@ -6833,7 +7046,9 @@ export interface operations {
     ai_run_trial: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 trial_id: string;
             };
@@ -6864,7 +7079,9 @@ export interface operations {
     ai_add_trial_frame: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 trial_id: string;
             };
@@ -7389,7 +7606,9 @@ export interface operations {
     imports_accept_estimate: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 estimate_id: string;
             };
@@ -7517,7 +7736,9 @@ export interface operations {
     imports_replace_plate_contents: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 plate_id: string;
             };
@@ -7623,7 +7844,9 @@ export interface operations {
     imports_link_project_parts: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 project_id: string;
             };
@@ -7720,7 +7943,9 @@ export interface operations {
     imports_answer_belongs_to: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 record_id: string;
             };
@@ -7755,7 +7980,9 @@ export interface operations {
     imports_cancel_duplicate_import: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 record_id: string;
             };
@@ -7786,7 +8013,9 @@ export interface operations {
     imports_keep_duplicate_import: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 record_id: string;
             };
@@ -7817,7 +8046,9 @@ export interface operations {
     imports_answer_parts: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 record_id: string;
             };
@@ -7852,7 +8083,9 @@ export interface operations {
     imports_retry_import: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 record_id: string;
             };
@@ -7883,7 +8116,9 @@ export interface operations {
     imports_answer_revision: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 record_id: string;
             };
@@ -8011,7 +8246,9 @@ export interface operations {
     imports_accept_watched_preview: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -8044,7 +8281,9 @@ export interface operations {
     imports_scan_watched_folder: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -8073,7 +8312,9 @@ export interface operations {
     imports_trust_watched_folder: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -8514,7 +8755,9 @@ export interface operations {
     library_update_model: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 model_id: string;
             };
@@ -8549,7 +8792,9 @@ export interface operations {
     library_set_archived: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 model_id: string;
             };
@@ -8584,7 +8829,9 @@ export interface operations {
     library_set_favourite: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 model_id: string;
             };
@@ -8687,7 +8934,9 @@ export interface operations {
     library_reorder_parts: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 model_id: string;
             };
@@ -8722,7 +8971,9 @@ export interface operations {
     library_add_source: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 model_id: string;
             };
@@ -8757,7 +9008,9 @@ export interface operations {
     library_add_tag: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 model_id: string;
             };
@@ -8792,7 +9045,9 @@ export interface operations {
     library_set_tag_lock: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 model_id: string;
             };
@@ -8827,7 +9082,9 @@ export interface operations {
     library_remove_tag: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 model_id: string;
             };
@@ -8862,7 +9119,9 @@ export interface operations {
     library_update_part: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 part_id: string;
             };
@@ -8897,7 +9156,9 @@ export interface operations {
     library_merge_parts: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 part_id: string;
             };
@@ -9006,7 +9267,9 @@ export interface operations {
     library_update_revision: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 revision_id: string;
             };
@@ -9110,7 +9373,9 @@ export interface operations {
     library_set_preferred: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 revision_id: string;
             };
@@ -9145,7 +9410,9 @@ export interface operations {
     library_update_source: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 source_id: string;
             };
@@ -9180,7 +9447,9 @@ export interface operations {
     library_remove_source: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 source_id: string;
             };
@@ -9211,7 +9480,9 @@ export interface operations {
     library_decide_tag: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 proposal_id: string;
             };
@@ -9414,7 +9685,9 @@ export interface operations {
     printer_edit_attempt_contents: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 attempt_id: string;
             };
@@ -9449,7 +9722,9 @@ export interface operations {
     printer_match_attempt: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 attempt_id: string;
             };
@@ -9484,7 +9759,9 @@ export interface operations {
     printer_undo_match: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 attempt_id: string;
             };
@@ -9519,7 +9796,9 @@ export interface operations {
     printer_merge_attempts: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 attempt_id: string;
             };
@@ -9742,7 +10021,9 @@ export interface operations {
     printer_set_monitoring: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 printer_id: string;
             };
@@ -9811,7 +10092,9 @@ export interface operations {
     printer_add_attempt_photo: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 attempt_id: string;
             };
@@ -9948,7 +10231,9 @@ export interface operations {
     spools_update_spool: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 spool_id: string;
             };
@@ -10085,7 +10370,9 @@ export interface operations {
     spools_restore_spool: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 spool_id: string;
             };
@@ -10116,7 +10403,9 @@ export interface operations {
     spools_retire_spool: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 spool_id: string;
             };
@@ -10147,7 +10436,9 @@ export interface operations {
     spools_correct_tare: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 spool_id: string;
             };
@@ -10349,7 +10640,9 @@ export interface operations {
     spools_update_settings: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -10414,7 +10707,9 @@ export interface operations {
     spools_assign_slot: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -10447,7 +10742,9 @@ export interface operations {
     spools_clear_slot: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -10493,6 +10790,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemInfo"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    system_look_up_save_outcome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveOutcome"];
                 };
             };
             /** @description Any failure */

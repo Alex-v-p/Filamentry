@@ -1,6 +1,7 @@
 """One error format: RFC 9457 ``application/problem+json`` with a stable ``code``."""
 
 import logging
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -25,6 +26,8 @@ SIGN_IN_ROUTES = "/api/v1/auth/"
 
 # Pydantic quotes what was typed in these messages, sometimes a single character of it.
 QUOTING_MISTAKES = {"union_tag_invalid", "uuid_parsing"}
+# Messages that code writes itself. They may quote a value with a unit glued to it, such as "100g".
+FREE_TEXT_MISTAKES = {"value_error", "assertion_error"}
 # Shorter values, such as "1", are also part of ordinary messages.
 SHORTEST_QUOTE = 3
 
@@ -186,6 +189,10 @@ def _message_without_value(mistake: Mapping[str, Any]) -> str:
     typed = mistake.get("input")
     quoted = str(typed) if isinstance(typed, str | int | float) else ""
     repeats_value = len(quoted) >= SHORTEST_QUOTE and quoted in message
+
+    # In a rule of Pydantic only a whole word or number is a quote: 100 is not part of "1000".
+    if repeats_value and mistake["type"] not in FREE_TEXT_MISTAKES:
+        repeats_value = re.search(rf"(?<!\w){re.escape(quoted)}(?!\w)", message) is not None
 
     if repeats_value or mistake["type"] in QUOTING_MISTAKES:
         return "This value is not valid"

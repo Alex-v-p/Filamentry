@@ -153,6 +153,18 @@
             "title": "Changes",
             "type": "object"
           },
+          "corrected_by_event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected By Event Id"
+          },
           "corrects_event_id": {
             "anyOf": [
               {
@@ -176,10 +188,22 @@
             ],
             "title": "Correlation Id"
           },
+          "facts": {
+            "additionalProperties": true,
+            "title": "Facts",
+            "type": "object"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LinkedItemOut"
+            },
+            "title": "Items",
+            "type": "array"
           },
           "occurred_at": {
             "format": "date-time",
@@ -188,6 +212,18 @@
           },
           "outcome": {
             "$ref": "#/components/schemas/ActivityOutcome"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/ActivityResult"
+          },
+          "sample": {
+            "title": "Sample",
+            "type": "boolean"
           },
           "source": {
             "anyOf": [
@@ -230,26 +266,93 @@
           "target_type": {
             "title": "Target Type",
             "type": "string"
+          },
+          "topic": {
+            "$ref": "#/components/schemas/ActivityTopic"
+          },
+          "undo": {
+            "$ref": "#/components/schemas/UndoStateOut"
+          },
+          "undoes_event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undoes Event Id"
           }
         },
         "required": [
           "id",
           "occurred_at",
+          "recorded_at",
           "actor_type",
           "actor_name",
           "action",
+          "topic",
           "target_type",
           "target_id",
           "target_label",
+          "items",
           "outcome",
+          "result",
           "summary",
+          "facts",
           "changes",
           "source",
+          "sample",
           "ai",
           "correlation_id",
-          "corrects_event_id"
+          "corrects_event_id",
+          "corrected_by_event_id",
+          "undoes_event_id",
+          "undo"
         ],
         "title": "ActivityEventOut",
+        "type": "object"
+      },
+      "ActivityGroupOut": {
+        "description": "What followed from one request. A single entry is a group of one step.",
+        "properties": {
+          "correlation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correlation Id"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "step_count": {
+            "title": "Step Count",
+            "type": "integer"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityEventOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "correlation_id",
+          "occurred_at",
+          "steps",
+          "step_count"
+        ],
+        "title": "ActivityGroupOut",
         "type": "object"
       },
       "ActivityOutcome": {
@@ -258,9 +361,38 @@
           "failed",
           "cancelled",
           "proposed",
-          "rejected"
+          "rejected",
+          "seen"
         ],
         "title": "ActivityOutcome",
+        "type": "string"
+      },
+      "ActivityResult": {
+        "description": "How an entry reads now: its outcome, unless a newer entry undid or corrected it.",
+        "enum": [
+          "succeeded",
+          "failed",
+          "cancelled",
+          "proposed",
+          "rejected",
+          "seen",
+          "corrected",
+          "undone"
+        ],
+        "title": "ActivityResult",
+        "type": "string"
+      },
+      "ActivityTopic": {
+        "description": "What an entry is about, worked out from its action and target (``activity/topics.py``).",
+        "enum": [
+          "models",
+          "filament",
+          "plans",
+          "prints",
+          "alerts",
+          "settings"
+        ],
+        "title": "ActivityTopic",
         "type": "string"
       },
       "ActorType": {
@@ -4640,6 +4772,55 @@
         "title": "LinkMatches",
         "type": "object"
       },
+      "LinkedItemOut": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "facts": {
+            "additionalProperties": true,
+            "title": "Facts",
+            "type": "object"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "name",
+          "code",
+          "facts"
+        ],
+        "title": "LinkedItemOut",
+        "type": "object"
+      },
       "LogAttemptRequest": {
         "properties": {
           "ended_at": {
@@ -5761,6 +5942,37 @@
           "offset"
         ],
         "title": "Page[ActivityEventOut]",
+        "type": "object"
+      },
+      "Page_ActivityGroupOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityGroupOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[ActivityGroupOut]",
         "type": "object"
       },
       "Page_AttemptView_": {
@@ -7677,8 +7889,13 @@
         "type": "object"
       },
       "Problem": {
-        "description": "What every failed request returns. ``detail`` is a sentence the owner can act on.",
+        "description": "What every failed request returns. ``detail`` is a sentence the owner can act on.\n\n``about_key`` is true when this answer settles the request's ``Idempotency-Key``: nothing was\nsaved under it and nothing ever will be. False means that the answer proves nothing about an\nearlier try with the key, so the page looks it up.",
         "properties": {
+          "about_key": {
+            "default": false,
+            "title": "About Key",
+            "type": "boolean"
+          },
           "code": {
             "title": "Code",
             "type": "string"
@@ -9186,6 +9403,51 @@
         ],
         "title": "SampleOut",
         "type": "object"
+      },
+      "SaveOutcome": {
+        "description": "What happened to one save. ``result`` belongs to done, ``problem`` to refused.",
+        "properties": {
+          "problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Problem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "state": {
+            "$ref": "#/components/schemas/SaveState"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "SaveOutcome",
+        "type": "object"
+      },
+      "SaveState": {
+        "enum": [
+          "done",
+          "refused",
+          "working",
+          "closed"
+        ],
+        "title": "SaveState",
+        "type": "string"
       },
       "SeenRequest": {
         "properties": {
@@ -11046,6 +11308,65 @@
         "title": "UnconfirmedPrintView",
         "type": "object"
       },
+      "UndoAvailability": {
+        "enum": [
+          "possible",
+          "undone",
+          "impossible"
+        ],
+        "title": "UndoAvailability",
+        "type": "string"
+      },
+      "UndoStateOut": {
+        "properties": {
+          "availability": {
+            "$ref": "#/components/schemas/UndoAvailability"
+          },
+          "by_event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By Event Id"
+          },
+          "by_occurred_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By Occurred At"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "availability",
+          "reason",
+          "by_event_id",
+          "by_occurred_at"
+        ],
+        "title": "UndoStateOut",
+        "type": "object"
+      },
       "UpdateSpoolRequest": {
         "properties": {
           "bought_net_g": {
@@ -11551,8 +11872,33 @@
   "paths": {
     "/api/v1/activity": {
       "get": {
+        "description": "Single entries, newest first.",
         "operationId": "activity_list_events",
         "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
           {
             "in": "query",
             "name": "since",
@@ -11594,7 +11940,11 @@
             "schema": {
               "anyOf": [
                 {
-                  "$ref": "#/components/schemas/ActorType"
+                  "items": {
+                    "$ref": "#/components/schemas/ActorType"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
                 },
                 {
                   "type": "null"
@@ -11610,9 +11960,13 @@
             "schema": {
               "anyOf": [
                 {
-                  "maxLength": 100,
-                  "pattern": "^[a-z0-9_.]+$",
-                  "type": "string"
+                  "items": {
+                    "maxLength": 100,
+                    "pattern": "^[a-z0-9_.]+$",
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
                 },
                 {
                   "type": "null"
@@ -11623,14 +11977,38 @@
           },
           {
             "in": "query",
+            "name": "topic",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/ActivityTopic"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Topic"
+            }
+          },
+          {
+            "in": "query",
             "name": "target_type",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "maxLength": 100,
-                  "pattern": "^[a-z0-9_.]+$",
-                  "type": "string"
+                  "items": {
+                    "maxLength": 100,
+                    "pattern": "^[a-z0-9_.]+$",
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
                 },
                 {
                   "type": "null"
@@ -11641,35 +12019,43 @@
           },
           {
             "in": "query",
-            "name": "target_id",
+            "name": "item_id",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "format": "uuid",
-                  "type": "string"
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "title": "Target Id"
+              "title": "Item Id"
             }
           },
           {
             "in": "query",
-            "name": "outcome",
+            "name": "result",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "$ref": "#/components/schemas/ActivityOutcome"
+                  "items": {
+                    "$ref": "#/components/schemas/ActivityResult"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "title": "Outcome"
+              "title": "Result"
             }
           },
           {
@@ -11679,8 +12065,12 @@
             "schema": {
               "anyOf": [
                 {
-                  "format": "uuid",
-                  "type": "string"
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
                 },
                 {
                   "type": "null"
@@ -11705,30 +12095,6 @@
                 }
               ],
               "title": "Q"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "maximum": 200,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "offset",
-            "required": false,
-            "schema": {
-              "default": 0,
-              "maximum": 9223372036854775807,
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
             }
           }
         ],
@@ -11755,6 +12121,262 @@
           }
         },
         "summary": "List Events",
+        "tags": [
+          "activity"
+        ]
+      }
+    },
+    "/api/v1/activity/groups": {
+      "get": {
+        "description": "Entries grouped per request; ``total``, ``limit`` and ``offset`` count groups.",
+        "operationId": "activity_list_groups",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actor_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/ActorType"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maxLength": 100,
+                    "pattern": "^[a-z0-9_.]+$",
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Action"
+            }
+          },
+          {
+            "in": "query",
+            "name": "topic",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/ActivityTopic"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Topic"
+            }
+          },
+          {
+            "in": "query",
+            "name": "target_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maxLength": 100,
+                    "pattern": "^[a-z0-9_.]+$",
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Target Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "item_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Item Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "result",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/ActivityResult"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Result"
+            }
+          },
+          {
+            "in": "query",
+            "name": "correlation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Correlation Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ActivityGroupOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "List Groups",
         "tags": [
           "activity"
         ]
@@ -11814,6 +12436,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -11974,6 +12597,20 @@
       },
       "put": {
         "operationId": "ai_update_controls",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -12351,6 +12988,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -12415,6 +13053,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -12479,6 +13118,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -12523,6 +13163,18 @@
             "schema": {
               "format": "uuid",
               "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
               "type": "string"
             }
           }
@@ -12684,6 +13336,18 @@
               "title": "Run Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12735,6 +13399,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -12842,6 +13507,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -12951,6 +13617,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -13005,6 +13672,18 @@
             "schema": {
               "format": "uuid",
               "title": "Trial Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
               "type": "string"
             }
           }
@@ -13084,6 +13763,18 @@
               "title": "Trial Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -13126,6 +13817,18 @@
             "schema": {
               "format": "uuid",
               "title": "Trial Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
               "type": "string"
             }
           }
@@ -13429,6 +14132,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -13567,6 +14271,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -13631,6 +14336,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -13947,6 +14653,18 @@
               "title": "Estimate Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -14031,6 +14749,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -14128,6 +14847,18 @@
             "schema": {
               "format": "uuid",
               "title": "Plate Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
               "type": "string"
             }
           }
@@ -14257,6 +14988,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -14312,6 +15044,18 @@
             "schema": {
               "format": "uuid",
               "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
               "type": "string"
             }
           }
@@ -14478,6 +15222,18 @@
               "title": "Record Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -14531,6 +15287,18 @@
               "title": "Record Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -14574,6 +15342,18 @@
               "title": "Record Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -14615,6 +15395,18 @@
             "schema": {
               "format": "uuid",
               "title": "Record Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
               "type": "string"
             }
           }
@@ -14670,6 +15462,18 @@
               "title": "Record Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -14711,6 +15515,18 @@
             "schema": {
               "format": "uuid",
               "title": "Record Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
               "type": "string"
             }
           }
@@ -14765,6 +15581,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -14873,6 +15690,20 @@
     "/api/v1/imports/watched/preview/accept": {
       "post": {
         "operationId": "imports_accept_watched_preview",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -14914,6 +15745,20 @@
     "/api/v1/imports/watched/scan": {
       "post": {
         "operationId": "imports_scan_watched_folder",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "202": {
             "content": {
@@ -14945,6 +15790,20 @@
     "/api/v1/imports/watched/trust-root": {
       "post": {
         "operationId": "imports_trust_watched_folder",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -14984,6 +15843,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -15038,6 +15898,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -15931,6 +16792,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -16028,6 +16890,18 @@
               "title": "Model Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -16081,6 +16955,18 @@
               "title": "Model Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -16132,6 +17018,18 @@
             "schema": {
               "format": "uuid",
               "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
               "type": "string"
             }
           }
@@ -16238,6 +17136,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -16294,6 +17193,18 @@
               "title": "Model Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -16345,6 +17256,18 @@
             "schema": {
               "format": "uuid",
               "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
               "type": "string"
             }
           }
@@ -16400,6 +17323,18 @@
               "title": "Model Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -16451,6 +17386,18 @@
             "schema": {
               "format": "uuid",
               "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
               "type": "string"
             }
           }
@@ -16506,6 +17453,18 @@
               "title": "Model Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -16559,6 +17518,18 @@
               "title": "Part Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -16610,6 +17581,18 @@
             "schema": {
               "format": "uuid",
               "title": "Part Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
               "type": "string"
             }
           }
@@ -16673,6 +17656,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -16737,6 +17721,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -16791,6 +17776,18 @@
             "schema": {
               "format": "uuid",
               "title": "Revision Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
               "type": "string"
             }
           }
@@ -16907,6 +17904,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -16963,6 +17961,18 @@
               "title": "Revision Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -17016,6 +18026,18 @@
               "title": "Source Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -17055,6 +18077,18 @@
             "schema": {
               "format": "uuid",
               "title": "Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
               "type": "string"
             }
           }
@@ -17108,6 +18142,18 @@
             "schema": {
               "format": "uuid",
               "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
               "type": "string"
             }
           }
@@ -17249,6 +18295,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -17303,6 +18350,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -17504,6 +18552,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -17560,6 +18609,18 @@
               "title": "Attempt Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -17611,6 +18672,18 @@
             "schema": {
               "format": "uuid",
               "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
               "type": "string"
             }
           }
@@ -17666,6 +18739,18 @@
               "title": "Attempt Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -17717,6 +18802,18 @@
             "schema": {
               "format": "uuid",
               "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
               "type": "string"
             }
           }
@@ -17949,6 +19046,18 @@
               "title": "Printer Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -18067,6 +19176,18 @@
             "schema": {
               "format": "uuid",
               "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
               "type": "string"
             }
           }
@@ -18229,6 +19350,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -18347,6 +19469,20 @@
       },
       "put": {
         "operationId": "spools_update_settings",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -18447,6 +19583,20 @@
       },
       "put": {
         "operationId": "spools_assign_slot",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -18489,6 +19639,20 @@
       "post": {
         "description": "The slot's content becomes unknown, which is not the same as empty.",
         "operationId": "spools_clear_slot",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -18581,6 +19745,18 @@
               "title": "Spool Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -18643,6 +19819,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -18810,6 +19987,18 @@
               "title": "Spool Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -18853,6 +20042,18 @@
               "title": "Spool Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -18894,6 +20095,18 @@
             "schema": {
               "format": "uuid",
               "title": "Spool Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
               "type": "string"
             }
           }
@@ -19011,6 +20224,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -19134,6 +20348,52 @@
           }
         },
         "summary": "Info",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/v1/system/saves/{key}/outcome": {
+      "post": {
+        "description": "For a page whose save got no answer. A POST, because it closes a key that saved nothing.",
+        "operationId": "system_look_up_save_outcome",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaveOutcome"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Look Up Save Outcome",
         "tags": [
           "system"
         ]

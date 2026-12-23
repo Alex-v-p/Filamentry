@@ -31,6 +31,8 @@ from filamentry.core.settings import get_settings
 
 # A page waits 15 s for an answer, so a database that is gone has to be noticed well before that.
 CONNECT_TIMEOUT_S = 5
+# The same for a request that waits for a free connection while all of them are in use.
+POOL_TIMEOUT_S = 5
 
 
 class UtcDateTime(TypeDecorator[datetime]):
@@ -108,6 +110,7 @@ def get_engine() -> Engine:
         hide_parameters=True,
         pool_size=10,
         max_overflow=10,
+        pool_timeout=POOL_TIMEOUT_S,
         connect_args={"connect_timeout": CONNECT_TIMEOUT_S},
     )
 

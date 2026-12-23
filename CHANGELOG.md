@@ -5,6 +5,7 @@
 First version in progress. No finished screens yet; the parts below work through the API and the worker.
 
 - **Sign-in:** one password behind a one-time setup code, sessions with sign-out everywhere, delayed retries, password reset with `python -m filamentry.auth.reset`.
+- **Saves:** when the answer to a save gets lost, the API can look up whether it was stored, was refused (and why) or never arrived.
 - **Activity:** a searchable history of what changed, when and by whom.
 - **Library:** models with one or more parts, revisions, fit results, sources, tags, collections, favourites, files stored once, and search in English and Dutch that shows why something matched.
 - **Imports:** STL, 3MF and G-code read in a separate, limited process; plates, slices, estimates, previews, proposals for parts and a watched folder.
