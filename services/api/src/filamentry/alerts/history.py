@@ -31,7 +31,7 @@ from filamentry.activity.contracts import (
     Wording,
 )
 from filamentry.activity.sentences import SENTENCE_LIMIT, write
-from filamentry.alerts import history_text
+from filamentry.alerts import history_text, unwatched
 from filamentry.alerts.contracts import PRINT_END_CATEGORIES, AlertCategory, AlertSignal
 from filamentry.alerts.history_text import Words
 from filamentry.alerts.models import Incident, Period
@@ -221,7 +221,12 @@ def contact_is_back(session: Session, incident: Incident, period: Period) -> Non
         session,
         incident,
         "alert.closed",
-        history_text.contact_back(category, lost_at=period.started_at, back_at=period.ended_at),
+        history_text.contact_back(
+            category,
+            lost_at=period.started_at,
+            back_at=period.ended_at,
+            not_watched=unwatched.within(incident, period),
+        ),
         at=period.ended_at,
         dedupe_key=f"alert.closed:{period.id}",
     )

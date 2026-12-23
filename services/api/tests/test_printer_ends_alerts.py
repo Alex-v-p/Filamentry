@@ -67,9 +67,9 @@ def test_confirming_a_failed_print_handles_its_alert_once(
     bench.see(look(10, PrinterStatus.FAILED))
     [before] = incidents_of(bench.factory, AlertCategory.PRINTER_FAILURE)
 
-    first = confirm(client, _newest(client)).json()
+    first = confirm(client, _newest(client), outcome="failed").json()
     [handled] = incidents_of(bench.factory, AlertCategory.PRINTER_FAILURE)
-    confirm(client, first)
+    confirm(client, first, outcome="failed")
     [repeated] = incidents_of(bench.factory, AlertCategory.PRINTER_FAILURE)
 
     assert before.handled_at is None

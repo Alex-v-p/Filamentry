@@ -4,6 +4,7 @@ A time limit is read when needed, so no job has to end a mute. It is a time of t
 that was on when the owner chose it.
 """
 
+from collections.abc import Callable
 from datetime import datetime
 from uuid import UUID
 
@@ -50,6 +51,15 @@ def _lock_print(session: Session, attempt_id: UUID) -> None:
     session.execute(
         select(func.pg_advisory_xact_lock(func.hashtextextended(f"alerts-print:{attempt_id}", 0)))
     )
+
+
+_is_print_running: Callable[[Session, UUID], bool] | None = None
+
+
+def answer_running_prints_with(is_running: Callable[[Session, UUID], bool]) -> None:
+    """See ``service.answer_running_prints_with``."""
+    global _is_print_running
+    _is_print_running = is_running
 
 
 def _has_ended(session: Session, attempt_id: UUID) -> bool:
@@ -104,6 +114,10 @@ def set_choice(
 
         if _has_ended(session, attempt_id):
             raise InvalidInputError("That print has already ended.", code="print_already_ended")
+
+        # Nothing would ever end a mute that waits for a print that isn't there.
+        if _is_print_running is not None and not _is_print_running(session, attempt_id):
+            raise InvalidInputError("That print is not running.", code="print_not_running")
 
     current_version = 0 if choice is None else choice.version
 

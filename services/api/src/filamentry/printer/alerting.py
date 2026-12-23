@@ -14,6 +14,7 @@ from filamentry.activity.contracts import Actor
 from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import AlertCategory, AlertSignal, Severity
 from filamentry.core.clock import utc_now
+from filamentry.core.signals import CLOCK_TOLERANCE_S
 from filamentry.printer import signals as printer_signals
 from filamentry.printer.config import PrinterSettings
 from filamentry.printer.contracts import (
@@ -28,6 +29,10 @@ from filamentry.printer.reading_alerts import check_readings as check_readings
 
 TELEMETRY = "telemetry"
 CAMERA = "camera"
+
+CLOCK_WENT_BACK = (
+    "The server's clock went back. New status is ignored until it is later than the last one."
+)
 
 _WHILE_RUNNING = (
     AlertCategory.NEEDS_ATTENTION,
@@ -88,8 +93,29 @@ def _start_after_unwatched_time(
     if planned_at is None or utc_now() <= planned_at + margin:
         return
 
+    not_watched_since = at - (utc_now() - planned_at)
+
+    # Else the owner had paused the watching, and it began again only now.
+    if printer.watch_started_at is not None and printer.watch_started_at < not_watched_since:
+        for stream in (TELEMETRY, CAMERA):
+            alerts.was_not_watched(
+                session, outage_key(stream, printer.id), since=not_watched_since, until=at
+            )
+
     _forget_good_readings(printer)
     printer.watch_started_at = at
+
+
+def _tell_when_the_clock_went_back(printer: Printer) -> None:
+    """A status older than the last one is ignored, so nothing new shows until the clock is past
+    that one again. Without a word the printer would only look out of reach."""
+    ahead = timedelta(seconds=CLOCK_TOLERANCE_S)
+
+    if (
+        printer.last_observed_at is not None
+        and printer.last_observed_at > printer_signals.printer_now(printer) + ahead
+    ):
+        printer.diagnostics = [*printer.diagnostics, CLOCK_WENT_BACK]
 
 
 def _follow_recording(
@@ -119,6 +145,9 @@ def note_look(
     """Call it for every look, before its readings are judged. A repeated answer is a look too."""
     if not printer.has_recording_clock:
         _start_after_unwatched_time(session, printer, at, settings)
+
+        if is_answered:
+            _tell_when_the_clock_went_back(printer)
     elif is_answered and printer.clock_at is not None:
         _follow_recording(session, printer, printer.clock_at, settings)
 
@@ -265,6 +294,19 @@ _ENDINGS = {
 def _close_while_running(session: Session, attempt: Attempt, at: datetime) -> None:
     for category in _WHILE_RUNNING:
         alerts.resolve(session, f"{category}:{attempt.id}", at)
+
+
+def _is_running(session: Session, attempt_id: UUID) -> bool:
+    attempt = session.get(Attempt, attempt_id)
+
+    return (
+        attempt is not None
+        and attempt.state == AttemptState.RUNNING
+        and attempt.merged_into_id is None
+    )
+
+
+alerts.answer_running_prints_with(_is_running)
 
 
 def print_result_noted(session: Session, actor: Actor, attempt: Attempt) -> tuple[str, ...]:

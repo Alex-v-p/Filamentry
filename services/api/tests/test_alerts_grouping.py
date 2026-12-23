@@ -13,7 +13,7 @@ from filamentry.alerts import service as alerts
 from filamentry.alerts.config import get_alert_settings
 from filamentry.alerts.contracts import AlertCategory, AlertKind, VisitForecast
 from filamentry.alerts.models import Incident, Period
-from tests.test_alerts_support import at, close_by_owner, signal
+from tests.test_alerts_support import at, close_by_owner, running_print, signal
 
 pytestmark = pytest.mark.postgres
 
@@ -190,7 +190,7 @@ def test_an_outage_after_one_the_owner_closed_is_a_new_alert(session: Session) -
 
 
 def test_noting_a_result_ends_a_mute_that_waited_for_the_print(session: Session) -> None:
-    attempt_id = uuid4()
+    attempt_id = running_print(session)
     mutes.set_choice(
         session,
         OWNER,

@@ -13,7 +13,7 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from filamentry.alerts import mutes
+from filamentry.alerts import mutes, unwatched
 from filamentry.alerts.config import get_alert_settings
 from filamentry.alerts.contracts import (
     KIND_OF_CATEGORY,
@@ -156,7 +156,7 @@ def _take_newer(incident: Incident, signal: AlertSignal) -> None:
     incident.last_observed_at = signal.observed_at
     incident.title = signal.title
     incident.detail = signal.detail
-    incident.evidence = signal.evidence
+    incident.evidence = unwatched.carried_over(incident, signal.evidence)
 
     if signal.about:
         incident.about = [stored_item(item) for item in signal.about]
@@ -169,7 +169,7 @@ def _is_late(incident: Incident, period: Period, signal: AlertSignal) -> bool:
     if period.ended_at is not None:
         known_until.append(period.ended_at)
 
-    # A closing by the owner is on the server's clock, so it says nothing about the finding.
+    # The owner closes when it suits them, so that says nothing about the finding.
     if incident.resolved_at is not None and incident.closed_by != OWNER:
         known_until.append(incident.resolved_at)
 

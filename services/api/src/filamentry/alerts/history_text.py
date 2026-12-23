@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from filamentry.activity.contracts import LinkedItem, Wording
 from filamentry.activity.sentences import counted, moment
 from filamentry.alerts.contracts import AlertCategory, AlertKind, CameraProblem
+from filamentry.alerts.unwatched import Gap, total
 from filamentry.core.clock import local_timezone
 
 
@@ -108,16 +109,27 @@ def contact_lost_again(
     )
 
 
-def contact_back(category: AlertCategory, *, lost_at: datetime, back_at: datetime) -> Words:
+def contact_back(
+    category: AlertCategory,
+    *,
+    lost_at: datetime,
+    back_at: datetime,
+    not_watched: Sequence[Gap] = (),
+) -> Words:
+    """``not_watched``: when Filamentry itself was off, which is no part of the duration."""
     stream, _ = _STREAMS[category]
-    gap = _how_long(back_at - lost_at)
-
-    return Words(
-        sentence=t"{stream} is back",
-        detail=(
-            f"There was none for {gap}, from {_at(lost_at, back_at)} to {_at(back_at, back_at)}."
-        ),
+    lasted = _how_long(back_at - lost_at - total(not_watched))
+    detail = (
+        f"There was none for {lasted}, from {_at(lost_at, back_at)} to {_at(back_at, back_at)}."
     )
+
+    if not_watched:
+        times = " and ".join(
+            f"from {_at(gap.start, back_at)} to {_at(gap.end, back_at)}" for gap in not_watched
+        )
+        detail = f"{detail} Filamentry wasn't running {times}, not counted."
+
+    return Words(sentence=t"{stream} is back", detail=detail)
 
 
 # --- Other alerts -------------------------------------------------------------------------------
