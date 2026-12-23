@@ -1,20 +1,27 @@
 """One print recorded twice, by hand and by the printer. Only the owner makes it one."""
 
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.activity.contracts import Actor
+from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError
 from filamentry.library import service as library
-from filamentry.printer import alerting, facts, matching
+from filamentry.printer import alerting, facts, history, history_text, matching
 from filamentry.printer.attempts import PHOTO_HOLDER, for_edit, get_attempt
+from filamentry.printer.completion_history import answers_of
 from filamentry.printer.contents import contents_of, replace_contents
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
+from filamentry.printer.history import About
+from filamentry.printer.history_reservations import Reservations
+from filamentry.printer.history_results import Answers
+from filamentry.printer.history_subject import print_item, subject_of
+from filamentry.printer.history_text import MergedRecord
 from filamentry.printer.models import Attempt, AttemptContentRow
 from filamentry.spools import service as spools
 
@@ -187,6 +194,11 @@ def merge(
     run_id = absorbed.planned_run_id
     match = matching.active_match(session, absorbed.id)
     reported = absorbed.reported_to_library
+    before = _BeforeMerge(
+        records=(_record_of(attempt), _record_of(other)),
+        absorbed_answers=answers_of(session, absorbed),
+        survivor_state=AttemptState(survivor.state),
+    )
     # Read before the times below change: they tell an entered duration from a computed one.
     elapsed_s = _merged_duration(survivor, absorbed, observed)
 
@@ -246,6 +258,7 @@ def merge(
             plate_id=match.plate_id,
             method=matching.BY_OWNER,
             keep_contents=is_counted,
+            record_event=False,
         )
 
     _carry_contents(session, survivor, absorbed)
@@ -261,17 +274,64 @@ def merge(
             alerting.print_result_noted(session, actor, survivor)
             alerting.print_result_noted(session, actor, absorbed)
 
-    activity.record(
+    _record_merged(session, actor, survivor, absorbed, before)
+
+    return survivor
+
+
+# --- History --------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _BeforeMerge:
+    records: tuple[MergedRecord, MergedRecord]
+    absorbed_answers: Answers
+    survivor_state: AttemptState
+
+
+def _record_of(attempt: Attempt) -> MergedRecord:
+    return MergedRecord(attempt.started_at, attempt.ended_by)
+
+
+def _record_merged(
+    session: Session, actor: Actor, survivor: Attempt, absorbed: Attempt, before: _BeforeMerge
+) -> None:
+    subject = subject_of(session, survivor)
+    states = (before.survivor_state, before.absorbed_answers.state)
+    has_just_ended = AttemptState.RUNNING in states and survivor.state != AttemptState.RUNNING
+    kept = Reservations()
+
+    if has_just_ended and not survivor.usage_confirmed:
+        kept = Reservations(kept=history.reserved_for(session, survivor.planned_run_id))
+
+    history.log(
         session,
-        ActivityEvent(
-            actor=actor,
-            action="attempt.merged",
-            target_type="attempt",
-            target_id=survivor.id,
-            target_label=survivor.label,
-            summary="Merged a print logged by hand with the one the printer reported.",
-            changes={"merged": {"from": str(absorbed.id), "to": str(survivor.id)}},
+        actor,
+        "attempt.merged",
+        survivor,
+        About(
+            subject,
+            (*kept.spools, *history.used_spools(session, survivor)),
+            (print_item(absorbed), *history.planned_run(session, survivor)),
+        ),
+        history_text.prints_merged(
+            actor,
+            subject,
+            before.records,
+            merged_at=utc_now(),
+            not_kept=_result_not_kept(before, answers_of(session, survivor)),
+            reservations=kept,
+        ),
+        changes={"merged": change(str(absorbed.id), str(survivor.id))},
+        ends_undo=history.changed(
+            *history.everything_about(survivor.id), *history.everything_about(absorbed.id)
         ),
     )
 
-    return survivor
+
+def _result_not_kept(before: _BeforeMerge, now: Answers) -> str | None:
+    """What the absorbed record said, when the print now says something else."""
+    said = before.absorbed_answers
+    said_nothing = said.state in (AttemptState.RUNNING, AttemptState.ENDED_UNKNOWN)
+
+    return None if said_nothing or said.outcome == now.outcome else said.outcome

@@ -344,10 +344,20 @@ def _add_fit_record(session: Session, revision: Revision, note: FitNote) -> FitR
     return record
 
 
-def record_fit(session: Session, actor: Actor, note: FitNote) -> UUID:
+def record_fit(
+    session: Session,
+    actor: Actor,
+    note: FitNote,
+    *,
+    caller_ends_undo: dict[str, str] | None = None,
+) -> UUID:
     """Adds a verdict. The one with the latest date is the revision's fit.
 
     Saying again what is already the last word for that day changes nothing.
+
+    Give ``caller_ends_undo`` when the verdict is part of something the caller records itself, such
+    as confirming a print. Then nothing is written here, and the values that changed are added to
+    it, for the ``ends_undo`` of the caller's entry.
     """
     model, part, revision = lock_revision(session, note.revision_id)
 
@@ -373,38 +383,46 @@ def record_fit(session: Session, actor: Actor, note: FitNote) -> UUID:
     previous = FitResult(revision.fit)
     record = _add_fit_record(session, revision, replace(note, note=text))
     now = FitResult(revision.fit)
-    owner = _owner(model, part)
 
-    if now is previous:
-        words = history_text.fit_noted(owner, revision.label, note.verdict, note.noted_on, now)
-        # The fit is still the one an older entry set, so that one can still be undone.
-        changed_value = fit_record_value(record.id)
-    else:
-        changed_value = revision_value(revision.id, "fit")
-        words = history_text.fit_set(owner, revision.label, previous, now)
-
-    item = revision_item(model, part, revision)
-    # The library does not know what the print module calls its print.
-    tried_on = [LinkedItem("attempt", note.attempt_id, None)] if note.attempt_id else []
-    log(
-        session,
-        actor,
-        "revision.fit_recorded",
-        item,
-        words.sentence,
-        words.detail,
-        models=[model_item(model)],
-        items=[item, part_item(model, part), *tried_on],
-        changes={"fit": change(previous, now)} if now is not previous else {},
-        facts={
-            "fit_record_id": str(record.id),
-            "verdict": note.verdict,
-            "note": text,
-            "noted_on": note.noted_on.isoformat(),
-        },
-        changed_values=[changed_value],
-        ends_undo={revision_unused(revision.id): "fit_recorded"},
+    # The fit is still the one an older entry set when this verdict changed nothing about it, so
+    # that entry can still be undone.
+    changed_value = (
+        fit_record_value(record.id) if now is previous else revision_value(revision.id, "fit")
     )
+    ends_undo = {revision_unused(revision.id): "fit_recorded"}
+
+    if caller_ends_undo is not None:
+        caller_ends_undo.update({changed_value: CHANGED_SINCE, **ends_undo})
+    else:
+        owner = _owner(model, part)
+
+        if now is previous:
+            words = history_text.fit_noted(owner, revision.label, note.verdict, note.noted_on, now)
+        else:
+            words = history_text.fit_set(owner, revision.label, previous, now)
+
+        item = revision_item(model, part, revision)
+        # The library does not know what the print module calls its print.
+        tried_on = [LinkedItem("attempt", note.attempt_id, None)] if note.attempt_id else []
+        log(
+            session,
+            actor,
+            "revision.fit_recorded",
+            item,
+            words.sentence,
+            words.detail,
+            models=[model_item(model)],
+            items=[item, part_item(model, part), *tried_on],
+            changes={"fit": change(previous, now)} if now is not previous else {},
+            facts={
+                "fit_record_id": str(record.id),
+                "verdict": note.verdict,
+                "note": text,
+                "noted_on": note.noted_on.isoformat(),
+            },
+            changed_values=[changed_value],
+            ends_undo=ends_undo,
+        )
 
     # A poor verdict on yet another revision says nothing about the one the app keeps in use.
     if note.verdict is FitResult.FIT_CONFIRMED or (

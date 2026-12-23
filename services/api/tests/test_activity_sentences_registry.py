@@ -65,19 +65,6 @@ WITHOUT_SENTENCE: dict[str, set[str]] = {
         "plate.contents_changed",
         "scan.completed",
     },
-    "printer": {
-        "attempt.contents_changed",
-        "attempt.logged",
-        "attempt.matched",
-        "attempt.merged",
-        "attempt.observed",
-        "attempt.photo_added",
-        "attempt.state_changed",
-        "attempt.unmatched",
-        "attempt.updated",
-        "printer.monitoring_paused",
-        "printer.monitoring_resumed",
-    },
 }
 
 # Their row in D9 has nothing to link or mark, so their sentence may be plain text. Keep this short:

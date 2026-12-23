@@ -1,5 +1,6 @@
 """What the owner does with attempts: logging by hand, editing, merging and listing."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -9,17 +10,25 @@ from uuid import UUID
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
-from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.activity.contracts import NO_UNDO, Actor, LinkedItem
+from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
 from filamentry.library import service as library
-from filamentry.printer import facts, matching, service
+from filamentry.library.contracts import RevisionRef
+from filamentry.printer import facts, history, history_text, matching, service
 from filamentry.printer.config import get_printer_settings
-from filamentry.printer.contents import contents_of, known_plate, replace_contents
+from filamentry.printer.contents import contents_of, known_plate, replace_contents, used_channels
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
+from filamentry.printer.history import About
+from filamentry.printer.history_reservations import Reservations
+from filamentry.printer.history_results import Answers
+from filamentry.printer.history_subject import part_item, subject_of
+from filamentry.printer.history_text import PlateHeld
 from filamentry.printer.models import Attempt
 from filamentry.printer.schemas import MAX_ELAPSED_S
+from filamentry.spools import service as spools
+from filamentry.spools.contracts import SlotKind
 
 # The name under which the library keeps photos of prints, so they never count as unused.
 PHOTO_HOLDER = "attempt_photo"
@@ -133,21 +142,15 @@ def log(session: Session, actor: Actor, new: NewAttempt) -> Attempt:
     )
     session.add(attempt)
     session.flush()
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=actor,
-            action="attempt.logged",
-            target_type="attempt",
-            target_id=attempt.id,
-            target_label=attempt.label,
-            summary=f"Logged a print by hand: {attempt.label}.",
-        ),
-    )
 
     if plate is not None:
         matching.apply_match(
-            session, actor, attempt, plate_id=plate.plate_id, method=matching.BY_OWNER
+            session,
+            actor,
+            attempt,
+            plate_id=plate.plate_id,
+            method=matching.BY_OWNER,
+            record_event=False,
         )
 
     if new.planned_run_id is not None:
@@ -156,7 +159,66 @@ def log(session: Session, actor: Actor, new: NewAttempt) -> Attempt:
     if new.imported:
         facts.report(session, attempt)
 
+    _record_logged(session, actor, attempt)
+
     return attempt
+
+
+def _record_logged(session: Session, actor: Actor, attempt: Attempt) -> None:
+    """One entry for the print, its link and its planned print, which were given in one form."""
+    subject = subject_of(session, attempt)
+    planned = history.planned_run(session, attempt)
+    undo = NO_UNDO
+
+    if attempt.state == AttemptState.RUNNING:
+        assert attempt.started_at is not None  # noqa: S101 - set for every running print
+        loaded = _spools_of_plate(session, attempt, attempt.started_at)
+        about = About(subject, loaded, planned)
+        words = history_text.print_marked_started(actor, subject, attempt.started_at, loaded)
+        # Until it has a result.
+        undo = history.while_unchanged(history.outcome(attempt.id))
+    else:
+        reservations = Reservations(kept=history.reserved_for(session, attempt.planned_run_id))
+        about = About(subject, reservations.spools, planned)
+        words = history_text.print_logged(
+            actor,
+            subject,
+            Answers(AttemptState(attempt.state)),
+            attempt.history_grams,
+            reservations,
+        )
+
+    history.log(
+        session,
+        actor,
+        "attempt.logged",
+        attempt,
+        about,
+        words,
+        changes={"state": change(None, str(attempt.state))},
+        facts={"origin": str(attempt.origin)},
+        undo=undo,
+    )
+
+
+def _spools_of_plate(session: Session, attempt: Attempt, at: datetime) -> tuple[LinkedItem, ...]:
+    """What was in the slots that the plate uses. Nothing when that is not known for all of them."""
+    plate = known_plate(session, attempt.plate_id)
+
+    if plate is None or attempt.printer_id is None:
+        return ()
+
+    loaded = {
+        slot.channel: slot.spool_id
+        for slot in spools.slots_at(session, attempt.printer_id, at)
+        if slot.slot_kind is SlotKind.FEEDER
+    }
+    wanted = [loaded.get(channel.channel) for channel in used_channels(plate)]
+
+    if None in wanted:
+        return ()
+
+    return tuple(history.spool_items(session, {one for one in wanted if one}).values())
 
 
 def _is_complete(
@@ -199,32 +261,54 @@ def edit_contents(
 
     before = {row.revision_id: row.copies for row in contents_of(session, attempt.id)}
     known = (is_everything and bool(copies)) or _is_complete(session, attempt, before, copies)
+    known_before = attempt.contents_known
 
-    if before == copies and attempt.contents_known == known:
+    if before == copies and known_before == known:
         return attempt
 
     replace_contents(session, attempt, copies, known=known, keep_results=True)
     attempt.updated_at = utc_now()
     facts.report_again(session, attempt)
-    activity.record(
+
+    subject = subject_of(session, attempt)
+    refs = library.revision_refs(session, [*before, *copies])
+    words = history_text.contents_changed(
+        actor, subject, _plate_held(refs, before, known_before), _plate_held(refs, copies, known)
+    )
+    # Also found from the parts that turned out not to be on it.
+    taken_off = [part_item(refs[revision]) for revision in before if revision in refs]
+    history.log(
         session,
-        ActivityEvent(
-            actor=actor,
-            action="attempt.contents_changed",
-            target_type="attempt",
-            target_id=attempt.id,
-            target_label=attempt.label,
-            summary="Changed what was on the plate of a print.",
-            changes={
-                "contents": {
-                    "from": {str(key): value for key, value in before.items()},
-                    "to": {str(key): value for key, value in copies.items()},
-                }
-            },
-        ),
+        actor,
+        "attempt.contents_changed",
+        attempt,
+        About(subject, history.used_spools(session, attempt), tuple(taken_off)),
+        words,
+        changes={
+            "contents": change(_as_json(before), _as_json(copies)),
+            "contents_known": change(known_before, known),
+        },
+        undo=history.while_unchanged(history.contents(attempt.id)),
+        ends_undo=history.changed(history.contents(attempt.id), history.pieces(attempt.id)),
     )
 
     return attempt
+
+
+def _plate_held(
+    refs: Mapping[UUID, RevisionRef], copies: Mapping[UUID, int], is_everything: bool
+) -> PlateHeld:
+    held = [
+        (part_item(refs[revision]), refs[revision].revision_label, number)
+        for revision, number in copies.items()
+        if revision in refs
+    ]
+
+    return PlateHeld(held, is_everything)
+
+
+def _as_json(copies: Mapping[UUID, int]) -> dict[str, int]:
+    return {str(revision): number for revision, number in copies.items()}
 
 
 def attach_photo(
@@ -245,19 +329,21 @@ def attach_photo(
     if attempt.photo_file_id == stored.id:
         return attempt
 
+    previous = attempt.photo_file_id
     attempt.photo_file_id = stored.id
     attempt.photo_media_type = media_type
     library.hold_file(session, stored.id, PHOTO_HOLDER, attempt.id)
-    activity.record(
+    subject = subject_of(session, attempt)
+    history.log(
         session,
-        ActivityEvent(
-            actor=actor,
-            action="attempt.photo_added",
-            target_type="attempt",
-            target_id=attempt.id,
-            target_label=attempt.label,
-            summary="Added a photo to a print.",
-        ),
+        actor,
+        "attempt.photo_added",
+        attempt,
+        About(subject),
+        history_text.photo_added(actor, subject),
+        changes={"photo_file_id": change(previous and str(previous), str(stored.id))},
+        undo=history.while_unchanged(history.photo(attempt.id)),
+        ends_undo=history.changed(history.photo(attempt.id)),
     )
 
     return attempt

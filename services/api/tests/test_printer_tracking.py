@@ -1,6 +1,7 @@
 """Observed jobs and attempts: identity, gaps, outages and failures (H45, H46, H50)."""
 
 import logging
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -122,11 +123,14 @@ def test_one_printer_in_trouble_does_not_stop_the_others(
         observation: PrinterObservation,
         *,
         had_contact: bool,
+        last_look_at: datetime | None = None,
     ) -> Attempt | None:
         if printer.key == "broken":
             raise RuntimeError("synthetic")
 
-        return track(session, printer, observation, had_contact=had_contact)
+        return track(
+            session, printer, observation, had_contact=had_contact, last_look_at=last_look_at
+        )
 
     monkeypatch.setattr(tracking, "track", fail_for_broken)
     bench.loop.run(bench.factory)
