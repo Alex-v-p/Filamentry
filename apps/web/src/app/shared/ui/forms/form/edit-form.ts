@@ -1,0 +1,515 @@
+import { DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { form } from '@angular/forms/signals';
+
+import { ApiProblem } from '../../../../core/api/problem';
+import { ServerClock } from '../../../../core/format/server-clock';
+import { PendingSaves } from '../../../../core/saves/pending-saves';
+import { neverArrived } from '../../../../core/saves/save-rules';
+import { OpenSurface, UnsavedChanges } from '../../surface';
+import {
+  ConflictQuestion,
+  CurrentRecord,
+  EditFormOptions,
+  LoadedRecord,
+  SaveOutcome,
+} from './edit-form-types';
+import { FormContents, closedForm, takeOver } from './closed-form';
+import { OpenQuestion, mineAttempt, otherAttempt } from './conflict-question';
+import { FormDrafts, draftOf, withDraft } from './form-drafts';
+import {
+  createRefusals,
+  formMistakes,
+  hasUnreadableText,
+  haveMistakes,
+  unreadableText,
+} from './form-mistakes';
+import {
+  capitalised,
+  isNewerVersion,
+  isSame,
+  isSameRecord,
+  joinNouns,
+  keysOf,
+  trimmedValues,
+} from './merge';
+import { CombinedRecord, SaveResult, SaveRun } from './save-run';
+
+const SLOW_AFTER_MS = 10_000;
+
+/**
+ * One form from open to saved (P7), on top of Angular's signal forms. Bind `fields.name` with
+ * `[formField]` and the form with `<form [appEditForm]>`, which adds the keys and the focus. Call
+ * in an injection context.
+ *
+ * The fields only change when a save succeeded, so a failure never loses what was typed. While a
+ * save has no answer they are locked, and closing the form asks nothing: `PendingSaves` goes on with
+ * it, and the same form opened again takes over from there.
+ */
+export function createEditForm<Model extends object, Saved = unknown>(
+  options: EditFormOptions<Model, Saved>,
+) {
+  const { id, subject = '', whatStays } = options;
+  const keys = keysOf(options.fields);
+  const drafts = inject(FormDrafts);
+  const serverClock = inject(ServerClock);
+  const pending = inject(PendingSaves);
+
+  const draft = drafts.take<Model>(id);
+  const closed = untracked(() => pending.take<FormContents<Model, Saved>, Saved>(id));
+  const start = withDraft(options.record, closed?.contents.draft ?? draft);
+  const base = signal<LoadedRecord<Model>>(start.base);
+  const model = signal<Model>(start.values);
+
+  const asked = signal<OpenQuestion<Model> | null>(null);
+  const newer = signal<CurrentRecord<Model> | null>(start.newer);
+  const attempts = signal(0);
+  const lateMistakes = signal(0);
+  const slow = signal(false);
+  const problem = signal<ApiProblem | null>(null);
+  const gone = signal(false);
+  const savedAt = signal<string | null>(null);
+
+  /** Its values are from a form that was closed and aren't saved, so there is something to lose. */
+  const reopened = signal(closed !== null);
+
+  const refusals = createRefusals(options.fields, model);
+  const saveRun = new SaveRun<Model, Saved>(options, pending, {
+    ended: showResult,
+    combined: (newest) => {
+      // An answered question stays until the save has worked.
+      if (!asked()) {
+        startFromCombined(newest);
+      }
+    },
+  });
+  const { saving, noAnswer } = saveRun;
+  let lastField: HTMLElement | null = null;
+
+  const fields = form(model, (path) => {
+    options.rules?.(path);
+    refusals.addRules(path);
+  });
+
+  const changedKeys = computed(() =>
+    keys.filter(
+      (key) =>
+        !isSame(options.fields, key, model(), base().values) || hasUnreadableText(fields, key),
+    ),
+  );
+
+  const trimmed = computed(() => trimmedValues(options.fields, model()));
+
+  const changed = computed(() => changedKeys().length > 0 || reopened() || noAnswer());
+
+  const changedNouns = computed(() => changedKeys().map((key) => options.fields[key].noun));
+
+  /** "You changed the name and the weight of Black E." */
+  const unsavedSentence = computed(() => {
+    // Without an answer the values are kept, and a record that is gone can't be saved any more.
+    if (!changed() || noAnswer() || gone()) {
+      return null;
+    }
+
+    if (changedNouns().length === 0) {
+      return `${capitalised(options.whenClosed.name(model()))} isn’t saved.`;
+    }
+
+    const about = subject ? ` of ${subject}` : '';
+    const sentence = `You changed ${joinNouns(changedNouns())}${about}.`;
+
+    return whatStays ? `${sentence} ${whatStays}` : sentence;
+  });
+
+  const changedElsewhere = computed<ConflictQuestion<Model> | null>(() => {
+    const current = newer();
+
+    if (!current) {
+      return null;
+    }
+
+    const { conflicts } = saveRun.merge(base().values, trimmed(), current.values);
+
+    return conflicts.length > 0 ? { conflicts, changedAt: current.changedAt } : null;
+  });
+
+  /** Nothing may replace the values of a save that is still open. */
+  const isOpen = () => saving() || noAnswer();
+
+  function startFrom(record: LoadedRecord<Model>): void {
+    base.set({ values: record.values, version: record.version });
+    model.set(record.values);
+    fields().reset();
+    refusals.clear();
+    problem.set(null);
+    newer.set(null);
+    asked.set(null);
+    reopened.set(false);
+    saveRun.startOver();
+  }
+
+  /** The newest version, with what the owner changed on top of it. */
+  function startFromCombined({ values, current }: CombinedRecord<Model>): void {
+    newer.set(null);
+    base.set({ values: current.values, version: current.version });
+    model.set(values);
+  }
+
+  function load(record: LoadedRecord<Model>): void {
+    if (!isOpen()) {
+      startFrom(record);
+    }
+  }
+
+  function ask(
+    question: ConflictQuestion<Model>,
+    current: CurrentRecord<Model>,
+    mine: Model,
+    startedFrom: Model,
+  ): void {
+    const unreadable = keys.filter((key) => hasUnreadableText(fields, key));
+
+    // An unreadable text is a change too, although its value looks unknown.
+    const conflicts = question.conflicts.map((conflict) => ({
+      ...conflict,
+      mine: unreadableText(fields, conflict.key) ?? conflict.mine,
+    }));
+
+    asked.set({
+      ...question,
+      conflicts,
+      current,
+      mine,
+      base: startedFrom,
+      typed: model(),
+      unreadable,
+    });
+  }
+
+  function dismissQuestion(): void {
+    if (!saving()) {
+      asked.set(null);
+      problem.set(null);
+    }
+  }
+
+  /** A question gives way to the mistakes: they are in the fields. */
+  function showMistakes(): SaveOutcome {
+    asked.set(null);
+    attempts.update((count) => count + 1);
+
+    return 'invalid';
+  }
+
+  function showGone(): SaveOutcome {
+    gone.set(true);
+    asked.set(null);
+    newer.set(null);
+    reopened.set(false);
+
+    return 'gone';
+  }
+
+  function fail(failure: ApiProblem): SaveOutcome {
+    if (failure.status === 404 && base().version !== null) {
+      return showGone();
+    }
+
+    if (refusals.take(failure, options.explain?.(failure) ?? null)) {
+      return showMistakes();
+    }
+
+    problem.set(failure);
+    return 'failed';
+  }
+
+  function showResult(result: SaveResult<Model, Saved>, isLate: boolean): SaveOutcome {
+    if (result.kind === 'saved') {
+      return showSaved(result);
+    }
+
+    if (result.kind === 'removed') {
+      return showGone();
+    }
+
+    if (result.kind === 'asking') {
+      const { question, current, attempt } = result;
+
+      ask(question, current, attempt.values, attempt.base);
+      return 'asking';
+    }
+
+    if (result.newest) {
+      asked.set(null);
+      startFromCombined(result.newest);
+    }
+
+    const outcome = fail(result.problem);
+
+    if (outcome === 'invalid' && isLate) {
+      lateMistakes.update((count) => count + 1);
+    }
+
+    return outcome;
+  }
+
+  function showSaved({
+    saved,
+    attempt,
+  }: Extract<SaveResult<Model, Saved>, { kind: 'saved' }>): SaveOutcome {
+    startFrom(options.readSaved?.(saved) ?? attempt);
+    savedAt.set(new Date(Date.now() + serverClock.offsetMs()).toISOString());
+
+    // The page says "Kept the value from the other device" instead of what `onSaved` says.
+    if (attempt.keepsOther) {
+      options.onKeptOther?.();
+      return 'kept_other';
+    }
+
+    options.onSaved?.(saved);
+
+    return 'saved';
+  }
+
+  async function save(): Promise<SaveOutcome> {
+    if (isOpen()) {
+      return saveRun.sendAgain();
+    }
+
+    // The server gets to judge again: a name that was taken may be free by now.
+    refusals.clear();
+    problem.set(null);
+
+    if (fields().invalid()) {
+      return showMistakes();
+    }
+
+    const { values, version } = base();
+
+    return saveRun.run({
+      values: trimmed(),
+      base: values,
+      version,
+      notUsed: null,
+      keepsOther: false,
+    });
+  }
+
+  async function answer(choice: 'mine' | 'other'): Promise<SaveOutcome> {
+    const question = asked();
+
+    // The buttons only offer the same choice again.
+    if (isOpen()) {
+      return saveRun.sendAgain();
+    }
+
+    if (!question) {
+      return 'busy';
+    }
+
+    const { conflicts, mine, current } = question;
+    const { merged } = saveRun.merge(question.base, mine, current.values);
+
+    refusals.clear();
+    problem.set(null);
+
+    if (choice === 'mine') {
+      return fields().invalid() ? showMistakes() : saveRun.run(mineAttempt(question, merged));
+    }
+
+    const attempt = otherAttempt(question, merged);
+
+    // A mistake in a value that the other one replaces doesn't matter any more.
+    const replaced = new Set<string>(conflicts.map(({ key }) => key));
+    const ownKeys = keys.filter(
+      (key) =>
+        !replaced.has(key) &&
+        (isSame(options.fields, key, attempt.values, mine) || hasUnreadableText(fields, key)),
+    );
+
+    // Also sent when nothing else changed: the server writes the value that wasn't used to Activity.
+    return haveMistakes(fields, ownKeys) ? showMistakes() : saveRun.run(attempt);
+  }
+
+  // Before the drafts: what the owner chose to lose may not come back after signing in.
+  effect(() => {
+    if (saveRun.isForgotten()) {
+      untracked(() => {
+        saveRun.release();
+        startFrom(base());
+      });
+    }
+  });
+
+  effect(() => {
+    if (drafts.needsSignIn() && changed()) {
+      drafts.keep(id, draftOf(options.fields, model(), base(), saveRun.draft()));
+    } else {
+      drafts.forget(id);
+    }
+  });
+
+  effect(() => {
+    if (changed()) {
+      savedAt.set(null);
+    }
+  });
+
+  effect(() => {
+    const typed = asked()?.typed;
+
+    if (typed && !isSameRecord(options.fields, typed, model())) {
+      dismissQuestion();
+    }
+  });
+
+  effect((onCleanup) => {
+    slow.set(false);
+
+    if (saving()) {
+      const timer = setTimeout(() => slow.set(true), SLOW_AFTER_MS);
+
+      onCleanup(() => clearTimeout(timer));
+    }
+  });
+
+  const editForm = {
+    subject,
+
+    /** The tree of Angular's signal forms. */
+    fields,
+    fieldCount: keys.length,
+    values: model.asReadonly(),
+
+    /** Different from what was loaded; putting the old value back means nothing changed. */
+    changed,
+    changedNouns,
+
+    attempts: attempts.asReadonly(),
+    mistakes: formMistakes(fields, options.fields),
+
+    saving,
+    noAnswer,
+    lateMistakes: lateMistakes.asReadonly(),
+
+    /** "This is taking longer than usual." */
+    slow: slow.asReadonly(),
+    problem: problem.asReadonly(),
+
+    /** The record was deleted on another device (P10.14). */
+    gone: gone.asReadonly(),
+
+    /** For "Saved at 18:16", until the next change. */
+    savedAt: savedAt.asReadonly(),
+
+    /** Both sides changed these fields; one answer counts for all of them (P18, P10.13). */
+    question: computed<ConflictQuestion<Model> | null>(() => asked()),
+
+    /** Changed elsewhere while the owner is changing the same fields here (P10.12). */
+    changedElsewhere,
+
+    save,
+
+    /** Saves the owner's values over the newer version. */
+    useMine: () => answer('mine'),
+
+    /** Keeps the other values of the fields in question; other changes are still saved. */
+    useOther: () => answer('other'),
+
+    /** Back to the form: nothing is saved and what was typed stays. */
+    dismissQuestion,
+
+    /** "Show" in the note of P10.12. */
+    showChangedElsewhere(): void {
+      const current = newer();
+      const question = changedElsewhere();
+
+      if (current && question) {
+        ask(question, current, trimmed(), base().values);
+      }
+    },
+
+    /**
+     * Hands over what a refresh read. Without changes the new values appear in place (P10.11);
+     * with changes the fields stay as they are and `changedElsewhere` says what is new. An answer
+     * that comes late, from before a save, changes nothing.
+     */
+    refresh(current: CurrentRecord<Model>): void {
+      if (isOpen() || !isNewerVersion(current.version, base().version)) {
+        return;
+      }
+
+      if (changed()) {
+        const known = newer()?.version ?? null;
+
+        newer.update((record) => (isNewerVersion(known, current.version) ? record : current));
+      } else {
+        startFrom(current);
+      }
+    },
+
+    /** Starts again from this record. */
+    load,
+    discard: () => load(base()),
+
+    /** What the owner typed, for "Copy my text". */
+    typedText: () =>
+      changedKeys()
+        .map((key) => {
+          const { label, show = String } = options.fields[key];
+
+          return `${label}: ${unreadableText(fields, key) ?? show(model()[key])}`;
+        })
+        .join('\n'),
+
+    rememberField(element: HTMLElement): void {
+      lastField = element;
+    },
+
+    focusLastField: () => lastField?.focus(),
+  };
+
+  const surface = inject(OpenSurface, { optional: true });
+
+  // For as long as a save can still be stored, also an upload that takes minutes.
+  const stopFollowing = surface?.followSaving(saving);
+
+  const unregister = inject(UnsavedChanges).register({
+    sentence: unsavedSentence,
+    lastField: () => lastField,
+    discard: editForm.discard,
+    surface,
+  });
+
+  /** Nothing typed is lost: a save without a result, or known not to be saved, goes on elsewhere. */
+  function close(): void {
+    const isKept = reopened();
+    const isForgotten = saveRun.isForgotten();
+    const open = saveRun.release();
+
+    if ((open && !isForgotten) || (!open && isKept)) {
+      pending.keep(
+        closedForm(options, {
+          values: model(),
+          base: base(),
+          open,
+          problem: problem() ?? neverArrived(),
+          released: () => drafts.forget(id),
+        }),
+      );
+    }
+  }
+
+  inject(DestroyRef).onDestroy(() => {
+    unregister();
+    stopFollowing?.();
+    untracked(close);
+  });
+
+  problem.set(untracked(() => takeOver(saveRun, options.record.values, closed, draft)));
+
+  return editForm;
+}
+
+export type EditForm<Model extends object, Saved = unknown> = ReturnType<
+  typeof createEditForm<Model, Saved>
+>;

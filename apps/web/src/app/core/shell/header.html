@@ -1,0 +1,69 @@
+<header class="bar">
+  <div [class]="compact() ? '!gap-4 !px-6' : ''">
+    <a class="mark" routerLink="/">
+      <app-brand-mark />
+
+      <span [class.sr]="compact()">Filamentry</span>
+    </a>
+
+    <nav class="nav" aria-label="Main">
+      @for (item of navigation; track item.path) {
+        <a
+          [routerLink]="item.path"
+          [attr.aria-current]="current() === item.destination ? 'page' : null"
+          (click)="toTop(item.destination)"
+        >
+          {{ item.label }}
+        </a>
+      }
+    </nav>
+
+    @if (compact()) {
+      <app-shell-search-field class="flex-1" [short]="true" />
+    } @else {
+      <div class="grow"></div>
+
+      <app-shell-search-field
+        class="min-w-0 shrink"
+        [class]="searching() ? 'w-[480px]' : 'w-[360px]'"
+      />
+    }
+
+    <!-- The search gives way first, so the status never shrinks. -->
+    <a
+      [routerLink]="status().link"
+      class="row g8 flex-none"
+      [class]="compact() ? 'max-w-40' : 'max-w-[190px]'"
+    >
+      <app-icon [name]="status().icon" [class.text-warn]="status().kind === 'unknown'" />
+
+      <span class="col min-w-0 leading-tight">
+        <span class="s b truncate" [class.text-warn]="status().kind === 'unknown'">
+          {{ status().title }}
+        </span>
+
+        @if (status().printName; as name) {
+          <span class="s m truncate" [appTooltip]="name">{{ name }}</span>
+        } @else if (status().detail; as detail) {
+          <span class="s m truncate">{{ detail }}</span>
+        }
+      </span>
+    </a>
+
+    <div class="row g4">
+      <app-alerts-bell [count]="alerts()" [mutedFailures]="mutedFailures()" opensPopover />
+
+      <button
+        #menuButton
+        type="button"
+        class="btn quiet icon"
+        aria-label="Activity, settings and sign out"
+        aria-haspopup="menu"
+        [attr.aria-expanded]="menuOpen()"
+        (click)="openMenu()"
+      >
+        <app-icon name="menu" />
+      </button>
+    </div>
+  </div>
+</header>

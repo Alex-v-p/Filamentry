@@ -1,0 +1,317 @@
+import {
+  DOCUMENT,
+  DestroyRef,
+  Injectable,
+  Injector,
+  Signal,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
+import { Observable } from 'rxjs';
+
+import { ApiProblem } from '../api/problem';
+import { randomId } from '../api/random-id';
+import { SessionStore } from '../auth/session-store';
+import { SaveOutcome, SaveOutcomes } from './save-outcomes';
+import { SaveOptions, SaveWatcher, TrackedSave } from './tracked-save';
+
+/** A change that is known not to be stored; its values are kept until the tab closes. */
+export interface UnsavedThing {
+  id: string;
+
+  /** What it is, as the messages call it in a sentence: "Black E", "the weight of Black B". */
+  name: string;
+
+  /** Its line in a list: "Black E", "356 g". */
+  title: string;
+
+  /** What the change is about: "New spool", "Weight of Black B". */
+  about: string;
+
+  /** Opens the form again with the values that were typed. */
+  reopen: () => void;
+}
+
+/** A form that is gone from the screen while its values are not known to be saved. */
+export interface ClosedForm<Contents, Saved> extends UnsavedThing {
+  /** What the form needs to show the same again. Never passwords. */
+  contents: Contents;
+
+  /** The save without a result; null when it is already known that nothing was saved. */
+  save: TrackedSave<Saved> | null;
+
+  /** Why it isn't saved, once that is known. */
+  problem: ApiProblem | null;
+
+  /** The normal message, such as "Black E added" with Undo. */
+  saved: (saved: Saved) => void;
+
+  /** Nothing has to be kept any more: it was saved after all, or the person let it go. */
+  released: () => void;
+}
+
+type AnyClosedForm = ClosedForm<unknown, unknown>;
+
+const LOOK_UP_EVERY_MS = 10_000;
+
+/**
+ * The saves that have not ended: still waiting for an answer, or known to be unsaved. They outlive
+ * the form that sent them, in memory only: a reload ends them.
+ *
+ * It uses HTTP, and every HTTP answer is reported to `Connection`, so `Connection` must not inject
+ * it up front: it takes it from its `Injector` when it needs it.
+ */
+@Injectable({ providedIn: 'root' })
+export class PendingSaves {
+  private readonly injector = inject(Injector);
+
+  private readonly document = inject(DOCUMENT);
+
+  private readonly waitingSaves = signal<readonly TrackedSave<unknown>[]>([]);
+
+  /** Sent, and without a result yet; most of them get their answer at once. */
+  private readonly openSaves = new Set<TrackedSave<unknown>>();
+
+  private readonly timesDiscarded = signal(0);
+
+  private readonly closedForms = signal<readonly AnyClosedForm[]>([]);
+
+  private readonly timers = new Map<TrackedSave<unknown>, ReturnType<typeof setTimeout>>();
+
+  private followsSession = false;
+
+  private isDestroyed = false;
+
+  /** How many saves are still being looked up. */
+  readonly waiting: Signal<number> = computed(() => this.waitingSaves().length);
+
+  /** What was typed in forms that are closed by now, and isn't saved. The oldest comes first. */
+  readonly unsaved: Signal<readonly UnsavedThing[]> = computed(() =>
+    this.closedForms().filter(({ save }) => save === null),
+  );
+
+  /** Whether leaving the app now would lose something. */
+  readonly hasAny: Signal<boolean> = computed(
+    () => this.waiting() > 0 || this.closedForms().length > 0,
+  );
+
+  /** Rises with `discardAll`: a form that is saving then has to let go of its values too. */
+  readonly discards = this.timesDiscarded.asReadonly();
+
+  private readonly watcher: SaveWatcher = {
+    unanswered: (save) => this.follow(save),
+    ended: (save) => this.stopFollowing(save),
+    lookUp: (save) => this.lookUp(save),
+    // Not before it is needed, for the same reason as above.
+    readOutcome: (key): Observable<SaveOutcome> => this.injector.get(SaveOutcomes).read(key),
+  };
+
+  private readonly askBrowser = (event: BeforeUnloadEvent) => event.preventDefault();
+
+  constructor() {
+    const lookUpWhenVisible = () => {
+      if (!this.document.hidden) {
+        void this.lookUpNow();
+      }
+    };
+
+    this.document.addEventListener('visibilitychange', lookUpWhenVisible);
+
+    inject(DestroyRef).onDestroy(() => {
+      this.isDestroyed = true;
+      this.document.removeEventListener('visibilitychange', lookUpWhenVisible);
+      this.document.defaultView?.removeEventListener('beforeunload', this.askBrowser);
+      this.timers.forEach((timer) => clearTimeout(timer));
+      this.timers.clear();
+    });
+  }
+
+  /** One request that is followed until its result is known. Send it with `send()`. */
+  start<Saved>(options: Omit<SaveOptions<Saved>, 'key'> & { key?: string }): TrackedSave<Saved> {
+    const save = new TrackedSave<Saved>(
+      { ...options, key: options.key ?? randomId() },
+      this.watcher,
+    );
+    const open = save as TrackedSave<unknown>;
+
+    this.openSaves.add(open);
+    void save.ended.then(() => this.openSaves.delete(open));
+
+    return save;
+  }
+
+  /** Goes on for a form that closed. Its values stay until they are saved, taken or dropped. */
+  keep<Contents, Saved>(form: ClosedForm<Contents, Saved>): void {
+    const kept = form as unknown as AnyClosedForm;
+
+    this.closedForms.update((forms) => [...forms.filter(({ id }) => id !== form.id), kept]);
+    this.askBeforeLeaving();
+
+    void form.save?.ended.then((end) => {
+      // The form was opened again, or dropped.
+      if (!this.closedForms().includes(kept)) {
+        return;
+      }
+
+      if (end.kind === 'refused' || end.kind === 'closed') {
+        this.replace(kept, { ...kept, save: null, problem: end.problem });
+        return;
+      }
+
+      this.replace(kept, null);
+      kept.released();
+
+      if (end.kind === 'done') {
+        form.saved(end.saved as Saved);
+      }
+    });
+  }
+
+  /** The same form opens again: it goes on with what was typed, and with its save. */
+  take<Contents, Saved>(id: string): ClosedForm<Contents, Saved> | null {
+    const found = untracked(this.closedForms).find((form) => form.id === id);
+
+    if (!found) {
+      return null;
+    }
+
+    this.replace(found, null);
+
+    return found as unknown as ClosedForm<Contents, Saved>;
+  }
+
+  /** Asks about everything that waits, without waiting for the next turn. */
+  async lookUpNow(): Promise<void> {
+    await Promise.all(untracked(this.waitingSaves).map((save) => this.lookUp(save)));
+  }
+
+  /** Asks about one save now, for "Check again". Takes at most 15 s. */
+  async lookUp<Saved>(asked: TrackedSave<Saved>): Promise<void> {
+    const save = asked as TrackedSave<unknown>;
+
+    // During a second try the look-up would close the key under it.
+    const mayAsk =
+      Date.now() >= save.notBeforeMs &&
+      !save.isSending &&
+      !this.document.hidden &&
+      !this.isSignedOut();
+
+    if (mayAsk) {
+      await save.lookUp();
+    }
+
+    this.lookUpLater(save);
+  }
+
+  /** Forgets these, once the person has chosen to lose them. What came since then stays. */
+  discardUnsaved(things: readonly UnsavedThing[]): void {
+    const dropped = this.closedForms().filter((form) => things.includes(form));
+
+    this.closedForms.update((forms) => forms.filter((form) => !dropped.includes(form)));
+    this.askBeforeLeaving();
+    dropped.forEach((form) => form.released());
+  }
+
+  /**
+   * Forgets everything, for signing out: also what is still being looked up, and a first try that
+   * is on its way, which may not come back with a message or a look-up either.
+   */
+  discardAll(): void {
+    const forms = this.closedForms();
+
+    this.openSaves.forEach((save) => {
+      save.forget();
+      this.stopFollowing(save);
+    });
+    this.openSaves.clear();
+    this.timesDiscarded.update((count) => count + 1);
+    this.closedForms.set([]);
+    this.askBeforeLeaving();
+    forms.forEach((form) => form.released());
+  }
+
+  private replace(form: AnyClosedForm, by: AnyClosedForm | null): void {
+    this.closedForms.update((forms) =>
+      forms.flatMap((other) => (other === form ? (by ? [by] : []) : [other])),
+    );
+    this.askBeforeLeaving();
+  }
+
+  private follow(save: TrackedSave<unknown>): void {
+    if (!untracked(this.waitingSaves).includes(save)) {
+      this.waitingSaves.update((saves) => [...saves, save]);
+      this.askBeforeLeaving();
+    }
+
+    this.goOnAfterSignIn();
+    void this.lookUp(save);
+  }
+
+  private stopFollowing(save: TrackedSave<unknown>): void {
+    clearTimeout(this.timers.get(save));
+    this.timers.delete(save);
+    this.waitingSaves.update((saves) => saves.filter((other) => other !== save));
+    this.askBeforeLeaving();
+  }
+
+  private lookUpLater(save: TrackedSave<unknown>): void {
+    clearTimeout(this.timers.get(save));
+
+    if (this.isDestroyed || !untracked(this.waitingSaves).includes(save)) {
+      this.timers.delete(save);
+      return;
+    }
+
+    const waitMs = Math.max(LOOK_UP_EVERY_MS, save.notBeforeMs - Date.now());
+
+    this.timers.set(
+      save,
+      setTimeout(() => void this.lookUp(save), waitMs),
+    );
+  }
+
+  private isSignedOut(): boolean {
+    const state = untracked(this.injector.get(SessionStore).state);
+
+    return state === 'signed_out' || state === 'setup_required';
+  }
+
+  private goOnAfterSignIn(): void {
+    if (this.followsSession) {
+      return;
+    }
+
+    this.followsSession = true;
+
+    const { state } = this.injector.get(SessionStore);
+    let previous = untracked(state);
+
+    effect(
+      () => {
+        const current = state();
+        const hasSignedIn = current === 'signed_in' && previous !== 'signed_in';
+
+        previous = current;
+
+        if (hasSignedIn) {
+          untracked(() => void this.lookUpNow());
+        }
+      },
+      { injector: this.injector },
+    );
+  }
+
+  /** Only while needed: with this listener a browser can't keep the page ready for Back. */
+  private askBeforeLeaving(): void {
+    const window = this.document.defaultView;
+
+    window?.removeEventListener('beforeunload', this.askBrowser);
+
+    if (untracked(this.hasAny) && !this.isDestroyed) {
+      window?.addEventListener('beforeunload', this.askBrowser);
+    }
+  }
+}

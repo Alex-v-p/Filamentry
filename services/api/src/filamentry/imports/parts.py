@@ -86,7 +86,7 @@ def _was_kept_by_app(session: Session, revision_id: UUID) -> bool:
     """Whether ``add_older_revision`` chose this revision last, and not the owner."""
     choices, _ = activity.list_events(
         session,
-        ActivityFilter(action="revision.preferred", target_id=revision_id),
+        ActivityFilter(actions=("revision.preferred",), item_ids=(revision_id,)),
         limit=1,
     )
 

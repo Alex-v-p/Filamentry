@@ -143,6 +143,8 @@ def test_a_late_parts_answer_leaves_a_newer_revision_on_the_plate(
     before = revisions_on_plate(session, first)
     session.rollback()
 
+    # The newer file also changed what is left to ask here, so the owner sees the question anew.
+    first = importer.record(first.id)
     first = give(importer, session_factory, kit, first, confirm_as_proposed)
 
     assert before["base"] == ("v3", 1)

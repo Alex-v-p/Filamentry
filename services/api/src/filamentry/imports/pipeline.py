@@ -11,7 +11,15 @@ from filamentry.activity import service as activity
 from filamentry.activity.contracts import APP, ActivityEvent, ActivityOutcome
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
-from filamentry.core.jobs import Job, JobCancelled, JobContext, JobReleased, JobStatus, enqueue
+from filamentry.core.jobs import (
+    Job,
+    JobCancelled,
+    JobContext,
+    JobReleased,
+    JobStatus,
+    enqueue,
+    is_lost_run,
+)
 from filamentry.core.settings import get_settings
 from filamentry.imports import attaching, filing
 from filamentry.imports.contracts import ImportStatus, ImportTargetKind
@@ -24,11 +32,18 @@ from filamentry.library.contracts import DerivativeKind
 logger = logging.getLogger(__name__)
 
 PARSE_JOB = "imports.parse"
-# A file that crashes the worker twice is given up on.
+# A file that fails twice is given up on. Runs that end with the worker do not count.
 MAX_ATTEMPTS = 2
 UNREADABLE = "Couldn't read this file. It is stored unchanged."
 # A reader that crashed or hung gets one more try; other refusals say what is wrong with the file.
 RETRIED_REFUSALS = frozenset({"reader_crashed", "took_too_long"})
+
+# The reason code for a read that never got to its end, because the worker stopped or the database
+# went away each time; nothing is known to be wrong with the file.
+WORKER_STOPPED = "worker_stopped"
+WORKER_STOPPED_MESSAGE = (
+    "The app was interrupted each time it read this file. It is stored unchanged. Try again."
+)
 
 
 def queue_parsing(session: Session, record: ImportRecord) -> None:
@@ -54,8 +69,8 @@ def parse_job(context: JobContext, payload: dict[str, Any]) -> None:
             raise
 
         _fail(context.session_factory, record_id, refusal.code, refusal.message)
-    except Exception:
-        if context.attempt < MAX_ATTEMPTS:
+    except Exception as error:
+        if is_lost_run(error) or context.attempt < MAX_ATTEMPTS:
             raise
 
         logger.exception("Import %s could not be read", record_id)
@@ -78,7 +93,9 @@ def _parse_and_file(context: JobContext, record_id: UUID) -> None:
     output_dir = get_settings().derived_dir / folder
     output_dir.mkdir(parents=True, exist_ok=True)
     limits = ParseLimits(max_file_bytes=get_settings().max_upload_bytes)
-    parsed = reader.read_file(path, file_name, output_dir, limits)
+    parsed = reader.read_file(
+        path, file_name, output_dir, limits, while_waiting=context.report_progress
+    )
     context.checkpoint()
 
     with unit_of_work(context.session_factory) as session:
@@ -142,6 +159,7 @@ def fail_record(session: Session, record: ImportRecord, code: str, message: str)
     else:
         attaching.attach_to_new_model(session, record, None)
 
+    outcome = "Did not finish reading" if code == WORKER_STOPPED else "Could not read"
     library.record_parse_problem(session, record.stored_file_id, message)
     attaching.attach_waiting(session, record.batch_id, record.model_id)  # type: ignore[arg-type]
     activity.record(
@@ -153,7 +171,7 @@ def fail_record(session: Session, record: ImportRecord, code: str, message: str)
             target_id=record.model_id,
             target_label=record.file_name,
             outcome=ActivityOutcome.FAILED,
-            summary=f"Could not read “{record.file_name}”: {message}",
+            summary=f"{outcome} “{record.file_name}”: {message}",
         ),
     )
 
@@ -163,15 +181,18 @@ def fail_abandoned(factory: sessionmaker[Session]) -> None:
     active = (JobStatus.QUEUED, JobStatus.RUNNING)
 
     with unit_of_work(factory) as session:
-        stuck = session.scalars(
-            select(ImportRecord)
+        stuck = session.execute(
+            select(ImportRecord, Job)
             .join(Job, Job.id == ImportRecord.job_id)
             .where(
                 ImportRecord.status.in_([ImportStatus.QUEUED, ImportStatus.PARSING]),
                 Job.status.not_in(active),
             )
             .with_for_update(of=ImportRecord, skip_locked=True)
-        )
+        ).all()
 
-        for record in list(stuck):
-            fail_record(session, record, "unreadable", UNREADABLE)
+        for record, job in stuck:
+            if job.ended_by_worker_stops:
+                fail_record(session, record, WORKER_STOPPED, WORKER_STOPPED_MESSAGE)
+            else:
+                fail_record(session, record, "unreadable", UNREADABLE)

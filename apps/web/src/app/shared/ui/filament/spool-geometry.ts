@@ -10,6 +10,8 @@ export function windingRadius(grams: number, fullGrams: number): number {
   return Math.sqrt(HUB_RADIUS ** 2 + (FULL_RADIUS ** 2 - HUB_RADIUS ** 2) * share);
 }
 
+export const LIGHT_MARK = 'rgba(255, 255, 255, 0.62)';
+
 /** Dark marks on light filament and light marks on dark filament, so both stay visible. */
 export function markColour(filamentHex: string): string {
   const value = Number.parseInt(filamentHex.replace('#', ''), 16);
@@ -18,5 +20,5 @@ export function markColour(filamentHex: string): string {
   const blue = value & 255;
   const brightness = (red * 299 + green * 587 + blue * 114) / 1000;
 
-  return brightness > 150 ? '#767D78' : 'rgba(255, 255, 255, 0.62)';
+  return brightness > 150 ? '#767D78' : LIGHT_MARK;
 }

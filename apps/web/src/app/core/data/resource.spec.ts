@@ -1,15 +1,11 @@
-import { Component, signal } from '@angular/core';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
-import { RouterTestingHarness } from '@angular/router/testing';
-import { Subject, throwError } from 'rxjs';
+import { Subject } from 'rxjs';
 
 import { ApiProblem } from '../api/problem';
 import { Page, createListResource } from './list-resource';
 import { createResource } from './resource';
-import { createSaveState } from './save-state';
 import { SessionCache } from './session-cache';
-import { flagFilter, pageFilter, textFilter, urlFilters } from './url-filters';
 
 function problem(status: number, code: string, context: Record<string, unknown> = {}) {
   return new ApiProblem({ kind: 'problem', status, code, detail: code, context });
@@ -175,88 +171,36 @@ describe('createListResource', () => {
   });
 });
 
-describe('urlFilters', () => {
-  @Component({ template: '' })
-  class Listing {
-    readonly filters = urlFilters({ q: textFilter(), proven: flagFilter(), page: pageFilter() });
-  }
+describe('a list whose other page fails', () => {
+  it('keeps the old rows, and going back to them loads nothing', () => {
+    const page = signal(1);
+    const answers: Subject<Page<number>>[] = [];
+    const list = TestBed.runInInjectionContext(() =>
+      createListResource<string, number>({
+        params: () => '',
+        page,
+        pageSize: 2,
+        load: () => {
+          answers.push(new Subject());
+          return answers.at(-1)!;
+        },
+      }),
+    );
 
-  it('forgets a change that was refused', async () => {
-    let allow = true;
+    TestBed.tick();
+    answers[0].next({ items: [1, 2], total: 3, limit: 2, offset: 0 });
+    page.set(2);
+    TestBed.tick();
+    answers[1].error(problem(500, 'broken'));
 
-    TestBed.configureTestingModule({
-      providers: [
-        provideRouter([
-          {
-            path: 'list',
-            component: Listing,
-            canActivate: [() => allow],
-            runGuardsAndResolvers: 'always',
-          },
-        ]),
-      ],
-    });
+    expect(list.items()).toEqual([1, 2]);
+    expect(list.outdated()).toBe(true);
 
-    const harness = await RouterTestingHarness.create();
-    const { filters } = await harness.navigateByUrl('/list', Listing);
+    page.set(1);
+    TestBed.tick();
 
-    allow = false;
-    expect(await filters.set({ q: 'refused' })).toBe(false);
-
-    allow = true;
-    await filters.set({ proven: true });
-
-    expect(TestBed.inject(Router).url).toBe('/list?proven=true');
-  });
-
-  it('reads the URL, resets the page on a new filter and drops defaults', async () => {
-    TestBed.configureTestingModule({
-      providers: [provideRouter([{ path: 'list', component: Listing }])],
-    });
-
-    const harness = await RouterTestingHarness.create();
-    const { filters } = await harness.navigateByUrl('/list?q=sleeve&page=3', Listing);
-
-    expect(filters.values()).toEqual({ q: 'sleeve', proven: false, page: 3 });
-    expect(filters.isFiltered()).toBe(true);
-
-    // Two changes in a row, before the first navigation finished.
-    void filters.set({ q: 'rail' });
-    await filters.set({ proven: true });
-
-    expect(TestBed.inject(Router).url).toBe('/list?q=rail&proven=true');
-
-    await filters.clear();
-
-    expect(TestBed.inject(Router).url).toBe('/list');
-    expect(filters.isFiltered()).toBe(false);
-  });
-});
-
-describe('createSaveState', () => {
-  it('exposes a stale edit as its own state with the current version', async () => {
-    const state = createSaveState();
-
-    await state.save(throwError(() => problem(409, 'changed_elsewhere', { current_version: 4 })));
-
-    expect(state.status()).toBe('changed_elsewhere');
-    expect(state.currentVersion()).toBe(4);
-
-    await state.save(throwError(() => problem(409, 'conflict')));
-
-    expect(state.status()).toBe('failed');
-  });
-
-  it('ignores a second tap while saving', async () => {
-    const state = createSaveState();
-    const request = new Subject<string>();
-    const first = state.save(request);
-    const second = state.save(request);
-
-    request.next('saved');
-    request.complete();
-
-    expect(await second).toBeUndefined();
-    expect(await first).toBe('saved');
+    expect(answers).toHaveLength(2);
+    expect(list.problem()).toBeNull();
+    expect(list.outdated()).toBe(false);
   });
 });

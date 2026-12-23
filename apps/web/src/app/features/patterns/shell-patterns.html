@@ -1,0 +1,132 @@
+<main class="page col g48">
+  <h1 class="t1">Patterns: shell</h1>
+
+  <section class="col g16">
+    <h2 class="t2">P15.1 and 2. Header at 1440 and 900</h2>
+
+    <div class="overflow-x-auto rounded-m border border-line">
+      <p class="demo">Demo data. The printer shown is a simulation.</p>
+
+      <app-header class="w-[1328px]" current="library" [status]="printing" [alerts]="1" />
+    </div>
+
+    <div class="overflow-x-auto rounded-m border border-line">
+      <app-header
+        class="w-[900px]"
+        current="library"
+        [compact]="true"
+        [status]="printing"
+        [alerts]="1"
+      />
+    </div>
+  </section>
+
+  <section class="col g16">
+    <h2 class="t2">P15.10. The demo strip</h2>
+
+    @for (text of demoTexts; track text) {
+      <p class="demo">{{ text }}</p>
+    }
+  </section>
+
+  <section class="col g16">
+    <h2 class="t2">P15.3. Phone top bar and tabs</h2>
+
+    <!-- The transform keeps the fixed tabs inside this frame. -->
+    <div class="relative h-[270px] max-w-[768px] translate-x-0 rounded-m border border-line">
+      <app-phone-top-bar [page]="libraryBar" [alerts]="1" />
+
+      <app-bottom-tabs current="library" />
+    </div>
+  </section>
+
+  <section class="col g16">
+    <h2 class="t2">P15.4. Printer status</h2>
+
+    <ul class="col g12">
+      @for (example of statuses; track $index) {
+        <li class="row g12 top wrap">
+          <app-icon
+            [name]="example.status.icon"
+            [class.text-warn]="example.status.kind === 'unknown'"
+          />
+
+          <span class="w-52 leading-tight">
+            <span class="s b" [class.text-warn]="example.status.kind === 'unknown'">
+              {{ example.status.title }}
+            </span>
+            <br />
+
+            <span class="s m">{{ example.status.detail }}</span>
+          </span>
+
+          <span class="s m">{{ example.when }}</span>
+        </li>
+      }
+    </ul>
+  </section>
+
+  <section class="col g16">
+    <h2 class="t2">P15.5 and P9.10. Header menu while a job runs</h2>
+
+    <app-surface-preview class="w-[260px]" [preview]="headerMenu" />
+  </section>
+
+  <section class="col g16">
+    <h2 class="t2">P15.8 and 9. Alerts, and Back on a phone</h2>
+
+    <div class="row g16">
+      <app-alerts-bell [count]="null" />
+
+      <app-alerts-bell [count]="0" />
+
+      <app-alerts-bell [count]="0" [mutedFailures]="1" />
+
+      <app-alerts-bell [count]="1" />
+
+      <app-alerts-bell [count]="12" />
+    </div>
+
+    <div class="max-w-[420px] rounded-l border border-line">
+      <app-phone-top-bar [page]="modelBar" [alerts]="1" />
+    </div>
+  </section>
+
+  <section class="col g16">
+    <h2 class="t2">P10 and P11. Page-level problems</h2>
+
+    <app-shell-banner connection="offline" [loadedAt]="loadedAt" [nowMs]="now" />
+
+    <app-shell-banner connection="back" [nowMs]="now" />
+
+    <app-shell-banner connection="back" [hasUnsaved]="true" [nowMs]="now" />
+
+    <app-shell-banner connection="online" [notPrivate]="true" [nowMs]="now" />
+
+    <app-problem-block
+      class="panel p-6"
+      icon="nolink"
+      heading="Can’t reach Filamentry"
+      text="Check that the computer it runs on is switched on, and that you’re on your home network."
+    >
+      <button type="button" class="btn pri">Try again</button>
+    </app-problem-block>
+
+    <app-missing-page />
+
+    <app-problem-block
+      class="panel p-6"
+      icon="lock"
+      heading="Use the secure address"
+      text="You opened Filamentry with http. Your sign-in can’t be kept safely this way, so signing in is off."
+    />
+
+    <app-plan-outdated change="Black B has 155 g now." />
+  </section>
+
+  <section class="col g16">
+    <h2 class="t2">P14. Keyboard shortcuts</h2>
+
+    <app-surface-preview class="max-w-[680px]" [preview]="shortcuts" />
+  </section>
+</main>

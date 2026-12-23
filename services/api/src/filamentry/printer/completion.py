@@ -6,7 +6,6 @@ owner enters or accepts them.
 
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -16,7 +15,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor
 from filamentry.core.clock import local_timezone, utc_now
-from filamentry.core.errors import ConflictError, DomainError, InvalidInputError
+from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.core.quantities import format_decimal
 from filamentry.core.signals import Provenance
 from filamentry.library import service as library
@@ -26,20 +25,7 @@ from filamentry.printer.contents import contents_of, known_plate
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
 from filamentry.printer.models import Attempt, Job, Printer
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import Settlement, SlotKind, UsageLine
-
-
-@dataclass(frozen=True)
-class SuggestedLine:
-    """``suggested_g`` is filled only for a finished print; a failed one used an unknown part."""
-
-    channel: int
-    spool_id: UUID | None
-    estimate_g: Decimal | None
-    suggested_g: Decimal | None
-    provenance: Provenance | None
-    # The plate changed since it was sliced: the grams may no longer be right.
-    estimate_stale: bool
+from filamentry.spools.contracts import SettledLine, Settlement, UsageLine
 
 
 @dataclass(frozen=True)
@@ -52,7 +38,11 @@ class ContentResult:
 
 @dataclass(frozen=True)
 class Confirmation:
-    """``lines`` None leaves the usage for later; everything else can be saved without it."""
+    """``lines`` None leaves the usage for later; everything else can be saved without it.
+
+    Confirming again: the same lines change nothing, other lines need ``corrects``. The outcome,
+    the counts and the notes can always be changed.
+    """
 
     outcome: AttemptState | None = None
     lines: tuple[UsageLine, ...] | None = None
@@ -73,38 +63,6 @@ def to_confirm() -> Select[Attempt]:
     )
 
 
-def suggestion(session: Session, attempt: Attempt) -> list[SuggestedLine]:
-    """One line per channel of the plate, with the spool that was in that slot at the time."""
-    plate = known_plate(session, attempt.plate_id)
-
-    if plate is None:
-        return []
-
-    loaded: dict[int, UUID | None] = {}
-    at = attempt.started_at or attempt.ended_by
-
-    if attempt.printer_id is not None and at is not None:
-        loaded = {
-            slot.channel: slot.spool_id
-            for slot in spools.slots_at(session, attempt.printer_id, at)
-            if slot.slot_kind is SlotKind.FEEDER and slot.channel is not None
-        }
-
-    succeeded = attempt.state == AttemptState.SUCCEEDED
-
-    return [
-        SuggestedLine(
-            channel=requirement.channel,
-            spool_id=loaded.get(requirement.channel),
-            estimate_g=requirement.grams,
-            suggested_g=requirement.grams if succeeded else None,
-            provenance=plate.estimate_provenance,
-            estimate_stale=plate.estimate_stale,
-        )
-        for requirement in plate.channels
-    ]
-
-
 def proposed_copies(state: str, copies: int) -> tuple[int | None, int | None]:
     """Good and failed copies to pre-fill. Nothing is stored until the owner confirms."""
     if state == AttemptState.SUCCEEDED:
@@ -116,7 +74,7 @@ def proposed_copies(state: str, copies: int) -> tuple[int | None, int | None]:
     return None, None
 
 
-def _stored_line(line: UsageLine) -> dict[str, Any]:
+def _stored_line(line: SettledLine) -> dict[str, Any]:
     return {
         "spool_id": str(line.spool_id) if line.spool_id else None,
         "channel": line.channel,
@@ -160,6 +118,9 @@ def _apply_contents(
 ) -> None:
     rows = {row.revision_id: row for row in contents_of(session, attempt.id)}
 
+    if len({result.revision_id for result in results}) != len(results):
+        raise InvalidInputError("The same part is listed twice.", code="duplicate_part")
+
     for result in results:
         row = rows.get(result.revision_id)
 
@@ -186,11 +147,82 @@ def _apply_contents(
     session.flush()
 
 
+def _answers(session: Session, attempt: Attempt) -> dict[str, Any]:
+    """Everything the owner said about a print except its usage, to see and record changes."""
+    return {
+        "state": str(attempt.state),
+        "notes": attempt.notes,
+        "elapsed_s": attempt.elapsed_s,
+        "contents": {
+            str(row.revision_id): {"good": row.good, "failed": row.failed, "fit": row.fit}
+            for row in contents_of(session, attempt.id)
+        },
+    }
+
+
+def _check_origins(session: Session, attempt: Attempt, lines: tuple[UsageLine, ...]) -> None:
+    """The owner typed the grams, weighed them or took over the plate's estimate."""
+    plate = known_plate(session, attempt.plate_id)
+    allowed = {Provenance.MANUAL, Provenance.MEASURED}
+
+    if plate is not None and plate.estimate_provenance is not None:
+        allowed.add(plate.estimate_provenance)
+
+    # A confirmed amount keeps its origin, also when the plate got another estimate since.
+    allowed |= {Provenance(line["provenance"]) for line in attempt.usage_lines}
+
+    if not attempt.simulated:
+        allowed.discard(Provenance.SIMULATED)
+
+    if any(line.provenance not in allowed for line in lines):
+        raise InvalidInputError(
+            "Say whether the grams were typed in, weighed or taken from the plate's estimate.",
+            code="origin_not_allowed",
+        )
+
+
+def _settle(
+    session: Session, actor: Actor, attempt: Attempt, form: Confirmation, request_key: str
+) -> bool:
+    """Returns False when the ledger already had this usage."""
+    if attempt.origin == AttemptOrigin.IMPORTED:
+        raise InvalidInputError("Imported history never changes a spool.")
+
+    lines = form.lines or ()
+    _check_origins(session, attempt, lines)
+    result = spools.settle_attempt(
+        session,
+        actor,
+        Settlement(
+            attempt_id=attempt.id,
+            planned_run_id=attempt.planned_run_id,
+            times=matching.times_of(attempt),
+            lines=lines,
+            request_key=f"{attempt.id}:{request_key}",
+            corrects=form.corrects,
+            simulated=attempt.simulated,
+            label=attempt.label,
+        ),
+    )
+
+    # Copied from the ledger, never from the form, so the two cannot say different things.
+    attempt.usage_confirmed = True
+    attempt.settlement_complete = result.complete
+    attempt.settlement_number = result.number
+    attempt.usage_lines = [_stored_line(line) for line in result.lines]
+
+    return result.changed
+
+
 def confirm(
     session: Session, actor: Actor, attempt: Attempt, form: Confirmation, request_key: str
 ) -> None:
-    """Saves outcome, copies and usage in one transaction, spools and library included."""
-    before = attempt.state
+    """Saves outcome, copies and usage in one transaction, spools and library included.
+
+    The caller holds the attempt's row lock. Confirming the same again changes nothing.
+    """
+    before = _answers(session, attempt)
+    is_first_answer = not attempt.reported_to_library
 
     if form.outcome is not None:
         if form.outcome in (AttemptState.RUNNING, AttemptState.ENDED_UNKNOWN):
@@ -208,116 +240,40 @@ def confirm(
         attempt.elapsed_s = form.elapsed_s
 
     _apply_contents(session, actor, attempt, form.contents)
-    attempt.updated_at = utc_now()
-    session.flush()
-    settles = bool(form.lines)
+    usage_changed = False
 
-    if settles:
-        if attempt.origin == AttemptOrigin.IMPORTED:
-            raise InvalidInputError("Imported history never changes a spool.")
-
-        assert form.lines is not None  # noqa: S101 - narrowed by settles
-        result = spools.settle_attempt(
-            session,
-            actor,
-            Settlement(
-                attempt_id=attempt.id,
-                planned_run_id=attempt.planned_run_id,
-                times=matching.times_of(attempt),
-                lines=form.lines,
-                request_key=f"{attempt.id}:{request_key}",
-                corrects=form.corrects,
-                simulated=attempt.simulated,
-            ),
-        )
-        attempt.usage_confirmed = True
-        attempt.settlement_complete = result.complete
-        attempt.settlement_number = result.number
-        attempt.usage_lines = [_stored_line(line) for line in form.lines]
+    if form.lines is not None:
+        usage_changed = _settle(session, actor, attempt, form, request_key)
     elif attempt.planned_run_id is not None and not attempt.usage_confirmed:
         spools.await_settlement(session, attempt.planned_run_id, matching.times_of(attempt))
 
     session.flush()
+    after = _answers(session, attempt)
+    changes = {
+        name: {"from": before[name], "to": after[name]}
+        for name in after
+        if after[name] != before[name]
+    }
+
+    if not changes and not usage_changed and not is_first_answer:
+        return
+
+    attempt.updated_at = utc_now()
     facts.report(session, attempt)
-    total = facts.total_grams(attempt)
+
+    # The ledger records changed usage itself, as an event of this same print.
+    if usage_changed and not changes:
+        return
+
     activity.record(
         session,
         ActivityEvent(
             actor=actor,
-            action="attempt.settled" if settles else "attempt.updated",
+            action="attempt.updated",
             target_type="attempt",
             target_id=attempt.id,
             target_label=attempt.label,
-            summary="Confirmed the filament a print used."
-            if settles
-            else "Updated how a print turned out.",
-            changes={
-                "state": {"from": before, "to": attempt.state},
-                "grams": {"to": None if total is None else format_decimal(total)},
-            },
+            summary="Updated how a print turned out.",
+            changes=changes,
         ),
     )
-
-
-def accept_estimates(
-    session: Session, actor: Actor, request_key: str
-) -> tuple[list[UUID], list[tuple[UUID, str]]]:
-    """Confirms every finished print whose estimate is complete. Others stay on the list."""
-    accepted: list[UUID] = []
-    skipped: list[tuple[UUID, str]] = []
-    waiting = session.scalars(
-        to_confirm()
-        .where(Attempt.usage_confirmed.is_(False))
-        .order_by(Attempt.ended_by, Attempt.id)
-        .with_for_update()
-    ).all()
-
-    for attempt in waiting:
-        if attempt.state != AttemptState.SUCCEEDED:
-            skipped.append((attempt.id, "needs_your_input"))
-            continue
-
-        lines = suggestion(session, attempt)
-
-        # Grams of unknown origin are never settled: the app would have to invent one.
-        if not lines or any(
-            x.spool_id is None or x.suggested_g is None or x.provenance is None for x in lines
-        ):
-            skipped.append((attempt.id, "estimate_incomplete"))
-            continue
-
-        if any(line.estimate_stale for line in lines):
-            skipped.append((attempt.id, "estimate_outdated"))
-            continue
-
-        form = Confirmation(
-            lines=tuple(
-                UsageLine(
-                    spool_id=line.spool_id,
-                    channel=line.channel,
-                    grams=line.suggested_g,
-                    provenance=line.provenance,
-                )
-                for line in lines
-                # Already true for every line, checked above; this tells the type checker.
-                if line.provenance is not None
-            ),
-            contents=tuple(
-                ContentResult(row.revision_id, *proposed_copies(attempt.state, row.copies))
-                for row in contents_of(session, attempt.id)
-                # A part the owner already counted keeps that answer.
-                if row.good is None and row.failed is None
-            ),
-        )
-
-        try:
-            # One print that needs the owner's answer must not undo the others.
-            with session.begin_nested():
-                confirm(session, actor, attempt, form, request_key)
-        except DomainError as error:
-            skipped.append((attempt.id, error.code))
-            continue
-
-        accepted.append(attempt.id)
-
-    return accepted, skipped

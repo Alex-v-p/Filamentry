@@ -1,0 +1,32 @@
+<main>
+  <form class="panel col g16 p-6" (submit)="setUp($event, code.value, password.value)">
+    <h1 class="t2">Set up Filamentry</h1>
+
+    <div class="field">
+      <label for="code">Setup code</label>
+
+      <input #code id="code" class="input" type="text" autocomplete="off" required />
+    </div>
+
+    <div class="field">
+      <label for="password">Choose a password</label>
+
+      <input
+        #password
+        id="password"
+        class="input"
+        type="password"
+        autocomplete="new-password"
+        required
+      />
+    </div>
+
+    @if (error(); as message) {
+      <p class="err-t" role="alert">{{ message }}</p>
+    }
+
+    <button appButton type="submit" kind="primary" [busy]="busy()" [busyText]="null">
+      Finish setup
+    </button>
+  </form>
+</main>

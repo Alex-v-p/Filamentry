@@ -15,6 +15,7 @@ from filamentry.ai.contracts import (
     RunStatus,
     Sensitivity,
 )
+from filamentry.ai.text import PlainText
 from filamentry.core.quantities import UtcInstant
 
 
@@ -81,7 +82,7 @@ class StatusOut(FromRecord):
 
 
 class AskRequest(BaseModel):
-    question: Annotated[str, Field(min_length=1, max_length=500)]
+    question: Annotated[PlainText, Field(min_length=1, max_length=500)]
     model_id: UUID | None = None  # the model the owner is looking at
 
 
@@ -121,7 +122,7 @@ class ProposalOut(FromRecord):
 
 class AcceptRequest(BaseModel):
     # The owner's wording when he edited a tag or a text.
-    value: Annotated[str, Field(min_length=1, max_length=2000)] | None = None
+    value: Annotated[PlainText, Field(min_length=1, max_length=2000)] | None = None
     # His filters when he edited a suggested search filter.
     library_filter: LibraryFilter | None = None
     plate_filter: PlateFilter | None = None
@@ -212,7 +213,7 @@ class SampleOut(FromRecord):
 
 
 class TrialCreate(BaseModel):
-    name: Annotated[str, Field(min_length=1, max_length=100)]
+    name: Annotated[PlainText, Field(min_length=1, max_length=100)]
     interval_s: Annotated[int, Field(ge=1, le=600)] = 30
     sensitivity: Sensitivity = Sensitivity.NORMAL
     persistence_s: Annotated[int, Field(ge=0, le=900)] = 30

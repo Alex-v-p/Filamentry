@@ -1,0 +1,122 @@
+<h2 class="t2">P12: Numbers, dates and how sure they are</h2>
+
+<div class="grid items-start gap-x-8 gap-y-10 md:grid-cols-3">
+  <app-pattern-cell
+    heading="1. Measured"
+    explains="From your scale, or read from the printer. Says when."
+  >
+    <app-figure [value]="measured">
+      <app-weight-age [measuredAt]="twoDaysAgo" />
+    </app-figure>
+  </app-pattern-cell>
+
+  <app-pattern-cell heading="2. Estimated" explains="From the slicer.">
+    <app-figure [value]="estimated">Estimated by the slicer</app-figure>
+  </app-pattern-cell>
+
+  <app-pattern-cell heading="3. Entered by you" explains="Typed in, without a scale.">
+    <app-figure [value]="entered">Entered by you on 12 Jan</app-figure>
+  </app-pattern-cell>
+
+  <app-pattern-cell heading="4. From earlier prints" explains="The average of confirmed prints.">
+    <app-figure [value]="fromPrints">{{ earlier }}</app-figure>
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="5. Unknown"
+    explains="The word, never 0, a dash or an empty cell. A bar becomes hatched."
+  >
+    <app-figure [value]="null">
+      <app-hatch />
+      Not weighed yet
+    </app-figure>
+  </app-pattern-cell>
+
+  <app-pattern-cell heading="6. Partly known" explains="When one part of a total is missing.">
+    <app-figure [value]="partly.value">{{ partly.note }}</app-figure>
+  </app-pattern-cell>
+
+  <app-pattern-cell heading="7. Out of date" explains="For live printer values.">
+    <app-figure [value]="null">Last known at 18:21: nozzle 205 °C</app-figure>
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="8. Old reading"
+    explains="Still used, but marked. After 30 days for a weight."
+  >
+    <app-figure value="612 g">
+      <app-weight-age [measuredAt]="longAgo" />
+    </app-figure>
+  </app-pattern-cell>
+
+  <app-pattern-cell heading="9. Simulated" explains="Everything from the demo printer.">
+    <app-figure [value]="simulated">Simulated printer</app-figure>
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="10. Short"
+    explains="Too little is written as a shortage, never as a minus."
+  >
+    <app-figure isShort [value]="short">19 g free, plate 12 needs 35 g</app-figure>
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="11. A real 0"
+    explains="Only when it was measured, entered or counted."
+  >
+    <app-figure [value]="zero">Used up on 4 Jan</app-figure>
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="12. A difference"
+    explains="In words, so plus and minus can’t be misread."
+  >
+    <app-figure [value]="difference">than the 158 g on record</app-figure>
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="13. Made by the sample AI"
+    explains="Only with demo data. On every answer, suggestion and run, next to its text. Never left out."
+  >
+    <div class="col g12 items-start">
+      <app-sample-mark words="Sample answer, no real AI" />
+
+      <div class="row g8 wrap">
+        <app-tag-list [tags]="[]" [suggested]="['two halves']" />
+
+        <app-sample-mark />
+      </div>
+    </div>
+  </app-pattern-cell>
+</div>
+
+<div class="grid items-start gap-8 md:grid-cols-2">
+  <section class="col g12">
+    <h3 class="t2">Dates and times</h3>
+
+    <dl class="kv">
+      @for (moment of moments; track moment.label) {
+        <dt>{{ moment.label }}</dt>
+        <dd>
+          <app-time [value]="moment.value" [timeStyle]="moment.style" />
+        </dd>
+      }
+
+      <dt>Expected</dt>
+      <dd>
+        <app-time expected [value]="moments[3].value" />
+      </dd>
+    </dl>
+  </section>
+
+  <section class="col g12">
+    <h3 class="t2">Amounts</h3>
+
+    <dl class="kv">
+      @for (amount of amounts; track amount[0]) {
+        <dt>{{ amount[0] }}</dt>
+        <dd>{{ amount[1] }}</dd>
+      }
+    </dl>
+  </section>
+</div>

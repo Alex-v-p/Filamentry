@@ -15,7 +15,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
-from filamentry.ai import comparisons, detection_status, library_port, spool_fit
+from filamentry.ai import comparisons, detection_status, library_port, printer_clock, spool_fit
 from filamentry.ai.answers import (
     Answer,
     LibraryFilter,
@@ -29,7 +29,6 @@ from filamentry.ai.answers import (
     Tags,
     Term,
 )
-from filamentry.core.clock import utc_now
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import PlateQuery, PlateRequirement
 from filamentry.library import service as library
@@ -289,10 +288,8 @@ def print_status(session: Session, args: NoArgs, asked: Asked) -> Answer:
     for attempt in printer.active_attempts(session):
         frame = printer.latest_frame(session, attempt.printer_id)
         coverage = detection_status.coverage(session, attempt.attempt_id)
-        stale_after_s = detection_status.stale_after_s(session)
-        is_old = (
-            frame is not None and (utc_now() - frame.received_at).total_seconds() > stale_after_s
-        )
+        now = printer_clock.now_at(session, attempt.printer_id)
+        is_old = frame is not None and detection_status.is_stale(session, frame, now)
 
         if frame is None:
             gaps.append(

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from filamentry.core.jobs import Job, JobStatus
 from filamentry.imports.contracts import ImportStatus
 from filamentry.imports.parsing import reader
-from filamentry.imports.parsing.types import ParseRefused
+from filamentry.imports.parsing.types import ParseLimits, ParseRefused
 from tests.test_imports_support import (
     Importer,
     fake_reader,
@@ -93,6 +93,9 @@ def test_an_abandoned_working_folder_is_removed_and_a_running_one_stays(tmp_path
 
     long_ago = time.time() - 3600
     os.utime(abandoned, (long_ago, long_ago))
+    # The longest a read may take, which is more than one lease of its job.
+    a_long_read = time.time() - ParseLimits().timeout_s
+    os.utime(running, (a_long_read, a_long_read))
 
     reader.remove_abandoned_folders(tmp_path / "imports")
 

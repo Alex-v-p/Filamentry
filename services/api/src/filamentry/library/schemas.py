@@ -211,7 +211,7 @@ class BestRevision(BaseModel):
 
 class PrintOut(BaseModel):
     attempt_id: UUID | None
-    revision_id: UUID
+    revision_id: UUID | None  # None: not everything on the plate is known
     outcome: PrintOutcome
     copies: int | None
     copies_good: int | None
@@ -243,6 +243,7 @@ class ModelSummary(BaseModel):
     has_files: bool
     link_only: bool
     print_count: int
+    prints_with_unknown_contents: int  # part of ``print_count``
     last_print: PrintOut | None
     matched: dict[str, str]  # field -> the text that matched the search
     added_at: UtcInstant
@@ -309,13 +310,15 @@ class FitOut(BaseModel):
 
 
 class Copies(BaseModel):
-    """Simulated prints are left out. A total is null while some print is unchecked."""
+    """Simulated prints are left out. A total is null while some print is unchecked or unknown."""
 
     good: int | None
     failed: int | None
     confirmed_good: int
     confirmed_failed: int
     prints_without_counts: int
+    # Prints of this model where this revision may have been on the plate, but nobody knows.
+    prints_with_unknown_contents: int
     simulated_prints: int
 
 
@@ -386,6 +389,7 @@ class ModelDetail(BaseModel):
     parts: list[PartOut]
     archived_parts: list[ArchivedPart]
     files: list[FileOut]  # files of the whole model
+    prints_with_unknown_contents: list[PrintOut]  # beside the prints of each revision
     same_file_as: list[SameFile]
     added_at: UtcInstant
 

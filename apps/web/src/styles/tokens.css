@@ -1,6 +1,7 @@
 /* Theme tokens (docs/design/D0.md, "Tokens"). The only place with colour values. */
 
-:root {
+:root,
+[data-theme='light'] {
   --ground: #f3f4f2;
   --surface: #ffffff;
   --sunken: #e8eae7;
@@ -24,6 +25,7 @@
   --bad-bg: #f8e3e0;
   --hatch: repeating-linear-gradient(135deg, #8a918c 0 1.5px, transparent 1.5px 6px);
   --fil-ring: #767d78;
+  --flange: #ffffff;
   --pop: 0 1px 2px rgba(20, 24, 21, 0.08), 0 16px 40px rgba(20, 24, 21, 0.16);
   --r-s: 6px;
   --r-m: 10px;
@@ -32,7 +34,8 @@
   color-scheme: light;
 }
 
-:root[data-theme='dark'] {
+/* Also on a part of a page, to show both themes beside each other. */
+[data-theme='dark'] {
   --ground: #161917;
   --surface: #1f2321;
   --sunken: #7c817e;
@@ -41,7 +44,7 @@
   --hover: #292e2b;
   --selected: #343b37;
   --line: #343a36;
-  --line-strong: #7b847e;
+  --line-strong: #7f8882;
   --ink: #ecefec;
   --ink-2: #a9b1ab;
   --primary: #ecefec;
@@ -55,7 +58,8 @@
   --bad: #f2a097;
   --bad-bg: #41211d;
   --hatch: repeating-linear-gradient(135deg, #7b847e 0 1.5px, transparent 1.5px 6px);
-  --fil-ring: #a9b1ab;
+  --fil-ring: #d8deda;
+  --flange: #7c817e;
   --pop: 0 1px 2px rgba(0, 0, 0, 0.4), 0 16px 40px rgba(0, 0, 0, 0.5);
 
   color-scheme: dark;
@@ -86,6 +90,7 @@
   --color-bad: var(--bad);
   --color-bad-bg: var(--bad-bg);
   --color-fil-ring: var(--fil-ring);
+  --color-flange: var(--flange);
 
   --radius-*: initial;
   --radius-s: var(--r-s);

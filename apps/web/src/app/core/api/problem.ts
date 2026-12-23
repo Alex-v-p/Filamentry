@@ -1,5 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
 
+import type { components } from './generated/api';
+
+type ProblemBody = components['schemas']['Problem'];
+
 /**
  * - `problem`: the API answered and said why it refused.
  * - `offline`: this device has no network.
@@ -21,6 +25,7 @@ export interface ApiProblemDetails {
   fieldErrors?: readonly FieldProblem[];
   context?: Readonly<Record<string, unknown>>;
   correlationId?: string | null;
+  isAboutKey?: boolean;
 }
 
 const UNREACHABLE_DETAIL = 'The app cannot reach its server. Check the connection and try again.';
@@ -42,6 +47,12 @@ export class ApiProblem extends Error {
 
   readonly correlationId: string | null;
 
+  /**
+   * The server looked the request's `Idempotency-Key` up and this is its answer. False for every
+   * error that came before that, or that doesn't say so.
+   */
+  readonly isAboutKey: boolean;
+
   constructor(details: ApiProblemDetails) {
     super(details.detail);
 
@@ -53,6 +64,7 @@ export class ApiProblem extends Error {
     this.fieldErrors = details.fieldErrors ?? [];
     this.context = details.context ?? {};
     this.correlationId = details.correlationId ?? null;
+    this.isAboutKey = details.isAboutKey ?? false;
   }
 
   /** The request never got an answer, so it is not known whether a change was made. */
@@ -62,6 +74,14 @@ export class ApiProblem extends Error {
 
   fieldError(field: string): string | null {
     return this.fieldErrors.find((error) => error.field === field)?.message ?? null;
+  }
+
+  /** A problem that the API sent inside another answer; null when it isn't in the API's format. */
+  static fromBody(body: unknown): ApiProblem | null {
+    const problem = readBody(body);
+    const status = problem?.['status'];
+
+    return problem ? fromProblemBody(problem, typeof status === 'number' ? status : 0) : null;
   }
 
   static from(error: unknown): ApiProblem {
@@ -104,19 +124,11 @@ function fromHttpError(error: HttpErrorResponse): ApiProblem {
   }
 
   const body = readBody(error.error);
+  const correlationId = error.headers.get('X-Correlation-Id');
+  const problem = body && fromProblemBody(body, error.status, correlationId);
 
-  if (body && typeof body['code'] === 'string') {
-    return new ApiProblem({
-      kind: 'problem',
-      status: error.status,
-      code: body['code'],
-      detail: typeof body['detail'] === 'string' ? body['detail'] : UNEXPECTED_DETAIL,
-      fieldErrors: Array.isArray(body['errors']) ? (body['errors'] as FieldProblem[]) : [],
-      context: (body['context'] as Record<string, unknown> | undefined) ?? {},
-      correlationId:
-        (body['correlation_id'] as string | null | undefined) ??
-        error.headers.get('X-Correlation-Id'),
-    });
+  if (problem) {
+    return problem;
   }
 
   // A proxy that cannot reach the API answers with its own page.
@@ -129,8 +141,35 @@ function fromHttpError(error: HttpErrorResponse): ApiProblem {
     status: error.status,
     code: 'unexpected_response',
     detail: UNEXPECTED_DETAIL,
-    correlationId: error.headers.get('X-Correlation-Id'),
+    correlationId,
   });
+}
+
+/** Reads the API's own error format; null when there is no `code` in it. */
+function fromProblemBody(
+  body: Record<string, unknown>,
+  status: number,
+  correlationId: string | null = null,
+): ApiProblem | null {
+  if (typeof body['code'] !== 'string') {
+    return null;
+  }
+
+  return new ApiProblem({
+    kind: 'problem',
+    status,
+    code: body['code'],
+    detail: typeof body['detail'] === 'string' ? body['detail'] : UNEXPECTED_DETAIL,
+    fieldErrors: Array.isArray(body['errors']) ? (body['errors'] as FieldProblem[]) : [],
+    context: (body['context'] as Record<string, unknown> | undefined) ?? {},
+    correlationId: (body['correlation_id'] as string | null | undefined) ?? correlationId,
+    isAboutKey: readAboutKey(body),
+  });
+}
+
+/** The only place that knows the name of this field. Without it an error proves nothing. */
+function readAboutKey(body: Record<string, unknown>): boolean {
+  return (body as Partial<ProblemBody>).about_key === true;
 }
 
 /** Error bodies arrive parsed, as text, or as bytes when the request asked for a file. */

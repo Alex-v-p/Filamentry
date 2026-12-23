@@ -1,5 +1,6 @@
 """Camera pictures kept for a short while in the cache volume."""
 
+from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -11,6 +12,8 @@ EXTENSIONS = {
     "image/webp": ".webp",
     "image/svg+xml": ".svg",  # the synthetic replay
 }
+# What the detector looked at; trials have their own folder.
+EVIDENCE_FOLDER = "evidence"
 RASTER_TYPES = ("image/jpeg", "image/png", "image/webp")
 
 
@@ -47,3 +50,17 @@ def save(folder: str, name: UUID, media_type: str, data: bytes) -> str:
 
 def delete(relative: str) -> None:
     path_of(relative).unlink(missing_ok=True)
+
+
+def stored_before(folder: str, moment: datetime) -> list[str]:
+    """The pictures in this folder that were written before ``moment``, as relative paths."""
+    root = path_of(f"ai/{folder}")
+
+    if not root.is_dir():
+        return []
+
+    return [
+        f"ai/{folder}/{path.name}"
+        for path in root.iterdir()
+        if path.stat().st_mtime < moment.timestamp()
+    ]

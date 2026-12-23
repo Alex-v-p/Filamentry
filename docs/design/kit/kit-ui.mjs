@@ -8,7 +8,10 @@ export const dialog=(title,body,foot,w)=>`<div class="dialog" role="dialog" aria
 export const modal=(d)=>`<div class="veil" style="display:grid;place-items:center">${d}</div>`;
 export const sheet=(title,body,foot)=>`<div class="sheet" role="dialog" aria-modal="true" aria-label="${title}"><div class="bd"><div class="row sp"><h2 class="t2">${title}</h2>${ib('x','Close','quiet')}</div>${body}</div>${foot?`<div class="ft">${foot}</div>`:''}</div>`;
 export const sheetOver=s=>`<div class="veil"></div><div style="position:absolute;left:0;right:0;bottom:0">${s}</div>`;
-export const toast=(t,act,ic)=>`<div class="toast" role="status">${ic?i(ic):''}<span>${t}</span>${act?`<button type="button">${act}</button>`:''}</div>`;
+// ic 'warn' means something failed: it stays until closed, so it always has a close button
+export const toast=(t,act,ic)=>`<div class="toast" role="${ic==='warn'?'alert':'status'}">${ic?i(ic):''}<span>${t}</span>${act?`<button type="button">${act}</button>`:''}${ic==='warn'?`<button type="button" aria-label="Close" style="display:flex">${i('x')}</button>`:''}</div>`;
+// Mark on everything the sample AI made: answers, suggestions, runs
+export const sampleMark=(t='Sample')=>`<span class="st warn pill">${i('info')}${t}</span>`;
 export const toastOver=(t,act,ic,b=32)=>`<div style="position:absolute;left:0;right:0;bottom:${b}px;display:flex;justify-content:center;padding:0 16px">${toast(t,act,ic)}</div>`;
 export const banner=(k,ic,t,act)=>`<div class="banner ${k}" role="${k==='bad'?'alert':'status'}">${i(ic)}<span class="grow">${t}</span>${act||''}</div>`;
 export const tip=t=>`<span class="tip" role="tooltip">${t}</span>`;

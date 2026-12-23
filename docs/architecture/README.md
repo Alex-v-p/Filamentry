@@ -39,6 +39,9 @@ infra/                         reverse proxy and database helpers
 - Every meaningful change writes its activity event in the same transaction. Consequential requests carry an idempotency key.
 - Original files are stored by content hash and never modified. A module that uses stored bytes outside the library (a print photo) holds them with `library.service.hold_file`; whatever removes unused originals leaves those alone. Derived files live in a separate volume and can be rebuilt.
 - AI uses an OpenAI-compatible endpoint chosen in configuration, or the fake provider. There is no fallback between them.
+- Alerts are grouped by a key that names the problem, with at most one open incident per key. A print's end or possible failure stays one incident per print; an outage, temperature or "needs you" alert that returns within `FILAMENTRY_ALERTS_REOPEN_S` (10 minutes) reopens the same one.
+- An alert closes when the problem is seen to end (outages and temperature only after a period of good data), when the owner closes it, or when monitoring is paused. What the owner closed stays closed, except a planned visit that gets a new forecast.
+- One answer of a printer is limited in total time and size (`printer/bounded_http.py`), because one worker watches all printers.
 - The CC2 provider is off by default and labelled unverified until the owner has tested it on the real printer.
 
 ## Module layout
@@ -48,7 +51,7 @@ Every API module has the same files. `modules.py` already registers all of them,
 | File | Holds |
 | --- | --- |
 | `contracts.py` | Frozen dataclasses and enums other modules may import. No SQLAlchemy, no HTTP |
-| `service.py` | The public functions. Other modules import only `contracts` and `service` |
+| `service.py` | The public functions. Other modules import only `contracts` and `service`; the one exception is `activity/sentences.py`, with the helpers for wording history |
 | `models.py` | Its tables, named `<module>_…`. Private to the module |
 | `routes.py` | `router`, mounted at `/api/v1/<module>`; request and response schemas in `schemas.py` |
 | `jobs.py` | `register(registry)`: job handlers and loops for the worker |
@@ -61,7 +64,7 @@ planner → imports, spools, library, printer, alerts
 ai      → every module's service functions          alerts → (nobody)
 ```
 
-The library learns about prints because `printer` reports them (`library.service.record_prints`, which replaces everything about one attempt); it never asks the printer. A fit verdict given with a print goes the same way (`record_fit`); one from a simulated print stays on the attempt.
+The library learns about prints because `printer` reports them (`library.service.record_prints`, which replaces everything about one attempt); it never asks the printer. When not everything on the plate is known it is told that too (`unknown_contents`), so such a print never reads as "never printed". A fit verdict given with a print goes the same way (`record_fit`); one from a simulated print stays on the attempt.
 
 ## Shared contracts
 
@@ -74,14 +77,15 @@ The library learns about prints because `printer` reports them (`library.service
 | Unknown | `null`, never 0, "" or a default. Totals with an unknown part are unknown; say which part is missing | |
 | Origin of a value | `Provenance`: measured, manual, slicer, historical, predicted, observed, simulated. Stored beside the value | `core/signals.py` |
 | Live signals | `Reading`: value, `observed_at` and a state: fresh, stale, unknown, unavailable, unsupported, permission_denied. Stale keeps the last value; only fresh may look live | `core/signals.py` |
-| Errors | `application/problem+json` with a stable `code`, a readable `detail`, field `errors`, `context` and the correlation ID. Services raise a `DomainError`; routes build no error responses | `core/errors.py` |
+| Errors | `application/problem+json` with a stable `code`, a readable `detail`, field `errors`, `context`, `about_key` (see "Outcome of a save") and the correlation ID. Services raise a `DomainError`; routes build no error responses | `core/errors.py` |
 | Transactions | One per request (`SessionDep`), committed before the response is sent. Services never commit | `core/database.py` |
-| Repeated requests | Consequential requests carry `Idempotency-Key`; `run_once` returns the first result. The same key for a different request is a 409 | `core/idempotency.py` |
+| Repeated requests | Every request that creates or changes something carries `Idempotency-Key`; the key is looked up before everything except the session, and `run_once` returns the first result. Whatever can refuse a request because of the present state belongs inside `run_once`, so a repeat isn't refused. The same key for a different request is a 409. Exceptions stand with a reason in `tests/test_core_save_routes.py` | `core/idempotency.py` |
+| Saves without an answer | The page asks for the outcome by the key: done, refused, working or closed (below) | `core/idempotency.py` |
 | Repeated events | A natural key with a unique constraint (`finding_key`, `event_key`, `observation_key`), inserted with `ON CONFLICT DO NOTHING` | |
-| History | `activity.service.record(session, ActivityEvent(...))` in the same transaction. Actions are named `<thing>.<past tense>` (`spool.weighed`); `changes` is `{field: {from, to}}` | `activity/contracts.py` |
+| History | `activity.service.record(session, ActivityEvent(...))` in the same transaction, with the finished `sentence` as in `docs/design/D9.md`, "What is written down". Actions are named `<thing>.<past tense>` (`spool.weighed`); `changes` is `{field: {from, to, unit}}`, without a unit where there is none. Entries are never rewritten (see "History" below) | `activity/contracts.py`, `activity/sentences.py` |
 | Correlation | One UUID per logical task, in `X-Correlation-Id`, jobs, history and logs | `core/correlation.py` |
 | Two devices | Editable records use `VersionMixin`; an edit sends the `version` it read, and `check_version` answers 409 `changed_elsewhere` | `core/database.py` |
-| Jobs | At least once, with a lease, retries, cancellation and independent lanes (default, parsing, ask, detection, background). A handler is safe to run twice, uses short transactions and calls `checkpoint()` in long work. A `dedupe_key` merges requests while a job waits; a request during its run is done afterwards | `core/jobs.py` |
+| Jobs | At least once, with a lease, retries, cancellation and independent lanes (default, parsing, ask, detection, background). A handler is safe to run twice, uses short transactions and calls `checkpoint()` between the steps of long work, or `report_progress()` within one; a job that does neither for 30 minutes counts as hung and restarts the worker. The worker renews the lease beside the job, so another one takes over within about a minute after a kill, never earlier. Stops, kills and database outages cost no attempt. After an outage the job goes back in the queue as soon as the database answers. After 5 lost runs in a row (kills and outages) the job ends as stopped, not as failed work. A `dedupe_key` merges requests while a job waits; a request during its run is done afterwards | `core/jobs.py` |
 | Lists | `Page`: items, total, limit, offset | `core/pagination.py` |
 
 ## Models, parts and plates
@@ -95,7 +99,9 @@ model 1─n plate n─m revision (copies)  one plate can hold several parts, one
 - **Simple models** have one unnamed part, created with the model. The API marks them (`is_simple`) and no screen or message mentions parts.
 - **Revisions** belong to a part. A new revision of one part changes nothing for the others. Exactly one revision per part is **in use**: the one the owner chose, otherwise a confirmed fit, otherwise the newest that has not failed. Adding a revision without using it stores the current one as the owner's choice, so the new one never comes into use by itself. A model is proven when every needed part has a revision with a confirmed fit.
 - **Files** belong to one revision, or to the whole model (a slicer project with all parts).
-- **Plate contents** are revision + copies. Objects that match no part are listed as unassigned until the owner links them. A plate that holds a revision no longer in use "holds an older version": it cannot be planned until a new slice is attached or the owner allows the old version for that project. When nobody knows what is on a plate, its contents are "not set", never empty.
+- **Plate contents** are revision + copies. Objects that match no part are listed as unassigned until the owner links them. A plate that holds a revision no longer in use "holds an older version": it cannot be planned until a new slice is attached or the owner allows the old version for that project. When nobody knows what is on a plate, its contents are "not set", never empty. An attempt stores this as `contents_known`: false means that its contents list only what is known, possibly nothing, also when the file has objects that nobody linked yet. Such a print counts as unknown for its model and its project, never as 0 good copies.
+- **Which part an object is.** An import links an object by itself only when that is certain: the link it already had still fits its shape, or one group of objects can only be one part. Everything else is a parts question that keeps names and copies, whatever was answered before. A part can be proposed there, never applied. An answer about a new version or a new part doesn't say which objects are copies of one part.
+- **Late answers.** The newest upload decides what a project looks like, not the newest answer. A file whose project was changed by a later upload is stored as a further project beside it, and a revision it adds doesn't come into use by itself. A parts answer counts for every object that no later file linked or gave another shape, and settles the other questions about those objects.
 - **Results** are counted per part revision: good and failed copies per attempt. The completion form suggests all good after a success and none good after a failure; nothing is stored before the owner confirms. A good copy can be marked failed later: progress drops, grams stay. An attempt keeps the plate contents it was printed with.
 - **Progress** belongs to a print project (`planner`): needed = quantity × number of models (a test print is needed once per project, however many models it makes), and per part printed, failed, planned and to do. When a part gets a new revision, the owner chooses per project: keep the printed copies (they count) or print again (they stay in history). Test and optional parts never keep a project open; a test part can hold plates back through a fit gate.
 - **One project per copy.** A good copy counts in the project of its planned run only. Moving a spare to another project is an explicit action with history.
@@ -118,11 +124,23 @@ These records stay apart, because each can exist without the others:
 | Settlement | `spools` | The usage the owner confirmed for an attempt. Numbered; the latest counts |
 
 - **Reserving.** `ceil(grams × factor + fixed)` per plate and per colour channel (default 1.08 and 3 g). The factor, fixed grams and scope are stored on the schedule revision. The margin is never consumption. Accepting a plan reserves; what-if plans write nothing.
-- **Deducting.** Only when the owner confirms. Until then the reservation waits in full (`awaiting_settlement`).
+- **Deducting.** Only when the owner confirms. Until then the reservation waits in full (`awaiting_settlement`). The ledger is the source: a print shows the lines its settlement returned. Confirming the same lines again changes nothing and leaves no history; any other line (grams, spool, channel, origin, or the part used after a weigh-in) needs `corrects`, else 409 `already_settled`. Copies, outcome and notes can change without it.
 - **Weigh-ins are anchors.** Balance = the latest weigh-in + entries that took effect after it. Usage that ended before the weigh-in is history and does not change the balance. When the order is unclear, ask.
 - **Cost.** A spool has one optional purchase price. Changing it is a correction, so the cost of every print from that spool follows. No price, or no grams: unknown, never 0.
 - **Spool codes** (such as B-07) are never reused, also not after a spool is retired.
 - **Simulated prints** never change a real spool.
+
+## History
+
+An entry is never rewritten, so it stores its finished text, and nothing that can change later.
+
+- **The sentence** is made by the server when the entry is written, and stored as typed parts: text, a link to an item, a bold name, a suggested tag and an accepted tag. So is the line under it (`detail`). A module writes a template, `sentence=t"Weighed {spool}"`; what stands between the braces is data, never markup. A link holds the kind, the ID and the name of that moment, a spool always with its code, and is added to the items of the entry. The page adds only "Demo", the undo part and the time. Text that is too long is cut off, never refused.
+- **Stored too:** the action code, facts and old and new values (for filters, undo and tests; no text is made from them), a plain `summary` made from the parts for search, the linked items (kind, ID, name and spool code at that moment, and the item's own sentence and line for its own history where they differ), who (`owner`, `ai`, `app` for Filamentry, `connector` for the printer), when it happened, when it was recorded (always the real clock, `recorded_at`), the outcome, and `sample` for what came with the demo or the recording.
+- **Worked out on reading:** the topic (from the action and the target, `activity/topics.py`), the `result` (the outcome, or `undone` or `corrected`) and the undo state: `possible`, `undone` by an entry, or `impossible` with a reason code and, when a newer entry stands in the way, that entry. `not_offered` means that nothing about undo is shown.
+- **Undo rule.** The module that records an entry says whether it can be undone and which values must stay as they are (`UndoRule.depends_on`, such as `spool.anchor:<id>`). An entry that changes such a value names it in `ends_undo` with a reason. An undo changes those values too, without naming them: an entry can be undone while every value it depends on is still the one it left behind. Without a rule there is no undo.
+- **Undoing** is done by the module that owns the value, and adds an entry with `undoes_event_id`. It calls `activity.service.require_undoable` first, which refuses a second undo (409 `already_undone`) and one that came too late (409 `cannot_be_undone`), and compares the present value itself. An undo can be undone; the first entry can then be undone again. A better value for an earlier entry is a correction (`corrects_event_id`), not an undo. `activity.service.undo_text` gives the words ("Undid …", "Put back …"), and the entry is linked to the items of the first one.
+- **Not converted yet.** Some callers still give only a `summary`, which is stored as one plain text part. `tests/test_activity_sentences_registry.py` lists their actions; that list only gets shorter.
+- **Lists.** `GET /api/v1/activity` gives single entries, `/activity/groups` one group per request (correlation ID) with its steps, oldest first; a group matches when one step does. Repeating a filter parameter widens it, different parameters narrow.
 
 ## Changing the database or the API in parallel
 
@@ -132,6 +150,20 @@ These records stay apart, because each can exist without the others:
 ## Contracts between the API and the web app
 
 - **Session.** `GET /api/v1/auth/session` returns `{state: "setup_required" | "signed_out" | "signed_in", auth_enabled, expires_at, csrf_token}` and never fails when signed out. `POST /auth/setup {setup_token, password}`, `POST /auth/sign-in {password}`, `POST /auth/sign-out`, `POST /auth/change-password {current_password, new_password}` return the same shape, as does `POST /auth/sign-out-everywhere`. The answer also has `insecure_transport` and `insecure_cookie`, so the UI can explain a sign-in that cannot work over plain http. Failed attempts are delayed per client address (up to 30 s) and over all addresses together (after 20 failures, up to 5 s); there is no lockout and signed-in devices are not affected. The session is an `HttpOnly`, `SameSite=Strict` cookie; every request that changes something also sends `X-CSRF-Token`.
+- **Outcome of a save.** `POST /api/v1/system/saves/{key}/outcome` (signed in, with the CSRF token) says what happened to the request with that `Idempotency-Key`: `{state, result, problem}`. The page never works it out from the thing itself.
+  - `done`: saved; `result` is the stored answer. It can be empty or only an ID, so read the thing afresh.
+  - `refused`: `problem` is the refusal, as in an error answer.
+  - `working`: not finished yet; ask again. It can also mean that the key is just being looked up by another tab or request.
+  - `closed`: nothing was saved, and there is no refusal to show. It is also the answer after a 401, 403, 429 or 5xx under which nothing was stored, because those are not kept.
+  - A refusal ends the key at once, and so does `closed`: the key can never save anything after that. A late request gets 409 `request_closed`, and trying again needs a new key. The look-up still gives the reason.
+  - A mistake in a field (422) is kept too, with field names and messages but never the typed values, and never for the routes under `/auth`.
+  - Asking is not reading, it closes keys. During an upload, count the waiting time from the moment the last byte was sent; the server only knows about a request once it has all of it.
+  - Results and refusals are stored, so they hold no secrets. The sign-in, setup and password routes take no key and store neither.
+- **Error answers and the key.** `about_key` in every error answer says whether it settles the key of that request.
+  - `true`: nothing was saved under the key and nothing will be. For a refusal of the change itself (that is now kept with the key) and `request_closed`.
+  - `false`: the answer proves nothing about an earlier try, so keep the key and look it up. For 401, 403 without a valid CSRF token, 429, every 5xx, `idempotency_key_reused`, a refusal that could not be kept, and requests without a key.
+  - 500 `internal_error`: this try itself may have been stored, because an error can follow the commit. Never read it as "not saved".
+  - 503 `database_unavailable`: the database was away before this try stored anything. An outage during the commit is a 500.
 - **Preview mesh.** Binary glTF (GLB) made by `imports`: one named node per component, coordinates in the file's own units with Z up, and `asset.extras = {"unit": "mm" | null, "up": "z", "simplified": bool}`. Served by the library at `/api/v1/library/files/{stored_file_id}/preview` and `/thumbnail` with an `ETag`; 404 with code `preview_not_ready`, `preview_failed` or `not_found`.
 - **Uploads.** Routes that take files are named `/api/v1/<module>/uploads…`. Only those accept large bodies; the proxy limits all others to 1 MB.
 - **Live data.** The browser polls the API's stored observations; it never talks to a printer and never multiplies printer sessions. Camera pictures come from `/api/v1/printer/printers/{id}/camera/frame`, with the server's receipt time in `X-Received-At`; 503 with code `camera_unavailable`, 404 with code `camera_unsupported`.

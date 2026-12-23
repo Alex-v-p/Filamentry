@@ -179,6 +179,7 @@ def upgrade() -> None:
         sa.Column("closed_by_owner", sa.Boolean(), nullable=False),
         sa.Column("reported_to_library", sa.Boolean(), nullable=False),
         sa.Column("merged_into_id", sa.Uuid(), nullable=True),
+        sa.Column("contents_known", sa.Boolean(), nullable=False),
         sa.Column("notes", sa.Text(), nullable=True),
         sa.Column("usage_confirmed", sa.Boolean(), nullable=False),
         sa.Column("settlement_complete", sa.Boolean(), nullable=False),

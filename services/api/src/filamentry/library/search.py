@@ -203,19 +203,16 @@ def lexical_ranking(session: Session, text: str, among: Select[Any]) -> list[Ran
 
 def _has_print(*conditions: ColumnElement[bool]) -> ColumnElement[bool]:
     return exists(
-        select(PrintRecord.id)
-        .join(Revision, Revision.id == PrintRecord.revision_id)
-        .join(Part, Part.id == Revision.part_id)
-        .where(Part.model_id == Model.id, PrintRecord.simulated.is_(False), *conditions)
+        select(PrintRecord.id).where(
+            PrintRecord.model_id == Model.id, PrintRecord.simulated.is_(False), *conditions
+        )
     )
 
 
 def last_outcome_column() -> ColumnElement[str]:
     return (
         select(PrintRecord.outcome)
-        .join(Revision, Revision.id == PrintRecord.revision_id)
-        .join(Part, Part.id == Revision.part_id)
-        .where(Part.model_id == Model.id, PrintRecord.simulated.is_(False))
+        .where(PrintRecord.model_id == Model.id, PrintRecord.simulated.is_(False))
         .order_by(PrintRecord.finished_at.desc().nulls_last(), PrintRecord.id.desc())
         .limit(1)
         .correlate(Model)

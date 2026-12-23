@@ -1,7 +1,9 @@
 import { Routes } from '@angular/router';
 
+import { guardPages } from '../../core/shell/guard-pages';
+
 /** The shared pieces in all their states. Registered in development builds only. */
-export const patternRoutes: Routes = [
+export const patternRoutes: Routes = guardPages([
   {
     path: 'shell',
     loadComponent: () => import('./shell-patterns').then((module) => module.ShellPatterns),
@@ -18,4 +20,4 @@ export const patternRoutes: Routes = [
     path: 'lists',
     loadComponent: () => import('./lists-patterns').then((module) => module.ListsPatterns),
   },
-];
+]);

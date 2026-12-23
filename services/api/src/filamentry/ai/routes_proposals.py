@@ -82,8 +82,17 @@ def reject_proposal(
 
 
 @router.post("/proposals/{proposal_id}/undo")
-def undo_proposal(proposal_id: UUID, session: SessionDep, actor: OwnerDep) -> ProposalOut:
-    return ProposalOut.model_validate(proposals.undo(session, actor, proposal_id))
+def undo_proposal(
+    proposal_id: UUID, session: SessionDep, actor: OwnerDep, key: IdempotencyKey
+) -> ProposalOut:
+    return run_once(
+        session,
+        scope=f"ai.undo:{proposal_id}",
+        key=key,
+        request={},
+        result_type=ProposalOut,
+        operation=lambda: ProposalOut.model_validate(proposals.undo(session, actor, proposal_id)),
+    )
 
 
 def _one_decision(session: Session, actor: Actor, decision: Decision) -> DecisionResult:

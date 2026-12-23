@@ -18,7 +18,10 @@ export interface ResourceOptions<Params, Data> {
   params: () => Params | undefined;
   load: (params: Params) => Observable<Data>;
   isEmpty?: (data: Data) => boolean;
-  /** Show the earlier answer while a different one loads, such as the next page of a list. */
+  /**
+   * Show the earlier answer while a different one loads, and keep it when that one fails, such as
+   * the next page of a list.
+   */
   keepPrevious?: boolean;
 }
 
@@ -33,6 +36,8 @@ export interface Resource<Data> {
   /** The data shown answers earlier parameters. */
   readonly outdated: Signal<boolean>;
   readonly ageSeconds: Signal<number | null>;
+  /** When the data shown was loaded, in milliseconds since 1970. */
+  readonly updatedAt: Signal<number | null>;
   reload(): void;
   /**
    * For the answer of a write, so that no extra read is needed. Call before saving: the returned
@@ -110,9 +115,10 @@ export function createResource<Params, Data>(
         const problem = ApiProblem.from(error);
 
         state.update((previous) => {
-          // Old data may stay for a failed refresh of the same thing, not for something that is
-          // gone and not as the answer to other parameters.
-          const keep = previous.dataKey === key && problem.status !== 404;
+          // Old data may stay for a failed refresh of the same thing, and in a list for a failed
+          // change of page, filter or sort. Never for something that is gone.
+          const isSameThing = previous.dataKey === key;
+          const keep = (isSameThing || options.keepPrevious === true) && problem.status !== 404;
 
           return {
             data: keep ? previous.data : undefined,
@@ -145,8 +151,25 @@ export function createResource<Params, Data>(
 
       const key = JSON.stringify(params);
 
-      if (key !== current?.key) {
-        current = { params, key };
+      if (key === current?.key) {
+        return;
+      }
+
+      current = { params, key };
+
+      const { dataKey, requestedKey, problem } = state();
+      const isUndoingFailedChange = problem !== null && dataKey === key && requestedKey !== key;
+
+      if (isUndoingFailedChange) {
+        // The data shown already answers these parameters, so nothing is loaded again.
+        cancel();
+        state.update((previous) => ({
+          ...previous,
+          requestedKey: key,
+          problem: null,
+          busy: false,
+        }));
+      } else {
         start();
       }
     });
@@ -194,6 +217,7 @@ export function createResource<Params, Data>(
 
       return updatedAt === null ? null : Math.max(0, Math.floor((clock.now() - updatedAt) / 1000));
     }),
+    updatedAt: computed(() => state().updatedAt),
     reload: start,
     setter: () => {
       const key = current?.key;

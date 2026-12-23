@@ -1,0 +1,49 @@
+<header class="ph-top sm:!pr-4 sm:!pl-6">
+  @if (!isMain()) {
+    <a class="btn quiet icon -ml-3" [routerLink]="backTarget()" aria-label="Back">
+      <app-icon name="left" />
+    </a>
+  }
+
+  @if (!page().hideBarTitle) {
+    <h1 data-page-title class="grow" [class]="!isMain() ? 't3' : page().smallTitle ? 't2' : 't1'">
+      {{ page().title }}
+    </h1>
+  } @else {
+    <span class="grow"></span>
+  }
+
+  @if (showsSearch()) {
+    <button
+      type="button"
+      class="btn quiet icon"
+      aria-label="Search"
+      (click)="searchRequested.emit()"
+    >
+      <app-icon name="search" />
+    </button>
+  }
+
+  @for (action of page().actions ?? []; track action.label) {
+    @if (action.link && !isUnavailable(action)) {
+      <a class="btn quiet icon" [routerLink]="action.link" [attr.aria-label]="action.label">
+        <app-icon [name]="action.icon" />
+      </a>
+    } @else {
+      <button
+        type="button"
+        class="btn quiet icon"
+        [attr.aria-label]="action.label"
+        [attr.aria-disabled]="isUnavailable(action) || null"
+        [attr.aria-describedby]="isUnavailable(action) ? reasonId : null"
+        (click)="run(action, $event)"
+      >
+        <app-icon [name]="action.icon" />
+      </button>
+    }
+  }
+
+  @if (showsBell()) {
+    <app-alerts-bell [count]="alerts()" [mutedFailures]="mutedFailures()" />
+  }
+</header>

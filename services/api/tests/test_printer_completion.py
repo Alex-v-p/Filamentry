@@ -179,7 +179,7 @@ def test_an_attempt_keeps_the_contents_it_was_printed_with(
     ]
 
 
-def test_unknown_plate_contents_report_nothing(client: TestClient, others: Others) -> None:
+def test_unknown_plate_contents_are_reported_as_unknown(client: TestClient, others: Others) -> None:
     plate = others.add_plate((uuid4(), 2), grams=("41.71",))
     others.plates[plate] = replace(others.plates[plate], contents_known=False)
     attempt = _log(client, plate_id=str(plate))
@@ -188,6 +188,11 @@ def test_unknown_plate_contents_report_nothing(client: TestClient, others: Other
 
     assert attempt["contents"] == []
     assert others.facts[UUID(attempt["id"])] == []
+    unknown = others.unknown_contents[UUID(attempt["id"])]
+    assert (unknown.model_id, unknown.plate_grams) == (
+        others.plates[plate].model_id,
+        Decimal("41.71"),
+    )
 
 
 def test_a_shared_plate_has_only_a_total(client: TestClient, others: Others) -> None:

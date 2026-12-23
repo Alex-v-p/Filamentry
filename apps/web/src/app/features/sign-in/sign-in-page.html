@@ -1,0 +1,38 @@
+<main>
+  @if (cannotWorkHere()) {
+    <!-- "Open the https address" joins when the API gives that address, "How to set this up" when
+         the guide exists. -->
+    <app-problem-block
+      class="panel p-6"
+      [level]="1"
+      icon="lock"
+      heading="Use the secure address"
+      text="You opened Filamentry with http. Your sign-in can’t be kept safely this way, so signing in is off."
+    />
+  } @else {
+    <form class="panel col g16 p-6" (submit)="signIn($event, password.value)">
+      <h1 class="t2">Sign in</h1>
+
+      <div class="field">
+        <label for="password">Password</label>
+
+        <input
+          #password
+          id="password"
+          class="input"
+          type="password"
+          autocomplete="current-password"
+          required
+        />
+      </div>
+
+      @if (error(); as message) {
+        <p class="err-t" role="alert">{{ message }}</p>
+      }
+
+      <button appButton type="submit" kind="primary" [busy]="busy()" [busyText]="null">
+        Sign in
+      </button>
+    </form>
+  }
+</main>

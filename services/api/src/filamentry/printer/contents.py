@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import PlateRequirement
-from filamentry.printer.models import AttemptContentRow
+from filamentry.printer.models import Attempt, AttemptContentRow
 
 
 def contents_of(session: Session, attempt_id: UUID) -> list[AttemptContentRow]:
@@ -21,14 +21,22 @@ def contents_of(session: Session, attempt_id: UUID) -> list[AttemptContentRow]:
 
 
 def replace_contents(
-    session: Session, attempt_id: UUID, copies: dict[UUID, int], *, keep_results: bool = False
+    session: Session,
+    attempt: Attempt,
+    copies: dict[UUID, int],
+    *,
+    known: bool,
+    keep_results: bool = False,
 ) -> None:
-    """``keep_results`` keeps what the owner said about a part, as far as it still fits."""
-    previous = {row.revision_id: row for row in contents_of(session, attempt_id)}
+    """``known`` False: ``copies`` is not all of it, or nobody knows what was on the plate.
+
+    ``keep_results`` keeps what the owner said about a part, as far as it still fits.
+    """
+    previous = {row.revision_id: row for row in contents_of(session, attempt.id)}
     rows = []
 
     for revision_id, count in copies.items():
-        row = AttemptContentRow(attempt_id=attempt_id, revision_id=revision_id, copies=count)
+        row = AttemptContentRow(attempt_id=attempt.id, revision_id=revision_id, copies=count)
         old = previous.get(revision_id) if keep_results else None
 
         if old is not None and (old.good or 0) + (old.failed or 0) <= count:
@@ -41,6 +49,7 @@ def replace_contents(
     for old in previous.values():
         session.delete(old)
 
+    attempt.contents_known = known
     session.flush()
     session.add_all(rows)
     session.flush()

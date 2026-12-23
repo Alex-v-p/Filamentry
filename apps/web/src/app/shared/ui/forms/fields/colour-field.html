@@ -1,0 +1,90 @@
+<div class="flex flex-col gap-4">
+  <div
+    class="grid grid-cols-4 gap-1"
+    role="radiogroup"
+    [attr.aria-label]="label()"
+    [attr.aria-describedby]="describedBy()"
+  >
+    @for (choice of choices; track $index; let index = $index) {
+      <button
+        #choice
+        type="button"
+        role="radio"
+        class="flex min-h-15 flex-col items-center gap-1 rounded-m border-2 px-0.5 py-2"
+        [class]="index === chosenIndex() ? 'border-ink' : 'border-transparent hover:bg-hover'"
+        [tabIndex]="index === (chosenIndex() < 0 ? 0 : chosenIndex()) ? 0 : -1"
+        [attr.aria-checked]="index === chosenIndex()"
+        [attr.aria-disabled]="isLocked() || null"
+        (click)="choose(index)"
+        (keydown)="move($event, index)"
+        (blur)="touch.emit()"
+      >
+        <app-colour-swatch [hex]="choice?.hex ?? null" />
+        <span class="s">{{ choice?.name ?? 'Unknown' }}</span>
+      </button>
+    }
+  </div>
+
+  <div class="grid grid-cols-2 gap-3" (focusout)="onFocusOut($event)">
+    <div class="field min-w-0">
+      <label [attr.for]="id + '-name'">Name</label>
+
+      <div
+        class="input gap-2"
+        [class]="nameError() ? 'err border-bad' : isLocked() ? boxClass() : ''"
+      >
+        <input
+          #nameInput
+          type="text"
+          autocomplete="off"
+          [id]="id + '-name'"
+          [value]="typed().name"
+          [readOnly]="isLocked()"
+          [attr.aria-disabled]="isLocked() || null"
+          [attr.aria-invalid]="nameError() ? true : null"
+          [attr.aria-describedby]="nameError() ? id + '-name-text' : null"
+          (input)="typed.set({ name: nameInput.value, code: typed().code })"
+        />
+      </div>
+
+      @if (nameError()) {
+        <app-error-text [id]="id + '-name-text'">{{ nameError() }}</app-error-text>
+      }
+    </div>
+
+    <div class="field min-w-0">
+      <label [attr.for]="id + '-code'">Colour code</label>
+
+      <div
+        class="input gap-2"
+        [class]="codeError() ? 'err border-bad' : isLocked() ? boxClass() : ''"
+      >
+        <app-colour-swatch [size]="20" [hex]="typedHex()" [solid]="typed().code.trim() !== ''" />
+
+        <input
+          #codeInput
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          [id]="id + '-code'"
+          [value]="typed().code"
+          [readOnly]="isLocked()"
+          [attr.aria-disabled]="isLocked() || null"
+          [attr.aria-invalid]="codeError() ? true : null"
+          [attr.aria-describedby]="codeError() ? id + '-code-text' : null"
+          (input)="typed.set({ name: typed().name, code: codeInput.value })"
+        />
+      </div>
+
+      @if (codeError()) {
+        <app-error-text [id]="id + '-code-text'">{{ codeError() }}</app-error-text>
+      }
+    </div>
+  </div>
+
+  @if (shownError() && !nameError() && !codeError()) {
+    <app-error-text [id]="textId">{{ shownError() }}</app-error-text>
+  } @else if (!shownError() && text()) {
+    <span class="s m" [id]="textId">{{ text() }}</span>
+  }
+</div>
