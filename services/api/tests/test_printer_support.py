@@ -341,6 +341,7 @@ def others(monkeypatch: pytest.MonkeyPatch) -> Others:
     monkeypatch.setattr(
         library, "record_fit", lambda session, actor, note, **_: fake.fits.append(note)
     )
+    monkeypatch.setattr(library, "values_changed_by_fit", lambda session, note: {})
 
     return fake
 
