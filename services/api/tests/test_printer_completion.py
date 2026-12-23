@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from filamentry.imports.contracts import MatchCandidate
 from filamentry.printer.contracts import PrinterStatus
+from filamentry.printer.models import Attempt
 from tests.test_printer_support import (
     Bench,
     Others,
@@ -312,3 +313,180 @@ def test_a_photo_is_kept_and_must_be_a_picture(client: TestClient, others: Other
     assert saved.json()["has_photo"]
     photo = client.get(f"{ATTEMPTS}/{attempt['id']}/photo")
     assert photo.headers["content-type"] == "image/png"
+
+
+def test_accepting_estimates_keeps_what_was_already_counted(
+    client: TestClient, bench: Bench, others: Others
+) -> None:
+    plate = others.add_plate((uuid4(), 2), grams=("41.71",))
+    others.candidates = [_candidate(plate, exact=True)]
+    others.slots = {1: uuid4()}
+    bench.see(look(0))
+    bench.see(look(60, PrinterStatus.FINISHED, progress=100))
+    attempt = client.get(ATTEMPTS).json()["items"][0]
+    _confirm(client, attempt, contents=_counts(attempt, 1, 1))
+
+    result = client.post(f"{ATTEMPTS}/accept-estimates", headers=_key()).json()
+
+    assert result["accepted"] == [attempt["id"]]
+    saved = client.get(f"{ATTEMPTS}/{attempt['id']}").json()["contents"][0]
+    assert (saved["good"], saved["failed"]) == (1, 1)
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({"estimate_stale": True}, "estimate_outdated"),
+        ({"estimate_provenance": None}, "estimate_incomplete"),
+    ],
+)
+def test_a_doubtful_estimate_is_not_accepted_for_the_owner(
+    client: TestClient, bench: Bench, others: Others, change: dict[str, Any], reason: str
+) -> None:
+    plate = others.add_plate((uuid4(), 2), grams=("41.71",))
+    others.plates[plate] = replace(others.plates[plate], **change)
+    others.candidates = [_candidate(plate, exact=True)]
+    others.slots = {1: uuid4()}
+    bench.see(look(0))
+    bench.see(look(60, PrinterStatus.FINISHED, progress=100))
+
+    result = client.post(f"{ATTEMPTS}/accept-estimates", headers=_key()).json()
+
+    assert [item["reason"] for item in result["skipped"]] == [reason]
+    assert others.settlements == []
+
+
+def test_undoing_the_match_of_a_logged_print_releases_its_planned_run(
+    client: TestClient, others: Others
+) -> None:
+    plate = others.add_plate((uuid4(), 1), grams=("15",))
+    run = uuid4()
+    attempt = _log(client, plate_id=str(plate), planned_run_id=str(run))
+
+    undone = client.post(
+        f"{ATTEMPTS}/{attempt['id']}/match/undo", json={"version": attempt["version"]}
+    ).json()
+
+    assert undone["planned_run_id"] is None
+    assert others.unlinked == [(UUID(attempt["id"]), run)]
+
+
+def test_a_print_logged_by_name_can_release_its_planned_run(
+    client: TestClient, others: Others
+) -> None:
+    run = uuid4()
+    attempt = _log(client, name="Clip", planned_run_id=str(run))
+
+    client.post(f"{ATTEMPTS}/{attempt['id']}/match/undo", json={"version": attempt["version"]})
+
+    assert others.unlinked == [(UUID(attempt["id"]), run)]
+
+
+def test_matching_another_plate_releases_the_planned_run(
+    client: TestClient, others: Others
+) -> None:
+    first = others.add_plate((uuid4(), 1), grams=("15",))
+    second = others.add_plate((uuid4(), 1), grams=("5",))
+    run = uuid4()
+    attempt = _log(client, plate_id=str(first), planned_run_id=str(run))
+
+    moved = client.put(
+        f"{ATTEMPTS}/{attempt['id']}/match",
+        json={"version": attempt["version"], "plate_id": str(second)},
+    ).json()
+
+    assert moved["planned_run_id"] is None
+    assert others.unlinked == [(UUID(attempt["id"]), run)]
+
+
+def _log_beside_the_observed_print(client: TestClient, **body: Any) -> dict[str, Any]:
+    printer = client.get("/api/v1/printer/printers").json()["items"][0]
+
+    return _log(
+        client,
+        name="Bracket",
+        printer_id=printer["id"],
+        started_at=look(0).observed_at.isoformat(),
+        ended_at=look(600).observed_at.isoformat(),
+        **body,
+    )
+
+
+def _merge(client: TestClient, survivor_id: str, other_id: str) -> dict[str, Any]:
+    survivor = client.get(f"{ATTEMPTS}/{survivor_id}").json()
+    response = client.post(
+        f"{ATTEMPTS}/{survivor_id}/merge",
+        json={"version": survivor["version"], "other_attempt_id": other_id},
+    )
+    assert response.status_code == 200, response.text
+
+    merged: dict[str, Any] = response.json()
+
+    return merged
+
+
+def test_the_planned_run_of_a_merged_print_can_still_be_released(
+    client: TestClient, bench: Bench, others: Others
+) -> None:
+    plate = others.add_plate((uuid4(), 1), grams=("15",))
+    run = uuid4()
+    bench.see(look(0))
+    bench.see(look(600, PrinterStatus.FINISHED, progress=100))
+    observed = client.get(ATTEMPTS).json()["items"][0]
+    manual = _log_beside_the_observed_print(client, plate_id=str(plate), planned_run_id=str(run))
+    merged = _merge(client, manual["id"], observed["id"])
+    others.unlinked.clear()
+
+    client.post(f"{ATTEMPTS}/{merged['id']}/match/undo", json={"version": merged["version"]})
+
+    assert others.unlinked == [(UUID(merged["id"]), run)]
+
+
+def test_merging_loses_nothing_the_owner_recorded(
+    client: TestClient, bench: Bench, others: Others
+) -> None:
+    plate = others.add_plate((uuid4(), 2), grams=("41.71",))
+    bench.see(look(0))
+    bench.see(look(600, PrinterStatus.FINISHED, progress=100))
+    observed = client.get(ATTEMPTS).json()["items"][0]
+    manual = _log_beside_the_observed_print(client, plate_id=str(plate))
+    counted = _confirm(client, manual, contents=_counts(manual, 2, 0), elapsed_s=580).json()
+    client.put(
+        f"/api/v1/printer/uploads/attempts/{manual['id']}/photo",
+        data={"version": str(counted["version"])},
+        files={"photo": ("a.png", BytesIO(b"\x89PNG\r\n\x1a\nsynthetic"))},
+    )
+    # The printer's own record has no duration here, so the owner's must survive.
+    with bench.factory.begin() as session:
+        session.get_one(Attempt, UUID(observed["id"])).elapsed_s = None
+
+    merged = _merge(client, manual["id"], observed["id"])
+
+    assert merged["id"] == observed["id"]
+    assert merged["contents"][0]["good"] == 2
+    assert merged["has_photo"] and merged["elapsed_s"] == 580
+    assert others.facts[UUID(manual["id"])] == []
+    (fact,) = others.facts[UUID(merged["id"])]
+    assert (fact.copies_good, fact.duration_s) == (2, 580)
+
+
+def test_when_the_owner_says_it_ended_is_not_how_long_it_took(
+    client: TestClient, others: Others
+) -> None:
+    attempt = _log(client, name="Bracket", status="started")
+
+    assert _confirm(client, attempt, outcome="succeeded").json()["elapsed_s"] is None
+
+
+def test_absurd_input_is_refused(client: TestClient, others: Others) -> None:
+    attempt = _log(client, name="Clip")
+    mistyped = {
+        "status": "finished",
+        "name": "Clip",
+        "started_at": "0202-01-01T10:00:00Z",
+        "ended_at": "2026-01-01T10:00:00Z",
+    }
+
+    assert client.post(ATTEMPTS, json=mistyped, headers=_key()).status_code == 422
+    assert _confirm(client, attempt, elapsed_s=2**40).status_code == 422
+    assert _confirm(client, attempt, lines=[_line(uuid4(), "1", channel=-1)]).status_code == 422

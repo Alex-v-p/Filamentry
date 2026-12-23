@@ -12,7 +12,7 @@ from filamentry.core.errors import InvalidInputError, NotFoundError
 from filamentry.core.idempotency import IdempotencyKey, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.library import service as library
-from filamentry.printer import attempts, completion, matching, views
+from filamentry.printer import attempts, completion, matching, merging, views
 from filamentry.printer.contracts import AttemptState
 from filamentry.printer.schemas import (
     AcceptEstimatesResult,
@@ -221,7 +221,7 @@ def confirm_attempt(
 def merge_attempts(
     session: SessionDep, actor: OwnerDep, attempt_id: UUID, request: MergeRequest
 ) -> AttemptView:
-    survivor = attempts.merge(session, actor, attempt_id, request.other_attempt_id, request.version)
+    survivor = merging.merge(session, actor, attempt_id, request.other_attempt_id, request.version)
 
     return _view(session, survivor.id)
 

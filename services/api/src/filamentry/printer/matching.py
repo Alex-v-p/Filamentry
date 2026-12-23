@@ -106,9 +106,6 @@ def _end_active_match(session: Session, attempt: Attempt) -> Match | None:
     match.undone_at = utc_now()
     session.flush()
 
-    if match.planned_run_id is not None and match.planned_run_id == attempt.planned_run_id:
-        unlink_run(session, attempt)
-
     return match
 
 
@@ -136,11 +133,13 @@ def apply_match(
     if current is not None and is_same_answer:
         if planned_run_id is not None:
             link_run(session, attempt, planned_run_id)
-            current.planned_run_id = planned_run_id
         return
 
     plate = None if plate_id is None else plate_of(session, plate_id)
-    _end_active_match(session, attempt)
+    # A planned run belongs to the answer it was linked under: a new answer releases it.
+    if _end_active_match(session, attempt) is not None and attempt.planned_run_id != planned_run_id:
+        unlink_run(session, attempt)
+
     session.add(
         Match(
             attempt_id=attempt.id,
@@ -148,7 +147,6 @@ def apply_match(
             method=method,
             evidence=evidence or {},
             confirmed_by="app" if actor == APP else "owner",
-            planned_run_id=planned_run_id,
         )
     )
     attempt.plate_id = plate_id
@@ -186,11 +184,14 @@ def apply_match(
 
 
 def undo_match(session: Session, actor: Actor, attempt: Attempt) -> None:
+    """Also releases the planned run, which a print logged by name can have without a match."""
     match = _end_active_match(session, attempt)
 
-    if match is None:
+    if match is None and attempt.planned_run_id is None:
         return
 
+    previous_plate_id = None if match is None else match.plate_id
+    unlink_run(session, attempt)
     attempt.plate_id = None
     replace_contents(session, attempt.id, {})
     facts.report_again(session, attempt)
@@ -204,7 +205,10 @@ def undo_match(session: Session, actor: Actor, attempt: Attempt) -> None:
             target_label=attempt.label,
             summary="Undid the match of a print.",
             changes={
-                "plate_id": {"from": str(match.plate_id) if match.plate_id else None, "to": None}
+                "plate_id": {
+                    "from": str(previous_plate_id) if previous_plate_id else None,
+                    "to": None,
+                }
             },
         ),
     )

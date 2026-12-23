@@ -202,6 +202,7 @@ class Bench:
         with self.factory.begin() as session:
             for row in session.scalars(select(Printer)):
                 row.retry_after = None
+                row.camera_retry_after = None
 
         self.loop.run(self.factory)
 
@@ -228,6 +229,7 @@ class Others:
     settlements: list[Settlement] = field(default_factory=list)
     awaiting: list[UUID] = field(default_factory=list)
     linked: list[tuple[UUID, UUID]] = field(default_factory=list)
+    unlinked: list[tuple[UUID, UUID]] = field(default_factory=list)
     facts: dict[UUID, list[Any]] = field(default_factory=dict)
 
     def add_plate(self, *revisions: tuple[UUID, int], grams: tuple[str | None, ...]) -> UUID:
@@ -304,7 +306,9 @@ def others(monkeypatch: pytest.MonkeyPatch) -> Others:
     monkeypatch.setattr(
         spools, "link_run", lambda session, attempt, run: fake.linked.append((attempt, run))
     )
-    monkeypatch.setattr(spools, "unlink_run", lambda session, attempt, run: None)
+    monkeypatch.setattr(
+        spools, "unlink_run", lambda session, attempt, run: fake.unlinked.append((attempt, run))
+    )
     monkeypatch.setattr(
         library,
         "record_prints",

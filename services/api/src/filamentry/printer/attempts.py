@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import BinaryIO
 from uuid import UUID
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
@@ -19,7 +19,7 @@ from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contents import contents_of, replace_contents
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
 from filamentry.printer.models import Attempt
-from filamentry.spools import service as spools
+from filamentry.printer.schemas import MAX_ELAPSED_S
 
 _PHOTO_SIGNATURES = {
     b"\xff\xd8\xff": "image/jpeg",
@@ -69,6 +69,12 @@ def _check_times(new: NewAttempt) -> None:
 
     if new.started_at and new.ended_at and new.ended_at < new.started_at:
         raise InvalidInputError("The print cannot end before it started.")
+
+    # A mistyped year, for example. A running print is measured up to now.
+    ended_at = new.ended_at or (utc_now() if new.state is AttemptState.RUNNING else None)
+
+    if new.started_at and ended_at and (ended_at - new.started_at).total_seconds() > MAX_ELAPSED_S:
+        raise InvalidInputError("Check the times: that print would have taken over a month.")
 
 
 def log(session: Session, actor: Actor, new: NewAttempt) -> Attempt:
@@ -186,141 +192,6 @@ def edit_contents(
     )
 
     return attempt
-
-
-def _interval(attempt: Attempt) -> tuple[datetime, datetime] | None:
-    start = attempt.started_at or attempt.ended_after or attempt.ended_by
-
-    if start is None:
-        return None
-
-    return start, attempt.ended_by or utc_now()
-
-
-def _may_be_one_print(first: Attempt, second: Attempt) -> bool:
-    origins = {first.origin, second.origin}
-    observed = [item for item in (first, second) if item.observed_job_id is not None]
-
-    if origins - {AttemptOrigin.OBSERVED, AttemptOrigin.MANUAL} or len(observed) != 1:
-        return False
-
-    if first.simulated != second.simulated:
-        return False
-
-    for name in ("printer_id", "plate_id", "planned_run_id"):
-        values = {getattr(first, name), getattr(second, name)} - {None}
-
-        if len(values) > 1:
-            return False
-
-    if first.usage_confirmed and second.usage_confirmed:
-        return False
-
-    times = _interval(first)
-    other = _interval(second)
-
-    if times is None or other is None:
-        return False
-
-    return times[0] <= other[1] and other[0] <= times[1]
-
-
-def merge_candidates(session: Session, attempt: Attempt) -> list[UUID]:
-    """Attempts that may describe the same print. Only the owner merges them."""
-    opposite = (
-        Attempt.observed_job_id.is_(None)
-        if attempt.observed_job_id is not None
-        else Attempt.observed_job_id.is_not(None)
-    )
-    others = session.scalars(
-        select(Attempt).where(
-            opposite,
-            Attempt.id != attempt.id,
-            Attempt.merged_into_id.is_(None),
-            Attempt.origin != AttemptOrigin.IMPORTED,
-            or_(Attempt.printer_id == attempt.printer_id, Attempt.printer_id.is_(None))
-            if attempt.printer_id is not None
-            else Attempt.id.is_not(None),
-        )
-    )
-
-    return [other.id for other in others if _may_be_one_print(attempt, other)]
-
-
-def merge(
-    session: Session, actor: Actor, attempt_id: UUID, other_id: UUID, version: int
-) -> Attempt:
-    """Makes one attempt of a hand-logged and an observed one. The confirmed one survives."""
-    attempt = for_edit(session, attempt_id, version)
-    other = get_attempt(session, other_id, lock=True)
-
-    if not _may_be_one_print(attempt, other):
-        raise ConflictError("These two cannot be the same print.", code="cannot_merge")
-
-    observed, manual = (attempt, other) if attempt.observed_job_id is not None else (other, attempt)
-    survivor, absorbed = (manual, observed) if manual.usage_confirmed else (observed, manual)
-    job_id = observed.observed_job_id
-    run_id = absorbed.planned_run_id
-    match = matching.active_match(session, absorbed.id)
-    contents = {row.revision_id: row.copies for row in contents_of(session, absorbed.id)}
-
-    observed_running = observed.state == AttemptState.RUNNING
-    observed_times = (observed.ended_after, observed.ended_by, observed.elapsed_s)
-
-    matching.unlink_run(session, absorbed)
-    absorbed.merged_into_id = survivor.id
-    absorbed.observed_job_id = None
-    session.flush()
-
-    survivor.observed_job_id = job_id
-    survivor.printer_id = observed.printer_id
-    survivor.started_at = observed.started_at or manual.started_at
-    survivor.notes = survivor.notes or absorbed.notes
-
-    # What the printer reported wins, unless it never saw the end and the owner did.
-    ended_unseen = survivor is observed and observed.state == AttemptState.ENDED_UNKNOWN
-
-    if ended_unseen and manual.state != AttemptState.RUNNING:
-        survivor.state = manual.state
-
-    if not observed_running:
-        survivor.ended_after, survivor.ended_by, survivor.elapsed_s = observed_times
-    elif survivor.state != AttemptState.RUNNING:
-        # The owner already said how it ended: the printer still showing it adds no second print.
-        survivor.closed_by_owner = True
-
-    if survivor.plate_id is None and match is not None and match.plate_id is not None:
-        matching.apply_match(
-            session, actor, survivor, plate_id=match.plate_id, method=matching.BY_OWNER
-        )
-        replace_contents(session, survivor.id, contents)
-
-    if run_id is not None and survivor.planned_run_id is None:
-        matching.link_run(session, survivor, run_id)
-
-    survivor.updated_at = utc_now()
-
-    holds_filament = survivor.state != AttemptState.RUNNING and not survivor.usage_confirmed
-
-    if survivor.planned_run_id is not None and holds_filament:
-        spools.await_settlement(session, survivor.planned_run_id, matching.times_of(survivor))
-
-    facts.take_back(session, absorbed)
-    facts.report_again(session, survivor)
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=actor,
-            action="attempt.merged",
-            target_type="attempt",
-            target_id=survivor.id,
-            target_label=survivor.label,
-            summary="Merged a print logged by hand with the one the printer reported.",
-            changes={"merged": {"from": str(absorbed.id), "to": str(survivor.id)}},
-        ),
-    )
-
-    return survivor
 
 
 def attach_photo(

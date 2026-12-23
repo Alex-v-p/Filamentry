@@ -125,6 +125,7 @@ def set_monitoring(session: Session, actor: Actor, printer_id: UUID, *, paused: 
 
     printer.paused = paused
     printer.retry_after = None
+    printer.camera_retry_after = None
 
     if paused:
         alerting.close_outages(session, printer, signals.printer_now(printer))

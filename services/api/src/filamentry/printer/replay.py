@@ -114,29 +114,34 @@ class ReplayBench:
 
         return {"step": self._step, "entered_at": self._entered_at.isoformat()}
 
-    def _advance(self) -> int:
+    def _due_step(self) -> tuple[int, datetime]:
         """One step at a time, never skipping and never past the end."""
         now = utc_now()
 
         if self._step is None or self._entered_at is None:
-            self._step = 0
-            self._entered_at = now
-        elif self._step < LAST_STEP and now - self._entered_at >= timedelta(
-            seconds=self._settings.replay_step_s
-        ):
-            self._step += 1
-            self._entered_at = now
+            return 0, now
 
-        return self._step
+        wait = timedelta(seconds=self._settings.replay_step_s)
+
+        if self._step < LAST_STEP and now - self._entered_at >= wait:
+            return self._step + 1, now
+
+        return self._step, self._entered_at
 
     def observe(self) -> PrinterObservation:
-        step = self._advance()
+        step, entered_at = self._due_step()
         snapshot = _get_json(self._client, "/v1/bench", step)
 
         try:
-            return self._observation(step, snapshot)
+            observation = self._observation(step, snapshot)
         except (KeyError, TypeError, ValueError) as error:
             raise ProviderDataError from error
+
+        # Only a step that was read counts, so a failed request is asked again.
+        self._step = step
+        self._entered_at = entered_at
+
+        return observation
 
     def _observation(self, step: int, snapshot: dict[str, Any]) -> PrinterObservation:
         at = datetime.fromisoformat(snapshot["recorded_at"])

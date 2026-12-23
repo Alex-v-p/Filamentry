@@ -1,7 +1,7 @@
 """Stores one look at a printer, in one transaction. Delivering it again changes nothing."""
 
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
@@ -31,7 +31,15 @@ class Look:
     findings: tuple[RaisedFinding, ...] = ()
     error: str | None = None
     camera_error: str | None = None
+    # False while that stream waits after a failure.
+    asked_telemetry: bool = True
+    asked_camera: bool = True
+    # The printer said something, even if it could not be understood.
+    answered: bool = False
     resume_state: dict[str, str | int] = field(default_factory=dict)
+
+
+CAMERA_PREFIX = "Camera: "
 
 
 def has_camera(printer: Printer) -> bool:
@@ -127,7 +135,7 @@ def _keep_frame(session: Session, printer: Printer, look: Look, settings: Printe
     if not usable:
         printer.diagnostics = [
             *printer.diagnostics,
-            "The camera sent a picture the app cannot accept.",
+            f"{CAMERA_PREFIX}it sent a picture the app cannot accept.",
         ]
         return False
 
@@ -147,10 +155,30 @@ def is_frozen(printer: Printer, frame: CameraFrame, settings: PrinterSettings) -
     return age_s >= settings.frozen_after_s
 
 
+def _retry_at(failures: int, settings: PrinterSettings) -> datetime:
+    """Slow, growing retries: a restarting loop must not crowd the printer's connections."""
+    wait_s = min(settings.poll_s * 2 ** min(failures, 10), settings.max_retry_s)
+
+    return utc_now() + timedelta(seconds=wait_s)
+
+
 def _record_connection(printer: Printer, look: Look, settings: PrinterSettings) -> None:
     now = signals.printer_now(printer)
     printer.watch_started_at = printer.watch_started_at or now
-    printer.last_contact_at = now
+
+    if look.observation is not None or look.frame is not None or look.answered:
+        printer.last_contact_at = now
+
+    if look.asked_camera:
+        if look.camera_error is None:
+            printer.camera_failures = 0
+            printer.camera_retry_after = None
+        else:
+            printer.camera_failures += 1
+            printer.camera_retry_after = _retry_at(printer.camera_failures, settings)
+
+    if not look.asked_telemetry:
+        return
 
     if look.error is None:
         if printer.consecutive_failures:
@@ -164,16 +192,27 @@ def _record_connection(printer: Printer, look: Look, settings: PrinterSettings) 
     printer.consecutive_failures += 1
     printer.last_error = look.error
     printer.last_error_at = now
-    # Slow, growing retries: a restarting loop must not crowd the printer's connections.
-    wait_s = min(settings.poll_s * 2 ** min(printer.consecutive_failures, 10), settings.max_retry_s)
-    printer.retry_after = utc_now() + timedelta(seconds=wait_s)
+    printer.retry_after = _retry_at(printer.consecutive_failures, settings)
+
+
+def _diagnostics(printer: Printer, look: Look) -> list[str]:
+    """A stream that was not asked keeps saying what was wrong with it."""
+    messages = [look.error, look.camera_error]
+
+    if not look.asked_telemetry:
+        messages[0] = printer.last_error
+
+    if not look.asked_camera:
+        messages[1:] = [
+            message for message in printer.diagnostics if message.startswith(CAMERA_PREFIX)
+        ]
+
+    return [message for message in messages if message is not None]
 
 
 def apply(session: Session, printer: Printer, look: Look, settings: PrinterSettings) -> None:
     """The caller holds the printer's row lock, so two workers cannot apply at once."""
-    printer.diagnostics = [
-        message for message in (look.error, look.camera_error) if message is not None
-    ]
+    printer.diagnostics = _diagnostics(printer, look)
     applied = False
 
     if look.observation is not None:
@@ -185,10 +224,12 @@ def apply(session: Session, printer: Printer, look: Look, settings: PrinterSetti
     if look.resume_state:
         printer.provider_state = dict(look.resume_state)
 
-    camera_good = has_camera(printer) and _keep_frame(session, printer, look, settings)
+    camera_good = (
+        look.asked_camera and has_camera(printer) and _keep_frame(session, printer, look, settings)
+    )
 
-    # A repeat carries no news. A failed round does: the silence is getting longer.
-    if not applied and look.error is None:
+    # A repeat carries no news. A failed or skipped round does: the silence is getting longer.
+    if not applied and look.asked_telemetry and look.error is None:
         return
 
     at = signals.printer_now(printer)

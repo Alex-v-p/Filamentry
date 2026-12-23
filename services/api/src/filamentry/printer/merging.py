@@ -1,0 +1,217 @@
+"""One print recorded twice, by hand and by the printer. Only the owner makes it one."""
+
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.core.clock import utc_now
+from filamentry.core.errors import ConflictError
+from filamentry.printer import facts, matching
+from filamentry.printer.attempts import for_edit, get_attempt
+from filamentry.printer.contents import contents_of, replace_contents
+from filamentry.printer.contracts import AttemptOrigin, AttemptState
+from filamentry.printer.models import Attempt, AttemptContentRow
+from filamentry.spools import service as spools
+
+
+def _interval(attempt: Attempt) -> tuple[datetime, datetime] | None:
+    start = attempt.started_at or attempt.ended_after or attempt.ended_by
+
+    if start is None:
+        return None
+
+    return start, attempt.ended_by or utc_now()
+
+
+def _may_be_one_print(first: Attempt, second: Attempt) -> bool:
+    origins = {first.origin, second.origin}
+    observed = [item for item in (first, second) if item.observed_job_id is not None]
+
+    if origins - {AttemptOrigin.OBSERVED, AttemptOrigin.MANUAL} or len(observed) != 1:
+        return False
+
+    if first.simulated != second.simulated:
+        return False
+
+    for name in ("printer_id", "plate_id", "planned_run_id"):
+        values = {getattr(first, name), getattr(second, name)} - {None}
+
+        if len(values) > 1:
+            return False
+
+    if first.usage_confirmed and second.usage_confirmed:
+        return False
+
+    times = _interval(first)
+    other = _interval(second)
+
+    if times is None or other is None:
+        return False
+
+    return times[0] <= other[1] and other[0] <= times[1]
+
+
+def merge_candidates(session: Session, attempt: Attempt) -> list[UUID]:
+    """Attempts that may describe the same print. Only the owner merges them."""
+    times = _interval(attempt)
+
+    if times is None or attempt.origin == AttemptOrigin.IMPORTED:
+        return []
+
+    # The time overlap is filtered in the database: lists ask this for every row.
+    started = func.coalesce(Attempt.started_at, Attempt.ended_after, Attempt.ended_by)
+    ended = func.coalesce(Attempt.ended_by, utc_now())
+    opposite = (
+        Attempt.observed_job_id.is_(None)
+        if attempt.observed_job_id is not None
+        else Attempt.observed_job_id.is_not(None)
+    )
+    others = session.scalars(
+        select(Attempt).where(
+            opposite,
+            started <= times[1],
+            ended >= times[0],
+            Attempt.id != attempt.id,
+            Attempt.merged_into_id.is_(None),
+            Attempt.origin != AttemptOrigin.IMPORTED,
+            or_(Attempt.printer_id == attempt.printer_id, Attempt.printer_id.is_(None))
+            if attempt.printer_id is not None
+            else Attempt.id.is_not(None),
+        )
+    )
+
+    return [other.id for other in others if _may_be_one_print(attempt, other)]
+
+
+def _is_counted(row: AttemptContentRow) -> bool:
+    return row.good is not None or row.failed is not None or row.fit is not None
+
+
+def _carry_contents(session: Session, survivor: Attempt, absorbed: Attempt) -> None:
+    """Keeps what the owner said about the parts, whichever of the two records holds it."""
+    kept = {row.revision_id: row for row in contents_of(session, survivor.id)}
+    given = contents_of(session, absorbed.id)
+
+    if not given:
+        return
+
+    # The counted record's own copies are the ones its counts refer to.
+    only_given_is_counted = any(map(_is_counted, given)) and not any(
+        map(_is_counted, kept.values())
+    )
+
+    if not kept or only_given_is_counted:
+        copies = {row.revision_id: row.copies for row in given}
+        replace_contents(session, survivor.id, copies)
+        kept = {row.revision_id: row for row in contents_of(session, survivor.id)}
+
+    for old in given:
+        row = kept.get(old.revision_id)
+
+        if row is None:
+            continue
+
+        answered = row.good is not None or row.failed is not None
+        fits = (old.good or 0) + (old.failed or 0) <= row.copies
+
+        if not answered and fits:
+            row.good = old.good
+            row.failed = old.failed
+
+        row.fit = row.fit or old.fit
+
+    session.flush()
+
+
+def merge(
+    session: Session, actor: Actor, attempt_id: UUID, other_id: UUID, version: int
+) -> Attempt:
+    """Makes one attempt of a hand-logged and an observed one. The confirmed one survives."""
+    attempt = for_edit(session, attempt_id, version)
+    other = get_attempt(session, other_id, lock=True)
+
+    if not _may_be_one_print(attempt, other):
+        raise ConflictError("These two cannot be the same print.", code="cannot_merge")
+
+    observed, manual = (attempt, other) if attempt.observed_job_id is not None else (other, attempt)
+    survivor, absorbed = (manual, observed) if manual.usage_confirmed else (observed, manual)
+    job_id = observed.observed_job_id
+    run_id = absorbed.planned_run_id
+    match = matching.active_match(session, absorbed.id)
+    reported = absorbed.reported_to_library
+    elapsed_s = survivor.elapsed_s
+
+    observed_running = observed.state == AttemptState.RUNNING
+    observed_end = (observed.ended_after, observed.ended_by)
+
+    matching.unlink_run(session, absorbed)
+    absorbed.merged_into_id = survivor.id
+    absorbed.observed_job_id = None
+    session.flush()
+
+    survivor.observed_job_id = job_id
+    survivor.printer_id = observed.printer_id
+    survivor.started_at = observed.started_at or manual.started_at
+    survivor.notes = survivor.notes or absorbed.notes
+
+    if survivor.photo_file_id is None:
+        survivor.photo_file_id = absorbed.photo_file_id
+        survivor.photo_media_type = absorbed.photo_media_type
+
+    # What the printer reported wins, unless it never saw the end and the owner did.
+    ended_unseen = survivor is observed and observed.state == AttemptState.ENDED_UNKNOWN
+
+    if ended_unseen and manual.state != AttemptState.RUNNING:
+        survivor.state = manual.state
+
+    if not observed_running:
+        survivor.ended_after, survivor.ended_by = observed_end
+    elif survivor.state != AttemptState.RUNNING:
+        # The owner already said how it ended: the printer still showing it adds no second print.
+        survivor.closed_by_owner = True
+
+    if survivor.state != AttemptState.RUNNING:
+        survivor.elapsed_s = elapsed_s if elapsed_s is not None else absorbed.elapsed_s
+
+    unanswered = matching.active_match(session, survivor.id) is None
+
+    if unanswered and match is not None and match.plate_id is not None:
+        matching.apply_match(
+            session, actor, survivor, plate_id=match.plate_id, method=matching.BY_OWNER
+        )
+
+    _carry_contents(session, survivor, absorbed)
+
+    if run_id is not None and survivor.planned_run_id is None:
+        matching.link_run(session, survivor, run_id)
+
+    survivor.updated_at = utc_now()
+
+    holds_filament = survivor.state != AttemptState.RUNNING and not survivor.usage_confirmed
+
+    if survivor.planned_run_id is not None and holds_filament:
+        spools.await_settlement(session, survivor.planned_run_id, matching.times_of(survivor))
+
+    facts.take_back(session, absorbed)
+
+    if reported or survivor.reported_to_library:
+        facts.report(session, survivor)
+
+    activity.record(
+        session,
+        ActivityEvent(
+            actor=actor,
+            action="attempt.merged",
+            target_type="attempt",
+            target_id=survivor.id,
+            target_label=survivor.label,
+            summary="Merged a print logged by hand with the one the printer reported.",
+            changes={"merged": {"from": str(absorbed.id), "to": str(survivor.id)}},
+        ),
+    )
+
+    return survivor

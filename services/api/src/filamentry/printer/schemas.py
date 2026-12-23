@@ -19,6 +19,15 @@ from filamentry.printer.contracts import (
 
 Notes = Annotated[str, Field(max_length=4000)]
 
+# Far longer than any print, and well inside the database's integer.
+MAX_ELAPSED_S = 30 * 24 * 60 * 60
+
+# A plate has a handful of parts and a printer a handful of channels.
+MAX_CONTENTS = 200
+MAX_LINES = 64
+
+Channel = Annotated[int, Field(ge=0, le=255)]
+
 
 class CameraView(BaseModel):
     state: SignalState
@@ -126,6 +135,7 @@ class SuggestedLineView(BaseModel):
     estimate_g: Grams | None
     suggested_g: Grams | None
     provenance: Provenance | None
+    estimate_stale: bool
 
 
 class AttemptView(BaseModel):
@@ -198,12 +208,12 @@ class ContentCopies(BaseModel):
 
 
 class ContentsRequest(VersionRequest):
-    contents: list[ContentCopies]
+    contents: Annotated[list[ContentCopies], Field(max_length=MAX_CONTENTS)]
 
 
 class UsageLineRequest(BaseModel):
     spool_id: UUID | None = None
-    channel: int | None = None
+    channel: Channel | None = None
     grams: Grams | None = None
     provenance: Provenance = Provenance.MANUAL
     after_weigh_in_g: Grams | None = None
@@ -211,17 +221,17 @@ class UsageLineRequest(BaseModel):
 
 class ContentResultRequest(BaseModel):
     revision_id: UUID
-    good: Annotated[int, Field(ge=0)] | None = None
-    failed: Annotated[int, Field(ge=0)] | None = None
+    good: Annotated[int, Field(ge=0, le=1000)] | None = None
+    failed: Annotated[int, Field(ge=0, le=1000)] | None = None
     fit: FitResult | None = None
 
 
 class ConfirmRequest(VersionRequest):
     outcome: AttemptState | None = None
-    lines: list[UsageLineRequest] | None = None
-    contents: list[ContentResultRequest] = []
+    lines: Annotated[list[UsageLineRequest], Field(max_length=MAX_LINES)] | None = None
+    contents: Annotated[list[ContentResultRequest], Field(max_length=MAX_CONTENTS)] = []
     notes: Notes | None = None
-    elapsed_s: Seconds | None = None
+    elapsed_s: Annotated[Seconds, Field(le=MAX_ELAPSED_S)] | None = None
     corrects: int | None = None
 
 

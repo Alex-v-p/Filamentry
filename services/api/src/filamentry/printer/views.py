@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from filamentry.core.signals import Reading, SignalState
 from filamentry.imports import service as imports
 from filamentry.library import service as library
-from filamentry.printer import attempts, completion, matching, service, signals, tracking
+from filamentry.printer import completion, matching, merging, service, signals, tracking
 from filamentry.printer.config import PrinterSettings, get_printer_settings
 from filamentry.printer.contents import contents_of
 from filamentry.printer.contracts import (
@@ -243,7 +243,7 @@ def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
                 ]
                 if open_usage
                 else [],
-                merge_candidates=attempts.merge_candidates(session, attempt),
+                merge_candidates=merging.merge_candidates(session, attempt),
             )
         )
 

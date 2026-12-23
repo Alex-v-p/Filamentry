@@ -48,6 +48,9 @@ class Printer(IdMixin, TimestampMixin, Base):
     consecutive_failures: Mapped[int] = mapped_column(default=0)
     reconnect_count: Mapped[int] = mapped_column(default=0)
     retry_after: Mapped[datetime | None]
+    # The camera backs off on its own: losing one stream must not slow the other.
+    camera_failures: Mapped[int] = mapped_column(default=0)
+    camera_retry_after: Mapped[datetime | None]
     diagnostics: Mapped[list[str]] = mapped_column(default=list)
 
     # Latest value per signal: {name: {value, observed_at, reported}}
@@ -219,6 +222,4 @@ class Match(IdMixin, CreatedMixin, Base):
     method: Mapped[str]
     evidence: Mapped[dict[str, Any]] = mapped_column(default=dict)
     confirmed_by: Mapped[str]
-    # Set when this match also linked a planned run, so undoing it releases that link too.
-    planned_run_id: Mapped[UUID | None]
     undone_at: Mapped[datetime | None]

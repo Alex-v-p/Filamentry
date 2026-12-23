@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from fastapi.routing import APIRoute
+from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from filamentry.activity.models import ActivityRecord
 from filamentry.core.settings import get_settings
 from filamentry.main import create_app
-from filamentry.printer import attempt_routes, routes
 from filamentry.printer.contracts import PrinterObserver
 from filamentry.printer.observer import Observation
 from tests.test_printer_support import (
@@ -26,6 +25,8 @@ from tests.test_printer_support import (
 )
 
 __all__ = ["others", "printer_settings", "replay_requests"]
+
+PREFIX = "/api/v1/printer"
 
 # Each of these changes the app's own records, or whether the app is looking. Adding to this list
 # needs the same answer: nothing is sent to a printer.
@@ -43,23 +44,34 @@ _CHANGES = {
 
 _CONTROL_WORDS = re.compile(r"start|pause|stop|resume|move|home|heat|gcode|command|print-file")
 
+# Changes outside the printer module that may use such a word, each because it cannot reach a
+# printer. Pausing the app's own AI would belong here.
+_HARMLESS_ELSEWHERE: set[tuple[str, str]] = set()
+
 
 def _route_table() -> set[tuple[str, str]]:
+    """Every route the app serves, also the ones left out of the schema."""
     return {
-        (method, route.path.removeprefix("/printer"))
-        for router in (routes.router, attempt_routes.router)
-        for route in router.routes
-        if isinstance(route, APIRoute)
-        for method in route.methods or ()
+        (method, context.path)
+        for context in iter_route_contexts(create_app().routes)
+        for method in context.methods or ()
+        if context.path is not None
     }
 
 
 def _schema_operations() -> set[tuple[str, str]]:
     return {
-        (method.upper(), path.removeprefix("/api/v1/printer"))
+        (method.upper(), path)
         for path, operations in create_app().openapi()["paths"].items()
-        if path.startswith("/api/v1/printer/")
         for method in operations
+    }
+
+
+def _of_printer(operations: set[tuple[str, str]]) -> set[tuple[str, str]]:
+    return {
+        (method, path.removeprefix(PREFIX))
+        for method, path in operations
+        if path.startswith(f"{PREFIX}/")
     }
 
 
@@ -68,9 +80,20 @@ def test_no_route_can_tell_a_printer_to_do_anything(
     operations: Callable[[], set[tuple[str, str]]],
 ) -> None:
     found = operations()
+    own = _of_printer(found)
+    elsewhere = {
+        (method, path)
+        for method, path in found
+        if method not in ("GET", "HEAD") and not path.startswith(f"{PREFIX}/")
+    }
 
-    assert {(method, path) for method, path in found if method != "GET"} == _CHANGES
-    assert not any(_CONTROL_WORDS.search(path) for _, path in found)
+    assert {(method, path) for method, path in own if method != "GET"} == _CHANGES
+    assert not any(_CONTROL_WORDS.search(path) for _, path in own)
+    assert not {
+        (method, path)
+        for method, path in elsewhere - _HARMLESS_ELSEWHERE
+        if "printer" in path or _CONTROL_WORDS.search(path)
+    }
 
 
 def test_the_provider_interface_can_only_look() -> None:
@@ -84,8 +107,8 @@ def test_every_route_needs_a_session(monkeypatch: pytest.MonkeyPatch) -> None:
     get_settings.cache_clear()
 
     with TestClient(create_app(), raise_server_exceptions=False) as client:
-        for method, path in _schema_operations():
-            url = "/api/v1/printer" + re.sub(r"\{[^}]+\}", str(uuid4()), path)
+        for method, path in _of_printer(_schema_operations()):
+            url = PREFIX + re.sub(r"\{[^}]+\}", str(uuid4()), path)
 
             assert client.request(method, url).status_code == 401, (method, path)
 

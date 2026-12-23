@@ -37,6 +37,8 @@ class SuggestedLine:
     estimate_g: Decimal | None
     suggested_g: Decimal | None
     provenance: Provenance | None
+    # The plate changed since it was sliced: the grams may no longer be right.
+    estimate_stale: bool
 
 
 @dataclass(frozen=True)
@@ -96,6 +98,7 @@ def suggestion(session: Session, attempt: Attempt) -> list[SuggestedLine]:
             estimate_g=requirement.grams,
             suggested_g=requirement.grams if succeeded else None,
             provenance=plate.estimate_provenance,
+            estimate_stale=plate.estimate_stale,
         )
         for requirement in plate.channels
     ]
@@ -134,10 +137,8 @@ def _end_by_owner(session: Session, attempt: Attempt, outcome: AttemptState) -> 
 
         attempt.ended_after = job.last_seen_at if job else None
         attempt.ended_by = now
+        # When the owner says so is not when it ended: elapsed stays unknown unless entered.
         attempt.closed_by_owner = True
-
-        if attempt.started_at is not None:
-            attempt.elapsed_s = int((now - attempt.started_at).total_seconds())
 
     attempt.state = outcome
 
@@ -257,8 +258,15 @@ def accept_estimates(
 
         lines = suggestion(session, attempt)
 
-        if not lines or any(x.spool_id is None or x.suggested_g is None for x in lines):
+        # Grams of unknown origin are never settled: the app would have to invent one.
+        if not lines or any(
+            x.spool_id is None or x.suggested_g is None or x.provenance is None for x in lines
+        ):
             skipped.append((attempt.id, "estimate_incomplete"))
+            continue
+
+        if any(line.estimate_stale for line in lines):
+            skipped.append((attempt.id, "estimate_outdated"))
             continue
 
         form = Confirmation(
@@ -267,13 +275,17 @@ def accept_estimates(
                     spool_id=line.spool_id,
                     channel=line.channel,
                     grams=line.suggested_g,
-                    provenance=line.provenance or Provenance.HISTORICAL,
+                    provenance=line.provenance,
                 )
                 for line in lines
+                # Already true for every line, checked above; this tells the type checker.
+                if line.provenance is not None
             ),
             contents=tuple(
                 ContentResult(row.revision_id, *proposed_copies(attempt.state, row.copies))
                 for row in contents_of(session, attempt.id)
+                # A part the owner already counted keeps that answer.
+                if row.good is None and row.failed is None
             ),
         )
 

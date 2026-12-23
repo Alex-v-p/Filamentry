@@ -30,6 +30,10 @@ class PrinterSettings(BaseSettings):
     camera_unavailable_s: int = Field(default=60, gt=0)
     frozen_after_s: int = Field(default=30, gt=0)
 
+    # A print's duration is stored only when the end is known this closely. 900 s is the longest
+    # step of the demo recording (dataflow D6 expects its durations).
+    elapsed_tolerance_s: int = Field(default=900, ge=0)
+
     # An outage is over only after this much good data, so a flapping link stays one incident.
     recovery_s: int = Field(default=60, ge=0)
 

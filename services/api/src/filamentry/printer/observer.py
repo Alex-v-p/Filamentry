@@ -12,7 +12,7 @@ from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.ids import new_id
 from filamentry.core.settings import get_settings
-from filamentry.printer import ingest, registry
+from filamentry.printer import ingest, registry, signals
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contracts import PrinterObserver
 from filamentry.printer.models import Printer
@@ -39,6 +39,7 @@ def sync_printers(session: Session, specs: list[registry.PrinterSpec]) -> None:
                 id=new_id(),
                 key=spec.key,
                 paused=False,
+                camera_failures=0,
                 provider_state={},
                 signals={},
                 diagnostics=[],
@@ -74,23 +75,37 @@ def _safe_message(error: Exception) -> str:
     return "Observing the printer failed."
 
 
-def _look(connection: PrinterObserver) -> ingest.Look:
+def _is_answer(error: Exception) -> bool:
+    """The printer said something: an error status, or something the app cannot read."""
+    understood_nothing = (
+        isinstance(error, ValueError) or type(error).__name__ == "ProviderDataError"
+    )
+
+    return understood_nothing or isinstance(error, httpx.HTTPStatusError)
+
+
+def _look(connection: PrinterObserver, *, telemetry: bool, camera: bool) -> ingest.Look:
     """Status and camera are asked separately: losing one must not lose the other."""
     observation = None
     frame = None
     findings = ()
     error = None
     camera_error = None
+    answered = False
 
-    try:
-        observation = connection.observe()
-    except Exception as failure:
-        error = _safe_message(failure)
+    if telemetry:
+        try:
+            observation = connection.observe()
+        except Exception as failure:
+            error = _safe_message(failure)
+            answered = _is_answer(failure)
 
-    try:
-        frame = connection.fetch_frame()
-    except Exception as failure:
-        camera_error = f"Camera: {_safe_message(failure)}"
+    if camera:
+        try:
+            frame = connection.fetch_frame()
+        except Exception as failure:
+            camera_error = f"{ingest.CAMERA_PREFIX}{_safe_message(failure)}"
+            answered = answered or _is_answer(failure)
 
     raised = getattr(connection, "raised_findings", None)
 
@@ -99,6 +114,7 @@ def _look(connection: PrinterObserver) -> ingest.Look:
             findings = raised()
         except Exception as failure:
             error = _safe_message(failure)
+            answered = True
             observation = None
 
     resume = getattr(connection, "resume_state", None)
@@ -109,9 +125,23 @@ def _look(connection: PrinterObserver) -> ingest.Look:
         findings=findings,
         error=error,
         camera_error=camera_error,
+        asked_telemetry=telemetry,
+        asked_camera=camera,
+        answered=answered,
         # A failed round is asked again, so the provider's position does not move on.
         resume_state=resume() if resume is not None and observation is not None else {},
     )
+
+
+def _record_failure(factory: sessionmaker[Session], printer_id: UUID) -> None:
+    """In its own transaction: the one that failed was rolled back."""
+    message = "Storing what the printer reported failed."
+
+    with unit_of_work(factory) as session:
+        printer = session.get_one(Printer, printer_id, with_for_update=True)
+        printer.last_error = message
+        printer.last_error_at = signals.printer_now(printer)
+        printer.diagnostics = [message]
 
 
 class Observation:
@@ -130,7 +160,12 @@ class Observation:
             self._disconnect(key)
 
         for spec in specs:
-            self._observe(factory, spec)
+            # One printer's trouble must not stop the others from being watched.
+            try:
+                self._observe(factory, spec)
+            except Exception as failure:
+                # Only the type: the text of an error can hold an address or a code.
+                logger.error("Printer %s: observing failed (%s)", spec.key, type(failure).__name__)
 
     def close(self) -> None:
         for key in list(self._connections):
@@ -142,7 +177,14 @@ class Observation:
         if connection is not None:
             connection.close()
 
-    def _ask(self, spec: registry.PrinterSpec, state: dict[str, object]) -> ingest.Look:
+    def _ask(
+        self,
+        spec: registry.PrinterSpec,
+        state: dict[str, object],
+        *,
+        telemetry: bool,
+        camera: bool,
+    ) -> ingest.Look:
         connection = self._connections.get(spec.key)
 
         if connection is None:
@@ -150,18 +192,30 @@ class Observation:
                 connection = spec.connect(state)
             except Exception as failure:
                 # Its text can name the address, so it must not reach the worker's log.
-                return ingest.Look(observation=None, error=_safe_message(failure))
+                message = _safe_message(failure)
+
+                return ingest.Look(
+                    observation=None,
+                    error=message if telemetry else None,
+                    camera_error=f"{ingest.CAMERA_PREFIX}{message}" if camera else None,
+                    asked_telemetry=telemetry,
+                    asked_camera=camera,
+                )
 
             self._connections[spec.key] = connection
 
-        return _look(connection)
+        return _look(connection, telemetry=telemetry, camera=camera)
 
     def _observe(self, factory: sessionmaker[Session], spec: registry.PrinterSpec) -> None:
         with unit_of_work(factory) as session:
             printer = session.scalars(select(Printer).where(Printer.key == spec.key)).one()
             printer_id: UUID = printer.id
             paused = printer.paused
-            waiting = printer.retry_after is not None and printer.retry_after > utc_now()
+            now = utc_now()
+            telemetry = printer.retry_after is None or printer.retry_after <= now
+            camera = ingest.has_camera(printer) and (
+                printer.camera_retry_after is None or printer.camera_retry_after <= now
+            )
             state = dict(printer.provider_state)
             failures = printer.consecutive_failures
 
@@ -170,11 +224,11 @@ class Observation:
             self._disconnect(spec.key)
             return
 
-        if waiting:
+        if not telemetry and not camera:
             return
 
         try:
-            look = self._ask(spec, state)
+            look = self._ask(spec, state, telemetry=telemetry, camera=camera)
 
             with unit_of_work(factory) as session:
                 locked = session.get_one(Printer, printer_id, with_for_update=True)
@@ -184,10 +238,14 @@ class Observation:
         except Exception:
             # The stored position did not move: reconnect from it next round.
             self._disconnect(spec.key)
+            _record_failure(factory, printer_id)
             raise
 
-        if look.error is not None:
+        failed = look.error is not None or look.camera_error is not None
+
+        # Reconnect only when nothing answered: closing would also cut a stream that works.
+        if failed and look.observation is None and look.frame is None:
             self._disconnect(spec.key)
 
-            if not failures:
-                logger.warning("Printer %s: %s", spec.key, look.error)
+        if look.error is not None and not failures:
+            logger.warning("Printer %s: %s", spec.key, look.error)

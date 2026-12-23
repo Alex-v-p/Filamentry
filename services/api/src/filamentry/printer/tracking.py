@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import APP, ActivityEvent
 from filamentry.core.signals import SignalState
-from filamentry.printer import alerting, matching
+from filamentry.printer import alerting, facts, matching
+from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contracts import (
     AttemptOrigin,
     AttemptState,
@@ -135,7 +136,14 @@ def _close(
     attempt.ended_after = running_until
     attempt.ended_by = at
 
-    if state is not AttemptState.ENDED_UNKNOWN and attempt.started_at is not None:
+    # A duration is stored only when both ends were seen; otherwise it stays unknown.
+    end_window_s = (at - running_until).total_seconds()
+    end_is_known = (
+        state is not AttemptState.ENDED_UNKNOWN
+        and end_window_s <= get_printer_settings().elapsed_tolerance_s
+    )
+
+    if end_is_known and attempt.started_at is not None and not attempt.joined_late:
         attempt.elapsed_s = int((at - attempt.started_at).total_seconds())
 
     session.flush()
@@ -144,6 +152,8 @@ def _close(
     if attempt.planned_run_id is not None:
         spools.await_settlement(session, attempt.planned_run_id, matching.times_of(attempt))
 
+    # A count carried over while it was running is reported only now that it has an outcome.
+    facts.report_again(session, attempt)
     alerting.attempt_ended(session, attempt, at)
 
 

@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import AlertCategory
 from filamentry.core.signals import SignalState
 from filamentry.printer.config import get_printer_settings
@@ -123,6 +124,29 @@ def test_replaying_twice_with_a_restart_changes_nothing(
     telemetry = incidents_of(session_factory, AlertCategory.TELEMETRY_INTERRUPTED)
     assert len(camera) == 2 and len(telemetry) == 1
     assert all(incident.resolved_at for incident in camera + telemetry)
+
+
+def test_judging_a_camera_finding_changes_no_print_and_no_filament(
+    session_factory: sessionmaker[Session],
+    others: Others,
+    replay_requests: list[httpx.Request],
+) -> None:
+    loop = Observation()
+    _watch(session_factory, 8, loop)
+    before = [(item.id, item.state, item.version) for item in attempts_of(session_factory)]
+    strands = [
+        incident
+        for incident in incidents_of(session_factory, AlertCategory.VISUAL_FAILURE)
+        if incident.incident_key.endswith("strands-A")
+    ]
+
+    # Closing the incident is the one judgement the alerts service offers so far.
+    with session_factory.begin() as session:
+        alerts.resolve(session, strands[0].incident_key, strands[0].last_observed_at)
+
+    assert [(a.id, a.state, a.version) for a in attempts_of(session_factory)] == before
+    assert [state for _, state, _ in before] == [AttemptState.RUNNING]
+    assert others.settlements == [] and others.awaiting == [] and others.unlinked == []
 
 
 def test_the_replay_is_only_read_and_never_ahead(

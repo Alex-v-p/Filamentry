@@ -47,6 +47,8 @@ def upgrade() -> None:
         sa.Column("consecutive_failures", sa.Integer(), nullable=False),
         sa.Column("reconnect_count", sa.Integer(), nullable=False),
         sa.Column("retry_after", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("camera_failures", sa.Integer(), nullable=False),
+        sa.Column("camera_retry_after", sa.DateTime(timezone=True), nullable=True),
         sa.Column(
             "diagnostics",
             postgresql.JSONB(none_as_null=True, astext_type=sa.Text()),
@@ -253,7 +255,6 @@ def upgrade() -> None:
             "evidence", postgresql.JSONB(none_as_null=True, astext_type=sa.Text()), nullable=False
         ),
         sa.Column("confirmed_by", sa.String(), nullable=False),
-        sa.Column("planned_run_id", sa.Uuid(), nullable=True),
         sa.Column("undone_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
