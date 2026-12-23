@@ -101,16 +101,17 @@ class NotedResult(Base):
 
 
 class PrinterLook(Base):
-    """The last look at a printer, good or not: what time it was there and here."""
+    """The last look at a printer, good or not."""
 
     __tablename__ = "alerts_printer_looks"
 
     printer_id: Mapped[UUID] = mapped_column(primary_key=True)
-    simulated: Mapped[bool]
-    # On the printer's clock, which a recording has of its own.
-    printer_time: Mapped[datetime]
-    # On the server's clock.
+    # How far a recording was read, on its own clock. Empty for a printer on the real clock, which
+    # a demo printer can be too.
+    recorded_at: Mapped[datetime | None]
+    # On the server's clock, with how long after it the next look was planned.
     looked_at: Mapped[datetime]
+    next_look_after_s: Mapped[float]
 
 
 class FinishReference(Base):

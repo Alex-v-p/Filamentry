@@ -7,7 +7,15 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.ai import detection_schedule, detection_status, printer_clock, service
+from filamentry.ai import (
+    detection_schedule,
+    detection_status,
+    detection_unseen,
+    printer_clock,
+    service,
+)
+from filamentry.ai.contracts import SampleStatus
+from filamentry.ai.models import DetectionSample
 from filamentry.core.database import unit_of_work
 from filamentry.core.jobs import Lane
 from filamentry.printer.contracts import PrinterStatus
@@ -150,6 +158,27 @@ def test_everything_counts_again_when_the_same_print_is_still_running(watched: W
     # Checking had stopped for part of that time, which counts as not checked.
     assert 1 < back.checked < back.expected
     assert not back.end_unknown
+
+
+def test_a_check_that_was_dropped_while_it_ran_never_counts_as_checked(watched: Watched) -> None:
+    watched.go_to(0)
+
+    with unit_of_work(watched.bench.factory) as session:
+        (sample,) = session.scalars(select(DetectionSample)).all()
+        # The model has the picture, and no result came yet.
+        sample.status = SampleStatus.PENDING
+        sample.findings = {}
+        assert sample.frame_key is not None
+        attempt_id = sample.attempt_id
+        before_the_look = sample.sampled_at - timedelta(seconds=1)
+
+        detection_unseen.stop_counting_after(session, attempt_id, before_the_look, STEP_S)
+        detection_unseen.count_again(session, attempt_id)
+
+    coverage = watched.coverage()
+
+    assert (coverage.checked, coverage.expected) == (0, 1)
+    assert coverage.missed_reasons == {"skipped": 1}
 
 
 def test_a_stretch_without_checking_is_cut_at_the_last_status(watched: Watched) -> None:

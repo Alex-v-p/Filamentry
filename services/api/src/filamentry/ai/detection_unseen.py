@@ -112,6 +112,10 @@ def stop_counting_after(
     ).all()
 
     for sample in later:
+        if sample.status == SampleStatus.PENDING:
+            # Whatever a check that is still running finds is dropped, so it was never checked.
+            sample.reason = MissReason.SKIPPED
+
         if sample.reason == MissReason.NOT_RUN and sample.looks > 1:
             _split_stretch(session, sample, last_at, interval_s)
         else:
@@ -130,10 +134,7 @@ def count_again(session: Session, attempt_id: UUID) -> None:
     ).all()
 
     for sample in left_out:
-        if sample.reason is None and sample.frame_key is None:
-            # It was still waiting when checking stopped, and nobody took it.
-            sample.reason = MissReason.SKIPPED
-
+        # Every look that was not checked got its reason before it was left out.
         sample.status = SampleStatus.CHECKED if sample.reason is None else SampleStatus.MISSED
 
     session.flush()

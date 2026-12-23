@@ -14,10 +14,14 @@ from filamentry.activity.contracts import Actor
 from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import AlertCategory, AlertSignal, Severity
 from filamentry.core.clock import utc_now
+from filamentry.core.signals import SignalState
+from filamentry.printer import replay
 from filamentry.printer import signals as printer_signals
 from filamentry.printer.config import PrinterSettings
 from filamentry.printer.contracts import (
     AttemptState,
+    Capability,
+    CapabilitySupport,
     RaisedFinding,
 )
 from filamentry.printer.models import Attempt, Job, Printer
@@ -25,6 +29,8 @@ from filamentry.printer.reading_alerts import check_readings as check_readings
 
 TELEMETRY = "telemetry"
 CAMERA = "camera"
+
+_REFUSALS = (SignalState.PERMISSION_DENIED, SignalState.UNAVAILABLE)
 
 _WHILE_RUNNING = (
     AlertCategory.NEEDS_ATTENTION,
@@ -50,28 +56,74 @@ def outage_key(stream: str, printer_id: UUID) -> str:
     return f"{stream}:{printer_id}"
 
 
+def _has_recording(printer: Printer) -> bool:
+    """Whether its time is that of a recording. The basic demo printer lives on the real clock.
+
+    Stopgap: belongs in ``ProviderDescription``.
+    """
+    return printer.provider == replay.BENCH_DESCRIPTION.provider
+
+
+def _next_look_after_s(printer: Printer, settings: PrinterSettings) -> float:
+    """How long the loop waits before it looks at this printer again."""
+    now = utc_now()
+    status_wait_s = _wait_s(printer.retry_after, now)
+    status = printer.signals.get("status")
+
+    # After a refusal the provider repeats its answer, which is no look, and waits by itself.
+    if not status_wait_s and status is not None and status["reported"] in _REFUSALS:
+        return settings.max_retry_s
+
+    waits_s = [status_wait_s]
+
+    if printer.capabilities.get(Capability.CAMERA) != CapabilitySupport.UNSUPPORTED:
+        waits_s.append(_wait_s(printer.camera_retry_after, now))
+
+    return max(settings.poll_s, min(waits_s))
+
+
+def _wait_s(until: datetime | None, now: datetime) -> float:
+    return 0 if until is None else max((until - now).total_seconds(), 0)
+
+
 def _start_after_unwatched_time(
     session: Session, printer: Printer, at: datetime, settings: PrinterSettings
 ) -> None:
     """Time in which Filamentry itself did not look is unknown, never part of an outage.
 
-    After such a gap both streams count from this look, as if watching begins now. Looks are
-    normally at most ``max_retry_s`` apart; the rest is room for a slow round.
+    When this look comes later than planned, both streams count from it, as if watching begins
+    now. The margin is room for a slow round. After a good look the wait and the margin together
+    are shorter than any outage limit, so what slips through never opens an outage by itself.
     """
-    previous_look = alerts.note_look(
-        session, printer.id, simulated=printer.simulated, printer_time=at
+    planned_at = alerts.note_look(
+        session,
+        printer.id,
+        recorded_at=None,
+        next_look_after_s=_next_look_after_s(printer, settings),
     )
-    longest_wait = timedelta(seconds=settings.max_retry_s + settings.telemetry_stale_s)
+    margin = timedelta(seconds=settings.telemetry_stale_s)
 
-    if previous_look is None or utc_now() - previous_look <= longest_wait:
-        return
-
-    # The recording waits for its next step: between two of those nothing went unwatched.
-    if printer.simulated and printer.last_observed_at == at:
+    if planned_at is None or utc_now() <= planned_at + margin:
         return
 
     _forget_good_readings(printer)
     printer.watch_started_at = at
+
+
+def _follow_recording(
+    session: Session, printer: Printer, at: datetime, settings: PrinterSettings
+) -> None:
+    """A recording waits for its next step, so nothing in it goes unwatched."""
+    alerts.note_look(
+        session,
+        printer.id,
+        recorded_at=at,
+        next_look_after_s=_next_look_after_s(printer, settings),
+    )
+
+    # Watching may have begun before the first step was read, by a clock that ran ahead of it.
+    if printer.watch_started_at is not None and printer.watch_started_at > at:
+        printer.watch_started_at = at
 
 
 def _forget_good_readings(printer: Printer) -> None:
@@ -94,8 +146,15 @@ def track_outage(
     All instants are those of the observations, so a replay gives the same alerts. The status is
     tracked at every look, before the camera.
     """
+    # A recording that can't be read stands still: that says nothing about the printer in it.
+    if _has_recording(printer) and at != printer.clock_at:
+        return
+
     if stream == TELEMETRY:
-        _start_after_unwatched_time(session, printer, at, settings)
+        if _has_recording(printer):
+            _follow_recording(session, printer, at, settings)
+        else:
+            _start_after_unwatched_time(session, printer, at, settings)
 
     good_at_field = f"{stream}_good_at"
     since_field = f"{stream}_good_since"

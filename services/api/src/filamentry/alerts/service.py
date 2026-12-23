@@ -227,13 +227,20 @@ def unfinished_alert(session: Session, incident_key: str) -> OpenAlert | None:
 
 
 def note_look(
-    session: Session, printer_id: UUID, *, simulated: bool, printer_time: datetime
+    session: Session,
+    printer_id: UUID,
+    *,
+    recorded_at: datetime | None,
+    next_look_after_s: float,
 ) -> datetime | None:
-    """Tells what time it is at a printer. Returns when the look before this one was taken.
+    """Tells that a printer was looked at. Returns when this look was planned; None for the first.
 
-    ``printer_time`` is on the printer's clock, the answer on the server's.
+    ``recorded_at`` is how far a recording was read, None for a printer on the real clock. The
+    answer is on the server's clock.
     """
-    return sources.note_look(session, printer_id, simulated=simulated, printer_time=printer_time)
+    return sources.note_look(
+        session, printer_id, recorded_at=recorded_at, next_look_after_s=next_look_after_s
+    )
 
 
 def finish_reference(session: Session, attempt_id: UUID) -> datetime | None:

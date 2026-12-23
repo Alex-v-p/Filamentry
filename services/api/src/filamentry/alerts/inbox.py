@@ -9,7 +9,7 @@ from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import ColumnElement, Interval, and_, case, func, literal, or_, select
+from sqlalchemy import ColumnElement, Interval, and_, case, func, literal, not_, or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
@@ -62,21 +62,27 @@ def _start_of_day(now: datetime) -> datetime:
     return now.astimezone(zone).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
+def _is_on_recording() -> ColumnElement[bool]:
+    """Demo alerts are on the recording's clock, except those of a demo printer without one."""
+    return and_(Incident.simulated, not_(sources.is_on_real_clock(Incident.printer_id)))
+
+
 def _happened_today(clocks: sources.Clocks) -> ColumnElement[bool]:
     """Judged by the clock of the alert's source.
 
     A demo alert is never "today" while the recording is not the source.
     """
-    own = and_(
-        Incident.simulated.is_(False), Incident.last_observed_at >= _start_of_day(clocks.real)
-    )
+    since_real_midnight = Incident.last_observed_at >= _start_of_day(clocks.real)
 
     if clocks.recording is None:
-        return own
+        return and_(Incident.simulated.is_(False), since_real_midnight)
 
-    demo = and_(Incident.simulated, Incident.last_observed_at >= _start_of_day(clocks.recording))
+    since_recorded_midnight = Incident.last_observed_at >= _start_of_day(clocks.recording)
 
-    return or_(own, demo)
+    return or_(
+        and_(_is_on_recording(), since_recorded_midnight),
+        and_(not_(_is_on_recording()), since_real_midnight),
+    )
 
 
 def _smallest_age_first(clocks: sources.Clocks) -> list[ColumnElement[Any]]:
@@ -87,7 +93,7 @@ def _smallest_age_first(clocks: sources.Clocks) -> list[ColumnElement[Any]]:
     # Puts both clocks at the same "now", so equal ages stand together.
     behind = literal(clocks.real - clocks.recording, Interval())
     started_at = case(
-        (Incident.simulated, Incident.started_at + behind),
+        (_is_on_recording(), Incident.started_at + behind),
         else_=Incident.started_at,
     )
 

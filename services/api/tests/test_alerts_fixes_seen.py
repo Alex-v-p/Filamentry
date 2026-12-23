@@ -61,7 +61,7 @@ def _report(factory: sessionmaker[Session], *signals: AlertSignal) -> list[str]:
 
 def _recording_is_at(factory: sessionmaker[Session], minute: float) -> None:
     with factory.begin() as session:
-        alerts.note_look(session, uuid4(), simulated=True, printer_time=at(minute))
+        alerts.note_look(session, uuid4(), recorded_at=at(minute), next_look_after_s=2)
 
 
 def _alert(client: TestClient, alert_id: str) -> dict[str, Any]:

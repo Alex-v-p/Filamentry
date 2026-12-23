@@ -11,6 +11,7 @@ from filamentry.activity.contracts import OWNER
 from filamentry.alerts import inbox
 from filamentry.alerts.contracts import AlertCategory
 from filamentry.alerts.models import Incident, Period, PrinterLook
+from filamentry.core.clock import utc_now
 from filamentry.printer import service as printers
 from filamentry.printer.contracts import PrinterStatus
 from filamentry.printer.models import Printer
@@ -22,6 +23,7 @@ from tests.test_printer_support import (
     incidents_of,
     look,
     others,
+    picture,
     printer_settings,
 )
 
@@ -73,6 +75,13 @@ def _time_passes(bench: Bench, seconds: float) -> None:
 
         for last_look in session.scalars(select(PrinterLook)):
             last_look.looked_at -= earlier
+
+
+def _keeps_failing(bench: Bench, seconds: int) -> None:
+    """A look every 10 seconds, and none of them gets an answer."""
+    for _ in range(seconds // 10):
+        _time_passes(bench, 10)
+        bench.see(NO_ANSWER)
 
 
 def _finishes(bench: Bench, *finishes: tuple[int, int]) -> None:
@@ -265,14 +274,10 @@ def test_time_filamentry_was_off_is_never_part_of_an_outage(bench: Bench) -> Non
     assert incidents_of(bench.factory, CAMERA) == []
 
     # Watching began again, and so did the two minutes.
-    for _ in range(2):
-        _time_passes(bench, 50)
-        bench.see(NO_ANSWER)
-
+    _keeps_failing(bench, 110)
     assert incidents_of(bench.factory, STATUS) == []
 
-    _time_passes(bench, 50)
-    bench.see(NO_ANSWER)
+    _keeps_failing(bench, 20)
 
     (outage,) = incidents_of(bench.factory, STATUS)
     assert outage.started_at >= START + timedelta(hours=8)
@@ -299,11 +304,74 @@ def test_an_outage_open_across_a_restart_needs_a_new_minute_of_good_status(bench
 def test_failing_looks_without_a_restart_still_open_an_outage_since_the_last_good_one(
     bench: Bench,
 ) -> None:
+    bench.see(look(0), picture(0, "a"))
+    _keeps_failing(bench, 130)
+
+    for category in (STATUS, CAMERA):
+        (outage,) = incidents_of(bench.factory, category)
+        assert outage.started_at == START
+
+
+@pytest.mark.parametrize("stopped_s", [40, 60, 75, 90])
+def test_a_short_stop_is_not_part_of_an_outage_either(bench: Bench, stopped_s: int) -> None:
+    bench.see(look(0), picture(0, "a"))
+    _time_passes(bench, stopped_s)
+    bench.see(NO_ANSWER)
+    _keeps_failing(bench, 50)
+
+    assert incidents_of(bench.factory, CAMERA) == []
+
+    _keeps_failing(bench, 60)
+    assert incidents_of(bench.factory, STATUS) == []
+
+    _keeps_failing(bench, 20)
+
+    for category in (STATUS, CAMERA):
+        (outage,) = incidents_of(bench.factory, category)
+        assert outage.started_at >= START + timedelta(seconds=stopped_s)
+
+
+def test_a_stop_while_the_looks_were_failing_starts_the_wait_again(bench: Bench) -> None:
+    bench.see(look(0))
+    _keeps_failing(bench, 50)
+
+    # The next look was planned within half a minute.
+    _time_passes(bench, 80)
+    bench.see(NO_ANSWER)
+
+    assert incidents_of(bench.factory, STATUS) == []
+
+
+def test_the_growing_wait_between_failing_looks_is_not_a_stop(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_camera_either() -> None:
+        raise NO_ANSWER
+
+    bench.see(look(0))
+    monkeypatch.setattr(bench.printer, "fetch_frame", no_camera_either)
+    _keeps_failing(bench, 50)
+
+    # As long as the loop itself waits after so many failures.
+    for _ in range(2):
+        with bench.factory() as session:
+            retry_after = session.scalars(select(Printer.retry_after)).one()
+
+        assert retry_after is not None
+        _time_passes(bench, (retry_after - utc_now()).total_seconds())
+        bench.see(NO_ANSWER)
+
+    (outage,) = incidents_of(bench.factory, STATUS)
+    assert outage.started_at == START
+
+
+def test_a_provider_that_waits_after_a_refusal_is_still_watched(bench: Bench) -> None:
+    """In between it repeats its answer, which is not a new look."""
     bench.see(look(0))
 
-    for _ in range(3):
-        _time_passes(bench, 60)
-        bench.see(NO_ANSWER)
+    for seconds in (10, 70, 130):
+        _time_passes(bench, 60 if seconds > 10 else 10)
+        bench.see(look(seconds, None))
 
     (outage,) = incidents_of(bench.factory, STATUS)
     assert outage.started_at == START

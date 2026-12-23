@@ -117,9 +117,9 @@ def upgrade() -> None:
     op.create_table(
         "alerts_printer_looks",
         sa.Column("printer_id", sa.Uuid(), nullable=False),
-        sa.Column("simulated", sa.Boolean(), nullable=False),
-        sa.Column("printer_time", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("recorded_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("looked_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("next_look_after_s", sa.Float(), nullable=False),
         sa.PrimaryKeyConstraint("printer_id", name=op.f("pk_alerts_printer_looks")),
     )
     op.create_table(
