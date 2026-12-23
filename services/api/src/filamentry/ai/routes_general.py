@@ -109,14 +109,16 @@ def retry_run(run_id: UUID, session: SessionDep, actor: OwnerDep, key: Idempoten
 
 
 @router.post("/ask")
-def ask_question(body: AskRequest, session: SessionDep, key: IdempotencyKey) -> ask.AskResult:
+def ask_question(
+    body: AskRequest, session: SessionDep, actor: OwnerDep, key: IdempotencyKey
+) -> ask.AskResult:
     return run_once(
         session,
         scope="ai.ask",
         key=key,
         request=body,
         result_type=ask.AskResult,
-        operation=lambda: ask.ask(session, body.question, body.model_id),
+        operation=lambda: ask.ask(session, body.question, body.model_id, actor=actor),
     )
 
 
@@ -132,7 +134,9 @@ def apply_filters(body: FiltersRequest, session: SessionDep) -> Answer:
 
 
 @router.post("/suggestions")
-def request_suggestions(body: SuggestRequest, session: SessionDep, key: IdempotencyKey) -> RunList:
+def request_suggestions(
+    body: SuggestRequest, session: SessionDep, actor: OwnerDep, key: IdempotencyKey
+) -> RunList:
     allowed = (Feature.TAGS, Feature.SUMMARIES)
 
     if any(feature not in allowed for feature in body.features):
@@ -140,7 +144,7 @@ def request_suggestions(body: SuggestRequest, session: SessionDep, key: Idempote
 
     def queue() -> RunList:
         queued = [
-            suggestions.request_suggestions(session, model_id, feature)
+            suggestions.request_suggestions(session, model_id, feature, actor=actor)
             for model_id in body.model_ids
             for feature in body.features
         ]

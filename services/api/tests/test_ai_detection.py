@@ -144,7 +144,7 @@ def test_time_the_detector_did_not_run_counts_as_not_checked(camera: Camera) -> 
 
 def test_a_trial_counts_unreadable_frames_and_creates_no_incident(camera: Camera) -> None:
     with unit_of_work(camera.factory) as session:
-        trial = trials.create(session, OWNER, "Synthetic", 30, Sensitivity.NORMAL, 30)
+        trial = trials.create(session, "Synthetic", 30, Sensitivity.NORMAL, 30)
 
         for offset_s, data in enumerate(
             [b'<svg data-scene="loose_strands"></svg>'] * 2 + [b"damaged", b"<svg></svg>"]
@@ -273,7 +273,7 @@ def test_a_slow_trial_frame_is_not_checked_and_only_a_row_of_them_stops_the_tria
     monkeypatch.setattr(fake.FakeProvider, "chat", sometimes_slow)
 
     with unit_of_work(camera.factory) as session:
-        trial = trials.create(session, OWNER, "Synthetic", 30, Sensitivity.NORMAL, 30)
+        trial = trials.create(session, "Synthetic", 30, Sensitivity.NORMAL, 30)
 
         for index in range(9):
             trials.add_frame(session, trial.id, index * 30, None, b"<svg></svg>")
@@ -296,7 +296,7 @@ def test_a_slow_trial_frame_is_not_checked_and_only_a_row_of_them_stops_the_tria
 
 def test_a_trial_whose_job_died_can_be_started_again(camera: Camera) -> None:
     with unit_of_work(camera.factory) as session:
-        trial = trials.create(session, OWNER, "Synthetic", 30, Sensitivity.NORMAL, 30)
+        trial = trials.create(session, "Synthetic", 30, Sensitivity.NORMAL, 30)
         trials.add_frame(session, trial.id, 0, None, b"<svg></svg>")
         trials.start(session, OWNER, trial.id)
         session.execute(update(Job).values(status=JobStatus.FAILED))
@@ -310,7 +310,7 @@ def test_a_trial_whose_job_died_can_be_started_again(camera: Camera) -> None:
 
 def test_a_trial_run_again_under_another_model_keeps_nothing_of_the_first(camera: Camera) -> None:
     with unit_of_work(camera.factory) as session:
-        trial = trials.create(session, OWNER, "Synthetic", 30, Sensitivity.NORMAL, 30)
+        trial = trials.create(session, "Synthetic", 30, Sensitivity.NORMAL, 30)
         trials.add_frame(session, trial.id, 0, None, b"<svg></svg>")
         session.flush()
         trial.status = "failed"

@@ -22,6 +22,7 @@ from filamentry.alerts.contracts import (
     AlertKind,
     AlertSignal,
 )
+from filamentry.alerts.history import stored_item
 from filamentry.alerts.models import Incident, Period
 from filamentry.core.clock import utc_now
 
@@ -60,6 +61,12 @@ def latest_period(session: Session, incident: Incident) -> Period:
         .order_by(Period.started_at.desc(), Period.id.desc())
         .limit(1)
     ).one()
+
+
+def period_count(session: Session, incident: Incident) -> int:
+    return (
+        session.scalar(select(func.count(Period.id)).where(Period.incident_id == incident.id)) or 0
+    )
 
 
 def wait_for_uncommitted_alerts(session: Session) -> None:
@@ -101,6 +108,7 @@ def _open(session: Session, signal: AlertSignal) -> Incident:
         title=signal.title,
         detail=signal.detail,
         evidence=signal.evidence,
+        about=[stored_item(item) for item in signal.about],
         printer_id=signal.printer_id,
         attempt_id=signal.attempt_id,
         simulated=signal.simulated,
@@ -149,6 +157,9 @@ def _take_newer(incident: Incident, signal: AlertSignal) -> None:
     incident.title = signal.title
     incident.detail = signal.detail
     incident.evidence = signal.evidence
+
+    if signal.about:
+        incident.about = [stored_item(item) for item in signal.about]
 
 
 def _is_late(incident: Incident, period: Period, signal: AlertSignal) -> bool:

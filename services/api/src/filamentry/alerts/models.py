@@ -5,6 +5,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import ForeignKey, Index, Text, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from filamentry.core.database import Base, CreatedMixin, IdMixin, TimestampMixin, VersionMixin
@@ -36,6 +37,8 @@ class Incident(IdMixin, TimestampMixin, Base):
     detail: Mapped[str] = mapped_column(Text)
     # Of the newest finding.
     evidence: Mapped[dict[str, Any]]
+    # The print, its models and the spool, for the history: kind, id, name and code.
+    about: Mapped[list[dict[str, Any]]] = mapped_column(JSONB(none_as_null=True))
     printer_id: Mapped[UUID | None]
     attempt_id: Mapped[UUID | None] = mapped_column(index=True)
     simulated: Mapped[bool]

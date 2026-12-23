@@ -11,8 +11,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor
-from filamentry.alerts import sources
+from filamentry.activity.contracts import CHANGED_SINCE, ActivityEvent, Actor, UndoRule
+from filamentry.alerts import history, history_text, sources
 from filamentry.alerts.contracts import (
     KIND_OF_CATEGORY,
     PRINT_END_CATEGORIES,
@@ -110,6 +110,8 @@ def set_choice(
     if version != current_version:
         raise ChangedElsewhereError(current_version)
 
+    before = _values(choice if was_muted else None)
+
     if choice is None:
         choice = KindChoice(kind=kind, muted=muted)
         session.add(choice)
@@ -120,18 +122,48 @@ def set_choice(
     choice.until_on_recording = clocks.recording is not None
     session.flush()
 
+    after = _values(choice if muted else None)
+    words = (
+        history_text.kind_muted(
+            kind, until=until, until_print_ends=attempt_id is not None, now=clocks.source
+        )
+        if muted
+        else history_text.kind_unmuted(kind)
+    )
+    value = history.muted_value(kind)
     activity.record(
         session,
         ActivityEvent(
             actor=actor,
             action="alert_kind.muted" if muted else "alert_kind.unmuted",
-            target_type="alert_kind",
+            # A kind has no ID of its own; this is what puts the entry under "Alerts".
+            target_type="alert",
             target_id=None,
-            target_label=kind,
-            summary=f"Alerts of one kind were {'muted' if muted else 'turned on'}.",
-            changes={"muted": {"from": was_muted, "to": muted}},
+            target_label=history_text.KINDS[kind],
+            sentence=words.sentence,
+            detail=words.detail,
+            facts={"kind": kind},
+            changes={
+                name: {"from": before[name], "to": after[name]}
+                for name in after
+                if before[name] != after[name]
+            },
+            undo=UndoRule(possible=True, depends_on=(value,)),
+            ends_undo={value: CHANGED_SINCE},
         ),
     )
+
+
+def _values(choice: KindChoice | None) -> dict[str, bool | str | None]:
+    """What an undo has to put back; None for a kind that is on."""
+    if choice is None:
+        return {"muted": False, "muted_until": None, "until_attempt_id": None}
+
+    return {
+        "muted": True,
+        "muted_until": choice.muted_until.isoformat() if choice.muted_until else None,
+        "until_attempt_id": str(choice.until_attempt_id) if choice.until_attempt_id else None,
+    }
 
 
 def end_print_mutes(session: Session, attempt_id: UUID) -> None:

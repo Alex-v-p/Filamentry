@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
+from filamentry.activity.contracts import OWNER, Actor
 from filamentry.ai import runs, service, tools
 from filamentry.ai.answers import Answer, LibraryFilter, PlateFilter
 from filamentry.ai.contracts import AiState, Feature, ProposalKind, ProposalStatus, RunStatus
@@ -82,7 +83,9 @@ def answer_filters(
     return answer.model_copy(update={"mode": "plain_search"})
 
 
-def ask(session: Session, question: str, model_id: UUID | None) -> AskResult:
+def ask(
+    session: Session, question: str, model_id: UUID | None, *, actor: Actor = OWNER
+) -> AskResult:
     """Queues the question, or answers with plain search at once when AI cannot take it."""
     notice = None
 
@@ -109,6 +112,7 @@ def ask(session: Session, question: str, model_id: UUID | None) -> AskResult:
         Feature.ASK,
         request={"question": question, "model_id": str(model_id) if model_id else None},
     )
+    runs.note_request(session, actor, run)
 
     return AskResult(
         run_id=run.id,

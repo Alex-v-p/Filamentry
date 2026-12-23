@@ -11,9 +11,8 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from filamentry.activity import service as activity
-from filamentry.activity.contracts import APP, ActivityEvent, Actor
-from filamentry.alerts import grouping, mutes, sources
+from filamentry.activity.contracts import Actor
+from filamentry.alerts import grouping, history, mutes, sources
 from filamentry.alerts.config import get_alert_settings
 from filamentry.alerts.contracts import (
     PRINT_END_CATEGORIES,
@@ -49,23 +48,6 @@ def _open_incident(session: Session, incident_key: str) -> Incident | None:
     ).one_or_none()
 
 
-def _record(
-    session: Session, incident: Incident, action: str, summary: str, dedupe_key: str
-) -> None:
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=APP,
-            action=action,
-            target_type="alert",
-            target_id=incident.id,
-            target_label=incident.title,
-            summary=summary,
-            dedupe_key=dedupe_key,
-        ),
-    )
-
-
 def report(session: Session, signal: AlertSignal) -> ReportedAlert:
     """Records a finding once and groups it into an incident (see ``grouping``).
 
@@ -85,6 +67,7 @@ def report(session: Session, signal: AlertSignal) -> ReportedAlert:
 
     latest = grouping.latest_incident(session, signal.incident_key)
     was_closed = latest is not None and latest.resolved_at is not None
+    periods_before = 0 if latest is None else grouping.period_count(session, latest)
     incident, is_new_incident = grouping.place(session, signal)
     session.add(
         Finding(
@@ -97,22 +80,13 @@ def report(session: Session, signal: AlertSignal) -> ReportedAlert:
     )
     session.flush()
 
+    periods = grouping.period_count(session, incident)
+    is_reopened = was_closed and incident.resolved_at is None
+
     if is_new_incident:
-        _record(
-            session,
-            incident,
-            "alert.opened",
-            f"New alert: {signal.title}.",
-            f"alert.opened:{incident.id}",
-        )
-    elif was_closed and incident.resolved_at is None:
-        _record(
-            session,
-            incident,
-            "alert.reopened",
-            f"The same alert is back: {signal.title}.",
-            f"alert.reopened:{signal.finding_key}",
-        )
+        history.alert_opened(session, incident, signal)
+    elif is_reopened or periods > periods_before:
+        history.alert_is_back(session, incident, signal, period_count=periods)
 
     return ReportedAlert(incident.id, new_finding=True, new_incident=is_new_incident)
 
@@ -138,6 +112,8 @@ def resolve(
         # next occurrence is told apart from this one.
         if incident.closed_by == grouping.OWNER and period.ended_at is None:
             period.ended_at = recovered_at or at
+            session.flush()
+            history.contact_is_back(session, incident, period)
 
         return
 
@@ -145,17 +121,14 @@ def resolve(
     incident.resolved_at = at
     incident.closed_by = grouping.PROBLEM
     session.flush()
-    _record(
-        session,
-        incident,
-        "alert.closed",
-        f"Ended by itself: {incident.title}.",
-        f"alert.closed:{incident.id}:{at.isoformat()}",
-    )
+    history.contact_is_back(session, incident, period)
 
 
 def stop_watching(session: Session, incident_key: str, at: datetime) -> None:
-    """Nobody is looking any more: the alert closes, but the problem was not seen to end."""
+    """Nobody is looking any more: the alert closes, but the problem was not seen to end.
+
+    It follows from pausing the monitoring, which is the one entry in the history.
+    """
     lock_incident_key(session, incident_key)
     incident = _open_incident(session, incident_key)
 
@@ -166,13 +139,6 @@ def stop_watching(session: Session, incident_key: str, at: datetime) -> None:
     incident.resolved_at = at
     incident.closed_by = grouping.MONITORING_PAUSED
     session.flush()
-    _record(
-        session,
-        incident,
-        "alert.closed",
-        f"Closed because monitoring was paused: {incident.title}.",
-        f"alert.closed:{incident.id}:{at.isoformat()}",
-    )
 
 
 def is_still_there(session: Session, incident_key: str) -> bool:
@@ -326,6 +292,7 @@ def handle_print_result(session: Session, actor: Actor, attempt_id: UUID) -> Non
     """The owner noted how a print ended: its end alerts are handled. Camera alerts stay.
 
     A mute that waited for the end of this print ends too: the printer may never report it.
+    The entry about that result says it all, so the alerts add none.
     """
     noted_at = utc_now()
     session.execute(
@@ -347,18 +314,4 @@ def handle_print_result(session: Session, actor: Actor, attempt_id: UUID) -> Non
     for incident in incidents:
         incident.result_noted_at = noted_at
 
-        if incident.handled_at is not None:
-            continue
-
-        incident.handled_at = noted_at
-        activity.record(
-            session,
-            ActivityEvent(
-                actor=actor,
-                action="alert.seen",
-                target_type="alert",
-                target_id=incident.id,
-                target_label=incident.title,
-                summary="An alert was handled by noting the print's result.",
-            ),
-        )
+        incident.handled_at = incident.handled_at or noted_at

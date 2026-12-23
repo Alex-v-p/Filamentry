@@ -1,0 +1,356 @@
+"""Every sentence the AI module writes into the history, in one place.
+
+Each one reads like its row in docs/design/D9.md, "What is written down". They are stored for good,
+so a change here only changes new entries. What has no row of its own is marked "No row in D9" and
+uses the closest one that does. What stands between the braces is data.
+
+``in_model`` is for the history of the model itself, which starts with who did it: ``history.py``
+puts that in front ("You accepted the description").
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from string.templatelib import Template
+from typing import Any
+
+from filamentry.activity.contracts import (
+    AcceptedTagPart,
+    LinkedItem,
+    NamePart,
+    SuggestedTagPart,
+    Wording,
+)
+from filamentry.activity.sentences import counted
+from filamentry.ai.contracts import DetectionKind, Feature, Sensitivity
+from filamentry.ai.detection_rules import TrialFigures
+
+
+@dataclass(frozen=True)
+class Words:
+    """The sentence of an entry and the line under it."""
+
+    sentence: Wording
+    detail: Wording | None = None
+    # Without the name of the model; empty when the sentence doesn't mention it.
+    in_model: Wording | None = None
+
+
+# --- Runs ---------------------------------------------------------------------------------------
+
+TASKS = {
+    Feature.ASK: "Written answer",
+    Feature.TAGS: "Suggest tags",
+    Feature.SUMMARIES: "Suggest a description",
+}
+
+
+def run_requested(feature: Feature, model: LinkedItem | None) -> Words:
+    """The title of the group. Never holds the question or the answer."""
+    if feature is Feature.ASK or model is None:
+        a_question = "a question"
+
+        return Words(sentence=t"Asked AI {a_question}")
+
+    if feature is Feature.TAGS:
+        return Words(
+            sentence=t"Asked for tag suggestions for {model}", in_model="Asked for tag suggestions"
+        )
+
+    return Words(sentence=t"Asked for a description of {model}", in_model="Asked for a description")
+
+
+def run_cancelled(feature: Feature, reason: str | None = None) -> Words:
+    return _task("Cancelled", feature, reason)
+
+
+def run_failed(feature: Feature, reason: str | None) -> Words:
+    return _task("Couldn't finish", feature, reason)
+
+
+def run_retried(feature: Feature) -> Words:
+    task = "an AI task"
+
+    return Words(sentence=t"Tried {task} again", detail=f"{TASKS[feature]}.")
+
+
+def _task(verb: str, feature: Feature, reason: str | None) -> Words:
+    detail = f"{TASKS[feature]}." if reason is None else f"{TASKS[feature]}. {reason}"
+
+    return Words(sentence=t"{verb} an AI task", detail=detail)
+
+
+# --- Suggestions --------------------------------------------------------------------------------
+
+# What the model was told about, by the names of ``suggestions.model_data``.
+_BASIS = {
+    "name": "name",
+    "description": "description",
+    "notes": "notes",
+    "tags": "tags",
+    "aliases": "other names",
+    "collections": "collections",
+    "parts": "parts",
+    "prints_with_unknown_parts": "prints",
+}
+
+
+def _based_on(fields: Sequence[str]) -> Template | None:
+    known = [word for field, word in _BASIS.items() if field in fields]
+
+    return t"Based on its {known}." if known else None
+
+
+def tags_suggested(tags: Sequence[str], fields: Sequence[str]) -> Words:
+    word = "tag" if len(tags) == 1 else "tags"
+    suggested = [SuggestedTagPart(tag) for tag in tags]
+
+    return Words(sentence=t"Suggested the {word} {suggested}", detail=_based_on(fields))
+
+
+def description_suggested(fields: Sequence[str]) -> Words:
+    """Also for a summary, which comes with it: No row in D9."""
+    field = "description"
+
+    return Words(sentence=t"Suggested a {field}", detail=_based_on(fields))
+
+
+def _not_again(tag: str) -> str:
+    return f"{tag[:1].upper()}{tag[1:]} won't be suggested again for this model."
+
+
+def tag_accepted(tag: str) -> Words:
+    return Words(sentence=t"Accepted {AcceptedTagPart(tag)}")
+
+
+def tag_changed_and_accepted(tag: str, suggested: str) -> Words:
+    """The owner made another tag of it."""
+    return Words(
+        sentence=t"Accepted {AcceptedTagPart(tag)}, rejected {SuggestedTagPart(suggested)}",
+        detail=_not_again(suggested),
+    )
+
+
+def tag_rejected(tag: str) -> Words:
+    return Words(sentence=t"Rejected {SuggestedTagPart(tag)}", detail=_not_again(tag))
+
+
+def tag_added_by_ai(model: LinkedItem, tag: str, fields: Sequence[str]) -> Words:
+    allowed = "Added by AI without asking, as you allowed."
+    basis = _based_on(fields)
+
+    return Words(
+        sentence=t'Added the tag "{tag}" to {model}',
+        detail=allowed if basis is None else t"{allowed} {basis}",
+        in_model=t'Added the tag "{tag}"',
+    )
+
+
+def description_accepted(*, edited: bool) -> Words:
+    """Also for a summary: No row in D9."""
+    field = "description"
+
+    return Words(
+        sentence=t"Accepted the {field}",
+        detail="Suggested by AI. Edited by you." if edited else "Suggested by AI, accepted by you.",
+    )
+
+
+def description_rejected() -> Words:
+    field = "description"
+
+    return Words(sentence=t"Rejected the {field}")
+
+
+def tags_line(before: Sequence[str], after: Sequence[str]) -> str:
+    return f"Tags: {', '.join(before) or 'none'} to {', '.join(after) or 'none'}."
+
+
+def the_tag(model: LinkedItem, tag: str) -> Template:
+    """After "Undid"."""
+    return t'the tag "{tag}" on {model}'
+
+
+def undid_the_tag(tag: str) -> Template:
+    return t'Undid the tag "{tag}"'
+
+
+def tag_removed(
+    model: LinkedItem, tag: str, *, before: Sequence[str], after: Sequence[str]
+) -> Words:
+    """Taking back a tag whose own entry can't be undone, reads as removing it."""
+    return Words(
+        sentence=t'Removed the tag "{tag}" from {model}',
+        detail=tags_line(before, after),
+        in_model=t'Removed the tag "{tag}"',
+    )
+
+
+# --- Proposed filters ---------------------------------------------------------------------------
+
+# No row in D9 for these: only a proposed change has one. The filters hold the owner's own words,
+# which the history leaves out.
+_FILTERS = NamePart("Filters from a question")
+
+
+def filters_accepted() -> Words:
+    return Words(sentence=t"Accepted the proposal {_FILTERS}")
+
+
+def filters_turned_down() -> Words:
+    return Words(sentence=t"Turned down the proposal {_FILTERS}")
+
+
+# --- Settings -----------------------------------------------------------------------------------
+
+SETTINGS = {
+    "enabled": "Use AI",
+    "ask_enabled": "Written answers",
+    "tags_enabled": "Suggested tags",
+    "summaries_enabled": "Model summaries",
+    "detection_enabled": "Watch my prints",
+    "auto_generate": "Suggest tags for new models",
+    "auto_accept_tags": "Accept AI tags by themselves",
+    "queue_limit": "Waiting jobs",
+    "run_timeout_s": "Give up after",
+    "background_expiry_s": "Drop after",
+    "detection_sensitivity": "Sensitivity",
+    "detection_persistence_s": "How long it must last",
+    # No row in D9 and on no screen: there it is always 30 s.
+    "detection_interval_s": "Time between pictures",
+}
+
+_SENSITIVITY = {
+    Sensitivity.LOW: "Low",
+    Sensitivity.NORMAL: "Medium",
+    Sensitivity.HIGH: "High",
+}
+
+
+def _seconds(seconds: int) -> str:
+    if seconds >= 3600 and seconds % 3600 == 0:
+        return f"{seconds // 3600:,} h"
+
+    if seconds >= 60 and seconds % 60 == 0:
+        return f"{seconds // 60:,} min"
+
+    return f"{seconds:,} s"
+
+
+def _setting_value(name: str, value: Any) -> str:
+    if isinstance(value, bool):
+        return "on" if value else "off"
+
+    if name == "detection_sensitivity":
+        return _SENSITIVITY[Sensitivity(value)]
+
+    return _seconds(value) if name.endswith("_s") else f"{value:,}"
+
+
+def settings_changed(changes: dict[str, dict[str, Any]]) -> Words:
+    """``changes`` has the old and the new value per setting, and at least one."""
+    values = {
+        name: f"{_setting_value(name, one['from'])} to {_setting_value(name, one['to'])}."
+        for name, one in changes.items()
+    }
+
+    if len(changes) > 1:
+        lines = " ".join(f"{SETTINGS[name]} {value}" for name, value in values.items())
+
+        return Words(sentence=t"Changed {len(changes)} settings", detail=lines)
+
+    ((name, value),) = values.items()
+    now = changes[name]["to"]
+    line = value[:1].upper() + value[1:]
+
+    if not isinstance(now, bool):
+        return Words(sentence=t'Changed "{SETTINGS[name]}"', detail=line)
+
+    if name == "auto_accept_tags" and not now:
+        line = f"{line} Tags that were added before stay."
+
+    return Words(
+        sentence=t'Turned "{SETTINGS[name]}" {_setting_value(name, now)}',
+        detail=line,
+    )
+
+
+# --- Camera detection ---------------------------------------------------------------------------
+
+_FOUND = {
+    DetectionKind.LOOSE_STRANDS: "possible loose strands",
+    DetectionKind.LIFTED_CORNER: "a possible lifted corner",
+    DetectionKind.PART_MOVED: "a possible part off the bed",
+}
+
+
+def problem_found(
+    kind: DetectionKind,
+    print_item: LinkedItem,
+    *,
+    found_by: str,
+    picture_count: int,
+    simulated: bool,
+) -> Words:
+    what = _FOUND[kind]
+    picture = "simulated picture" if simulated else "picture"
+    pictures = f"one {picture}" if picture_count == 1 else counted(picture_count, picture)
+
+    return Words(
+        # A print that the printer gave no name can only be left out.
+        sentence=t"Found {what} on {print_item}" if print_item.name else t"Found {what}",
+        detail=(
+            f"Found by: {found_by}, in {pictures}. "
+            "The print result and your filament are unchanged."
+        ),
+        in_model=t"Found {what}",
+    )
+
+
+def trial_started(picture_count: int) -> Words:
+    return Words(sentence=t"Started a trial with {counted(picture_count, 'picture')}")
+
+
+def trial_deleted() -> Words:
+    trial = "a trial"
+
+    return Words(sentence=t"Deleted {trial}")
+
+
+def trial_failed(reason: str) -> Words:
+    return _trial_ended("Couldn't finish", reason)
+
+
+def trial_finished(figures: TrialFigures) -> Words:
+    """What there was nothing to measure on is said in words, never as 0."""
+    if figures.episodes:
+        found = figures.episodes - figures.episodes_without_alarm
+        lines = [f"Failures found: {found:,} of {figures.episodes:,}."]
+    else:
+        lines = ["No failure in these pictures."]
+
+    if figures.fine_hours > 0:
+        lines.append(f"False alarms in {_hours(figures.fine_hours)}: {figures.false_alarms:,}.")
+    else:
+        lines.append("No pictures without a failure.")
+
+    if figures.frames_not_checked:
+        lines.append(f"Not checked: {counted(figures.frames_not_checked, 'picture')}.")
+
+    return _trial_ended("Finished", " ".join(lines))
+
+
+def _trial_ended(verb: str, detail: str) -> Words:
+    return Words(sentence=t"{verb} the trial", detail=detail)
+
+
+def _hours(hours: float) -> str:
+    """``4 h 30 min``, ``30 s``."""
+    seconds = round(hours * 3600)
+
+    if seconds < 60:
+        return f"{seconds} s"
+
+    whole_hours, minutes = divmod(round(seconds / 60), 60)
+    parts = [f"{whole_hours:,} h" if whole_hours else "", f"{minutes} min" if minutes else ""]
+
+    return " ".join(part for part in parts if part)

@@ -10,14 +10,12 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import Actor, ActorType
 from filamentry.ai.contracts import ProposalKind, ProposalStatus
 from filamentry.ai.models import Proposal, Run
 from filamentry.ai.proposals import (
     current_value,
     has_tag,
     normalise,
-    record,
     tag_suggestion,
 )
 from filamentry.core.clock import utc_now
@@ -47,7 +45,10 @@ def propose(
     text: str,
     evidence: dict[str, Any],
 ) -> Proposal | None:
-    """Stores one suggestion, or None when there is nothing new to decide."""
+    """Stores one suggestion, or None when there is nothing new to decide.
+
+    The caller writes the history: one entry for everything its run came up with.
+    """
     text = text.strip()
     key = normalise(kind, text)
 
@@ -122,7 +123,4 @@ def propose(
 
             return None
 
-    proposal = session.get_one(Proposal, proposal_id)
-    record(session, proposal, Actor(ActorType.AI, run.model_name or run.provider_kind), "proposed")
-
-    return proposal
+    return session.get_one(Proposal, proposal_id)

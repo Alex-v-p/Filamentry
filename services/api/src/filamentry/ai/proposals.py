@@ -10,9 +10,8 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, ActivityOutcome, Actor
-from filamentry.ai import library_port, tag_closing
+from filamentry.activity.contracts import Actor
+from filamentry.ai import library_port, proposal_history, tag_closing
 from filamentry.ai.answers import LibraryFilter, PlateFilter
 from filamentry.ai.contracts import ProposalKind, ProposalStatus, ProviderKind
 from filamentry.ai.models import Proposal
@@ -73,45 +72,6 @@ def tag_suggestion(
         tag=tag,
         evidence=evidence,
         proposal_id=proposal_id,
-    )
-
-
-def record(
-    session: Session,
-    proposal: Proposal,
-    actor: Actor,
-    verb: str,
-    changes: dict[str, Any] | None = None,
-) -> None:
-    outcomes = {"proposed": ActivityOutcome.PROPOSED, "rejected": ActivityOutcome.REJECTED}
-    shown = next(iter((proposal.accepted_value or proposal.value).values()), None)
-
-    # A search filter holds the owner's own words, which the history does not need.
-    if proposal.kind == ProposalKind.SEARCH_FILTER:
-        shown = None
-
-    label = proposal.kind.replace("_", " ")
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=actor,
-            action=f"ai.proposal_{verb}",
-            target_type="model" if proposal.model_id else "ai_proposal",
-            target_id=proposal.model_id or proposal.id,
-            target_label=proposal.model_name,
-            summary=f"AI {label} {verb}" + (f": “{str(shown)[:60]}”" if shown else ""),
-            outcome=outcomes.get(verb, ActivityOutcome.SUCCEEDED),
-            changes=changes or {},
-            ai={
-                "capability": proposal.kind,
-                "model": proposal.model_version,
-                "sample": proposal.sample,
-                "automatic": proposal.automatic,
-                "proposal_id": str(proposal.id),
-                "run_id": str(proposal.run_id),
-            },
-            dedupe_key=f"ai.proposal_{verb}:{proposal.id}",
-        ),
     )
 
 
@@ -254,6 +214,14 @@ def _apply(session: Session, actor: Actor, proposal: Proposal, value: str) -> No
         raise ConflictError("The library did not add this tag.", code="tag_not_added")
 
 
+def _changes_something(session: Session, proposal: Proposal, chosen: Any) -> bool:
+    """False when the owner typed the very same description himself since."""
+    if proposal.kind != ProposalKind.DESCRIPTION or proposal.model_id is None:
+        return True
+
+    return bool(library.model_context(session, proposal.model_id).description != chosen)
+
+
 type EditedValue = str | LibraryFilter | PlateFilter
 
 
@@ -322,6 +290,8 @@ def decide(
         raise ConflictError("This suggestion was already decided.", code="already_decided")
 
     with correlation(proposal.correlation_id):
+        is_news = not accept or _changes_something(session, proposal, chosen)
+
         if accept:
             _apply(session, actor, proposal, chosen)
             (field,) = proposal.value
@@ -334,14 +304,14 @@ def decide(
         proposal.decided_at = utc_now()
         session.flush()
 
-        changes = None
-
-        if accept and kind is not ProposalKind.SEARCH_FILTER:
-            field = "tags" if kind is ProposalKind.TAG else str(kind)
-            before = None if kind is ProposalKind.TAG else proposal.based_on["text"]
-            changes = {field: {"from": before, "to": chosen}}
-
-        record(session, proposal, actor, str(wanted), changes)
+        if kind is ProposalKind.SEARCH_FILTER:
+            proposal_history.filters_decided(session, actor, proposal, accept=accept)
+        elif not accept:
+            proposal_history.rejected(session, actor, proposal)
+        elif kind is ProposalKind.TAG:
+            proposal_history.tag_accepted(session, actor, proposal, chosen)
+        elif is_news:
+            proposal_history.text_accepted(session, actor, proposal, chosen)
 
     return proposal
 
@@ -356,13 +326,16 @@ def undo(session: Session, actor: Actor, proposal_id: UUID) -> Proposal:
     if proposal.status != ProposalStatus.ACCEPTED or proposal.kind != ProposalKind.TAG:
         raise ConflictError("Only an accepted tag can be undone here.", code="not_undoable")
 
+    assert proposal.model_id is not None  # noqa: S101 - every tag is for a model
     tag = proposal.accepted_value["tag"] if proposal.accepted_value else proposal.value["tag"]
 
     with correlation(proposal.correlation_id):
+        before = library.model_context(session, proposal.model_id)
+
         # ASSUMPTION(library-undo): rejecting an accepted suggestion removes the tag it added.
         library.decide_tag(session, actor, _library_id(proposal), accept=False)
 
-        if proposal.model_id and has_tag(library.model_context(session, proposal.model_id), tag):
+        if has_tag(library.model_context(session, proposal.model_id), tag):
             raise ConflictError(
                 "The library kept the tag. Remove it on the model.", code="tag_not_removed"
             )
@@ -370,6 +343,9 @@ def undo(session: Session, actor: Actor, proposal_id: UUID) -> Proposal:
         proposal.status = ProposalStatus.UNDONE
         proposal.decided_at = utc_now()
         session.flush()
-        record(session, proposal, actor, "undone", {"tags": {"from": tag, "to": None}})
+
+        # He may have removed the tag himself already, which has its own entry.
+        if has_tag(before, tag):
+            proposal_history.tag_undone(session, actor, proposal, tag, before=before.tags)
 
     return proposal
