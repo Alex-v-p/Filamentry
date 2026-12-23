@@ -25,7 +25,9 @@
                 "input": "public"
               }
             ],
-            "styles": ["src/styles.css"]
+            "styles": [
+              "src/styles.css"
+            ]
           },
           "configurations": {
             "production": {
@@ -41,7 +43,15 @@
                   "maximumError": "8kB"
                 }
               ],
-              "outputHashing": "all"
+              "outputHashing": "all",
+              "optimization": {
+                "scripts": true,
+                "styles": {
+                  "minify": true,
+                  "inlineCritical": false
+                },
+                "fonts": false
+              }
             },
             "development": {
               "optimization": false,
@@ -66,7 +76,11 @@
             "host": "0.0.0.0",
             "port": 8080,
             "proxyConfig": "proxy.conf.json",
-            "allowedHosts": ["localhost", "127.0.0.1", "web"]
+            "allowedHosts": [
+              "localhost",
+              "127.0.0.1",
+              "web"
+            ]
           }
         },
         "test": {

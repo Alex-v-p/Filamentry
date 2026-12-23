@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+import os
 import signal
 import threading
 
@@ -21,6 +22,7 @@ IDLE_WAIT_S = 1.0
 # A job may take long between two rounds of its lane, for example a large file.
 LANE_MAX_SILENCE_S = 1800
 LOOP_MIN_SILENCE_S = 120
+WATCH_INTERVAL_S = 15
 
 
 def _advisory_key(name: str) -> int:
@@ -88,6 +90,15 @@ def _repeat_while_locked(
         stopping.wait(task.interval_s)
 
 
+def _watch(stopping: threading.Event) -> None:
+    """Ends the process when a part hangs; the container then starts a fresh worker."""
+    while not stopping.wait(WATCH_INTERVAL_S):
+        if silent := heartbeat.silent_parts():
+            logger.critical("No sign of life from %s: restarting", ", ".join(silent))
+            # A hung thread cannot be stopped from here, and joining it would hang as well.
+            os._exit(1)
+
+
 def main() -> None:
     configure_logging()
 
@@ -119,6 +130,8 @@ def main() -> None:
     for thread in threads:
         heartbeat.beat(thread.name, LANE_MAX_SILENCE_S)
         thread.start()
+    _watch(stopping)
+
     for thread in threads:
         thread.join()
 

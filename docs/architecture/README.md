@@ -91,13 +91,13 @@ model 1─n part 1─n revision            fit verdict, files and prints belong 
 model 1─n plate n─m revision (copies)  one plate can hold several parts, one part can be on many plates
 ```
 
-- **Part:** something printed as one piece that can be replaced on its own. It has a name, a quantity per finished model and an optional flag. Mesh components inside one file (the two halves of the sleeve) are not parts; a design cut into separately printed pieces has one part per piece.
+- **Part:** something printed as one piece that can be replaced on its own. It has a name, a quantity per finished model and a kind: `needed`, `test` (a test print) or `optional`. Mesh components inside one file (the two halves of the sleeve) are not parts; a design cut into separately printed pieces has one part per piece.
 - **Simple models** have one unnamed part, created with the model. The API marks them (`is_simple`) and no screen or message mentions parts.
-- **Revisions** belong to a part. A new revision of one part changes nothing for the others. A model is proven when every part that is not optional has a revision with a confirmed fit.
+- **Revisions** belong to a part. A new revision of one part changes nothing for the others. Exactly one revision per part is **in use**: the one the owner chose, otherwise a confirmed fit, otherwise the newest that has not failed. A model is proven when every needed part has a revision with a confirmed fit.
 - **Files** belong to one revision, or to the whole model (a slicer project with all parts).
-- **Plate contents** are revision + copies. Objects that match no part are listed as unassigned until the owner links them.
+- **Plate contents** are revision + copies. Objects that match no part are listed as unassigned until the owner links them. A plate that holds a revision no longer in use "holds an older version": it cannot be planned until a new slice is attached or the owner allows the old version.
 - **Results** are counted per part revision: good and failed copies per attempt. A failed plate counts every copy as failed unless the owner says otherwise.
-- **Progress** belongs to a print project (`planner`): needed = quantity × number of models, and per part printed, failed, planned and to do. Good copies of another revision are shown but only count when the owner accepts them. Optional parts never keep a project open.
+- **Progress** belongs to a print project (`planner`): needed = quantity × number of models, and per part printed, failed, planned and to do. When a part gets a new revision, the owner chooses per project: keep the printed copies (they count) or print again (they stay in history). Test and optional parts never keep a project open; a test part can hold plates back through a fit gate.
 - **One part again** uses a plate that holds only that part when there is one. Otherwise the app names what else the plate would print, or advises a new slice in OrcaSlicer.
 
 The NAS enclosure is the reference case: 12 plates, the drive rail on four plates (two per plate, eight needed), the nut holder optional.
@@ -130,4 +130,5 @@ These records stay apart, because each can exist without the others:
 
 - **Session.** `GET /api/v1/auth/session` returns `{state: "setup_required" | "signed_out" | "signed_in", auth_enabled, expires_at, csrf_token}` and never fails when signed out. `POST /auth/setup {setup_token, password}`, `POST /auth/sign-in {password}`, `POST /auth/sign-out`, `POST /auth/change-password {current_password, new_password}` return the same shape. The session is an `HttpOnly`, `SameSite=Strict` cookie; every request that changes something also sends `X-CSRF-Token`.
 - **Preview mesh.** Binary glTF (GLB) made by `imports`: one named node per component, coordinates in the file's own units with Z up, and `asset.extras = {"unit": "mm" | null, "up": "z", "simplified": bool}`. Served by the library at `/api/v1/library/files/{stored_file_id}/preview` and `/thumbnail` with an `ETag`; 404 with code `preview_not_ready`, `preview_failed` or `not_found`.
+- **Uploads.** Routes that take files are named `/api/v1/<module>/uploads…`. Only those accept large bodies; the proxy limits all others to 1 MB.
 - **Live data.** The browser polls the API's stored observations; it never talks to a printer and never multiplies printer sessions. Camera pictures come from `/api/v1/printer/printers/{id}/camera/frame`, with the server's receipt time in `X-Received-At`; 503 with code `camera_unavailable`, 404 with code `camera_unsupported`.
