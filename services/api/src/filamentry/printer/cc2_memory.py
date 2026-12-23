@@ -4,6 +4,8 @@ A change names only what is different. Merged into the status of an earlier prin
 look that was never true, such as a new print under the old name. Such a change is not merged.
 """
 
+from collections.abc import Mapping
+
 from filamentry.core.clock import utc_now
 from filamentry.printer.cc2_identity import IdentifiedSnapshot, PrintIdentity
 from filamentry.printer.cc2_protocol import number
@@ -15,20 +17,23 @@ _PROGRESS = ("machine_status", "progress")
 
 
 class StatusMemory:
-    def __init__(self) -> None:
+    def __init__(self, state: Mapping[str, object] | None = None) -> None:
         # None until a full status arrived.
         self.latest: IdentifiedSnapshot | None = None
         # The end of a print that nobody was told about yet.
         self._outcome: IdentifiedSnapshot | None = None
         self._last_known_status: PrinterStatus | None = None
-        self._identity = PrintIdentity()
+        self._identity = PrintIdentity(state)
+
+    def resume_state(self) -> dict[str, str | int]:
+        return self._identity.resume_state()
 
     def forget(self) -> None:
         """After a gap nothing said before it may be completed by what is said after it."""
         self.latest = None
         self._outcome = None
         self._last_known_status = None
-        self._identity.forget()
+        self._identity.note_gap()
 
     @property
     def has_outcome(self) -> bool:
@@ -88,7 +93,12 @@ class StatusMemory:
             return
 
         if self._outcome is None:
-            is_news = before is None or before.status is not snapshot.status
+            # Also news: the same end, now that the printer says which print it was.
+            is_news = (
+                before is None
+                or before.status is not snapshot.status
+                or not before.identity.is_decided
+            )
         else:
             # Still showing the same end: the newest look says it as well. The end of another
             # print does not replace one that was not handed out yet.

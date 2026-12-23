@@ -278,16 +278,18 @@ def test_half_a_name_that_cannot_be_compared_is_a_missing_name() -> None:
     identity = PrintIdentity()
     only_file = {"filename": job(OLD)["filename"]}
     only_id = {"uuid": job(OLD)["uuid"]}
+    known = ObservedJob(external_id=None, label=job(OLD)["filename"])
 
     identified(identity, 0, running_at(45), only_file)
 
-    assert identified(identity, 1, running_at(46), only_id) == (True, None)
-    assert identified(identity, 2, FINISHED, only_id) == (True, None)
+    assert identified(identity, 1, running_at(46), only_id) == (True, known)
+    assert identified(identity, 2, FINISHED, only_id) == (True, known)
 
 
 def test_a_small_step_back_in_progress_is_still_the_same_print() -> None:
     identity = PrintIdentity()
+    known = ObservedJob(external_id=job(OLD)["uuid"], label=job(OLD)["filename"])
     identified(identity, 0, running_at(45), job(OLD))
 
-    assert identified(identity, 1, running_at(44), {}) == (True, None)
+    assert identified(identity, 1, running_at(44), {}) == (True, known)
     assert identified(identity, 2, running_at(3), {}) == (False, None)

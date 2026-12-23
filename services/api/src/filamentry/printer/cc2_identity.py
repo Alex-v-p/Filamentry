@@ -4,11 +4,16 @@ A missing name is unknown; it is not another print. A status without one belongs
 print until something certain says otherwise: the printer was idle or done, its progress fell, or
 another name was seen. Then, or when no print is known yet, the app waits for a name before it
 says anything about a print: a guess would cut one print in two, or join two different ones.
+
+Names are compared within one connection only. What proves that the last reported print is over is
+also remembered over a lost connection and a restart of the app.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from filamentry.printer.cc2_protocol import number
 from filamentry.printer.cc2_status import (
     ACTIVE,
     OUTCOMES,
@@ -18,8 +23,10 @@ from filamentry.printer.cc2_status import (
 )
 from filamentry.printer.contracts import ObservedJob, PrinterStatus
 
-# ASSUMPTION(cc2-name-wait): the name follows within a minute after printing starts. A print
-# without one after that is followed as an unnamed print.
+# ASSUMPTION(cc2-name-wait): the name follows within a minute after printing starts, or after the
+# end of a print. A print without one after that is followed as an unnamed print.
+# Known limit: a print that was waited for starts, for the app, when the wait is over. When its
+# progress is still 1% or less by then, its stored duration misses the time before.
 _NAME_WAIT = timedelta(seconds=60)
 
 # A printer may correct its progress a little. A larger step back is another print.
@@ -32,7 +39,7 @@ _NAMELESS = ObservedJob(external_id=None, label=None)
 class Identity:
     """What the app says about the print in one status."""
 
-    # None: there is no print, or the printer did not say which; then the running one goes on.
+    # None: there is no print, or nothing says which; then the running one goes on.
     job: ObservedJob | None = None
     # False: this may be a new print, and its name is still awaited.
     is_decided: bool = True
@@ -65,19 +72,39 @@ def _is_same(one: ObservedJob, other: ObservedJob) -> bool | None:
 
 
 class PrintIdentity:
-    """Follows the statuses of one unbroken connection, in the order in which they arrived."""
+    """Follows the statuses of one printer, in the order in which they arrived."""
 
-    def __init__(self) -> None:
-        self.forget()
+    def __init__(self, state: Mapping[str, object] | None = None) -> None:
+        """``state`` is what ``resume_state`` gave before the app restarted."""
+        state = state or {}
 
-    def forget(self) -> None:
+        # On this connection
         # The running print, once a status named it.
         self._known: ObservedJob | None = None
-        # Certainly not the print that the app reported last.
-        self._is_another = False
-        self._has_ended = False
-        self._progress: float | None = None
         self._nameless_since: datetime | None = None
+
+        # Also after a gap
+        # Certainly not the print that the app reported last.
+        self._is_another = state.get("print_is_another") == 1
+        self._has_ended = state.get("print_has_ended") == 1
+        self._progress = number(state.get("print_progress"), 0, 100)
+
+    def resume_state(self) -> dict[str, str | int]:
+        """Without the name: after a gap, only the printer can say which print it is."""
+        state: dict[str, str | int] = {
+            "print_is_another": int(self._is_another),
+            "print_has_ended": int(self._has_ended),
+        }
+
+        if self._progress is not None:
+            state["print_progress"] = int(self._progress)
+
+        return state
+
+    def note_gap(self) -> None:
+        """The connection was lost. Another print may run by now, but nothing proves it yet."""
+        self._known = None
+        self._nameless_since = None
 
     def identified(self, snapshot: Snapshot) -> IdentifiedSnapshot:
         return IdentifiedSnapshot(
@@ -90,19 +117,22 @@ class PrintIdentity:
         """A change that is not reported itself, because it may belong to another print."""
         is_next = self._has_ended and snapshot.status in ACTIVE
 
-        if snapshot.status is PrinterStatus.IDLE or is_next:
-            self.forget()
-        elif self._progress_fell(snapshot) or self._has_another_name(snapshot):
+        if (
+            snapshot.status is PrinterStatus.IDLE
+            or is_next
+            or self._progress_fell(snapshot)
+            or self._has_another_name(snapshot)
+        ):
             self._start_another()
 
     def _identify(self, snapshot: Snapshot) -> Identity:
         if snapshot.status is PrinterStatus.IDLE:
-            self.forget()
+            self._start_another()
             return Identity()
 
         if snapshot.status in OUTCOMES:
             self._has_ended = True
-            return self._identify_end(named_job(snapshot.fields))
+            return self._identify_end(snapshot)
 
         if snapshot.status in ACTIVE:
             return self._identify_running(snapshot)
@@ -112,10 +142,7 @@ class PrintIdentity:
     # Running
 
     def _identify_running(self, snapshot: Snapshot) -> Identity:
-        if self._has_ended:
-            self.forget()
-
-        if self._progress_fell(snapshot):
+        if self._has_ended or self._progress_fell(snapshot):
             self._start_another()
 
         progress = print_progress(snapshot.fields)
@@ -126,59 +153,69 @@ class PrintIdentity:
         seen = named_job(snapshot.fields)
 
         if self._says_which(seen):
-            self._remember(seen)
-            return Identity(job=seen)
+            job = self._completed(seen)
+            # Without the duration: that belongs to one status, and tells nothing about the next.
+            self._known = ObservedJob(external_id=job.external_id, label=job.label)
+            self._is_another = False
+            self._nameless_since = None
+
+            return Identity(job=job)
 
         if self._known is not None:
-            return Identity()
-
-        return self._await_name(snapshot)
-
-    def _await_name(self, snapshot: Snapshot) -> Identity:
-        self._nameless_since = self._nameless_since or snapshot.received_at
-        waited = snapshot.received_at - self._nameless_since
+            return Identity(job=self._known)
 
         # Preparing can take long, and ends by itself.
-        if snapshot.status is PrinterStatus.PREPARING or waited < _NAME_WAIT:
+        if self._is_name_awaited(snapshot) or snapshot.status is PrinterStatus.PREPARING:
             return _AWAITS_NAME
 
         return Identity(job=_NAMELESS if self._is_another else None)
 
-    def _remember(self, seen: ObservedJob) -> None:
-        known = self._known
+    def _is_name_awaited(self, snapshot: Snapshot) -> bool:
+        self._nameless_since = self._nameless_since or snapshot.received_at
 
-        # A status may name only the file or only the ID; together they recognise more.
-        if known is not None and _is_same(known, seen):
-            seen = ObservedJob(
-                external_id=seen.external_id or known.external_id,
-                label=seen.label or known.label,
-            )
-
-        self._known = seen
-        self._is_another = False
-        self._nameless_since = None
+        return snapshot.received_at - self._nameless_since < _NAME_WAIT
 
     def _start_another(self) -> None:
         self._known = None
-        self._is_another = True
         self._nameless_since = None
+        self._is_another = True
+        self._has_ended = False
         self._progress = None
 
     # The end
 
-    def _identify_end(self, seen: ObservedJob) -> Identity:
+    def _identify_end(self, snapshot: Snapshot) -> Identity:
+        seen = named_job(snapshot.fields)
+
+        if self._known is not None:
+            return Identity(job=self._completed(seen) if self._says_which(seen) else self._known)
+
         # An ID names one print, whatever happened before.
-        if seen.external_id is not None and self._says_which(seen):
+        if seen.external_id is not None:
             return Identity(job=seen)
 
         # The same file can be printed twice, so a file name alone proves nothing about a print
-        # that was not followed up to here.
-        if self._known is None:
-            return _UNPROVEN_END
+        # that was not followed up to here. Without any name, it may still follow.
+        may_be_last_print = seen.label is None and not self._is_another
 
-        return Identity(job=seen) if self._says_which(seen) else Identity()
+        if may_be_last_print and self._is_name_awaited(snapshot):
+            return _AWAITS_NAME
+
+        return _UNPROVEN_END
 
     # Comparing
+
+    def _completed(self, seen: ObservedJob) -> ObservedJob:
+        """A status may name only the file or only the ID. Reported like that, the next one with
+        only the other half would look like another print."""
+        if self._known is None or not _is_same(self._known, seen):
+            return seen
+
+        return ObservedJob(
+            external_id=seen.external_id or self._known.external_id,
+            label=seen.label or self._known.label,
+            nominal_duration_s=seen.nominal_duration_s,
+        )
 
     def _says_which(self, seen: ObservedJob) -> bool:
         """False without a name, and when it cannot be compared with that of the running print."""

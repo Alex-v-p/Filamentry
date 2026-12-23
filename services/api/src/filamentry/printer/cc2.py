@@ -6,7 +6,7 @@ open; "Pause monitoring" closes it.
 """
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -57,7 +57,12 @@ _UNKNOWN_QUESTION = 1001
 class Cc2Observer:
     """Asks for a full status now and then, and applies the changes the printer sends between."""
 
-    def __init__(self, target: Target, settings: PrinterSettings) -> None:
+    def __init__(
+        self,
+        target: Target,
+        settings: PrinterSettings,
+        state: Mapping[str, object] | None = None,
+    ) -> None:
         self._target = target
         self._settings = settings
 
@@ -70,7 +75,7 @@ class Cc2Observer:
         self._try_again_at = 0.0
 
         # What the printer said
-        self._memory = StatusMemory()
+        self._memory = StatusMemory(state)
         self._channels: tuple[ObservedChannel, ...] = ()
         self._channels_at: datetime | None = None
         self._channels_supported = True
@@ -125,6 +130,10 @@ class Cc2Observer:
             self._frame_due_at = time.monotonic() + self._settings.cc2_camera_interval_s
 
         return self._frame
+
+    def resume_state(self) -> dict[str, str | int]:
+        """Stored with each look, and given back when the app connects again."""
+        return self._memory.resume_state()
 
     def close(self) -> None:
         self._disconnect()
@@ -347,7 +356,7 @@ def _connector(
         reason = str(problem)
         return lambda state: Cc2NotSetUp(reason)
 
-    return lambda state: Cc2Observer(target, printer_settings)
+    return lambda state: Cc2Observer(target, printer_settings, state)
 
 
 def cc2_printers(settings: Settings, printer_settings: PrinterSettings) -> list[PrinterSpec]:
