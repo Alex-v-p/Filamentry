@@ -44,7 +44,7 @@ class Part(IdMixin, TimestampMixin, VersionMixin, Base):
     model_id: Mapped[UUID] = mapped_column(ForeignKey("library_models.id"))
     name: Mapped[str | None]
     quantity: Mapped[int]
-    optional: Mapped[bool]
+    kind: Mapped[str]
     position: Mapped[int]
     archived_at: Mapped[datetime | None]
 

@@ -90,7 +90,17 @@ jobs:
         run: $COMPOSE up --build -d --wait --wait-timeout 300
       - name: The web app and the API answer on one origin
         run: |
-          curl --fail --silent --show-error http://127.0.0.1:4600/ | grep -q '<app-root>'
+          curl --fail --silent --show-error http://127.0.0.1:4600/ > "$RUNNER_TEMP/index.html"
+          grep -q '<app-root>' "$RUNNER_TEMP/index.html"
+      - name: The page needs no inline script, which the content policy blocks
+        run: |
+          ! grep -Eq 'media="print"|onload=|<script>' "$RUNNER_TEMP/index.html"
+      - name: Pages are never cached, missing built files are 404
+        run: |
+          curl --silent --head http://127.0.0.1:4600/some/page | grep -qi 'cache-control: no-cache'
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:4600/chunk-AAAAAAAA.js)" = 404
+      - name: The API is reached through the same origin
+        run: |
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:4600/api/v1/system/info)" = 401
       - name: Show logs after a failure
         if: failure()
