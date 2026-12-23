@@ -41,6 +41,12 @@ class SpoolStock:
     measured_at: datetime | None
     # Grams deducted from estimates since the last weigh-in: the uncertain part of the balance.
     estimated_since_g: Decimal
+    # Goes up with every change a plan depends on. Pass the revisions that a preview was based on
+    # to ``replace_reservations`` and it refuses when the stock has changed since.
+    stock_revision: int = 0
+    code: str | None = None  # short code on the spool's label, such as "B-07"
+    family: str | None = None
+    retired: bool = False
 
 
 class ReservationState(StrEnum):
@@ -169,3 +175,79 @@ class SettlementResult:
     changed: bool  # False when this was a repeat
     complete: bool  # False while a line has unknown grams or an unknown spool
     lines: tuple[SettledLine, ...]
+
+
+# --- Slots --------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SlotChange:
+    """The owner's statement: since ``since`` this is in the slot. ``spool_id`` None: empty.
+
+    ``move`` allows taking the spool out of the slot it is recorded in; without it that is a
+    conflict, because one spool cannot be in two places.
+    """
+
+    printer_id: UUID
+    slot_kind: SlotKind
+    channel: int | None
+    spool_id: UUID | None
+    since: datetime | None = None
+    move: bool = False
+
+
+@dataclass(frozen=True)
+class AttemptToReview:
+    """A settled print that was charged to a spool which, it now turns out, was not loaded."""
+
+    attempt_id: UUID
+    settlement_number: int
+    charged_spool_id: UUID
+    grams: Decimal | None
+
+
+@dataclass(frozen=True)
+class SlotChangeResult:
+    changed: bool
+    assignment: SlotAssignment
+    attempts_to_review: tuple[AttemptToReview, ...]
+
+
+# --- Confirmed usage and cost -------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class AttemptCost:
+    """Filament cost of a settled attempt.
+
+    ``known_cost`` None: nothing is known. ``complete`` False: a price, an amount or a spool is
+    missing, so the real cost is higher than, or different from, the known part.
+    """
+
+    known_cost: Decimal | None
+    complete: bool
+
+
+@dataclass(frozen=True)
+class SettledUsageLine:
+    settlement_number: int
+    recorded_at: datetime
+    superseded_by: int | None  # the correction that replaced this line
+    spool_id: UUID | None
+    channel: int | None
+    grams: Decimal | None
+    provenance: Provenance
+
+
+@dataclass(frozen=True)
+class AttemptUsageReport:
+    """``complete`` False is "partly settled". ``history`` holds the lines that were corrected."""
+
+    attempt_id: UUID
+    planned_run_id: UUID | None
+    settlement_number: int
+    simulated: bool
+    complete: bool
+    lines: tuple[SettledUsageLine, ...]
+    history: tuple[SettledUsageLine, ...]
+    cost: AttemptCost
