@@ -2,11 +2,12 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import type { SessionState } from '../../../core/auth/session-store';
+import { KeptSave } from '../../../core/saves/kept-save';
 import { PendingSaves } from '../../../core/saves/pending-saves';
 import { apiProblem, NO_CONNECTION } from '../../../core/saves/save-testing';
 import { ItemRef } from '../../../core/saves/typed-text';
 import { Clipboard } from '../feedback/clipboard';
-import { cleanUpPage, openPanes, setUpSurfaces, settle } from '../surface/surface-testing';
+import { cleanUpPage, openPanes, press, setUpSurfaces, settle } from '../surface/surface-testing';
 import { GoneItems } from './gone-items';
 import { UnsavedToast } from './unsaved-toast';
 
@@ -14,7 +15,7 @@ const MODEL: ItemRef = { noun: 'model', id: 12 };
 
 const DELETED = apiProblem('not_found', 404);
 
-async function setUp() {
+async function setUp({ hasUnsaved = true } = {}) {
   const session = signal<SessionState>('signed_in');
 
   await setUpSurfaces({ session });
@@ -24,14 +25,14 @@ async function setUp() {
   const goneItems = TestBed.inject(GoneItems);
   const write = vi.spyOn(TestBed.inject(Clipboard), 'write').mockResolvedValue(true);
   const reopen = vi.fn();
-  const add = async (id: string, label: string, text: string) => {
+  const add = async (id: string, label: string, text: string, item = MODEL) => {
     pending.keep({
       id,
       name: 'Cable comb',
       title: 'Cable comb',
       about: 'Model',
-      item: MODEL,
-      changes: [{ label, text }],
+      item,
+      changes: text ? [{ label, text }] : [],
       reopen,
       contents: null,
       save: null,
@@ -42,7 +43,9 @@ async function setUp() {
     await settle();
   };
 
-  await add('edit-model-12', 'Description', 'Holds five cables.');
+  if (hasUnsaved) {
+    await add('edit-model-12', 'Description', 'Holds five cables.');
+  }
 
   return { session, pending, goneItems, write, reopen, add };
 }
@@ -112,6 +115,84 @@ describe('a record that was deleted elsewhere', () => {
     await click('Open again', 'app-toast');
     expect(dialog()).toContain('Holds five cables.');
     expect(reopen).toHaveBeenCalledOnce();
+  });
+
+  it('is only remembered after a refresh, and then shown by "Open again"', async () => {
+    const { goneItems, reopen } = await setUp();
+
+    expect(goneItems.noteDeleted(MODEL, DELETED)).toBe(true);
+    await settle();
+    expect(openPanes()).toHaveLength(0);
+
+    await click('Open again', 'app-toast');
+    expect(dialog()).toContain('Holds five cables.');
+    expect(reopen).not.toHaveBeenCalled();
+  });
+
+  it('is shown from the list of several things that are not saved', async () => {
+    const { goneItems, reopen, add } = await setUp();
+
+    await add('edit-model-13', 'Name', 'Cable guide', { noun: 'model', id: 13 });
+    goneItems.noteDeleted(MODEL, DELETED);
+    await click('Show', 'app-toast');
+    // The oldest comes first.
+    await click('Open again');
+    expect(dialog()).toContain('Holds five cables.');
+    expect(dialog()).not.toContain('Cable guide');
+    expect(reopen).not.toHaveBeenCalled();
+  });
+
+  it('is closed by Escape, and the text stays', async () => {
+    const { goneItems, pending } = await setUp();
+
+    goneItems.report(MODEL, DELETED);
+    await settle();
+    press('Escape');
+    await settle();
+    expect(openPanes()).toHaveLength(0);
+    expect(toast()).not.toBe('');
+    expect(pending.unsaved()).toHaveLength(1);
+  });
+
+  it('still has the typed text after a reload', async () => {
+    const before = await setUp({ hasUnsaved: false });
+    const kept: KeptSave = {
+      id: 'edit-model-12',
+      name: 'Cable comb',
+      title: 'Cable comb',
+      about: 'Model',
+      doing: 'saving Cable comb',
+      savedText: 'Cable comb saved',
+      address: '/models/12',
+      key: 'key',
+      problem: { ...DELETED },
+      contents: {},
+      item: MODEL,
+      changes: [{ label: 'Description', text: 'Holds five cables.' }],
+    };
+
+    before.pending.keepOverReload(kept);
+    TestBed.resetTestingModule();
+
+    const { goneItems } = await setUp({ hasUnsaved: false });
+
+    await settle();
+    expect(goneItems.report(MODEL, DELETED)).toBe(true);
+    await settle();
+    expect(dialog()).toContain('Holds five cables.');
+  });
+
+  it('offers no copy when there is no text, so the clipboard stays as it is', async () => {
+    const { goneItems, pending, add } = await setUp({ hasUnsaved: false });
+
+    await add('edit-model-12', 'Picture', '');
+    goneItems.report(MODEL, DELETED);
+    await settle();
+    expect(dialog()).not.toContain('Copy my text');
+    expect(dialog()).not.toContain('What you typed is still here.');
+
+    await click('Discard');
+    expect(pending.hasAny()).toBe(false);
   });
 
   it('stays open while copying, and says when that fails', async () => {

@@ -173,8 +173,8 @@ function isKept<Model>(
   return !fields[key].secret && (keptIn === 'memory' || !holdsFile(values[key]));
 }
 
-/** Also inside a list or an object, such as several photos. */
-function holdsFile(value: unknown): boolean {
+/** Whether something is a chosen file, also inside a list or an object, such as several photos. */
+export function holdsFile(value: unknown): boolean {
   if (value instanceof Blob || value instanceof FileList || value instanceof FormData) {
     return true;
   }

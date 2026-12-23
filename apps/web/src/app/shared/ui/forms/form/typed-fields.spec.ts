@@ -63,6 +63,25 @@ describe('the typed text of a closed form', () => {
     ]);
   });
 
+  it('tells a group in its own words, unless that would show a secret', () => {
+    const show = ({ name, notes }: Model) => `${name}: ${notes || 'no notes'}`;
+    const grouped = (keys: (keyof Model)[]) =>
+      options({ groups: [{ keys, label: 'Card', noun: 'the card', show }] });
+
+    expect(typedOf(grouped(['name', 'notes']))).toEqual([
+      { label: 'Card', text: 'Cable comb: no notes' },
+      { label: 'Pictures', text: 'front.jpg' },
+    ]);
+    expect(typedOf(grouped(['notes', 'code']))).toEqual(typedOf());
+  });
+
+  it('leaves out a chosen file that has no name', () => {
+    const values = { ...TYPED, photos: [new Blob(['x']) as File] };
+    const closed = closedForm(options(), { ...FORM, values }, null, () => undefined);
+
+    expect(closed.changes).toEqual([{ label: 'Description', text: '' }]);
+  });
+
   it('is empty for a form that keeps nothing', () => {
     expect(typedOf(options({ keepsNothing: true }))).toEqual([]);
   });

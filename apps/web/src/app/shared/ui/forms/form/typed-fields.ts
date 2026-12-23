@@ -1,15 +1,16 @@
 import type { TypedField } from '../../../../core/saves/typed-text';
 import type { EditFormOptions } from './edit-form-types';
-import type { KeptIn } from './kept-values';
-import { isSame, keysOf } from './merge';
+import { KeptIn, holdsFile } from './kept-values';
+import { FieldDescription, isSame, keysOf } from './merge';
 
 /**
  * The fields the owner changed, as text, in the order of the form. Nothing of a secret field, and
  * nothing at all from a form that keeps nothing, such as the one for changing the password. A
- * chosen file is its name in memory, and nothing in the browser's storage.
+ * chosen file is its name in memory, and nothing in the browser's storage. Fields of a group with
+ * words of its own are told as one, as in the question about two devices.
  */
 export function typedFields<Model extends object, Saved>(
-  { fields, keepsNothing }: EditFormOptions<Model, Saved>,
+  { fields, groups = [], keepsNothing }: EditFormOptions<Model, Saved>,
   values: Model,
   base: Model,
   keptIn: KeptIn,
@@ -18,23 +19,44 @@ export function typedFields<Model extends object, Saved>(
     return [];
   }
 
-  return keysOf(fields)
-    .filter((key) => !fields[key].secret && !isSame(fields, key, values, base))
-    .filter((key) => keptIn === 'memory' || fileNames(values[key]).length === 0)
-    .map((key) => {
-      const { label, show } = fields[key];
-      const value = values[key];
-      const files = fileNames(value);
+  const changed = keysOf(fields).filter(
+    (key) =>
+      !fields[key].secret &&
+      !isSame(fields, key, values, base) &&
+      (keptIn === 'memory' || !holdsFile(values[key])),
+  );
 
-      if (files.length > 0) {
-        return { label, text: files.join(', ') };
-      }
+  return changed.flatMap((key): TypedField[] => {
+    // A group's words could tell a secret, and know nothing about file names.
+    const group = groups.find(
+      ({ keys, show }) =>
+        show &&
+        keys.includes(key) &&
+        keys.every((other) => !fields[other].secret && !holdsFile(values[other])),
+    );
 
-      // An emptied field was changed too.
-      const isEmpty = value === null || value === undefined || value === '';
+    if (!group?.show) {
+      return typedField(fields[key], values[key]);
+    }
 
-      return { label, text: isEmpty ? '' : show ? show(value) : plainText(value) };
-    });
+    const isFirstOfGroup = key === changed.find((other) => group.keys.includes(other));
+
+    return isFirstOfGroup ? [{ label: group.label, text: group.show(values) }] : [];
+  });
+}
+
+/** Nothing for a chosen file without a name, such as a cropped picture. */
+function typedField<Value>({ label, show }: FieldDescription<Value>, value: Value): TypedField[] {
+  if (holdsFile(value)) {
+    const names = fileNames(value);
+
+    return names.length > 0 ? [{ label, text: names.join(', ') }] : [];
+  }
+
+  // An emptied field was changed too.
+  const isEmpty = value === null || value === undefined || value === '';
+
+  return [{ label, text: isEmpty ? '' : show ? show(value) : plainText(value) }];
 }
 
 function plainText(value: unknown): string {
@@ -45,7 +67,7 @@ function plainText(value: unknown): string {
   return Array.isArray(value) ? value.join(', ') : String(value);
 }
 
-/** Also inside a list or an object, such as several photos. Never anything of their contents. */
+/** Also inside a list or an object. Never anything of their contents. */
 function fileNames(value: unknown): string[] {
   if (value instanceof File) {
     return [value.name];

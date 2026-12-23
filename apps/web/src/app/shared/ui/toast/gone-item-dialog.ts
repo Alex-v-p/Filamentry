@@ -21,7 +21,13 @@ export interface GoneItemData {
   imports: [Button, SurfaceFrame, SurfaceMain, SurfaceOther],
   template: `
     <app-surface-frame hasCross>
-      <p>It was deleted, so your changes can’t be saved. What you typed is still here.</p>
+      <p>
+        It was deleted, so your changes can’t be saved.
+
+        @if (hasText()) {
+          What you typed is still here.
+        }
+      </p>
 
       <dl class="flex flex-col gap-3 select-text">
         @for (field of fields(); track $index) {
@@ -37,9 +43,11 @@ export interface GoneItemData {
 
       <button appButton surfaceOther (click)="discard()">Discard</button>
 
-      <button appButton surfaceMain kind="primary" data-surface-focus (click)="copy()">
-        Copy my text
-      </button>
+      @if (hasText()) {
+        <button appButton surfaceMain kind="primary" data-surface-focus (click)="copy()">
+          Copy my text
+        </button>
+      }
     </app-surface-frame>
   `,
 })
@@ -60,6 +68,9 @@ export class GoneItemDialog {
   });
 
   protected readonly fields = computed(() => this.things().flatMap(({ changes }) => changes ?? []));
+
+  /** Nothing to tell or copy when only a secret changed, or a file that a reload lost. */
+  protected readonly hasText = computed(() => this.fields().length > 0);
 
   protected readonly copyResult = signal('');
 

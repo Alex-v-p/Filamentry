@@ -13,9 +13,13 @@ import { GoneItemData, GoneItemDialog } from './gone-item-dialog';
  * For a page or drawer that reads one record before showing its form:
  *
  *  1. Its form names the record: `createEditForm({ item: { noun: 'model', id }, … })`.
- *  2. When reading the record fails, it calls `report` with the same `item` and the failure, and
- *     shows its own "not here" state as usual. Only when opening it, not on a background refresh,
- *     or a closed dialog would come back by itself.
+ *  2. When opening the record fails, it calls `report` with the same `item` and the failure, and
+ *     shows its own "not here" state as usual.
+ *  3. When a later read of it fails, such as a background refresh, it calls `noteDeleted` instead:
+ *     "Open again" then shows the dialog, and a closed dialog doesn't come back by itself.
+ *
+ * Pass only what reading the record itself failed with (its own GET). A preview, a part of it or
+ * another related read can answer "not found" while the record is still there.
  */
 @Injectable({ providedIn: 'root' })
 export class GoneItems {
@@ -31,11 +35,19 @@ export class GoneItems {
   private readonly shown = signal<ReadonlySet<string>>(new Set());
 
   /**
-   * Call with what reading the record failed with. True when the dialog comes: only when the server
-   * itself says that there is no such record, and something typed for it isn't saved. No
-   * connection, a sign-in that is needed and every other error change nothing.
+   * Call with what opening the record failed with. True when the dialog comes: only when the record
+   * is deleted and something typed for it isn't saved.
    */
   report(item: ItemRef, failure: unknown): boolean {
+    return this.noteDeleted(item, failure) && untracked(() => this.show(item));
+  }
+
+  /**
+   * Remembers for "Open again" that the record is deleted, and shows nothing. True only when the
+   * server itself says that there is no such record: no connection, a sign-in that is needed and
+   * every other error change nothing.
+   */
+  noteDeleted(item: ItemRef, failure: unknown): boolean {
     const { kind, status, code } = ApiProblem.from(failure);
 
     if (kind !== 'problem' || status !== 404 || code !== 'not_found') {
@@ -44,7 +56,7 @@ export class GoneItems {
 
     this.deleted.add(itemKey(item));
 
-    return untracked(() => this.show(item));
+    return true;
   }
 
   /**

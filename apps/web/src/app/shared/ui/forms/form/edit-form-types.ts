@@ -75,7 +75,8 @@ export interface EditFormOptions<Model extends object, Saved> extends FormShape<
   /**
    * The record the form changes, such as `{ noun: 'model', id: 12 }`; leave it out for something
    * new. With it, "Open again" still shows the typed text when the record was deleted meanwhile: the
-   * page that reads the record reports that to `GoneItems.report` (`shared/ui/toast`).
+   * page that reads the record reports that to `GoneItems` (`shared/ui/toast`). The dialog shows
+   * each value with the `show` of its field or group, so a value that is an object needs one.
    */
   item?: ItemRef;
 
