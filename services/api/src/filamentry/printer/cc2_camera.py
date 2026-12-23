@@ -75,17 +75,16 @@ def _first_picture(response: httpx.Response, max_bytes: int, deadline: float) ->
 
 
 def fetch_picture(target: Target, max_bytes: int) -> CameraFrame:
-    deadline = time.monotonic() + target.timeout_s
+    # No proxy from the environment and no redirects: only the configured address is asked.
+    with httpx.Client(timeout=target.timeout_s, trust_env=False, follow_redirects=False) as client:
+        # Counted from here: setting up the client can be slow the first time.
+        deadline = time.monotonic() + target.timeout_s
 
-    with (
-        # No proxy from the environment and no redirects: only the configured address is asked.
-        httpx.Client(timeout=target.timeout_s, trust_env=False, follow_redirects=False) as client,
-        client.stream(
+        with client.stream(
             "GET", f"http://{target.host}:{target.camera_port}/", params={"action": "stream"}
-        ) as response,
-    ):
-        response.raise_for_status()
-        data = _first_picture(response, max_bytes, deadline)
+        ) as response:
+            response.raise_for_status()
+            data = _first_picture(response, max_bytes, deadline)
 
     if not data.endswith(_JPEG_END):
         raise ProviderDataError
