@@ -127,6 +127,33 @@ def _carry_contents(session: Session, survivor: Attempt, absorbed: Attempt) -> N
     session.flush()
 
 
+def _entered_duration(attempt: Attempt) -> int | None:
+    """The duration the owner typed in: one that does not simply follow from the times."""
+    if attempt.elapsed_s is None:
+        return None
+
+    if attempt.started_at is not None and attempt.ended_by is not None:
+        from_times_s = int((attempt.ended_by - attempt.started_at).total_seconds())
+
+        if attempt.elapsed_s == from_times_s:
+            return None
+
+    return attempt.elapsed_s
+
+
+def _merged_duration(survivor: Attempt, absorbed: Attempt, observed: Attempt) -> int | None:
+    """What the owner entered wins, then what the printer showed, then the logged times."""
+    durations = (
+        _entered_duration(survivor),
+        _entered_duration(absorbed),
+        observed.elapsed_s,
+        survivor.elapsed_s,
+        absorbed.elapsed_s,
+    )
+
+    return next((duration for duration in durations if duration is not None), None)
+
+
 def merge(
     session: Session, actor: Actor, attempt_id: UUID, other_id: UUID, version: int
 ) -> Attempt:
@@ -143,7 +170,8 @@ def merge(
     run_id = absorbed.planned_run_id
     match = matching.active_match(session, absorbed.id)
     reported = absorbed.reported_to_library
-    elapsed_s = survivor.elapsed_s
+    # Read before the times below change: they tell an entered duration from a computed one.
+    elapsed_s = _merged_duration(survivor, absorbed, observed)
 
     observed_running = observed.state == AttemptState.RUNNING
     observed_end = (observed.ended_after, observed.ended_by)
@@ -175,13 +203,20 @@ def merge(
         survivor.closed_by_owner = True
 
     if survivor.state != AttemptState.RUNNING:
-        survivor.elapsed_s = elapsed_s if elapsed_s is not None else absorbed.elapsed_s
+        survivor.elapsed_s = elapsed_s
 
     unanswered = matching.active_match(session, survivor.id) is None
 
     if unanswered and match is not None and match.plate_id is not None:
+        # Copies the owner counted win over what the plate holds by default.
+        is_counted = any(map(_is_counted, contents_of(session, survivor.id)))
         matching.apply_match(
-            session, actor, survivor, plate_id=match.plate_id, method=matching.BY_OWNER
+            session,
+            actor,
+            survivor,
+            plate_id=match.plate_id,
+            method=matching.BY_OWNER,
+            keep_contents=is_counted,
         )
 
     _carry_contents(session, survivor, absorbed)

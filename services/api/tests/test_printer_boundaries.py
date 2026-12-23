@@ -42,7 +42,13 @@ _CHANGES = {
     ("PUT", "/uploads/attempts/{attempt_id}/photo"),
 }
 
-_CONTROL_WORDS = re.compile(r"start|pause|stop|resume|move|home|heat|gcode|command|print-file")
+# Whole words of a path, so that "remove" is not "move". Longer forms are listed one by one.
+_CONTROL_WORDS = re.compile(
+    r"(?<![a-z])"
+    r"(?:start|restart|pause|unpause|stop|resume|cancel|abort|move|jog|home|homing"
+    r"|heat|preheat|heater|heating|gcodes?|commands?|print-files?)"
+    r"(?![a-z])"
+)
 
 # Changes outside the printer module that may use such a word, each because it cannot reach a
 # printer. Pausing the app's own AI would belong here.
@@ -94,6 +100,21 @@ def test_no_route_can_tell_a_printer_to_do_anything(
         for method, path in elsewhere - _HARMLESS_ELSEWHERE
         if "printer" in path or _CONTROL_WORDS.search(path)
     }
+
+
+@pytest.mark.parametrize(
+    ("path", "is_control"),
+    [
+        ("/printer/x/move", True),
+        ("/printer/x/stop-print", True),
+        ("/printer/x/print_start", True),
+        ("/printer/restart", True),
+        ("/printer/{printer_id}/commands", True),
+        ("/library/tags/remove", False),
+    ],
+)
+def test_a_control_word_is_recognised_as_a_whole_word(path: str, is_control: bool) -> None:
+    assert bool(_CONTROL_WORDS.search(path)) is is_control
 
 
 def test_the_provider_interface_can_only_look() -> None:

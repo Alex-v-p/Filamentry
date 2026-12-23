@@ -118,8 +118,12 @@ def apply_match(
     method: str,
     evidence: dict[str, Any] | None = None,
     planned_run_id: UUID | None = None,
+    keep_contents: bool = False,
 ) -> None:
-    """``plate_id`` None says that the job is not in the library, which is a valid answer."""
+    """``plate_id`` None says that the job is not in the library, which is a valid answer.
+
+    ``keep_contents`` leaves the attempt's own contents alone instead of taking the plate's.
+    """
     current = active_match(session, attempt.id)
     previous_plate_id = None if current is None else current.plate_id
 
@@ -150,13 +154,15 @@ def apply_match(
         )
     )
     attempt.plate_id = plate_id
-    # Unknown contents stay unknown: a partial list would read as the whole plate.
-    copies = {}
 
-    if plate is not None and plate.contents_known:
-        copies = {item.revision_id: item.copies for item in plate.contents}
+    if not keep_contents:
+        # Unknown contents stay unknown: a partial list would read as the whole plate.
+        copies = {}
 
-    replace_contents(session, attempt.id, copies)
+        if plate is not None and plate.contents_known:
+            copies = {item.revision_id: item.copies for item in plate.contents}
+
+        replace_contents(session, attempt.id, copies)
 
     if planned_run_id is not None:
         link_run(session, attempt, planned_run_id)

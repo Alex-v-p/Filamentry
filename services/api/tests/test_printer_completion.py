@@ -10,8 +10,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from filamentry.imports.contracts import MatchCandidate
+from filamentry.library import service as library
 from filamentry.printer.contracts import PrinterStatus
-from filamentry.printer.models import Attempt
 from tests.test_printer_support import (
     Bench,
     Others,
@@ -446,7 +446,8 @@ def test_merging_loses_nothing_the_owner_recorded(
     client: TestClient, bench: Bench, others: Others
 ) -> None:
     plate = others.add_plate((uuid4(), 2), grams=("41.71",))
-    bench.see(look(0))
+    # Seen from the very start, so the printer's own record has a duration.
+    bench.see(look(0, progress=0))
     bench.see(look(600, PrinterStatus.FINISHED, progress=100))
     observed = client.get(ATTEMPTS).json()["items"][0]
     manual = _log_beside_the_observed_print(client, plate_id=str(plate))
@@ -456,9 +457,7 @@ def test_merging_loses_nothing_the_owner_recorded(
         data={"version": str(counted["version"])},
         files={"photo": ("a.png", BytesIO(b"\x89PNG\r\n\x1a\nsynthetic"))},
     )
-    # The printer's own record has no duration here, so the owner's must survive.
-    with bench.factory.begin() as session:
-        session.get_one(Attempt, UUID(observed["id"])).elapsed_s = None
+    assert observed["elapsed_s"] == 600
 
     merged = _merge(client, manual["id"], observed["id"])
 
@@ -468,6 +467,89 @@ def test_merging_loses_nothing_the_owner_recorded(
     assert others.facts[UUID(manual["id"])] == []
     (fact,) = others.facts[UUID(merged["id"])]
     assert (fact.copies_good, fact.duration_s) == (2, 580)
+
+
+def _count_by_hand(
+    client: TestClient, attempt: dict[str, Any], revision: UUID, **body: Any
+) -> dict[str, Any]:
+    """Two good copies and a fit verdict on an attempt that has no plate."""
+    edited = client.put(
+        f"{ATTEMPTS}/{attempt['id']}/contents",
+        json={
+            "version": attempt["version"],
+            "contents": [{"revision_id": str(revision), "copies": 2}],
+        },
+    )
+    assert edited.status_code == 200, edited.text
+
+    counts = [{"revision_id": str(revision), "good": 2, "failed": 0, "fit": "fit_confirmed"}]
+    counted = _confirm(client, edited.json(), contents=counts, **body)
+    assert counted.status_code == 200, counted.text
+
+    saved: dict[str, Any] = counted.json()
+
+    return saved
+
+
+def _assert_counts_survived(merged: dict[str, Any], plate: UUID, others: Others) -> None:
+    (content,) = merged["contents"]
+
+    assert merged["plate_id"] == str(plate)
+    assert (content["copies"], content["good"], content["failed"]) == (2, 2, 0)
+    assert content["fit"] == "fit_confirmed"
+
+    (fact,) = others.facts[UUID(merged["id"])]
+    assert (fact.copies, fact.copies_good) == (2, 2)
+
+
+def test_merging_keeps_the_counts_of_an_observed_print_without_a_plate(
+    client: TestClient, bench: Bench, others: Others, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(library, "revision_refs", lambda session, ids: dict.fromkeys(ids))
+    revision = uuid4()
+    plate = others.add_plate((revision, 4), grams=("41.71",))
+    bench.see(look(0))
+    bench.see(look(600, PrinterStatus.FINISHED, progress=100))
+    observed = client.get(ATTEMPTS).json()["items"][0]
+    _count_by_hand(client, observed, revision)
+    manual = _log_beside_the_observed_print(client, plate_id=str(plate))
+
+    merged = _merge(client, observed["id"], manual["id"])
+
+    assert merged["id"] == observed["id"]
+    _assert_counts_survived(merged, plate, others)
+
+
+def test_merging_keeps_the_counts_of_a_settled_print_logged_by_name(
+    client: TestClient, bench: Bench, others: Others, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(library, "revision_refs", lambda session, ids: dict.fromkeys(ids))
+    revision = uuid4()
+    plate = others.add_plate((revision, 4), grams=("41.71",))
+    others.candidates = [_candidate(plate, exact=True)]
+    bench.see(look(0))
+    bench.see(look(600, PrinterStatus.FINISHED, progress=100))
+    observed = client.get(ATTEMPTS).json()["items"][0]
+    manual = _log_beside_the_observed_print(client)
+    _count_by_hand(client, manual, revision, lines=[_line(uuid4(), "10")])
+
+    merged = _merge(client, manual["id"], observed["id"])
+
+    assert merged["id"] == manual["id"] and merged["usage_confirmed"]
+    _assert_counts_survived(merged, plate, others)
+
+
+def test_a_rough_logged_time_does_not_replace_what_the_printer_showed(
+    client: TestClient, bench: Bench, others: Others
+) -> None:
+    # Seen from the very start, so the printer's own record has a duration.
+    bench.see(look(0, progress=0))
+    bench.see(look(590, PrinterStatus.FINISHED, progress=100))
+    observed = client.get(ATTEMPTS).json()["items"][0]
+    manual = _log_beside_the_observed_print(client)
+    assert (observed["elapsed_s"], manual["elapsed_s"]) == (590, 600)
+
+    assert _merge(client, manual["id"], observed["id"])["elapsed_s"] == 590
 
 
 def test_when_the_owner_says_it_ended_is_not_how_long_it_took(
