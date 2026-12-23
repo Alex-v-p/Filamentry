@@ -9,7 +9,12 @@ import { NEVER, Observable, defer, of, throwError } from 'rxjs';
 import { ApiProblem } from '../../../../core/api/problem';
 import { PendingSaves } from '../../../../core/saves/pending-saves';
 import { SaveOutcome } from '../../../../core/saves/save-outcomes';
-import { NO_CONNECTION, apiProblem, fakeSaving } from '../../../../core/saves/save-testing';
+import {
+  NO_CONNECTION,
+  apiProblem,
+  fakeSaving,
+  problemBody,
+} from '../../../../core/saves/save-testing';
 import { UnsavedChanges } from '../../surface';
 import { EditForm, createEditForm } from './edit-form';
 import { EditFormOptions, SaveRequest } from './edit-form-types';
@@ -264,12 +269,9 @@ describe('an edit form without an answer', () => {
     await form.save();
     lookUps.answer = {
       state: 'refused',
-      problem: {
-        code: 'invalid_input',
-        status: 422,
-        detail: 'x',
-        errors: [{ field: 'name', message: 'You already have a Black A.' }],
-      },
+      problem: problemBody('invalid_input', 422, 'x', [
+        { field: 'name', message: 'You already have a Black A.' },
+      ]),
     };
     await lookUp();
 
@@ -519,7 +521,7 @@ describe('an edit form without an answer', () => {
     const record = { values: { ...EMPTY, name: 'Black E' }, version: 1 };
     const refusal: SaveOutcome = {
       state: 'refused',
-      problem: { code: 'changed_elsewhere', status: 409, detail: 'Reload and try again.' },
+      problem: problemBody('changed_elsewhere', 409, 'Reload and try again.'),
     };
 
     function onServer(values: Partial<Values>) {

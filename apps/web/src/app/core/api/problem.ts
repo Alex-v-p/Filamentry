@@ -1,5 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
 
+import type { components } from './generated/api';
+
+type ProblemBody = components['schemas']['Problem'];
+
 /**
  * - `problem`: the API answered and said why it refused.
  * - `offline`: this device has no network.
@@ -165,7 +169,7 @@ function fromProblemBody(
 
 /** The only place that knows the name of this field. Without it an error proves nothing. */
 function readAboutKey(body: Record<string, unknown>): boolean {
-  return body['about_key'] === true;
+  return (body as Partial<ProblemBody>).about_key === true;
 }
 
 /** Error bodies arrive parsed, as text, or as bytes when the request asked for a file. */

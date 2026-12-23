@@ -3,7 +3,7 @@ import { NEVER, Observable, of, throwError } from 'rxjs';
 
 import { ApiProblem } from '../api/problem';
 import { ClosedForm, PendingSaves } from './pending-saves';
-import { NO_CONNECTION, apiProblem, fakeSaving } from './save-testing';
+import { NO_CONNECTION, apiProblem, fakeSaving, problemBody } from './save-testing';
 import { SaveEnd, TrackedSave } from './tracked-save';
 
 const PROXY_PAGE = new ApiProblem({
@@ -193,7 +193,7 @@ describe('the look-up', () => {
 
     lookUps.answer = {
       state: 'refused',
-      problem: { code: 'name_taken', status: 409, detail: 'Taken.' },
+      problem: problemBody('name_taken', 409, 'Taken.'),
     };
     await known.send();
     expect(await endOf(known)).toMatchObject({ kind: 'refused', problem: { detail: 'Taken.' } });
@@ -202,7 +202,7 @@ describe('the look-up', () => {
 
     lookUps.answer = {
       state: 'refused',
-      problem: { code: 'internal_error', status: 500, detail: 'Raw.' },
+      problem: problemBody('internal_error', 500, 'Raw.'),
     };
     await unknown.send();
     expect(await endOf(unknown)).toMatchObject({
