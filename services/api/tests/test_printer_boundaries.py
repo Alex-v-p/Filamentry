@@ -51,8 +51,13 @@ _CONTROL_WORDS = re.compile(
 )
 
 # Changes outside the printer module that may use such a word, each because it cannot reach a
-# printer. Cancelling an AI run only stops the app's own question to its AI.
-_HARMLESS_ELSEWHERE = {("POST", "/api/v1/ai/runs/{run_id}/cancel")}
+# printer.
+_HARMLESS_ELSEWHERE = {
+    # Stops the app's own question to its AI.
+    ("POST", "/api/v1/ai/runs/{run_id}/cancel"),
+    # Drops an uploaded file that the library already has.
+    ("POST", "/api/v1/imports/records/{record_id}/cancel"),
+}
 
 
 def _route_table() -> set[tuple[str, str]]:
