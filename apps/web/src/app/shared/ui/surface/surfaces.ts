@@ -163,6 +163,27 @@ export class Surfaces implements SurfaceOpener {
   }
 
   /**
+   * Closes what lies on this surface, so that it can ask something. False when one of them has to
+   * stay, or when it is no longer open.
+   */
+  uncover(surface: OpenSurface): boolean {
+    while (this.top && this.top.surface !== surface) {
+      const above = this.top;
+
+      if (!above.surface.mayClose('replaced')) {
+        return false;
+      }
+
+      this.takeAway(above);
+      above.surface.close();
+    }
+
+    this.pageLock.update(this.entries);
+
+    return !!this.top;
+  }
+
+  /**
    * Closes what the new surface can't lie on. Returns the control the focus goes back to, or null
    * when a surface has to stay.
    */

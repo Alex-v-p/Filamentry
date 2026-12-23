@@ -5,8 +5,8 @@ import { SessionStore } from '../../../core/auth/session-store';
 import { isField } from './first-focus';
 import { injectSurface } from './open-surface';
 import { SurfaceFrame, SurfaceMain, SurfaceOther } from './surface-frame';
-import { SurfaceRef } from './surface-types';
 import { Surfaces } from './surfaces';
+import { LeaveQuestion, UnsavedWork, UnsavedWorks, sentenceOf } from './unsaved-works';
 
 @Component({
   selector: 'app-leave-page',
@@ -35,65 +35,34 @@ class LeavePage {
   protected readonly surface = injectSurface<string, true>();
 }
 
-/** Something that can hold changes nobody saved yet: a form, or a page with its own fields. */
-export interface UnsavedWork {
-  /** What would be lost, as a sentence; null when nothing changed. */
-  sentence: () => string | null;
-
-  /** Where "Keep editing" goes back to. */
-  lastField: () => HTMLElement | null;
-
-  /** After "Discard changes": puts the loaded values back. */
-  discard?: () => void;
-}
-
-interface Question {
+interface Leaving {
   /** The navigation that asked; null for something else, such as signing out. */
   navigation: number | null;
 
-  /** True when the owner lets the changes go. */
+  /** True when the owner lets all changes go. */
   answer: Promise<boolean>;
-
-  dialog: SurfaceRef<true>;
 }
 
-/** Knows all changes on the page and asks before they are lost (P7.10, P19). */
+/** Knows all changes on the screen and asks before they are lost (P7.10, P19). */
 @Injectable({ providedIn: 'root' })
 export class UnsavedChanges {
   private readonly surfaces = inject(Surfaces);
 
-  private readonly window = inject(DOCUMENT).defaultView;
+  private readonly works = inject(UnsavedWorks);
 
-  private works: readonly UnsavedWork[] = [];
+  private leaving: Leaving | null = null;
 
-  private question: Question | null = null;
-
-  private readonly askBrowser = (event: BeforeUnloadEvent) => {
-    if (this.sentence() !== null) {
-      event.preventDefault();
-    }
-  };
-
-  constructor() {
-    inject(DestroyRef).onDestroy(() => this.listenForClosingTab(false));
-  }
+  /** What is asked right now. */
+  private question: LeaveQuestion | null = null;
 
   /** Returns the function that takes the registration back. */
   register(work: UnsavedWork): () => void {
-    this.works = [...this.works, work];
-    this.listenForClosingTab(true);
-
-    return () => {
-      this.works = this.works.filter((other) => other !== work);
-      this.listenForClosingTab(this.works.length > 0);
-    };
+    return this.works.register(work);
   }
 
   /** "You changed the name of Black E.", for everything that changed; null without changes. */
   sentence(): string | null {
-    const sentences = this.works.map((work) => work.sentence()).filter((text) => text !== null);
-
-    return sentences.length ? sentences.join(' ') : null;
+    return sentenceOf(this.works.changed());
   }
 
   /**
@@ -101,58 +70,77 @@ export class UnsavedChanges {
    * share the question; any other request while it stands, such as a second Back, means Keep editing.
    */
   confirmLeaving(navigation: number | null = null): Promise<boolean> {
-    const asked = this.question;
-
-    if (asked && navigation !== null && asked.navigation === navigation) {
-      return asked.answer;
+    if (this.leaving && navigation !== null && this.leaving.navigation === navigation) {
+      return this.leaving.answer;
     }
 
-    if (asked?.dialog.isOpen()) {
-      asked.dialog.close();
+    if (this.question?.isOpen()) {
+      this.question.keepEditing();
       return Promise.resolve(false);
     }
 
-    const sentence = this.sentence();
-
-    if (sentence === null) {
+    if (this.sentence() === null) {
       return Promise.resolve(true);
     }
 
-    const dialog = this.surfaces.open<LeavePage, string, true>(LeavePage, {
-      kind: 'dialog',
-      title: 'Leave without saving?',
-      data: sentence,
-      origin: this.lastField() ?? undefined,
-      ignoreOutsideClick: true,
-    });
-    const answer = dialog.closed.then((hasDiscarded) => {
-      if (hasDiscarded) {
-        this.works.forEach((work) => work.discard?.());
-      }
+    const answer = this.askEverywhere();
 
-      return hasDiscarded === true;
-    });
-
-    this.question = { navigation, answer, dialog };
+    this.leaving = { navigation, answer };
 
     return answer;
   }
 
-  private lastField(): HTMLElement | null {
-    const fields = this.works
-      .filter((work) => work.sentence() !== null)
-      .map((work) => work.lastField());
+  /** Surfaces first, from front to back, each in its own frame; then the page under them. */
+  private async askEverywhere(): Promise<boolean> {
+    const inSurfaces = this.works.changed().filter((work) => work.ask);
 
-    return fields.filter((field) => field?.isConnected).at(-1) ?? null;
+    for (const { surface, ask } of [...inSurfaces].reverse()) {
+      if (!surface || !ask || !this.surfaces.uncover(surface)) {
+        return false;
+      }
+
+      this.question = ask();
+
+      if (!(await this.question.answer)) {
+        return false;
+      }
+    }
+
+    const onPage = this.works.changed();
+
+    if (!onPage.length) {
+      return true;
+    }
+
+    this.question = this.askInDialog(onPage);
+
+    const hasDiscarded = await this.question.answer;
+
+    if (hasDiscarded) {
+      onPage.forEach((work) => work.discard?.());
+    }
+
+    return hasDiscarded;
   }
 
-  /** Only while needed: with this listener a browser can't keep the page ready for Back. */
-  private listenForClosingTab(isNeeded: boolean): void {
-    this.window?.removeEventListener('beforeunload', this.askBrowser);
+  private askInDialog(works: readonly UnsavedWork[]): LeaveQuestion {
+    const lastField = works
+      .map((work) => work.lastField())
+      .filter((field) => field?.isConnected)
+      .at(-1);
+    const dialog = this.surfaces.open<LeavePage, string, true>(LeavePage, {
+      kind: 'dialog',
+      title: 'Leave without saving?',
+      data: sentenceOf(works) ?? '',
+      origin: lastField ?? undefined,
+      ignoreOutsideClick: true,
+    });
 
-    if (isNeeded) {
-      this.window?.addEventListener('beforeunload', this.askBrowser);
-    }
+    return {
+      answer: dialog.closed.then((hasDiscarded) => hasDiscarded === true),
+      isOpen: dialog.isOpen,
+      keepEditing: () => dialog.close(),
+    };
   }
 }
 

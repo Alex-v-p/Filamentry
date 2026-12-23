@@ -1,8 +1,10 @@
 import { Location } from '@angular/common';
 import { Injectable, inject } from '@angular/core';
 import {
-  GuardsCheckEnd,
+  ChildActivationEnd,
+  Navigation,
   NavigationCancel,
+  NavigationCancellationCode,
   NavigationEnd,
   NavigationError,
   NavigationSkipped,
@@ -10,14 +12,10 @@ import {
   Router,
 } from '@angular/router';
 
+import { PageNumber } from './page-number';
+
 /** Which entry of the browser history belongs to an open surface or a held step; 1 is the lowest. */
 const DEPTH_KEY = 'surfaceDepth';
-
-/**
- * Angular's number of the page in the history, which it uses to return after a refused Back
- * (`canceledNavigationResolution: 'computed'`). Our entries copy the number of their page.
- */
-const PAGE_NUMBER_KEY = 'ɵrouterPageId';
 
 /** A browser that never reports the step back must not keep a surface from settling. */
 const STEP_BACK_LIMIT_MS = 1_000;
@@ -44,6 +42,8 @@ export class SurfaceHistory {
 
   private readonly router = inject(Router);
 
+  private readonly pageNumber = new PageNumber(this.location);
+
   /** What Back ends in the page itself, the latest last. */
   private held: readonly (() => void)[] = [];
 
@@ -61,8 +61,11 @@ export class SurfaceHistory {
 
   private alignTimer: ReturnType<typeof setTimeout> | undefined;
 
-  /** Entries that a navigation under way will replace. */
-  private takenByNavigation = 0;
+  /** True while a navigation is under way that will replace our entry. */
+  private isTakenByNavigation = false;
+
+  /** Starts again once a step back has left at most one entry for it to replace. */
+  private waitingNavigation: Navigation | null = null;
 
   private waiting: (() => void)[] = [];
 
@@ -74,18 +77,28 @@ export class SurfaceHistory {
     this.router.events.subscribe((event) => {
       if (event instanceof NavigationStart) {
         this.letNavigationReplaceEntry(event);
-      } else if (event instanceof GuardsCheckEnd && event.shouldActivate) {
-        this.numberReplacedEntry();
+      } else if (event instanceof ChildActivationEnd && !event.snapshot.parent) {
+        // All parts of the new page are on the screen, so loading it can't fail any more.
+        if (this.isTakenByNavigation) {
+          this.pageNumber.raise();
+        }
       } else if (event instanceof NavigationEnd) {
-        this.takenByNavigation = 0;
+        this.isTakenByNavigation = false;
+        this.pageNumber.remember();
         this.alignSoon();
-      } else if (
-        event instanceof NavigationCancel ||
-        event instanceof NavigationError ||
-        event instanceof NavigationSkipped
-      ) {
-        this.present += this.takenByNavigation;
-        this.takenByNavigation = 0;
+      } else if (event instanceof NavigationCancel || event instanceof NavigationError) {
+        const isRedirect =
+          event instanceof NavigationCancel && event.code === NavigationCancellationCode.Redirect;
+
+        this.takeEntryBack();
+
+        if (!isRedirect && this.pageNumber.isReturning()) {
+          this.expectStep(0);
+        }
+
+        this.alignSoon();
+      } else if (event instanceof NavigationSkipped) {
+        this.takeEntryBack();
         this.alignSoon();
       }
     });
@@ -156,9 +169,9 @@ export class SurfaceHistory {
 
   private align(): void {
     // The end of the navigation or of the step back starts this again.
-    if (this.isSteppingBack || this.router.currentNavigation()) {
-      // Nothing to change: a navigation may be waiting for this, as when leaving a page is asked.
-      if (this.isAligned()) {
+    if (this.isSteppingBack || this.waitingNavigation || this.router.currentNavigation()) {
+      // Nothing to change now: the navigation may wait for this, as when leaving a page is asked.
+      if (this.isAligned() || this.isTakenByNavigation) {
         this.releaseWaiting();
       }
 
@@ -215,19 +228,27 @@ export class SurfaceHistory {
   }
 
   private stepBack(steps: number): void {
-    this.isSteppingBack = true;
-    this.stepBackTimer = setTimeout(
-      () => this.steppedBack(this.present - steps),
-      STEP_BACK_LIMIT_MS,
-    );
+    this.expectStep(this.present - steps);
     this.location.historyGo(-steps);
+  }
+
+  /** Nothing may change in the history until the browser reports the step. */
+  private expectStep(present: number): void {
+    clearTimeout(this.stepBackTimer);
+    this.isSteppingBack = true;
+    this.stepBackTimer = setTimeout(() => this.steppedBack(present), STEP_BACK_LIMIT_MS);
   }
 
   private steppedBack(present: number): void {
     clearTimeout(this.stepBackTimer);
     this.isSteppingBack = false;
     this.present = present;
-    this.align();
+
+    if (this.waitingNavigation) {
+      this.resumeNavigation();
+    } else {
+      this.align();
+    }
   }
 
   private browserMoved(): void {
@@ -237,12 +258,22 @@ export class SurfaceHistory {
     }
 
     const depth = this.depthInBrowser();
+    const isSamePage = pathOf(this.location.path()) === pathOf(this.pageUrl);
+
+    if (this.isTakenByNavigation && depth === 0) {
+      this.isTakenByNavigation = false;
+
+      // Back while the new page is loading, or while the question stands whether to leave.
+      if (isSamePage) {
+        this.goBack();
+      }
+
+      return;
+    }
 
     if (this.present === 0 || depth >= this.present) {
       return;
     }
-
-    const isSamePage = pathOf(this.location.path()) === pathOf(this.pageUrl);
 
     this.present = isSamePage ? depth : 0;
 
@@ -256,29 +287,56 @@ export class SurfaceHistory {
   private letNavigationReplaceEntry(event: NavigationStart): void {
     const navigation = this.router.currentNavigation();
 
-    if (event.navigationTrigger !== 'imperative' || this.present === 0 || !navigation) {
+    if (event.navigationTrigger !== 'imperative' || !navigation) {
       return;
     }
 
-    navigation.extras.replaceUrl = true;
-    this.takenByNavigation = this.present;
-    this.present = 0;
+    if (this.present > 1 || this.isSteppingBack || this.waitingNavigation) {
+      this.postpone(navigation);
+    } else if (this.present === 1) {
+      navigation.extras.replaceUrl = true;
+      this.isTakenByNavigation = true;
+      this.present = 0;
+    }
+  }
+
+  private takeEntryBack(): void {
+    if (this.isTakenByNavigation) {
+      this.isTakenByNavigation = false;
+      this.present = 1;
+    }
   }
 
   /**
-   * The new page takes the place of our entry, which has the number of the page below it. With the
-   * same number twice the router could not tell the two apart when Back is refused.
+   * A navigation can replace one entry only, and the others would stay behind as dead steps. So it
+   * stops, and starts again after a step back. For its caller the first attempt was cancelled.
    */
-  private numberReplacedEntry(): void {
-    const state = this.location.getState() as Record<string, unknown> | null;
-    const number = state?.[PAGE_NUMBER_KEY];
+  private postpone(navigation: Navigation): void {
+    this.waitingNavigation = navigation;
 
-    if (this.takenByNavigation > 0 && typeof number === 'number') {
-      this.location.replaceState(this.location.path(true), '', {
-        ...state,
-        [PAGE_NUMBER_KEY]: number + this.takenByNavigation,
-      });
-    }
+    // After every listener has heard of the start, and before the router goes on.
+    queueMicrotask(() => {
+      navigation.abort();
+
+      if (!this.isSteppingBack && this.present > 1) {
+        this.stepBack(this.present - 1);
+      }
+    });
+  }
+
+  private resumeNavigation(): void {
+    // The router answers the step back in a timer of its own, which would cancel an earlier start.
+    setTimeout(() =>
+      setTimeout(() => {
+        const navigation = this.waitingNavigation;
+
+        this.waitingNavigation = null;
+
+        if (navigation) {
+          void this.router.navigateByUrl(navigation.initialUrl, navigation.extras);
+        }
+      }),
+    );
   }
 
   private depthInBrowser(): number {

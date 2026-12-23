@@ -7,6 +7,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { SessionState } from '../../../core/auth/session-store';
 import { UnsavedChanges, leavePageGuard, protectChanges } from './leave-page';
 import {
+  TestForm,
   TestText,
   cleanUpPage,
   find,
@@ -69,6 +70,15 @@ async function onSettings(phone = false) {
 const buttons = () => [...document.querySelectorAll<HTMLElement>('[data-surface-buttons] button')];
 
 const discard = () => buttons().find((button) => button.textContent?.includes('Discard'))!;
+
+/** Tells whether the browser would ask first. */
+function closeTab(): boolean {
+  const event = new Event('beforeunload', { cancelable: true });
+
+  window.dispatchEvent(event);
+
+  return event.defaultPrevented;
+}
 
 afterEach(cleanUpPage);
 
@@ -164,6 +174,34 @@ describe('leaving a page with changes', () => {
     expect(path()).toBe('/library');
   });
 
+  it('comes back to the right page when Back is refused after a link in two surfaces', async () => {
+    const { path } = await onSettings(true);
+    const location = TestBed.inject(Location);
+    const surfaces = TestBed.inject(Surfaces);
+
+    await TestBed.inject(Router).navigateByUrl('/library');
+    surfaces.open(TestForm, { kind: 'drawer', title: 'Weigh' });
+    await settle();
+    surfaces.open(TestText, { kind: 'list', title: 'Material', origin: find('.field') });
+    await settle();
+    void TestBed.inject(Router).navigateByUrl('/settings');
+    await settle();
+    await settle();
+    expect(path()).toBe('/settings');
+
+    minutes.set('15');
+    location.back();
+    await settle();
+    press('Escape');
+    await settle();
+    expect(path()).toBe('/settings');
+
+    minutes.set('10');
+    location.back();
+    await settle();
+    expect(path()).toBe('/library');
+  });
+
   it('lets the page go without asking once the session has ended', async () => {
     const { leave, path } = await onSettings();
 
@@ -201,17 +239,113 @@ describe('leaving a page with changes', () => {
   it('lets the browser ask when the tab closes, only with changes', async () => {
     await onSettings();
 
-    const closeTab = () => {
-      const event = new Event('beforeunload', { cancelable: true });
-
-      window.dispatchEvent(event);
-
-      return event.defaultPrevented;
-    };
-
     expect(closeTab()).toBe(false);
 
     minutes.set('15');
+    expect(closeTab()).toBe(true);
+  });
+});
+
+describe.each([false, true])('leaving with changes in a drawer (phone: %s)', (phone) => {
+  async function onChangedDrawer() {
+    const page = await onSettings(phone);
+
+    TestBed.inject(Surfaces).open(TestForm, { kind: 'drawer', title: 'Weigh' });
+    await settle();
+
+    const field = find('.weight') as HTMLInputElement;
+
+    field.focus();
+    field.value = '360';
+    field.dispatchEvent(new Event('input'));
+    await settle();
+
+    return { ...page, field };
+  }
+
+  it('asks in the drawer after a link, and keeps everything typed', async () => {
+    const { leave, path, field } = await onChangedDrawer();
+
+    void leave();
+    await settle();
+    expect(openPanes()).toHaveLength(1);
+    expect(document.activeElement).toBe(find('[data-surface-keep]'));
+
+    find('[data-surface-keep]').click();
+    await settle();
+    expect(path()).toBe('/settings');
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe('360');
+
+    TestBed.inject(Location).back();
+    await settle();
+    expect(find('[data-surface-keep]')).toBeTruthy();
+    expect(path()).toBe('/settings');
+  });
+
+  it('goes on after Discard', async () => {
+    const { leave, path } = await onChangedDrawer();
+
+    void leave();
+    await settle();
+    discard().click();
+    await settle();
+
+    expect(openPanes()).toHaveLength(0);
+    expect(path()).toBe('/library');
+  });
+
+  it('keeps editing on Back while the question stands', async () => {
+    const { leave, path, field } = await onChangedDrawer();
+
+    void leave();
+    await settle();
+    TestBed.inject(Location).back();
+    await settle();
+
+    expect(path()).toBe('/settings');
+    expect(document.activeElement).toBe(field);
+    expect(document.querySelector('[data-surface-keep]')).toBeNull();
+  });
+
+  it('asks for the drawer first and then for the page', async () => {
+    const { leave, path } = await onChangedDrawer();
+
+    minutes.set('15');
+    void leave();
+    await settle();
+    discard().click();
+    await settle();
+    expect(openPanes()).toHaveLength(1);
+    expect(path()).toBe('/settings');
+
+    discard().click();
+    await settle();
+    expect(path()).toBe('/library');
+  });
+
+  it('stays while the drawer is saving', async () => {
+    const { leave, path } = await onSettings(phone);
+    const ref = TestBed.inject(Surfaces).open(TestForm, { kind: 'drawer', title: 'Weigh' });
+
+    await settle();
+
+    const field = find('.weight') as HTMLInputElement;
+
+    field.value = '360';
+    field.dispatchEvent(new Event('input'));
+    ref.setSaving(true);
+    void leave();
+    await settle();
+
+    expect(openPanes()).toHaveLength(1);
+    expect(path()).toBe('/settings');
+    ref.setSaving(false);
+  });
+
+  it('lets the browser ask when the tab closes', async () => {
+    await onChangedDrawer();
+
     expect(closeTab()).toBe(true);
   });
 });

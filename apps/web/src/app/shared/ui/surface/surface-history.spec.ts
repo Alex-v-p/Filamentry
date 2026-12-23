@@ -3,6 +3,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
+import { SurfaceHistory } from './surface-history';
 import { SurfaceKind } from './surface-types';
 import { TestForm, cleanUpPage, find, openPanes, setUpSurfaces, settle } from './surface-testing';
 import { Surfaces } from './surfaces';
@@ -13,11 +14,19 @@ class TestPage {}
 async function onLibrary(setUp: { phone?: boolean; url?: string } = {}) {
   const page = await setUpSurfaces({
     ...setUp,
-    routes: ['', 'library', 'spools'].map((path) => ({
-      path,
-      pathMatch: 'full',
-      component: TestPage,
-    })),
+    routes: [
+      ...['', 'library', 'spools', 'settings'].map((path) => ({
+        path,
+        pathMatch: 'full' as const,
+        component: TestPage,
+      })),
+      { path: 'missing', loadComponent: () => Promise.reject(new Error('The server is offline')) },
+      {
+        path: 'slow',
+        component: TestPage,
+        canActivate: [() => new Promise<boolean>(() => undefined)],
+      },
+    ],
   });
   const router = TestBed.inject(Router);
   const location = TestBed.inject(Location);
@@ -159,6 +168,161 @@ describe('Back', () => {
     expect(location.path()).toBe('/library');
     await back();
     expect(location.path()).toBe('/spools');
+  });
+
+  it('leads back to the page after a link in a list on top of a drawer', async () => {
+    const { open, back, router, location, surfaces } = await onLibrary({ phone: true });
+
+    await open('drawer', { weigh: '12' });
+    surfaces.open(TestForm, { kind: 'list', title: 'Material', origin: find('.field') });
+    await settle();
+    void router.navigateByUrl('/settings');
+    await settle();
+    await settle();
+    expect(openPanes()).toHaveLength(0);
+    expect(location.path()).toBe('/settings');
+
+    await back();
+    expect(location.path()).toBe('/library');
+    await back();
+    expect(location.path()).toBe('/spools');
+  });
+
+  it('leads back to the page after a link in a sheet while selecting', async () => {
+    const { open, back, router, location } = await onLibrary({ phone: true });
+    const release = TestBed.inject(SurfaceHistory).hold(() => undefined);
+
+    await open('dialog');
+    void router.navigateByUrl('/settings');
+    await settle();
+    release();
+    await settle();
+    expect(location.path()).toBe('/settings');
+
+    await back();
+    expect(location.path()).toBe('/library');
+    await back();
+    expect(location.path()).toBe('/spools');
+  });
+
+  it('goes to the last link when two are followed at once', async () => {
+    const { open, back, router, location, surfaces } = await onLibrary({ phone: true });
+
+    await open('drawer');
+    surfaces.open(TestForm, { kind: 'list', title: 'Material', origin: find('.field') });
+    await settle();
+    void router.navigateByUrl('/');
+    void router.navigateByUrl('/settings');
+    await settle();
+    await settle();
+    expect(location.path()).toBe('/settings');
+
+    await back();
+    expect(location.path()).toBe('/library');
+  });
+
+  it('closes the surface while the page of a link is still loading', async () => {
+    const { open, back, router, location } = await onLibrary({ phone: true });
+
+    await open('drawer');
+    void router.navigateByUrl('/slow');
+    await settle();
+    await back();
+    expect(openPanes()).toHaveLength(0);
+    expect(location.path()).toBe('/library');
+
+    await back();
+    expect(location.path()).toBe('/spools');
+  });
+});
+
+describe('a page that fails to load', () => {
+  it('leaves the owner on the page when the surface has closed', async () => {
+    const { open, back, router, location } = await onLibrary({ phone: true });
+    const ref = await open('drawer');
+
+    ref.close();
+    await expect(router.navigateByUrl('/missing')).rejects.toThrow();
+    await settle();
+    expect(location.path()).toBe('/library');
+
+    await back();
+    expect(location.path()).toBe('/spools');
+  });
+
+  it('leaves an open surface as it is', async () => {
+    const { open, back, router, location } = await onLibrary({ phone: true });
+
+    await open('drawer');
+    await expect(router.navigateByUrl('/missing')).rejects.toThrow();
+    await settle();
+    expect(openPanes()).toHaveLength(1);
+    expect(location.path()).toBe('/library');
+
+    await back();
+    expect(openPanes()).toHaveLength(0);
+    expect(location.path()).toBe('/library');
+
+    await back();
+    expect(location.path()).toBe('/spools');
+  });
+});
+
+describe('in a browser that reports its steps late, as real ones do', () => {
+  async function onSlowLibrary() {
+    const page = await onLibrary({ phone: true });
+    const { location } = page;
+    const go = location.historyGo.bind(location);
+
+    vi.spyOn(location, 'historyGo').mockImplementation((steps) => {
+      setTimeout(() => go(steps), 15);
+    });
+
+    const wait = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      await settle();
+    };
+
+    return { ...page, wait };
+  }
+
+  it('leaves no dead step behind after a link in a list on top of a drawer', async () => {
+    const { open, back, router, location, surfaces, wait } = await onSlowLibrary();
+
+    await open('drawer', { weigh: '12' });
+    surfaces.open(TestForm, { kind: 'list', title: 'Material', origin: find('.field') });
+    await settle();
+    void router.navigateByUrl('/settings');
+    await wait();
+    expect(location.path()).toBe('/settings');
+
+    await back();
+    expect(location.path()).toBe('/library');
+    await back();
+    expect(location.path()).toBe('/spools');
+  });
+
+  it('keeps an open drawer and its page when going back two steps is refused', async () => {
+    const { open, back, router, location, wait } = await onSlowLibrary();
+
+    router.resetConfig(
+      router.config.map((route) =>
+        route.path === 'spools'
+          ? { path: 'spools', canActivate: [() => false], component: TestPage }
+          : route,
+      ),
+    );
+    await open('drawer');
+    location.historyGo(-2);
+    await wait();
+    await wait();
+    expect(openPanes()).toHaveLength(1);
+    expect(location.path()).toBe('/library');
+
+    await back();
+    await wait();
+    expect(openPanes()).toHaveLength(0);
+    expect(location.path()).toBe('/library');
   });
 });
 

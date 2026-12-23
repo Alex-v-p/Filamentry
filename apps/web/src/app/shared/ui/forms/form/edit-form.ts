@@ -3,7 +3,7 @@ import { form } from '@angular/forms/signals';
 
 import { ApiProblem } from '../../../../core/api/problem';
 import { ServerClock } from '../../../../core/format/server-clock';
-import { UnsavedChanges } from '../../surface';
+import { OpenSurface, UnsavedChanges } from '../../surface';
 import {
   ConflictQuestion,
   CurrentRecord,
@@ -388,6 +388,7 @@ export function createEditForm<Model extends object, Saved = unknown>(
     sentence: unsavedSentence,
     lastField: () => lastField,
     discard: editForm.discard,
+    surface: inject(OpenSurface, { optional: true }),
   });
 
   inject(DestroyRef).onDestroy(unregister);

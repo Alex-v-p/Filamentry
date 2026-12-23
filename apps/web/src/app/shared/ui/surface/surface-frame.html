@@ -75,7 +75,7 @@
       <ng-content select="[surfaceNote]" />
 
       @if (isAsking()) {
-        <p class="b w-full">{{ unsaved() }}</p>
+        <p class="b w-full">{{ unsavedSentence() }}</p>
 
         <button type="button" class="btn pri grow" data-surface-keep (click)="keepEditing()">
           Keep editing

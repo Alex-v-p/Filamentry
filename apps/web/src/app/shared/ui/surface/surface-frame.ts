@@ -21,6 +21,7 @@ import { isField } from './first-focus';
 import { OpenSurface } from './open-surface';
 import { dragSheetDown } from './sheet-drag';
 import { SurfaceForm } from './surface-types';
+import { LeaveQuestion, UnsavedWorks, sentenceOf } from './unsaved-works';
 
 /** The main button of a surface. The frame puts it where the form of the surface wants it. */
 @Directive({ selector: '[surfaceMain]' })
@@ -90,8 +91,9 @@ export class SurfaceFrame {
   readonly problem = input<SurfaceProblem | null>(null);
 
   /**
-   * "You haven't saved this weight." while there are changes, else null. Closing then asks first,
-   * in place of the buttons.
+   * "You haven't saved this weight." while there are changes, else null. Closing or leaving the
+   * page then asks first, in place of the buttons. A form made with `createEditForm` brings its own
+   * sentence, so it only needs this to say something else.
    */
   readonly unsaved = input<string | null>(null);
 
@@ -168,7 +170,12 @@ export class SurfaceFrame {
 
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
+  private readonly works = inject(UnsavedWorks);
+
   private lastField: HTMLElement | null = null;
+
+  /** For a navigation that waits for the answer to the question. */
+  private answerLeaving: ((mayLeave: boolean) => void) | null = null;
 
   constructor() {
     const stopGuarding = this.surface.guardClose((reason) => {
@@ -181,12 +188,18 @@ export class SurfaceFrame {
         return false;
       }
 
-      if (this.unsaved() === null) {
+      if (this.unsavedSentence() === null) {
         return true;
       }
 
       this.ask();
       return false;
+    });
+    const unregister = this.works.register({
+      surface: this.surface,
+      sentence: () => this.unsavedSentence(),
+      lastField: () => this.lastField,
+      ask: () => this.askBeforeLeaving(),
     });
     const stopDragging = dragSheetDown(this.element, {
       isSheet: () => this.form() === 'sheet',
@@ -196,7 +209,16 @@ export class SurfaceFrame {
     inject(DestroyRef).onDestroy(() => {
       stopGuarding();
       stopDragging();
+      unregister();
+
+      // Closed in another way, such as by a save that succeeded: nothing is left to lose.
+      this.settleLeaving(true);
     });
+  }
+
+  /** Not a computed: which forms there are is no signal. */
+  protected unsavedSentence(): string | null {
+    return this.unsaved() ?? sentenceOf(this.works.changedInside(this.surface));
   }
 
   protected rememberField(event: FocusEvent): void {
@@ -207,6 +229,7 @@ export class SurfaceFrame {
 
   protected keepEditing(): void {
     this.isAsking.set(false);
+    this.settleLeaving(false);
 
     const field =
       this.lastField ??
@@ -217,8 +240,28 @@ export class SurfaceFrame {
 
   protected discard(): void {
     this.isAsking.set(false);
+    this.works.changedInside(this.surface).forEach((work) => work.discard?.());
     this.discarded.emit();
+    this.settleLeaving(true);
     this.surface.close();
+  }
+
+  private askBeforeLeaving(): LeaveQuestion {
+    // Nothing closes a surface that is saving, so a link doesn't either.
+    const answer = this.surface.saving()
+      ? Promise.resolve(false)
+      : new Promise<boolean>((resolve) => {
+          this.settleLeaving(false);
+          this.answerLeaving = resolve;
+          this.ask();
+        });
+
+    return { answer, isOpen: this.isAsking, keepEditing: () => this.keepEditing() };
+  }
+
+  private settleLeaving(mayLeave: boolean): void {
+    this.answerLeaving?.(mayLeave);
+    this.answerLeaving = null;
   }
 
   private ask(): void {
