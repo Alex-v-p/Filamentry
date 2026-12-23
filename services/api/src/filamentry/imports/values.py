@@ -7,6 +7,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from filamentry.core.quantities import format_decimal
+from filamentry.core.text import visible_text
 from filamentry.imports.contracts import ChannelRequirement
 
 # Slicers round each channel on its own, so a total may differ slightly from their sum.
@@ -38,8 +39,8 @@ def channel_from_json(data: dict[str, Any]) -> ChannelRequirement:
 
 
 def total_of(total: Decimal | None, channels: Sequence[ChannelRequirement]) -> Decimal | None:
-    """The stated total, or the channel sum when all are known and it is not 0."""
-    if total is not None:
+    """The stated total, or the channel sum when all are known. Neither counts when it is 0."""
+    if total:
         return total
 
     known = [channel.grams for channel in channels if channel.grams is not None]
@@ -47,7 +48,7 @@ def total_of(total: Decimal | None, channels: Sequence[ChannelRequirement]) -> D
     if not channels or len(known) != len(channels):
         return None
 
-    # A plate cannot use nothing: a sum of 0 g is unknown, not a figure.
+    # A plate cannot use nothing: a total or a sum of 0 g is unknown, not a figure.
     return sum(known, Decimal(0)) or None
 
 
@@ -65,12 +66,14 @@ def total_conflict(total: Decimal | None, channels: Sequence[ChannelRequirement]
 
 
 def file_stem(file_name: str) -> str:
-    """The name without folders and the model or slice extension."""
+    """The name without folders and the model or slice extension, unless that leaves nothing."""
     name = PurePosixPath(file_name).name
 
     for suffix in _MODEL_SUFFIXES:
         if name.lower().endswith(suffix):
-            return name[: -len(suffix)] or name
+            stem = name[: -len(suffix)]
+
+            return stem if visible_text(stem) else name
 
     return PurePosixPath(name).stem or name
 

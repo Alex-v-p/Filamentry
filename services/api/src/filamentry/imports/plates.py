@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.core.clock import utc_now
 from filamentry.core.signals import Provenance
+from filamentry.core.text import visible_text
 from filamentry.imports.contracts import ChannelRequirement, PlateContent
 from filamentry.imports.models import Estimate, Plate, PlateContentRow, Slice, SlicerProject
 from filamentry.imports.parsing.types import ParsedFile, ParsedPlate
@@ -114,7 +115,7 @@ def find_or_create_plate(session: Session, project: SlicerProject, parsed: Parse
         model_id=project.model_id,
         slicer_plate_id=parsed.slicer_plate_id,
         position=next_position(session, project.model_id),
-        name=parsed.name or f"Plate {parsed.slicer_plate_id}",
+        name=visible_text(parsed.name) or f"Plate {parsed.slicer_plate_id}",
         objects={},
         unassigned_objects=[],
     )

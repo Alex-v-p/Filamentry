@@ -19,6 +19,7 @@ from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.core.quantities import format_decimal
+from filamentry.core.text import visible_text
 from filamentry.spools import history, history_text, slots, tares, weighing
 from filamentry.spools.administration import (
     NewSpool,
@@ -237,7 +238,7 @@ def _loggable(value: Any) -> Any:
 def _cleaned(description: SpoolDescription) -> SpoolDescription:
     """Trimmed, with blank optional fields as unknown."""
     texts: dict[str, Any] = {
-        name: (value.strip() or None) if isinstance(value, str) else value
+        name: visible_text(value) if isinstance(value, str) else value
         for name, value in asdict(description).items()
     }
 

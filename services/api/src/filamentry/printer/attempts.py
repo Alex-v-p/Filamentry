@@ -14,6 +14,7 @@ from filamentry.activity.contracts import NO_UNDO, Actor, LinkedItem
 from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
+from filamentry.core.text import visible_text
 from filamentry.library import service as library
 from filamentry.library.contracts import RevisionRef
 from filamentry.printer import facts, history, history_text, matching, service
@@ -94,7 +95,7 @@ def log(session: Session, actor: Actor, new: NewAttempt) -> Attempt:
     """Records a print by hand. A later observation of it is proposed for merging, not merged."""
     running = new.state is AttemptState.RUNNING
 
-    if new.plate_id is None and not (new.name and new.name.strip()):
+    if new.plate_id is None and visible_text(new.name) is None:
         raise InvalidInputError("Give a plate or a name.")
 
     if new.imported and (running or new.planned_run_id is not None):
@@ -132,7 +133,7 @@ def log(session: Session, actor: Actor, new: NewAttempt) -> Attempt:
         printer_id=new.printer_id,
         origin=AttemptOrigin.IMPORTED if new.imported else AttemptOrigin.MANUAL,
         state=new.state,
-        label=(new.name or "").strip() or (plate.name if plate else None),
+        label=visible_text(new.name) or (visible_text(plate.name) if plate else None),
         simulated=simulated,
         started_at=new.started_at or (now if running else None),
         ended_after=None if running else new.ended_at,
