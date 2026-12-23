@@ -5,7 +5,7 @@ Read from ``FILAMENTRY_PRINTER_*`` environment variables; the defaults are the a
 
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,6 +22,15 @@ class PrinterSettings(BaseSettings):
 
     # Replay: wall seconds per recorded step.
     replay_step_s: float = Field(default=15, ge=0)
+
+    # Centauri Carbon 2. The switch, address and access code are in the core settings.
+    # The serial number is part of the printer's topics; without it the app listens for it.
+    cc2_serial: SecretStr | None = None
+    cc2_mqtt_port: int = Field(default=1883, ge=1, le=65535)
+    cc2_camera_port: int = Field(default=8080, ge=1, le=65535)
+    # A full status this often; in between the printer sends only what changed.
+    cc2_refresh_s: float = Field(default=10, gt=0)
+    cc2_camera_interval_s: float = Field(default=5, gt=0)
 
     # Signal age, on the clock of the printer's provider.
     telemetry_stale_s: int = Field(default=30, gt=0)

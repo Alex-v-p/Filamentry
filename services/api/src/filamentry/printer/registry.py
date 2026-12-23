@@ -6,6 +6,7 @@ from typing import Any
 
 from filamentry.core.settings import Settings
 from filamentry.printer import replay
+from filamentry.printer.cc2 import cc2_printers
 from filamentry.printer.config import PrinterSettings
 from filamentry.printer.contracts import PrinterObserver, ProviderDescription
 
@@ -41,7 +42,7 @@ def replay_printers(settings: Settings, printer_settings: PrinterSettings) -> li
     ]
 
 
-PROVIDERS: tuple[ProviderFactory, ...] = (replay_printers,)
+PROVIDERS: tuple[ProviderFactory, ...] = (replay_printers, cc2_printers)
 
 
 def configured_printers(settings: Settings, printer_settings: PrinterSettings) -> list[PrinterSpec]:
