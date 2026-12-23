@@ -9,7 +9,16 @@ from sqlalchemy.orm import Session
 from filamentry.core.signals import Reading, SignalState
 from filamentry.imports import service as imports
 from filamentry.library import service as library
-from filamentry.printer import completion, estimates, matching, merging, service, signals, tracking
+from filamentry.printer import (
+    completion,
+    demo_state,
+    estimates,
+    matching,
+    merging,
+    service,
+    signals,
+    tracking,
+)
 from filamentry.printer.config import PrinterSettings, get_printer_settings
 from filamentry.printer.contents import contents_of
 from filamentry.printer.contracts import (
@@ -176,6 +185,7 @@ def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
     contents = {attempt.id: contents_of(session, attempt.id) for attempt in rows}
     revision_ids: list[UUID] = [row.revision_id for items in contents.values() for row in items]
     revisions = library.revision_refs(session, revision_ids) if revision_ids else {}
+    demo_prints = demo_state.demo_print_ids(session, [attempt.id for attempt in rows])
     views = []
 
     for attempt in rows:
@@ -215,10 +225,7 @@ def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
                 state=attempt.state,
                 label=attempt.label,
                 simulated=attempt.simulated,
-                # ASSUMPTION(demo-print): a print is a sample when it is simulated. A print logged
-                # by hand for a sample model, without the demo printer, is not one yet: the
-                # library doesn't say which models are samples.
-                is_demo=attempt.simulated,
+                is_demo=attempt.id in demo_prints,
                 plate_id=attempt.plate_id,
                 planned_run_id=attempt.planned_run_id,
                 started_at=attempt.started_at,

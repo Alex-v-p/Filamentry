@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 from typing import Any
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -42,13 +43,19 @@ def _state(client: TestClient) -> dict[str, Any]:
 
 
 def _add_print(
-    factory: sessionmaker[Session], *, simulated: bool, printer: Printer | None = None
+    factory: sessionmaker[Session],
+    *,
+    simulated: bool,
+    printer: Printer | None = None,
+    origin: str = "observed",
+    plate_id: UUID | None = None,
 ) -> None:
     with factory.begin() as session:
         session.add(
             Attempt(
                 printer_id=printer.id if printer else None,
-                origin="manual",
+                origin=origin,
+                plate_id=plate_id,
                 state="succeeded",
                 label="Synthetic print",
                 simulated=simulated,
@@ -69,15 +76,28 @@ def test_demo_data_is_marked_unless_the_recorded_demo_is_all_there_is(
     }
 
 
-@pytest.mark.parametrize("source", ["demo", "cc2", "off"])
-def test_without_demo_data_nothing_is_marked(
-    client: TestClient, use_installation: UseInstallation, source: str
+@pytest.mark.parametrize(("source", "shows_marks"), [("demo", False), ("cc2", True), ("off", True)])
+def test_the_marks_do_not_depend_on_demo_data_being_loaded(
+    client: TestClient, use_installation: UseInstallation, source: str, shows_marks: bool
 ) -> None:
     use_installation(source, demo=False)
 
     state = _state(client)
 
-    assert not state["demo_data_loaded"] and not state["show_demo_marks"]
+    assert not state["demo_data_loaded"]
+    assert state["show_demo_marks"] is shows_marks
+
+
+def test_an_own_print_beside_the_recorded_demo_marks_it_without_demo_data(
+    client: TestClient,
+    session_factory: sessionmaker[Session],
+    use_installation: UseInstallation,
+) -> None:
+    use_installation("demo", demo=False)
+
+    _add_print(session_factory, simulated=False)
+
+    assert _state(client)["show_demo_marks"]
 
 
 def test_a_print_of_the_owner_switches_the_marks_on_and_a_sample_print_does_not(
@@ -94,10 +114,8 @@ def test_a_print_of_the_owner_switches_the_marks_on_and_a_sample_print_does_not(
     assert _state(client)["show_demo_marks"]
 
 
-def test_prints_and_their_printer_say_whether_they_are_samples(
-    client: TestClient, session_factory: sessionmaker[Session]
-) -> None:
-    with session_factory.begin() as session:
+def _add_demo_printer(factory: sessionmaker[Session]) -> Printer:
+    with factory.begin() as session:
         printer = Printer(
             key="synthetic",
             provider="replay",
@@ -108,6 +126,55 @@ def test_prints_and_their_printer_say_whether_they_are_samples(
         )
         session.add(printer)
 
+    return printer
+
+
+@pytest.mark.parametrize("is_imported", [False, True])
+def test_a_print_logged_by_name_on_the_demo_printer_is_the_owners_own(
+    client: TestClient,
+    session_factory: sessionmaker[Session],
+    use_installation: UseInstallation,
+    is_imported: bool,
+) -> None:
+    use_installation("demo")
+    printer = _add_demo_printer(session_factory)
+
+    logged = client.post(
+        "/api/v1/printer/attempts",
+        json={
+            "status": "finished",
+            "name": "Synthetic print",
+            "printer_id": str(printer.id),
+            "imported": is_imported,
+        },
+        headers={"Idempotency-Key": f"synthetic-log-{is_imported}"},
+    )
+
+    assert logged.status_code == 201
+    assert logged.json()["is_demo"] is False
+    assert _state(client)["show_demo_marks"]
+
+
+def test_a_hand_logged_print_with_a_plate_on_the_demo_printer_is_a_sample(
+    client: TestClient,
+    session_factory: sessionmaker[Session],
+    use_installation: UseInstallation,
+) -> None:
+    use_installation("demo")
+    printer = _add_demo_printer(session_factory)
+
+    _add_print(session_factory, simulated=True, printer=printer, origin="manual", plate_id=uuid4())
+
+    (listed,) = client.get("/api/v1/printer/attempts").json()["items"]
+
+    assert listed["is_demo"] is True
+    assert not _state(client)["show_demo_marks"]
+
+
+def test_prints_and_their_printer_say_whether_they_are_samples(
+    client: TestClient, session_factory: sessionmaker[Session]
+) -> None:
+    printer = _add_demo_printer(session_factory)
     _add_print(session_factory, simulated=True, printer=printer)
     _add_print(session_factory, simulated=False)
 
