@@ -138,6 +138,24 @@ These records stay apart, because each can exist without the others:
 - **Spool codes** (such as B-07) are never reused, also not after a spool is retired.
 - **Simulated prints** never change a real spool.
 
+## Watched folder
+
+What the owner sees is in `docs/design/D3.md`; this is what the code goes by.
+
+- **States** (`imports/watched_disk.py`): `not_scanned`, `available`, `unavailable` (out of reach, or empty while files had been added), `other_disk` (waits for the owner to confirm the folder) and `checking` (confirmed, first check not done). Unless a check finds the folder available, no file is read, marked missing or changed.
+- **Which disk:** the device number, the top folder's number and the file system's ID. Another identity asks nothing when the list is complete and every file that was added or is a known copy is in place with the same size and time, because Btrfs and network shares can get a new device number at each mount. Limit: XFS, FAT, exFAT and some network shares have no ID of their own, so a disk swapped there for one with the same numbers isn't noticed.
+- **Following a moved file:** only when the whole folder could be read, the new path has no import of its own that waits, exactly one other record has the same bytes and it is an imported file that is gone, and no file that wasn't read or was left out has those bytes too. Otherwise the file becomes a known copy and the owner chooses the new place.
+- **Missing** after two checks in a row. "Use new place" only works while the folder is available; "Forget" always does, and clears the missing mark in the library.
+- **One check at a time** (a PostgreSQL advisory lock); a second one does nothing.
+
+## Demo data
+
+- `GET /api/v1/printer/demo-state` answers whether sample data is loaded (until there is a seed: `FILAMENTRY_DEMO`), which printer source is on (`demo`, `cc2`, `off`) and whether the "Demo" marks show. It lives in `printer/demo_state.py` until a demo module takes it over.
+- **A demo print** is simulated and was recorded (also when merged into a hand-logged record) or has a plate. Until the library says which models are samples, this can be wrong both ways for hand-logged prints.
+- **Marks** show with an own printer or none, and beside the recorded demo once a print of the owner's own exists. They don't depend on sample data being loaded, because recorded prints and alerts outlive it. Own models, spools and plans don't switch them on yet.
+- Prints, printers and alerts say `is_demo`. An alert goes by its own `simulated` flag, so one on a hand-logged print on the demo printer can say demo while the print doesn't.
+- **The bell** leaves demo alerts out while the own printer is the source; the lists keep them.
+
 ## History
 
 An entry is never rewritten, so it stores its finished text, and nothing that can change later.

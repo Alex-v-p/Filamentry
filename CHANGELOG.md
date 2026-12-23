@@ -18,6 +18,8 @@ First version in progress. No finished screens yet; the parts below work through
 - **Sign-in pages:** the web app has its own sign-in and setup pages. When a session ends while something is typed, "Sign in again" opens over the page and nothing typed is lost or saved by itself.
 - **Setup guide:** how to set up and run Filamentry, at `/guide`, also before signing in.
 - **Forms and lists:** shared fields, pickers, menus, dialogs and tables. Unsaved changes are asked about before a page closes, also with Back, and Back undoes a filter or closes what is open.
+- **Watched folder:** says when it is out of reach or looks like another disk, and then changes nothing until you confirm. A moved or renamed file is followed only when there is one possible answer; otherwise you say where it is now, or to stop looking for it.
+- **Demo data:** the strip says which printer is shown, sample prints and alerts can be told apart from your own, and with your own printer the alert count leaves demo alerts out.
 - **Operations:** API, worker, database, web app and printer replay in Docker Compose.
 - Objects with one shape but different names are asked about instead of being merged into one part, and a part you split stays split after a later import.
 - Objects from a file only join a part by themselves when that is certain; for all others the app asks and keeps their names and copies.
