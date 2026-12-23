@@ -211,7 +211,7 @@ def test_a_nul_character_is_refused_in_a_body(client: TestClient, body: Any) -> 
     assert post(client, "/models", body).status_code == 422
 
 
-@pytest.mark.parametrize("name", ["text", "creator", "tag", "collection", "material"])
+@pytest.mark.parametrize("name", ["text", "creators", "colours", "materials", "printers"])
 def test_a_nul_character_is_refused_in_a_filter(client: TestClient, name: str) -> None:
     assert client.get(f"{BASE}/models", params={name: "\x00"}).status_code == 422
 

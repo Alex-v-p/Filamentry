@@ -35,7 +35,7 @@ class LibraryPage(LibraryView):
     offset: Offset = 0
 
     # See ``old_answers.py``.
-    material: str | None = Field(None, deprecated=True)
+    material: Text | None = Field(None, deprecated=True)
     last_outcome: PrintOutcome | None = Field(None, deprecated=True)
 
     @override
