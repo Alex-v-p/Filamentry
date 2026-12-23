@@ -1,16 +1,23 @@
-"""Reading the whole library, page by page."""
+"""What this module reads from the library beyond single calls."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from filamentry.library import service as library
 from filamentry.library.contracts import LibraryQuery, SearchHit
 
+# Stopgap: belongs in the library's service, which is not this module's to change.
+from filamentry.library.tags import DecidedSuggestion, SuggestionOutcome, decided_suggestions
+
+__all__ = ["DecidedSuggestion", "SuggestionOutcome", "all_models", "decided_tags"]
+
 PAGE_SIZE = 200
 
 
 def all_models(session: Session, query: LibraryQuery | None = None) -> Iterator[SearchHit]:
+    """The whole library, page by page."""
     offset = 0
 
     while True:
@@ -22,3 +29,9 @@ def all_models(session: Session, query: LibraryQuery | None = None) -> Iterator[
 
         if not hits or offset >= total:
             return
+
+
+def decided_tags(session: Session, proposal_ids: Sequence[UUID]) -> dict[UUID, DecidedSuggestion]:
+    """The tag suggestions that the owner already settled in the library, by typing, removing or
+    deciding that tag there."""
+    return decided_suggestions(session, proposal_ids)

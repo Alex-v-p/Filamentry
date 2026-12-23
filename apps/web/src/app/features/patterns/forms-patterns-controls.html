@@ -1,0 +1,647 @@
+<section>
+  <h1 class="t1">Controls, every state</h1>
+  <p class="m mt-1.5 max-w-215">
+    These sizes and colours are the reference for every screen. An empty cell means the control
+    never has that state.
+  </p>
+
+  <div class="panel relative mt-6 overflow-x-auto">
+    <table class="t states min-w-390 table-fixed">
+      <thead>
+        <tr>
+          <th scope="col" class="w-52.5">Control</th>
+          @for (state of states; track state) {
+            <th scope="col">{{ state }}</th>
+          }
+        </tr>
+      </thead>
+
+      <tbody>
+        <tr>
+          <th scope="row">
+            Primary button
+            <br />
+            <span class="s m font-normal">The one main action. One per screen.</span>
+          </th>
+          <td><button appButton kind="primary" class="">Save weight</button></td>
+          <td><button appButton kind="primary" class="is-hover">Save weight</button></td>
+          <td>
+            <div class="show-focus">
+              <button appButton kind="primary" class="">Save weight</button>
+            </div>
+          </td>
+          <td><button appButton kind="primary" class="is-active">Save weight</button></td>
+          <td>
+            <button appButton kind="primary" [unavailable]="true" reasonId="why-primary" class="">
+              Save weight</button
+            ><span class="s m mt-1.5 block" id="why-primary">Can’t reach Filamentry</span>
+          </td>
+          <td>
+            <button appButton kind="primary" [saving]="true" busyText="Saving" class="">
+              Save weight
+            </button>
+          </td>
+          <td><span class="sr">Doesn’t apply</span></td>
+        </tr>
+
+        <tr>
+          <th scope="row">
+            Button
+            <br />
+            <span class="s m font-normal">Every other action</span>
+          </th>
+          <td><button appButton class="">Change plan</button></td>
+          <td><button appButton class="is-hover">Change plan</button></td>
+          <td>
+            <div class="show-focus"><button appButton class="">Change plan</button></div>
+          </td>
+          <td><button appButton class="is-active">Change plan</button></td>
+          <td>
+            <button appButton [unavailable]="true" reasonId="why-button" class="">
+              Change plan</button
+            ><span class="s m mt-1.5 block" id="why-button">The plan is being worked out</span>
+          </td>
+          <td>
+            <button appButton [saving]="true" busyText="Opening" class="">Change plan</button>
+          </td>
+          <td><span class="sr">Doesn’t apply</span></td>
+        </tr>
+
+        <tr>
+          <th scope="row">
+            Quiet button
+            <br />
+            <span class="s m font-normal">Cancel and small extras</span>
+          </th>
+          <td><button appButton kind="quiet" class="">Cancel</button></td>
+          <td><button appButton kind="quiet" class="is-hover">Cancel</button></td>
+          <td>
+            <div class="show-focus"><button appButton kind="quiet" class="">Cancel</button></div>
+          </td>
+          <td><button appButton kind="quiet" class="is-active">Cancel</button></td>
+          <td>
+            <button appButton kind="quiet" [unavailable]="true" reasonId="why-quiet" class="">
+              Cancel</button
+            ><span class="s m mt-1.5 block" id="why-quiet">Saving, wait a moment</span>
+          </td>
+          <td>
+            <button appButton kind="quiet" [saving]="true" busyText="Stopping" class="">
+              Cancel
+            </button>
+          </td>
+          <td><span class="sr">Doesn’t apply</span></td>
+        </tr>
+
+        <tr>
+          <th scope="row">
+            Danger button
+            <br />
+            <span class="s m font-normal">Only inside a delete dialog</span>
+          </th>
+          <td><button appButton kind="danger" class="">Delete 3 files</button></td>
+          <td><button appButton kind="danger" class="is-hover">Delete 3 files</button></td>
+          <td>
+            <div class="show-focus">
+              <button appButton kind="danger" class="">Delete 3 files</button>
+            </div>
+          </td>
+          <td><button appButton kind="danger" class="is-active">Delete 3 files</button></td>
+          <td>
+            <button appButton kind="danger" [unavailable]="true" reasonId="why-danger" class="">
+              Delete 3 files</button
+            ><span class="s m mt-1.5 block" id="why-danger">Tick at least one file</span>
+          </td>
+          <td>
+            <button appButton kind="danger" [saving]="true" busyText="Deleting" class="">
+              Delete 3 files
+            </button>
+          </td>
+          <td><span class="sr">Doesn’t apply</span></td>
+        </tr>
+
+        <tr>
+          <th scope="row">
+            Small button
+            <br />
+            <span class="s m font-normal">36 px, in rows and notes. 44 px on phone.</span>
+          </th>
+          <td><button appButton small class="">Weigh</button></td>
+          <td><button appButton small class="is-hover">Weigh</button></td>
+          <td>
+            <div class="show-focus"><button appButton small class="">Weigh</button></div>
+          </td>
+          <td><button appButton small class="is-active">Weigh</button></td>
+          <td>
+            <button appButton small [unavailable]="true" reasonId="why-small" class="">Weigh</button
+            ><span class="s m mt-1.5 block" id="why-small">Set the spool first</span>
+          </td>
+          <td><button appButton small [saving]="true" busyText="Saving" class="">Weigh</button></td>
+          <td><span class="sr">Doesn’t apply</span></td>
+        </tr>
+
+        <tr>
+          <th scope="row">
+            Icon button
+            <br />
+            <span class="s m font-normal"
+              >44 × 44. Has a name for screen readers and a tooltip.</span
+            >
+          </th>
+          <td>
+            <button appButton icon aria-label="Edit" class=""><app-icon name="edit" /></button>
+          </td>
+          <td>
+            <button appButton icon aria-label="Edit" class="is-hover">
+              <app-icon name="edit" />
+            </button>
+          </td>
+          <td>
+            <div class="show-focus">
+              <button appButton icon aria-label="Edit" class=""><app-icon name="edit" /></button>
+            </div>
+          </td>
+          <td>
+            <button appButton icon aria-label="Edit" class="is-active">
+              <app-icon name="edit" />
+            </button>
+          </td>
+          <td>
+            <button
+              appButton
+              icon
+              aria-label="Edit"
+              [unavailable]="true"
+              reasonId="why-icon"
+              class=""
+            >
+              <app-icon name="edit" /></button
+            ><span class="s m mt-1.5 block" id="why-icon">Example data can’t be edited</span>
+          </td>
+          <td>
+            <button appButton icon aria-label="Edit" [saving]="true" busyText="Saving" class="">
+              <app-icon name="edit" />
+            </button>
+          </td>
+          <td><span class="sr">Doesn’t apply</span></td>
+        </tr>
+
+        <tr>
+          <th scope="row">
+            Filter chip
+            <br />
+            <span class="s m font-normal">36 px. Filled when on.</span>
+          </th>
+          <td>
+            <span class="flex gap-1.5"
+              ><button appChip>PETG 5</button><button appChip [on]="true">PLA 2</button></span
+            >
+          </td>
+          <td>
+            <div class="show-hover"><button appChip>PETG 5</button></div>
+          </td>
+          <td>
+            <div class="show-focus"><button appChip>PETG 5</button></div>
+          </td>
+          <td>
+            <div class="show-pressed"><button appChip>PETG 5</button></div>
+          </td>
+          <td>
+            <button appChip [unavailable]="true" reasonId="why-chip">ABS 0</button
+            ><span class="s m mt-1.5 block" id="why-chip">No spools of this kind</span>
+          </td>
+          <td><span class="sr">Doesn’t apply</span></td>
+          <td><span class="sr">Doesn’t apply</span></td>
+        </tr>
+
+        <tr>
+          <th scope="row">
+            Tag
+            <br />
+            <span class="s m font-normal">28 px. Opens a search for the tag.</span>
+          </th>
+          <td><a appTag routerLink="." [queryParams]="{ tag: 'two halves' }">two halves</a></td>
+          <td>
+            <div class="show-hover">
+              <a appTag routerLink="." [queryParams]="{ tag: 'two halves' }">two halves</a>
+            </div>
+          </td>
+          <td>
+            <div class="show-focus">
+              <a appTag routerLink="." [queryParams]="{ tag: 'two halves' }">two halves</a>
+            </div>
+          </td>
+          <td>
+            <div class="show-pressed">
+              <a appTag routerLink="." [queryParams]="{ tag: 'two halves' }">two halves</a>
+            </div>
+          </td>
+          <td><span class="sr">Doesn’t apply</span></td>
+          <td><span class="sr">Doesn’t apply</span></td>
+          <td><span class="sr">Doesn’t apply</span></td>
+        </tr>
+
+        <tr>
+          <th scope="row">
+            Suggested tag
+            <br />
+            <span class="s m font-normal"
+              >Dashed until you accept it. Opens Accept, Change, Reject.</span
+            >
+          </th>
+          <td><button appSuggestedTag>two halves</button></td>
+          <td>
+            <div class="show-hover"><button appSuggestedTag>two halves</button></div>
+          </td>
+          <td>
+            <div class="show-focus"><button appSuggestedTag>two halves</button></div>
+          </td>
+          <td>
+            <div class="show-pressed"><button appSuggestedTag>two halves</button></div>
+          </td>
+          <td><span class="sr">Doesn’t apply</span></td>
+          <td><button appSuggestedTag [busy]="true">two halves</button></td>
+          <td>
+            <button appSuggestedTag>two halves</button
+            ><app-error-text class="mt-1.5">Not accepted. Try again</app-error-text>
+          </td>
+        </tr>
+
+        <tr>
+          <th scope="row">
+            Text input
+            <br />
+            <span class="s m font-normal">44 px, 16 px text on phone</span>
+          </th>
+          <td><app-text-field hideLabel label="Name" value="Black E" class="" /></td>
+          <td><app-text-field hideLabel label="Name" value="Black E" class="show-hover" /></td>
+          <td><app-text-field hideLabel label="Name" value="Black E" class="show-focus" /></td>
+          <td><span class="sr">Doesn’t apply</span></td>
+          <td><app-text-field hideLabel label="Name" value="Black E" unavailable="Saving" /></td>
+          <td><app-text-field hideLabel label="Name" value="Black E" busy /></td>
+          <td>
+            <app-text-field
+              hideLabel
+              label="Name"
+              value="Black A"
+              mistake="Another spool is called Black A"
+            />
+          </td>
+        </tr>
+
+        <tr>
+          <th scope="row">
+            Number with unit
+            <br />
+            <span class="s m font-normal">Unit stays visible. Comma or point both work.</span>
+          </th>
+          <td><app-grams-field hideLabel label="Weight" value="359" class="" /></td>
+          <td><app-grams-field hideLabel label="Weight" value="359" class="show-hover" /></td>
+          <td><app-grams-field hideLabel label="Weight" value="359" class="show-focus" /></td>
+          <td><span class="sr">Doesn’t apply</span></td>
+          <td><app-grams-field hideLabel label="Weight" unavailable="Choose a spool first" /></td>
+          <td><span class="sr">Doesn’t apply</span></td>
+          <td>
+            <app-grams-field
+              hideLabel
+              label="Weight"
+              value="180"
+              mistake="Less than the empty spool, 201 g"
+            />
+          </td>
+        </tr>
+
+        <tr>
+          <th scope="row">
+            Select
+            <br />
+            <span class="s m font-normal">Opens a list, see P2</span>
+          </th>
+          <td>
+            <app-select-field
+              hideLabel
+              label="Material"
+              [options]="materials"
+              value="petg"
+              class=""
+            />
+          </td>
+          <td>
+            <app-select-field
+              hideLabel
+              label="Material"
+              [options]="materials"
+              value="petg"
+              class="show-hover"
+            />
+          </td>
+          <td>
+            <app-select-field
+              hideLabel
+              label="Material"
+              [options]="materials"
+              value="petg"
+              class="show-focus"
+            />
+          </td>
+          <td>
+            <app-select-field
+              hideLabel
+              label="Material"
+              [options]="materials"
+              value="petg"
+              class="show-open"
+            />
+          </td>
+          <td>
+            <app-select-field
+              hideLabel
+              label="Slot"
+              [options]="slots"
+              [value]="1"
+              unavailable="Only one slot is free"
+            />
+          </td>
+          <td>
+            <app-select-field
+              hideLabel
+              label="Material"
+              [options]="materials"
+              value="petg"
+              status="loading"
+            />
+          </td>
+          <td>
+            <app-select-field
+              hideLabel
+              label="Material"
+              [options]="materials"
+              mistake="Choose a material"
+            />
+          </td>
+        </tr>
+
+        <tr>
+          <th scope="row">
+            Text area
+            <br />
+            <span class="s m font-normal">Grows to 8 lines, then scrolls</span>
+          </th>
+          <td><app-text-area-field hideLabel label="Notes" value="Tight fit" class="" /></td>
+          <td>
+            <app-text-area-field hideLabel label="Notes" value="Tight fit" class="show-hover" />
+          </td>
+          <td>
+            <app-text-area-field hideLabel label="Notes" value="Tight fit" class="show-focus" />
+          </td>
+          <td><span class="sr">Doesn’t apply</span></td>
+          <td>
+            <app-text-area-field hideLabel label="Notes" value="Tight fit" unavailable="Saving" />
+          </td>
+          <td><span class="sr">Doesn’t apply</span></td>
+          <td>
+            <app-text-area-field
+              hideLabel
+              label="Notes"
+              value="Tight fit"
+              mistake="5,012 of 5,000 characters"
+            />
+          </td>
+        </tr>
+
+        <tr>
+          <th scope="row">
+            Search field
+            <br />
+            <span class="s m font-normal">Results after 250 ms. X clears.</span>
+          </th>
+          <td><app-search-field /></td>
+          <td><app-search-field class="show-hover" /></td>
+          <td><app-search-field class="show-focus" value="sleeve" /></td>
+          <td><span class="sr">Doesn’t apply</span></td>
+          <td><span class="sr">Doesn’t apply</span></td>
+          <td><app-search-field value="sleeve" busy /></td>
+          <td><app-search-field value="sleeve" error="Search didn’t work. Try again" /></td>
+        </tr>
+
+        <tr>
+          <th scope="row">
+            Checkbox
+            <br />
+            <span class="s m font-normal">Several can be on</span>
+          </th>
+          <td>
+            <app-checkbox-field label="Black" [checked]="true" /><app-checkbox-field
+              label="Black"
+              class="mt-1"
+            />
+          </td>
+          <td><app-checkbox-field label="Black" class="show-hover" /></td>
+          <td><app-checkbox-field label="Black" class="show-focus" /></td>
+          <td><app-checkbox-field label="Black" class="show-pressed" /></td>
+          <td><app-checkbox-field label="Black" unavailable="No black spool left" /></td>
+          <td><span class="sr">Doesn’t apply</span></td>
+          <td><app-checkbox-field label="Black" mistake="Choose at least one" /></td>
+        </tr>
+
+        <tr>
+          <th scope="row">
+            Radio
+            <br />
+            <span class="s m font-normal">Exactly one is on</span>
+          </th>
+          <td><app-radio-field hideLabel label="Spool" [choices]="spools" value="any" /></td>
+          <td><app-radio-field hideLabel label="Spool" [choices]="blackA" class="show-hover" /></td>
+          <td><app-radio-field hideLabel label="Spool" [choices]="blackA" class="show-focus" /></td>
+          <td>
+            <app-radio-field hideLabel label="Spool" [choices]="blackA" class="show-pressed" />
+          </td>
+          <td><app-radio-field hideLabel label="Spool" [choices]="blackC" /></td>
+          <td><span class="sr">Doesn’t apply</span></td>
+          <td>
+            <app-radio-field hideLabel label="Spool" [choices]="blackA" mistake="Choose a spool" />
+          </td>
+        </tr>
+
+        <tr>
+          <th scope="row">
+            Switch
+            <br />
+            <span class="s m font-normal">Saves at once, no Save button</span>
+          </th>
+          <td>
+            <span class="flex gap-2"
+              ><app-switch-field hideLabel label="On" [checked]="true" /><app-switch-field
+                hideLabel
+                label="Off"
+            /></span>
+          </td>
+          <td><app-switch-field hideLabel label="Hover" class="show-hover" /></td>
+          <td><app-switch-field hideLabel label="Focus" class="show-focus" /></td>
+          <td><app-switch-field hideLabel label="Pressed" class="show-pressed" /></td>
+          <td>
+            <app-switch-field hideLabel label="Not available" unavailable="Turn on AI first" />
+          </td>
+          <td>
+            <app-switch-field hideLabel label="Saving" [checked]="true" saveStatus="saving" />
+          </td>
+          <td>
+            <app-switch-field hideLabel label="Failed" mistake="Not saved, so it’s off again" />
+          </td>
+        </tr>
+
+        <tr>
+          <th scope="row">
+            Segmented choice
+            <br />
+            <span class="s m font-normal">2 to 4 short options</span>
+          </th>
+          <td>
+            <app-segmented-field hideLabel compact label="View" value="day" [choices]="views" />
+          </td>
+          <td>
+            <app-segmented-field
+              hideLabel
+              compact
+              label="View"
+              value="day"
+              [choices]="views"
+              class="show-hover"
+            />
+          </td>
+          <td>
+            <app-segmented-field
+              hideLabel
+              compact
+              label="View"
+              value="day"
+              [choices]="views"
+              class="show-focus"
+            />
+          </td>
+          <td>
+            <app-segmented-field
+              hideLabel
+              compact
+              label="View"
+              value="day"
+              [choices]="views"
+              class="show-pressed"
+            />
+          </td>
+          <td>
+            <app-segmented-field
+              hideLabel
+              compact
+              label="View"
+              value="day"
+              [choices]="views"
+              unavailable="Only one day is planned"
+            />
+          </td>
+          <td><span class="sr">Doesn’t apply</span></td>
+          <td><span class="sr">Doesn’t apply</span></td>
+        </tr>
+
+        <tr>
+          <th scope="row">
+            Stepper
+            <br />
+            <span class="s m font-normal">Small whole numbers. Type or tap.</span>
+          </th>
+          <td><app-stepper-field hideLabel label="Copies" [least]="1" [value]="2" /></td>
+          <td>
+            <app-stepper-field
+              hideLabel
+              label="Copies"
+              [least]="1"
+              [value]="2"
+              class="show-hover"
+            />
+          </td>
+          <td>
+            <app-stepper-field
+              hideLabel
+              label="Copies"
+              [least]="1"
+              [value]="2"
+              class="show-focus"
+            />
+          </td>
+          <td>
+            <app-stepper-field
+              hideLabel
+              label="Copies"
+              [least]="1"
+              [value]="2"
+              class="show-pressed"
+            />
+          </td>
+          <td><app-stepper-field hideLabel label="Copies" [least]="1" [value]="1" /></td>
+          <td><span class="sr">Doesn’t apply</span></td>
+          <td>
+            <app-stepper-field
+              hideLabel
+              label="Copies"
+              [least]="1"
+              [value]="9"
+              mistake="Enough filament for 4"
+            />
+          </td>
+        </tr>
+
+        <tr>
+          <th scope="row">
+            Link
+            <br />
+            <span class="s m font-normal">Goes somewhere, never changes data</span>
+          </th>
+          <td><a class="link" routerLink=".">Fan guard</a></td>
+          <td>
+            <div class="show-hover"><a class="link" routerLink=".">Fan guard</a></div>
+          </td>
+          <td>
+            <div class="show-focus"><a class="link" routerLink=".">Fan guard</a></div>
+          </td>
+          <td>
+            <div class="show-pressed"><a class="link" routerLink=".">Fan guard</a></div>
+          </td>
+          <td><span class="sr">Doesn’t apply</span></td>
+          <td><span class="sr">Doesn’t apply</span></td>
+          <td><span class="sr">Doesn’t apply</span></td>
+        </tr>
+
+        <tr>
+          <th scope="row">
+            Tab
+            <br />
+            <span class="s m font-normal">Sections of one page. Arrow keys move.</span>
+          </th>
+          <td><app-section-tabs [tabs]="tabs" selected="files" /></td>
+          <td><app-section-tabs [tabs]="tabs" selected="files" class="show-hover" /></td>
+          <td><app-section-tabs [tabs]="tabs" selected="files" class="show-focus" /></td>
+          <td><app-section-tabs [tabs]="tabs" selected="prints" /></td>
+          <td><span class="sr">Doesn’t apply</span></td>
+          <td>
+            <app-section-tabs [tabs]="tabs" selected="files" /><span
+              class="skel mt-2.5 block h-3.5 w-[70%]"
+            ></span>
+          </td>
+          <td>
+            <app-section-tabs [tabs]="tabs" selected="prints" /><app-error-text class="mt-1.5"
+              >Prints didn’t load</app-error-text
+            >
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="mt-8 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
+    @for (note of notes; track note.title) {
+      <div>
+        <h2 class="t3">{{ note.title }}</h2>
+        <p class="s m">{{ note.text }}</p>
+      </div>
+    }
+  </div>
+</section>

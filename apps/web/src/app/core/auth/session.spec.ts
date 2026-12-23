@@ -7,11 +7,10 @@ import { Router, provideRouter } from '@angular/router';
 import { CsrfToken } from '../api/csrf-token';
 import { sessionInterceptor } from '../api/interceptors';
 import { SessionCache } from '../data/session-cache';
-import type { SessionInfo, SessionState } from './auth-api';
 import { requireSetup, requireSignedIn, requireSignedOut } from './guards';
 import { safeReturnUrl } from './return-url';
 import { redirectWhenSessionEnds } from './session-redirect';
-import { SessionStore } from './session-store';
+import { SessionInfo, SessionState, SessionStore } from './session-store';
 
 @Component({ template: '' })
 class Empty {}
@@ -21,6 +20,8 @@ function sessionInfo(state: SessionState): SessionInfo {
     state,
     auth_enabled: true,
     expires_at: null,
+    insecure_cookie: false,
+    insecure_transport: false,
     csrf_token: state === 'signed_in' ? 'synthetic-token' : null,
   };
 }

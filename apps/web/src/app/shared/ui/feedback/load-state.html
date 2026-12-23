@@ -1,0 +1,85 @@
+<p class="sr" role="status">{{ announcement() }}</p>
+
+@switch (phase.view()) {
+  @case ('skeleton') {
+    <div class="col g16" aria-busy="true">
+      @if (phase.slow()) {
+        <div class="row g12">
+          <span class="s m grow">This is taking longer than usual.</span>
+
+          <button type="button" class="btn sm" (click)="retry()">
+            <app-icon name="reset" />
+            Try again
+          </button>
+        </div>
+      }
+
+      @if (skeleton(); as slot) {
+        <ng-container [ngTemplateOutlet]="slot.template" />
+      }
+    </div>
+  }
+
+  @case ('failed') {
+    @if (variant() === 'part') {
+      <div class="panel col g12 items-start p-5" role="status">
+        <app-status kind="bad" icon="warn" [words]="failedTitle()" />
+
+        <p class="s m">{{ safeText() }}</p>
+
+        <button type="button" class="btn sm" (click)="retry()">
+          <app-icon name="reset" />
+          Try again
+        </button>
+      </div>
+    } @else if (isUnreachable()) {
+      <app-problem-block
+        class="panel p-6"
+        role="alert"
+        icon="nolink"
+        heading="Can’t reach Filamentry"
+        text="Check that the computer it runs on is switched on, and that you’re on your home network."
+      >
+        <button type="button" class="btn pri" (click)="retry()">
+          <app-icon name="reset" />
+          Try again
+        </button>
+      </app-problem-block>
+    } @else {
+      <div class="panel col g16 p-6">
+        <app-problem-block role="alert" icon="warn" [heading]="failedTitle()" [text]="safeText()">
+          <button type="button" class="btn pri" (click)="retry()">
+            <app-icon name="reset" />
+            Try again
+          </button>
+
+          <button
+            type="button"
+            class="btn quiet"
+            [attr.aria-expanded]="showDetails()"
+            (click)="toggleDetails()"
+          >
+            Technical details
+          </button>
+        </app-problem-block>
+
+        @if (showDetails()) {
+          <app-technical-details [facts]="facts()" />
+        }
+      </div>
+    }
+  }
+
+  @case ('content') {
+    @if (resource().data() !== undefined) {
+      @if (resource().status() === 'empty' && emptyTemplate()) {
+        <ng-container [ngTemplateOutlet]="emptyTemplate()!" />
+      } @else if (content(); as slot) {
+        <ng-container
+          [ngTemplateOutlet]="slot.template"
+          [ngTemplateOutletContext]="{ $implicit: resource().data() }"
+        />
+      }
+    }
+  }
+}

@@ -180,6 +180,8 @@ class Attempt(IdMixin, TimestampMixin, VersionMixin, Base):
     closed_by_owner: Mapped[bool] = mapped_column(default=False)
     reported_to_library: Mapped[bool] = mapped_column(default=False)
     merged_into_id: Mapped[UUID | None] = mapped_column(ForeignKey("printer_attempts.id"))
+    # False: ``AttemptContentRow`` lists only what is known to have been on the plate, if anything.
+    contents_known: Mapped[bool] = mapped_column(default=False)
 
     # Confirmed by the owner
     notes: Mapped[str | None] = mapped_column(Text)

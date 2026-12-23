@@ -13,7 +13,7 @@ from filamentry.core.errors import InvalidInputError, NotFoundError
 from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.library import service as library
-from filamentry.printer import attempts, completion, matching, merging, views
+from filamentry.printer import attempts, completion, estimates, matching, merging, views
 from filamentry.printer.contracts import AttemptState
 from filamentry.printer.schemas import (
     AcceptEstimatesResult,
@@ -75,7 +75,7 @@ def accept_estimates(
     session: SessionDep, actor: OwnerDep, key: IdempotencyKey
 ) -> AcceptEstimatesResult:
     def operation() -> AcceptEstimatesResult:
-        accepted, skipped = completion.accept_estimates(session, actor, key)
+        accepted, skipped = estimates.accept_estimates(session, actor, key)
 
         return AcceptEstimatesResult(
             accepted=accepted,
@@ -205,15 +205,20 @@ def edit_attempt_contents(
     attempt_id: UUID,
     request: ContentsRequest,
 ) -> AttemptView:
-    copies = {item.revision_id: item.copies for item in request.contents}
+    def edit() -> None:
+        copies = {item.revision_id: item.copies for item in request.contents}
+
+        if len(copies) != len(request.contents):
+            raise InvalidInputError("The same part is listed twice.", code="duplicate_part")
+
+        attempts.edit_contents(session, actor, attempt_id, request.version, copies)
+
     change_once(
         session,
         scope=f"printer.contents:{attempt_id}",
         key=key,
         request=request,
-        operation=lambda: attempts.edit_contents(
-            session, actor, attempt_id, request.version, copies
-        ),
+        operation=edit,
     )
 
     return _view(session, attempt_id)

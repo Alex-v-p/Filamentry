@@ -137,11 +137,11 @@ class Settlement:
     """The complete usage of one attempt, as confirmed by the owner.
 
     Settlements are numbered per attempt and the latest one counts. The same lines again change
-    nothing, with the same or a new ``request_key``; with a new key, only the spool, channel and
-    grams have to be the same. The same key with other lines is a conflict
+    nothing, with the same or a new ``request_key``. The same key with other lines is a conflict
     (``idempotency_key_reused``). Other lines with a new key need ``corrects``, the number being
-    corrected; without it they conflict (``already_settled``). A correction keeps the original
-    effective time.
+    corrected; without it they conflict (``already_settled``). Lines are the same only when
+    everything about them is: the spool, channel and grams, where the grams come from, and how
+    much was used after a weigh-in. A correction keeps the original effective time.
     """
 
     attempt_id: UUID
@@ -151,6 +151,7 @@ class Settlement:
     request_key: str
     corrects: int | None = None
     simulated: bool = False  # kept as history only: a simulated print never changes a spool
+    label: str | None = None  # what the history calls the print
 
 
 class LineEffect(StrEnum):
@@ -163,11 +164,15 @@ class LineEffect(StrEnum):
 
 @dataclass(frozen=True)
 class SettledLine:
+    """A line as the ledger holds it. Show this one, never the line of the request."""
+
     spool_id: UUID | None
     channel: int | None
     grams: Decimal | None
     effect: LineEffect
     net_g: Decimal | None
+    provenance: Provenance
+    after_weigh_in_g: Decimal | None
 
 
 @dataclass(frozen=True)

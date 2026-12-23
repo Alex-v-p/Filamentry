@@ -105,9 +105,13 @@ def _carry_contents(session: Session, survivor: Attempt, absorbed: Attempt) -> N
         map(_is_counted, kept.values())
     )
 
-    if not kept or only_given_is_counted:
+    only_given_is_known = absorbed.contents_known and not survivor.contents_known
+
+    if not kept or only_given_is_counted or only_given_is_known:
         copies = {row.revision_id: row.copies for row in given}
-        replace_contents(session, survivor.id, copies)
+        replace_contents(
+            session, survivor, copies, known=absorbed.contents_known, keep_results=True
+        )
         kept = {row.revision_id: row for row in contents_of(session, survivor.id)}
 
     for old in given:

@@ -75,6 +75,7 @@ def active_attempts(session: Session) -> list[ActiveAttempt]:
             simulated=attempt.simulated,
             started_at=attempt.started_at,
             expected_finish_at=job.expected_finish_at if job else None,
+            contents_known=attempt.contents_known,
         )
         for attempt, job in rows
         if attempt.printer_id is not None
@@ -102,6 +103,7 @@ def attempts_for_runs(session: Session, planned_run_ids: Sequence[UUID]) -> list
             ended_after=attempt.ended_after,
             ended_by=attempt.ended_by,
             usage_confirmed=attempt.usage_confirmed,
+            contents_known=attempt.contents_known,
         )
         for attempt in attempts
     ]

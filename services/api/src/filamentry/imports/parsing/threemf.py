@@ -281,7 +281,12 @@ def read_3mf(archive: Archive, limits: ParseLimits) -> ThreeMf:
 
     has_slices = any(plate.has_slice for plate in plates)
     gcode = next((source.gcode for source in sources.values() if source.gcode), None)
-    estimated = any(plate.total_grams or plate.duration_s for plate in plates)
+    estimated = any(
+        plate.total_grams is not None
+        or plate.duration_s is not None
+        or any(channel.grams is not None for channel in plate.channels)
+        for plate in plates
+    )
     slice_nozzle = next((e.nozzle_mm for e in info.entries if e.nozzle_mm), None)
 
     plate_ids = [plate.slicer_plate_id for plate in plates]

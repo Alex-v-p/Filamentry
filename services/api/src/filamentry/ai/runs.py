@@ -62,7 +62,9 @@ def create(
 
     if open_runs >= controls.queue_limit:
         raise TooManyRequestsError(
-            "The AI queue is full. Wait for some runs to finish.", code="ai_queue_full"
+            f"The AI queue holds at most {controls.queue_limit} runs. "
+            "Ask for fewer at once, or wait for some to finish.",
+            code="ai_queue_full",
         )
 
     # Only background work goes stale while it waits; a question has a person waiting for it.

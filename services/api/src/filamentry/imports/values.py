@@ -38,7 +38,7 @@ def channel_from_json(data: dict[str, Any]) -> ChannelRequirement:
 
 
 def total_of(total: Decimal | None, channels: Sequence[ChannelRequirement]) -> Decimal | None:
-    """The stated total, or the sum of the channels when every one of them is known."""
+    """The stated total, or the channel sum when all are known and it is not 0."""
     if total is not None:
         return total
 
@@ -47,7 +47,8 @@ def total_of(total: Decimal | None, channels: Sequence[ChannelRequirement]) -> D
     if not channels or len(known) != len(channels):
         return None
 
-    return sum(known, Decimal(0))
+    # A plate cannot use nothing: a sum of 0 g is unknown, not a figure.
+    return sum(known, Decimal(0)) or None
 
 
 def total_conflict(total: Decimal | None, channels: Sequence[ChannelRequirement]) -> str | None:

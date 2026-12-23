@@ -1,5 +1,6 @@
 """Which planned run an attempt was, and undoing a wrong match."""
 
+from collections.abc import Iterable
 from uuid import UUID
 
 from sqlalchemy import select
@@ -9,9 +10,25 @@ from filamentry.core.errors import ConflictError
 from filamentry.spools import run_outcomes
 from filamentry.spools.attempts import active_lines, lock_attempt
 from filamentry.spools.contracts import AttemptTimes
-from filamentry.spools.models import AttemptUsage
+from filamentry.spools.models import AttemptUsage, Spool
 from filamentry.spools.reservation_rows import lock_runs
 from filamentry.spools.stock import lock_spools, mark_stock_changed
+
+
+def lock_for_settlements(
+    session: Session, planned_run_ids: Iterable[UUID], spool_ids: Iterable[UUID]
+) -> None:
+    """Call this before settling several attempts in one transaction.
+
+    Each settlement locks its own runs and spools. Without this, the spools of two prints would be
+    locked in the order of the prints, and another request could end up waiting in a circle.
+    """
+    runs = set(planned_run_ids)
+    lock_runs(session, runs)
+    named = set(spool_ids).union(*(run_outcomes.spools_of_run(session, run) for run in runs))
+
+    # A spool that does not exist is refused later, for the one print that names it.
+    lock_spools(session, session.scalars(select(Spool.id).where(Spool.id.in_(named))))
 
 
 def link_run(session: Session, attempt_id: UUID, planned_run_id: UUID) -> None:

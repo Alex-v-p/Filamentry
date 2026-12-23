@@ -1,9 +1,8 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router, UrlTree } from '@angular/router';
 
-import type { SessionState } from './auth-api';
 import { RETURN_URL_PARAM, SETUP_PATH, SIGN_IN_PATH, safeReturnUrl } from './return-url';
-import { SessionStore } from './session-store';
+import { SessionState, SessionStore } from './session-store';
 
 /**
  * Allows a route in one session state and sends the others where they belong. When the session

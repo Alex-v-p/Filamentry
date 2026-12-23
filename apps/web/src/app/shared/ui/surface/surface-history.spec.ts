@@ -1,0 +1,363 @@
+import { Location } from '@angular/common';
+import { Component } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
+
+import { SurfaceHistory } from './surface-history';
+import { SurfaceKind } from './surface-types';
+import { TestForm, cleanUpPage, find, openPanes, setUpSurfaces, settle } from './surface-testing';
+import { Surfaces } from './surfaces';
+
+@Component({ selector: 'app-test-page', template: '' })
+class TestPage {}
+
+async function onLibrary(setUp: { phone?: boolean; url?: string } = {}) {
+  const page = await setUpSurfaces({
+    ...setUp,
+    routes: [
+      ...['', 'library', 'spools', 'settings'].map((path) => ({
+        path,
+        pathMatch: 'full' as const,
+        component: TestPage,
+      })),
+      { path: 'missing', loadComponent: () => Promise.reject(new Error('The server is offline')) },
+      {
+        path: 'slow',
+        component: TestPage,
+        canActivate: [() => new Promise<boolean>(() => undefined)],
+      },
+    ],
+  });
+  const router = TestBed.inject(Router);
+  const location = TestBed.inject(Location);
+  const surfaces = TestBed.inject(Surfaces);
+
+  router.initialNavigation();
+  await router.navigateByUrl('/spools');
+  await router.navigateByUrl(setUp.url ?? '/library');
+
+  const back = async () => {
+    location.back();
+    await settle();
+  };
+
+  const open = async (kind: SurfaceKind, address?: Record<string, string>) => {
+    const ref = surfaces.open(TestForm, { kind, title: 'Test', origin: page.opener, address });
+
+    await settle();
+
+    return ref;
+  };
+
+  return { ...page, router, location, surfaces, back, open };
+}
+
+afterEach(cleanUpPage);
+
+describe('Back', () => {
+  it.each<SurfaceKind>(['menu', 'popover', 'list', 'dialog', 'drawer'])(
+    'closes a %s on a phone and stays on the page',
+    async (kind) => {
+      const { open, back, location, opener } = await onLibrary({ phone: true });
+
+      await open(kind);
+      await back();
+
+      expect(openPanes()).toHaveLength(0);
+      expect(location.path()).toBe('/library');
+      expect(document.activeElement).toBe(opener);
+
+      await back();
+      expect(location.path()).toBe('/spools');
+    },
+  );
+
+  it('closes a drawer on a wide window, and other surfaces go with their page', async () => {
+    const { open, back, location } = await onLibrary();
+
+    await open('drawer');
+    await back();
+    expect(openPanes()).toHaveLength(0);
+    expect(location.path()).toBe('/library');
+
+    await open('dialog');
+    await back();
+    expect(openPanes()).toHaveLength(0);
+    expect(location.path()).toBe('/spools');
+  });
+
+  it('closes a list before the drawer under it', async () => {
+    const { open, back, surfaces } = await onLibrary({ phone: true });
+
+    await open('drawer');
+    surfaces.open(TestForm, { kind: 'list', title: 'Material', origin: find('.field') });
+    await settle();
+
+    await back();
+    expect(openPanes()).toHaveLength(1);
+
+    await back();
+    expect(openPanes()).toHaveLength(0);
+  });
+
+  it('asks when there are changes, and asks again the next time', async () => {
+    const { open, back, location } = await onLibrary({ phone: true });
+
+    await open('drawer');
+
+    const field = find('.weight') as HTMLInputElement;
+
+    field.value = '360';
+    field.dispatchEvent(new Event('input'));
+    await settle();
+
+    await back();
+    expect(document.activeElement).toBe(find('[data-surface-keep]'));
+
+    find('[data-surface-keep]').click();
+    await settle();
+    await back();
+
+    expect(find('[data-surface-keep]')).toBeTruthy();
+    expect(location.path()).toBe('/library');
+  });
+
+  it('does nothing while saving', async () => {
+    const { open, back, location } = await onLibrary({ phone: true });
+    const ref = await open('dialog');
+
+    ref.setSaving(true);
+    await back();
+
+    expect(openPanes()).toHaveLength(1);
+    expect(location.path()).toBe('/library');
+  });
+
+  it('leads to the page before after the surface was closed in another way', async () => {
+    const { open, back, location } = await onLibrary({ phone: true });
+    const ref = await open('dialog');
+
+    ref.close();
+    await ref.closed;
+    await back();
+
+    expect(location.path()).toBe('/spools');
+  });
+
+  it('needs one step when one surface took the place of another', async () => {
+    const { open, back, location } = await onLibrary({ phone: true });
+
+    await open('menu');
+    await open('dialog');
+    await back();
+    expect(openPanes()).toHaveLength(0);
+
+    await back();
+    expect(location.path()).toBe('/spools');
+  });
+
+  it('leads back to the page after a link inside a surface', async () => {
+    const { open, back, router, location } = await onLibrary({ phone: true });
+
+    await open('drawer');
+    await router.navigateByUrl('/spools');
+    await settle();
+    expect(openPanes()).toHaveLength(0);
+
+    await back();
+    expect(location.path()).toBe('/library');
+    await back();
+    expect(location.path()).toBe('/spools');
+  });
+
+  it('leads back to the page after a link in a list on top of a drawer', async () => {
+    const { open, back, router, location, surfaces } = await onLibrary({ phone: true });
+
+    await open('drawer', { weigh: '12' });
+    surfaces.open(TestForm, { kind: 'list', title: 'Material', origin: find('.field') });
+    await settle();
+    void router.navigateByUrl('/settings');
+    await settle();
+    await settle();
+    expect(openPanes()).toHaveLength(0);
+    expect(location.path()).toBe('/settings');
+
+    await back();
+    expect(location.path()).toBe('/library');
+    await back();
+    expect(location.path()).toBe('/spools');
+  });
+
+  it('leads back to the page after a link in a sheet while selecting', async () => {
+    const { open, back, router, location } = await onLibrary({ phone: true });
+    const release = TestBed.inject(SurfaceHistory).hold(() => undefined);
+
+    await open('dialog');
+    void router.navigateByUrl('/settings');
+    await settle();
+    release();
+    await settle();
+    expect(location.path()).toBe('/settings');
+
+    await back();
+    expect(location.path()).toBe('/library');
+    await back();
+    expect(location.path()).toBe('/spools');
+  });
+
+  it('goes to the last link when two are followed at once', async () => {
+    const { open, back, router, location, surfaces } = await onLibrary({ phone: true });
+
+    await open('drawer');
+    surfaces.open(TestForm, { kind: 'list', title: 'Material', origin: find('.field') });
+    await settle();
+    void router.navigateByUrl('/');
+    void router.navigateByUrl('/settings');
+    await settle();
+    await settle();
+    expect(location.path()).toBe('/settings');
+
+    await back();
+    expect(location.path()).toBe('/library');
+  });
+
+  it('closes the surface while the page of a link is still loading', async () => {
+    const { open, back, router, location } = await onLibrary({ phone: true });
+
+    await open('drawer');
+    void router.navigateByUrl('/slow');
+    await settle();
+    await back();
+    expect(openPanes()).toHaveLength(0);
+    expect(location.path()).toBe('/library');
+
+    await back();
+    expect(location.path()).toBe('/spools');
+  });
+});
+
+describe('a page that fails to load', () => {
+  it('leaves the owner on the page when the surface has closed', async () => {
+    const { open, back, router, location } = await onLibrary({ phone: true });
+    const ref = await open('drawer');
+
+    ref.close();
+    await expect(router.navigateByUrl('/missing')).rejects.toThrow();
+    await settle();
+    expect(location.path()).toBe('/library');
+
+    await back();
+    expect(location.path()).toBe('/spools');
+  });
+
+  it('leaves an open surface as it is', async () => {
+    const { open, back, router, location } = await onLibrary({ phone: true });
+
+    await open('drawer');
+    await expect(router.navigateByUrl('/missing')).rejects.toThrow();
+    await settle();
+    expect(openPanes()).toHaveLength(1);
+    expect(location.path()).toBe('/library');
+
+    await back();
+    expect(openPanes()).toHaveLength(0);
+    expect(location.path()).toBe('/library');
+
+    await back();
+    expect(location.path()).toBe('/spools');
+  });
+});
+
+describe('in a browser that reports its steps late, as real ones do', () => {
+  async function onSlowLibrary() {
+    const page = await onLibrary({ phone: true });
+    const { location } = page;
+    const go = location.historyGo.bind(location);
+
+    vi.spyOn(location, 'historyGo').mockImplementation((steps) => {
+      setTimeout(() => go(steps), 15);
+    });
+
+    const wait = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      await settle();
+    };
+
+    return { ...page, wait };
+  }
+
+  it('leaves no dead step behind after a link in a list on top of a drawer', async () => {
+    const { open, back, router, location, surfaces, wait } = await onSlowLibrary();
+
+    await open('drawer', { weigh: '12' });
+    surfaces.open(TestForm, { kind: 'list', title: 'Material', origin: find('.field') });
+    await settle();
+    void router.navigateByUrl('/settings');
+    await wait();
+    expect(location.path()).toBe('/settings');
+
+    await back();
+    expect(location.path()).toBe('/library');
+    await back();
+    expect(location.path()).toBe('/spools');
+  });
+
+  it('keeps an open drawer and its page when going back two steps is refused', async () => {
+    const { open, back, router, location, wait } = await onSlowLibrary();
+
+    router.resetConfig(
+      router.config.map((route) =>
+        route.path === 'spools'
+          ? { path: 'spools', canActivate: [() => false], component: TestPage }
+          : route,
+      ),
+    );
+    await open('drawer');
+    location.historyGo(-2);
+    await wait();
+    await wait();
+    expect(openPanes()).toHaveLength(1);
+    expect(location.path()).toBe('/library');
+
+    await back();
+    await wait();
+    expect(openPanes()).toHaveLength(0);
+    expect(location.path()).toBe('/library');
+  });
+});
+
+describe('the address of a drawer', () => {
+  const weigh = { weigh: '12' };
+
+  it('stands in the address while it is open, next to the filters', async () => {
+    const { open, location } = await onLibrary({ url: '/library?material=petg' });
+    const ref = await open('drawer', weigh);
+
+    expect(location.path()).toBe('/library?material=petg&weigh=12');
+
+    ref.close();
+    await ref.closed;
+    expect(location.path()).toBe('/library?material=petg');
+  });
+
+  it('opened from a link, Back closes it to its page and not out of the app', async () => {
+    const { open, back, location } = await onLibrary({ url: '/library?weigh=12' });
+
+    await open('drawer', weigh);
+    expect(location.path()).toBe('/library?weigh=12');
+
+    await back();
+    expect(openPanes()).toHaveLength(0);
+    expect(location.path()).toBe('/library');
+  });
+
+  it('stays when a pick list opens inside it', async () => {
+    const { open, surfaces, location } = await onLibrary({ phone: true });
+
+    await open('drawer', weigh);
+    surfaces.open(TestForm, { kind: 'list', title: 'Material', origin: find('.field') });
+    await settle();
+
+    expect(location.path()).toBe('/library?weigh=12');
+  });
+});

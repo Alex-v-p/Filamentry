@@ -232,6 +232,7 @@ class Others:
     linked: list[tuple[UUID, UUID]] = field(default_factory=list)
     unlinked: list[tuple[UUID, UUID]] = field(default_factory=list)
     facts: dict[UUID, list[Any]] = field(default_factory=dict)
+    unknown_contents: dict[UUID, Any] = field(default_factory=dict)
     fits: list[FitNote] = field(default_factory=list)
 
     def add_plate(self, *revisions: tuple[UUID, int], grams: tuple[str | None, ...]) -> UUID:
@@ -286,13 +287,25 @@ def others(monkeypatch: pytest.MonkeyPatch) -> Others:
         fake.settlements.append(settlement)
         lines = tuple(
             SettledLine(
-                line.spool_id, line.channel, line.grams, LineEffect.DEDUCTED, Decimal("100")
+                line.spool_id,
+                line.channel,
+                line.grams,
+                LineEffect.DEDUCTED,
+                Decimal("100"),
+                line.provenance,
+                line.after_weigh_in_g,
             )
             for line in settlement.lines
         )
         complete = all(line.grams is not None and line.spool_id for line in settlement.lines)
 
         return SettlementResult(len(fake.settlements), True, complete, lines)
+
+    def record_prints(
+        session: Session, attempt_id: UUID, facts: list[Any], *, unknown_contents: Any = None
+    ) -> None:
+        fake.facts[attempt_id] = list(facts)
+        fake.unknown_contents[attempt_id] = unknown_contents
 
     monkeypatch.setattr(
         imports,
@@ -302,6 +315,7 @@ def others(monkeypatch: pytest.MonkeyPatch) -> Others:
     monkeypatch.setattr(imports, "match_candidates", lambda session, hint: fake.candidates)
     monkeypatch.setattr(spools, "slots_at", slots_at)
     monkeypatch.setattr(spools, "settle_attempt", settle)
+    monkeypatch.setattr(spools, "lock_for_settlements", lambda session, runs, spool_ids: None)
     monkeypatch.setattr(
         spools, "await_settlement", lambda session, run, times: fake.awaiting.append(run)
     )
@@ -311,11 +325,7 @@ def others(monkeypatch: pytest.MonkeyPatch) -> Others:
     monkeypatch.setattr(
         spools, "unlink_run", lambda session, attempt, run: fake.unlinked.append((attempt, run))
     )
-    monkeypatch.setattr(
-        library,
-        "record_prints",
-        lambda session, attempt_id, facts: fake.facts.update({attempt_id: list(facts)}),
-    )
+    monkeypatch.setattr(library, "record_prints", record_prints)
     monkeypatch.setattr(library, "revision_refs", lambda session, ids: {})
     monkeypatch.setattr(library, "record_fit", lambda session, actor, note: fake.fits.append(note))
 

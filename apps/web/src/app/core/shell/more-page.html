@@ -1,0 +1,59 @@
+@if (!viewport.isPhone()) {
+  <h1 class="t1">More</h1>
+}
+
+<ul class="panel px-4">
+  @if (job(); as running) {
+    <li class="border-b border-line">
+      <a class="row g16 min-h-16 py-2.5" [routerLink]="running.path">
+        <app-icon name="clock" />
+
+        <span class="grow">
+          <span class="b">{{ running.title }}</span><br />
+
+          <span class="s m">{{ running.hint }}</span>
+        </span>
+
+        <app-icon name="right" />
+      </a>
+    </li>
+  }
+
+  @for (entry of entries; track entry.path) {
+    <li [class]="$first ? '' : 'border-t border-line'">
+      <a class="row g16 min-h-16 py-2.5" [routerLink]="entry.path">
+        <app-icon [name]="entry.pageIcon ?? entry.icon" />
+
+        <span class="grow b">{{ entry.label }}</span>
+
+        @if (entry.showsArchivedCount && archived() !== null) {
+          <span class="s m">{{ archived() }}</span>
+        }
+
+        <app-icon name="right" />
+      </a>
+    </li>
+  }
+
+  <li class="border-t border-line">
+    <button
+      type="button"
+      class="row g16 min-h-16 w-full border-0 bg-transparent py-2.5 text-left"
+      (click)="shortcuts.openList($any($event.currentTarget))"
+    >
+      <app-icon name="info" />
+
+      <span class="grow b">Keyboard shortcuts</span>
+
+      <app-icon name="right" />
+    </button>
+  </li>
+</ul>
+
+@if (signingOut.isOffered()) {
+  <button type="button" class="btn" (click)="signingOut.run()">
+    <app-icon name="signout" />
+
+    Sign out
+  </button>
+}

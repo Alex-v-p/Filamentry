@@ -1,65 +1,88 @@
-"""Public functions of the alerts module. Other modules call these, never the tables."""
+"""Public functions of the alerts module. Other modules call these, never the tables.
+
+Alerts calls nobody: it records what is reported and shows it in the local inbox.
+"""
 
 from datetime import datetime
+from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from filamentry.alerts.contracts import AlertSignal, ReportedAlert
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import APP, ActivityEvent, Actor
+from filamentry.alerts import grouping, mutes
+from filamentry.alerts.contracts import (
+    PRINT_END_CATEGORIES,
+    AlertCategory,
+    AlertSignal,
+    OpenAlert,
+    ReportedAlert,
+    Severity,
+    VisitForecast,
+)
 from filamentry.alerts.models import Finding, Incident
+from filamentry.core.clock import utc_now
+
+_RESULT_CATEGORIES = (
+    AlertCategory.PRINTER_FAILURE,
+    AlertCategory.PRINT_FINISHED,
+    AlertCategory.PRINT_ENDED_UNKNOWN,
+)
 
 
-def _lock_incident_key(session: Session, incident_key: str) -> None:
-    """Reports and resolutions of one problem run one after the other until the commit."""
+def lock_incident_key(session: Session, incident_key: str) -> None:
+    """Changes to one problem run one after the other until the commit."""
     session.execute(
         select(func.pg_advisory_xact_lock(func.hashtextextended(f"alerts:{incident_key}", 0)))
     )
 
 
 def _open_incident(session: Session, incident_key: str) -> Incident | None:
-    return session.execute(
+    return session.scalars(
         select(Incident).where(
             Incident.incident_key == incident_key, Incident.resolved_at.is_(None)
         )
-    ).scalar_one_or_none()
+    ).one_or_none()
+
+
+def _record(
+    session: Session, incident: Incident, action: str, summary: str, dedupe_key: str
+) -> None:
+    activity.record(
+        session,
+        ActivityEvent(
+            actor=APP,
+            action=action,
+            target_type="alert",
+            target_id=incident.id,
+            target_label=incident.title,
+            summary=summary,
+            dedupe_key=dedupe_key,
+        ),
+    )
 
 
 def report(session: Session, signal: AlertSignal) -> ReportedAlert:
-    """Records a finding once and groups it under the open incident with its key.
+    """Records a finding once and groups it into an incident (see ``grouping``).
 
-    A finding that was reported before changes nothing, also when its incident is resolved by now.
-    A new finding after a resolution opens a new incident.
+    A finding that was reported before changes nothing, also when its incident is closed by now.
     """
-    _lock_incident_key(session, signal.incident_key)
-    known_incident_id = session.execute(
+    lock_incident_key(session, signal.incident_key)
+    known_incident_id = session.scalars(
         select(Finding.incident_id).where(Finding.finding_key == signal.finding_key)
-    ).scalar_one_or_none()
+    ).one_or_none()
 
     if known_incident_id is not None:
         return ReportedAlert(known_incident_id, new_finding=False, new_incident=False)
 
-    incident = _open_incident(session, signal.incident_key)
-    is_new_incident = incident is None
+    # Before placing it: a failure of the print a mute waited for must show.
+    if signal.category in PRINT_END_CATEGORIES and signal.attempt_id is not None:
+        mutes.end_print_mutes(session, signal.attempt_id)
 
-    if incident is None:
-        incident = Incident(
-            incident_key=signal.incident_key,
-            category=signal.category,
-            severity=signal.severity,
-            title=signal.title,
-            detail=signal.detail,
-            printer_id=signal.printer_id,
-            attempt_id=signal.attempt_id,
-            simulated=signal.simulated,
-            first_observed_at=signal.observed_at,
-            last_observed_at=signal.observed_at,
-        )
-        session.add(incident)
-        session.flush()
-    else:
-        # A late, older finding never moves the incident back in time.
-        incident.last_observed_at = max(incident.last_observed_at, signal.observed_at)
-
+    latest = grouping.latest_incident(session, signal.incident_key)
+    was_closed = latest is not None and latest.resolved_at is not None
+    incident, is_new_incident = grouping.place(session, signal)
     session.add(
         Finding(
             finding_key=signal.finding_key,
@@ -71,22 +94,188 @@ def report(session: Session, signal: AlertSignal) -> ReportedAlert:
     )
     session.flush()
 
+    if is_new_incident:
+        _record(
+            session,
+            incident,
+            "alert.opened",
+            f"New alert: {signal.title}.",
+            f"alert.opened:{incident.id}",
+        )
+    elif was_closed and incident.resolved_at is None:
+        _record(
+            session,
+            incident,
+            "alert.reopened",
+            f"The same alert is back: {signal.title}.",
+            f"alert.reopened:{signal.finding_key}",
+        )
+
     return ReportedAlert(incident.id, new_finding=True, new_incident=is_new_incident)
 
 
-def resolve(session: Session, incident_key: str, at: datetime) -> None:
+def resolve(
+    session: Session, incident_key: str, at: datetime, *, recovered_at: datetime | None = None
+) -> None:
     """The problem ended by itself, for example the camera came back. Safe to repeat.
 
-    A replayed recovery from before the current incident began does not close it.
+    ``at`` closes the incident; ``recovered_at`` is when the problem was gone, if that was
+    earlier. A replayed recovery from before the current period began does not close it.
     """
-    _lock_incident_key(session, incident_key)
-    session.execute(
-        update(Incident)
-        .where(
-            Incident.incident_key == incident_key,
-            Incident.resolved_at.is_(None),
-            Incident.first_observed_at <= at,
-        )
-        .values(resolved_at=at)
-        .execution_options(synchronize_session="fetch")
+    lock_incident_key(session, incident_key)
+    incident = grouping.latest_incident(session, incident_key)
+
+    if incident is None or incident.started_at > at:
+        return
+
+    period = grouping.latest_period(session, incident)
+
+    if incident.resolved_at is not None:
+        # The owner closed it while it was still there. That it has ended now is kept, so the
+        # next occurrence is told apart from this one.
+        if incident.closed_by == grouping.OWNER and period.ended_at is None:
+            period.ended_at = recovered_at or at
+
+        return
+
+    period.ended_at = recovered_at or period.ended_at or at
+    incident.resolved_at = at
+    incident.closed_by = grouping.PROBLEM
+    session.flush()
+    _record(
+        session,
+        incident,
+        "alert.closed",
+        f"Ended by itself: {incident.title}.",
+        f"alert.closed:{incident.id}:{at.isoformat()}",
     )
+
+
+def stop_watching(session: Session, incident_key: str, at: datetime) -> None:
+    """Nobody is looking any more: the alert closes, but the problem was not seen to end."""
+    lock_incident_key(session, incident_key)
+    incident = _open_incident(session, incident_key)
+
+    if incident is None:
+        return
+
+    # A recovery that had already begun stays as the period's end; otherwise it stays empty.
+    incident.resolved_at = at
+    incident.closed_by = grouping.MONITORING_PAUSED
+    session.flush()
+    _record(
+        session,
+        incident,
+        "alert.closed",
+        f"Closed because monitoring was paused: {incident.title}.",
+        f"alert.closed:{incident.id}:{at.isoformat()}",
+    )
+
+
+def is_still_there(session: Session, incident_key: str) -> bool:
+    """Whether the problem was reported and not seen to end since, also if the owner closed it."""
+    incident = grouping.latest_incident(session, incident_key)
+
+    return incident is not None and grouping.latest_period(session, incident).ended_at is None
+
+
+def recovering(session: Session, incident_key: str, since: datetime | None) -> None:
+    """The problem is gone since ``since`` but not for long enough to close; None: it is not.
+
+    A finding made after ``since`` starts a new period of the same incident.
+    """
+    lock_incident_key(session, incident_key)
+    incident = _open_incident(session, incident_key)
+
+    if incident is None or (since is not None and since < incident.started_at):
+        return
+
+    grouping.latest_period(session, incident).ended_at = since
+    session.flush()
+
+
+def open_alert(session: Session, incident_key: str) -> OpenAlert | None:
+    incident = _open_incident(session, incident_key)
+
+    if incident is None:
+        return None
+
+    back_since = grouping.latest_period(session, incident).ended_at
+
+    return OpenAlert(incident.id, incident.evidence, back_since)
+
+
+def report_visit(session: Session, forecast: VisitForecast) -> None:
+    """Raises when the next needed visit moves out of its window; closes when it fits again."""
+    incident_key = f"visit:{forecast.visit_key}"
+
+    if forecast.window_start_at <= forecast.needed_at <= forecast.window_end_at:
+        resolve(session, incident_key, forecast.observed_at)
+        return
+
+    lock_incident_key(session, incident_key)
+    needed_at = forecast.needed_at.isoformat()
+    evidence = {
+        "needed_at": needed_at,
+        "window_start_at": forecast.window_start_at.isoformat(),
+        "window_end_at": forecast.window_end_at.isoformat(),
+    }
+
+    # The same forecast again adds nothing, also after the owner closed its alert.
+    latest = grouping.latest_incident(session, incident_key)
+
+    if latest is not None and latest.evidence == evidence and is_still_there(session, incident_key):
+        return
+
+    report(
+        session,
+        AlertSignal(
+            finding_key=f"{incident_key}:{forecast.observed_at.isoformat()}:{needed_at}",
+            incident_key=incident_key,
+            category=AlertCategory.VISIT_MOVED,
+            severity=Severity.WARNING,
+            title="A visit no longer fits its planned time",
+            detail="The next time you are needed falls outside the planned window.",
+            observed_at=forecast.observed_at,
+            printer_id=forecast.printer_id,
+            attempt_id=forecast.attempt_id,
+            simulated=forecast.simulated,
+            evidence=evidence,
+        ),
+    )
+
+
+def handle_print_result(session: Session, actor: Actor, attempt_id: UUID) -> None:
+    """The owner noted how a print ended: its end alerts are handled. Camera alerts stay.
+
+    A mute that waited for the end of this print ends too: the printer may never report it.
+    """
+    mutes.end_print_mutes(session, attempt_id)
+    incidents = list(
+        session.scalars(
+            select(Incident).where(
+                Incident.attempt_id == attempt_id,
+                Incident.category.in_(_RESULT_CATEGORIES),
+                Incident.result_noted_at.is_(None),
+            )
+        )
+    )
+
+    for incident in incidents:
+        incident.result_noted_at = utc_now()
+
+        if incident.handled_at is not None:
+            continue
+
+        incident.handled_at = incident.result_noted_at
+        activity.record(
+            session,
+            ActivityEvent(
+                actor=actor,
+                action="alert.seen",
+                target_type="alert",
+                target_id=incident.id,
+                target_label=incident.title,
+                summary="An alert was handled by noting the print's result.",
+            ),
+        )

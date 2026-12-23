@@ -1,6 +1,6 @@
 import { Component, computed, input } from '@angular/core';
 
-import { markColour, windingRadius } from './spool-geometry';
+import { LIGHT_MARK, markColour, windingRadius } from './spool-geometry';
 
 const RESERVED_VISIBLE_FROM_PX = 64;
 
@@ -62,7 +62,7 @@ const RESERVED_VISIBLE_FROM_PX = 64;
             stroke-width="1.5"
             [attr.r]="band.inner"
             [attr.fill]="colour() ?? 'none'"
-            [attr.stroke]="mark()"
+            [attr.stroke]="innerEdge()"
           />
         }
       }
@@ -97,6 +97,11 @@ export class SpoolGlyph {
   );
 
   protected readonly mark = computed(() => markColour(this.colour() ?? '#FFFFFF'));
+
+  /** The edge of the unreserved part is solid white on dark filament (A0). */
+  protected readonly innerEdge = computed(() =>
+    this.mark() === LIGHT_MARK ? 'white' : this.mark(),
+  );
 
   protected readonly reservedBand = computed(() => {
     const net = this.netGrams();

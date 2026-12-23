@@ -1,0 +1,185 @@
+import { DOCUMENT, Component, DestroyRef, ElementRef, Injectable, inject } from '@angular/core';
+import { CanDeactivateFn, Router } from '@angular/router';
+
+import { SessionStore } from '../../../core/auth/session-store';
+import { isField } from './first-focus';
+import { injectSurface } from './open-surface';
+import { SurfaceFrame, SurfaceMain, SurfaceOther } from './surface-frame';
+import { Surfaces } from './surfaces';
+import { LeaveQuestion, UnsavedWork, UnsavedWorks, sentenceOf } from './unsaved-works';
+
+@Component({
+  selector: 'app-leave-page',
+  imports: [SurfaceFrame, SurfaceMain, SurfaceOther],
+  template: `
+    <app-surface-frame>
+      <p>{{ surface.data }}</p>
+
+      <button surfaceOther type="button" class="btn" (click)="surface.close(true)">
+        Discard changes
+      </button>
+
+      <button
+        surfaceMain
+        type="button"
+        class="btn pri"
+        data-surface-focus
+        (click)="surface.requestClose()"
+      >
+        Keep editing
+      </button>
+    </app-surface-frame>
+  `,
+})
+class LeavePage {
+  protected readonly surface = injectSurface<string, true>();
+}
+
+interface Leaving {
+  /** The navigation that asked; null for something else, such as signing out. */
+  navigation: number | null;
+
+  /** True when the owner lets all changes go. */
+  answer: Promise<boolean>;
+}
+
+/** Knows all changes on the screen and asks before they are lost (P7.10, P19). */
+@Injectable({ providedIn: 'root' })
+export class UnsavedChanges {
+  private readonly surfaces = inject(Surfaces);
+
+  private readonly works = inject(UnsavedWorks);
+
+  private leaving: Leaving | null = null;
+
+  /** What is asked right now. */
+  private question: LeaveQuestion | null = null;
+
+  /** Returns the function that takes the registration back. */
+  register(work: UnsavedWork): () => void {
+    return this.works.register(work);
+  }
+
+  /** "You changed the name of Black E.", for everything that changed; null without changes. */
+  sentence(): string | null {
+    return sentenceOf(this.works.changed());
+  }
+
+  /**
+   * True when there is nothing to lose or the owner discards it. Several guards of one navigation
+   * share the question; any other request while it stands, such as a second Back, means Keep editing.
+   */
+  confirmLeaving(navigation: number | null = null): Promise<boolean> {
+    if (this.leaving && navigation !== null && this.leaving.navigation === navigation) {
+      return this.leaving.answer;
+    }
+
+    if (this.question?.isOpen()) {
+      this.question.keepEditing();
+      return Promise.resolve(false);
+    }
+
+    if (this.sentence() === null) {
+      return Promise.resolve(true);
+    }
+
+    const answer = this.askEverywhere();
+
+    this.leaving = { navigation, answer };
+
+    return answer;
+  }
+
+  /** Surfaces first, from front to back, each in its own frame; then the page under them. */
+  private async askEverywhere(): Promise<boolean> {
+    const inSurfaces = this.works.changed().filter((work) => work.ask);
+
+    for (const { surface, ask } of [...inSurfaces].reverse()) {
+      if (!surface || !ask || !this.surfaces.uncover(surface)) {
+        return false;
+      }
+
+      this.question = ask();
+
+      if (!(await this.question.answer)) {
+        return false;
+      }
+    }
+
+    const onPage = this.works.changed();
+
+    if (!onPage.length) {
+      return true;
+    }
+
+    this.question = this.askInDialog(onPage);
+
+    const hasDiscarded = await this.question.answer;
+
+    if (hasDiscarded) {
+      onPage.forEach((work) => work.discard?.());
+    }
+
+    return hasDiscarded;
+  }
+
+  private askInDialog(works: readonly UnsavedWork[]): LeaveQuestion {
+    const lastField = works
+      .map((work) => work.lastField())
+      .filter((field) => field?.isConnected)
+      .at(-1);
+    const dialog = this.surfaces.open<LeavePage, string, true>(LeavePage, {
+      kind: 'dialog',
+      title: 'Leave without saving?',
+      data: sentenceOf(works) ?? '',
+      origin: lastField ?? undefined,
+      ignoreOutsideClick: true,
+    });
+
+    return {
+      answer: dialog.closed.then((hasDiscarded) => hasDiscarded === true),
+      isOpen: dialog.isOpen,
+      keepEditing: () => dialog.close(),
+    };
+  }
+}
+
+/** Asks before the page and its changes go away. The shell puts it on every page. */
+export const leavePageGuard: CanDeactivateFn<unknown> = () => {
+  const session = inject(SessionStore).state();
+
+  // Without a session the page has to go. A form keeps its own draft until after the sign-in.
+  if (session === 'signed_out' || session === 'setup_required') {
+    return true;
+  }
+
+  return inject(UnsavedChanges).confirmLeaving(inject(Router).currentNavigation()?.id);
+};
+
+/**
+ * For a page with fields of its own; a form made with `createEditForm` does this by itself. Call in
+ * an injection context. The text says what changed and what stays, or is null without changes:
+ * "You changed the time to swap a plate. New plans keep using the old time."
+ */
+export function protectChanges(sentence: () => string | null): void {
+  const document = inject(DOCUMENT);
+  const page = inject<ElementRef<HTMLElement>>(ElementRef, { optional: true })?.nativeElement;
+  let lastField: HTMLElement | null = null;
+
+  const rememberField = ({ target }: FocusEvent) => {
+    // The search in the header is a field too, but not one of this page.
+    const isOnPage = target instanceof HTMLElement && (!page || page.contains(target));
+
+    if (isOnPage && isField(target)) {
+      lastField = target;
+    }
+  };
+  const unregister = inject(UnsavedChanges).register({ sentence, lastField: () => lastField });
+
+  document.addEventListener('focusin', rememberField);
+
+  inject(DestroyRef).onDestroy(() => {
+    unregister();
+    document.removeEventListener('focusin', rememberField);
+  });
+}

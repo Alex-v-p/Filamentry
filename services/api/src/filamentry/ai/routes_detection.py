@@ -85,7 +85,12 @@ def get_sample_frame(sample_id: UUID, session: SessionDep) -> FileResponse:
     # A drawing from the replay can hold scripts, so the browser may never run it.
     return FileResponse(
         path,
-        headers={"Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff"},
+        headers={
+            "Content-Security-Policy": "sandbox",
+            "X-Content-Type-Options": "nosniff",
+            # Without this a browser may still show the picture after sign-out.
+            "Cache-Control": "private, no-store",
+        },
     )
 
 

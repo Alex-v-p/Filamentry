@@ -192,6 +192,15 @@ def _start(
     session.flush()
 
     progress = observation.progress_pct.value
+    joined_late = progress is not None and progress > 1
+
+    # Without an ID the name is all there is. With one, the same ID showing up part way is more
+    # likely one print that a wrong "idle" cut in two than a second print.
+    repeats_previous = previous_job is not None and (
+        previous_job.label == seen.label
+        if seen.external_id is None
+        else joined_late and previous_job.external_id == seen.external_id
+    )
     attempt = Attempt(
         printer_id=printer.id,
         observed_job_id=job.id,
@@ -200,10 +209,8 @@ def _start(
         label=seen.label,
         simulated=printer.simulated,
         started_at=observation.observed_at,
-        joined_late=progress is not None and progress > 1,
-        possible_duplicate=seen.external_id is None
-        and previous_job is not None
-        and previous_job.label == seen.label,
+        joined_late=joined_late,
+        possible_duplicate=repeats_previous,
     )
     session.add(attempt)
     session.flush()
@@ -224,7 +231,15 @@ def _start(
     return attempt
 
 
-def _closed_by_owner(session: Session, job: Job) -> bool:
+def _closed_by_owner(session: Session, job: Job, seen: ObservedJob) -> bool:
+    """The owner already said how this job ended; the printer still showing it adds nothing.
+
+    That holds until the printer was seen without it. After that, the same name is a new print,
+    unless the printer's own ID says otherwise.
+    """
+    if seen.external_id is None and job.last_state not in _ACTIVE:
+        return False
+
     return bool(
         session.scalar(
             select(func.count(Attempt.id)).where(
@@ -263,16 +278,21 @@ def track(session: Session, printer: Printer, observation: PrinterObservation) -
         seen = seen or ObservedJob(external_id=None, label=None)
         latest = _latest_job(session, printer.id)
 
-        # The owner already said how this job ended; the printer still showing it adds nothing.
         is_repeat = latest is not None and _is_same_job(latest, seen, observation)
 
-        if latest is not None and is_repeat and _closed_by_owner(session, latest):
+        if latest is not None and is_repeat and _closed_by_owner(session, latest, seen):
             _update_job(latest, seen, observation)
             return None
 
         return _start(session, printer, seen, observation, latest)
 
     if attempt is None or job is None:
+        latest = _latest_job(session, printer.id)
+
+        # Remembered for a job without an ID that the owner closed: the next one is a new print.
+        if latest is not None:
+            latest.last_state = str(status)
+
         return None
 
     outcome = _OUTCOMES.get(status)

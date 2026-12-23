@@ -31,7 +31,13 @@ def readiness_of(
     total_grams: Decimal | None,
     current: Slice | None,
 ) -> PlateReadiness:
-    if estimate is None or (total_grams is None and estimate.duration_s is None):
+    has_figures = (
+        total_grams is not None
+        or (estimate is not None and estimate.duration_s is not None)
+        or any(channel.grams is not None for channel in channels)
+    )
+
+    if estimate is None or not has_figures:
         return PlateReadiness.NO_ESTIMATE
 
     if (
@@ -223,16 +229,18 @@ def _fits(plate: PlateRequirement, query: PlateQuery) -> bool | None:
     grams = plate.total_grams
 
     if query.material is not None or query.colour_name is not None:
+        # A filament listed with a known 0 g is not used by the plate.
+        used = [channel for channel in plate.channels if channel.grams != 0]
         wanted = [
             channel
-            for channel in plate.channels
+            for channel in used
             if _same(query.material, channel.material)
             and _same(query.colour_name, channel.colour_name)
         ]
-        described = plate.channels and all(
+        described = used and all(
             (query.material is None or channel.material)
             and (query.colour_name is None or channel.colour_name)
-            for channel in plate.channels
+            for channel in used
         )
 
         if not wanted:

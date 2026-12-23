@@ -1,0 +1,185 @@
+<h2 class="t2">P8: Messages</h2>
+
+<div class="grid items-start gap-x-8 gap-y-10 md:grid-cols-3">
+  <app-pattern-cell
+    heading="7. Note: good to know"
+    explains="Stays as long as it’s true. In the page, above what it is about."
+  >
+    <app-note heading="Weigh Black A after this print" body="The plan leaves only 18 g to spare." />
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="8. Note: needs attention"
+    explains="You can go on, but the result may be wrong."
+  >
+    <app-note
+      kind="warn"
+      heading="This reading is 94 days old"
+      body="Weigh Orange 1 before you plan with it."
+    >
+      <button noteAction type="button" class="btn sm">Weigh</button>
+    </app-note>
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="9. Note: something is wrong"
+    explains="Says what happened, what is safe and what to do."
+  >
+    <app-note
+      kind="bad"
+      heading="The file couldn’t be read"
+      body="comb-v2.3mf is damaged. The original is kept. Export it again from OrcaSlicer."
+    />
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="10. Note: done"
+    explains="Only when the page stays open after a larger job."
+  >
+    <app-note
+      kind="ok"
+      heading="12 files added"
+      body="3 were already in your library and were skipped."
+    />
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="11. Status in a row"
+    explains="One item in a list. Icon and words, no box."
+  >
+    <div class="col g12 items-start">
+      <app-status kind="ok" icon="check" words="Measured" />
+      <app-status kind="warn" icon="clock" words="Old reading" />
+      <app-status kind="bad" icon="x" words="Failed" />
+      <app-status kind="none" icon="q" words="Unknown" />
+    </div>
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="12. Page banner"
+    explains="About the whole app: no connection, not private. Under the header, over the full width. Can’t be closed, goes away by itself."
+  >
+    <app-page-banner kind="warn" icon="nolink">
+      <b>Can’t reach Filamentry.</b> You see what was loaded at 18:16, 4 min ago. You can look
+      around, but changes can’t be saved. Trying again every 10 s.
+
+      <button bannerAction type="button" class="btn sm">Try now</button>
+    </app-page-banner>
+  </app-pattern-cell>
+</div>
+
+<h2 class="t2">P10: When something goes wrong</h2>
+
+<div class="grid items-start gap-x-8 gap-y-10 md:grid-cols-3">
+  <app-pattern-cell
+    heading="1. Part of a page didn’t load"
+    explains="The rest of the page works. The part keeps its title."
+  >
+    <div class="col g12">
+      <h3 class="t2">Prints</h3>
+
+      <div class="panel col g12 items-start p-5">
+        <app-status kind="bad" icon="warn" words="The prints didn’t load" />
+        <p class="s m">The model and its files are fine.</p>
+
+        <button type="button" class="btn sm">
+          <app-icon name="reset" />
+          Try again
+        </button>
+      </div>
+    </div>
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="2. The page didn’t load"
+    explains="Header and navigation stay. Try again reloads only the page content."
+  >
+    <app-problem-block
+      class="panel p-6"
+      icon="warn"
+      heading="The library didn’t load"
+      text="Filamentry can’t reach its database. Your files are safe."
+    >
+      <button type="button" class="btn pri">
+        <app-icon name="reset" />
+        Try again
+      </button>
+      <button type="button" class="btn quiet">Technical details</button>
+    </app-problem-block>
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="3. Technical details"
+    explains="Opens under the message. Safe to copy: no addresses, codes or passwords in it."
+  >
+    <app-technical-details class="panel p-6" [facts]="facts" />
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="4. Can’t reach Filamentry"
+    explains="After two missed answers. Old data stays with its age."
+  >
+    <app-page-banner kind="warn" icon="nolink">
+      <b>Can’t reach Filamentry.</b> You see what was loaded at 18:16, 4 min ago. You can look
+      around, but changes can’t be saved. Trying again every 10 s.
+
+      <button bannerAction type="button" class="btn sm">Try now</button>
+    </app-page-banner>
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="5. Never loaded, and no connection"
+    explains="Opened while the server is off. Nothing old to show."
+  >
+    <app-problem-block
+      class="panel p-6"
+      icon="nolink"
+      heading="Can’t reach Filamentry"
+      text="Check that the computer it runs on is switched on, and that you’re on your home network."
+    >
+      <button type="button" class="btn pri">
+        <app-icon name="reset" />
+        Try again
+      </button>
+    </app-problem-block>
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="6. Back online"
+    explains="Leaves after 5 s. The page refreshes in place."
+  >
+    <app-page-banner kind="none" icon="check">
+      <b>Back online.</b> Everything is up to date.
+    </app-page-banner>
+  </app-pattern-cell>
+
+  <app-pattern-cell heading="7. Signed out by time" explains="The sign-in page says why.">
+    <app-note
+      icon="lock"
+      heading="You were signed out"
+      body="It was 30 days since you signed in. You’ll go back to Black E."
+    />
+  </app-pattern-cell>
+
+  <app-pattern-cell heading="The archived line" explains="Belongs to the page, under the banner.">
+    <div class="col g12">
+      <app-page-banner kind="none" icon="reset">
+        <b>This model is archived.</b> It isn’t in the library or in search.
+
+        <button bannerAction type="button" class="btn sm">Put back</button>
+      </app-page-banner>
+
+      <app-page-banner kind="none" icon="reset">
+        <b>Black 3 is used up</b> since 4 Jan.
+
+        <button bannerAction type="button" class="btn sm">Use again</button>
+      </app-page-banner>
+
+      <app-page-banner kind="warn" icon="reset">
+        <b>This model was archived at 18:14</b> on another device.
+
+        <button bannerAction type="button" class="btn sm">Put back</button>
+      </app-page-banner>
+    </div>
+  </app-pattern-cell>
+</div>

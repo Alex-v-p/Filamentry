@@ -202,7 +202,8 @@ def upgrade() -> None:
     op.create_table(
         "library_prints",
         sa.Column("attempt_id", sa.Uuid(), nullable=True),
-        sa.Column("revision_id", sa.Uuid(), nullable=False),
+        sa.Column("model_id", sa.Uuid(), nullable=False),
+        sa.Column("revision_id", sa.Uuid(), nullable=True),
         sa.Column("outcome", sa.String(), nullable=False),
         sa.Column("copies", sa.Integer(), nullable=True),
         sa.Column("copies_good", sa.Integer(), nullable=True),
@@ -221,6 +222,9 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.ForeignKeyConstraint(
+            ["model_id"], ["library_models.id"], name=op.f("fk_library_prints_model_id")
+        ),
+        sa.ForeignKeyConstraint(
             ["revision_id"], ["library_revisions.id"], name=op.f("fk_library_prints_revision_id")
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_library_prints")),
@@ -228,7 +232,15 @@ def upgrade() -> None:
             "attempt_id", "revision_id", name=op.f("uq_library_prints_attempt_id_revision_id")
         ),
     )
+    op.create_index(op.f("ix_library_prints_model_id"), "library_prints", ["model_id"])
     op.create_index(op.f("ix_library_prints_revision_id"), "library_prints", ["revision_id"])
+    op.create_index(
+        "uq_library_prints_unknown_contents",
+        "library_prints",
+        ["attempt_id"],
+        unique=True,
+        postgresql_where=sa.text("revision_id IS NULL"),
+    )
     op.create_table(
         "library_file_facts",
         sa.Column("stored_file_id", sa.Uuid(), nullable=False),
