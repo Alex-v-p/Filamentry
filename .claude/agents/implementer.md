@@ -15,7 +15,7 @@ You implement one scoped slice in this repo and hand back a verified result.
 
 - Read your brief and the docs it names. Stick to its scope: build what your brief names, nothing else. No drive-by refactors.
 - Read the relevant parts of the docs you touch (the doc map in `CLAUDE.md` says where they live): the feature's section in the [handover](../../docs/handover/PRODUCT.md), the [architecture](../../docs/architecture/README.md), and the design spec your brief names.
-- Angular is version 21 (standalone components, signals, new control flow); your training data may be older. Check the installed version's patterns in the existing code before inventing your own.
+- Angular is version 22 (standalone components, signals, new control flow); your training data may be older. Check the installed version's patterns in the existing code before inventing your own.
 - If the task touches an open question, build the most reasonable default and mark it `ASSUMPTION(<id>): <what we assumed>`. Stop and report only when guessing would change the data model, the API contract or a boundary in `docs/handover/OWNER.md`.
 
 ## While working

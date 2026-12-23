@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Starts the hot-reloading development stack in the main checkout: http://localhost:4600
+# Extra arguments go to `docker compose up`, for example: ./scripts/up-dev --detach
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+if [[ ! -f .env ]]; then
+  cp .env.example .env
+  echo "Created .env from .env.example (synthetic values)."
+fi
+
+exec docker compose --env-file .env \
+  -f compose.yaml -f compose.dev.yaml -f compose.develop.yaml \
+  up --build "$@"

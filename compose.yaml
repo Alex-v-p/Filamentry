@@ -1,0 +1,148 @@
+# The portable topology. Nothing is published here; see compose.dev.yaml and compose.lan.yaml.
+name: filamentry
+
+x-api-environment: &api-environment
+  FILAMENTRY_ENVIRONMENT: production
+  FILAMENTRY_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:?}
+  FILAMENTRY_DEMO: ${FILAMENTRY_DEMO:-false}
+  FILAMENTRY_LOG_LEVEL: ${FILAMENTRY_LOG_LEVEL:-INFO}
+  FILAMENTRY_TIMEZONE: ${FILAMENTRY_TIMEZONE:-Europe/Brussels}
+  FILAMENTRY_MAX_UPLOAD_BYTES: ${FILAMENTRY_MAX_UPLOAD_BYTES:-536870912}
+  FILAMENTRY_AUTH_ENABLED: ${FILAMENTRY_AUTH_ENABLED:-true}
+  FILAMENTRY_AUTH_SETUP_TOKEN: ${FILAMENTRY_AUTH_SETUP_TOKEN:-}
+  FILAMENTRY_SESSION_COOKIE_SECURE: ${FILAMENTRY_SESSION_COOKIE_SECURE:-true}
+  FILAMENTRY_REPLAY_URL: ${FILAMENTRY_REPLAY_URL:-}
+  FILAMENTRY_CC2_ENABLED: ${FILAMENTRY_CC2_ENABLED:-false}
+  FILAMENTRY_CC2_HOST: ${FILAMENTRY_CC2_HOST:-}
+  FILAMENTRY_CC2_ACCESS_CODE: ${FILAMENTRY_CC2_ACCESS_CODE:-}
+  FILAMENTRY_AI_PROVIDER: ${FILAMENTRY_AI_PROVIDER:-off}
+  FILAMENTRY_AI_DISPLAY_NAME: ${FILAMENTRY_AI_DISPLAY_NAME:-Local AI}
+  FILAMENTRY_AI_BASE_URL: ${FILAMENTRY_AI_BASE_URL:-}
+  FILAMENTRY_AI_API_KEY: ${FILAMENTRY_AI_API_KEY:-}
+  FILAMENTRY_AI_TEXT_MODEL: ${FILAMENTRY_AI_TEXT_MODEL:-}
+  FILAMENTRY_AI_VISION_MODEL: ${FILAMENTRY_AI_VISION_MODEL:-}
+
+x-api: &api
+  build:
+    context: .
+    dockerfile: services/api/Dockerfile
+    target: production
+  environment: *api-environment
+  # Each kind of data has its own volume, so it can be backed up or cleared on its own.
+  volumes:
+    - ${FILAMENTRY_ORIGINALS_PATH:-originals}:/data/originals
+    - ${FILAMENTRY_DERIVED_PATH:-derived}:/data/derived
+    - ${FILAMENTRY_CACHE_PATH:-cache}:/data/cache
+    - ${FILAMENTRY_WATCHED_PATH:-watched}:/data/watched:ro
+  security_opt: ['no-new-privileges:true']
+  cap_drop: [ALL]
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      target: production
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+      start_interval: 1s
+    restart: unless-stopped
+
+  api:
+    <<: *api
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/health/ready', timeout=4)"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+      start_interval: 1s
+    restart: unless-stopped
+
+  worker:
+    <<: *api
+    command: ['python', '-m', 'filamentry.worker']
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, time; assert time.time() - os.stat('/tmp/filamentry-worker-heartbeat').st_mtime < 900"
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 60s
+      start_interval: 1s
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  # One-shot: upgrades the database before the API and worker start.
+  migrate:
+    <<: *api
+    command: ['alembic', 'upgrade', 'head']
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  postgres:
+    image: postgres:18.7-trixie
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: ${POSTGRES_DB:?}
+    volumes:
+      # PostgreSQL 18 images keep the data in a versioned folder under this path.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      # -h: during first-run setup the server only listens on its socket, so this waits for the real one.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+      start_interval: 1s
+    restart: unless-stopped
+
+  # The synthetic, read-only replay from the handover. Demo and development only.
+  mock-printer:
+    profiles: [demo]
+    build:
+      context: .
+      dockerfile: tools/mock-printer/Dockerfile
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request as r; r.urlopen('http://127.0.0.1:8793/health', timeout=4)"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+      start_interval: 1s
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  originals:
+  derived:
+  cache:
+  watched:

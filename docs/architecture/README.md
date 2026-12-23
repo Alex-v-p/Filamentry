@@ -8,6 +8,7 @@ apps/web/                      Angular + Tailwind CSS
   src/app/shared/              design tokens and shared UI components
   src/app/features/<feature>/  one folder per destination
 services/api/
+  src/filamentry/core/         shared building blocks
   src/filamentry/<module>/     feature modules
   migrations/                  Alembic, one head
   openapi/api-v1.json          committed contract, source of the web client
@@ -39,3 +40,56 @@ infra/                         reverse proxy and database helpers
 - Original files are stored by content hash and never modified. Derived files live in a separate volume and can be rebuilt.
 - AI uses an OpenAI-compatible endpoint chosen in configuration, or the fake provider. There is no fallback between them.
 - The CC2 provider is off by default and labelled unverified until the owner has tested it on the real printer.
+
+## Module layout
+
+Every API module has the same files. `modules.py` already registers all of them, so a module grows without touching shared code.
+
+| File | Holds |
+| --- | --- |
+| `contracts.py` | Frozen dataclasses and enums other modules may import. No SQLAlchemy, no HTTP |
+| `service.py` | The public functions. Other modules import only `contracts` and `service` |
+| `models.py` | Its tables, named `<module>_…`. Private to the module |
+| `routes.py` | `router`, mounted at `/api/v1/<module>`; request and response schemas in `schemas.py` |
+| `jobs.py` | `register(registry)`: job handlers and loops for the worker |
+
+Calls go one way, so there are no import cycles (`core` and `activity` are available to all):
+
+```
+imports → library          printer → library, imports, spools, alerts
+planner → imports, spools, library, printer, alerts
+ai      → every module's service functions          alerts → (nobody)
+```
+
+The library learns about prints because `printer` reports them (`library.service.record_print`); it never asks the printer.
+
+## Shared contracts
+
+| Subject | Rule | Where |
+| --- | --- | --- |
+| IDs | UUIDv7, made by the app. Labels, slots, filenames and slicer plate numbers are never identity | `core/ids.py` |
+| References | Foreign keys only inside a module. Across modules: a plain UUID column, checked through the other module's service | |
+| Grams | `Decimal`, at most 3 places, `NUMERIC(12,3)`; JSON strings such as `"12.5"`. Never a float | `core/quantities.py` (`Grams`) |
+| Time | Durations: integer seconds, names end in `_s`. Instants: aware UTC, names end in `_at`; naive values are refused. Local days use `FILAMENTRY_TIMEZONE` | `core/clock.py`, `UtcInstant`, `UtcDateTime` |
+| Unknown | `null`, never 0, "" or a default. Totals with an unknown part are unknown; say which part is missing | |
+| Origin of a value | `Provenance`: measured, manual, slicer, historical, predicted, observed, simulated. Stored beside the value | `core/signals.py` |
+| Live signals | `Reading`: value, `observed_at` and a state: fresh, stale, unknown, unavailable, unsupported, permission_denied. Stale keeps the last value; only fresh may look live | `core/signals.py` |
+| Errors | `application/problem+json` with a stable `code`, a readable `detail`, field `errors`, `context` and the correlation ID. Services raise a `DomainError`; routes build no error responses | `core/errors.py` |
+| Transactions | One per request (`SessionDep`), committed before the response is sent. Services never commit | `core/database.py` |
+| Repeated requests | Consequential requests carry `Idempotency-Key`; `run_once` returns the first result. The same key for a different request is a 409 | `core/idempotency.py` |
+| Repeated events | A natural key with a unique constraint (`finding_key`, `event_key`, `observation_key`), inserted with `ON CONFLICT DO NOTHING` | |
+| History | `activity.service.record(session, ActivityEvent(...))` in the same transaction. Actions are named `<module>.<past tense verb>`; `changes` is `{field: {from, to}}` | `activity/contracts.py` |
+| Correlation | One UUID per logical task, in `X-Correlation-Id`, jobs, history and logs | `core/correlation.py` |
+| Jobs | At least once, with a lease, retries and cancellation. A handler is safe to run twice, uses short transactions and calls `checkpoint()` in long work | `core/jobs.py` |
+| Lists | `Page`: items, total, limit, offset | `core/pagination.py` |
+
+## Changing the database or the API in parallel
+
+- **One Alembic head.** The chain `0001_core` … `0009_ai` holds one reserved revision per module. During the first build, the module's owner fills in its own revision and touches no other. Development databases are recreated (`wt:rm`, or `down --volumes`) when a revision changes. After the first release these revisions are frozen; from then on each change adds a revision at the end, one at a time.
+- **Generated contract.** Parallel slices don't commit `services/api/openapi/` or the generated web types. They check with `npm run check:changed -- --slice`; the integration branch regenerates both after each merge.
+
+## Contracts between the API and the web app
+
+- **Session.** `GET /api/v1/auth/session` returns `{state: "setup_required" | "signed_out" | "signed_in", auth_enabled, expires_at, csrf_token}` and never fails when signed out. `POST /auth/setup {setup_token, password}`, `POST /auth/sign-in {password}`, `POST /auth/sign-out`, `POST /auth/change-password {current_password, new_password}` return the same shape. The session is an `HttpOnly`, `SameSite=Strict` cookie; every request that changes something also sends `X-CSRF-Token`.
+- **Preview mesh.** Binary glTF (GLB) made by `imports`: one named node per component, coordinates in the file's own units with Z up, and `asset.extras = {"unit": "mm" | null, "up": "z", "simplified": bool}`. Served by the library at `/api/v1/library/files/{stored_file_id}/preview` and `/thumbnail` with an `ETag`; 404 with code `preview_not_ready`, `preview_failed` or `not_found`.
+- **Live data.** The browser polls the API's stored observations; it never talks to a printer and never multiplies printer sessions. Camera pictures come from `/api/v1/printer/printers/{id}/camera/frame`, with the capture time in `X-Captured-At`; 503 with code `camera_unavailable`, 404 with code `camera_unsupported`.

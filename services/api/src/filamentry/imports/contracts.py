@@ -1,0 +1,90 @@
+"""What other modules may know about slicer projects, plates and slices."""
+
+from dataclasses import dataclass
+from decimal import Decimal
+from enum import StrEnum
+from uuid import UUID
+
+from filamentry.core.signals import Provenance
+
+
+class PlateReadiness(StrEnum):
+    """Different states on purpose: a saved model, a usable estimate and a real slice."""
+
+    NO_ESTIMATE = "no_estimate"
+    ESTIMATED = "estimated"  # grams and time known; no toolpath stored
+    SLICED = "sliced"  # contains a real printable payload, prepared for desktop Orca
+
+
+@dataclass(frozen=True)
+class ChannelRequirement:
+    """One material channel. ``grams`` is None when the slicer did not say."""
+
+    channel: int
+    material: str | None
+    colour_name: str | None
+    colour_hex: str | None
+    grams: Decimal | None
+
+
+@dataclass(frozen=True)
+class PlateRequirement:
+    """Everything planning and matching need to know about one plate."""
+
+    plate_id: UUID
+    slicer_project_id: UUID
+    revision_id: UUID
+    slicer_plate_id: str  # as the slicer wrote it, leading zeros included
+    name: str
+    channels: tuple[ChannelRequirement, ...]
+    total_grams: Decimal | None
+    duration_s: int | None
+    estimate_provenance: Provenance | None
+    estimate_stale: bool
+    readiness: PlateReadiness
+    slice_id: UUID | None
+    printer_model: str | None
+    nozzle_mm: Decimal | None
+    # Conflicting figures found in the file, for review. Never summed or silently resolved.
+    conflicts: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ExternalJobHint:
+    """What the printer reported about a job that was started elsewhere."""
+
+    label: str | None
+    payload_sha256: str | None = None
+    duration_s: int | None = None
+    materials: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class MatchCandidate:
+    """``exact`` is true only for an identical payload; everything else needs the owner."""
+
+    plate_id: UUID
+    slice_id: UUID | None
+    revision_id: UUID
+    score: float
+    exact: bool
+    reasons: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class PlateQuery:
+    """Limits apply to known estimates only; ``max_grams`` is about the material asked for."""
+
+    material: str | None = None
+    colour_name: str | None = None
+    max_grams: Decimal | None = None
+    max_duration_s: int | None = None
+    revision_ids: tuple[UUID, ...] | None = None
+
+
+@dataclass(frozen=True)
+class PlateSearchResult:
+    """Plates without an estimate are listed apart: they neither match nor fail the limits."""
+
+    matching: tuple[PlateRequirement, ...]
+    missing_estimate: tuple[PlateRequirement, ...]

@@ -1,0 +1,103 @@
+"""SQLAlchemy setup: the declarative base, shared column types and the unit of work."""
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from decimal import Decimal
+from functools import lru_cache
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import Depends
+from sqlalchemy import DateTime, Dialect, Engine, MetaData, Numeric, create_engine
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy.types import TypeDecorator
+
+from filamentry.core.clock import utc_now
+from filamentry.core.ids import new_id
+from filamentry.core.quantities import GRAM_DIGITS, GRAM_PLACES
+from filamentry.core.settings import get_settings
+
+
+class UtcDateTime(TypeDecorator[datetime]):
+    """``timestamptz`` that refuses naive values and always returns UTC."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            raise ValueError("Naive datetime: instants need a timezone.")
+
+        return value.astimezone(UTC)
+
+    def process_result_value(self, value: Any | None, dialect: Dialect) -> datetime | None:
+        return None if value is None else value.astimezone(UTC)
+
+
+GRAMS = Numeric(GRAM_DIGITS, GRAM_PLACES)
+
+
+class Base(DeclarativeBase):
+    metadata = MetaData(
+        naming_convention={
+            "ix": "ix_%(table_name)s_%(column_0_N_name)s",
+            "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+            "ck": "ck_%(table_name)s_%(constraint_name)s",
+            "fk": "fk_%(table_name)s_%(column_0_N_name)s",
+            "pk": "pk_%(table_name)s",
+        }
+    )
+    type_annotation_map = {  # noqa: RUF012 - SQLAlchemy reads this as a plain class attribute
+        datetime: UtcDateTime,
+        Decimal: GRAMS,
+        dict[str, Any]: JSONB,
+        list[str]: JSONB,
+    }
+
+
+class IdMixin:
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=new_id)
+
+
+class CreatedMixin:
+    created_at: Mapped[datetime] = mapped_column(default=utc_now)
+
+
+class TimestampMixin(CreatedMixin):
+    updated_at: Mapped[datetime] = mapped_column(default=utc_now, onupdate=utc_now)
+
+
+@lru_cache
+def get_engine() -> Engine:
+    return create_engine(
+        get_settings().database_url.get_secret_value(),
+        pool_pre_ping=True,
+        pool_size=10,
+        max_overflow=10,
+    )
+
+
+@lru_cache
+def get_session_factory() -> sessionmaker[Session]:
+    return sessionmaker(get_engine(), expire_on_commit=False)
+
+
+@contextmanager
+def unit_of_work(factory: sessionmaker[Session] | None = None) -> Iterator[Session]:
+    """One transaction: commits at the end, rolls everything back on any error."""
+    with (factory or get_session_factory())() as session, session.begin():
+        yield session
+
+
+def _request_session() -> Iterator[Session]:
+    with unit_of_work() as session:
+        yield session
+
+
+# Function scope: the commit happens before the response is sent, so a client that saw a success
+# can rely on the change being stored.
+SessionDep = Annotated[Session, Depends(_request_session, scope="function")]

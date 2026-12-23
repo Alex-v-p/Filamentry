@@ -1,0 +1,36 @@
+# Serves the built web app and forwards /api to the API, so the browser sees one origin.
+{
+	admin off
+	auto_https off
+	servers {
+		# Trust only private proxies (your HTTPS proxy) for the client address.
+		trusted_proxies static private_ranges
+	}
+}
+
+:8080 {
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+		Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:; connect-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+	}
+
+	handle /api/* {
+		reverse_proxy api:8000 {
+			# Live camera and progress streams must not be buffered.
+			flush_interval -1
+		}
+	}
+
+	handle {
+		root * /srv
+		encode zstd gzip
+		@hashed path_regexp \-[A-Z0-9]{8}\.(js|css|woff2)$
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		header /index.html Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -8,22 +8,27 @@
 //   --build       web: also run `npm run check` (prettier on everything, API check, ng build)
 //   --postgres    also run the PostgreSQL-backed tests that apply, in a disposable Compose
 //                 project (filamentry-check-<random>), removed with `down --volumes` afterwards
+//   --slice       a parallel slice: skip the generated contract (OpenAPI file, web API types); the
+//                 integration branch regenerates it after each merge
 //   --verbose     show the output of passing steps too (failures always show their output)
 //
 // Test selection rules (never the full suite of a service or of the web app):
 //   web      *.spec.ts changed, or a <stem>.spec.ts next to a changed <stem>.ts -> ng test --include;
 //            tests/*.test.mjs changed -> node --test on exactly those files.
-//   service  changed tests/test_*.py, plus tests/test_<name>.py (or test_<name>_*.py) for every
-//            changed src module <name>.py. Nothing matches -> the pytest step is skipped, said so.
+//   service  changed tests/test_*.py, plus tests/test_<package>*.py for every changed feature
+//            package (src/filamentry/<package>/...) and tests/test_<name>*.py for every other
+//            changed module <name>.py. Nothing matches -> the pytest step is skipped, said so.
 //            The same when those files hold PostgreSQL tests only: --postgres runs them.
-//   migrations  exactly one Alembic head; upgrade tests are PostgreSQL tests (--postgres).
+//   postgres the same selection plus the migration test; everything when core or conftest changed.
+//   migrations  exactly one Alembic head.
+//
+// At most 3 runs work at the same time on one machine (CHECK_SLOTS changes it); others wait.
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
 const SERVICES = ['api']
-const GENERIC_MODULES = new Set(['__init__', 'main', 'api', 'models', 'schemas'])
 const WEB_PRETTIER_PATTERN = /\.(ts|html|scss|css|json|md|mjs|js|ya?ml)$/
 const WEB_PRETTIER_SKIP = /(^|\/)package-lock\.json$/
 
@@ -45,7 +50,7 @@ function parseArguments(argv) {
 
     if (argument === '--base') parsed.base = argv[++index]
     else if (argument.startsWith('--base=')) parsed.base = argument.slice('--base='.length)
-    else if (['--dry-run', '--build', '--postgres', '--verbose'].includes(argument)) {
+    else if (['--dry-run', '--build', '--postgres', '--slice', '--verbose'].includes(argument)) {
       parsed[argument.slice(2).replace('-r', 'R')] = true
     } else {
       console.error(`check-changed: unknown argument ${argument}`)
@@ -199,26 +204,32 @@ function selectWebSpecs(existingWebFiles) {
   return [...specs]
 }
 
+/** The name the tests of a source file start with: its feature package, or the module itself. */
+function testPrefix(sourceFile) {
+  const parts = sourceFile.split('/').slice(2)
+
+  return parts.length > 1 && parts[0] !== 'core' ? parts[0] : basename(sourceFile, '.py')
+}
+
 /** Test files for a Python project dir: changed tests plus tests named after changed modules. */
-function selectPythonTests(projectDir, existingFiles) {
+function selectPythonTests(projectDir, files) {
   const testsDir = join(projectDir, 'tests')
   const allTests = exists(testsDir) ? readdirSync(testsDir).filter((name) => /^test_.*\.py$/.test(name)) : []
   const selected = new Set()
 
-  for (const file of existingFiles) {
-    if (!isPython(file)) continue
+  for (const file of files) {
+    if (!isPython(file) || !file.startsWith(`${projectDir}/`)) continue
 
     const relative = file.slice(projectDir.length + 1)
-    const stem = basename(file, '.py')
 
-    if (relative.startsWith('tests/') && stem.startsWith('test_')) {
-      selected.add(basename(file))
-    } else if (relative.startsWith('src/') && !GENERIC_MODULES.has(stem)) {
-      for (const name of allTests) {
-        if (name === `test_${stem}.py` || name.startsWith(`test_${stem}_`)) selected.add(name)
-      }
+    if (relative.startsWith('tests/')) {
+      if (allTests.includes(basename(file))) selected.add(basename(file))
     } else if (relative.startsWith('src/')) {
-      if (allTests.includes(`test_${stem}.py`)) selected.add(`test_${stem}.py`)
+      const prefix = `test_${testPrefix(relative)}`
+
+      for (const name of allTests) {
+        if (name === `${prefix}.py` || name.startsWith(`${prefix}_`)) selected.add(name)
+      }
     }
   }
 
@@ -246,7 +257,9 @@ function checkWeb(changed, existing) {
   if (prettierFiles.length) {
     runStep(area, 'prettier --check', 'docker', dockerRun(image, [], ['npx', 'prettier', '--check', ...prettierFiles]))
   }
-  if (touchesApiCode) {
+  if (touchesApiCode && options.slice) {
+    skipStep(area, 'api:check', '--slice: the integration branch regenerates the API types')
+  } else if (touchesApiCode) {
     runStep(area, 'api:check', 'docker', dockerRun(image, [], ['npm', 'run', 'api:check']))
   }
   if (legacyTests.length) {
@@ -286,6 +299,10 @@ function checkOpenApi(service, image, changed) {
   )
 
   if (!relevant || !exists(openApiFile)) return
+  if (options.slice) {
+    skipStep(area, 'OpenAPI matches committed file', '--slice: the integration branch regenerates it')
+    return
+  }
 
   if (options.dryRun) {
     runStep(area, 'generate OpenAPI and diff against the committed file', 'docker', ['run', '--rm', image, 'python', 'scripts/generate_openapi.py'])
@@ -334,7 +351,7 @@ function checkService(service, changed, existing) {
 
   runStep(area, 'mypy src tests', 'docker', dockerRun(image, [], ['mypy', 'src', 'tests']))
 
-  const tests = selectPythonTests(projectDir, existing)
+  const tests = selectPythonTests(projectDir, changed)
   const marker = ['-m', 'not postgres']
 
   if (tests.length) {
@@ -409,7 +426,7 @@ function checkCompose(changed) {
     const mount = `${repoRoot}/infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro`
 
     runStep('compose', 'caddy validate', 'docker', [
-      'run', '--rm', '--volume', mount, 'caddy:2.10.2-alpine', 'caddy', 'validate', '--config', '/etc/caddy/Caddyfile', '--adapter', 'caddyfile',
+      'run', '--rm', '--volume', mount, 'caddy:2.11.7-alpine', 'caddy', 'validate', '--config', '/etc/caddy/Caddyfile', '--adapter', 'caddyfile',
     ])
   }
 }
@@ -443,6 +460,13 @@ function readEnvExample() {
   return values
 }
 
+/** Everything when shared code changed (an empty list), otherwise the touched modules' tests. */
+function selectPostgresTests(changed) {
+  if (changed.some((file) => /^services\/api\/(src\/filamentry\/core\/|tests\/conftest\.py|uv\.lock)/.test(file))) return []
+
+  return [...new Set([...selectPythonTests('services/api', changed), 'tests/test_migrations.py'])]
+}
+
 /** The PostgreSQL-marked tests against a disposable database; the tests run the migrations. */
 function checkPostgres(changed) {
   const area = 'api-postgres'
@@ -463,7 +487,10 @@ function checkPostgres(changed) {
     if (!runStep(area, `start postgres (${project})`, 'docker', [...compose, 'up', '-d', '--wait', 'postgres'])) return
 
     const testArguments = ['--network', `${project}_default`, '--env', `FILAMENTRY_TEST_DATABASE_URL=${url}`]
-    runStep(area, 'postgres tests', 'docker', dockerRun(image, testArguments, ['pytest', '-q', '-m', 'postgres']))
+    const tests = selectPostgresTests(changed)
+    const scope = tests.length ? `${tests.length} files` : 'all'
+
+    runStep(area, `postgres tests (${scope})`, 'docker', dockerRun(image, testArguments, ['pytest', '-q', '-m', 'postgres', ...tests]))
   } finally {
     if (!options.dryRun) runStep(area, `remove ${project}`, 'docker', [...compose, 'down', '--volumes'])
   }
@@ -490,6 +517,61 @@ function printSummary() {
   return failed === 0
 }
 
+// ---------------------------------------------------------------- shared machine
+
+const SLOT_WAIT_MS = 2000
+
+/** Takes one of the machine-wide check slots; the claim is a directory, so taking it is atomic. */
+function waitForSlot() {
+  const slotCount = Number(process.env.CHECK_SLOTS) || 3
+  const slotsRoot = join(tmpdir(), `filamentry-check-slots-${process.getuid?.() ?? 'user'}`)
+  let announced = false
+
+  mkdirSync(slotsRoot, { recursive: true })
+
+  for (;;) {
+    for (let index = 1; index <= slotCount; index++) {
+      const slot = join(slotsRoot, String(index))
+
+      if (claimSlot(slot)) {
+        process.on('exit', () => rmSync(slot, { recursive: true, force: true }))
+        for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(130))
+        return
+      }
+    }
+
+    if (!announced) console.log(`Waiting: ${slotCount} other checks are running.`)
+    announced = true
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, SLOT_WAIT_MS)
+  }
+}
+
+function claimSlot(slot) {
+  try {
+    mkdirSync(slot)
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error
+    if (isOwnerAlive(slot)) return false
+
+    // The run that held this slot was killed: free it, and let the next round claim it.
+    rmSync(slot, { recursive: true, force: true })
+    return false
+  }
+
+  writeFileSync(join(slot, 'pid'), String(process.pid))
+  return true
+}
+
+function isOwnerAlive(slot) {
+  try {
+    process.kill(Number(readFileSync(join(slot, 'pid'), 'utf8')), 0)
+    return true
+  } catch (error) {
+    // No pid file yet means the claim is a moment old; ESRCH means the owner is gone.
+    return error.code !== 'ESRCH'
+  }
+}
+
 const base = findBase()
 const changed = collectChangedFiles(base)
 const existing = changed.filter(exists)
@@ -500,6 +582,8 @@ if (!changed.length) {
   console.log('No changed files. Nothing to check.')
   process.exit(0)
 }
+
+if (!options.dryRun) waitForSlot()
 
 checkWeb(changed, existing)
 

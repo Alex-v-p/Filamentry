@@ -1,0 +1,36 @@
+# Development images, hot reload and source mounts. Used by scripts/up-dev and `npm run wt:up`.
+x-api-develop: &api-develop
+  build:
+    target: development
+  environment:
+    FILAMENTRY_ENVIRONMENT: development
+
+services:
+  web:
+    build:
+      target: development
+    # The Node image has no wget.
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:8080/').then((r) => process.exit(r.ok ? 0 : 1))"]
+    volumes:
+      - ./apps/web/src:/app/apps/web/src
+      - ./apps/web/public:/app/apps/web/public
+
+  api:
+    <<: *api-develop
+    volumes:
+      - ./services/api/src:/app/services/api/src:ro
+
+  worker:
+    <<: *api-develop
+    volumes:
+      - ./services/api/src:/app/services/api/src:ro
+
+  migrate:
+    <<: *api-develop
+    volumes:
+      - ./services/api/src:/app/services/api/src:ro
+      - ./services/api/migrations:/app/services/api/migrations:ro
+
+  mock-printer:
+    profiles: !reset []

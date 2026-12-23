@@ -1,0 +1,198 @@
+"""One error format: RFC 9457 ``application/problem+json`` with a stable ``code``."""
+
+import logging
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from starlette.exceptions import HTTPException
+
+from filamentry.core.correlation import current_correlation_id
+
+logger = logging.getLogger(__name__)
+
+PROBLEM_MEDIA_TYPE = "application/problem+json"
+
+
+class FieldProblem(BaseModel):
+    field: str
+    message: str
+
+
+class Problem(BaseModel):
+    """What every failed request returns. ``detail`` is a sentence the owner can act on."""
+
+    type: str = "about:blank"
+    title: str
+    status: int
+    code: str
+    detail: str
+    correlation_id: str | None = None
+    errors: list[FieldProblem] = []
+    context: dict[str, Any] = {}
+
+
+class DomainError(Exception):
+    """Base for expected failures. Services raise these; routes never build error responses."""
+
+    status = 400
+    code = "invalid_request"
+    title = "The request could not be processed"
+
+    def __init__(
+        self,
+        detail: str,
+        *,
+        code: str | None = None,
+        errors: Sequence[FieldProblem] = (),
+        context: Mapping[str, Any] | None = None,
+    ) -> None:
+        super().__init__(detail)
+        self.detail = detail
+        self.code = code or type(self).code
+        self.errors = list(errors)
+        self.context = dict(context or {})
+
+
+class NotFoundError(DomainError):
+    status = 404
+    code = "not_found"
+    title = "Not found"
+
+
+class ConflictError(DomainError):
+    status = 409
+    code = "conflict"
+    title = "This conflicts with the current state"
+
+
+class InvalidInputError(DomainError):
+    status = 422
+    code = "invalid_input"
+    title = "Some values are not valid"
+
+
+class NotSignedInError(DomainError):
+    status = 401
+    code = "not_signed_in"
+    title = "Sign in first"
+
+
+class ForbiddenError(DomainError):
+    status = 403
+    code = "forbidden"
+    title = "Not allowed"
+
+
+class TooManyRequestsError(DomainError):
+    status = 429
+    code = "too_many_requests"
+    title = "Too many attempts"
+
+
+class PayloadTooLargeError(DomainError):
+    status = 413
+    code = "too_large"
+    title = "Too large"
+
+
+class ServiceUnavailableError(DomainError):
+    status = 503
+    code = "unavailable"
+    title = "Not available right now"
+
+
+# Documented on every route, so the generated client knows the error shape.
+PROBLEM_RESPONSES: dict[int | str, dict[str, Any]] = {
+    "default": {"model": Problem, "description": "Any failure"},
+}
+
+
+def problem_response(problem: Problem, headers: Mapping[str, str] | None = None) -> JSONResponse:
+    return JSONResponse(
+        problem.model_dump(mode="json"),
+        status_code=problem.status,
+        media_type=PROBLEM_MEDIA_TYPE,
+        headers=dict(headers or {}),
+    )
+
+
+async def _handle_domain_error(_: Request, error: Exception) -> JSONResponse:
+    assert isinstance(error, DomainError)  # noqa: S101 - registered for this type only
+
+    return problem_response(
+        Problem(
+            title=error.title,
+            status=error.status,
+            code=error.code,
+            detail=error.detail,
+            correlation_id=current_correlation_id(),
+            errors=error.errors,
+            context=error.context,
+        )
+    )
+
+
+async def _handle_validation_error(_: Request, error: Exception) -> JSONResponse:
+    assert isinstance(error, RequestValidationError)  # noqa: S101 - registered for this type only
+
+    # The submitted value is left out on purpose: it may be a password.
+    errors = [
+        FieldProblem(
+            field=".".join(str(part) for part in item["loc"] if part != "body"),
+            message=item["msg"],
+        )
+        for item in error.errors()
+    ]
+
+    return problem_response(
+        Problem(
+            title=InvalidInputError.title,
+            status=422,
+            code=InvalidInputError.code,
+            detail="Check the highlighted values and try again.",
+            correlation_id=current_correlation_id(),
+            errors=errors,
+        )
+    )
+
+
+async def _handle_http_exception(_: Request, error: Exception) -> JSONResponse:
+    assert isinstance(error, HTTPException)  # noqa: S101 - registered for this type only
+
+    codes = {404: "not_found", 405: "method_not_allowed"}
+
+    return problem_response(
+        Problem(
+            title=str(error.detail),
+            status=error.status_code,
+            code=codes.get(error.status_code, "http_error"),
+            detail=str(error.detail),
+            correlation_id=current_correlation_id(),
+        ),
+        headers=error.headers,
+    )
+
+
+async def _handle_unexpected_error(_: Request, error: Exception) -> JSONResponse:
+    logger.error("Unhandled error", exc_info=error)
+
+    return problem_response(
+        Problem(
+            title="Something went wrong",
+            status=500,
+            code="internal_error",
+            detail="The app hit an unexpected problem. Nothing was changed.",
+            correlation_id=current_correlation_id(),
+        )
+    )
+
+
+def install_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(DomainError, _handle_domain_error)
+    app.add_exception_handler(RequestValidationError, _handle_validation_error)
+    app.add_exception_handler(HTTPException, _handle_http_exception)
+    app.add_exception_handler(Exception, _handle_unexpected_error)

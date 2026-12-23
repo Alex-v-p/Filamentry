@@ -8,18 +8,93 @@ on:
   merge_group:
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   tooling-checks:
     name: Tooling checks
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
       - name: Hook and script tests
         run: node --test .claude/hooks/guard.test.mjs scripts/check-changed.test.mjs
       - name: Handover fixtures and replay
         run: |
           python3 docs/handover/fixtures/make_samples.py "$RUNNER_TEMP/samples"
           python3 docs/handover/mock/server.py --check
+
+  api-checks:
+    name: API checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      IMAGE: filamentry-api-check
+      COMPOSE: docker compose -p filamentry-ci-api --env-file .env.example
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the development image
+        run: docker build --target development -t "$IMAGE" -f services/api/Dockerfile .
+      - name: Format and lint
+        run: docker run --rm "$IMAGE" sh -c 'ruff format --check . && ruff check .'
+      - name: Types
+        run: docker run --rm "$IMAGE" mypy src tests
+      - name: One migration head
+        run: test "$(docker run --rm "$IMAGE" alembic heads | grep -c '(head)')" = 1
+      - name: API contract matches the committed file
+        run: |
+          docker run --name openapi "$IMAGE" python scripts/generate_openapi.py
+          docker cp openapi:/app/services/api/openapi/api-v1.json "$RUNNER_TEMP/api-v1.json"
+          diff -u services/api/openapi/api-v1.json "$RUNNER_TEMP/api-v1.json"
+      - name: Tests, with a disposable PostgreSQL
+        run: |
+          set -a; . ./.env.example; set +a
+          $COMPOSE up -d --wait postgres
+          docker run --rm --network filamentry-ci-api_default \
+            --env "FILAMENTRY_TEST_DATABASE_URL=postgresql+psycopg://$POSTGRES_USER:$POSTGRES_PASSWORD@postgres:5432/$POSTGRES_DB" \
+            "$IMAGE" pytest -q
+      - name: Remove the test database
+        if: always()
+        run: $COMPOSE down --volumes
+
+  web-checks:
+    name: Web checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the development image
+        run: docker build --target development -t filamentry-web-check -f apps/web/Dockerfile .
+      - name: Format, API types and production build
+        run: docker run --rm filamentry-web-check npm run check
+      - name: Tests
+        run: docker run --rm filamentry-web-check npm test
+
+  stack-checks:
+    name: Production stack starts
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE: docker compose -p filamentry-ci-stack --env-file .env.example -f compose.yaml -f compose.dev.yaml --profile demo
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compose files are valid
+        run: |
+          docker compose --env-file .env.example -f compose.yaml -f compose.lan.yaml config --quiet
+          docker compose --env-file .env.example -f compose.yaml -f compose.dev.yaml -f compose.develop.yaml config --quiet
+      - name: Start and wait until healthy
+        run: $COMPOSE up --build -d --wait --wait-timeout 300
+      - name: The web app and the API answer on one origin
+        run: |
+          curl --fail --silent --show-error http://127.0.0.1:4600/ | grep -q '<app-root>'
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:4600/api/v1/system/info)" = 401
+      - name: Show logs after a failure
+        if: failure()
+        run: $COMPOSE logs --tail 100
+      - name: Stop
+        if: always()
+        run: $COMPOSE down --volumes

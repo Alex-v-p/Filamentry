@@ -1,0 +1,71 @@
+"""alerts (owner: B9)
+
+Reserved for its module during the first build, so parallel work keeps one Alembic head. The owning
+slice fills it in. Once released it is frozen like any other revision.
+
+Revision ID: 0008_alerts
+Revises: 0007_printer
+"""
+
+import sqlalchemy as sa
+from alembic import op
+from sqlalchemy.dialects import postgresql
+
+revision = "0008_alerts"
+down_revision = "0007_printer"
+branch_labels = None
+depends_on = None
+
+
+def upgrade() -> None:
+    op.create_table(
+        "alerts_incidents",
+        sa.Column("incident_key", sa.String(), nullable=False),
+        sa.Column("category", sa.String(), nullable=False),
+        sa.Column("severity", sa.String(), nullable=False),
+        sa.Column("title", sa.String(), nullable=False),
+        sa.Column("detail", sa.Text(), nullable=False),
+        sa.Column("printer_id", sa.Uuid(), nullable=True),
+        sa.Column("attempt_id", sa.Uuid(), nullable=True),
+        sa.Column("simulated", sa.Boolean(), nullable=False),
+        sa.Column("first_observed_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("last_observed_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("resolved_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_alerts_incidents")),
+        sa.UniqueConstraint("incident_key", name=op.f("uq_alerts_incidents_incident_key")),
+    )
+    op.create_index(
+        op.f("ix_alerts_incidents_attempt_id"), "alerts_incidents", ["attempt_id"], unique=False
+    )
+    op.create_index(
+        op.f("ix_alerts_incidents_last_observed_at"),
+        "alerts_incidents",
+        ["last_observed_at"],
+        unique=False,
+    )
+    op.create_table(
+        "alerts_findings",
+        sa.Column("finding_key", sa.String(), nullable=False),
+        sa.Column("incident_id", sa.Uuid(), nullable=False),
+        sa.Column("detail", sa.Text(), nullable=False),
+        sa.Column("observed_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("evidence", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["incident_id"], ["alerts_incidents.id"], name=op.f("fk_alerts_findings_incident_id")
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_alerts_findings")),
+        sa.UniqueConstraint("finding_key", name=op.f("uq_alerts_findings_finding_key")),
+    )
+    op.create_index(
+        op.f("ix_alerts_findings_incident_id"), "alerts_findings", ["incident_id"], unique=False
+    )
+
+
+def downgrade() -> None:
+    op.drop_table("alerts_findings")
+    op.drop_table("alerts_incidents")

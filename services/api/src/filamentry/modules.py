@@ -1,0 +1,83 @@
+"""The feature modules, in one place.
+
+Every module has the same entry points, so a module can grow without touching this file:
+``routes.router``, ``jobs.register`` and ``models`` (imported here to fill the shared metadata).
+"""
+
+from fastapi import APIRouter
+
+from filamentry.activity import jobs as activity_jobs
+from filamentry.activity import models as activity_models
+from filamentry.activity import routes as activity_routes
+from filamentry.ai import jobs as ai_jobs
+from filamentry.ai import models as ai_models
+from filamentry.ai import routes as ai_routes
+from filamentry.alerts import jobs as alerts_jobs
+from filamentry.alerts import models as alerts_models
+from filamentry.alerts import routes as alerts_routes
+from filamentry.auth import jobs as auth_jobs
+from filamentry.auth import models as auth_models
+from filamentry.auth import routes as auth_routes
+from filamentry.core.jobs import JobRegistry
+from filamentry.imports import jobs as imports_jobs
+from filamentry.imports import models as imports_models
+from filamentry.imports import routes as imports_routes
+from filamentry.library import jobs as library_jobs
+from filamentry.library import models as library_models
+from filamentry.library import routes as library_routes
+from filamentry.planner import jobs as planner_jobs
+from filamentry.planner import models as planner_models
+from filamentry.planner import routes as planner_routes
+from filamentry.printer import jobs as printer_jobs
+from filamentry.printer import models as printer_models
+from filamentry.printer import routes as printer_routes
+from filamentry.spools import jobs as spools_jobs
+from filamentry.spools import models as spools_models
+from filamentry.spools import routes as spools_routes
+
+# The auth routes decide per route whether a session is needed; all others always need one.
+PUBLIC_ROUTERS: list[APIRouter] = [auth_routes.router]
+
+PROTECTED_ROUTERS: list[APIRouter] = [
+    activity_routes.router,
+    library_routes.router,
+    imports_routes.router,
+    spools_routes.router,
+    planner_routes.router,
+    printer_routes.router,
+    alerts_routes.router,
+    ai_routes.router,
+]
+
+MODEL_MODULES = [
+    activity_models,
+    ai_models,
+    alerts_models,
+    auth_models,
+    imports_models,
+    library_models,
+    planner_models,
+    printer_models,
+    spools_models,
+]
+
+_JOB_MODULES = [
+    activity_jobs,
+    ai_jobs,
+    alerts_jobs,
+    auth_jobs,
+    imports_jobs,
+    library_jobs,
+    planner_jobs,
+    printer_jobs,
+    spools_jobs,
+]
+
+
+def build_job_registry() -> JobRegistry:
+    registry = JobRegistry()
+
+    for module in _JOB_MODULES:
+        module.register(registry)
+
+    return registry

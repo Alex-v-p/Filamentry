@@ -1,6 +1,6 @@
 # Container-first development
 
-From the root, `./scripts/up-dev` starts the hot-reloading development stack; `docker compose --env-file .env up --build` starts the production-style stack. In a worktree use `npm run wt:up -- <name>`.
+From the root, `./scripts/up-dev` starts the hot-reloading development stack; `docker compose --env-file .env up --build` starts the production-style stack. In a worktree use `npm run wt:up -- <name>`. Add `--profile demo` to the production-style stack for the synthetic printer.
 
 | Activity | Where |
 | --- | --- |
@@ -21,3 +21,17 @@ From the root, `./scripts/up-dev` starts the hot-reloading development stack; `d
 - Example values live in `.env.example`; real credentials never enter Git or images. Locked dependencies, pinned images, health checks and graceful shutdown.
 
 Use a unique Compose project for tests and remove only what the current run created. If Docker is unavailable, report the blocked checks.
+
+## Commands inside a container
+
+Build the tooling image once (`docker build --target development -t filamentry-api-check -f services/api/Dockerfile .`), then mount the folder you want to change. Docker Desktop only shares folders under your home directory.
+
+```bash
+# Dependencies: edit pyproject.toml or package.json, then lock
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/services/api:/w" -w /w ghcr.io/astral-sh/uv:0.14.0-python3.14-trixie-slim uv lock
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/r" -w /r/apps/web node:24.24.0-trixie-slim npm install --package-lock-only
+
+# The API contract, then the web types
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/services/api:/app/services/api" filamentry-api-check python scripts/generate_openapi.py
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/services/api/openapi:/app/services/api/openapi:ro" -v "$PWD/apps/web/src:/app/apps/web/src" filamentry-web-check npm run api:generate
+```

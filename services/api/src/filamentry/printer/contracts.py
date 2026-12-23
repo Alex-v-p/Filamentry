@@ -1,0 +1,133 @@
+"""The read-only observer interface and what other modules may know about printers.
+
+There is deliberately no method, field or enum here that changes a printer. Adding one is out of
+bounds (``docs/handover/OWNER.md``), for the owner's routes, jobs, AI tools and providers alike.
+"""
+
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
+from typing import Protocol
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict
+
+from filamentry.core.quantities import Seconds, UtcInstant
+from filamentry.core.signals import Reading
+
+
+class Capability(StrEnum):
+    TELEMETRY = "telemetry"
+    TEMPERATURES = "temperatures"
+    PROGRESS = "progress"
+    ETA = "eta"
+    CHANNELS = "channels"
+    CAMERA = "camera"
+    JOB_TRANSITIONS = "job_transitions"
+    DEVICE_ALERTS = "device_alerts"
+
+
+class CapabilitySupport(StrEnum):
+    SUPPORTED = "supported"
+    UNVERIFIED = "unverified"
+    TEMPORARILY_MISSING = "temporarily_missing"
+    UNSUPPORTED = "unsupported"
+
+
+class PrinterStatus(StrEnum):
+    IDLE = "idle"
+    PREPARING = "preparing"
+    PRINTING = "printing"
+    PAUSED = "paused"
+    FINISHED = "finished"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    UNKNOWN = "unknown"
+
+
+class ProviderDescription(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    provider: str
+    display_name: str
+    verified_hardware: bool
+    simulated: bool
+    capabilities: dict[Capability, CapabilitySupport]
+
+
+class ObservedJob(BaseModel):
+    """A job as the printer names it. ``external_id`` is None when the printer has no stable ID."""
+
+    model_config = ConfigDict(frozen=True)
+
+    external_id: str | None
+    label: str | None
+    channels: tuple[int, ...] = ()
+    nominal_duration_s: Seconds | None = None
+
+
+class ObservedChannel(BaseModel):
+    """A channel report. It never proves which physical spool is loaded or what it weighs."""
+
+    model_config = ConfigDict(frozen=True)
+
+    channel: int
+    condition: str
+    label: str | None = None
+    colour_name: str | None = None
+    active: bool = False
+
+
+class PrinterObservation(BaseModel):
+    """One look at a printer. Repeating the same ``observation_key`` has no effect."""
+
+    model_config = ConfigDict(frozen=True)
+
+    observation_key: str
+    observed_at: UtcInstant
+    status: Reading[PrinterStatus]
+    job: ObservedJob | None
+    progress_pct: Reading[float]
+    remaining_s: Reading[int]
+    nozzle_c: Reading[float]
+    bed_c: Reading[float]
+    channels: Reading[tuple[ObservedChannel, ...]]
+    diagnostics: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class CameraFrame:
+    captured_at: datetime
+    received_at: datetime
+    media_type: str
+    data: bytes
+    # Same key, same picture: a frozen feed repeats it and must not count as a new frame.
+    frame_key: str
+    simulated: bool
+
+
+class PrinterObserver(Protocol):
+    """A provider plugin. It can look, never act."""
+
+    def describe(self) -> ProviderDescription: ...
+
+    def observe(self) -> PrinterObservation: ...
+
+    def fetch_frame(self) -> CameraFrame | None:
+        """The newest frame, or None while the camera gives none."""
+        ...
+
+    def close(self) -> None: ...
+
+
+@dataclass(frozen=True)
+class ActiveAttempt:
+    """The job on the bed right now, for detection and planning."""
+
+    attempt_id: UUID
+    printer_id: UUID
+    label: str | None
+    plate_id: UUID | None
+    revision_id: UUID | None
+    started_at: datetime | None
+    expected_finish_at: datetime | None

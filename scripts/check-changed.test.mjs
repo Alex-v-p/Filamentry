@@ -18,7 +18,7 @@ const args = process.argv.slice(2)
 const idFile = args[args.indexOf('--iidfile') + 1]
 
 if (args[0] === 'build') writeFileSync(idFile, 'sha256:synthetic')
-if (args.includes('pytest') && args.includes('-q') && args.some((item) => item.startsWith('tests/test_new'))) {
+if (args.includes('pytest') && args.includes('not postgres') && args.some((item) => item.startsWith('tests/test_new'))) {
   console.log(process.env.FAKE_PYTEST_OUTPUT)
   process.exit(Number(process.env.FAKE_PYTEST_STATUS))
 }
@@ -65,6 +65,31 @@ function runWithNewTest(service, { status, output }, ...options) {
   }
 }
 
+/** The planned commands for a throwaway repo. Files with null content were there before the change. */
+function dryRunWith(files) {
+  const directory = mkdtempSync(join(tmpdir(), 'check-changed-'))
+  const git = (...args) =>
+    spawnSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.test', ...args], { cwd: directory })
+  const writeAll = (entries) => {
+    for (const [file, content] of entries) {
+      mkdirSync(dirname(join(directory, file)), { recursive: true })
+      writeFileSync(join(directory, file), content ?? '')
+    }
+  }
+
+  try {
+    git('init', '--quiet')
+    writeAll(Object.entries(files).filter(([, content]) => content === null))
+    git('add', '.')
+    git('commit', '--quiet', '-m', 'base')
+    writeAll(Object.entries(files).filter(([, content]) => content !== null))
+
+    return spawnSync(process.execPath, [script, '--base', 'HEAD', '--dry-run'], { cwd: directory, encoding: 'utf8' }).stdout
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+}
+
 const pytestLine = (result) => result.stdout.split('\n').find((line) => /^ {2}\S+ +\S+ +pytest \(/.test(line)) ?? ''
 
 const ALL_DESELECTED = { status: 5, output: '7 deselected in 0.42s' }
@@ -97,4 +122,17 @@ test('a file without any test still fails the check', () => {
 
   assert.equal(result.status, 1)
   assert.match(pytestLine(result), /FAIL/)
+})
+
+test('a changed feature module selects the tests of its package, a core module its own', () => {
+  const plan = dryRunWith({
+    'services/api/src/filamentry/library/storage.py': '',
+    'services/api/src/filamentry/core/jobs.py': '',
+    'services/api/tests/test_library_search.py': null,
+    'services/api/tests/test_jobs.py': null,
+    'services/api/tests/test_spools.py': null,
+  })
+  const pytest = plan.split('\n').find((line) => line.includes('pytest -q -m not postgres'))
+
+  assert.match(pytest, /tests\/test_jobs\.py tests\/test_library_search\.py$/)
 })
