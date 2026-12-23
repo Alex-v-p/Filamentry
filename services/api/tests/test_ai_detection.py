@@ -236,7 +236,7 @@ def test_a_finding_and_its_dismissal_change_no_print_or_spool(
 
     for module in (printer_service, spools_service):
         for name, value in vars(module).items():
-            reads = name in ("active_attempts", "latest_frame")
+            reads = name in ("active_attempts", "latest_frame", "last_status_at")
 
             if inspect.isfunction(value) and value.__module__ == module.__name__ and not reads:
                 monkeypatch.setattr(module, name, forbidden)
