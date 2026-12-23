@@ -124,11 +124,16 @@ type JobHandler = Callable[[JobContext, dict[str, Any]], None]
 
 @dataclass(frozen=True)
 class LoopTask:
-    """Frequent housekeeping, such as reading the printer. One worker at a time runs it."""
+    """Frequent housekeeping, such as reading the printer. One worker at a time runs it.
+
+    A round that takes longer than ``max_run_s`` counts as hung and restarts the worker, so give
+    outside calls a shorter timeout and slow rounds, such as a folder scan, a higher limit.
+    """
 
     name: str
     interval_s: float
     run: Callable[[sessionmaker[Session]], None]
+    max_run_s: float = 120
 
 
 @dataclass
@@ -193,7 +198,10 @@ def enqueue(
         return created
 
     waiting = session.execute(
-        select(Job.id).where(Job.dedupe_key == dedupe_key, Job.status == JobStatus.QUEUED)
+        select(Job.id)
+        .where(Job.dedupe_key == dedupe_key, Job.status == JobStatus.QUEUED)
+        # Locked until this transaction ends, so the job cannot start before our data is stored.
+        .with_for_update()
     ).scalar_one_or_none()
 
     # The waiting job was started between the two statements, so a follow-up has room again.
@@ -357,8 +365,14 @@ def _requeue(
         )
 
 
-def _describe(error: Exception) -> str:
-    return f"{type(error).__name__}: {error}"[:2000]
+def _error_text(text: str) -> str:
+    """PostgreSQL text cannot hold a NUL character, which damaged files do bring along."""
+    return text.replace("\x00", "")[:2000]
+
+
+def _describe_unexpected(error: Exception) -> str:
+    """No message: it may quote private data. The log has the details under the correlation ID."""
+    return f"Unexpected problem ({type(error).__name__}). The worker log has the details."
 
 
 def run_next_job(
@@ -383,18 +397,18 @@ def run_next_job(
         except JobReleased:
             _requeue(factory, claimed, error=None, run_after=utc_now(), counts_as_attempt=False)
         except PermanentJobError as error:
-            _finish(factory, claimed, JobStatus.FAILED, error=str(error))
+            _finish(factory, claimed, JobStatus.FAILED, error=_error_text(str(error)))
         except Exception as error:
             logger.exception("Job %s (%s) failed", claimed.id, claimed.kind)
 
             if claimed.attempt >= claimed.max_attempts:
-                _finish(factory, claimed, JobStatus.FAILED, error=_describe(error))
+                _finish(factory, claimed, JobStatus.FAILED, error=_describe_unexpected(error))
             else:
                 delay = timedelta(seconds=RETRY_BASE_S * 4 ** (claimed.attempt - 1))
                 _requeue(
                     factory,
                     claimed,
-                    error=_describe(error),
+                    error=_describe_unexpected(error),
                     run_after=utc_now() + delay,
                     counts_as_attempt=True,
                 )

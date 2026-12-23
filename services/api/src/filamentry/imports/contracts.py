@@ -34,6 +34,8 @@ class PlateContent:
 
     revision_id: UUID
     copies: int
+    # Which material channels this part uses. None: not known for this file.
+    channels: tuple[int, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -49,6 +51,10 @@ class PlateRequirement:
     contents: tuple[PlateContent, ...]
     # Objects in the file that are not linked to a part yet. They are never guessed silently.
     unassigned_objects: tuple[str, ...]
+    # False for a hand-made plate or a file without objects: "contents not set", never "empty".
+    contents_known: bool
+    # Contains a revision that is no longer in use. A project can still allow it (planner).
+    holds_older_version: bool
     slicer_plate_id: str  # as the slicer wrote it, leading zeros included
     name: str
     channels: tuple[ChannelRequirement, ...]

@@ -19,6 +19,12 @@ class FitResult(StrEnum):
     FAILED = "failed"
 
 
+class PartKind(StrEnum):
+    NEEDED = "needed"
+    OPTIONAL = "optional"
+    TEST = "test"  # a test print: never counts towards a finished model, but can hold a fit gate
+
+
 class FileRole(StrEnum):
     MODEL = "model"  # STL or 3MF: parsed for geometry, plates and previews
     CAD_SOURCE = "cad_source"
@@ -81,7 +87,7 @@ class NewPart:
     model_id: UUID
     name: str | None
     quantity: int = 1  # how many one finished model needs
-    optional: bool = False
+    kind: PartKind = PartKind.NEEDED
 
 
 @dataclass(frozen=True)
@@ -141,7 +147,7 @@ class PartInfo:
     model_id: UUID
     name: str | None
     quantity: int
-    optional: bool
+    kind: PartKind
     best_revision: RevisionRef | None
 
 
@@ -149,7 +155,7 @@ class PartInfo:
 class PrintFact:
     """A finished attempt of one revision, reported by the printer module.
 
-    One per attempt and revision: a plate can hold parts of several models. A repeat updates it.
+    One per attempt and revision: a plate can hold parts of several models.
     ``grams`` is what this revision used, or None when a shared plate has only a total, which is
     then given in ``plate_grams``.
     """
@@ -157,6 +163,8 @@ class PrintFact:
     attempt_id: UUID
     revision_id: UUID
     outcome: PrintOutcome
+    # Copies that are neither good nor failed have not been checked.
+    copies: int | None
     copies_good: int | None
     copies_failed: int | None
     finished_at: datetime | None
@@ -234,7 +242,7 @@ class PartContext:
     part_id: UUID
     name: str | None
     quantity: int
-    optional: bool
+    kind: PartKind
     revisions: tuple[RevisionContext, ...]
 
 

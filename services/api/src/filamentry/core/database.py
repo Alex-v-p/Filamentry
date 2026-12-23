@@ -62,8 +62,9 @@ class Base(DeclarativeBase):
     type_annotation_map = {  # noqa: RUF012 - SQLAlchemy reads this as a plain class attribute
         datetime: UtcDateTime,
         Decimal: GRAMS,
-        dict[str, Any]: JSONB,
-        list[str]: JSONB,
+        # none_as_null: an unknown value is SQL NULL, not the JSON word null.
+        dict[str, Any]: JSONB(none_as_null=True),
+        list[str]: JSONB(none_as_null=True),
     }
 
 
@@ -98,6 +99,8 @@ def get_engine() -> Engine:
     return create_engine(
         get_settings().database_url.get_secret_value(),
         pool_pre_ping=True,
+        # Errors would otherwise quote values, such as a prompt or a token hash, in the logs.
+        hide_parameters=True,
         pool_size=10,
         max_overflow=10,
     )
