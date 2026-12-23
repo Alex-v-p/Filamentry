@@ -31,7 +31,12 @@ class JudgedPrint:
     came_off: tuple[UsedStretch, ...]
     # Confirmed use of which nobody knows how much the anchor already contains.
     unsplit_g: Decimal
-    grams_unknown: bool
+    # Confirmed as "Don't know yet", and not already in the anchor.
+    unknown_use: tuple[UsedStretch, ...]
+
+    @property
+    def grams_unknown(self) -> bool:
+        return bool(self.unknown_use)
 
     @property
     def is_unconfirmed(self) -> bool:
@@ -39,8 +44,18 @@ class JudgedPrint:
 
     @property
     def is_settled(self) -> bool:
-        """Its reservation ends: everything that came off after the anchor has a number."""
+        """Everything that came off after the anchor has a number."""
         return not self.is_unconfirmed and not self.grams_unknown
+
+    def still_reserves(self, channel: int | None) -> bool:
+        """Whether what was reserved for this colour is still held."""
+        if self.is_unconfirmed:
+            return True
+
+        return any(
+            not stretch.reservation_ended and _may_be_same_colour(stretch.channel, channel)
+            for stretch in self.unknown_use
+        )
 
     @property
     def is_in_anchor(self) -> bool:
@@ -77,10 +92,16 @@ def judge(on_spool: PrintOnSpool, anchor: Anchor | None) -> JudgedPrint:
         unsplit_g=total_grams(
             stretch.grams for stretch, order in used if order == Order.AROUND_ANCHOR
         ),
-        grams_unknown=any(
-            stretch.grams is None and order != Order.BEFORE_ANCHOR for stretch, order in used
+        unknown_use=tuple(
+            stretch
+            for stretch, order in used
+            if stretch.grams is None and order != Order.BEFORE_ANCHOR
         ),
     )
+
+
+def _may_be_same_colour(one: int | None, other: int | None) -> bool:
+    return one is None or other is None or one == other
 
 
 def _order(began_at: datetime | None, ended_at: datetime | None, anchor: Anchor | None) -> Order:

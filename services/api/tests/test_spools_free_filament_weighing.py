@@ -7,6 +7,7 @@ import pytest
 
 from filamentry.spools.free_filament_types import (
     AmountCertainty,
+    Anchor,
     FreeUnknownUntil,
     HoldPhase,
     PrintOnSpool,
@@ -65,13 +66,32 @@ def test_a_weighing_after_the_print_frees_the_spool(anchor) -> None:  # type: ig
 
 
 def test_a_weighing_whose_order_is_unknown_leaves_the_old_amount_as_the_most() -> None:
-    not_sure = running(has_uncounted_weighing=True)
+    not_sure = running(uncounted_weighing_at=WEIGHED_DURING)
 
     answer = free(BLACK_A, not_sure)
 
     assert answer.certainty == AmountCertainty.AT_MOST
     assert (answer.net_g, answer.free_g, answer.new_plates_g) == figures(192, 18, 0)
     assert free(SpoolFacts(None), not_sure).certainty == AmountCertainty.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    ("saved_at", "certainty"),
+    [
+        pytest.param("18:15", AmountCertainty.MEASURED, id="answers the question"),
+        pytest.param("18:10", AmountCertainty.AT_MOST, id="was there already"),
+    ],
+)
+def test_a_weighing_before_the_start_against_one_that_is_not_counted(
+    saved_at: str, certainty: AmountCertainty
+) -> None:
+    """ "I'm not sure" was saved at 18:12; 190 g "Before the print started" after or before it."""
+    not_sure = running(uncounted_weighing_at=WEIGHED_DURING)
+    before_start = Anchor(g("190"), placed_at=STARTED, read_at=at(saved_at))
+
+    answer = free(replace(BLACK_A, anchor=before_start), not_sure)
+
+    assert (answer.certainty, answer.net_g, answer.new_plates_g) == figures(certainty, 190, 0)
 
 
 @pytest.mark.parametrize(
@@ -123,6 +143,16 @@ def test_a_reservation_already_in_the_weighing_stays_listed_but_no_longer_counts
     assert answer.free_g == answer.new_plates_g == 114
     assert answer.expected_left_g == 114
     assert [hold.counts for hold in answer.holds] == [False]
+
+
+def test_weighed_empty_during_a_print_of_the_plan_expects_nothing_yet() -> None:
+    """Nothing is free for sure, but what is short depends on what this print still needs."""
+    spool = reweighed(printing_plate(BLACK_A, "Plate 01"), "0", WEIGHED_DURING)
+
+    answer = free(spool, running(PLATE_PRINT, is_estimated=True))
+
+    assert (answer.free_g, answer.new_plates_g, answer.short_g) == figures(0, 0, 147)
+    assert answer.expected_left_g is None
 
 
 # --- An end nobody saw --------------------------------------------------------------------------

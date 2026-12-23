@@ -1,5 +1,6 @@
 """What always holds for free filament, over every combination of weighing, use and hold."""
 
+from dataclasses import replace
 from decimal import Decimal
 from itertools import permutations, product
 
@@ -54,12 +55,14 @@ USES = (
     (total(None),),
     split("4", "5.375"),
     split(None, "5"),
+    (total("9.5", channel=1), total(None, channel=2)),
+    (replace(total(None), reservation_ended=True),),
 )
 SHAPES: tuple[dict[str, object], ...] = (
     {},
     {"is_estimated": True},
     {"is_estimated": True, "estimates": (estimate("27", "21.54", 2),)},
-    {"has_uncounted_weighing": True},
+    {"uncounted_weighing_at": WEIGHED_DURING},
 )
 
 

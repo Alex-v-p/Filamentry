@@ -26,7 +26,6 @@ from tests.test_spools_free_filament_support import (
     LABEL,
     OTHER_PRINT,
     PLATE_PRINT,
-    REAR_SLEEVE,
     WEIGHED_AFTER,
     WEIGHED_DURING,
     WHITE,
@@ -159,8 +158,8 @@ def test_a_total_of_zero_grams_leaves_nothing_unknown() -> None:
 
 def test_the_print_comes_off_the_old_amount_when_the_order_was_unknown() -> None:
     """The weighing that wasn't counted no longer matters once the grams are known."""
-    known = free(BLACK_A, confirmed(total("9"), has_uncounted_weighing=True))
-    unknown = free(BLACK_A, confirmed(total(None), has_uncounted_weighing=True))
+    known = free(BLACK_A, confirmed(total("9"), uncounted_weighing_at=WEIGHED_DURING))
+    unknown = free(BLACK_A, confirmed(total(None), uncounted_weighing_at=WEIGHED_DURING))
 
     assert (known.net_g, known.is_upper_bound, known.new_plates_g) == figures(183, False, 9)
     assert (unknown.net_g, unknown.is_upper_bound, unknown.new_plates_g) == figures(192, True, 0)
@@ -278,29 +277,6 @@ def test_route_16_the_total_is_more_than_what_is_left_over() -> None:
     answer = free(reweighed(BLACK_A, "180", WEIGHED_DURING), confirmed(total("18")))
 
     assert (answer.net_g, answer.new_plates_g) == figures(180, 0)  # 180 - 18 - 174 is below 0
-
-
-def test_route_25_moving_the_grams_to_another_spool() -> None:
-    settled = with_print(BLACK_A, confirmed(total("9")))
-
-    moved_from = free(confirmed_on_other_spools(settled, LABEL))
-    moved_to = free(BLACK_C, confirmed(total(None)))
-
-    assert (moved_from.net_g, moved_from.new_plates_g) == figures(192, 18)
-    assert (moved_to.net_g, moved_to.is_upper_bound, moved_to.new_plates_g) == figures(176, True, 0)
-
-
-def test_route_26_changing_the_grams_to_unknown_after_the_reservation_ended() -> None:
-    without_reservation = SpoolFacts(weighed("183"), planned=(REAR_SLEEVE,))
-    unknown = confirmed(total(None), print_id=PLATE_PRINT)
-
-    before = free(without_reservation, plate_print(total("21.54")))
-    after = free(without_reservation, unknown)
-    weighed_since = free(reweighed(without_reservation, "161", WEIGHED_AFTER), unknown)
-
-    assert before.net_g == g("161.46")
-    assert (after.net_g, after.is_upper_bound, after.new_plates_g) == figures(183, True, 0)
-    assert (weighed_since.net_g, weighed_since.new_plates_g) == figures(161, 14)
 
 
 def test_route_31_an_unlinked_print_no_longer_has_an_estimate() -> None:

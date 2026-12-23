@@ -1,8 +1,8 @@
 """What goes in and out of the rule for free filament. The rule itself is in ``free_filament``.
 
 Everything is about one spool. Grams are exact and None always means unknown. A print stands here
-once per spool, however many colours it takes from it, because what a print holds and what frees
-it is decided per spool.
+once per spool, however many colours it takes from it, because whether new plates can use the
+spool is decided per spool. A reservation is for one colour, and ends when that colour is settled.
 """
 
 from dataclasses import dataclass
@@ -75,8 +75,8 @@ class LinkedEstimate:
 class UsedStretch:
     """Filament that left the spool between two moments, as confirmed by the owner.
 
-    A print usually has one. When the part after a weighing is known it has two, meeting at that
-    weighing. ``grams`` None: "Don't know yet". A moment that is None is unknown.
+    A print usually has one per colour. When the part after a weighing is known it has two, meeting
+    at that weighing. ``grams`` None: "Don't know yet". A moment that is None is unknown.
     """
 
     grams: Decimal | None
@@ -84,6 +84,12 @@ class UsedStretch:
     ended_at: datetime | None
     is_estimate: bool = False  # accepted from the slicer, not measured or typed
     waste_missing: bool = False
+    # The colour, as in ``PlannedHold`` and ``LinkedEstimate``. None: every colour of the print.
+    channel: int | None = None
+    # Only matters for unknown grams. True: an earlier confirmation, not undone since, had settled
+    # this colour on this spool, so its reservation ended and doesn't come back. Whoever reads the
+    # facts from the history sets it; ``with_print`` sets it for a correction it is asked about.
+    reservation_ended: bool = False
 
 
 @dataclass(frozen=True)
@@ -117,8 +123,9 @@ class PrintOnSpool:
     # The owner's answer "After it ended" to the weighing that is now the anchor: its place.
     # It counts for this spool only.
     said_ended_before: datetime | None = None
-    # A weighing during this print is kept but not counted, because its order wasn't known.
-    has_uncounted_weighing: bool = False
+    # When the last weighing was saved that is kept but not counted, because the owner wasn't sure
+    # if this print had started. A counted weighing saved after it answers the question.
+    uncounted_weighing_at: datetime | None = None
 
     def __post_init__(self) -> None:
         if self.used is None:

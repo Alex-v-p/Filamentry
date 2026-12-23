@@ -26,7 +26,7 @@ def list_holds(spool: SpoolFacts, prints: list[JudgedPrint]) -> tuple[Hold, ...]
     for planned in spool.planned:
         judged = None if planned.print_id is None else judged_by_id.get(planned.print_id)
 
-        if judged is None or not judged.is_settled:
+        if judged is None or judged.still_reserves(planned.channel):
             holds.append(_reservation_hold(planned, judged))
 
     for judged in prints:
@@ -92,6 +92,7 @@ def _print_holds(judged: JudgedPrint, reservations: list[PlannedHold]) -> list[H
             waste_missing=estimate.waste_missing,
         )
         for estimate in estimates
+        if judged.still_reserves(estimate.channel)
     ]
 
     # An amount that turns out to be missing holds the whole spool, never nothing.

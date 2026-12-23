@@ -146,6 +146,15 @@ def test_a_probably_empty_spool_is_short_for_all_its_plates() -> None:
     assert answer.expected_left_g is None
 
 
+def test_a_spool_weighed_as_empty_is_short_by_a_known_amount() -> None:
+    """0 g that was weighed isn't "Probably empty": 0 - 135.23 is shown as "136 g short"."""
+    answer = free(SpoolFacts(weighed("0"), planned=(PLATE_06,)))
+
+    assert answer.certainty == AmountCertainty.MEASURED
+    assert (answer.short_g, answer.free_g) == figures(150, 0)
+    assert answer.expected_left_g == g("-135.23")
+
+
 def test_filament_added_to_an_amount_below_zero() -> None:
     added = Change(g("100"), at("13:00"))
 

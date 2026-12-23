@@ -60,12 +60,17 @@ def what_is_free(
 
     if amount.net_g is not None:
         available_g = max(amount.net_g, ZERO)
-        free_unknown_until = _free_unknown_until(prints, holds) if available_g > 0 else None
+        unknown_until = _free_unknown_until(prints, holds)
+
+        # Of an empty spool it is known that nothing is free, whatever its prints took.
+        free_unknown_until = unknown_until if available_g > 0 else None
         free_g = None if free_unknown_until else max(available_g - reserved_g, ZERO)
 
         new_plates_g = _for_new_plates(available_g - reserved_g, holds)
         short_g = _short(available_g, counting, prints)
-        expected_left_g = _expected_left(amount.net_g, counting, free_unknown_until)
+
+        if amount.certainty != AmountCertainty.PROBABLY_EMPTY and unknown_until is None:
+            expected_left_g = amount.net_g - total_grams(hold.estimate_g for hold in counting)
 
     takes_unknown_amount = any(hold.grams is None for hold in holds)
 
@@ -92,10 +97,43 @@ def what_is_free(
 
 
 def with_print(spool: SpoolFacts, on_spool: PrintOnSpool) -> SpoolFacts:
-    """The spool with this version of the print: confirmed, corrected, or open again."""
+    """The spool with this version of the print: confirmed, corrected, or open again.
+
+    Correcting known grams to "Don't know yet" doesn't bring the reservation back; opening the
+    print again (``used`` None) does.
+
+    The reservations of the print's plate are found by ``PlannedHold.print_id``. For a print that
+    is being logged by hand or linked to a plate, set that ID on them first; otherwise the plate
+    still counts as planned, on top of the grams that came off.
+    """
     others = tuple(known for known in spool.prints if known.print_id != on_spool.print_id)
+    earlier = next((known for known in spool.prints if known.print_id == on_spool.print_id), None)
+
+    if earlier is not None:
+        on_spool = _keep_reservations_ended(judge(earlier, spool.anchor), on_spool)
 
     return replace(spool, prints=(*others, on_spool))
+
+
+def _keep_reservations_ended(earlier: JudgedPrint, corrected: PrintOnSpool) -> PrintOnSpool:
+    if earlier.on_spool.used is None or corrected.used is None:
+        return corrected
+
+    # A line that was already unknown stays as it was: only a later weighing may have settled it,
+    # and undoing that weighing brings its reservation back.
+    unchanged = earlier.on_spool.used
+
+    return replace(
+        corrected,
+        used=tuple(
+            replace(stretch, reservation_ended=True)
+            if stretch.grams is None
+            and stretch not in unchanged
+            and not earlier.still_reserves(stretch.channel)
+            else stretch
+            for stretch in corrected.used
+        ),
+    )
 
 
 def confirmed_on_other_spools(spool: SpoolFacts, print_id: UUID) -> SpoolFacts:
@@ -136,7 +174,7 @@ def _work_out_amount(
         + total_grams(change.grams for change in changes)
         - total_grams(stretch.grams for stretch in came_off)
     )
-    is_upper_bound = any(_makes_upper_bound(judged) for judged in prints)
+    is_upper_bound = any(_makes_upper_bound(judged, anchor) for judged in prints)
     estimated_since_g = total_grams(stretch.grams for stretch in estimates)
 
     if net_g <= 0 and not _was_entered_as_empty(anchor, changes, came_off):
@@ -161,10 +199,14 @@ def _work_out_amount(
     )
 
 
-def _makes_upper_bound(judged: JudgedPrint) -> bool:
+def _makes_upper_bound(judged: JudgedPrint, anchor: Anchor) -> bool:
     """A print that simply runs doesn't: the owner knows that its filament still has to come off."""
+    uncounted_at = judged.on_spool.uncounted_weighing_at
     order_was_unclear = (
-        judged.on_spool.has_uncounted_weighing and judged.is_unconfirmed and not judged.is_in_anchor
+        uncounted_at is not None
+        and uncounted_at >= anchor.read_at
+        and judged.is_unconfirmed
+        and not judged.is_in_anchor
     )
 
     return (
@@ -228,12 +270,3 @@ def _short(available_g: Decimal, counting: list[Hold], prints: list[JudgedPrint]
     needed_g = total_grams(hold.grams for hold in counting if hold.print_id not in partly_used)
 
     return max(needed_g - available_g, ZERO)
-
-
-def _expected_left(
-    net_g: Decimal, counting: list[Hold], free_unknown_until: FreeUnknownUntil | None
-) -> Decimal | None:
-    if net_g <= 0 or free_unknown_until is not None:
-        return None
-
-    return net_g - total_grams(hold.estimate_g for hold in counting)

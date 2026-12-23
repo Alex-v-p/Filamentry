@@ -99,9 +99,13 @@ def confirmed(*used: UsedStretch, print_id: UUID = LABEL, **facts: object) -> Pr
     return ended(print_id, used=used, **facts)
 
 
-def total(grams: str | None, *, is_estimate: bool = False) -> UsedStretch:
-    """The use of the whole print. None: "Don't know yet"."""
-    return UsedStretch(None if grams is None else g(grams), STARTED, ENDED, is_estimate)
+def total(
+    grams: str | None, *, is_estimate: bool = False, channel: int | None = None
+) -> UsedStretch:
+    """The use of the whole print, or of one colour of it. None: "Don't know yet"."""
+    used_g = None if grams is None else g(grams)
+
+    return UsedStretch(used_g, STARTED, ENDED, is_estimate, channel=channel)
 
 
 def split(
