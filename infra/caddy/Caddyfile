@@ -18,6 +18,11 @@
 	}
 
 	handle /api/* {
+		# A little above the API's own limit, so the API normally gives the readable answer.
+		request_body {
+			max_size {$FILAMENTRY_PROXY_MAX_BODY:1200MB}
+		}
+
 		reverse_proxy api:8000 {
 			# Live camera and progress streams must not be buffered.
 			flush_interval -1

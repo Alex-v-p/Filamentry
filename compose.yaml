@@ -43,6 +43,8 @@ services:
       context: .
       dockerfile: apps/web/Dockerfile
       target: production
+    environment:
+      FILAMENTRY_PROXY_MAX_BODY: ${FILAMENTRY_PROXY_MAX_BODY:-1200MB}
     depends_on:
       api:
         condition: service_healthy
