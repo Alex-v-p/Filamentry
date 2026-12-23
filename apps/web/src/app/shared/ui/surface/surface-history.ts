@@ -87,12 +87,15 @@ export class SurfaceHistory {
         this.pageNumber.remember();
         this.alignSoon();
       } else if (event instanceof NavigationCancel || event instanceof NavigationError) {
-        const isRedirect =
-          event instanceof NavigationCancel && event.code === NavigationCancellationCode.Redirect;
+        // The router takes no step back when another navigation takes over.
+        const isTakenOver =
+          event instanceof NavigationCancel &&
+          (event.code === NavigationCancellationCode.Redirect ||
+            event.code === NavigationCancellationCode.SupersededByNewNavigation);
 
         this.takeEntryBack();
 
-        if (!isRedirect && this.pageNumber.isReturning()) {
+        if (!isTakenOver && this.pageNumber.isReturning()) {
           this.expectStep(0);
         }
 

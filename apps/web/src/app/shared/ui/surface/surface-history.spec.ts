@@ -234,6 +234,32 @@ describe('Back', () => {
     await back();
     expect(location.path()).toBe('/spools');
   });
+
+  it('works right away after a Back that another navigation overtook', async () => {
+    const { open, back, router, location } = await onLibrary({ phone: true });
+
+    router.resetConfig(
+      router.config.map((route) =>
+        route.path === 'spools'
+          ? {
+              path: 'spools',
+              canActivate: [() => new Promise<boolean>(() => undefined)],
+              component: TestPage,
+            }
+          : route,
+      ),
+    );
+    await back();
+
+    // Waiting for a step that never comes would stop this navigation and start it again.
+    await expect(router.navigateByUrl('/settings')).resolves.toBe(true);
+    await settle();
+    await open('drawer');
+    await back();
+
+    expect(openPanes()).toHaveLength(0);
+    expect(location.path()).toBe('/settings');
+  });
 });
 
 describe('a page that fails to load', () => {
