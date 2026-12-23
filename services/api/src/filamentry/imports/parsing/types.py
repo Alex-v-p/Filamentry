@@ -53,12 +53,24 @@ class ParsedChannel(BaseModel):
     metres: Decimal | None = None
 
 
+class ParsedPlacement(BaseModel):
+    """Copies of one object on a plate."""
+
+    model_config = ConfigDict(frozen=True)
+
+    object_key: str
+    copies: int
+
+
 class ParsedPlate(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     slicer_plate_id: str
     name: str | None = None
     object_names: tuple[str, ...] = ()
+    # Empty with ``objects_known`` False: the file does not say what is on the plate.
+    placements: tuple[ParsedPlacement, ...] = ()
+    objects_known: bool = False
     # False in a sliced export that lists the plate without holding its slice: "not in this file".
     has_slice: bool = False
     channels: tuple[ParsedChannel, ...] = ()
@@ -87,11 +99,30 @@ class ParsedGeometry(BaseModel):
     fingerprint: str
 
 
+class ParsedObject(BaseModel):
+    """One separately placed object: the starting point for proposing a part."""
+
+    model_config = ConfigDict(frozen=True)
+
+    key: str  # stable within the file
+    name: str | None
+    # Same rule as the file's fingerprint, for this object alone, before its plate position.
+    # Equal shapes therefore count as copies, and a changed shape is found after a new import.
+    fingerprint: str
+    size_x: Decimal
+    size_y: Decimal
+    size_z: Decimal
+    triangle_count: int
+    preview_nodes: tuple[str, ...] = ()  # its node names in the preview mesh
+    thumbnail_file: str | None = None
+
+
 class ParsedFile(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     kind: ImportKind
     geometry: ParsedGeometry | None = None
+    objects: tuple[ParsedObject, ...] = ()
     plates: tuple[ParsedPlate, ...] = ()
     printer_model: str | None = None
     nozzle_mm: Decimal | None = None

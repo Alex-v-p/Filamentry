@@ -61,7 +61,7 @@ planner → imports, spools, library, printer, alerts
 ai      → every module's service functions          alerts → (nobody)
 ```
 
-The library learns about prints because `printer` reports them (`library.service.record_print`); it never asks the printer.
+The library learns about prints because `printer` reports them (`library.service.record_prints`, which replaces everything about one attempt); it never asks the printer.
 
 ## Shared contracts
 
@@ -95,12 +95,14 @@ model 1─n plate n─m revision (copies)  one plate can hold several parts, one
 - **Simple models** have one unnamed part, created with the model. The API marks them (`is_simple`) and no screen or message mentions parts.
 - **Revisions** belong to a part. A new revision of one part changes nothing for the others. Exactly one revision per part is **in use**: the one the owner chose, otherwise a confirmed fit, otherwise the newest that has not failed. A model is proven when every needed part has a revision with a confirmed fit.
 - **Files** belong to one revision, or to the whole model (a slicer project with all parts).
-- **Plate contents** are revision + copies. Objects that match no part are listed as unassigned until the owner links them. A plate that holds a revision no longer in use "holds an older version": it cannot be planned until a new slice is attached or the owner allows the old version.
-- **Results** are counted per part revision: good and failed copies per attempt. A failed plate counts every copy as failed unless the owner says otherwise.
+- **Plate contents** are revision + copies. Objects that match no part are listed as unassigned until the owner links them. A plate that holds a revision no longer in use "holds an older version": it cannot be planned until a new slice is attached or the owner allows the old version. When nobody knows what is on a plate, its contents are "not set", never empty.
+- **Results** are counted per part revision: good and failed copies per attempt. The completion form suggests all good after a success and none good after a failure; nothing is stored before the owner confirms. A good copy can be marked failed later: progress drops, grams stay. An attempt keeps the plate contents it was printed with.
 - **Progress** belongs to a print project (`planner`): needed = quantity × number of models, and per part printed, failed, planned and to do. When a part gets a new revision, the owner chooses per project: keep the printed copies (they count) or print again (they stay in history). Test and optional parts never keep a project open; a test part can hold plates back through a fit gate.
+- **One project per copy.** A good copy counts in the project of its planned run only. Moving a spare to another project is an explicit action with history.
+- **Colours per part** live in the project: accepted colours, and a group of parts that must share one colour (hidden frame black or white, visible panels uniform). A plate allows only what all its parts allow.
 - **One part again** uses a plate that holds only that part when there is one. Otherwise the app names what else the plate would print, or advises a new slice in OrcaSlicer.
 
-The NAS enclosure is the reference case: 12 plates, the drive rail on four plates (two per plate, eight needed), the nut holder optional.
+The NAS enclosure is the reference case: 12 plates, the drive rail on four plates (two per plate, eight needed), the nut holder optional, plates 01 and 02 test prints, plate 06 with hood and grille.
 
 ## Plans, prints and filament
 

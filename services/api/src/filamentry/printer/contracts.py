@@ -146,8 +146,10 @@ class PrinterObserver(Protocol):
 class AttemptContent:
     """The copies of one part revision in an attempt, and how they turned out.
 
-    ``good`` and ``failed`` are None until the owner says so. One plate can end with good copies
-    of one part and failed copies of another.
+    Both are None until the owner confirms; the form only suggests numbers. Together they never
+    exceed ``copies``, the rest is "not checked". One plate can end with good copies of one part
+    and failed copies of another. A good copy can be marked failed days later: progress drops,
+    grams never move.
     """
 
     revision_id: UUID

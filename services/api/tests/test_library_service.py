@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
+from filamentry.core.errors import NotFoundError
 from filamentry.library import service as library
 from filamentry.library.contracts import (
     FileRole,
@@ -55,3 +56,17 @@ def test_parts_have_their_own_revisions(session: Session) -> None:
 
     assert (refs[rail_r1].part_name, refs[rail_r1].fit) == ("Drive rail", FitResult.FAILED)
     assert (refs[frame_r1].part_name, refs[frame_r1].fit) == ("Frame", FitResult.UNTESTED)
+
+
+def test_a_file_cannot_point_to_a_revision_of_another_model(session: Session) -> None:
+    sleeve = library.create_model(session, OWNER, NewModel(name="Sleeve"))
+    other = library.create_model(session, OWNER, NewModel(name="Fan guard"))
+    revision_id = library.add_revision(session, OWNER, NewRevision(sleeve.part_id, "a"))
+    stored = library.store_file(session, io.BytesIO(b"mesh"))
+
+    with pytest.raises(NotFoundError):
+        library.attach_file(
+            session,
+            OWNER,
+            NewModelFile(other.model_id, revision_id, stored.id, "a.stl", FileRole.MODEL),
+        )
