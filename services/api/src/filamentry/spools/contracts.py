@@ -241,7 +241,9 @@ class SlotChange:
     conflict, because one spool cannot be in two places.
 
     ``moves_print`` is the print that the caller moves to another spool because ``since`` changed.
-    The history entry of the new time links it too.
+    The history entry of the new time links it too, and it is refused with any other change.
+    Record the move of the print before calling: the entry can only be undone while that print's
+    usage is not changed afterwards.
     """
 
     printer_id: UUID

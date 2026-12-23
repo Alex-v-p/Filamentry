@@ -67,10 +67,13 @@ def unlink_run(session: Session, attempt_id: UUID, planned_run_id: UUID) -> Rese
         lock_spools(session, run_outcomes.spools_of_run(session, planned_run_id))
         restored = run_outcomes.restore_reservations(session, planned_run_id, attempt_id)
 
-        if restored:
-            mark_stock_changed(session, {row.spool_id for row in restored})
+        if restored.rows:
+            mark_stock_changed(session, {row.spool_id for row in restored.rows})
 
-        return history_reservation_text.restored_note(held_filament(session, restored))
+        return history_reservation_text.restored_note(
+            held_filament(session, restored.closed),
+            held_filament(session, restored.waiting),
+        )
 
 
 def link(session: Session, attempt: AttemptUsage, planned_run_id: UUID | None) -> bool:

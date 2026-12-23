@@ -15,6 +15,7 @@ from filamentry.library.contracts import (
     PrintOutcome,
 )
 from filamentry.library.revisions import local_today
+from filamentry.library.views import model_detail
 from tests.test_activity_sentences_support import the_entry, written_out
 from tests.test_library_history_models import entries_of
 from tests.test_library_history_parts import Enclosure, newest, update_revision
@@ -36,7 +37,11 @@ def test_a_deleted_or_brought_back_revision_has_no_undo(
 ) -> None:
     update_revision(session, enclosure.rail_1, archived=True)
 
-    assert newest(session, enclosure.id) == ("Deleted revision 1 of [Rail] in [NAS enclosure]", "")
+    # Nobody chose it, but it was the one in use.
+    assert newest(session, enclosure.id) == (
+        "Deleted revision 1 of [Rail] in [NAS enclosure]",
+        "Revision 1 is no longer in use.",
+    )
     assert not _can_be_undone(session, enclosure.rail_1)
 
     update_revision(session, enclosure.rail_1)
@@ -96,3 +101,27 @@ def test_only_models_get_a_sentence_of_their_own(session: Session, enclosure: En
     }
 
     assert own == {"model"}
+
+
+def test_deleting_a_revision_that_is_not_in_use_says_nothing_more(
+    session: Session, enclosure: Enclosure
+) -> None:
+    library.add_revision(session, OWNER, NewRevision(enclosure.rail, "2"))
+    library.set_preferred(session, OWNER, enclosure.rail_1, True)
+    unused = next(
+        revision.id
+        for part in model_detail(session, enclosure.id).parts
+        for revision in part.revisions
+        if part.id == enclosure.rail and revision.label == "2"
+    )
+
+    update_revision(session, unused, label="2", archived=True)
+
+    assert newest(session, enclosure.id)[1] == ""
+
+
+def test_the_owners_own_text_stands_between_quotes(session: Session, enclosure: Enclosure) -> None:
+    update_revision(session, enclosure.rail_1, notes="Print flat.")
+    update_revision(session, enclosure.rail_1, notes="Print upright!")
+
+    assert newest(session, enclosure.id)[1] == '"Print flat." to "Print upright!".'

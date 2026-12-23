@@ -104,16 +104,32 @@ def closed_note(
     )
 
 
-def restored_note(restored: Sequence[HeldFilament]) -> ReservationNote:
-    """For the entry of a print that was unlinked from a planned one."""
-    if not restored:
+def restored_note(
+    closed: Sequence[HeldFilament], waiting: Sequence[HeldFilament]
+) -> ReservationNote:
+    """For the entry of a print that was unlinked from a planned one.
+
+    Only what had been ``closed`` comes back. What was ``waiting`` for usage stayed reserved all
+    along, so its spool and plan are linked without a word about it.
+    """
+    if not closed and not waiting:
         return ReservationNote()
 
-    verb = "is" if len(spools_of(restored)) == 1 else "are"
+    detail: Wording | None = None
+
+    if closed:
+        verb = "is" if len(spools_of(closed)) == 1 else "are"
+        detail = t"{amounts(closed)} {verb} reserved again."
+
+    only_waiting = [spool_item(spool) for spool in spools_of(not_in(waiting, closed))]
 
     return ReservationNote(
-        detail=t"{amounts(restored)} {verb} reserved again.",
-        items=(*held_items(restored, "Its {} is reserved again"), *_runs(restored)),
+        detail=detail,
+        items=(
+            *held_items(closed, "Its {} is reserved again"),
+            *only_waiting,
+            *_runs([*closed, *waiting]),
+        ),
     )
 
 

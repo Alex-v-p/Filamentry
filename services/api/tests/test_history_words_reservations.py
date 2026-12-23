@@ -48,13 +48,13 @@ def _accept(
     )
 
 
-def _written(session: Session, note: ReservationNote) -> None:
+def _written(session: Session, note: ReservationNote, action: str = "test.noted") -> None:
     """As a caller would put the note into its own entry."""
     activity.record(
         session,
         ActivityEvent(
             actor=OWNER,
-            action="test.noted",
+            action=action,
             target_type="test",
             target_id=None,
             sentence="Noted it",
@@ -164,8 +164,41 @@ def test_ending_as_usual_is_not_mentioned_and_unlinking_says_what_comes_back(
     activity_before = _entry_count(session)
     assert spools.unlink_run(session, attempt_id, run_id) == ReservationNote()
     assert _entry_count(session) == activity_before
-    assert restored.detail is not None
-    assert {item.id for item in restored.items} == {black, white, run_id}
+    _written(session, restored, "test.restored")
+    check_entry(
+        the_entry(session, "test.restored"),
+        reads="Noted it",
+        under="100 g [Black B B-01] and 9 g [White W-01] are reserved again.",
+        linked={black, white, run_id},
+        own={
+            black: ("", "Its 100 g is reserved again"),
+            white: ("", "Its 9 g is reserved again"),
+        },
+    )
+
+
+@pytest.mark.parametrize("grams_used", [None, 44], ids=["unknown grams", "not confirmed"])
+def test_unlinking_a_print_whose_filament_stayed_says_nothing_about_it(
+    session: Session, black: UUID, grams_used: int | None
+) -> None:
+    run_id, attempt_id = uuid4(), uuid4()
+    reserve(session, hold(black, run_id, 100))
+    spools.await_settlement(session, run_id, PRINT_TIMES)
+
+    if grams_used is None:
+        settle(session, attempt_id, [used(black, None)])
+
+    spools.link_run(session, attempt_id, run_id)
+    restored = spools.unlink_run(session, attempt_id, run_id)
+
+    assert restored.detail is None
+    _written(session, restored)
+    check_entry(
+        the_entry(session, "test.noted"),
+        reads="Noted it",
+        linked={black, run_id},
+        own={},
+    )
 
 
 def test_matching_the_run_of_an_already_confirmed_print_returns_the_note(

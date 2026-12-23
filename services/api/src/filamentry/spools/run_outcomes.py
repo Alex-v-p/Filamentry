@@ -138,9 +138,21 @@ def _state_after(row: ReservationRow, lines: Sequence[SettlementLine]) -> Reserv
     return ReservationState.RELEASED
 
 
+@dataclass(frozen=True)
+class RestoredReservations:
+    """Reservations that are held again, by what they were before."""
+
+    closed: list[ReservationRow]  # consumed or released, so this filament comes back
+    waiting: list[ReservationRow]  # waiting for usage, so this filament was never free
+
+    @property
+    def rows(self) -> list[ReservationRow]:
+        return [*self.closed, *self.waiting]
+
+
 def restore_reservations(
     session: Session, planned_run_id: UUID, attempt_id: UUID
-) -> list[ReservationRow]:
+) -> RestoredReservations:
     """The attempt was not this run after all, so the run still has to be printed.
 
     Requires the locks on the run, its attempt and its spools. Raises ConflictError
@@ -150,20 +162,22 @@ def restore_reservations(
     """
     books_before = load_books(session, spools_of_run(session, planned_run_id))
     freed_at = _freed_at(session, rows_of_runs(session, [planned_run_id]))
-    restored: list[ReservationRow] = []
+    closed: list[ReservationRow] = []
+    waiting: list[ReservationRow] = []
 
     for row in rows_of_runs(session, [planned_run_id]):
         is_waiting = row.state == ReservationState.AWAITING_SETTLEMENT
 
         if is_waiting or row.closed_by_attempt_id == attempt_id:
+            (waiting if is_waiting else closed).append(row)
             row.state = ReservationState.HELD
             row.started_at = None
             row.ended_after = None
             row.ended_by = None
             row.closed_by_attempt_id = None
             row.closed_at = None
-            restored.append(row)
 
+    restored = [*closed, *waiting]
     session.flush()
     more_reserved = {
         spool_id: book
@@ -182,7 +196,7 @@ def restore_reservations(
         }
     )
 
-    return restored
+    return RestoredReservations(closed, waiting)
 
 
 def _freed_at(session: Session, rows: Iterable[ReservationRow]) -> Mapping[UUID, datetime]:

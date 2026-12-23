@@ -126,7 +126,7 @@ def test_naming_the_first_part_on_the_way_is_no_entry_of_its_own(
         (
             {"name": "Slide", "quantity": 1},
             "Changed 2 details of [Slide]",
-            "Name: Rail to Slide. Number needed: 2 to 1.",
+            "Name Rail to Slide. Number needed 2 to 1.",
         ),
     ],
 )
@@ -228,7 +228,7 @@ def test_changing_a_revision(session: Session, enclosure: Enclosure) -> None:
     update_revision(session, rail_1, notes="Stiffer")
     assert newest(session, enclosure.id) == (
         "Added a note to revision 1 of [Rail] in [NAS enclosure]",
-        "None to Stiffer.",
+        'None to "Stiffer".',
     )
 
     update_revision(session, rail_1, label="2", notes="Stiffer")
@@ -323,7 +323,7 @@ def test_a_print_from_before_the_app(session: Session, enclosure: Enclosure) -> 
     for _ in range(2):
         library.record_imported_print(session, imported)
 
-    under = "Good. 22.50 g of black PETG."
+    under = "Good. 22.5 g of black PETG."
     entry = the_entry(session, "print.recorded")
     check_entry(
         entry,

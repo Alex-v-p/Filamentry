@@ -189,6 +189,8 @@ def update_revision(
     old_label = revision.label
     changes: dict[str, dict[str, Any]] = {}
     loses_preference = False
+    # Read before anything changes. A revision can be in use without anyone having chosen it.
+    was_in_use = _best_revision_id(session, part.id) == revision.id
 
     if label != revision.label:
         _check_label_is_free(session, part.id, label, revision.id)
@@ -216,7 +218,7 @@ def update_revision(
         changed_values.append(part_value(part.id, "preferred"))
 
     item = revision_item(model, part, revision)
-    words = _update_words(_owner(model, part), old_label, label, changes, loses_preference)
+    words = _update_words(_owner(model, part), old_label, label, changes, was_in_use)
     log(
         session,
         actor,

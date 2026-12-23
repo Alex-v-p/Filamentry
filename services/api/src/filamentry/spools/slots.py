@@ -86,6 +86,12 @@ def assign_slot(session: Session, actor: Actor, change: SlotChange) -> SlotChang
     ):
         return SlotChangeResult(False, _assignment(current), ())
 
+    # The same content in the slot, recorded as being there since another moment.
+    is_new_start = current is not None and current.spool_id == change.spool_id
+
+    if not is_new_start:
+        _refuse_moved_print(change)
+
     elsewhere = [] if spool is None else _spool_intervals_from(session, spool.id, since)
     elsewhere = [row for row in elsewhere if row not in later_here]
 
@@ -125,12 +131,15 @@ def assign_slot(session: Session, actor: Actor, change: SlotChange) -> SlotChang
     )
 
     facts = {}
+    also_needs = []
 
-    if before.known and before.spool is move.after.spool:
+    if is_new_start:
         words = history_text.slot_start_changed(actor, move, change.moves_print)
 
         if change.moves_print is not None:
             facts["moved_attempt_id"] = str(change.moves_print.id)
+            # Undoing takes the move back too, which a newer correction of the print forbids.
+            also_needs.append(history.usage(change.moves_print.id))
     else:
         words = history_text.slot_changed(actor, move)
 
@@ -146,6 +155,7 @@ def assign_slot(session: Session, actor: Actor, change: SlotChange) -> SlotChang
         moved=[one for one in (before.spool, spool) if one is not None],
         left=elsewhere,
         facts=facts,
+        also_needs=also_needs,
     )
 
     return SlotChangeResult(
@@ -165,6 +175,7 @@ def clear_slot(session: Session, actor: Actor, change: SlotChange) -> bool:
     if change.slot_kind is SlotKind.UNKNOWN and change.spool_id is None:
         raise InvalidInputError("Choose the spool that you took out.")
 
+    _refuse_moved_print(change)
     lock_slots(session)
     now = utc_now()
     since = past_instant(change.since, now)
@@ -219,6 +230,13 @@ def _check_slot(kind: SlotKind, channel: int | None) -> None:
         raise InvalidInputError("Choose which feeder slot, starting at 1.")
     if kind is not SlotKind.FEEDER and channel is not None:
         raise InvalidInputError("Only feeder slots have a number.")
+
+
+def _refuse_moved_print(change: SlotChange) -> None:
+    if change.moves_print is not None:
+        raise InvalidInputError(
+            "A print only moves along when the time changes for what is already in the slot."
+        )
 
 
 def _intervals_from(
@@ -383,9 +401,10 @@ def _record_change(
     moved: Sequence[Spool],
     left: Sequence[SlotInterval] = (),
     facts: Mapping[str, str] | None = None,
+    also_needs: Sequence[str] = (),
 ) -> None:
     """``moved``: the spools that are in another place now. ``left``: what was recorded for the
-    spool in other slots."""
+    spool in other slots. ``also_needs``: values that only the undo depends on."""
     before, after = move.before.spool, move.after.spool
     slot = history.slot_content(change.printer_id, change.slot_kind, change.channel)
     left_slots = [
@@ -419,7 +438,7 @@ def _record_change(
                 "channel": change.channel,
                 **(facts or {}),
             },
-            undo=history.while_unchanged(*values),
+            undo=history.while_unchanged(*values, *also_needs),
             ends_undo=history.changed(*values),
         ),
     )

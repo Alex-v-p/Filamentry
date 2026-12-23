@@ -70,6 +70,11 @@ class FieldChange:
     # How "there is no value" reads: a maker is unknown, but a note is simply not there.
     absent: str = "none"
 
+    @property
+    def is_own_text(self) -> bool:
+        """What the owner wrote themselves stands between quotes (D9)."""
+        return self.name in ("note", "description")
+
 
 def _on_one_line(text: str) -> str:
     return shortened(" ".join(text.split()))
@@ -79,10 +84,19 @@ def _full_stop(text: str) -> str:
     return "" if text.endswith((".", "!", "?", "…")) else "."
 
 
+def _value(value: str | None, change: FieldChange) -> str:
+    if value is None:
+        return change.absent
+
+    text = _on_one_line(value)
+
+    return f'"{text}"' if change.is_own_text else text
+
+
 def _values(change: FieldChange) -> Template:
     """``Garden to Outdoor.``"""
-    old = change.absent if change.old is None else _on_one_line(change.old)
-    new = change.absent if change.new is None else _on_one_line(change.new)
+    old = _value(change.old, change)
+    new = _value(change.new, change)
 
     return t"{old} to {new}{_full_stop(new)}"
 
@@ -90,20 +104,30 @@ def _values(change: FieldChange) -> Template:
 def _only_value(change: FieldChange) -> Template:
     """The same as a line of its own, so it starts with a capital."""
     if change.old is None:
-        return _values(FieldChange(change.name, change.absent.capitalize(), change.new))
+        new = _value(change.new, change)
+
+        return t"{change.absent.capitalize()} to {new}{_full_stop(new)}"
 
     return _values(change)
 
 
 def _per_field(changes: Sequence[FieldChange]) -> Template:
-    """``Note: a to b. Maker: c to d.``"""
+    """``Maker a to b. Note "c" to "d".``"""
     lines = t""
 
     for position, change in enumerate(changes):
         space = " " if position else ""
-        lines = t"{lines}{space}{change.name.capitalize()}: {_values(change)}"
+        lines = t"{lines}{space}{change.name.capitalize()} {_values(change)}"
 
     return lines
+
+
+def _grams(grams: Decimal) -> str:
+    """``22.5 g``, ``1,209 g``: as the spools write an amount, so one print reads the same."""
+    text = f"{grams:,f}"
+    text = text.rstrip("0").rstrip(".") if "." in text else text
+
+    return f"{text} g"
 
 
 def _tags(labels: Sequence[str]) -> Template:
@@ -147,12 +171,10 @@ def model_renamed(model: LinkedItem, old_name: str) -> Words:
 
 def model_field_changed(model: LinkedItem, change: FieldChange) -> Words:
     """The note, the description, the maker and so on."""
-    is_text = change.name in ("note", "description")
-
     if change.old is None:
         sentence = t"Added a {change.name} to {model}"
 
-        if not is_text:
+        if not change.is_own_text:
             sentence = t"Added the {change.name} of {model}"
     elif change.new is None:
         sentence = t"Removed the {change.name} of {model}"
@@ -527,7 +549,7 @@ def print_logged(
 ) -> Words:
     """The row "logged by hand"."""
     of_what = f" of {filament}" if filament else ""
-    used = " Grams unknown." if grams is None else f" {grams:f} g{of_what}."
+    used = " Grams unknown." if grams is None else f" {_grams(grams)}{of_what}."
 
     return Words(
         sentence=t"Logged a print of {owner}, revision {label}",
