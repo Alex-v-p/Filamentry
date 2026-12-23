@@ -5,7 +5,14 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.library import service as library
-from filamentry.library.contracts import FileRole, FitResult, NewModel, NewModelFile, NewRevision
+from filamentry.library.contracts import (
+    FileRole,
+    FitResult,
+    NewModel,
+    NewModelFile,
+    NewPart,
+    NewRevision,
+)
 
 pytestmark = pytest.mark.postgres
 
@@ -15,14 +22,14 @@ def test_two_models_can_share_the_same_bytes(session: Session) -> None:
 
     for name in ("Two-piece sample", "Two-piece sample, incoming"):
         stored = library.store_file(session, io.BytesIO(b"identical"))
-        model_id = library.create_model(session, OWNER, NewModel(name=name))
+        created = library.create_model(session, OWNER, NewModel(name=name))
         revision_id = library.add_revision(
-            session, OWNER, NewRevision(model_id=model_id, label="v1", fit=FitResult.POOR_FIT)
+            session, OWNER, NewRevision(part_id=created.part_id, label="v1", fit=FitResult.POOR_FIT)
         )
         library.attach_file(
             session,
             OWNER,
-            NewModelFile(revision_id, stored.id, f"{name}.3mf", FileRole.MODEL),
+            NewModelFile(created.model_id, revision_id, stored.id, f"{name}.3mf", FileRole.MODEL),
         )
         references.append((stored.id, revision_id))
 
@@ -35,3 +42,16 @@ def test_two_models_can_share_the_same_bytes(session: Session) -> None:
 
     assert refs[first_revision].model_name == "Two-piece sample"
     assert refs[second_revision].fit is FitResult.POOR_FIT
+
+
+def test_parts_have_their_own_revisions(session: Session) -> None:
+    model = library.create_model(session, OWNER, NewModel(name="NAS enclosure"))
+    rail = library.add_part(session, OWNER, NewPart(model.model_id, "Drive rail", quantity=8))
+    frame = library.add_part(session, OWNER, NewPart(model.model_id, "Frame"))
+    rail_r1 = library.add_revision(session, OWNER, NewRevision(rail, "r1", fit=FitResult.FAILED))
+    frame_r1 = library.add_revision(session, OWNER, NewRevision(frame, "r1"))
+
+    refs = library.revision_refs(session, [rail_r1, frame_r1])
+
+    assert (refs[rail_r1].part_name, refs[rail_r1].fit) == ("Drive rail", FitResult.FAILED)
+    assert (refs[frame_r1].part_name, refs[frame_r1].fit) == ("Frame", FitResult.UNTESTED)

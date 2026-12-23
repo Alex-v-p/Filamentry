@@ -62,8 +62,33 @@ class NewModel:
 
 
 @dataclass(frozen=True)
-class NewRevision:
+class CreatedModel:
+    """A new model always has one part. Simple models keep just that one and never mention it."""
+
     model_id: UUID
+    part_id: UUID
+
+
+@dataclass(frozen=True)
+class NewPart:
+    """Something that is printed as one piece and can be replaced on its own.
+
+    The mesh components inside one file (the two halves of a sleeve) are not parts. A design cut
+    into pieces that are printed separately has one part per piece. ``name`` None is only for the
+    part of a simple model, which goes by the model's name.
+    """
+
+    model_id: UUID
+    name: str | None
+    quantity: int = 1  # how many one finished model needs
+    optional: bool = False
+
+
+@dataclass(frozen=True)
+class NewRevision:
+    """A version of one part. The other parts of the model keep their own versions."""
+
+    part_id: UUID
     label: str
     notes: str | None = None
     fit: FitResult = FitResult.UNTESTED
@@ -76,7 +101,9 @@ class NewModelFile:
     Plates and manual estimates belong to the reference, never to the shared bytes.
     """
 
-    revision_id: UUID
+    model_id: UUID
+    # None: the file covers the whole model, such as a slicer project with several parts.
+    revision_id: UUID | None
     stored_file_id: UUID
     display_name: str
     role: FileRole
@@ -101,9 +128,21 @@ class GeometryFacts:
 class RevisionRef:
     model_id: UUID
     model_name: str
+    part_id: UUID
+    part_name: str | None
     revision_id: UUID
     revision_label: str
     fit: FitResult
+
+
+@dataclass(frozen=True)
+class PartInfo:
+    part_id: UUID
+    model_id: UUID
+    name: str | None
+    quantity: int
+    optional: bool
+    best_revision: RevisionRef | None
 
 
 @dataclass(frozen=True)
@@ -118,6 +157,8 @@ class PrintFact:
     attempt_id: UUID
     revision_id: UUID
     outcome: PrintOutcome
+    copies_good: int | None
+    copies_failed: int | None
     finished_at: datetime | None
     printer_name: str | None = None
     material: str | None = None
@@ -168,14 +209,15 @@ class LibraryQuery:
 class SearchHit:
     """``matched`` maps a field name to the text that matched, so a result can show its evidence.
 
-    The best revision is the one to reuse: a confirmed fit outranks a newer, untested revision.
+    The best revisions are the ones to reuse, one per part in the model's order: a confirmed fit
+    outranks a newer, untested revision. A part without any revision is left out.
     """
 
     model_id: UUID
     model_name: str
     score: float
     matched: dict[str, str]
-    best_revision: RevisionRef | None
+    best_revisions: tuple[RevisionRef, ...]
 
 
 @dataclass(frozen=True)
@@ -185,6 +227,15 @@ class RevisionContext:
     file_names: tuple[str, ...]
     geometry: tuple[GeometryFacts, ...]
     prints: tuple[PrintFact, ...]
+
+
+@dataclass(frozen=True)
+class PartContext:
+    part_id: UUID
+    name: str | None
+    quantity: int
+    optional: bool
+    revisions: tuple[RevisionContext, ...]
 
 
 @dataclass(frozen=True)
@@ -202,4 +253,4 @@ class ModelContext:
     tags: tuple[str, ...]
     aliases: tuple[str, ...]
     collections: tuple[str, ...]
-    revisions: tuple[RevisionContext, ...] = field(default=())
+    parts: tuple[PartContext, ...] = field(default=())

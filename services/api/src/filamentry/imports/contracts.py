@@ -29,6 +29,14 @@ class ChannelRequirement:
 
 
 @dataclass(frozen=True)
+class PlateContent:
+    """How many copies of one part revision a plate prints."""
+
+    revision_id: UUID
+    copies: int
+
+
+@dataclass(frozen=True)
 class PlateRequirement:
     """Everything planning and matching need to know about one plate."""
 
@@ -36,8 +44,11 @@ class PlateRequirement:
     slicer_project_id: UUID | None
     model_file_id: UUID | None  # None for plates entered by hand
     estimate_id: UUID | None
-    # Usually one. A plate can hold parts of several models.
-    revision_ids: tuple[UUID, ...]
+    model_id: UUID  # the model whose project or estimate this plate came from
+    # Several parts, copies and even models can share a plate, and a part can be on many plates.
+    contents: tuple[PlateContent, ...]
+    # Objects in the file that are not linked to a part yet. They are never guessed silently.
+    unassigned_objects: tuple[str, ...]
     slicer_plate_id: str  # as the slicer wrote it, leading zeros included
     name: str
     channels: tuple[ChannelRequirement, ...]

@@ -143,6 +143,20 @@ class PrinterObserver(Protocol):
 
 
 @dataclass(frozen=True)
+class AttemptContent:
+    """The copies of one part revision in an attempt, and how they turned out.
+
+    ``good`` and ``failed`` are None until the owner says so. One plate can end with good copies
+    of one part and failed copies of another.
+    """
+
+    revision_id: UUID
+    copies: int
+    good: int | None
+    failed: int | None
+
+
+@dataclass(frozen=True)
 class ActiveAttempt:
     """The job on the bed right now, for detection and planning."""
 
@@ -150,7 +164,7 @@ class ActiveAttempt:
     printer_id: UUID
     label: str | None
     plate_id: UUID | None
-    revision_ids: tuple[UUID, ...]
+    contents: tuple[AttemptContent, ...]
     planned_run_id: UUID | None
     simulated: bool
     started_at: datetime | None
@@ -164,7 +178,7 @@ class AttemptSummary:
     attempt_id: UUID
     planned_run_id: UUID | None
     plate_id: UUID | None
-    revision_ids: tuple[UUID, ...]
+    contents: tuple[AttemptContent, ...]
     origin: AttemptOrigin
     state: AttemptState
     simulated: bool

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -16,6 +16,7 @@ from filamentry.core.errors import NotFoundError
 from filamentry.core.ids import new_id
 from filamentry.library import storage
 from filamentry.library.contracts import (
+    CreatedModel,
     DerivativeKind,
     FitResult,
     GeometryFacts,
@@ -23,14 +24,16 @@ from filamentry.library.contracts import (
     ModelContext,
     NewModel,
     NewModelFile,
+    NewPart,
     NewRevision,
+    PartInfo,
     PrintFact,
     RevisionRef,
     SearchHit,
     StoredFileInfo,
     TagSuggestion,
 )
-from filamentry.library.models import Derivative, Model, ModelFile, Revision, StoredFile
+from filamentry.library.models import Derivative, Model, ModelFile, Part, Revision, StoredFile
 
 
 def store_file(session: Session, stream: BinaryIO, max_bytes: int | None = None) -> StoredFileInfo:
@@ -58,7 +61,8 @@ def stored_file_path(session: Session, stored_file_id: UUID) -> Path:
     return storage.original_path(row.sha256)
 
 
-def create_model(session: Session, actor: Actor, new: NewModel) -> UUID:
+def create_model(session: Session, actor: Actor, new: NewModel) -> CreatedModel:
+    """Adds a model with its first part, so a simple model needs no further step."""
     model = Model(
         name=new.name,
         description=new.description,
@@ -69,6 +73,9 @@ def create_model(session: Session, actor: Actor, new: NewModel) -> UUID:
         notes=new.notes,
     )
     session.add(model)
+    session.flush()
+    part = Part(model_id=model.id, name=None, quantity=1, optional=False, position=0)
+    session.add(part)
     session.flush()
     # B3 adds tags, aliases and collections together with their tables.
     activity.record(
@@ -83,16 +90,62 @@ def create_model(session: Session, actor: Actor, new: NewModel) -> UUID:
         ),
     )
 
-    return model.id
+    return CreatedModel(model_id=model.id, part_id=part.id)
 
 
-def add_revision(session: Session, actor: Actor, new: NewRevision) -> UUID:
+def add_part(session: Session, actor: Actor, new: NewPart) -> UUID:
+    """Adds a named part. The unnamed first part must be named or used up before (B3)."""
     model = session.get(Model, new.model_id)
 
     if model is None:
         raise NotFoundError("This model does not exist.")
 
-    revision = Revision(model_id=model.id, label=new.label, notes=new.notes, fit=new.fit)
+    last_position = session.execute(
+        select(func.max(Part.position)).where(Part.model_id == model.id)
+    ).scalar_one()
+    part = Part(
+        model_id=model.id,
+        name=new.name,
+        quantity=new.quantity,
+        optional=new.optional,
+        position=0 if last_position is None else last_position + 1,
+    )
+    session.add(part)
+    session.flush()
+    activity.record(
+        session,
+        ActivityEvent(
+            actor=actor,
+            action="part.added",
+            target_type="part",
+            target_id=part.id,
+            target_label=f"{model.name} · {part.name}",
+            summary=f"Added part “{part.name}” to “{model.name}”",
+        ),
+    )
+
+    return part.id
+
+
+def rename_part(session: Session, actor: Actor, part_id: UUID, name: str) -> None:
+    """Gives a part a name, for example the first part once a model gets a second one."""
+    raise NotImplementedError("B3")
+
+
+def parts_of(session: Session, model_id: UUID) -> list[PartInfo]:
+    """The parts in use, in the owner's order, each with its best revision."""
+    raise NotImplementedError("B3")
+
+
+def add_revision(session: Session, actor: Actor, new: NewRevision) -> UUID:
+    part = session.get(Part, new.part_id)
+
+    if part is None:
+        raise NotFoundError("This part does not exist.")
+
+    model = session.get_one(Model, part.model_id)
+    owner_name = f"{model.name} · {part.name}" if part.name else model.name
+    revision = Revision(part_id=part.id, label=new.label, notes=new.notes, fit=new.fit)
     session.add(revision)
     session.flush()
     activity.record(
@@ -102,8 +155,8 @@ def add_revision(session: Session, actor: Actor, new: NewRevision) -> UUID:
             action="revision.added",
             target_type="revision",
             target_id=revision.id,
-            target_label=f"{model.name} · {revision.label}",
-            summary=f"Added revision “{revision.label}” to “{model.name}”",
+            target_label=f"{owner_name} · {revision.label}",
+            summary=f"Added revision “{revision.label}” to “{owner_name}”",
         ),
     )
 
@@ -113,6 +166,7 @@ def add_revision(session: Session, actor: Actor, new: NewRevision) -> UUID:
 def attach_file(session: Session, actor: Actor, new: NewModelFile) -> UUID:
     """Adds a named reference to stored bytes. The caller queues parsing when it is a model."""
     reference = ModelFile(
+        model_id=new.model_id,
         revision_id=new.revision_id,
         stored_file_id=new.stored_file_id,
         display_name=new.display_name,
@@ -126,8 +180,8 @@ def attach_file(session: Session, actor: Actor, new: NewModelFile) -> UUID:
         ActivityEvent(
             actor=actor,
             action="file.attached",
-            target_type="revision",
-            target_id=new.revision_id,
+            target_type="revision" if new.revision_id else "model",
+            target_id=new.revision_id or new.model_id,
             target_label=new.display_name,
             summary=f"Attached “{new.display_name}”",
         ),
@@ -167,8 +221,9 @@ def record_derivative(
 def revision_refs(session: Session, revision_ids: Sequence[UUID]) -> dict[UUID, RevisionRef]:
     """Names and fit for the given revisions; unknown IDs are left out."""
     rows = session.execute(
-        select(Revision, Model)
-        .join(Model, Model.id == Revision.model_id)
+        select(Revision, Part, Model)
+        .join(Part, Part.id == Revision.part_id)
+        .join(Model, Model.id == Part.model_id)
         .where(Revision.id.in_(revision_ids))
     ).all()
 
@@ -176,11 +231,13 @@ def revision_refs(session: Session, revision_ids: Sequence[UUID]) -> dict[UUID, 
         revision.id: RevisionRef(
             model_id=model.id,
             model_name=model.name,
+            part_id=part.id,
+            part_name=part.name,
             revision_id=revision.id,
             revision_label=revision.label,
             fit=FitResult(revision.fit),
         )
-        for revision, model in rows
+        for revision, part, model in rows
     }
 
 

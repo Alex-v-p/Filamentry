@@ -84,6 +84,24 @@ The library learns about prints because `printer` reports them (`library.service
 | Jobs | At least once, with a lease, retries, cancellation and independent lanes (default, parsing, ask, detection, background). A handler is safe to run twice, uses short transactions and calls `checkpoint()` in long work. A `dedupe_key` merges requests while a job waits; a request during its run is done afterwards | `core/jobs.py` |
 | Lists | `Page`: items, total, limit, offset | `core/pagination.py` |
 
+## Models, parts and plates
+
+```
+model 1─n part 1─n revision            fit verdict, files and prints belong to a revision
+model 1─n plate n─m revision (copies)  one plate can hold several parts, one part can be on many plates
+```
+
+- **Part:** something printed as one piece that can be replaced on its own. It has a name, a quantity per finished model and an optional flag. Mesh components inside one file (the two halves of the sleeve) are not parts; a design cut into separately printed pieces has one part per piece.
+- **Simple models** have one unnamed part, created with the model. The API marks them (`is_simple`) and no screen or message mentions parts.
+- **Revisions** belong to a part. A new revision of one part changes nothing for the others. A model is proven when every part that is not optional has a revision with a confirmed fit.
+- **Files** belong to one revision, or to the whole model (a slicer project with all parts).
+- **Plate contents** are revision + copies. Objects that match no part are listed as unassigned until the owner links them.
+- **Results** are counted per part revision: good and failed copies per attempt. A failed plate counts every copy as failed unless the owner says otherwise.
+- **Progress** belongs to a print project (`planner`): needed = quantity × number of models, and per part printed, failed, planned and to do. Good copies of another revision are shown but only count when the owner accepts them. Optional parts never keep a project open.
+- **One part again** uses a plate that holds only that part when there is one. Otherwise the app names what else the plate would print, or advises a new slice in OrcaSlicer.
+
+The NAS enclosure is the reference case: 12 plates, the drive rail on four plates (two per plate, eight needed), the nut holder optional.
+
 ## Plans, prints and filament
 
 These records stay apart, because each can exist without the others:

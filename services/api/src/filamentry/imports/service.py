@@ -20,6 +20,12 @@ def plate_requirements(session: Session, plate_ids: Sequence[UUID]) -> dict[UUID
 
 
 def plates_for_revision(session: Session, revision_id: UUID) -> list[PlateRequirement]:
+    """Every plate that prints this revision, alone or together with other parts."""
+    raise NotImplementedError("B4")
+
+
+def plates_for_model(session: Session, model_id: UUID) -> list[PlateRequirement]:
+    """The model's current plates in slicer order."""
     raise NotImplementedError("B4")
 
 

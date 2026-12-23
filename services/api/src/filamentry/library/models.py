@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import BigInteger, ForeignKey, Text, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from filamentry.core.database import Base, CreatedMixin, IdMixin, TimestampMixin, VersionMixin
@@ -32,22 +32,40 @@ class Model(IdMixin, TimestampMixin, VersionMixin, Base):
     archived_at: Mapped[datetime | None]
 
 
+class Part(IdMixin, TimestampMixin, VersionMixin, Base):
+    """A model has at least one part. ``name`` is null for the only part of a simple model."""
+
+    __tablename__ = "library_parts"
+    __table_args__ = (
+        UniqueConstraint("model_id", "name", postgresql_nulls_not_distinct=True),
+        CheckConstraint("quantity > 0", name="quantity_positive"),
+    )
+
+    model_id: Mapped[UUID] = mapped_column(ForeignKey("library_models.id"))
+    name: Mapped[str | None]
+    quantity: Mapped[int]
+    optional: Mapped[bool]
+    position: Mapped[int]
+    archived_at: Mapped[datetime | None]
+
+
 class Revision(IdMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "library_revisions"
-    __table_args__ = (UniqueConstraint("model_id", "label"),)
+    __table_args__ = (UniqueConstraint("part_id", "label"),)
 
-    model_id: Mapped[UUID] = mapped_column(ForeignKey("library_models.id"), index=True)
+    part_id: Mapped[UUID] = mapped_column(ForeignKey("library_parts.id"))
     label: Mapped[str]
     notes: Mapped[str | None] = mapped_column(Text)
     fit: Mapped[str]
 
 
 class ModelFile(IdMixin, CreatedMixin, Base):
-    """A reference from a revision to stored bytes."""
+    """A named reference to stored bytes, from one revision or from the model as a whole."""
 
     __tablename__ = "library_model_files"
 
-    revision_id: Mapped[UUID] = mapped_column(ForeignKey("library_revisions.id"), index=True)
+    model_id: Mapped[UUID] = mapped_column(ForeignKey("library_models.id"), index=True)
+    revision_id: Mapped[UUID | None] = mapped_column(ForeignKey("library_revisions.id"), index=True)
     stored_file_id: Mapped[UUID] = mapped_column(ForeignKey("library_stored_files.id"), index=True)
     display_name: Mapped[str]
     role: Mapped[str]
