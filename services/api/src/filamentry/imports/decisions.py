@@ -24,12 +24,13 @@ from filamentry.imports.linking import (
     apply_choices,
     link_all_to,
 )
-from filamentry.imports.models import ImportRecord, SlicerProject
+from filamentry.imports.models import ImportRecord, Plate, SlicerProject
 from filamentry.imports.objects import object_rows
 from filamentry.imports.open_questions import (
     files_stored_after,
     keys_decided_later,
     later_revisions,
+    lock_questions,
     objects_of,
     settle_others,
 )
@@ -51,6 +52,22 @@ def load_record(session: Session, record_id: UUID) -> ImportRecord:
 
     if record is None:
         raise NotFoundError("This import does not exist.")
+
+    return record
+
+
+def _load_to_answer(
+    session: Session, record_id: UUID, chosen_model_id: UUID | None = None
+) -> ImportRecord:
+    """The record, locked together with the model's other questions, which an answer can settle."""
+    record = session.get(ImportRecord, record_id)
+
+    if record is None:
+        raise NotFoundError("This import does not exist.")
+
+    asked_model_id = (record.question or {}).get("model_id")
+    model_id = chosen_model_id or record.model_id
+    lock_questions(session, model_id or (UUID(asked_model_id) if asked_model_id else None), record)
 
     return record
 
@@ -102,7 +119,8 @@ def choose_owner_of_file(
     new_model_name: str | None = None,
 ) -> ImportRecord:
     """A plate, a project, an existing model, or (with none) a new model."""
-    record = load_record(session, record_id)
+    chosen_model_id = _model_of_choice(session, project_id, model_id, plate_id)
+    record = _load_to_answer(session, record_id, chosen_model_id)
 
     if _open_question(record, QuestionKind.BELONGS_TO, version) is None:
         return record
@@ -133,6 +151,22 @@ def choose_owner_of_file(
     return record
 
 
+def _model_of_choice(
+    session: Session, project_id: UUID | None, model_id: UUID | None, plate_id: UUID | None
+) -> UUID | None:
+    if plate_id is not None:
+        plate = session.get(Plate, plate_id)
+
+        return plate.model_id if plate else None
+
+    if project_id is not None:
+        project = session.get(SlicerProject, project_id)
+
+        return project.model_id if project else None
+
+    return model_id
+
+
 def _attach_to_plate(
     session: Session, actor: Actor, record: ImportRecord, parsed: ParsedFile, plate_id: UUID
 ) -> None:
@@ -155,7 +189,7 @@ def decide_revision(
     part_name: str | None = None,
     existing_part_name: str | None = None,
 ) -> ImportRecord:
-    record = load_record(session, record_id)
+    record = _load_to_answer(session, record_id)
     question = _open_question(record, QuestionKind.NEW_REVISION, version)
 
     if question is None:
@@ -238,8 +272,12 @@ def _add_revisions(
     if not chosen or not chosen <= {part.part_id for part in model_parts}:
         raise InvalidInputError("Choose which parts of this model changed.")
 
-    add_revision = parts.add_older_revision if is_older_file else parts.add_next_revision
-    new_revisions = {part_id: add_revision(session, actor, model_id, part_id) for part_id in chosen}
+    new_revisions = {
+        part_id: parts.add_next_revision(
+            session, actor, model_id, part_id, is_older_file=is_older_file
+        )
+        for part_id in chosen
+    }
 
     if project is not None:
         _mark_changed_plates_stale(session, project.id, new_revisions)
@@ -275,7 +313,7 @@ def confirm_parts(
     one_part: bool = False,
 ) -> ImportRecord:
     """Names, quantities and kinds in one step; or everything is one part."""
-    record = load_record(session, record_id)
+    record = _load_to_answer(session, record_id)
 
     question = _open_question(record, QuestionKind.PARTS, version)
 

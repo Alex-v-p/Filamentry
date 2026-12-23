@@ -15,7 +15,7 @@ from filamentry.imports.grouping import ObjectGroup, PartChange, name_key
 from filamentry.imports.known_parts import linked_objects
 from filamentry.imports.models import ProjectObject, SlicerProject
 from filamentry.imports.objects import object_rows, refresh_plate
-from filamentry.imports.open_questions import settle_others
+from filamentry.imports.open_questions import lock_questions, settle_others
 from filamentry.imports.parts import add_first_revision, revision_for_part
 from filamentry.imports.values import plate_key
 from filamentry.library import service as library
@@ -552,6 +552,7 @@ def link_project(
     session: Session, actor: Actor, project: SlicerProject, choices: Sequence[PartChoice]
 ) -> None:
     """Linking objects later, for what a first confirmation left unassigned."""
+    lock_questions(session, project.model_id)
     linked = apply_choices(session, actor, project, choices)
     settle_others(session, project, linked)
     activity.record(

@@ -286,3 +286,94 @@ def test_an_archived_part_can_be_found_and_restored(session: Session, enclosure:
     library.update_part(session, OWNER, archived.id, archived=False, version=archived.version)
 
     assert "Drive rail" in best_labels(session, enclosure.model_id)
+
+
+def label_in_use(session: Session, enclosure: Enclosure) -> str | None:
+    return best_labels(session, enclosure.model_id)["Drive rail"]
+
+
+@pytest.fixture
+def older_rail(session: Session, enclosure: Enclosure) -> UUID:
+    """Revision r0 of the rail came from an older file, so the app keeps r1 in use."""
+    revision_id = library.add_older_revision(session, OWNER, NewRevision(enclosure.rail, "r0"))
+    assert label_in_use(session, enclosure) == "r1"
+
+    return revision_id
+
+
+@pytest.mark.parametrize("attempt_id", [None, uuid4()], ids=["by hand", "with a print"])
+def test_a_confirmed_fit_beats_what_the_app_keeps_in_use(
+    session: Session, enclosure: Enclosure, older_rail: UUID, attempt_id: UUID | None
+) -> None:
+    note = FitNote(older_rail, FitResult.FIT_CONFIRMED, None, local_today(), attempt_id)
+    library.record_fit(session, OWNER, note)
+
+    assert label_in_use(session, enclosure) == "r0"
+
+
+@pytest.mark.parametrize("attempt_id", [None, uuid4()], ids=["by hand", "with a print"])
+@pytest.mark.parametrize("verdict", [FitResult.POOR_FIT, FitResult.FAILED])
+def test_a_poor_verdict_ends_what_the_app_keeps_in_use(
+    session: Session,
+    enclosure: Enclosure,
+    older_rail: UUID,
+    verdict: FitResult,
+    attempt_id: UUID | None,
+) -> None:
+    note = FitNote(enclosure.rail_r1, verdict, None, local_today(), attempt_id)
+    library.record_fit(session, OWNER, note)
+
+    assert label_in_use(session, enclosure) == "r0"
+
+
+def test_a_poor_verdict_on_another_revision_brings_no_older_file_into_use(
+    session: Session, enclosure: Enclosure
+) -> None:
+    library.add_revision(session, OWNER, NewRevision(enclosure.rail, "r2"))
+    library.add_older_revision(session, OWNER, NewRevision(enclosure.rail, "r0"))
+    library.record_fit(
+        session, OWNER, FitNote(enclosure.rail_r1, FitResult.POOR_FIT, None, local_today())
+    )
+
+    assert label_in_use(session, enclosure) == "r2"
+
+
+@pytest.mark.usefixtures("older_rail")
+def test_a_revision_added_later_comes_into_use_again(
+    session: Session, enclosure: Enclosure
+) -> None:
+    library.add_revision(session, OWNER, NewRevision(enclosure.rail, "r2"))
+
+    assert label_in_use(session, enclosure) == "r2"
+
+
+@pytest.mark.usefixtures("older_rail")
+def test_choosing_what_the_app_keeps_in_use_makes_it_the_owners_choice(
+    session: Session, enclosure: Enclosure
+) -> None:
+    for _ in range(2):
+        library.set_preferred(session, OWNER, enclosure.rail_r1, True)
+
+    library.add_revision(session, OWNER, NewRevision(enclosure.rail, "r2"))
+    choices = session.scalars(
+        select(ActivityRecord.actor_type)
+        .where(
+            ActivityRecord.action == "revision.preferred",
+            ActivityRecord.target_id == enclosure.rail_r1,
+        )
+        .order_by(ActivityRecord.id)
+    )
+
+    assert label_in_use(session, enclosure) == "r1"
+    assert list(choices) == ["app", "owner"]
+
+
+def test_an_older_file_leaves_the_owners_choice_alone(
+    session: Session, enclosure: Enclosure
+) -> None:
+    library.add_revision(session, OWNER, NewRevision(enclosure.rail, "r2"))
+    library.set_preferred(session, OWNER, enclosure.rail_r1, True)
+    library.add_older_revision(session, OWNER, NewRevision(enclosure.rail, "r0"))
+    library.add_revision(session, OWNER, NewRevision(enclosure.rail, "r3"))
+
+    assert label_in_use(session, enclosure) == "r1"

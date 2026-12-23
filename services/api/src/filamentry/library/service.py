@@ -37,6 +37,7 @@ from filamentry.library.parts import (
 )
 from filamentry.library.prints import record_imported_print, record_prints
 from filamentry.library.revisions import (
+    add_older_revision,
     add_revision,
     record_fit,
     revision_refs,
@@ -65,6 +66,7 @@ from filamentry.library.tags import (
 __all__ = [
     "ModelDetails",
     "ModelMatch",
+    "add_older_revision",
     "add_part",
     "add_revision",
     "add_source",

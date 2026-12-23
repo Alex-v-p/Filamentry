@@ -9,7 +9,7 @@ from collections.abc import Collection, Mapping
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.core.clock import utc_now
@@ -71,6 +71,27 @@ def keys_decided_later(
     return decided
 
 
+def lock_questions(
+    session: Session, model_id: UUID | None, record: ImportRecord | None = None
+) -> None:
+    """Locks a model's waiting files, and ``record``, before anything else is locked.
+
+    An answer about one file can settle the others. In one order, two answers at the same moment
+    wait for each other instead of both failing.
+    """
+    session.flush()
+    wanted = and_(ImportRecord.model_id == model_id, ImportRecord.question.is_not(None))
+    statement = (
+        select(ImportRecord)
+        .where(or_(wanted, ImportRecord.id == record.id) if record else wanted)
+        .order_by(ImportRecord.id)
+        .with_for_update()
+        # What the other answer changed while we waited for it.
+        .execution_options(populate_existing=True)
+    )
+    session.scalars(statement).all()
+
+
 def settle_others(
     session: Session,
     project: SlicerProject,
@@ -82,15 +103,18 @@ def settle_others(
     A question without anything left to decide is closed. ``answered`` is the file the owner
     answered about; None when objects were linked on the project itself.
     """
+    session.flush()
     waiting = session.scalars(
         select(ImportRecord)
         .where(ImportRecord.project_id == project.id, ImportRecord.question.is_not(None))
         .order_by(ImportRecord.id)
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
+    found = list(waiting)
     rows = object_rows(session, project.id)
 
-    for record in list(waiting):
+    for record in found:
         question = record.question
 
         if question is None or "parts" not in question or record is answered:
