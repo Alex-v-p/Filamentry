@@ -16,10 +16,27 @@ from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
 from filamentry.imports import filing, manual, parts, plate_choice, plates
 from filamentry.imports.attaching import QuestionKind, attach, attach_to_new_model, finish_record
-from filamentry.imports.linking import LinkRules, PartChoice, apply_choices, link_all_to
-from filamentry.imports.models import ImportRecord, SlicerProject
-from filamentry.imports.objects import object_rows, seen_objects
+from filamentry.imports.known_parts import holds_newer_revision
+from filamentry.imports.linking import (
+    AskedAbout,
+    LinkRules,
+    PartChoice,
+    apply_choices,
+    link_all_to,
+)
+from filamentry.imports.models import ImportRecord, Plate, SlicerProject
+from filamentry.imports.objects import object_rows
+from filamentry.imports.open_questions import (
+    files_stored_after,
+    keys_decided_later,
+    later_revisions,
+    lock_questions,
+    objects_of,
+    settle_others,
+)
 from filamentry.imports.parsing.types import ParsedFile
+from filamentry.imports.upload_order import went_on_since
+from filamentry.imports.values import plate_key
 from filamentry.library import service as library
 from filamentry.library.contracts import NewPart
 
@@ -35,6 +52,22 @@ def load_record(session: Session, record_id: UUID) -> ImportRecord:
 
     if record is None:
         raise NotFoundError("This import does not exist.")
+
+    return record
+
+
+def _load_to_answer(
+    session: Session, record_id: UUID, chosen_model_id: UUID | None = None
+) -> ImportRecord:
+    """The record, locked together with the model's other questions, which an answer can settle."""
+    record = session.get(ImportRecord, record_id)
+
+    if record is None:
+        raise NotFoundError("This import does not exist.")
+
+    asked_model_id = (record.question or {}).get("model_id")
+    model_id = chosen_model_id or record.model_id
+    lock_questions(session, model_id or (UUID(asked_model_id) if asked_model_id else None), record)
 
     return record
 
@@ -86,7 +119,8 @@ def choose_owner_of_file(
     new_model_name: str | None = None,
 ) -> ImportRecord:
     """A plate, a project, an existing model, or (with none) a new model."""
-    record = load_record(session, record_id)
+    chosen_model_id = _model_of_choice(session, project_id, model_id, plate_id)
+    record = _load_to_answer(session, record_id, chosen_model_id)
 
     if _open_question(record, QuestionKind.BELONGS_TO, version) is None:
         return record
@@ -117,6 +151,22 @@ def choose_owner_of_file(
     return record
 
 
+def _model_of_choice(
+    session: Session, project_id: UUID | None, model_id: UUID | None, plate_id: UUID | None
+) -> UUID | None:
+    if plate_id is not None:
+        plate = session.get(Plate, plate_id)
+
+        return plate.model_id if plate else None
+
+    if project_id is not None:
+        project = session.get(SlicerProject, project_id)
+
+        return project.model_id if project else None
+
+    return model_id
+
+
 def _attach_to_plate(
     session: Session, actor: Actor, record: ImportRecord, parsed: ParsedFile, plate_id: UUID
 ) -> None:
@@ -139,7 +189,7 @@ def decide_revision(
     part_name: str | None = None,
     existing_part_name: str | None = None,
 ) -> ImportRecord:
-    record = load_record(session, record_id)
+    record = _load_to_answer(session, record_id)
     question = _open_question(record, QuestionKind.NEW_REVISION, version)
 
     if question is None:
@@ -150,15 +200,27 @@ def decide_revision(
     project = (
         session.get(SlicerProject, UUID(question["project_id"])) if question["project_id"] else None
     )
+    target = record.target_revision_id
     record.question = None
 
+    is_older_file = project is not None and went_on_since(session, project, record)
+
+    # The project went on while this question waited: the file stands beside it instead.
+    if is_older_file or (project and target and holds_newer_revision(session, project, target)):
+        project = None
+
     if action is RevisionAction.SAME:
-        rules = LinkRules(revision_id=record.target_revision_id, accept_changed=True)
+        rules = LinkRules(
+            target_revision_id=target,
+            accepted_part_ids=[UUID(part_id) for part_id in question["part_ids"]],
+        )
         attach(session, record, parsed, model_id, project=project, rules=rules, actor=actor)
     elif action is RevisionAction.NEW_PART:
         _add_as_new_part(session, actor, record, parsed, model_id, part_name, existing_part_name)
     else:
-        _add_revisions(session, actor, record, parsed, model_id, project, part_ids)
+        _add_revisions(
+            session, actor, record, parsed, model_id, project, part_ids, is_older_file=is_older_file
+        )
 
     _close(session, actor, record)
 
@@ -189,10 +251,7 @@ def _add_as_new_part(
     revision_id = parts.add_first_revision(session, actor, part_id)
     # A file uploaded to another revision now belongs to the new part instead.
     record.target_revision_id = None
-    rules = LinkRules(
-        revision_id=revision_id if _is_one_object(parsed) else None,
-        fallback_revision_id=revision_id,
-    )
+    rules = LinkRules(added_revision_id=revision_id)
     attach(session, record, parsed, model_id, rules=rules, actor=actor)
 
 
@@ -204,6 +263,8 @@ def _add_revisions(
     model_id: UUID,
     project: SlicerProject | None,
     part_ids: Sequence[UUID],
+    *,
+    is_older_file: bool,
 ) -> None:
     model_parts = library.parts_of(session, model_id)
     chosen = set(part_ids)
@@ -212,49 +273,30 @@ def _add_revisions(
         raise InvalidInputError("Choose which parts of this model changed.")
 
     new_revisions = {
-        part_id: parts.add_next_revision(session, actor, model_id, part_id) for part_id in chosen
+        part_id: parts.add_next_revision(
+            session, actor, model_id, part_id, is_older_file=is_older_file
+        )
+        for part_id in chosen
     }
 
     if project is not None:
-        _move_to_new_revisions(session, project.id, new_revisions)
+        _mark_changed_plates_stale(session, project.id, new_revisions)
 
     record.target_revision_id = None
-    first = next(iter(new_revisions.values()))
-    # One changed part and at most one object: the file is that part's new revision.
-    is_whole_file = len(new_revisions) == 1 and _is_one_object(parsed)
-    rules = LinkRules(
-        revision_id=first if is_whole_file else None,
-        new_revisions=new_revisions,
-        # With one part, everything in the file is that part.
-        fallback_revision_id=first if len(model_parts) == 1 else None,
-        accept_changed=True,
-    )
+    rules = LinkRules(new_revisions=new_revisions)
     attach(session, record, parsed, model_id, project=project, rules=rules, actor=actor)
 
 
-def _is_one_object(parsed: ParsedFile) -> bool:
-    return len(parts.group_objects(seen_objects(parsed))) <= 1
-
-
-def _move_to_new_revisions(
+def _mark_changed_plates_stale(
     session: Session, project_id: UUID, new_revisions: dict[UUID, UUID]
 ) -> None:
-    """Relinks the changed objects and marks the estimates of plates that print them as stale.
-
-    Plates the new file does not hold keep the older version until they are sliced again.
-    """
-    rows = object_rows(session, project_id).values()
+    """Plates the new file does not hold keep the older version until they are sliced again."""
     contents = {
         plate.id: plates.contents_of(session, plate.id)
         for plate in plates.project_plates(session, project_id)
     }
-    used = [row.revision_id for row in rows if row.revision_id]
-    used += [content.revision_id for on_plate in contents.values() for content in on_plate]
+    used = [content.revision_id for on_plate in contents.values() for content in on_plate]
     refs = library.revision_refs(session, used)
-
-    for row in rows:
-        if row.revision_id and (part_id := refs[row.revision_id].part_id) in new_revisions:
-            row.revision_id = new_revisions[part_id]
 
     for plate_id, on_plate in contents.items():
         if any(refs[content.revision_id].part_id in new_revisions for content in on_plate):
@@ -271,12 +313,15 @@ def confirm_parts(
     one_part: bool = False,
 ) -> ImportRecord:
     """Names, quantities and kinds in one step; or everything is one part."""
-    record = load_record(session, record_id)
+    record = _load_to_answer(session, record_id)
 
-    if _open_question(record, QuestionKind.PARTS, version) is None or record.project_id is None:
+    question = _open_question(record, QuestionKind.PARTS, version)
+
+    if question is None or record.project_id is None:
         return record
 
     project = session.get_one(SlicerProject, record.project_id)
+    asked = _asked_about(session, record, question)
 
     if one_part:
         revision_id = parts.single_part_revision(session, actor, project.model_id)
@@ -284,15 +329,41 @@ def confirm_parts(
         if revision_id is None:
             raise ConflictError("This model already has several parts. Link the objects to them.")
 
-        link_all_to(session, project, revision_id)
+        [only_part] = library.parts_of(session, project.model_id)
+        linked = link_all_to(session, project, only_part.part_id, revision_id, asked)
     else:
         if not choices:
             raise InvalidInputError("Name at least one part.")
 
-        apply_choices(session, actor, project, choices)
+        linked = apply_choices(session, actor, project, choices, asked)
 
+    settle_others(session, project, linked, record)
     record.question = None
     record.reason = None
     _close(session, actor, record)
 
     return record
+
+
+def _asked_about(session: Session, record: ImportRecord, question: dict[str, Any]) -> AskedAbout:
+    earlier = {
+        key: UUID(revision_id) for key, revision_id in question.get("earlier_links", {}).items()
+    }
+    refs = library.revision_refs(session, list(earlier.values()))
+    later = files_stored_after(session, record)
+    later_keys = {key for other in later for key in objects_of(other)}
+    rows = object_rows(session, record.project_id) if record.project_id else {}
+
+    return AskedAbout(
+        keys=objects_of(record).keys(),
+        revisions={
+            UUID(part_id): UUID(revision_id)
+            for part_id, revision_id in question.get("new_revisions", {}).items()
+        },
+        earlier_links={
+            key: refs[revision_id] for key, revision_id in earlier.items() if revision_id in refs
+        },
+        later_revisions=later_revisions(later),
+        outdated_keys=keys_decided_later(rows, record, question, later_keys),
+        plate_keys={plate_key(plate.slicer_plate_id) for plate in _parsed(record).plates},
+    )

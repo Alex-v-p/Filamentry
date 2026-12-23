@@ -17,11 +17,18 @@ from filamentry.imports.attaching import (
     revision_ref,
 )
 from filamentry.imports.contracts import ImportTargetKind
+from filamentry.imports.grouping import PartChange, group_objects
+from filamentry.imports.known_parts import (
+    holds_newer_revision,
+    linked_objects,
+    match_existing,
+)
 from filamentry.imports.linking import LinkRules
 from filamentry.imports.matching import project_candidates
 from filamentry.imports.models import ImportRecord, Plate, SlicerProject
 from filamentry.imports.objects import file_objects
 from filamentry.imports.parsing.types import ImportKind, ParsedFile
+from filamentry.imports.upload_order import in_upload_order, went_on_since
 from filamentry.library import service as library
 
 
@@ -57,11 +64,10 @@ def file_into_model(
 
 
 def model_projects(session: Session, model_id: UUID) -> list[SlicerProject]:
-    statement = (
-        select(SlicerProject).where(SlicerProject.model_id == model_id).order_by(SlicerProject.id)
-    )
+    """The model's projects, the one with the newest file last."""
+    statement = select(SlicerProject).where(SlicerProject.model_id == model_id)
 
-    return list(session.scalars(statement))
+    return in_upload_order(session, list(session.scalars(statement)))
 
 
 def _fingerprint(parsed: ParsedFile) -> str | None:
@@ -72,19 +78,15 @@ def _file_as_new(session: Session, record: ImportRecord, parsed: ParsedFile) -> 
     fingerprint = _fingerprint(parsed)
 
     if fingerprint and not record.keep_separate:
-        lookalike = session.scalar(
-            select(SlicerProject.id)
-            .where(SlicerProject.fingerprint == fingerprint)
-            .order_by(SlicerProject.id.desc())
-            .limit(1)
-        )
+        same_shape = select(SlicerProject).where(SlicerProject.fingerprint == fingerprint)
+        lookalikes = in_upload_order(session, list(session.scalars(same_shape)))
 
         # A similar shape alone never merges two designs.
-        if lookalike is not None:
+        if lookalikes:
             record.question = {
                 "kind": QuestionKind.BELONGS_TO,
                 "model_id": None,
-                "project_id": str(lookalike),
+                "project_id": str(lookalikes[-1].id),
             }
             return
 
@@ -102,7 +104,11 @@ def _file_on_model(
 ) -> None:
     fingerprint = _fingerprint(parsed)
     projects = model_projects(session, model_id)
-    pool = [chosen] if chosen else projects
+    pool = [
+        project
+        for project in ([chosen] if chosen else projects)
+        if not went_on_since(session, project, record)
+    ]
     same_shape = [project for project in pool if project.fingerprint == fingerprint]
 
     if fingerprint and same_shape:
@@ -113,18 +119,20 @@ def _file_on_model(
     project = reslice.newest_version(session, pool, parsed, record.file_name)
 
     if record.grouped or not fingerprint or not any(p.fingerprint for p in projects):
-        rules = LinkRules(revision_id=record.target_revision_id, ask_unmatched=record.grouped)
+        rules = LinkRules(
+            target_revision_id=record.target_revision_id, ask_unmatched=record.grouped
+        )
         attach(session, record, parsed, model_id, project=project, rules=rules, actor=actor)
         return
 
-    groups = parts.match_existing(
+    groups = match_existing(
         session,
         model_id,
-        parts.group_objects(file_objects(parsed, record.file_name)),
+        group_objects(file_objects(parsed, record.file_name)),
         project.id if project else None,
     )
     known = [group for group in groups if group.existing_part_id]
-    changed = [group for group in groups if group.change is parts.PartChange.CHANGED_SHAPE]
+    changed = [group for group in groups if group.change is PartChange.CHANGED_SHAPE]
 
     # Every object we recognise is unchanged: a re-slice or a smaller project of known parts.
     if known and not changed and all(group.matched_by_shape for group in known):
@@ -175,7 +183,7 @@ def _file_on_revision(
     known = {project.fingerprint for project in own_projects if project.fingerprint}
     known |= {
         row.fingerprint
-        for row in parts.linked_objects(session, ref.model_id)
+        for row in linked_objects(session, ref.model_id)
         if row.revision_id == revision_id and row.fingerprint
     }
     incoming = {entry.fingerprint for entry in parsed.objects if entry.fingerprint}
@@ -219,7 +227,7 @@ def _file_slice(
         record.question = {"kind": QuestionKind.BELONGS_TO, "model_id": None}
         return
 
-    rules = LinkRules(revision_id=revision_id)
+    rules = LinkRules(target_revision_id=revision_id)
 
     is_unplaced = plate_choice.is_unplaced_gcode(parsed)
 
@@ -254,7 +262,12 @@ def _file_slice(
     projects = [chosen] if chosen else model_projects(session, model_id)
 
     if revision_id is not None and chosen is None:
-        projects = [p for p in projects if p.revision_id in (revision_id, None)]
+        projects = [
+            p
+            for p in projects
+            if p.revision_id in (revision_id, None)
+            and not holds_newer_revision(session, p, revision_id)
+        ]
 
     # From here on a plate is found by its number. Where that number would lead to a plate that
     # prints something else, the slice is stored as a further project instead.

@@ -10,7 +10,16 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import CHANGED_SINCE, Actor, LinkedItem, Wording
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import (
+    APP,
+    CHANGED_SINCE,
+    ActivityFilter,
+    Actor,
+    ActorType,
+    LinkedItem,
+    Wording,
+)
 from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
@@ -21,6 +30,7 @@ from filamentry.library.history_text import FieldChange, Words
 from filamentry.library.indexing import reindex
 from filamentry.library.models import FitRecord, Model, Part, Revision
 from filamentry.library.records import (
+    get_part,
     get_revision,
     lock_part,
     lock_revision,
@@ -31,7 +41,7 @@ from filamentry.library.records import (
     revision_item,
     revision_owner,
 )
-from filamentry.library.standings import revision_ref
+from filamentry.library.standings import load_standings, revision_ref
 from filamentry.library.text import clean_label, text_or_none
 from filamentry.library.undo_values import (
     fit_record_value,
@@ -58,6 +68,62 @@ def _check_label_is_free(session: Session, part_id: UUID, label: str, own_id: UU
 
 
 def add_revision(session: Session, actor: Actor, new: NewRevision) -> UUID:
+    """Adds a revision. It comes into use, unless the owner's choice or a fit says otherwise."""
+    revision_id = _add_revision(session, actor, new)
+    _release_app_pin(session, new.part_id)
+
+    return revision_id
+
+
+def add_older_revision(session: Session, actor: Actor, new: NewRevision) -> UUID:
+    """Adds the revision of a file that is older than the one in use, which stays in use.
+
+    The app pins the revision in use for that. The pin ends with the owner's next say: a verdict,
+    a choice or another revision.
+    """
+    in_use = _best_revision_id(session, new.part_id)
+    revision_id = _add_revision(session, actor, new)
+
+    if in_use is not None and _best_revision_id(session, new.part_id) != in_use:
+        set_preferred(session, APP, in_use, True)
+
+    return revision_id
+
+
+def _best_revision_id(session: Session, part_id: UUID) -> UUID | None:
+    part = get_part(session, part_id)
+
+    for standing in load_standings(session, [part.model_id]).get(part.model_id, []):
+        if standing.part.id == part_id and standing.best:
+            return standing.best.revision.id
+
+    return None
+
+
+def _app_pin(session: Session, part_id: UUID) -> Revision | None:
+    """The preferred revision of the part, when the app chose it last and not the owner."""
+    pinned = session.scalar(
+        select(Revision).where(Revision.part_id == part_id, Revision.preferred_at.is_not(None))
+    )
+
+    if pinned is None:
+        return None
+
+    choices, _ = activity.list_events(
+        session,
+        ActivityFilter(actions=("revision.preferred",), item_ids=(pinned.id,)),
+        limit=1,
+    )
+
+    return pinned if choices and choices[0].actor_type is ActorType.APP else None
+
+
+def _release_app_pin(session: Session, part_id: UUID) -> None:
+    if pinned := _app_pin(session, part_id):
+        set_preferred(session, APP, pinned.id, False)
+
+
+def _add_revision(session: Session, actor: Actor, new: NewRevision) -> UUID:
     model, part = lock_part(session, new.part_id)
     label = clean_label(new.label, "A revision label")
     notes = text_or_none(new.notes)
@@ -200,7 +266,13 @@ def set_preferred(session: Session, actor: Actor, revision_id: UUID, preferred: 
     model, part, revision = lock_revision(session, revision_id)
 
     if preferred == (revision.preferred_at is not None):
-        return
+        # What the app only kept in use becomes the owner's own choice.
+        is_taken_over = (
+            preferred and actor.type is ActorType.OWNER and _app_pin(session, part.id) is not None
+        )
+
+        if not is_taken_over:
+            return
 
     previous: Revision | None = None if preferred else revision
 
@@ -212,7 +284,10 @@ def set_preferred(session: Session, actor: Actor, revision_id: UUID, preferred: 
             select(Revision).where(Revision.part_id == part.id, Revision.preferred_at.is_not(None))
         ):
             other.preferred_at = None
-            previous = other
+
+            # Taking over what the app kept in use replaces no other revision.
+            if other is not revision:
+                previous = other
 
         session.flush()
 
@@ -330,6 +405,13 @@ def record_fit(session: Session, actor: Actor, note: FitNote) -> UUID:
         changed_values=[changed_value],
         ends_undo={revision_unused(revision.id): "fit_recorded"},
     )
+
+    # A poor verdict on yet another revision says nothing about the one the app keeps in use.
+    if note.verdict is FitResult.FIT_CONFIRMED or (
+        revision.preferred_at is not None and note.verdict is not FitResult.UNTESTED
+    ):
+        _release_app_pin(session, part.id)
+
     reindex(session, model.id)
 
     return record.id

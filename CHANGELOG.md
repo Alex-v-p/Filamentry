@@ -17,6 +17,9 @@ First version in progress. No finished screens yet; the parts below work through
 - **Web app:** the frame around every page: navigation for desktop and phone, printer status, offline notice, keyboard shortcuts, light and dark. The destinations themselves still say that they aren't built yet.
 - **Forms and lists:** shared fields, pickers, menus, dialogs and tables. Unsaved changes are asked about before a page closes, also with Back, and Back undoes a filter or closes what is open.
 - **Operations:** API, worker, database, web app and printer replay in Docker Compose.
+- Objects with one shape but different names are asked about instead of being merged into one part, and a part you split stays split after a later import.
+- Objects from a file only join a part by themselves when that is certain; for all others the app asks and keeps their names and copies.
+- Answering an older import late no longer puts an older version back, and an answer about parts counts for every waiting file with the same objects.
 - A sliced file that writes 0 g for a filament it uses now shows the grams and the plate total as unknown, not 0 g.
 - After a server error the app no longer says that nothing was changed when a save may have been stored, and trying again never saves it twice.
 - Confirming a print twice can no longer make the print and the filament history differ.
@@ -36,4 +39,3 @@ First version in progress. No finished screens yet; the parts below work through
 - An alert that became new again while you were looking at it stays new.
 - The share of a print that the camera checked ends at the last printer status when nobody saw the print end.
 - Centauri Carbon 2: a status without the print's name no longer cuts a print in two or joins two prints, and a print that waited for its name has no duration.
-

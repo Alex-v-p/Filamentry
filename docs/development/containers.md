@@ -15,6 +15,7 @@ From the root, `./scripts/up-dev` starts the hot-reloading development stack; `d
 - Services: `web` (container port 8080), `api` (8000), `worker`, `migrate` (one-shot), `postgres`, and `mock-printer` in development and demo use.
 - `compose.yaml` holds the portable topology, `compose.dev.yaml` publishes local ports, `compose.develop.yaml` adds development targets, hot reload and source mounts. `scripts/wt.mjs` and `scripts/check-changed.mjs` rely on these file and service names, and on a `development` target in `apps/web/Dockerfile` and `services/api/Dockerfile` with the repository root as build context.
 - Migrations run in the one-shot `migrate` service before the API and worker start, never in every replica.
+- The file reader is kept from other processes' memory and environment with Landlock. On a host without Landlock the worker logs one warning, and the reader can then read the environment of other processes of its user, such as the health check.
 - `postgres`, `mock-printer` and other infrastructure stay on the internal network; published ports bind to loopback by default.
 - Separate volumes for the database, original files, derived files and caches, so each can be backed up or cleared on its own.
 - A fresh demo needs no NAS mount, printer or AI node.

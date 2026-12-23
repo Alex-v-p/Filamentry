@@ -5,7 +5,9 @@ from typing import Any
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.core.jobs import JobContext, JobRegistry, Lane, LoopTask
+from filamentry.core.settings import get_settings
 from filamentry.imports import pipeline, watched
+from filamentry.imports.parsing import reader
 from filamentry.imports.watched_preview import SCAN_JOB
 
 SCAN_INTERVAL_S = 60
@@ -22,6 +24,10 @@ def scan_loop(session_factory: sessionmaker[Session]) -> None:
     watched.scan(session_factory)
 
 
+def cleanup_loop(_: sessionmaker[Session]) -> None:
+    reader.remove_abandoned_folders(get_settings().derived_dir / "imports")
+
+
 def register(registry: JobRegistry) -> None:
     registry.handler(pipeline.PARSE_JOB, pipeline.parse_job, Lane.PARSING)
     registry.handler(SCAN_JOB, scan_job, Lane.BACKGROUND)
@@ -29,3 +35,4 @@ def register(registry: JobRegistry) -> None:
         LoopTask("imports.watched_scan", SCAN_INTERVAL_S, scan_loop, max_run_s=SCAN_MAX_RUN_S)
     )
     registry.loop(LoopTask("imports.abandoned", RECOVERY_INTERVAL_S, pipeline.fail_abandoned))
+    registry.loop(LoopTask("imports.abandoned_folders", RECOVERY_INTERVAL_S, cleanup_loop))

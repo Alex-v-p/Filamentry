@@ -5,9 +5,12 @@ with JSON only. Nothing it sends back is unpickled or executed.
 """
 
 import contextlib
+import functools
 import json
+import logging
 import os
 import select
+import shutil
 import signal
 import subprocess
 import sys
@@ -17,7 +20,10 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import filamentry
+from filamentry.imports.parsing import isolation
 from filamentry.imports.parsing.types import ParsedFile, ParseLimits, ParseRefused
+
+logger = logging.getLogger(__name__)
 
 PREVIEW_NAME = "preview.glb"
 THUMBNAIL_NAME = "thumbnail.webp"
@@ -25,6 +31,8 @@ THUMBNAIL_NAME = "thumbnail.webp"
 # Far more than a result with every text field at its cap needs.
 _MAX_ANSWER_BYTES = 64 * 1024 * 1024
 _WORKING_PREFIX = ".reading-"
+# On top of the longest read: ending the reader and publishing its files.
+_ABANDONED_MARGIN_S = 120
 
 # How soon a read notices that the worker stops. Compose allows 30 s for the whole stop.
 _WAIT_STEP_S = 0.5
@@ -82,6 +90,29 @@ def _publish(working_dir: Path, output_dir: Path) -> set[str]:
     return published
 
 
+def remove_abandoned_folders(imports_dir: Path) -> None:
+    """Working folders that a killed worker left behind.
+
+    Their age decides: a job renews its lease while it reads, so a lease says nothing about how
+    long a read takes.
+    """
+    oldest_in_use = time.time() - ParseLimits().timeout_s - _ABANDONED_MARGIN_S
+
+    for folder in imports_dir.glob(f"*/{_WORKING_PREFIX}*"):
+        with contextlib.suppress(FileNotFoundError):
+            if folder.stat().st_mtime < oldest_in_use:
+                shutil.rmtree(folder)
+
+
+@functools.cache
+def _warn_once_without_sandbox() -> None:
+    if not isolation.landlock_is_available():
+        logger.warning(
+            "Landlock is not available on this host, so the file reader can read the "
+            "environment of other processes of its user, such as the health check."
+        )
+
+
 def _child_command() -> list[str]:
     # -P keeps the working directory off the import path.
     return [sys.executable, "-P", "-m", "filamentry.imports.parsing.child"]
@@ -102,6 +133,10 @@ def _child_environment() -> dict[str, str]:
 def _run_child(
     job: Mapping[str, object], timeout_s: int, while_waiting: Callable[[], None]
 ) -> ParsedFile:
+    # Before the reader exists, so it never sees a worker it could read.
+    isolation.hide_this_process()
+    _warn_once_without_sandbox()
+
     with tempfile.TemporaryFile() as answer_file:
         process = subprocess.Popen(  # noqa: S603 - fixed command, the job travels on stdin
             _child_command(),

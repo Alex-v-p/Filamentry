@@ -40,6 +40,7 @@ from filamentry.library.prints import (
 )
 from filamentry.library.records import recorded_as_demo
 from filamentry.library.revisions import (
+    add_older_revision,
     add_revision,
     record_fit,
     revision_refs,
@@ -74,6 +75,7 @@ __all__ = [
     "ModelDetails",
     "ModelMatch",
     "SuggestionOutcome",
+    "add_older_revision",
     "add_part",
     "add_revision",
     "add_source",

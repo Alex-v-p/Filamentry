@@ -10,8 +10,8 @@ from filamentry.core.signals import Provenance
 from filamentry.imports.attaching import QuestionKind
 from filamentry.imports.contracts import ImportStatus, PlateReadiness
 from filamentry.imports.decisions import RevisionAction
+from filamentry.imports.grouping import Confidence, PartChange, ReasonCode
 from filamentry.imports.manual import MAX_DURATION_S
-from filamentry.imports.parts import Confidence, PartChange, ReasonCode
 from filamentry.imports.watched import FolderState
 from filamentry.library.contracts import PartKind
 
