@@ -1452,6 +1452,10 @@
             "title": "Contents",
             "type": "array"
           },
+          "contents_known": {
+            "title": "Contents Known",
+            "type": "boolean"
+          },
           "elapsed_s": {
             "anyOf": [
               {
@@ -1677,6 +1681,7 @@
           "has_photo",
           "match",
           "contents",
+          "contents_known",
           "usage_confirmed",
           "settlement_complete",
           "settlement_number",
@@ -2929,7 +2934,7 @@
         "type": "object"
       },
       "Copies": {
-        "description": "Simulated prints are left out. A total is null while some print is unchecked.",
+        "description": "Simulated prints are left out. A total is null while some print is unchecked or unknown.",
         "properties": {
           "confirmed_failed": {
             "title": "Confirmed Failed",
@@ -2961,6 +2966,10 @@
             ],
             "title": "Good"
           },
+          "prints_with_unknown_contents": {
+            "title": "Prints With Unknown Contents",
+            "type": "integer"
+          },
           "prints_without_counts": {
             "title": "Prints Without Counts",
             "type": "integer"
@@ -2976,6 +2985,7 @@
           "confirmed_good",
           "confirmed_failed",
           "prints_without_counts",
+          "prints_with_unknown_contents",
           "simulated_prints"
         ],
         "title": "Copies",
@@ -5204,6 +5214,13 @@
             "title": "Parts",
             "type": "array"
           },
+          "prints_with_unknown_contents": {
+            "items": {
+              "$ref": "#/components/schemas/PrintOut"
+            },
+            "title": "Prints With Unknown Contents",
+            "type": "array"
+          },
           "proven": {
             "title": "Proven",
             "type": "boolean"
@@ -5267,6 +5284,7 @@
           "parts",
           "archived_parts",
           "files",
+          "prints_with_unknown_contents",
           "same_file_as",
           "added_at"
         ],
@@ -5411,6 +5429,10 @@
             "title": "Print Count",
             "type": "integer"
           },
+          "prints_with_unknown_contents": {
+            "title": "Prints With Unknown Contents",
+            "type": "integer"
+          },
           "proven": {
             "title": "Proven",
             "type": "boolean"
@@ -5448,6 +5470,7 @@
           "has_files",
           "link_only",
           "print_count",
+          "prints_with_unknown_contents",
           "last_print",
           "matched",
           "added_at"
@@ -7450,9 +7473,16 @@
             "title": "Printer Name"
           },
           "revision_id": {
-            "format": "uuid",
-            "title": "Revision Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Id"
           },
           "simulated": {
             "title": "Simulated",

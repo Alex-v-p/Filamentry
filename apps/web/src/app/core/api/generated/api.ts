@@ -2756,6 +2756,8 @@ export interface components {
         AttemptView: {
             /** Contents */
             contents: components["schemas"]["ContentView"][];
+            /** Contents Known */
+            contents_known: boolean;
             /** Elapsed S */
             elapsed_s: number | null;
             /** Ended After */
@@ -3174,7 +3176,7 @@ export interface components {
         };
         /**
          * Copies
-         * @description Simulated prints are left out. A total is null while some print is unchecked.
+         * @description Simulated prints are left out. A total is null while some print is unchecked or unknown.
          */
         Copies: {
             /** Confirmed Failed */
@@ -3185,6 +3187,8 @@ export interface components {
             failed: number | null;
             /** Good */
             good: number | null;
+            /** Prints With Unknown Contents */
+            prints_with_unknown_contents: number;
             /** Prints Without Counts */
             prints_without_counts: number;
             /** Simulated Prints */
@@ -3915,6 +3919,8 @@ export interface components {
             origin: string | null;
             /** Parts */
             parts: components["schemas"]["PartOut"][];
+            /** Prints With Unknown Contents */
+            prints_with_unknown_contents: components["schemas"]["PrintOut"][];
             /** Proven */
             proven: boolean;
             /** Same File As */
@@ -3987,6 +3993,8 @@ export interface components {
             preview_file_id: string | null;
             /** Print Count */
             print_count: number;
+            /** Prints With Unknown Contents */
+            prints_with_unknown_contents: number;
             /** Proven */
             proven: boolean;
             size_mm: components["schemas"]["Size"] | null;
@@ -4633,11 +4641,8 @@ export interface components {
             plate_grams: string | null;
             /** Printer Name */
             printer_name: string | null;
-            /**
-             * Revision Id
-             * Format: uuid
-             */
-            revision_id: string;
+            /** Revision Id */
+            revision_id: string | null;
             /** Simulated */
             simulated: boolean;
         };
