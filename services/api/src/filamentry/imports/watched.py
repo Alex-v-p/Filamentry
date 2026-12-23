@@ -18,7 +18,7 @@ from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import DomainError
 from filamentry.core.settings import get_settings
-from filamentry.imports import history, history_text
+from filamentry.imports import history, history_text, watched_acceptance
 from filamentry.imports.folder_reading import Listing, read_root
 from filamentry.imports.models import WatchedFile, WatchedFolder
 from filamentry.imports.watched_files import FileState, ScanSummary, take_in
@@ -88,10 +88,12 @@ def scan(
                 take_in(session, root, path, summary)
         except OSError, DomainError:
             logger.warning("A watched file could not be read", exc_info=True)
+            summary.unreadable.add(path)
 
     with unit_of_work(factory) as session:
         folder = lock_folder(session)
         _note_missing(session, listing, now, summary)
+        watched_acceptance.record_added_models(session, folder_name(), summary.unreadable)
         _finish_scan(session, folder, now, summary)
 
     return summary
@@ -160,10 +162,13 @@ def _observe(session: Session, folder: WatchedFolder, listing: Listing, now: dat
             row.mtime_ns = mtime_ns
             row.unchanged_since = now
 
-            if row.state != FileState.ACCEPTED:
+            if row.state in (FileState.PROPOSED, FileState.PROPOSED_CHANGED):
+                row.state = FileState.PROPOSED_CHANGED
+            elif row.state != FileState.ACCEPTED:
                 row.state = FileState.OBSERVED
         elif row.state == FileState.ACCEPTED or (
-            row.state == FileState.OBSERVED and now - row.unchanged_since >= STABLE_AFTER
+            row.state in (FileState.OBSERVED, FileState.PROPOSED_CHANGED)
+            and now - row.unchanged_since >= STABLE_AFTER
         ):
             ready.append(path)
 

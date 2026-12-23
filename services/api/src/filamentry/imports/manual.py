@@ -26,8 +26,12 @@ from filamentry.library import service as library
 MAX_DURATION_S = 2**31 - 1
 
 
-def load_plate(session: Session, plate_id: UUID) -> Plate:
-    plate = session.get(Plate, plate_id)
+def load_plate(session: Session, plate_id: UUID, *, lock: bool = False) -> Plate:
+    if lock:
+        # Unsaved changes first: the locked read replaces what the session holds.
+        session.flush()
+
+    plate = session.get(Plate, plate_id, with_for_update=lock)
 
     if plate is None or plate.archived_at is not None:
         raise NotFoundError("This plate does not exist.")
@@ -167,7 +171,8 @@ def set_manual_estimate(
 
     Figures that already count change nothing. When those were outdated, this confirms them.
     """
-    plate = load_plate(session, plate_id)
+    # Locked, so that of two equal requests at once the second one sees the first.
+    plate = load_plate(session, plate_id, lock=True)
     _check_figures(channels, total_grams, duration_s)
 
     if total_grams is None and duration_s is None and all(c.grams is None for c in channels):

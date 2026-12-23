@@ -52,19 +52,31 @@ def _who(actor: Actor) -> str:
 
 
 def _old_to_new(change: PlateChange) -> Wording:
-    """``Not set to 2 × Rail.``"""
+    """``Not set to 2 × Rail.`` Figures that read the same on both sides are written once."""
+    if isinstance(change.new, str) and change.old == change.new:
+        return f"{sentence_case(change.new)}."
+
     old = sentence_case(change.old) if isinstance(change.old, str) else change.old
 
     return t"{old_to_new(old, change.new)}."
 
 
-def _per_plate(changes: Sequence[PlateChange]) -> Wording:
-    """With several plates each line starts with its plate: ``Plate 1: not set to 2 × Rail.``"""
-    if len(changes) == 1:
-        return _old_to_new(changes[0])
+def _of_plate(change: PlateChange) -> Wording:
+    """``Plate 1: not set to 2 × Rail.``"""
+    if isinstance(change.new, str) and change.old == change.new:
+        return t"{change.plate}: {change.new}."
 
+    return t"{change.plate}: {old_to_new(change.old, change.new)}."
+
+
+def _per_plate(changes: Sequence[PlateChange], plates: Sequence[LinkedItem]) -> Wording | None:
+    """One line per change. It starts with its plate when the entry is about several of them."""
+    if not changes:
+        return None
+
+    is_one_plate = len({plate.id for plate in plates}) == 1
     first, *others = [
-        t"{change.plate}: {old_to_new(change.old, change.new)}." for change in changes
+        _old_to_new(change) if is_one_plate else _of_plate(change) for change in changes
     ]
     text = first
 
@@ -156,7 +168,7 @@ def plate_contents_changed(
     actor: Actor, model: LinkedItem, changes: Sequence[PlateChange]
 ) -> Words:
     plates = [change.plate for change in changes]
-    detail = _per_plate(changes)
+    detail = _per_plate(changes, plates)
 
     return Words(
         sentence=t"Changed what is on {plates} of {model}",
@@ -221,11 +233,18 @@ def estimate_chosen(
 
 
 def file_attached(
-    actor: Actor, model: LinkedItem, file_name: str, changes: Sequence[PlateChange]
+    actor: Actor,
+    model: LinkedItem,
+    file_name: str,
+    plates: Sequence[LinkedItem],
+    *,
+    figures: Sequence[PlateChange],
+    contents: Sequence[PlateChange],
 ) -> Words:
+    """``contents``: what the file also changed about what plates print, in the same entry."""
     file = NamePart(file_name)
-    plates = [change.plate for change in changes]
-    detail = _per_plate(changes)
+    changes = [*figures, *contents]
+    detail = _per_plate(changes, [*plates, *(change.plate for change in changes)])
 
     return Words(
         sentence=t"Attached {file} to {plates} of {model}",
@@ -237,11 +256,11 @@ def file_attached(
 # --- The watched folder -------------------------------------------------------------------------
 
 
-def models_accepted(names: Sequence[str]) -> Words:
-    """The models are made while the files are copied, so there is nothing to link to yet."""
+def models_added(actor: Actor, models: Sequence[LinkedItem]) -> Words:
     return Words(
-        sentence=t"Added {counted(len(names), 'model')}",
-        detail=t"{[NamePart(name) for name in names]}",
+        sentence=t"Added {counted(len(models), 'model')}",
+        detail=t"{list(models)}",
+        items=tuple(_own(model, t"{_who(actor)} added it", None) for model in models),
     )
 
 

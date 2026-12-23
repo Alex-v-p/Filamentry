@@ -31,6 +31,6 @@ def same_file(record_id: UUID) -> str:
     return f"import.same_file:{record_id}"
 
 
-def folder_group(group_key: str) -> str:
-    """The files of a watched folder that were accepted as one model."""
-    return f"folder.group:{group_key}"
+def folder_models(acceptance_id: str) -> str:
+    """The models that were added when files of a watched folder were accepted in one step."""
+    return f"folder.models:{acceptance_id}"

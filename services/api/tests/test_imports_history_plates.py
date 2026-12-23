@@ -1,6 +1,7 @@
 """What the history says about plates, their estimates and the parts on them."""
 
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from decimal import Decimal
 from uuid import UUID
@@ -25,7 +26,6 @@ from tests.test_imports_support import (
     described,
     fake_reader,
     importer,
-    into_model,
     library_notes,
     plate,
     project,
@@ -258,20 +258,30 @@ def test_choosing_figures_says_whose_and_links_the_file(
 
 
 @pytest.mark.postgres
-def test_a_later_file_ends_the_undo_of_an_estimate_by_hand(
-    importer: Importer, session_factory: sessionmaker[Session]
+def test_the_same_estimate_sent_twice_at_once_is_entered_once(
+    session_factory: sessionmaker[Session],
 ) -> None:
-    record = importer.one("comb.3mf", b"comb", project(plate("1", grams="20")))
-
     with unit_of_work(session_factory) as session:
-        (before,) = service.plates_for_model(session, record.model_id)
-        enter(session, before.plate_id)
-        assert can_undo(the_entry(session, "estimate.set"))
+        model_id = library.create_model(session, OWNER, NewModel("Comb")).model_id
+        plate_id = service.create_plate(session, OWNER, NewPlate(model_id, "Plate 1", ()))
 
-    importer.one("comb.3mf", b"new", project(plate("1", grams="22")), into_model(record.model_id))
+    def enter_in_own_transaction() -> UUID:
+        with unit_of_work(session_factory) as own_session:
+            return enter(own_session, plate_id)
+
+    with ThreadPoolExecutor(1) as pool:
+        with unit_of_work(session_factory) as session:
+            first = enter(session, plate_id)
+            second = pool.submit(enter_in_own_transaction)
+
+            # The other request waits until this one is stored.
+            with pytest.raises(TimeoutError):
+                second.result(timeout=0.5)
+
+        assert second.result(timeout=30) == first
 
     with session_factory() as session:
-        assert not can_undo(the_entry(session, "estimate.set"))
+        the_entry(session, "estimate.set")
 
 
 # --- Which parts the objects of a file are ------------------------------------------------------

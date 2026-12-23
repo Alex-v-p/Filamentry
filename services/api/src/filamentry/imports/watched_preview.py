@@ -12,7 +12,7 @@ from filamentry.core.clock import utc_now
 from filamentry.core.errors import InvalidInputError
 from filamentry.core.ids import new_id
 from filamentry.core.jobs import enqueue
-from filamentry.imports import history, history_text, undo_values, watched
+from filamentry.imports import history, history_text, watched, watched_acceptance
 from filamentry.imports.models import WatchedFile
 from filamentry.imports.values import file_stem, normalised_name
 from filamentry.imports.watched_files import FileState
@@ -49,10 +49,11 @@ def proposed_groups(session: Session) -> list[Group]:
     return [Group(names[key], tuple(group)) for key, group in members.items()]
 
 
-def accept_preview(session: Session, actor: Actor, groups: Sequence[Group] | None = None) -> int:
+def accept_preview(session: Session, groups: Sequence[Group] | None = None) -> int:
     """Accepts the proposal, or the adjusted groups. Files left out stay proposed.
 
-    Returns the number of files that will be imported. The copying is done by a scan job.
+    Returns the number of files that will be imported. The copying is done by a scan job,
+    which also writes the entry in the history, once it is known which models were added.
     """
     folder = watched.lock_folder(session)
     chosen = proposed_groups(session) if groups is None else list(groups)
@@ -66,10 +67,10 @@ def accept_preview(session: Session, actor: Actor, groups: Sequence[Group] | Non
         for row in session.scalars(select(WatchedFile).where(WatchedFile.path.in_(paths)))
     }
     accepted = 0
-    accepted_groups: dict[str, str] = {}
+    acceptance_id = new_id()
 
-    for group in chosen:
-        group_key = str(new_id())
+    for number, group in enumerate(chosen, start=1):
+        group_key = watched_acceptance.group_key(acceptance_id, number)
 
         for path in group.paths:
             row = rows.get(path)
@@ -81,25 +82,11 @@ def accept_preview(session: Session, actor: Actor, groups: Sequence[Group] | Non
             row.state = FileState.ACCEPTED
             row.group_key = group_key
             row.group_name = group.name.strip()
-            accepted_groups[group_key] = row.group_name
             accepted += 1
 
     if accepted:
         folder.preview_accepted_at = folder.preview_accepted_at or utc_now()
         request_scan(session)
-        words = history_text.models_accepted(list(accepted_groups.values()))
-        history.log(
-            session,
-            actor,
-            "folder.accepted",
-            words.sentence,
-            words.detail,
-            target_type="library",
-            # The key finds the models once the files are copied.
-            facts={"groups": accepted_groups, "files": accepted},
-            changed_values=[undo_values.folder_group(key) for key in accepted_groups],
-            can_undo=True,
-        )
 
     return accepted
 

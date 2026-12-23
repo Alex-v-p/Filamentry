@@ -26,6 +26,7 @@ from filamentry.library.contracts import FileRole, NewModel
 class FileState(StrEnum):
     OBSERVED = "observed"  # waiting to stay unchanged
     PROPOSED = "proposed"  # in the first preview
+    PROPOSED_CHANGED = "proposed_changed"  # saved again since; waiting to stay unchanged
     ACCEPTED = "accepted"  # chosen in the preview, about to be copied
     IMPORTED = "imported"
     DUPLICATE = "duplicate"  # same content as a file the app already has
@@ -42,6 +43,8 @@ class ScanSummary:
     returned: int = 0
     proposed: int = 0
     skipped: list[str] = field(default_factory=list)
+    # Paths that could not be opened or copied this time. The next scan tries them again.
+    unreadable: set[str] = field(default_factory=set)
     # Names of files seen for the first time. The ones the owner accepted were found before.
     found: list[str] = field(default_factory=list)
 
@@ -53,7 +56,11 @@ def _file_name(row: WatchedFile) -> str:
 def take_in(session: Session, root: Path, path: str, summary: ScanSummary) -> None:
     row = session.scalar(select(WatchedFile).where(WatchedFile.path == path))
 
-    if row is None or row.state not in (FileState.OBSERVED, FileState.ACCEPTED):
+    if row is None or row.state not in (
+        FileState.OBSERVED,
+        FileState.PROPOSED_CHANGED,
+        FileState.ACCEPTED,
+    ):
         return
 
     folder = session.get_one(WatchedFolder, 1)
@@ -67,10 +74,12 @@ def take_in(session: Session, root: Path, path: str, summary: ScanSummary) -> No
         return
 
     # Until the owner accepted the first preview, new files are only proposed.
-    if is_new and row.state == FileState.OBSERVED and folder.preview_accepted_at is None:
+    if is_new and row.state != FileState.ACCEPTED and folder.preview_accepted_at is None:
+        if row.state == FileState.OBSERVED:
+            summary.found.append(_file_name(row))
+
         row.state = FileState.PROPOSED
         summary.proposed += 1
-        summary.found.append(_file_name(row))
         return
 
     try:
@@ -127,12 +136,17 @@ def _take_over_renamed(session: Session, row: WatchedFile, summary: ScanSummary)
     row.model_id = old.model_id
     row.model_file_id = old.model_file_id
     row.state = FileState.IMPORTED
+    # It brings no model of its own to the group it was accepted in.
+    row.group_key = old.group_key
+    row.group_name = old.group_name
+    row.note = f"Renamed from {old.path}"
 
     if old.missing_since is not None and old.model_file_id is not None:
+        # The library says that the file was found again, which is the one entry about this.
         library.mark_file_missing(session, old.model_file_id, False)
+    else:
+        _record_new_place(session, old, row)
 
-    row.note = f"Renamed from {old.path}"
-    _record_new_place(session, old, row)
     session.delete(old)
     summary.renamed += 1
 
@@ -194,7 +208,8 @@ def _take_in_new(
         ):
             member.model_id = model_id
 
-    if row.state != FileState.ACCEPTED and is_first_read:
+    # Files from the preview were announced with it.
+    if row.state == FileState.OBSERVED and is_first_read:
         summary.found.append(_file_name(row))
 
     row.state = FileState.IMPORTED

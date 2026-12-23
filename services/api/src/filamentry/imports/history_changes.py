@@ -69,6 +69,13 @@ def _id_of(estimate: Estimate | None) -> UUID | None:
     return None if estimate is None else estimate.id
 
 
+def _figures_of(estimate: Estimate | None) -> tuple[Any, ...] | None:
+    if estimate is None:
+        return None
+
+    return (estimate.source, estimate.channels, estimate.total_grams, estimate.duration_s)
+
+
 def _estimate_ids(state: ModelState, plate_ids: Sequence[UUID]) -> dict[str, str | None]:
     """For ``changes``: which figures counted per plate."""
     found = {plate_id: _id_of(state.plates[plate_id].estimate) for plate_id in plate_ids}
@@ -112,6 +119,29 @@ class Difference:
         ]
 
     @property
+    def has_other_figures(self) -> bool:
+        """False when new estimates say the same as the ones they replaced."""
+        return any(
+            _figures_of(self.before.plates[plate_id].estimate)
+            != _figures_of(self.after.plates[plate_id].estimate)
+            for plate_id in self.estimates
+        )
+
+    @property
+    def taken_over(self) -> list[UUID]:
+        """Plates entered by hand that a file backs now."""
+        return [
+            plate_id
+            for plate_id, old in self.before.plates.items()
+            if old.is_by_hand and not self.after.plates[plate_id].is_by_hand
+        ]
+
+    @property
+    def changed_plates(self) -> bool:
+        """Whether a plate that was there before is different now."""
+        return bool(self.has_other_figures or self.taken_over or self.contents)
+
+    @property
     def links(self) -> list[UUID]:
         old = self.before.revision_of_object
         new = self.after.revision_of_object
@@ -119,17 +149,16 @@ class Difference:
         return [key for key in {**old, **new} if old.get(key) != new.get(key)]
 
     @property
-    def changed_values(self) -> list[str]:
-        taken_over = [
-            plate_id
-            for plate_id, old in self.before.plates.items()
-            if old.is_by_hand and not self.after.plates[plate_id].is_by_hand
-        ]
+    def relinked(self) -> list[UUID]:
+        """Objects that were a copy of another revision before."""
+        return [key for key in self.links if key in self.before.revision_of_object]
 
+    @property
+    def changed_values(self) -> list[str]:
         return [
             *[undo_values.plate_contents(plate_id) for plate_id in self.contents],
             *[undo_values.plate_estimate(plate_id) for plate_id in self.estimates],
-            *[undo_values.plate_unused(plate_id) for plate_id in taken_over],
+            *[undo_values.plate_unused(plate_id) for plate_id in self.taken_over],
             *[undo_values.object_link(object_id) for object_id in self.links],
         ]
 
@@ -154,7 +183,51 @@ def contents_as_json(contents: Collection[PlateContent]) -> list[dict[str, objec
     return plates.snapshot(list(contents))
 
 
-# --- Entries about what an answer did -----------------------------------------------------------
+# --- Entries about what a file or an answer did -------------------------------------------------
+
+
+def _contents_changed(session: Session, found: Difference) -> list[PlateChange]:
+    changes = [
+        (
+            found.after.plates[plate_id].item,
+            found.before.plates[plate_id].contents,
+            found.after.plates[plate_id].contents,
+        )
+        for plate_id in found.contents
+    ]
+
+    return contents_in_words(session, changes)
+
+
+def _parts_now(session: Session, found: Difference, object_ids: Sequence[UUID]) -> list[LinkedItem]:
+    """The parts that these objects are copies of now."""
+    now = [found.after.revision_of_object.get(object_id) for object_id in object_ids]
+    refs = library.revision_refs(session, [revision_id for revision_id in now if revision_id])
+    # The only part of a simple model is never mentioned.
+    parts = {ref.part_id: part_item(ref) for ref in refs.values() if ref.part_name}
+
+    return list(parts.values())
+
+
+def _old_and_new(found: Difference) -> dict[str, Any]:
+    """For ``changes``: only the kinds of values that did change."""
+    before, after = found.before, found.after
+    changes = {}
+
+    if found.estimates:
+        changes["estimate"] = change(
+            _estimate_ids(before, found.estimates), _estimate_ids(after, found.estimates)
+        )
+
+    if found.contents:
+        changes["contents"] = change(
+            _contents(before, found.contents), _contents(after, found.contents)
+        )
+
+    if found.links:
+        changes["links"] = change(_links(before, found.links), _links(after, found.links))
+
+    return changes
 
 
 def record_parts_answer(
@@ -166,26 +239,26 @@ def record_parts_answer(
     entries of their own, from the library.
     """
     found = difference(session, project.model_id, before)
-    now = [found.after.revision_of_object.get(object_id) for object_id in found.links]
-    refs = library.revision_refs(session, [revision_id for revision_id in now if revision_id])
-    # The only part of a simple model is never mentioned.
-    parts = {ref.part_id: part_item(ref) for ref in refs.values() if ref.part_name}
-    model = model_item(session, project.model_id)
+    file = LinkedItem("file", project.model_file_id, project.display_name)
+    _record_parts(session, actor, project.model_id, [file], found, found.links)
+
+
+def _record_parts(
+    session: Session,
+    actor: Actor,
+    model_id: UUID,
+    files: Sequence[LinkedItem],
+    found: Difference,
+    object_ids: Sequence[UUID],
+) -> None:
+    """Other parts on the plates or, without a plate, other parts for these objects."""
+    parts = _parts_now(session, found, object_ids)
+    model = model_item(session, model_id)
 
     if found.contents:
-        plates_changed = [
-            (
-                found.after.plates[plate_id].item,
-                before.plates[plate_id].contents,
-                found.after.plates[plate_id].contents,
-            )
-            for plate_id in found.contents
-        ]
-        words = history_text.plate_contents_changed(
-            actor, model, contents_in_words(session, plates_changed)
-        )
+        words = history_text.plate_contents_changed(actor, model, _contents_changed(session, found))
     elif parts:
-        words = history_text.parts_linked(actor, model, list(parts.values()))
+        words = history_text.parts_linked(actor, model, parts)
     else:
         return
 
@@ -196,44 +269,47 @@ def record_parts_answer(
         words.sentence,
         words.detail,
         target=model,
-        items=[
-            *words.items,
-            *parts.values(),
-            LinkedItem("file", project.model_file_id, project.display_name),
-        ],
-        changes={
-            "contents": change(
-                _contents(before, found.contents), _contents(found.after, found.contents)
-            ),
-            "links": change(_links(before, found.links), _links(found.after, found.links)),
-        },
+        items=[*words.items, *parts, *files],
+        changes=_old_and_new(found),
         changed_values=found.changed_values,
         can_undo=True,
     )
 
 
-def record_attached_figures(
-    session: Session, actor: Actor, record: ImportRecord, before: ModelState
+def record_file_changes(
+    session: Session, actor: Actor, record: ImportRecord, found: Difference
 ) -> None:
-    """The owner said where a file belongs, and plates that were there already took its figures."""
+    """What a file changed about plates and objects that were there already, in one entry."""
     if record.model_id is None:
         return
 
-    found = difference(session, record.model_id, before)
+    attached_to = [
+        plate_id
+        for plate_id in found.before.plates
+        if plate_id in found.estimates or plate_id in found.taken_over
+    ]
 
-    if not found.estimates:
+    if not attached_to:
+        _record_parts(session, actor, record.model_id, file_items(record), found, found.relinked)
         return
 
     model = model_item(session, record.model_id)
     figures_changed = [
         PlateChange(
             found.after.plates[plate_id].item,
-            figures(before.plates[plate_id].estimate),
+            figures(found.before.plates[plate_id].estimate),
             figures(found.after.plates[plate_id].estimate),
         )
         for plate_id in found.estimates
     ]
-    words = history_text.file_attached(actor, model, record.file_name, figures_changed)
+    words = history_text.file_attached(
+        actor,
+        model,
+        record.file_name,
+        [found.after.plates[plate_id].item for plate_id in attached_to],
+        figures=figures_changed,
+        contents=_contents_changed(session, found),
+    )
     log(
         session,
         actor,
@@ -242,14 +318,19 @@ def record_attached_figures(
         words.detail,
         target=model,
         items=[*words.items, *file_items(record)],
-        changes={
-            "estimate": change(
-                _estimate_ids(before, found.estimates), _estimate_ids(found.after, found.estimates)
-            )
-        },
+        changes=_old_and_new(found),
         changed_values=found.changed_values,
         can_undo=True,
     )
+
+
+def record_file_answer(
+    session: Session, actor: Actor, record: ImportRecord, before: ModelState
+) -> None:
+    """The owner said where a file belongs or what it is, which can change what was there."""
+    if record.model_id is not None:
+        found = difference(session, record.model_id, before)
+        record_file_changes(session, actor, record, found)
 
 
 def record_same_file(

@@ -1,13 +1,14 @@
 """The parsing job: read a stored file in isolation, then file what it holds."""
 
 import logging
+from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.activity.contracts import APP, OWNER, ActivityOutcome
+from filamentry.activity.contracts import APP, OWNER, ActivityOutcome, Actor
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.jobs import (
@@ -113,8 +114,32 @@ def _parse_and_file(context: JobContext, record_id: UUID) -> None:
         before = history_changes.state_of(session, _known_model_id(session, record))
         filing.file_parsed(session, record, parsed)
         record.finished_at = utc_now()
-        attaching.finish_record(session, record, attaching.handed_in_by(record))
-        _record_read(session, record, found_in(parsed), before)
+        actor = attaching.handed_in_by(record)
+        attaching.finish_record(session, record, actor)
+        _record_filed(session, actor, record, found_in(parsed), before)
+
+
+def _record_filed(
+    session: Session,
+    actor: Actor,
+    record: ImportRecord,
+    result: str,
+    before: history_changes.ModelState,
+) -> None:
+    """The read, and what the file changed about plates that the model had already."""
+    # Still waiting for an answer, which then says what it changed.
+    if record.model_id is None:
+        _record_read(session, record, result)
+        return
+
+    found = history_changes.difference(session, record.model_id, before)
+
+    if found.changed_plates:
+        _record_read(session, record, result)
+        history_changes.record_file_changes(session, actor, record, found)
+    else:
+        # The same figures from a newer file are no change, but older ones can't be put back.
+        _record_read(session, record, result, changed_values=found.changed_values)
 
 
 def _known_model_id(session: Session, record: ImportRecord) -> UUID | None:
@@ -129,7 +154,8 @@ def _record_read(
     session: Session,
     record: ImportRecord,
     result: str,
-    before: history_changes.ModelState | None = None,
+    *,
+    changed_values: Sequence[str] = (),
     outcome: ActivityOutcome = ActivityOutcome.SUCCEEDED,
 ) -> None:
     """One entry per read, at its end. ``result`` is what was found, or the reason it failed.
@@ -151,11 +177,6 @@ def _record_read(
         actor = APP
         action = "import.read"
         words = history_text.file_read(actor, model, record.file_name, result)
-
-    changed_values = []
-
-    if before is not None and record.model_id is not None:
-        changed_values = history_changes.difference(session, record.model_id, before).changed_values
 
     history.log(
         session,

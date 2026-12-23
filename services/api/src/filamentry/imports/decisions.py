@@ -137,7 +137,7 @@ def choose_owner_of_file(
         attach_to_new_model(session, record, parsed, actor)
 
     _close(session, actor, record)
-    history_changes.record_attached_figures(session, actor, record, before)
+    history_changes.record_file_answer(session, actor, record, before)
 
     return record
 
@@ -215,7 +215,7 @@ def decide_revision(
         )
 
     _close(session, actor, record)
-    history_changes.record_attached_figures(session, actor, record, before)
+    history_changes.record_file_answer(session, actor, record, before)
 
     return record
 

@@ -457,7 +457,7 @@ def accept_watched_preview(
         request=choice,
         result_type=AcceptPreviewOut,
         operation=lambda: AcceptPreviewOut(
-            accepted_files=watched_preview.accept_preview(session, OWNER, groups)
+            accepted_files=watched_preview.accept_preview(session, groups)
         ),
     )
 

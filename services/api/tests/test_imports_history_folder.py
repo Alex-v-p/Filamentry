@@ -1,11 +1,16 @@
 """What the history says about the watched folder."""
 
+from contextlib import AbstractContextManager
+from pathlib import Path
+from typing import BinaryIO
+
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER, ActivityOutcome, ActorType, UndoAvailability
 from filamentry.core.database import unit_of_work
-from filamentry.imports import watched_preview
+from filamentry.imports import watched_acceptance, watched_files, watched_preview
+from filamentry.imports.folder_reading import open_inside
 from tests.test_activity_sentences_support import check_entry, the_entry, written_out
 from tests.test_imports_history_files import entries
 from tests.test_imports_support import fake_reader, importer, library_notes
@@ -21,7 +26,8 @@ type Factory = sessionmaker[Session]
 def test_the_first_look_and_its_acceptance_are_one_entry_each(
     folder: Folder, session_factory: Factory
 ) -> None:
-    folder.write("rail/rail.3mf", b"rail")
+    folder.write("copy.stl", b"vase", shape="vase")
+    folder.write("rail.3mf", b"rail")
     folder.write("vase.stl", b"vase", shape="vase")
     folder.settle()
 
@@ -29,12 +35,13 @@ def test_the_first_look_and_its_acceptance_are_one_entry_each(
         found = the_entry(session, "scan.completed")
 
     name = folder.root.name
-    assert written_out(found.sentence) == f"Found 2 new files in **{name}**"
-    assert written_out(found.detail) == "**rail.3mf** and **vase.stl**"
+    assert written_out(found.sentence) == f"Found 3 new files in **{name}**"
+    assert written_out(found.detail) == "**copy.stl**, **rail.3mf** and **vase.stl**"
     assert (found.actor_type, found.outcome) == (ActorType.APP, ActivityOutcome.SEEN)
 
     folder.accept_all()
     folder.accept_all()
+    folder.scan()
 
     with session_factory() as session:
         accepted = the_entry(session, "folder.accepted")
@@ -42,13 +49,100 @@ def test_the_first_look_and_its_acceptance_are_one_entry_each(
         # The accepted files were found before, so copying them finds nothing new.
         assert len(entries(session, "scan.completed")) == 1
 
-    check_entry(accepted, reads="Added 2 models", under="**rail** and **vase**")
+    # The third file holds the same as the first one, so it made no model.
+    model_ids = {model.target_id for model in models if model.target_id}
+    assert len(model_ids) == 2
+    check_entry(
+        accepted,
+        reads="Added 2 models",
+        under="[copy] and [rail]",
+        linked={*model_ids, watched_acceptance.WATCHED_FOLDER_ID},
+        own=dict.fromkeys(model_ids, ("You added it", "")),
+    )
+    assert accepted.actor_type is ActorType.OWNER
     assert accepted.undo.availability is UndoAvailability.POSSIBLE
-    assert {written_out(model.detail) for model in models} == {
-        "From **rail.3mf**.",
-        "From **vase.stl**.",
-    }
-    assert {model.actor_type for model in models} == {ActorType.OWNER}
+
+
+def test_one_accepted_model_has_only_the_entry_of_its_own(
+    folder: Folder, session_factory: Factory
+) -> None:
+    folder.write("rail.3mf", b"rail")
+    folder.write("rail.stl", b"rail, as a mesh")
+    folder.settle()
+    folder.accept_all()
+
+    with session_factory() as session:
+        added = the_entry(session, "model.added")
+        assert entries(session, "folder.accepted") == []
+
+    assert (written_out(added.sentence), added.actor_type) == ("Added [rail]", ActorType.OWNER)
+
+
+def test_the_entry_waits_for_a_file_that_is_still_being_written(
+    folder: Folder, session_factory: Factory
+) -> None:
+    for name in ("a", "b", "c"):
+        folder.write(f"{name}.3mf", name.encode(), shape=name)
+
+    folder.settle()
+
+    with unit_of_work(session_factory) as session:
+        watched_preview.accept_preview(session)
+
+    folder.write("c.3mf", b"c, longer", shape="c")
+    folder.scan()
+
+    with session_factory() as session:
+        assert len(entries(session, "model.added")) == 2
+        assert entries(session, "folder.accepted") == []
+
+    folder.scan()
+
+    with session_factory() as session:
+        accepted = the_entry(session, "folder.accepted")
+
+    assert written_out(accepted.detail) == "[a], [b] and [c]"
+
+
+def test_a_file_that_cannot_be_read_does_not_hold_up_the_others(
+    folder: Folder, session_factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("a", "b", "c"):
+        folder.write(f"{name}.3mf", name.encode(), shape=name)
+
+    folder.settle()
+
+    def refuse_c(root: Path, path: str) -> AbstractContextManager[BinaryIO]:
+        if path == "c.3mf":
+            raise PermissionError(path)
+
+        return open_inside(root, path)
+
+    monkeypatch.setattr(watched_files, "open_inside", refuse_c)
+    folder.accept_all()
+
+    with session_factory() as session:
+        assert written_out(the_entry(session, "folder.accepted").detail) == "[a] and [b]"
+
+    monkeypatch.setattr(watched_files, "open_inside", open_inside)
+    folder.scan()
+
+    with session_factory() as session:
+        assert len(entries(session, "folder.accepted")) == 1
+        assert written_out(entries(session, "model.added")[0].sentence) == "Added [c]"
+
+
+def test_a_proposed_file_that_is_saved_again_is_found_once(
+    folder: Folder, session_factory: Factory
+) -> None:
+    folder.write("a.3mf", b"a")
+    folder.settle()
+    folder.write("a.3mf", b"a, saved again")
+    folder.settle()
+
+    with session_factory() as session:
+        the_entry(session, "scan.completed")
+        assert len(watched_preview.proposed_groups(session)) == 1
 
 
 def test_a_later_file_is_found_and_added_by_the_app(
@@ -89,6 +183,24 @@ def test_a_changed_file_is_no_new_file_and_a_moved_one_gets_a_new_place(
     assert written_out(moved.sentence) == "Set a new place for **b.3mf**"
     assert written_out(moved.detail) == "a.3mf to new/b.3mf"
     assert {item.kind for item in moved.items} == {"file", "model"}
+
+
+def test_a_missing_file_that_returns_under_another_name_is_one_entry(
+    folder: Folder, session_factory: Factory
+) -> None:
+    path = folder.write("a.3mf", b"a")
+    folder.write("keep.3mf", b"keep", shape="keep")
+    folder.settle()
+    folder.accept_all()
+
+    path.unlink()
+    folder.settle()
+    folder.write("b.3mf", b"a")
+    folder.settle()
+
+    with session_factory() as session:
+        the_entry(session, "file.missing")
+        assert len(entries(session, "file.returned", "file.moved")) == 1
 
 
 def test_losing_and_reaching_the_folder_are_one_entry_each(
