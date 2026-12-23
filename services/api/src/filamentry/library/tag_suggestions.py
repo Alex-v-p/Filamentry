@@ -22,6 +22,7 @@ from filamentry.library.contracts import (
 )
 from filamentry.library.indexing import VISIBLE_TAG_STATES, reindex
 from filamentry.library.models import Model, Tag, TagProposal
+from filamentry.library.naming import keep_tag_name
 from filamentry.library.records import get_model, log, model_item
 from filamentry.library.tag_history import (
     TagChange,
@@ -34,6 +35,7 @@ from filamentry.library.tag_history import (
     visible_labels,
 )
 from filamentry.library.text import clean_label, fold
+from filamentry.library.undo_rows import TAG_ROWS, Rows, rows_of
 
 
 def _is_from_ai(origin: str | None) -> bool:
@@ -88,7 +90,6 @@ def suggest_tag(session: Session, suggestion: TagSuggestion) -> bool:
             history_text.tag_suggested(model_item(model), tag.label),
             changes={},
             facts={key: change(None, snapshot(tag))},
-            can_undo=False,
             outcome=ActivityOutcome.PROPOSED,
         )
 
@@ -258,6 +259,7 @@ def decide_tag(
             code="changed_since_suggested",
         )
 
+    rows_before = rows_of(session, [model.id], tables=TAG_ROWS)
     proposal.accepted = accept
     proposal.decided_at = now
 
@@ -270,10 +272,8 @@ def decide_tag(
     tag.proposal_id = proposal.proposal_id
     tag.origin = proposal.origin
 
-    if accept and spelling is not None:
-        tag.label = clean_label(spelling, "A tag")
-
     if accept:
+        tag.label = keep_tag_name(session, spelling or tag.label).label
         tag.applied_by = TagAppliedBy.AUTOMATIC if automatic else TagAppliedBy.OWNER
     else:
         tag.applied_by = None
@@ -284,7 +284,7 @@ def decide_tag(
     reindex(session, model.id)
 
     if is_logged_here:
-        _log_decision(session, actor, model, tag, tag_change(tag, before), old_labels)
+        _log_decision(session, actor, model, tag, tag_change(tag, before), old_labels, rows_before)
 
 
 def close_suggestion(session: Session, proposal_id: UUID) -> None:
@@ -342,6 +342,7 @@ def _log_decision(
     tag: Tag,
     changed: TagChange,
     old_labels: Sequence[str],
+    before: Rows,
 ) -> None:
     is_accepted = tag.state == TagState.ACCEPTED
     facts = {changed.key: change(changed.before, changed.after)}
@@ -368,5 +369,6 @@ def _log_decision(
         history_text.tag_accepted(item, tag.label) if is_accepted else tags_change.words(item),
         changes=tags_change.changes(),
         facts=facts,
-        can_undo=not is_accepted,
+        # An accepted suggestion is undone on the model.
+        before=None if is_accepted else before,
     )

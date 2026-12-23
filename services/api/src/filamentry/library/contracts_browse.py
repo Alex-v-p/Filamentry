@@ -153,6 +153,11 @@ class LibraryQuery:
     today: date | None = None
     demo_today: date | None = None
 
+    @property
+    def fit(self) -> tuple[FitState, ...]:
+        """The old name of ``fits``. Goes when ``tests/test_ai_fakes.py`` reads the new one."""
+        return self.fits
+
 
 # --- The answer ---------------------------------------------------------------------------------
 

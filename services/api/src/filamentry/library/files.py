@@ -24,6 +24,7 @@ from filamentry.library.contracts import (
 )
 from filamentry.library.indexing import reindex
 from filamentry.library.models import Derivative, FileFacts, FileHold, ModelFile, StoredFile
+from filamentry.library.originals import hold_bytes
 from filamentry.library.records import (
     file_item,
     get_model,
@@ -31,6 +32,7 @@ from filamentry.library.records import (
     get_revision,
     log,
     model_item,
+    moment_of_change,
     part_item,
     revision_item,
     revision_owner,
@@ -68,7 +70,9 @@ def size_in_mm(facts: FileFacts | None) -> tuple[Decimal, Decimal, Decimal] | No
 
 def store_file(session: Session, stream: BinaryIO, max_bytes: int | None = None) -> StoredFileInfo:
     """Keeps the original bytes once and returns their record."""
-    stored = storage.store_original(stream, max_bytes)
+    stored = storage.store_original(
+        stream, max_bytes, before_placing=lambda sha256: hold_bytes(session, sha256)
+    )
     session.execute(
         insert(StoredFile)
         .values(
@@ -159,6 +163,7 @@ def attach_file(
         display_name=name,
         role=new.role,
         watched_path=new.watched_path,
+        created_at=moment_of_change(),
     )
     session.add(reference)
     session.flush()
@@ -268,6 +273,7 @@ def record_geometry(session: Session, stored_file_id: UUID, facts: GeometryFacts
             "unit_provenance": facts.unit_provenance,
             "triangle_count": facts.triangle_count,
             "component_count": facts.component_count,
+            "is_closed": facts.is_closed,
             "problem": None,
         },
     )
@@ -286,6 +292,21 @@ def file_facts(session: Session, stored_file_ids: Sequence[UUID]) -> dict[UUID, 
     )
 
     return {row.stored_file_id: row for row in rows}
+
+
+def pictured_files(references: Sequence[ModelFile], in_use: set[UUID]) -> list[ModelFile]:
+    """The files that can stand for the model: the owner's choice, then those of the revisions in
+    use, and models before images."""
+    pictured = [one for one in references if one.role in (FileRole.MODEL, FileRole.IMAGE)]
+
+    return sorted(
+        pictured,
+        key=lambda one: (
+            not one.is_cover,
+            one.revision_id not in in_use,
+            one.role != FileRole.MODEL,
+        ),
+    )
 
 
 def is_previewable(session: Session, stored_file_id: UUID) -> bool:

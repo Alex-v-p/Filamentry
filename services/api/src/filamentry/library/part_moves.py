@@ -31,6 +31,7 @@ from filamentry.library.records import (
     revision_item,
 )
 from filamentry.library.text import clean_label
+from filamentry.library.undo_rows import rows_of
 from filamentry.library.undo_values import part_revisions, part_value, parts_joined, revision_value
 
 
@@ -151,6 +152,7 @@ def merge_parts(session: Session, actor: Actor, part_id: UUID, into_part_id: UUI
     if source.archived_at is not None or target.archived_at is not None:
         raise ConflictError("Only parts in use can be merged.")
 
+    before = rows_of(session, [model.id])
     revisions = session.scalars(
         select(Revision).where(Revision.part_id == source.id).order_by(Revision.created_at)
     ).all()
@@ -168,6 +170,7 @@ def merge_parts(session: Session, actor: Actor, part_id: UUID, into_part_id: UUI
         words.sentence,
         words.detail,
         models=[model_item(model)],
+        before=before,
         items=[
             part_item(model, source),
             *[revision_item(model, target, revision) for revision in revisions],
@@ -188,6 +191,7 @@ def split_part(
 ) -> UUID:
     """Makes a new part out of some revisions of a part."""
     model, source = lock_part(session, part_id)
+    before = rows_of(session, [model.id])
     name = clean_label(name, "A part name")
     first_name_change: dict[str, Any] = {}
 
@@ -239,6 +243,7 @@ def split_part(
         words.sentence,
         words.detail,
         models=[model_item(model)],
+        before=before,
         items=[
             part_item(model, source),
             *[revision_item(model, part, revision) for revision in revisions],

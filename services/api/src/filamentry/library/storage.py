@@ -4,6 +4,7 @@ import hashlib
 import os
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
@@ -52,11 +53,17 @@ def remove_abandoned_uploads(older_than_s: float = 24 * 3600) -> int:
     return len(abandoned)
 
 
-def store_original(stream: BinaryIO, max_bytes: int | None = None) -> StoredBytes:
+def store_original(
+    stream: BinaryIO,
+    max_bytes: int | None = None,
+    *,
+    before_placing: Callable[[str], None] | None = None,
+) -> StoredBytes:
     """Copies the stream into the originals tree. Identical bytes are kept once.
 
     The copy goes to a temporary file first and is moved into place when complete, so a crash
-    never leaves a half-written original under its final name.
+    never leaves a half-written original under its final name. ``before_placing`` gets the hash
+    before anything looks whether these bytes are there already.
     """
     limit = max_bytes or get_settings().max_upload_bytes
     root = get_settings().originals_dir
@@ -85,6 +92,10 @@ def store_original(stream: BinaryIO, max_bytes: int | None = None) -> StoredByte
             target.flush()
             os.fsync(target.fileno())
             sha256 = digest.hexdigest()
+
+            if before_placing is not None:
+                before_placing(sha256)
+
             destination = original_path(sha256)
 
             if not destination.exists():

@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from string.templatelib import Template
+from typing import Any
 from uuid import UUID
 
 from filamentry.activity.contracts import (
@@ -74,6 +75,48 @@ class FieldChange:
     def is_own_text(self) -> bool:
         """What the owner wrote themselves stands between quotes (D9)."""
         return self.name in ("note", "description")
+
+
+# What each field is called in the history, and how it reads when there is nothing in it.
+_FIELD_WORDS = {
+    "name": ("name", "none"),
+    "description": ("description", "none"),
+    "creator": ("maker", "unknown"),
+    "origin": ("source", "unknown"),
+    "licence": ("licence", "unknown"),
+    "attribution": ("credit line", "none"),
+    "notes": ("note", "none"),
+    "aliases": ("other names", "none"),
+    "collections": ("collections", "none"),
+    "tags": ("tags", "none"),
+    "filaments": ("material", "unknown"),
+    "size": ("measured size", "unknown"),
+    "label": ("name", "none"),
+    "url": ("link", "none"),
+}
+
+
+def field_change(field: str, values: Mapping[str, Any]) -> FieldChange:
+    """``values`` is one entry of the ``changes`` of an event."""
+
+    def text(value: str | list[str] | None) -> str | None:
+        return (", ".join(value) if isinstance(value, list) else value) or None
+
+    name, absent = _FIELD_WORDS[field]
+
+    return FieldChange(name, text(values["from"]), text(values["to"]), absent)
+
+
+def taken_back(changes: Mapping[str, Mapping[str, Any]]) -> Template | None:
+    """What an undo does to the values: "Name Cable comb to Comb." None: not in a few words."""
+    lines = [
+        field_change(field, {"from": values["to"], "to": values["from"]})
+        for field, values in changes.items()
+        if field in _FIELD_WORDS
+        and all(isinstance(values[side], str | list | None) for side in ("from", "to"))
+    ]
+
+    return _per_field(lines) if lines else None
 
 
 def _on_one_line(text: str) -> str:
@@ -309,6 +352,90 @@ def collections_of_several_changed(
         detail=t"{list(models)}",
         in_model=in_model,
     )
+
+
+def models_favourited(models: Sequence[LinkedItem], favourite: bool) -> Words:
+    several = counted(len(models), "model")
+
+    return Words(
+        sentence=t"Added {several} to favourites"
+        if favourite
+        else t"Removed {several} from favourites",
+        detail=t"{list(models)}",
+        in_model={model.id: model_favourited(model, favourite) for model in models},
+    )
+
+
+def models_archived(models: Sequence[LinkedItem], archived: bool) -> Words:
+    several = counted(len(models), "model")
+
+    return Words(
+        sentence=t"Archived {several}" if archived else t"Put back {several}",
+        detail=t"{list(models)}",
+        in_model={
+            model.id: model_archived(model, archived).in_model.get(
+                model.id, model_archived(model, archived)
+            )
+            for model in models
+        },
+    )
+
+
+def model_deleted(model: LinkedItem, prints: int) -> Words:
+    stays = f"{counted(prints, 'print')} and the filament used stay in the history."
+
+    return Words(sentence=t"Deleted {model}", detail=stays if prints else None)
+
+
+# --- Collections, tags and searches themselves --------------------------------------------------
+
+
+def named_added(thing: LinkedItem) -> Words:
+    """``thing`` is a collection or a tag."""
+    return Words(sentence=t"Added the {thing.kind} {thing}")
+
+
+def named_renamed(thing: LinkedItem, old_name: str) -> Words:
+    new_name = thing.name or ""
+
+    return Words(
+        sentence=t"Renamed the {thing.kind} {thing}",
+        detail=t"{old_name} to {new_name}{_full_stop(new_name)}",
+    )
+
+
+def named_merged(thing: LinkedItem, into: LinkedItem, models: int) -> Words:
+    return Words(
+        sentence=t"Merged {thing} into {into}", detail=f"{counted(models, 'model')} changed."
+    )
+
+
+def named_deleted(thing: LinkedItem, models: int) -> Words:
+    stay = "stays" if models == 1 else "stay"
+
+    return Words(
+        sentence=t"Deleted the {thing.kind} {thing}",
+        detail=f"{counted(models, 'model')} {stay}." if models else None,
+    )
+
+
+def search_saved(name: str) -> Words:
+    return Words(sentence=t"Saved the search {NamePart(name)}")
+
+
+def search_changed(name: str) -> Words:
+    return Words(sentence=t"Changed the search {NamePart(name)}")
+
+
+def search_renamed(old_name: str, name: str) -> Words:
+    return Words(
+        sentence=t"Renamed the search {NamePart(name)}",
+        detail=t"{old_name} to {name}{_full_stop(name)}",
+    )
+
+
+def search_deleted(name: str) -> Words:
+    return Words(sentence=t"Deleted the search {NamePart(name)}")
 
 
 # --- Links and files ----------------------------------------------------------------------------

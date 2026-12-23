@@ -50,7 +50,7 @@ def test_a_link_can_be_saved_before_anything_is_downloaded(client: TestClient) -
     matches = client.get(f"{BASE}/links/for-file", params={"file_name": "fan_guard_v2.stl"})
 
     assert again.json()["same_link"][0]["model_id"] == model_id
-    assert listed["link_only"]
+    assert listed["preview_state"] == "link_only"
     assert listed["last_print"] is None
     assert model_id in [match["model_id"] for match in matches.json()["matches"]]
 
@@ -104,16 +104,20 @@ def test_an_edit_of_an_old_version_is_refused_but_a_favourite_is_not_an_edit(
     assert stale.json()["code"] == "changed_elsewhere"
 
 
-def test_bulk_changes_reach_every_model_and_show_in_the_facets(client: TestClient) -> None:
+def test_bulk_changes_reach_every_model_and_show_in_the_choices(client: TestClient) -> None:
     ids = [create(client, "One"), create(client, "Two")]
 
     post(client, "/bulk/tags", {"model_ids": ids, "add": ["PETG"]})
-    post(client, "/bulk/collections", {"model_ids": ids, "add": ["Storage"]})
-    facets = client.get(f"{BASE}/facets").json()
+    storage = post(client, "/collections", {"name": "Storage"}).json()["id"]
+    post(client, "/bulk/collections", {"model_ids": ids, "add": [storage]})
+    choices = client.get(f"{BASE}/choices").json()
 
-    assert facets["tags"] == [{"value": "PETG", "count": 2}]
-    assert facets["collections"] == [{"value": "Storage", "count": 2}]
-    assert (facets["total"], facets["favourites"]) == (2, 0)
+    assert [(one["label"], one["count"]) for one in choices["tags"]] == [("PETG", 2)]
+    assert choices["collections"] == [
+        {"value": storage, "label": "Storage", "count": 2},
+        {"value": "none", "label": "none", "count": 0},
+    ]
+    assert choices["total"] == 2
 
 
 def test_two_revisions_are_compared_with_unknown_left_empty(client: TestClient) -> None:
@@ -312,7 +316,7 @@ def test_a_simple_model_stays_simple_through_every_parts_route(client: TestClien
     assert (detail["is_simple"], listed["is_simple"]) == (True, True)
     assert [part["name"] for part in detail["parts"]] == [None]
     assert detail["archived_parts"] == []
-    assert listed["best_revisions"][0]["part_name"] is None
+    assert listed["standing"]["in_use"][0]["part_name"] is None
 
 
 def test_a_taken_label_and_an_unknown_revision_are_told_apart(client: TestClient) -> None:

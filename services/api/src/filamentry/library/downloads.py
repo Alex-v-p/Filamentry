@@ -2,11 +2,12 @@
 
 import unicodedata
 from collections.abc import Collection
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 from uuid import UUID
 
 from fastapi.responses import FileResponse, Response, StreamingResponse
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.core.errors import NotFoundError
@@ -19,7 +20,9 @@ from filamentry.library.files import (
     is_previewable,
     stored_file_path,
 )
-from filamentry.library.records import get_model_file
+from filamentry.library.models import ModelFile
+from filamentry.library.records import get_model, get_model_file
+from filamentry.library.zipping import zipped
 
 MAX_FILE_NAME = 180
 # Even if a browser were to show an attached file, it could run no script and load nothing.
@@ -74,7 +77,54 @@ def original_download(session: Session, model_file_id: UUID) -> FileResponse:
 def files_as_zip(
     session: Session, model_id: UUID, model_file_ids: Collection[UUID] | None
 ) -> StreamingResponse:
-    raise NotImplementedError
+    """The files of a model as one download, all of them or the chosen ones.
+
+    The zip is made while it is sent, so a large model needs no room on the disk or in memory.
+    """
+    model = get_model(session, model_id)
+    references = session.scalars(
+        select(ModelFile)
+        .where(ModelFile.model_id == model.id)
+        .order_by(ModelFile.created_at, ModelFile.id)
+    ).all()
+
+    if model_file_ids is not None:
+        chosen = set(model_file_ids)
+        references = [one for one in references if one.id in chosen]
+
+        if len(references) != len(chosen):
+            raise NotFoundError("One of these files is not in this model.")
+
+    if not references:
+        raise NotFoundError("This model has no files.", code="no_files")
+
+    files: dict[str, Path] = {}
+
+    for reference in references:
+        path = stored_file_path(session, reference.stored_file_id)
+
+        if not path.is_file():
+            raise NotFoundError("A stored file is not on disk. Restore it from a backup.")
+
+        files[_free_name(safe_file_name(reference.display_name), files)] = path
+
+    headers = {**SAFE_HEADERS, "Content-Disposition": content_disposition(f"{model.name}.zip")}
+
+    return StreamingResponse(zipped(files), media_type="application/zip", headers=headers)
+
+
+def _free_name(name: str, taken: Collection[str]) -> str:
+    """Two revisions often have a file with the same name; the second becomes "sleeve (2).stl"."""
+    used = {one.casefold() for one in taken}
+    path = PurePosixPath(name)
+    free = name
+    number = 2
+
+    while free.casefold() in used:
+        free = f"{path.stem} ({number}){path.suffix}"
+        number += 1
+
+    return free
 
 
 def derived_file(

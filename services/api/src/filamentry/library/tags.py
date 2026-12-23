@@ -11,11 +11,12 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import Actor
 from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
-from filamentry.core.errors import NotFoundError
+from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.library import history_text
 from filamentry.library.contracts import TagState
 from filamentry.library.indexing import VISIBLE_TAG_STATES, reindex
 from filamentry.library.models import Model, Tag
+from filamentry.library.naming import keep_tag_name
 from filamentry.library.records import get_model, model_item
 from filamentry.library.tag_history import (
     TagChange,
@@ -28,23 +29,27 @@ from filamentry.library.tag_history import (
     tag_change,
     visible_labels,
 )
-from filamentry.library.text import clean_label, fold
+from filamentry.library.text import fold
+from filamentry.library.undo_rows import TAG_ROWS, rows_of
+
+# As many as fit on a page about one model (D1, "Names").
+MAX_TAGS = 50
 
 
 def _add(session: Session, model: Model, label: str) -> TagChange | None:
-    label = clean_label(label, "A tag")
     tag = find_tag(session, model.id, fold(label))
 
     if tag is not None and tag.state in VISIBLE_TAG_STATES:
         return None
 
     before = snapshot(tag)
+    name = keep_tag_name(session, label)
 
     if tag is None:
-        tag = Tag(model_id=model.id, key=fold(label))
+        tag = Tag(model_id=model.id, key=name.key)
         session.add(tag)
 
-    tag.label = label
+    tag.label = name.label
     tag.state = TagState.MANUAL
     tag.proposal_id = None
     tag.origin = None
@@ -82,6 +87,14 @@ def apply_tags(
     if not added and not removed:
         return None
 
+    session.flush()
+    new_labels = visible_labels(session, model.id)
+
+    if added and len(new_labels) > MAX_TAGS:
+        raise ConflictError(
+            f"A model has at most {MAX_TAGS} tags. Remove one first.", code="too_many_tags"
+        )
+
     reindex(session, model.id)
     # A tag that was added and taken away again in the same request is no news.
     both = {tag.key for tag in added} & {tag.key for tag in removed}
@@ -91,39 +104,44 @@ def apply_tags(
         removed=[tag for tag in removed if tag.key not in both and tag.was_visible],
         turned_down=[tag for tag in removed if tag.key not in both and not tag.was_visible],
         old_labels=old_labels,
-        new_labels=visible_labels(session, model.id),
+        new_labels=new_labels,
     )
 
 
-def add_tag(session: Session, actor: Actor, model_id: UUID, label: str) -> None:
+def add_tag(session: Session, actor: Actor, model_id: UUID, label: str) -> UUID | None:
     """The owner types a tag. It also overrides an earlier rejection or an open suggestion."""
     model = get_model(session, model_id, lock=True)
+    before = rows_of(session, [model.id], tables=TAG_ROWS)
     changed = apply_tags(session, model, add=[label], remove=[])
 
-    if changed is not None:
-        log_tag(
-            session,
-            actor,
-            "tag.added",
-            model,
-            known_tag(session, model, label),
-            changed.words(model_item(model)),
-            changes=changed.changes(),
-            facts=changed.facts(),
-            can_undo=True,
-        )
+    if changed is None:
+        return None
+
+    return log_tag(
+        session,
+        actor,
+        "tag.added",
+        model,
+        known_tag(session, model, label),
+        changed.words(model_item(model)),
+        changes=changed.changes(),
+        facts=changed.facts(),
+        before=before,
+    )
 
 
-def remove_tag(session: Session, actor: Actor, model_id: UUID, label: str) -> None:
+def remove_tag(session: Session, actor: Actor, model_id: UUID, label: str) -> UUID | None:
     """Removes a tag, also one that a proposal put there. It does not come back by itself."""
     model = get_model(session, model_id, lock=True)
+    before = rows_of(session, [model.id], tables=TAG_ROWS)
     changed = apply_tags(session, model, add=[], remove=[label])
+    event_id = None
 
     if changed is None:
-        return
+        return None
 
     if changed.removed:
-        log_tag(
+        event_id = log_tag(
             session,
             actor,
             "tag.removed",
@@ -132,13 +150,17 @@ def remove_tag(session: Session, actor: Actor, model_id: UUID, label: str) -> No
             changed.words(model_item(model)),
             changes=changed.changes(),
             facts=changed.facts(),
-            can_undo=True,
+            before=before,
         )
 
     log_turned_down(session, actor, model, changed)
 
+    return event_id
 
-def set_tag_lock(session: Session, actor: Actor, model_id: UUID, label: str, locked: bool) -> None:
+
+def set_tag_lock(
+    session: Session, actor: Actor, model_id: UUID, label: str, locked: bool
+) -> UUID | None:
     model = get_model(session, model_id, lock=True)
     tag = find_tag(session, model.id, fold(label))
 
@@ -146,8 +168,9 @@ def set_tag_lock(session: Session, actor: Actor, model_id: UUID, label: str, loc
         raise NotFoundError("This model does not have that tag.")
 
     if locked == (tag.state == TagState.LOCKED):
-        return
+        return None
 
+    rows_before = rows_of(session, [model.id], tables=TAG_ROWS)
     before = snapshot(tag)
 
     if locked:
@@ -156,7 +179,8 @@ def set_tag_lock(session: Session, actor: Actor, model_id: UUID, label: str, loc
         tag.state = TagState.ACCEPTED if tag.proposal_id else TagState.MANUAL
 
     tag.owner_changed_at = utc_now()
-    log_tag(
+
+    return log_tag(
         session,
         actor,
         "tag.locked" if locked else "tag.unlocked",
@@ -165,7 +189,7 @@ def set_tag_lock(session: Session, actor: Actor, model_id: UUID, label: str, loc
         history_text.tag_kept(model_item(model), tag.label, locked),
         changes={"locked": change(not locked, locked)},
         facts={tag.key: change(before, snapshot(tag))},
-        can_undo=True,
+        before=rows_before,
     )
 
 

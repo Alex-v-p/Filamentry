@@ -1,6 +1,7 @@
 """Keeps the lexical index of one model up to date, in the transaction that changed it."""
 
 from collections.abc import Iterator
+from typing import NamedTuple
 from uuid import UUID
 
 from sqlalchemy import delete, insert, or_, select
@@ -8,13 +9,13 @@ from sqlalchemy.orm import Session
 
 from filamentry.core.ids import new_id
 from filamentry.library.contracts import TagState
+from filamentry.library.filaments import needed_filaments
 from filamentry.library.models import (
     Alias,
     FitRecord,
     Model,
     ModelFile,
     Part,
-    PrintRecord,
     Revision,
     SearchWord,
     SourceLink,
@@ -27,34 +28,40 @@ from filamentry.library.text import words
 VISIBLE_TAG_STATES = (TagState.MANUAL, TagState.ACCEPTED, TagState.LOCKED)
 
 
-def _searchable_texts(session: Session, model: Model) -> Iterator[tuple[str, str | None]]:
-    """(field, text) pairs. The field names are what search results report."""
-    yield "name", model.name
-    yield "description", model.description
-    yield "notes", model.notes
-    yield "creator", model.creator
-    yield "creator", model.attribution
-    yield "licence", model.licence
-    yield "source", model.origin
+class SearchableText(NamedTuple):
+    field: str  # what search results report
+    value: str | None
+    part_id: UUID | None = None
+
+
+def _searchable_texts(session: Session, model: Model) -> Iterator[SearchableText]:
+    """Every text that D1, "Search", names. Which print or printer it was is found by filters."""
+    yield SearchableText("name", model.name)
+    yield SearchableText("notes", model.description)
+    yield SearchableText("notes", model.notes)
+    yield SearchableText("creator", model.creator)
+    yield SearchableText("creator", model.attribution)
+    yield SearchableText("licence", model.licence)
+    yield SearchableText("source", model.origin)
 
     for link in session.scalars(select(SourceLink).where(SourceLink.model_id == model.id)):
-        yield "source", link.url
-        yield "source", link.label
+        yield SearchableText("source", link.url)
+        yield SearchableText("source", link.label)
 
     for alias in session.scalars(select(Alias).where(Alias.model_id == model.id)):
-        yield "alias", alias.label
+        yield SearchableText("alias", alias.label)
 
     for tag in session.scalars(
         select(Tag).where(Tag.model_id == model.id, Tag.state.in_(VISIBLE_TAG_STATES))
     ):
-        yield "tag", tag.label
+        yield SearchableText("tag", tag.label)
 
     parts = session.scalars(
         select(Part).where(Part.model_id == model.id, Part.archived_at.is_(None))
     ).all()
 
     for part in parts:
-        yield "part", part.name
+        yield SearchableText("part", part.name, part.id)
 
     revisions = session.scalars(
         select(Revision).where(
@@ -64,11 +71,10 @@ def _searchable_texts(session: Session, model: Model) -> Iterator[tuple[str, str
     revision_ids = [revision.id for revision in revisions]
 
     for revision in revisions:
-        yield "revision", revision.label
-        yield "revision notes", revision.notes
+        yield SearchableText("notes", revision.notes)
 
     for record in session.scalars(select(FitRecord).where(FitRecord.revision_id.in_(revision_ids))):
-        yield "fit notes", record.note
+        yield SearchableText("notes", record.note)
 
     for reference in session.scalars(
         select(ModelFile).where(
@@ -76,25 +82,11 @@ def _searchable_texts(session: Session, model: Model) -> Iterator[tuple[str, str
             or_(ModelFile.revision_id.is_(None), ModelFile.revision_id.in_(revision_ids)),
         )
     ):
-        yield "file", reference.display_name
+        yield SearchableText("file", reference.display_name)
 
-    prints = session.scalars(
-        select(PrintRecord)
-        .where(
-            PrintRecord.model_id == model.id,
-            or_(PrintRecord.revision_id.is_(None), PrintRecord.revision_id.in_(revision_ids)),
-            PrintRecord.simulated.is_(False),
-        )
-        .order_by(PrintRecord.finished_at.desc().nulls_last(), PrintRecord.id.desc())
-    ).all()
-
-    for print_record in prints:
-        yield "material", print_record.material
-        yield "material", print_record.colour_name
-        yield "printer", print_record.printer_name
-
-    if prints:
-        yield "last print", prints[0].outcome
+    for filament in needed_filaments(session, [model.id])[model.id]:
+        yield SearchableText("material", filament.material)
+        yield SearchableText("material", filament.colour_name)
 
 
 def reindex(session: Session, model_id: UUID) -> None:
@@ -102,10 +94,17 @@ def reindex(session: Session, model_id: UUID) -> None:
     # The lock keeps two changes of one model from both inserting their words.
     model = get_model(session, model_id, lock=True)
     rows = [
-        {"id": new_id(), "model_id": model.id, "field": field, "value": value, "word": word}
-        for field, value in dict.fromkeys(_searchable_texts(session, model))
-        if value
-        for word in dict.fromkeys(words(value))
+        {
+            "id": new_id(),
+            "model_id": model.id,
+            "field": text.field,
+            "value": text.value,
+            "part_id": text.part_id,
+            "word": word,
+        }
+        for text in dict.fromkeys(_searchable_texts(session, model))
+        if text.value
+        for word in dict.fromkeys(words(text.value))
     ]
     session.execute(delete(SearchWord).where(SearchWord.model_id == model.id))
 

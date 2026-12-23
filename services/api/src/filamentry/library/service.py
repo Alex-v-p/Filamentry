@@ -20,6 +20,7 @@ from filamentry.library.catalogue import (
     set_favourite,
     update_model,
 )
+from filamentry.library.choices import filter_choices
 from filamentry.library.collection_changes import (
     create_collection,
     delete_collection,
@@ -66,7 +67,7 @@ from filamentry.library.prints import (
     record_imported_print,
     record_prints,
 )
-from filamentry.library.ranking import filter_choices, library_counts, ranked_models
+from filamentry.library.ranking import library_counts, ranked_models
 from filamentry.library.recent_searches import (
     clear_recent_searches,
     decline_name,
