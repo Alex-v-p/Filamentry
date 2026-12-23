@@ -134,7 +134,7 @@ def _split_by_link(group: ObjectGroup, links: ShapeLinks, known: Known) -> list[
         piece = replace(group, name=object_stem(members[0].name), members=tuple(members))
 
         if recorded is None:
-            pieces.append(replace(piece, confidence=Confidence.UNSURE))
+            pieces.append(replace(piece, confidence=Confidence.UNSURE, may_be_several_parts=True))
         else:
             pieces.append(_as_recorded_shape(replace(piece, reasons=()), recorded, known))
 
@@ -166,6 +166,7 @@ def _as_recorded_shape(group: ObjectGroup, recorded: Recorded, known: Known) -> 
         change=PartChange.SAME,
         matched_by_shape=True,
         confidence=Confidence.UNSURE if is_new_name else Confidence.CERTAIN,
+        may_be_several_parts=is_new_name,
         reasons=(*group.reasons, Reason(ReasonCode.MATCHES_EXISTING_PART, 1)),
     )
 
@@ -177,14 +178,18 @@ def _matched_by_name(group: ObjectGroup, known: Known) -> ObjectGroup:
         return group
 
     has_other_shape = bool(group.fingerprint) and bool(known.shapes_of_part.get(named.part_id))
-    is_unsure = has_other_shape or _has_unconfirmed_name(group, named.part_id, known)
+    name_is_shared = any(reason.code is ReasonCode.NAME_HAS_OTHER_SHAPE for reason in group.reasons)
+    may_be_several_parts = name_is_shared or _has_unconfirmed_name(group, named.part_id, known)
 
     return replace(
         group,
         existing_part_id=named.part_id,
         existing_revision_id=named.revision_id,
         change=PartChange.CHANGED_SHAPE if has_other_shape else PartChange.SAME,
-        confidence=Confidence.UNSURE if is_unsure else Confidence.LIKELY,
+        confidence=(
+            Confidence.UNSURE if has_other_shape or may_be_several_parts else Confidence.LIKELY
+        ),
+        may_be_several_parts=may_be_several_parts,
         reasons=(*group.reasons, Reason(ReasonCode.MATCHES_EXISTING_PART, 1)),
     )
 

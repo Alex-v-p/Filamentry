@@ -191,7 +191,7 @@ def _add_as_new_part(
     # A file uploaded to another revision now belongs to the new part instead.
     record.target_revision_id = None
     rules = LinkRules(
-        revision_id=revision_id if _is_one_object(parsed) else None,
+        revision_id=revision_id if _is_one_part(session, parsed, model_id) else None,
         fallback_revision_id=revision_id,
     )
     attach(session, record, parsed, model_id, rules=rules, actor=actor)
@@ -221,8 +221,8 @@ def _add_revisions(
 
     record.target_revision_id = None
     first = next(iter(new_revisions.values()))
-    # One changed part and at most one object: the file is that part's new revision.
-    is_whole_file = len(new_revisions) == 1 and _is_one_object(parsed)
+    # One changed part and nothing else in the file: the file is that part's new revision.
+    is_whole_file = len(new_revisions) == 1 and _is_one_part(session, parsed, model_id, project)
     rules = LinkRules(
         revision_id=first if is_whole_file else None,
         new_revisions=new_revisions,
@@ -233,8 +233,16 @@ def _add_revisions(
     attach(session, record, parsed, model_id, project=project, rules=rules, actor=actor)
 
 
-def _is_one_object(parsed: ParsedFile) -> bool:
-    return len(group_objects(seen_objects(parsed))) <= 1
+def _is_one_part(
+    session: Session, parsed: ParsedFile, model_id: UUID, project: SlicerProject | None = None
+) -> bool:
+    """Whether the file surely holds one part at most, going by its objects and earlier answers."""
+    project_id = project.id if project else None
+    groups = parts.match_existing(
+        session, model_id, group_objects(seen_objects(parsed)), project_id
+    )
+
+    return len(groups) <= 1 and not any(group.may_be_several_parts for group in groups)
 
 
 def _move_to_new_revisions(
@@ -274,10 +282,16 @@ def confirm_parts(
     """Names, quantities and kinds in one step; or everything is one part."""
     record = load_record(session, record_id)
 
-    if _open_question(record, QuestionKind.PARTS, version) is None or record.project_id is None:
+    question = _open_question(record, QuestionKind.PARTS, version)
+
+    if question is None or record.project_id is None:
         return record
 
     project = session.get_one(SlicerProject, record.project_id)
+    new_revisions = {
+        UUID(part_id): UUID(revision_id)
+        for part_id, revision_id in question.get("new_revisions", {}).items()
+    }
 
     if one_part:
         revision_id = parts.single_part_revision(session, actor, project.model_id)
@@ -285,12 +299,13 @@ def confirm_parts(
         if revision_id is None:
             raise ConflictError("This model already has several parts. Link the objects to them.")
 
-        link_all_to(session, project, revision_id)
+        # One part, so a revision made for this file is that part's.
+        link_all_to(session, project, next(iter(new_revisions.values()), revision_id))
     else:
         if not choices:
             raise InvalidInputError("Name at least one part.")
 
-        apply_choices(session, actor, project, choices)
+        apply_choices(session, actor, project, choices, new_revisions)
 
     record.question = None
     record.reason = None

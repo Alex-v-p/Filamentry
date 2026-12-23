@@ -14,7 +14,12 @@ from filamentry.core.signals import Provenance
 from filamentry.imports import parts, plates
 from filamentry.imports.contracts import ImportStatus, PlateContent
 from filamentry.imports.grouping import ObjectGroup, group_objects
-from filamentry.imports.linking import LinkRules, Links, link_groups
+from filamentry.imports.linking import (
+    LinkRules,
+    Links,
+    link_groups,
+    suggest_answered_part,
+)
 from filamentry.imports.models import (
     ImportRecord,
     Plate,
@@ -103,10 +108,16 @@ def attach(
     _store_plates(session, record, parsed, project, rows, rules, model_file_id, plate)
 
     if not links.complete:
+        proposed = suggest_answered_part(session, groups, rules, links)
         record.question = {
             "kind": QuestionKind.PARTS,
             "model_id": str(model_id),
-            "parts": parts.proposal(session, model_id, groups),
+            "parts": parts.proposal(session, model_id, proposed),
+            # Kept for the answer: these are the newest shapes, not always the best revisions.
+            "new_revisions": {
+                str(part_id): str(revision_id)
+                for part_id, revision_id in rules.new_revisions.items()
+            },
         }
 
     _note_parts_not_in_file(session, record, parsed, model_id, groups)

@@ -12,3 +12,4 @@ First version in progress. No finished screens yet; the parts below work through
 - **Printer:** read-only monitoring with the synthetic replay, print history, matching, prints to confirm and a camera relay.
 - **AI:** optional, with an OpenAI-compatible or a sample provider: questions, suggestions to review and visual detection.
 - **Operations:** API, worker, database, web app and printer replay in Docker Compose.
+- Objects with one shape but different names are asked about instead of being merged into one part, and a part you split stays split after a later import.

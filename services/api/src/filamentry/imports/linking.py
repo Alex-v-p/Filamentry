@@ -1,7 +1,7 @@
 """Linking the objects of a file to part revisions, automatically or as the owner says."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -10,7 +10,7 @@ from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor
 from filamentry.core.errors import InvalidInputError
 from filamentry.imports import parts, plates, slice_contents
-from filamentry.imports.grouping import Confidence, ObjectGroup, PartChange, name_key
+from filamentry.imports.grouping import ObjectGroup, PartChange, name_key
 from filamentry.imports.models import ProjectObject, SlicerProject
 from filamentry.imports.objects import object_rows, refresh_plate
 from filamentry.imports.parts import add_first_revision, revision_for_part
@@ -25,7 +25,8 @@ class LinkRules:
     revision_id: UUID | None = None  # the file was added to this revision: everything is it
     new_revisions: Mapping[UUID, UUID] = field(default_factory=dict)  # part -> changed revision
     fallback_revision_id: UUID | None = None  # for objects that match no part
-    accept_changed: bool = False  # the owner saw that shapes changed
+    # The owner saw that shapes changed. It says nothing about which objects are one part.
+    accept_changed: bool = False
     is_new_model: bool = False  # made for this file, so the file says how many copies it needs
     # Files grouped into one model: a shape the model does not have yet is asked about.
     ask_unmatched: bool = False
@@ -58,8 +59,10 @@ def link_groups(
         and bool(parts.linked_objects(session, model_id))
     )
     # An unsure grouping, such as one shape under two names, is never applied by itself.
-    is_unsure = not rules.accept_changed and any(
-        group.confidence is Confidence.UNSURE for group in groups
+    is_unsure = any(
+        group.may_be_several_parts
+        or (group.change is PartChange.CHANGED_SHAPE and not rules.accept_changed)
+        for group in groups
     )
     nothing_to_choose = (
         len(model_parts) == 1 and len(groups) <= 1 and not has_other_piece and not is_unsure
@@ -106,6 +109,10 @@ def _revision_of_group(
     rules: LinkRules,
     in_project: RevisionRef | None,
 ) -> UUID | None:
+    # No earlier answer covers this: a new name for a known shape may be another part.
+    if group.may_be_several_parts:
+        return None
+
     part = model_parts.get(group.existing_part_id) if group.existing_part_id else None
 
     if part is not None:
@@ -113,10 +120,6 @@ def _revision_of_group(
             return rules.new_revisions[part.part_id]
 
         if group.change is PartChange.SAME or rules.accept_changed:
-            # A new name for a known shape may be another part, so the owner says.
-            if group.confidence is Confidence.UNSURE and not rules.accept_changed:
-                return None
-
             if group.existing_revision_id:
                 return group.existing_revision_id
 
@@ -126,6 +129,31 @@ def _revision_of_group(
             return revision_for_part(session, actor, part)
 
     return rules.fallback_revision_id
+
+
+def suggest_answered_part(
+    session: Session, groups: Sequence[ObjectGroup], rules: LinkRules, links: Links
+) -> list[ObjectGroup]:
+    """Proposes the part the owner just named for the one group that is still open."""
+    still_open = [
+        group
+        for group in groups
+        if group.change is not PartChange.SAME
+        and not links.revision_of_key.keys() & set(group.object_keys)
+    ]
+
+    if rules.fallback_revision_id is None or len(still_open) != 1:
+        return list(groups)
+
+    refs = library.revision_refs(session, [rules.fallback_revision_id])
+    part_id = refs[rules.fallback_revision_id].part_id
+
+    return [
+        replace(group, existing_part_id=part_id, change=PartChange.SAME)
+        if group is still_open[0]
+        else group
+        for group in groups
+    ]
 
 
 @dataclass(frozen=True)
@@ -141,12 +169,18 @@ class PartChoice:
 
 
 def apply_choices(
-    session: Session, actor: Actor, project: SlicerProject, choices: Sequence[PartChoice]
+    session: Session,
+    actor: Actor,
+    project: SlicerProject,
+    choices: Sequence[PartChoice],
+    new_revisions: Mapping[UUID, UUID] | None = None,
 ) -> None:
     """Creates or reuses the confirmed parts and links the project's objects to them.
 
     Parts are only added, reused or given another quantity and kind, never removed.
+    ``new_revisions`` are the ones the owner made for this same file, per part.
     """
+    new_revisions = new_revisions or {}
     existing = library.parts_of(session, project.model_id)
     by_id = {part.part_id: part for part in existing}
     by_name = {part.name.casefold(): part for part in existing if part.name}
@@ -213,8 +247,9 @@ def apply_choices(
 
         for key in choice.object_keys:
             if part is not None:
-                # What is recorded wins: the best revision can be another shape than this one.
-                known = recorded.get((key, part.part_id))
+                # What the owner just said or what is recorded wins: the best revision can be
+                # another shape than this one.
+                known = new_revisions.get(part.part_id) or recorded.get((key, part.part_id))
                 revision_id = known or revision_for_part(session, actor, part)
 
             rows[key].revision_id = revision_id

@@ -51,6 +51,9 @@ class ObjectGroup:
     existing_revision_id: UUID | None = None
     change: PartChange = PartChange.NEW
     matched_by_shape: bool = False
+    # Only the owner can say whether these are copies of one part. A changed shape alone is no such
+    # doubt: that is a question about the revision.
+    may_be_several_parts: bool = False
 
     @property
     def object_keys(self) -> tuple[str, ...]:
@@ -133,7 +136,9 @@ def _group(members: list[SeenObject], shapes_per_name: dict[str, int]) -> Object
             Reason(ReasonCode.NAME_HAS_OTHER_SHAPE, max(shapes_per_name[n] for n in names))
         )
 
-    if len(names) > 1 or name_is_shared:
+    may_be_several_parts = len(names) > 1 or name_is_shared
+
+    if may_be_several_parts:
         confidence = Confidence.UNSURE
     elif not fingerprint and copies > 1:
         confidence = Confidence.LIKELY
@@ -146,4 +151,5 @@ def _group(members: list[SeenObject], shapes_per_name: dict[str, int]) -> Object
         fingerprint=fingerprint,
         confidence=confidence,
         reasons=tuple(reasons),
+        may_be_several_parts=may_be_several_parts,
     )
