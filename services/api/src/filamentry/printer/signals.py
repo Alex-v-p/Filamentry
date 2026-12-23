@@ -19,6 +19,14 @@ def printer_now(printer: Printer) -> datetime:
     return printer.clock_at + (utc_now() - printer.clock_wall_at)
 
 
+def step_reached(printer: Printer) -> datetime:
+    """The step a replay's recording is at; the server's clock for a real printer."""
+    if not printer.simulated or printer.clock_at is None:
+        return utc_now()
+
+    return printer.clock_at
+
+
 def furthest_reached(printer: Printer) -> datetime:
     """How far a replay's recording got; the server's clock for a real printer."""
     if not printer.simulated or printer.last_observed_at is None:

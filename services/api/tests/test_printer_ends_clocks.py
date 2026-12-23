@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from filamentry.ai import printer_clock
 from filamentry.core.clock import utc_now
 from filamentry.core.jobs import JobRegistry
 from filamentry.core.signals import Reading, SignalState
@@ -86,7 +87,36 @@ def test_starting_the_recording_again_does_not_move_the_furthest_moment_back(
     assert furthest.isoformat() == "2026-01-15T17:21:00+00:00"
 
 
-@pytest.mark.parametrize("clock", [printers.present_moment, printers.furthest_moment])
+def test_looks_are_counted_at_the_step_the_recording_is_at(
+    session_factory: sessionmaker[Session],
+    others: Others,
+    replay_requests: list[httpx.Request],
+) -> None:
+    for _ in range(5):
+        Observation().run(session_factory)
+
+    demo = _printer(session_factory, "replay-bench")
+    furthest = demo.last_observed_at
+    assert demo.clock_at is not None
+    earlier_step = demo.clock_at - timedelta(minutes=10)
+
+    # What going back in the recording does to the clock.
+    with session_factory.begin() as session:
+        session.get_one(Printer, demo.id).clock_at = earlier_step
+
+    # The worker is down for a while: "now" runs on, the step does not.
+    _add_silence(session_factory, timedelta(minutes=2))
+
+    with session_factory() as session:
+        [running] = printers.active_attempts(session)
+
+        assert printer_clock.look_time(session, running) == earlier_step
+        assert printers.furthest_moment(session, demo.id) == furthest
+
+
+@pytest.mark.parametrize(
+    "clock", [printers.present_moment, printers.current_step_moment, printers.furthest_moment]
+)
 def test_n7_a_real_printer_follows_the_real_clock(
     session_factory: sessionmaker[Session],
     others: Others,

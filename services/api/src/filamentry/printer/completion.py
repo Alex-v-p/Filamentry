@@ -218,6 +218,17 @@ def _settle(
     return result.changed
 
 
+def _says_how_it_went(form: Confirmation) -> bool:
+    """A note or a duration alone does not, and neither does a part listed without an answer."""
+    counted = any(
+        answer is not None
+        for result in form.contents
+        for answer in (result.good, result.failed, result.fit)
+    )
+
+    return form.outcome is not None or form.lines is not None or counted
+
+
 def confirm(
     session: Session, actor: Actor, attempt: Attempt, form: Confirmation, request_key: str
 ) -> None:
@@ -239,7 +250,9 @@ def confirm(
     if attempt.state == AttemptState.RUNNING:
         raise ConflictError("This print is still running.", code="still_running")
 
-    alerting.print_result_noted(session, actor, attempt)
+    # While nobody knows how it ended, the alert that asks for it stays open.
+    if attempt.state != AttemptState.ENDED_UNKNOWN or _says_how_it_went(form):
+        alerting.print_result_noted(session, actor, attempt)
 
     if form.notes is not None:
         attempt.notes = form.notes
@@ -274,7 +287,8 @@ def confirm(
 
     facts.report(session, attempt)
 
-    # One act of the owner is one event of this print, and the ledger already recorded it.
+    # One act of the owner is one event of this print, and the ledger already recorded it. That
+    # event cannot hold ``changes`` yet: see "One confirmation is one event" in the architecture.
     if usage_changed:
         return
 

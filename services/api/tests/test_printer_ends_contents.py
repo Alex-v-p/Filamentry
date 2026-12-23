@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.library import service as library
 from filamentry.library.contracts import RevisionRef
+from filamentry.library.standings import load_standings
 from filamentry.printer.contracts import PrinterStatus
 from tests.test_printer_fixes_support import (
     ATTEMPTS,
@@ -145,6 +146,33 @@ def test_unlinked_objects_beside_another_models_part_can_be_stored(
 
     with session_factory() as session:
         assert len(library.model_context(session, model_id).prints_with_unknown_contents) == 1
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="uq_library_prints_unknown_contents has room for one model per print",
+)
+def test_unlinked_objects_make_the_counts_of_every_model_on_the_plate_unknown(
+    client: TestClient, session_factory: sessionmaker[Session], plates: Others
+) -> None:
+    own_model, own = add_model(session_factory)
+    guest_model, guest = add_model(session_factory, "Desk hook")
+    plate_id = plates.add_plate((own, 1), (guest, 1), grams=("30",))
+    plates.plates[plate_id] = replace(
+        plates.plates[plate_id], model_id=own_model, unassigned_objects=("Object_7",)
+    )
+    counts = [{"revision_id": str(item), "good": 1, "failed": 0} for item in (own, guest)]
+
+    saved = confirm(client, log_print(client, plate_id=str(plate_id)), contents=counts)
+    assert saved.status_code == 200, saved.text
+
+    with session_factory() as session:
+        contexts = [library.model_context(session, item) for item in (own_model, guest_model)]
+        standings = load_standings(session, [own_model, guest_model])
+
+    assert [len(context.prints_with_unknown_contents) for context in contexts] == [1, 1]
+    good = [standings[item][0].revisions[0].copies.good for item in (own_model, guest_model)]
+    assert good == [None, None]
 
 
 def test_a_listed_but_unused_filament_stops_neither_the_estimate_nor_the_material(

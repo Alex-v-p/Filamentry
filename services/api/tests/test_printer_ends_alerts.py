@@ -85,6 +85,46 @@ def test_a_refused_answer_leaves_the_alert_open(
     assert paused.resolved_at is None
 
 
+def test_a_note_alone_leaves_the_question_how_it_went_open(
+    client: TestClient, bench: Bench, others: Others
+) -> None:
+    bench.see(look(0))
+    bench.see(look(300, PrinterStatus.IDLE))
+    ended = _newest(client)
+    assert ended["state"] == "ended_unknown"
+
+    noted = confirm(client, ended, notes="Was not at home", elapsed_s=200).json()
+    [asking] = incidents_of(bench.factory, AlertCategory.PRINT_ENDED_UNKNOWN)
+    assert (noted["notes"], asking.handled_at) == ("Was not at home", None)
+
+    confirm(client, noted, outcome="failed")
+    [answered] = incidents_of(bench.factory, AlertCategory.PRINT_ENDED_UNKNOWN)
+    assert answered.handled_at is not None
+
+
+def test_counting_the_copies_answers_how_it_went(
+    client: TestClient, bench: Bench, others: Others
+) -> None:
+    revision = uuid4()
+    plate = others.add_plate((revision, 2), grams=("41.71",))
+    bench.see(look(0))
+    bench.see(look(300, PrinterStatus.IDLE))
+    ended = _newest(client)
+    matched = client.put(
+        f"{ATTEMPTS}/{ended['id']}/match",
+        json={"version": ended["version"], "plate_id": str(plate)},
+    ).json()
+
+    # The form lists every part, also one the owner said nothing about.
+    listed = confirm(client, matched, contents=[{"revision_id": str(revision)}]).json()
+    [asking] = incidents_of(bench.factory, AlertCategory.PRINT_ENDED_UNKNOWN)
+    assert asking.handled_at is None
+
+    confirm(client, listed, contents=[{"revision_id": str(revision), "good": 1, "failed": 1}])
+    [answered] = incidents_of(bench.factory, AlertCategory.PRINT_ENDED_UNKNOWN)
+    assert answered.handled_at is not None
+
+
 def test_accepting_all_estimates_handles_the_finished_alerts(
     client: TestClient, bench: Bench, others: Others
 ) -> None:

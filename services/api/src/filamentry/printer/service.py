@@ -120,12 +120,21 @@ def get_printer(session: Session, printer_id: UUID, *, lock: bool = False) -> Pr
 
 
 def present_moment(session: Session, printer_id: UUID) -> datetime:
-    """ "Now" for what this printer shows: live readings, camera pictures and the AI's looks.
+    """ "Now" for what this printer shows: live readings and camera pictures.
 
     The recorded demo has its own clock, which runs on from the step it is at. A real printer
     follows the server's clock.
     """
     return signals.printer_now(get_printer(session, printer_id))
+
+
+def current_step_moment(session: Session, printer_id: UUID) -> datetime:
+    """The moment of the step the recorded demo is at, for counting the AI's looks.
+
+    Unlike ``present_moment`` it stands still while no step is read; unlike ``furthest_moment`` it
+    goes back when the recording does. For a real printer this is the server's clock.
+    """
+    return signals.step_reached(get_printer(session, printer_id))
 
 
 def furthest_moment(session: Session, printer_id: UUID) -> datetime:

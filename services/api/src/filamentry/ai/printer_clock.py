@@ -21,6 +21,6 @@ def look_time(session: Session, attempt: ActiveAttempt) -> datetime:
     """When a look at this print takes place.
 
     A recording only moves on when the worker reads its next step. While the worker is down, "now"
-    runs ahead of it and jumps back later, so its looks count up to the last step that was read.
+    runs ahead of it and jumps back later, so its looks count up to the step the recording is at.
     """
-    return printer.furthest_moment(session, attempt.printer_id)
+    return printer.current_step_moment(session, attempt.printer_id)

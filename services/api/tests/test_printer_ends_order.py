@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from filamentry.core.database import unit_of_work
 from filamentry.core.signals import Provenance
 from filamentry.library.models import Model
+from filamentry.printer.contracts import PrinterStatus
 from filamentry.printer.estimates import SuggestedLine
 from filamentry.printer.models import Attempt
 from filamentry.spools.models import Spool
@@ -31,6 +32,7 @@ from tests.test_printer_fixes_support import (
     plates,
 )
 from tests.test_printer_support import Bench, Others, bench, look, printer_settings
+from tests.test_spools_support import hold, reserve
 
 pytestmark = pytest.mark.postgres
 __all__ = ["bench", "black_b", "plates", "printer_settings"]
@@ -175,3 +177,42 @@ def test_merging_locks_both_prints_in_id_order(
     )
 
     assert merged.status_code == 200, merged.text
+
+
+def test_merging_locks_the_spools_of_the_planned_run_before_the_models(
+    client: TestClient,
+    session_factory: sessionmaker[Session],
+    bench: Bench,
+    plates: Others,
+    black_b: UUID,
+) -> None:
+    model_id, revision = add_model(session_factory)
+    run_id = uuid4()
+
+    with unit_of_work(session_factory) as session:
+        reserve(session, hold(black_b, run_id, "10", "10"))
+
+    bench.see(look(0))
+    bench.see(look(600, PrinterStatus.FINISHED))
+    observed = client.get(ATTEMPTS).json()["items"][0]
+    manual = log_print(
+        client,
+        plate_id=str(plates.add_plate((revision, 1), grams=("10",))),
+        planned_run_id=str(run_id),
+        printer_id=observed["printer_id"],
+        started_at=look(0).observed_at.isoformat(),
+        ended_at=look(600).observed_at.isoformat(),
+    )
+
+    merged = _run_while_held(
+        session_factory,
+        (Spool, black_b),
+        (Model, model_id),
+        lambda: client.post(
+            f"{ATTEMPTS}/{observed['id']}/merge",
+            json={"version": observed["version"], "other_attempt_id": manual["id"]},
+        ),
+    )
+
+    assert merged.status_code == 200, merged.text
+    assert merged.json()["planned_run_id"] == str(run_id)

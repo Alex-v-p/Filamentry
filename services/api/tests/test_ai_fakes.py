@@ -293,7 +293,7 @@ class FakePrinter:
         patch.setattr(printer, "latest_frame", lambda session, printer_id: self.frame)
         # A printer without a clock of its own follows the real one.
         patch.setattr(printer, "present_moment", lambda session, printer_id: utc_now())
-        patch.setattr(printer, "furthest_moment", lambda session, printer_id: utc_now())
+        patch.setattr(printer, "current_step_moment", lambda session, printer_id: utc_now())
 
 
 def run_jobs(factory: sessionmaker[Session], lane: Lane) -> None:
