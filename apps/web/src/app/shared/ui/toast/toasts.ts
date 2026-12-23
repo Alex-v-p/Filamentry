@@ -3,6 +3,7 @@ import { ComponentPortal } from '@angular/cdk/portal';
 import { ViewportRuler } from '@angular/cdk/scrolling';
 import { DOCUMENT, Injectable, effect, inject } from '@angular/core';
 
+import { RememberedPlace, rememberPlace } from '../surface/focus-return';
 import { PhoneForm } from '../surface/phone-form';
 import { phoneTabsHeight } from '../surface/phone-frame';
 import { ToastQueue } from './toast-queue';
@@ -56,7 +57,13 @@ export class Toasts {
 
   private add(tone: Toast['tone'], text: string, options: ToastOptions): void {
     this.overlayRef ??= this.createOverlay();
-    this.queue.add({ ...options, id: this.nextId++, tone, text });
+    this.queue.add({
+      id: this.nextId++,
+      tone,
+      text,
+      action: options.action,
+      place: placeOf(options.about),
+    });
   }
 
   private createOverlay(): OverlayRef {
@@ -83,4 +90,9 @@ export class Toasts {
 
     return this.overlay.position().global().centerHorizontally().bottom(`${bottom}px`);
   }
+}
+
+/** At once: the item may leave its list before the toast is even drawn. */
+function placeOf(about: ToastOptions['about']): RememberedPlace | null {
+  return about instanceof HTMLElement ? rememberPlace(about) : (about ?? null);
 }

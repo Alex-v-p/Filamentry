@@ -1,9 +1,43 @@
 import { signal } from '@angular/core';
 
-import { MenuStep, MenuTick } from './menu-types';
+import { answerInTime } from './answer-in-time';
+import { MenuTick, MenuTickStep } from './menu-types';
 
 /** Quick taps in a row: only the last state is sent. */
 const SEND_AFTER_MS = 300;
+
+/** What didn't save after the step was left, when there is no row any more to say so. */
+export interface LateFailure {
+  text: string;
+  tryAgain: () => void;
+}
+
+type ReportLateFailure = (failure: LateFailure) => void;
+
+interface FailedTick {
+  tick: MenuTick;
+  checked: boolean;
+}
+
+/** Steps that are open or still saving: opening one again goes on with what is under way. */
+const inUse = new WeakMap<MenuTickStep, MenuTicks>();
+
+/** Call `leave` when the step is no longer in view. */
+export function enterTicks(step: MenuTickStep, reportLateFailure: ReportLateFailure): MenuTicks {
+  const ticks = ticksInUse(step, reportLateFailure);
+
+  ticks.enter();
+
+  return ticks;
+}
+
+function ticksInUse(step: MenuTickStep, reportLateFailure: ReportLateFailure): MenuTicks {
+  const ticks = inUse.get(step) ?? new MenuTicks(step, reportLateFailure);
+
+  inUse.set(step, ticks);
+
+  return ticks;
+}
 
 /** Shows a tick right away, saves it a moment later and takes it back when that fails. */
 export class MenuTicks {
@@ -19,7 +53,14 @@ export class MenuTicks {
 
   private readonly sending = new Set<string>();
 
-  constructor(private readonly step: MenuStep) {}
+  private isInView = false;
+
+  private failedLate: FailedTick[] = [];
+
+  constructor(
+    readonly step: MenuTickStep,
+    private readonly reportLateFailure: ReportLateFailure,
+  ) {}
 
   isChecked(tick: MenuTick): boolean {
     return this.shown().get(tick.id) ?? this.savedState(tick);
@@ -27,6 +68,19 @@ export class MenuTicks {
 
   errorOf(tick: MenuTick): string | null {
     return this.errors().get(tick.id) ?? null;
+  }
+
+  enter(): void {
+    this.isInView = true;
+    // The rows say it now.
+    this.failedLate = [];
+  }
+
+  /** What is still waiting goes out now. */
+  leave(): void {
+    this.isInView = false;
+    this.sendWaiting();
+    this.finishWhenLeft();
   }
 
   change(tick: MenuTick, checked: boolean): void {
@@ -40,8 +94,7 @@ export class MenuTicks {
     );
   }
 
-  /** The menu closes: what is still waiting goes out now. */
-  flush(): void {
+  private sendWaiting(): void {
     [...this.timers.keys()].forEach((id) => void this.send(id));
   }
 
@@ -60,6 +113,7 @@ export class MenuTicks {
 
     if (!tick || checked === undefined || checked === this.savedState(tick)) {
       this.shown.update((shown) => without(shown, id));
+      this.finishWhenLeft();
       return;
     }
 
@@ -68,7 +122,7 @@ export class MenuTicks {
     let hasFailed = false;
 
     try {
-      await this.step.save(id, checked);
+      await answerInTime(this.step.save(id, checked));
       this.saved.set(id, checked);
     } catch {
       hasFailed = true;
@@ -83,8 +137,51 @@ export class MenuTicks {
     }
 
     if (hasFailed) {
-      this.errors.update((errors) => new Map(errors).set(id, this.step.failed(tick, checked)));
-      this.shown.update((shown) => without(shown, id));
+      this.takeBack({ tick, checked });
+    }
+
+    this.finishWhenLeft();
+  }
+
+  private takeBack(failed: FailedTick): void {
+    const { tick, checked } = failed;
+
+    this.errors.update((errors) => new Map(errors).set(tick.id, this.step.failed(tick, checked)));
+    this.shown.update((shown) => without(shown, tick.id));
+
+    if (!this.isInView) {
+      this.failedLate.push(failed);
+    }
+  }
+
+  /** One toast at a time, so everything that failed is reported together, once all is answered. */
+  private finishWhenLeft(): void {
+    if (this.isInView || this.sending.size || this.timers.size) {
+      return;
+    }
+
+    inUse.delete(this.step);
+
+    const failed = this.failedLate;
+
+    this.failedLate = [];
+
+    if (failed.length) {
+      this.reportLateFailure({
+        text: failed.map(({ tick, checked }) => this.step.failed(tick, checked)).join(' '),
+        tryAgain: () => this.tryAgain(failed),
+      });
+    }
+  }
+
+  private tryAgain(failed: readonly FailedTick[]): void {
+    // The step may have been opened again meanwhile.
+    const ticks = ticksInUse(this.step, this.reportLateFailure);
+
+    failed.forEach(({ tick, checked }) => ticks.change(tick, checked));
+
+    if (!ticks.isInView) {
+      ticks.sendWaiting();
     }
   }
 

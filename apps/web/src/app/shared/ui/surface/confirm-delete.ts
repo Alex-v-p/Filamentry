@@ -1,13 +1,11 @@
 import { Component, computed, signal } from '@angular/core';
 
+import { NoAnswer, answerInTime } from './answer-in-time';
 import { injectSurface } from './open-surface';
 import { SurfaceFrame, SurfaceMain, SurfaceOther, SurfaceProblem } from './surface-frame';
 import { SurfaceOpener, SurfaceRef } from './surface-types';
 
 const NAMES_SHOWN = 5;
-
-/** A save without an answer counts as failed, and the surface can be used again. */
-const NO_ANSWER_AFTER_MS = 15_000;
 
 const NO_ANSWER: SurfaceProblem = {
   title: 'Nothing was deleted',
@@ -137,20 +135,4 @@ export function confirmDelete(surfaces: SurfaceOpener, options: DeleteOptions): 
     data: options,
     ignoreOutsideClick: true,
   });
-}
-
-class NoAnswer extends Error {}
-
-async function answerInTime(request: Promise<unknown>): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new NoAnswer()), NO_ANSWER_AFTER_MS);
-  });
-
-  try {
-    await Promise.race([request, limit]);
-  } finally {
-    clearTimeout(timer);
-  }
 }

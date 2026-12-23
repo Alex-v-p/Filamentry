@@ -1,3 +1,5 @@
+import { Type } from '@angular/core';
+
 import { IconName } from '../icon/icons';
 
 export interface MenuItem {
@@ -30,10 +32,19 @@ export interface MenuItem {
   step?: MenuStep;
 }
 
+/** A group title goes for the items up to the next title or separator. */
 export type MenuEntry = MenuItem | { group: string } | 'separator';
 
-/** A list of tick boxes inside a menu (P2.3). Every tick is saved at once. */
-export interface MenuStep {
+export type MenuStep = MenuTickStep | MenuContentStep;
+
+/**
+ * A list of tick boxes inside a menu. Every tick is saved at once. A save that fails after the step
+ * was left is reported in a toast with Try again.
+ *
+ * Keep the same object between openings: a save that is still under way then shows when the step is
+ * opened again.
+ */
+export interface MenuTickStep {
   title: string;
 
   /** Reads signals, so that a new item appears while the step is open. */
@@ -42,11 +53,24 @@ export interface MenuStep {
   /** Rejects when it didn't work: the tick goes back. */
   save: (id: string, checked: boolean) => Promise<unknown>;
 
-  /** The words under a row that didn't save. */
+  /** The words under a row that didn't save, and in the toast once the step was left. */
   failed: (tick: MenuTick, checked: boolean) => string;
 
   /** Under the line, such as "New collection". */
   actions?: readonly MenuItem[];
+}
+
+/**
+ * Fields and buttons inside a menu, such as "Choose dates" (P2.3). The component has its own
+ * buttons, closes the menu with `injectSurface().close()`, and may open a pick list or calendar on
+ * top from one of its fields.
+ */
+export interface MenuContentStep {
+  title: string;
+
+  content: Type<unknown>;
+
+  inputs?: Record<string, unknown>;
 }
 
 export interface MenuTick {

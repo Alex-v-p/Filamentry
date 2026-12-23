@@ -18,12 +18,11 @@ import {
 
 import { Icon } from '../icon/icon';
 import { nextIndex, plainText } from './list-keys';
+import { LoadingTime } from './loading-time';
 import { PickListCreate, PickListState, PickOption } from './pick-list-types';
 import { PickPictureView } from './pick-picture';
 
 const SEARCH_FROM_OPTIONS = 8;
-
-const ROWS_AFTER_MS = 300;
 
 interface Row<Value> {
   option: PickOption<Value> | null;
@@ -72,11 +71,27 @@ export class PickList<Value> {
 
   protected readonly typed = signal('');
 
-  protected readonly showsRows = signal(false);
+  protected readonly showsSkeleton = computed(() =>
+    ['skeleton', 'slow'].includes(this.loadingTime.phase()),
+  );
+
+  protected readonly isSlow = computed(() => this.loadingTime.phase() === 'slow');
+
+  /** What is in view. That runs behind an answer that comes just after the skeleton. */
+  protected readonly view = computed<PickListState<Value>>(() => {
+    const state = this.state();
+    const phase = this.loadingTime.phase();
+
+    if (phase === 'overdue' && state.status === 'loading') {
+      return { status: 'failed', text: state.overdue ?? `${this.title()} didn’t load` };
+    }
+
+    return phase === 'done' || phase === 'overdue' ? state : { status: 'loading' };
+  });
 
   protected readonly hasSearch = computed(
     () =>
-      this.state().status === 'ready' &&
+      this.view().status === 'ready' &&
       (this.searchable() || this.options().length >= SEARCH_FROM_OPTIONS),
   );
 
@@ -100,7 +115,7 @@ export class PickList<Value> {
   });
 
   protected readonly failure = computed(() => {
-    const state = this.state();
+    const state = this.view();
 
     return state.status === 'failed' ? state.text : '';
   });
@@ -109,7 +124,7 @@ export class PickList<Value> {
     const typed = this.typed().trim();
     const hasFound = this.rows().some((row) => row.option);
 
-    if (this.state().status !== 'ready' || hasFound || !typed) {
+    if (this.view().status !== 'ready' || hasFound || !typed) {
       return null;
     }
 
@@ -134,7 +149,7 @@ export class PickList<Value> {
   });
 
   private readonly options = computed(() => {
-    const state = this.state();
+    const state = this.view();
 
     return state.status === 'ready' ? state.options : [];
   });
@@ -143,16 +158,32 @@ export class PickList<Value> {
 
   private readonly injector = inject(Injector);
 
-  private rowsTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly loadingTime = new LoadingTime();
 
   constructor() {
-    effect(() => {
-      const status = this.state().status;
+    const isLoading = computed(() => this.state().status === 'loading');
+    const status = computed(() => this.view().status);
 
-      untracked(() => this.followStatus(status));
+    effect(() => {
+      if (isLoading()) {
+        untracked(() => this.loadingTime.start());
+      } else {
+        untracked(() => this.loadingTime.finish());
+      }
     });
 
-    inject(DestroyRef).onDestroy(() => clearTimeout(this.rowsTimer));
+    effect(() => {
+      if (status() !== 'loading') {
+        untracked(() => this.focusWhenWaiting());
+      }
+    });
+
+    inject(DestroyRef).onDestroy(() => this.loadingTime.stop());
+  }
+
+  /** The row that Enter chooses. With tick boxes and no search the row itself has the focus. */
+  protected isMarked(index: number): boolean {
+    return index === this.active() && (this.hasSearch() || !this.multiple());
   }
 
   protected isChosen(row: Row<Value>): boolean {
@@ -215,7 +246,9 @@ export class PickList<Value> {
   }
 
   protected retry(): void {
-    this.element.closest<HTMLElement>('[tabindex="-1"]')?.focus();
+    this.waitOnSurface();
+    // The list may still count as loading, when the first try had no answer.
+    this.loadingTime.start();
     this.retried.emit();
   }
 
@@ -234,21 +267,23 @@ export class PickList<Value> {
     );
   }
 
-  private followStatus(status: PickListState<Value>['status']): void {
-    clearTimeout(this.rowsTimer);
-    this.showsRows.set(false);
+  /** The focus waits on the surface until there is something to focus. */
+  private waitOnSurface(): void {
+    this.element.closest<HTMLElement>('[tabindex="-1"]')?.focus();
+  }
 
-    if (status === 'loading') {
-      this.rowsTimer = setTimeout(() => this.showsRows.set(true), ROWS_AFTER_MS);
-      return;
+  private focusWhenWaiting(): void {
+    const document = this.element.ownerDocument;
+
+    if (this.element.contains(document.activeElement)) {
+      // On "Try again", which is about to disappear.
+      this.waitOnSurface();
     }
 
-    // Opened while loading: the focus waits on the surface until there is something to focus.
     afterNextRender(
       () => {
-        const focused = this.element.ownerDocument.activeElement;
-        const body = this.element.ownerDocument.body;
-        const isWaiting = !!focused && focused !== body && focused.contains(this.element);
+        const focused = document.activeElement;
+        const isWaiting = !!focused && focused !== document.body && focused.contains(this.element);
 
         if (isWaiting) {
           this.element.querySelector<HTMLElement>('[data-surface-focus]')?.focus();

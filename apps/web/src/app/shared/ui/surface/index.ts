@@ -7,7 +7,14 @@ export { UnsavedChanges, leavePageGuard, protectChanges } from './leave-page';
 export { nextIndex, plainText } from './list-keys';
 export { openMenu } from './menu-surface';
 export type { MenuOptions } from './menu-surface';
-export type { MenuEntry, MenuItem, MenuStep, MenuTick } from './menu-types';
+export type {
+  MenuContentStep,
+  MenuEntry,
+  MenuItem,
+  MenuStep,
+  MenuTick,
+  MenuTickStep,
+} from './menu-types';
 export { OpenSurface, injectSurface } from './open-surface';
 export { PhoneForm } from './phone-form';
 export { PickList } from './pick-list';

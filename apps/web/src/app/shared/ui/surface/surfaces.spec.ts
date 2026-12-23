@@ -239,6 +239,87 @@ describe('one surface at a time', () => {
   });
 });
 
+describe('a second surface over one that may not close', () => {
+  it('doesn’t open over unsaved changes; the question whether to discard shows', async () => {
+    const { surfaces, ref } = await openForm('drawer');
+
+    await changeWeight();
+
+    const second = surfaces.open(TestText, {
+      kind: 'dialog',
+      title: 'New',
+      origin: find('.field'),
+    });
+
+    await settle();
+    await expect(second.closed).resolves.toBeUndefined();
+    expect(document.querySelector('app-test-text')).toBeNull();
+    expect((find('.weight') as HTMLInputElement).value).toBe('360');
+    expect(document.activeElement).toBe(find('[data-surface-keep]'));
+
+    // Again while the question stands: it stays.
+    surfaces.open(TestText, { kind: 'menu', title: 'More', origin: find('.field') });
+    await settle();
+    expect(openPanes()).toHaveLength(1);
+    expect(find('[data-surface-keep]')).toBeTruthy();
+
+    ref.close();
+  });
+
+  it('doesn’t open while the first is being saved', async () => {
+    const { surfaces, ref } = await openForm('drawer');
+    const field = find('.field');
+
+    surfaces.open(TestForm, { kind: 'list', title: 'Material', origin: field });
+    await settle();
+    ref.setSaving(true);
+    surfaces.open(TestText, { kind: 'dialog', title: 'New' });
+    await settle();
+
+    expect(openPanes()).toHaveLength(1);
+    expect(document.activeElement).toBe(field);
+
+    ref.close('saved');
+    await expect(ref.closed).resolves.toBe('saved');
+  });
+
+  it.each([false, true])(
+    'a dialog that keeps what is below leaves a half-filled form alone (phone: %s)',
+    async (phone) => {
+      const { surfaces } = await openForm('drawer', { phone });
+
+      await changeWeight();
+
+      const drawer = openPanes()[0];
+
+      surfaces.open(TestText, { kind: 'dialog', title: 'Sign in', keepsBelow: true });
+      await settle();
+      expect(openPanes()).toHaveLength(2);
+      expect(drawer.closest('[inert]')).not.toBeNull();
+
+      press('Escape');
+      await settle();
+      expect(openPanes()).toEqual([drawer]);
+      expect(drawer.closest('[inert]')).toBeNull();
+      expect(document.querySelector('[data-surface-keep]')).toBeNull();
+      expect(document.activeElement).toBe(find('.weight'));
+      expect((find('.weight') as HTMLInputElement).value).toBe('360');
+    },
+  );
+
+  it('a dialog that came in between stays when the form below closes', async () => {
+    const { surfaces, ref } = await openForm('drawer');
+
+    surfaces.open(TestText, { kind: 'dialog', title: 'Sign in', keepsBelow: true });
+    await settle();
+    ref.close('saved');
+    await settle();
+
+    expect(openPanes()).toHaveLength(1);
+    expect(document.activeElement).toBe(find('.main'));
+  });
+});
+
 describe('while saving', () => {
   it('nothing closes the surface until there is an answer', async () => {
     const { ref } = await openForm('drawer');

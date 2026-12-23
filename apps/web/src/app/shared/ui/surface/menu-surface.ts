@@ -11,6 +11,9 @@ export interface MenuOptions {
   title: string;
   origin: HTMLElement;
   entries: readonly MenuEntry[];
+
+  /** Pixels; the default is 260. */
+  width?: number;
 }
 
 @Component({
@@ -33,5 +36,6 @@ export function openMenu(surfaces: SurfaceOpener, options: MenuOptions): Surface
     title: options.title,
     origin: options.origin,
     data: options.entries,
+    width: options.width,
   });
 }

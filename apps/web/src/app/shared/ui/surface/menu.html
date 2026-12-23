@@ -1,8 +1,9 @@
 @if (openStep(); as open) {
   <div
     role="group"
+    [cdkTrapFocus]="!!open.content && surface.form() === 'menu'"
     class="menu w-auto rounded-none border-0 bg-transparent p-0 shadow-none"
-    [attr.aria-label]="open.step.title"
+    [attr.aria-label]="open.title"
   >
     <div class="row g4 pb-1">
       <button
@@ -15,115 +16,126 @@
         <app-icon name="left" />
       </button>
 
-      <span class="b">{{ open.step.title }}</span>
+      <span class="b">{{ open.title }}</span>
     </div>
 
-    @for (tick of open.step.ticks(); track tick.id; let index = $index) {
-      <label class="check px-3">
-        <input
-          type="checkbox"
-          [attr.data-menu-stop]="tick.text"
-          [attr.aria-describedby]="open.ticks.errorOf(tick) ? id + '-error-' + index : null"
-          [checked]="open.ticks.isChecked(tick)"
-          (change)="saveTick(open.ticks, tick, $event)"
-        />
+    @if (open.ticks; as ticks) {
+      @for (tick of ticks.step.ticks(); track tick.id; let index = $index) {
+        <label class="check px-3">
+          <input
+            type="checkbox"
+            [attr.data-menu-stop]="tick.text"
+            [attr.aria-describedby]="ticks.errorOf(tick) ? id + '-error-' + index : null"
+            [checked]="ticks.isChecked(tick)"
+            (change)="saveTick(ticks, tick, $event)"
+          />
 
-        <span>
-          {{ tick.text }}
+          <span>
+            {{ tick.text }}
 
-          @if (tick.hint) {
-            <span class="hint block">{{ tick.hint }}</span>
+            @if (tick.hint) {
+              <span class="hint block">{{ tick.hint }}</span>
+            }
+          </span>
+        </label>
+
+        @if (ticks.errorOf(tick); as error) {
+          <p class="err-t px-3 pb-2" role="alert" [id]="id + '-error-' + index">{{ error }}</p>
+        }
+      }
+
+      @if (ticks.step.actions?.length) {
+        <div class="sep"></div>
+
+        <ul>
+          @for (item of ticks.step.actions; track item.text) {
+            <li>
+              <button
+                type="button"
+                [attr.data-menu-stop]="item.text"
+                [attr.aria-disabled]="item.unavailable ? 'true' : null"
+                [class.text-ink-2]="item.unavailable"
+                (click)="choose(item, 0, $event)"
+              >
+                @if (item.icon) {
+                  <app-icon [name]="item.icon" />
+                }
+
+                <span class="grow">
+                  {{ item.text }}
+
+                  @if (item.unavailable || item.hint) {
+                    <span class="hint block">{{ item.unavailable || item.hint }}</span>
+                  }
+                </span>
+              </button>
+            </li>
           }
-        </span>
-      </label>
-
-      @if (open.ticks.errorOf(tick); as error) {
-        <p class="err-t px-3 pb-2" role="alert" [id]="id + '-error-' + index">{{ error }}</p>
+        </ul>
       }
     }
 
-    @if (open.step.actions?.length) {
-      <div class="sep"></div>
-
-      <ul>
-        @for (item of open.step.actions; track item.text) {
-          <li>
-            <button
-              type="button"
-              [attr.data-menu-stop]="item.text"
-              [attr.aria-disabled]="item.unavailable ? 'true' : null"
-              [class.text-ink-2]="item.unavailable"
-              (click)="choose(item, 0, $event)"
-            >
-              @if (item.icon) {
-                <app-icon [name]="item.icon" />
-              }
-
-              <span class="grow">
-                {{ item.text }}
-
-                @if (item.unavailable || item.hint) {
-                  <span class="hint block">{{ item.unavailable || item.hint }}</span>
-                }
-              </span>
-            </button>
-          </li>
-        }
-      </ul>
+    @if (open.content; as step) {
+      <div class="px-3 pt-2 pb-3" data-surface-fields>
+        <ng-container *ngComponentOutlet="step.content; inputs: step.inputs" />
+      </div>
     }
   </div>
 } @else {
-  <ul
+  <div
     role="menu"
     class="menu w-auto rounded-none border-0 bg-transparent p-0 shadow-none"
     [attr.aria-label]="title()"
   >
-    @for (row of rows(); track $index) {
-      @switch (row.kind) {
-        @case ('separator') {
-          <li class="sep" role="separator"></li>
-        }
+    @for (section of sections(); track $index) {
+      @if (section.kind === 'separator') {
+        <div class="sep" role="separator"></div>
+      } @else {
+        <ul
+          [attr.role]="section.title === null ? 'none' : 'group'"
+          [attr.aria-labelledby]="section.title === null ? null : section.titleId"
+        >
+          @if (section.title !== null) {
+            <li class="sub" role="presentation" [id]="section.titleId">{{ section.title }}</li>
+          }
 
-        @case ('group') {
-          <li class="sub" role="presentation" [id]="row.id">{{ row.text }}</li>
-        }
-
-        @case ('item') {
-          <li role="none">
-            @if (row.item.link && !row.item.unavailable) {
-              <a
-                role="menuitem"
-                [attr.href]="row.item.link"
-                [attr.data-menu-stop]="row.item.text"
-                [attr.data-surface-focus]="row.isFirstFocus ? '' : null"
-                [class.bad]="row.item.danger"
-                [tabindex]="isTabStop(row.position, row.isFirstFocus) ? 0 : -1"
-                (click)="choose(row.item, row.position, $event)"
-              >
-                <ng-container [ngTemplateOutlet]="face" [ngTemplateOutletContext]="{ row }" />
-              </a>
-            } @else {
-              <button
-                type="button"
-                [attr.role]="row.item.chosen === undefined ? 'menuitem' : 'menuitemradio'"
-                [attr.aria-checked]="row.item.chosen ?? null"
-                [attr.aria-disabled]="row.item.unavailable ? 'true' : null"
-                [attr.aria-describedby]="row.reasonId"
-                [attr.data-menu-stop]="row.item.text"
-                [attr.data-surface-focus]="row.isFirstFocus ? '' : null"
-                [class.bad]="row.item.danger && !row.item.unavailable"
-                [class.text-ink-2]="row.item.unavailable"
-                [tabindex]="isTabStop(row.position, row.isFirstFocus) ? 0 : -1"
-                (click)="choose(row.item, row.position, $event)"
-              >
-                <ng-container [ngTemplateOutlet]="face" [ngTemplateOutletContext]="{ row }" />
-              </button>
-            }
-          </li>
-        }
+          @for (row of section.rows; track row.position) {
+            <li role="none">
+              @if (row.item.link && !row.item.unavailable) {
+                <a
+                  role="menuitem"
+                  [attr.href]="row.item.link"
+                  [attr.data-menu-stop]="row.item.text"
+                  [attr.data-surface-focus]="row.isFirstFocus ? '' : null"
+                  [class.bad]="row.item.danger"
+                  [tabindex]="isTabStop(row.position, row.isFirstFocus) ? 0 : -1"
+                  (click)="choose(row.item, row.position, $event)"
+                >
+                  <ng-container [ngTemplateOutlet]="face" [ngTemplateOutletContext]="{ row }" />
+                </a>
+              } @else {
+                <button
+                  type="button"
+                  [attr.role]="row.item.chosen === undefined ? 'menuitem' : 'menuitemradio'"
+                  [attr.aria-checked]="row.item.chosen ?? null"
+                  [attr.aria-disabled]="row.item.unavailable ? 'true' : null"
+                  [attr.aria-describedby]="row.reasonId"
+                  [attr.data-menu-stop]="row.item.text"
+                  [attr.data-surface-focus]="row.isFirstFocus ? '' : null"
+                  [class.bad]="row.item.danger && !row.item.unavailable"
+                  [class.text-ink-2]="row.item.unavailable"
+                  [tabindex]="isTabStop(row.position, row.isFirstFocus) ? 0 : -1"
+                  (click)="choose(row.item, row.position, $event)"
+                >
+                  <ng-container [ngTemplateOutlet]="face" [ngTemplateOutletContext]="{ row }" />
+                </button>
+              }
+            </li>
+          }
+        </ul>
       }
     }
-  </ul>
+  </div>
 }
 
 <ng-template #face let-row="row">

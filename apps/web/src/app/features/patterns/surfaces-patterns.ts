@@ -37,6 +37,7 @@ import {
   archivedMenu,
   modelMenu,
 } from './surfaces-patterns-data';
+import { WHEN_MENU } from './surfaces-patterns-dates';
 import { SurfacePreview, previewOf } from './surfaces-patterns-preview';
 import { SurfacesPatternsToasts } from './surfaces-patterns-toasts';
 
@@ -67,7 +68,8 @@ export class SurfacesPatterns {
 
   protected readonly previews = {
     model: previewOf((surfaces) => this.openModelMenu(NOWHERE, surfaces)),
-    sort: previewOf((surfaces) => this.openEntries('Sort by', SORT_MENU, NOWHERE, surfaces)),
+    sort: previewOf((surfaces) => this.openSort(NOWHERE, surfaces)),
+    when: previewOf((surfaces) => this.openWhen(NOWHERE, surfaces)),
     planned: previewOf((surfaces) => this.openEntries('More', PLANNED_MENU, NOWHERE, surfaces)),
     archived: previewOf((surfaces) =>
       this.openEntries('More', archivedMenu(NOTHING), NOWHERE, surfaces),
@@ -120,8 +122,12 @@ export class SurfacesPatterns {
     });
   }
 
-  protected openSort(origin: HTMLElement): void {
-    this.openEntries('Sort by', SORT_MENU, origin);
+  protected openSort(origin: HTMLElement, surfaces: SurfaceOpener = this.surfaces): void {
+    openMenu(surfaces, { title: 'Sort and view', entries: SORT_MENU, origin, width: 270 });
+  }
+
+  protected openWhen(origin: HTMLElement, surfaces: SurfaceOpener = this.surfaces): void {
+    openMenu(surfaces, { title: 'When', entries: WHEN_MENU, origin, width: 300 });
   }
 
   protected openVersions(origin: HTMLElement): void {

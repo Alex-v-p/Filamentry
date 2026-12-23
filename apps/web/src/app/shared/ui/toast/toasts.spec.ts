@@ -3,8 +3,10 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
+import { rememberPlace } from '../surface/focus-return';
 import { TestText, cleanUpPage, openPanes, press, setUpSurfaces } from '../surface/surface-testing';
 import { Surfaces } from '../surface/surfaces';
+import { ToastOptions } from './toast-types';
 import { Toasts } from './toasts';
 
 @Component({ selector: 'app-test-page', template: '' })
@@ -194,6 +196,61 @@ describe('a toast and the rest of the page', () => {
     press('Escape');
 
     expect(document.activeElement).toBe(page.querySelector('h1'));
+  });
+
+  describe('about a row that is gone', () => {
+    async function archiveSecond(remember: (button: HTMLElement) => ToastOptions['about']) {
+      const { toasts, page } = await setUp();
+
+      page.insertAdjacentHTML(
+        'beforeend',
+        `<h2>Prints</h2>
+        <ul><li><button>a1</button></li><li><button>b1</button></li><li><button>c1</button></li></ul>`,
+      );
+
+      const row = page.querySelectorAll('li')[1];
+      const about = remember(row.querySelector('button')!);
+
+      return { toasts, row, about };
+    }
+
+    const closeFromInside = () => {
+      button('Undo').focus();
+      press('Escape');
+    };
+
+    it('goes to the row beside it when it left in the same turn', async () => {
+      const { toasts, row, about } = await archiveSecond((control) => control);
+
+      toasts.success('b1 archived', { ...undo(), about });
+      row.remove();
+      closeFromInside();
+
+      expect(document.activeElement?.textContent).toBe('c1');
+    });
+
+    it('goes there too for a place that was remembered before', async () => {
+      const { toasts, row, about } = await archiveSecond(rememberPlace);
+
+      row.remove();
+      toasts.success('b1 archived', { ...undo(), about });
+      closeFromInside();
+
+      expect(document.activeElement?.textContent).toBe('c1');
+    });
+  });
+
+  it('replaced while the focus is on its button, gives the focus back and lets the time run', async () => {
+    const { toasts, opener } = await setUp();
+
+    toasts.success('Fan guard archived', { ...undo(), about: opener });
+    button('Undo').focus();
+    toasts.success('Reading files is done');
+    expect(shown()).toBe('Reading files is done');
+    expect(document.activeElement).toBe(opener);
+
+    vi.advanceTimersByTime(5_000);
+    expect(shown()).toBe('');
   });
 
   it('stays usable above a dialog without closing it', async () => {

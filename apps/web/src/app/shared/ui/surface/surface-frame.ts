@@ -168,8 +168,8 @@ export class SurfaceFrame {
   constructor() {
     const stopGuarding = this.surface.guardClose((reason) => {
       if (this.isAsking()) {
-        // Escape on the question means Keep editing; a click outside leaves it standing.
-        if (reason !== 'outside') {
+        // Escape on the question means Keep editing; a click elsewhere leaves it standing.
+        if (reason !== 'outside' && reason !== 'replaced') {
           this.keepEditing();
         }
 

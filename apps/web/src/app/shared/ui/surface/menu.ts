@@ -9,19 +9,23 @@ import {
   input,
   signal,
 } from '@angular/core';
-import { _IdGenerator } from '@angular/cdk/a11y';
-import { NgTemplateOutlet } from '@angular/common';
+import { CdkTrapFocus, _IdGenerator } from '@angular/cdk/a11y';
+import { NgComponentOutlet, NgTemplateOutlet } from '@angular/common';
 import { Router } from '@angular/router';
 
 import { Icon } from '../icon/icon';
+import { Toasts } from '../toast/toasts';
 import { nextIndex } from './list-keys';
-import { MenuTicks } from './menu-ticks';
-import { MenuEntry, MenuItem, MenuStep, MenuTick } from './menu-types';
+import { menuSections } from './menu-sections';
+import { LateFailure, MenuTicks, enterTicks } from './menu-ticks';
+import { MenuContentStep, MenuEntry, MenuItem, MenuStep, MenuTick } from './menu-types';
 import { OpenSurface } from './open-surface';
 
 interface OpenStep {
-  step: MenuStep;
-  ticks: MenuTicks;
+  title: string;
+  /** Either tick boxes, or a component of its own. */
+  ticks: MenuTicks | null;
+  content: MenuContentStep | null;
   /** Position of the item that opened it: the focus returns there. */
   from: number;
 }
@@ -29,7 +33,7 @@ interface OpenStep {
 /** The items of a menu, inside a surface. `openMenu` is the usual way to show one. */
 @Component({
   selector: 'app-menu',
-  imports: [Icon, NgTemplateOutlet],
+  imports: [CdkTrapFocus, Icon, NgComponentOutlet, NgTemplateOutlet],
   templateUrl: './menu.html',
   host: {
     class: 'block',
@@ -52,50 +56,15 @@ export class Menu {
 
   protected readonly id = inject(_IdGenerator).getId('menu-');
 
-  protected readonly rows = computed(() => {
-    let position = 0;
-    let groupId: string | null = null;
-    const chosen = this.items().findIndex((item) => item.chosen);
-    const first = Math.max(0, chosen);
-
-    return this.entries().map((entry, index) => {
-      if (entry === 'separator') {
-        return { kind: 'separator' as const };
-      }
-
-      if ('group' in entry) {
-        groupId = `${this.id}-group-${index}`;
-
-        return { kind: 'group' as const, id: groupId, text: entry.group };
-      }
-
-      const row = {
-        kind: 'item' as const,
-        item: entry,
-        position,
-        isFirstFocus: position === first,
-        hint: typeof entry.unavailable === 'string' ? entry.unavailable : entry.hint,
-        hintId: `${this.id}-hint-${index}`,
-        reasonId: reasonId(entry, `${this.id}-hint-${index}`, groupId),
-      };
-
-      position += 1;
-
-      return row;
-    });
-  });
-
-  private readonly items = computed(() =>
-    this.entries().filter(
-      (entry): entry is MenuItem => entry !== 'separator' && !('group' in entry),
-    ),
-  );
+  protected readonly sections = computed(() => menuSections(this.entries(), this.id));
 
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   private readonly injector = inject(Injector);
 
   private readonly router = inject(Router);
+
+  private readonly toasts = inject(Toasts);
 
   constructor() {
     const stopGuarding = this.surface.guardClose((reason) => {
@@ -110,7 +79,7 @@ export class Menu {
 
     inject(DestroyRef).onDestroy(() => {
       stopGuarding();
-      this.openStep()?.ticks.flush();
+      this.openStep()?.ticks?.leave();
     });
   }
 
@@ -147,7 +116,7 @@ export class Menu {
   protected leaveStep(): void {
     const from = this.openStep()?.from ?? 0;
 
-    this.openStep()?.ticks.flush();
+    this.openStep()?.ticks?.leave();
     this.openStep.set(null);
     this.focusAfterRender(from);
   }
@@ -157,8 +126,19 @@ export class Menu {
   }
 
   protected handleKey(event: KeyboardEvent): void {
+    if (event.key === 'Tab' && this.openStep()?.content) {
+      // Tab goes round between the fields of the step. Anywhere else in a menu it closes the menu.
+      event.stopPropagation();
+      return;
+    }
+
     const stops = this.focusStops();
     const focused = stops.indexOf(event.target as HTMLElement);
+
+    if (focused < 0) {
+      // A field or button of a step has its own keys.
+      return;
+    }
 
     // A tick box knows only Space by itself.
     if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
@@ -168,6 +148,12 @@ export class Menu {
     }
 
     if (event.key === ' ') {
+      // Buttons and tick boxes know Space by themselves, links don't.
+      if (event.target instanceof HTMLAnchorElement) {
+        event.preventDefault();
+        event.target.click();
+      }
+
       return;
     }
 
@@ -194,8 +180,23 @@ export class Menu {
   }
 
   private enterStep(step: MenuStep, from: number): void {
-    this.openStep.set({ step, ticks: new MenuTicks(step), from });
+    const isContent = 'content' in step;
+
+    this.openStep.set({
+      title: step.title,
+      ticks: isContent ? null : enterTicks(step, (failure) => this.reportLateFailure(failure)),
+      content: isContent ? step : null,
+      from,
+    });
     this.focusAfterRender(0);
+  }
+
+  /** The step or the whole menu is gone by now. */
+  private reportLateFailure({ text, tryAgain }: LateFailure): void {
+    this.toasts.error(text, {
+      action: { label: 'Try again', run: tryAgain },
+      about: this.surface.origin ?? undefined,
+    });
   }
 
   private focusAfterRender(position: number): void {
@@ -205,15 +206,6 @@ export class Menu {
   private focusStops(): HTMLElement[] {
     return [...this.element.querySelectorAll<HTMLElement>('[data-menu-stop]')];
   }
-}
-
-/** The element that says why an item can't be used: its own second line, or the group title. */
-function reasonId(item: MenuItem, hintId: string, groupId: string | null): string | null {
-  if (!item.unavailable) {
-    return null;
-  }
-
-  return item.unavailable === true ? groupId : hintId;
 }
 
 function labelOf(element: HTMLElement): string {

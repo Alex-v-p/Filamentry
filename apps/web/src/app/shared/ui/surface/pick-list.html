@@ -1,9 +1,20 @@
-@switch (state().status) {
+@switch (view().status) {
   @case ('loading') {
     <div class="flex min-h-[84px] flex-col gap-4 p-3" aria-busy="true">
       <span class="sr" role="status">Loading</span>
 
-      @if (showsRows()) {
+      @if (isSlow()) {
+        <div class="row g12">
+          <span class="s m grow" role="status">This is taking longer than usual.</span>
+
+          <button type="button" class="btn sm" (click)="retry()">
+            <app-icon name="reset" />
+            Try again
+          </button>
+        </div>
+      }
+
+      @if (showsSkeleton()) {
         <span class="skel h-4 w-3/5"></span>
         <span class="skel h-4 w-[45%]"></span>
         <span class="skel h-4 w-[52%]"></span>
@@ -65,12 +76,12 @@
 
         <li
           role="option"
-          class="row g12 min-h-11 cursor-pointer rounded-m px-3 py-1.5 -outline-offset-2 hover:bg-hover focus:bg-hover"
+          class="row g12 min-h-11 cursor-pointer rounded-m px-3 py-1.5 -outline-offset-2 hover:bg-hover focus:bg-hover data-marked:bg-hover"
           [id]="id + '-' + index"
           [attr.aria-selected]="isChosen(row)"
           [attr.aria-disabled]="row.option?.unavailable ? 'true' : null"
           [attr.data-surface-focus]="!hasSearch() && index === active() ? '' : null"
-          [class.bg-hover]="index === active() && !multiple()"
+          [attr.data-marked]="isMarked(index) ? '' : null"
           [class.cursor-not-allowed]="row.option?.unavailable"
           [class.text-ink-2]="row.option?.unavailable"
           [attr.tabindex]="hasSearch() ? null : index === active() ? 0 : -1"

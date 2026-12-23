@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
+import { PickList } from './pick-list';
 import { openPickList } from './pick-list-surface';
 import { PickListCreate, PickListState, PickOption } from './pick-list-types';
 import {
@@ -158,24 +159,6 @@ describe('a pick list', () => {
     expect(rows()).toEqual([]);
   });
 
-  it('shows rows only after 300 ms of loading, and focuses the list when it is there', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-
-    const page = await openWithFakeTimers();
-    const skeleton = () => document.querySelectorAll('.skel').length;
-
-    expect(skeleton()).toBe(0);
-
-    await vi.advanceTimersByTimeAsync(300);
-    TestBed.tick();
-    expect(skeleton()).toBeGreaterThan(0);
-
-    vi.useRealTimers();
-    page.shown.set(ready(MATERIALS));
-    await settle();
-    expect(activeText()).toBe('PETG');
-  });
-
   it('says that it didn’t load, tries again in place and keeps the old value', async () => {
     const retry = vi.fn();
     const { shown } = await open({ status: 'failed', text: 'The spools didn’t load' }, { retry });
@@ -193,16 +176,127 @@ describe('a pick list', () => {
   });
 });
 
-async function openWithFakeTimers() {
-  const page = await setUpSurfaces();
-  const shown = signal<PickListState<string>>({ status: 'loading' });
+describe('a pick list with several choices', () => {
+  it('marks the row that Enter ticks while the focus is in the search', async () => {
+    await setUpSurfaces();
 
-  openPickList(TestBed.inject(Surfaces), {
-    title: 'Material',
-    origin: page.opener,
-    state: shown,
+    const fixture = TestBed.createComponent(PickList<string>);
+    const picked = vi.fn();
+
+    fixture.componentRef.setInput('title', 'Collections');
+    fixture.componentRef.setInput('multiple', true);
+    fixture.componentRef.setInput('state', ready(COLLECTIONS));
+    fixture.componentInstance.picked.subscribe(picked);
+    document.querySelector('main')!.append(fixture.nativeElement);
+    await settle();
+
+    find('[role="combobox"]').focus();
+    press('ArrowDown');
+    await settle();
+
+    const marked = document.querySelectorAll('[data-marked]');
+
+    expect([...marked].map((row) => row.textContent?.trim())).toEqual(['Crème']);
+
+    press('Enter');
+    expect(picked).toHaveBeenCalledExactlyOnceWith('Crème');
   });
-  TestBed.tick();
+});
 
-  return { shown };
-}
+describe('a pick list that loads', () => {
+  const skeleton = () => document.querySelectorAll('.skel').length > 0;
+
+  const tryAgain = () => document.querySelector<HTMLElement>('app-pick-list button');
+
+  async function openLoading(retry?: () => void) {
+    vi.useFakeTimers();
+
+    const page = await setUpSurfaces();
+    const shown = signal<PickListState<string>>({ status: 'loading' });
+
+    openPickList(TestBed.inject(Surfaces), {
+      title: 'Spool',
+      origin: page.opener,
+      state: shown,
+      retry,
+    });
+    TestBed.tick();
+
+    return { shown };
+  }
+
+  async function pass(milliseconds: number): Promise<void> {
+    TestBed.tick();
+    await vi.advanceTimersByTimeAsync(milliseconds);
+    TestBed.tick();
+  }
+
+  it('shows nothing for an answer within 300 ms', async () => {
+    const { shown } = await openLoading();
+
+    await pass(299);
+    expect(skeleton()).toBe(false);
+
+    shown.set(ready(MATERIALS));
+    await pass(0);
+    expect(activeText()).toBe('PETG');
+
+    await pass(1_000);
+    expect(skeleton()).toBe(false);
+  });
+
+  it('keeps the skeleton for 400 ms when the answer comes at 320 ms', async () => {
+    const { shown } = await openLoading();
+
+    await pass(320);
+    expect(skeleton()).toBe(true);
+
+    shown.set(ready(MATERIALS));
+    await pass(379);
+    expect(skeleton()).toBe(true);
+    expect(rows()).toEqual([]);
+
+    await pass(1);
+    expect(skeleton()).toBe(false);
+    expect(activeText()).toBe('PETG');
+  });
+
+  it('offers to try again after 10 s, and counts the time anew', async () => {
+    const retry = vi.fn();
+    const { shown } = await openLoading(retry);
+
+    await pass(9_999);
+    expect(tryAgain()).toBeNull();
+
+    await pass(1);
+    expect(skeleton()).toBe(true);
+
+    tryAgain()!.focus();
+    tryAgain()!.click();
+    await pass(9_999);
+    expect(retry).toHaveBeenCalledOnce();
+    expect(tryAgain()).toBeNull();
+
+    await pass(1);
+    tryAgain()!.focus();
+    shown.set(ready(MATERIALS));
+    await pass(0);
+    expect(activeText()).toBe('PETG');
+  });
+
+  it('counts as not loaded after 30 s, and still shows a late answer', async () => {
+    const { shown } = await openLoading();
+
+    await pass(29_999);
+    expect(skeleton()).toBe(true);
+
+    await pass(1);
+    expect(skeleton()).toBe(false);
+    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    expect(document.activeElement).toBe(tryAgain());
+
+    shown.set(ready(MATERIALS));
+    await pass(0);
+    expect(activeText()).toBe('PETG');
+  });
+});

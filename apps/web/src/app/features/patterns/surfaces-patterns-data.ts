@@ -48,10 +48,15 @@ export function modelMenu(onArchive: () => void): readonly MenuEntry[] {
 export const SORT_MENU: readonly MenuEntry[] = [
   { group: 'Sort by' },
   { text: 'Last opened first', chosen: true },
-  { text: 'Recently added', chosen: false },
+  { text: 'Last printed first', chosen: false },
+  { text: 'Newest first', hint: 'By the day you added it', chosen: false },
   { text: 'Name, A to Z', chosen: false },
-  { text: 'Last printed', chosen: false },
-  { text: 'Print time', chosen: false, unavailable: 'No model here has a time' },
+  { text: 'Least filament first', hint: 'Unknown amounts come last', chosen: false },
+  { group: 'Show as' },
+  { text: 'Grid', chosen: true },
+  { text: 'List', chosen: false },
+  'separator',
+  { text: 'Select models', icon: 'check' },
 ];
 
 export const PLANNED_MENU: readonly MenuEntry[] = [

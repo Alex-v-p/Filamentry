@@ -27,6 +27,9 @@ import { fitBesideControl, fitFullPage, placeSurface } from './surface-layout';
 import { SurfaceOpener, SurfaceOptions, SurfaceRef } from './surface-types';
 import { Tooltips } from './tooltips';
 
+/** Set by menu.html on the fields of a step: a pick list or calendar may lie on top. */
+const HOLDS_FIELDS = 'data-surface-fields';
+
 interface Entry {
   surface: OpenSurface;
   options: SurfaceOptions<unknown>;
@@ -40,7 +43,8 @@ interface Entry {
 
 /**
  * Opens menus, popovers, pick lists, drawers and dialogs (docs/design/flows/D0.md): one at a time,
- * except a pick list that belongs to a field inside another surface.
+ * except a pick list that belongs to a field inside another surface. One that is saving or has
+ * unsaved changes doesn't make room: then the new one doesn't open.
  */
 @Injectable({ providedIn: 'root' })
 export class Surfaces implements SurfaceOpener {
@@ -101,9 +105,15 @@ export class Surfaces implements SurfaceOpener {
     component: Type<Component>,
     options: SurfaceOptions<Data>,
   ): SurfaceRef<Result> {
-    const origin = this.makeRoomFor(options, options.origin ?? this.focusedElement());
-
     this.tooltips.hide();
+
+    const room = this.makeRoomFor(options, options.origin ?? this.focusedElement());
+
+    if (!room) {
+      return this.neverOpened(options);
+    }
+
+    const { origin } = room;
 
     const surface = new OpenSurface<Data, Result>(options, this.phoneForm.isPhone, (closing) =>
       this.remove(closing as unknown as OpenSurface),
@@ -152,42 +162,65 @@ export class Surfaces implements SurfaceOpener {
     return surface;
   }
 
-  /** Closes what the new surface can't lie on. Returns the control the focus goes back to. */
+  /**
+   * Closes what the new surface can't lie on. Returns the control the focus goes back to, or null
+   * when a surface has to stay.
+   */
   private makeRoomFor(
     options: SurfaceOptions<unknown>,
-    origin: HTMLElement | null,
-  ): HTMLElement | null {
-    let returnTo = origin;
+    openedFrom: HTMLElement | null,
+  ): { origin: HTMLElement | null } | null {
+    let origin = openedFrom;
+    let closed: Entry | null = null;
 
-    while (this.top) {
+    while (this.top && !canLieOn(this.top, options, origin)) {
       const below = this.top;
-      const holdsOrigin = !!origin && below.overlayRef.overlayElement.contains(origin);
-      const isField = !['menu', 'list'].includes(below.surface.kind);
 
-      if (options.kind === 'list' && holdsOrigin && isField) {
-        break;
+      if (!below.surface.mayClose('replaced')) {
+        this.pageLock.update(this.entries);
+
+        if (!this.focusedElement()) {
+          closed?.place?.restore();
+        }
+
+        return null;
       }
 
-      if (holdsOrigin) {
+      if (origin && below.overlayRef.overlayElement.contains(origin)) {
         // The control disappears with its surface.
-        returnTo = below.origin;
+        origin = below.origin;
       }
 
       this.takeAway(below);
       below.surface.close();
+      closed = below;
     }
 
-    return returnTo;
+    return { origin };
+  }
+
+  private neverOpened<Data, Result>(options: SurfaceOptions<Data>): SurfaceRef<Result> {
+    const surface = new OpenSurface<Data, Result>(options, this.phoneForm.isPhone, () =>
+      Promise.resolve(),
+    );
+
+    surface.close();
+
+    return surface;
   }
 
   private async remove(surface: OpenSurface): Promise<void> {
     const index = this.entries.findIndex((entry) => entry.surface === surface);
 
     if (index >= 0) {
-      // A pick list can't stay without the surface it belongs to.
-      this.entries.slice(index + 1).forEach((above) => {
-        this.takeAway(above);
-        above.surface.close();
+      // A pick list can't stay without the surface it belongs to; a dialog in between can.
+      const above = this.entries.slice(index + 1);
+      const independent = above.findIndex(({ options }) => options.keepsBelow);
+      const belonging = independent < 0 ? above : above.slice(0, independent);
+
+      belonging.forEach((entry) => {
+        this.takeAway(entry);
+        entry.surface.close();
       });
 
       const entry = this.entries[index];
@@ -325,4 +358,22 @@ export class Surfaces implements SurfaceOpener {
 
     return focused instanceof HTMLElement && focused !== this.document.body ? focused : null;
   }
+}
+
+function canLieOn(
+  below: Entry,
+  options: SurfaceOptions<unknown>,
+  origin: HTMLElement | null,
+): boolean {
+  const isForm = !['menu', 'list'].includes(below.surface.kind);
+
+  if (options.keepsBelow) {
+    return isForm;
+  }
+
+  const holdsOrigin = !!origin && below.overlayRef.overlayElement.contains(origin);
+
+  return (
+    options.kind === 'list' && holdsOrigin && (isForm || !!origin.closest(`[${HOLDS_FIELDS}]`))
+  );
 }

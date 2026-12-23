@@ -1,11 +1,14 @@
 import { Location } from '@angular/common';
-import { Component, signal } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
+import { Toasts } from '../toast/toasts';
 import { openMenu } from './menu-surface';
-import { MenuEntry, MenuStep } from './menu-types';
+import { MenuEntry, MenuTickStep } from './menu-types';
 import { cleanUpPage, find, openPanes, press, setUpSurfaces, settle } from './surface-testing';
+import { injectSurface } from './open-surface';
+import { openPickList } from './pick-list-surface';
 import { Surfaces } from './surfaces';
 
 @Component({ selector: 'app-test-page', template: '' })
@@ -26,6 +29,7 @@ async function open(entries: readonly MenuEntry[], setUp: { phone?: boolean } = 
 const focused = () => (document.activeElement as HTMLElement | null)?.dataset['menuStop'];
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   cleanUpPage();
 });
@@ -110,13 +114,49 @@ describe('a menu', () => {
   });
 });
 
+it('chooses a link with Space too, without scrolling the page', async () => {
+  await open([{ text: 'Activity', link: '/activity' }]);
+
+  expect(press(' ').defaultPrevented).toBe(true);
+  await settle();
+
+  expect(openPanes()).toHaveLength(0);
+  expect(TestBed.inject(Location).path()).toBe('/activity');
+});
+
+it('groups the choices under their title, up to the next title or separator', async () => {
+  await open([
+    { group: 'Sort by' },
+    { text: 'Name', chosen: true },
+    { group: 'Show as' },
+    { text: 'Grid', chosen: true },
+    { text: 'List', chosen: false },
+    'separator',
+    { text: 'Select' },
+  ]);
+
+  const groups = [...document.querySelectorAll('[role="group"]')].map((group) => [
+    document.getElementById(group.getAttribute('aria-labelledby')!)?.textContent,
+    group.querySelectorAll('[data-menu-stop]').length,
+  ]);
+
+  expect(groups).toEqual([
+    ['Sort by', 1],
+    ['Show as', 2],
+  ]);
+  expect(find('[data-menu-stop="Select"]').closest('[role="group"]')).toBeNull();
+
+  press('End');
+  expect(focused()).toBe('Select');
+});
+
 describe('a step inside a menu', () => {
-  function collections(save: MenuStep['save']) {
+  function collections(save: MenuTickStep['save']) {
     const ticks = signal([
       { id: 'workshop', text: 'Workshop', checked: true },
       { id: 'apartment', text: 'Apartment', checked: false },
     ]);
-    const step: MenuStep = {
+    const step: MenuTickStep = {
       title: 'Add to a collection',
       ticks,
       save,
@@ -126,7 +166,7 @@ describe('a step inside a menu', () => {
     return [{ text: 'Edit' }, { text: 'Add to a collection', step }];
   }
 
-  async function openStep(save: MenuStep['save'] = async () => undefined, phone = false) {
+  async function openStep(save: MenuTickStep['save'] = async () => undefined, phone = false) {
     const page = await open(collections(save), { phone });
 
     press('ArrowDown');
@@ -229,5 +269,171 @@ describe('a step inside a menu', () => {
     expect(box('Apartment').checked).toBe(false);
     expect(find('[role="alert"]').textContent).toContain('Apartment');
     expect(box('Workshop').checked).toBe(false);
+  });
+
+  it('reports ticks that fail after the menu closed in one toast, and tries them again', async () => {
+    const save = vi.fn((_id: string, _checked: boolean): Promise<unknown> => {
+      return Promise.reject(new Error('no answer'));
+    });
+
+    await openStep(save);
+
+    const error = vi.spyOn(TestBed.inject(Toasts), 'error');
+
+    box('Workshop').click();
+    box('Apartment').click();
+    press('Escape');
+    await settle();
+    press('Escape');
+    await settle();
+
+    expect(openPanes()).toHaveLength(0);
+    expect(error).toHaveBeenCalledOnce();
+
+    const [text, options] = error.mock.calls[0];
+
+    expect(text).toContain('Workshop');
+    expect(text).toContain('Apartment');
+
+    save.mockClear();
+    save.mockResolvedValue(undefined);
+    options?.action?.run();
+    await settle();
+
+    expect(save.mock.calls).toEqual([
+      ['workshop', false],
+      ['apartment', true],
+    ]);
+    expect(error).toHaveBeenCalledOnce();
+  });
+
+  it('counts a save without an answer in 15 s as failed', async () => {
+    await openStep(() => new Promise(() => undefined));
+
+    const error = vi.spyOn(TestBed.inject(Toasts), 'error');
+
+    vi.useFakeTimers();
+    box('Apartment').click();
+    document.body.click();
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(error).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(error).toHaveBeenCalledOnce();
+  });
+
+  it('opened again during a save, shows the new state and the failure in its row', async () => {
+    let refuse!: (reason: Error) => void;
+
+    await openStep(() => new Promise((_, reject) => (refuse = reject)));
+
+    const error = vi.spyOn(TestBed.inject(Toasts), 'error');
+
+    box('Apartment').click();
+    press('Escape');
+    await settle();
+    (document.activeElement as HTMLElement).click();
+    await settle();
+    expect(box('Apartment').checked).toBe(true);
+
+    refuse(new Error('no answer'));
+    await settle();
+    expect(box('Apartment').checked).toBe(false);
+    expect(find('[role="alert"]').textContent).toContain('Apartment');
+    expect(error).not.toHaveBeenCalled();
+  });
+});
+
+@Component({
+  selector: 'app-test-dates',
+  template: `
+    <button #from type="button" class="from" (click)="choose(from)">From</button>
+    <input class="to" />
+    <button type="button" class="show" (click)="menu.close()">Show results</button>
+  `,
+})
+class TestDates {
+  readonly menu = injectSurface();
+
+  private readonly surfaces = inject(Surfaces);
+
+  choose(origin: HTMLElement): void {
+    openPickList(this.surfaces, {
+      title: 'From',
+      origin,
+      state: signal({ status: 'ready' as const, options: [{ value: 5, text: 'Mon 5 Jan' }] }),
+    });
+  }
+}
+
+describe('a step with fields inside a menu', () => {
+  async function openDates(phone = false) {
+    const page = await open(
+      [
+        { text: 'Any time', chosen: true },
+        { text: 'Choose dates', step: { title: 'Choose dates', content: TestDates } },
+      ],
+      { phone },
+    );
+
+    press('End');
+    (document.activeElement as HTMLElement).click();
+    await settle();
+
+    return page;
+  }
+
+  it.each([false, true])(
+    'Escape closes the list on top, then the step, then the menu (phone: %s)',
+    async (phone) => {
+      const { opener } = await openDates(phone);
+
+      expect(focused()).toBe('');
+
+      find('.from').focus();
+      find('.from').click();
+      await settle();
+      expect(openPanes()).toHaveLength(2);
+
+      press('Escape');
+      await settle();
+      expect(openPanes()).toHaveLength(1);
+      expect(document.activeElement).toBe(find('.from'));
+
+      press('Escape');
+      await settle();
+      expect(focused()).toBe('Choose dates');
+
+      press('Escape');
+      await settle();
+      expect(openPanes()).toHaveLength(0);
+      expect(document.activeElement).toBe(opener);
+    },
+  );
+
+  it('leaves the keys to its fields, and Tab goes round inside', async () => {
+    await openDates();
+
+    find('.to').focus();
+    expect(press('ArrowDown').defaultPrevented).toBe(false);
+    expect(press('c').defaultPrevented).toBe(false);
+    press('Tab');
+    expect(document.activeElement).toBe(find('.to'));
+    expect(openPanes()).toHaveLength(1);
+
+    const anchors = [...find('app-menu').querySelectorAll<HTMLElement>('.cdk-focus-trap-anchor')];
+
+    anchors.at(-1)!.focus();
+    expect(focused()).toBe('');
+  });
+
+  it('closes the whole menu from its own button', async () => {
+    const { opener } = await openDates();
+
+    find('.show').click();
+    await settle();
+
+    expect(openPanes()).toHaveLength(0);
+    expect(document.activeElement).toBe(opener);
   });
 });

@@ -23,6 +23,9 @@ export class OpenSurface<Data = unknown, Result = unknown> implements SurfaceRef
 
   readonly data: Data;
 
+  /** The control that opened it, when the caller named one. */
+  readonly origin: HTMLElement | null;
+
   readonly closed: Promise<Result | undefined>;
 
   readonly saving: Signal<boolean>;
@@ -57,6 +60,7 @@ export class OpenSurface<Data = unknown, Result = unknown> implements SurfaceRef
     this.kind = options.kind;
     this.title = options.title;
     this.data = options.data as Data;
+    this.origin = options.origin ?? null;
     this.saving = this.savingState.asReadonly();
 
     this.closed = new Promise((resolve) => {
@@ -87,20 +91,26 @@ export class OpenSurface<Data = unknown, Result = unknown> implements SurfaceRef
 
   /** Closes unless a save is under way or something has to be asked first. Tells if it closed. */
   requestClose(reason: CloseReason = 'cancel'): boolean {
-    if (this.saving() || (reason === 'outside' && this.options.ignoreOutsideClick)) {
-      return false;
-    }
-
-    // The part that was added last sits deepest, so it is asked first.
-    const mayClose =
-      [...this.guards].reverse().every((guard) => guard(reason)) &&
-      (this.options.canClose?.() ?? true);
+    const mayClose = this.mayClose(reason);
 
     if (mayClose) {
       this.close();
     }
 
     return mayClose;
+  }
+
+  /** Doesn't close it, but when it may not, the question whether to discard shows. */
+  mayClose(reason: CloseReason): boolean {
+    if (this.saving() || (reason === 'outside' && this.options.ignoreOutsideClick)) {
+      return false;
+    }
+
+    // The part that was added last sits deepest, so it is asked first.
+    return (
+      [...this.guards].reverse().every((guard) => guard(reason)) &&
+      (this.options.canClose?.() ?? true)
+    );
   }
 
   /** Adds a question before closing. Returns the function that takes it away. */
