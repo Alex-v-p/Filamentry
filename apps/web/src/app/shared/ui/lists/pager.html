@@ -1,0 +1,61 @@
+@if (pageCount() > 1) {
+  <nav class="row sp wrap" aria-label="Pages">
+    <span class="s m">{{ range() }}</span>
+
+    <span class="row g4 wrap">
+      @if (page() > 1) {
+        <a
+          class="btn icon"
+          aria-label="Previous page"
+          queryParamsHandling="merge"
+          [routerLink]="[]"
+          [queryParams]="query(page() - 1)"
+          (click)="pageChange.emit(page() - 1)"
+        >
+          <app-icon name="left" />
+        </a>
+      } @else {
+        <button type="button" class="btn icon" aria-label="Previous page" disabled>
+          <app-icon name="left" />
+        </button>
+      }
+
+      @for (item of items(); track $index) {
+        @if (item === null) {
+          <span class="m px-1.5">…</span>
+        } @else {
+          <a
+            class="btn icon"
+            queryParamsHandling="merge"
+            [class.pri]="item === page()"
+            [class.quiet]="item !== page()"
+            [attr.aria-current]="item === page() ? 'page' : null"
+            [attr.aria-label]="'Page ' + item"
+            [routerLink]="[]"
+            [queryParams]="query(item)"
+            (click)="pageChange.emit(item)"
+          >
+            {{ item }}
+          </a>
+        }
+      }
+
+      @if (page() < pageCount()) {
+        <a
+          class="btn icon"
+          aria-label="Next page"
+          queryParamsHandling="merge"
+          [routerLink]="[]"
+          [queryParams]="query(page() + 1)"
+          (click)="pageChange.emit(page() + 1)"
+        >
+          <app-icon name="right" />
+        </a>
+      } @else {
+        <button type="button" class="btn icon" aria-label="Next page" disabled>
+          <app-icon name="right" />
+        </button>
+      }
+    </span>
+  </nav>
+}
