@@ -1,0 +1,55 @@
+<section>
+  <h1 class="t1">Changed on another device</h1>
+
+  <div class="mt-9 grid items-start gap-x-8 gap-y-10 md:grid-cols-2">
+    <app-patterns-block title="P18. Saving over a newer change, in a drawer">
+      <div class="panel flex min-h-150 max-w-120 flex-col" role="group" aria-label="Edit model">
+        <div class="flex grow flex-col gap-5.5 px-7 py-6">
+          <div class="flex items-center justify-between gap-3">
+            <h2 class="t1">Edit model</h2>
+
+            <button appButton icon kind="quiet" aria-label="Close">
+              <app-icon name="x" />
+            </button>
+          </div>
+
+          <app-text-field label="Name" value="Network cable sleeve" />
+          <app-conflict-values [form]="nameForm" />
+        </div>
+
+        <div class="border-t border-line px-7 py-4">
+          <app-conflict-choice what="The model" [form]="nameForm" />
+        </div>
+      </div>
+    </app-patterns-block>
+
+    <div class="flex flex-col gap-10">
+      <app-patterns-block
+        title="12. Changed somewhere else, you’re editing"
+        rule="Phone and desktop open together. Your fields don’t change while you type."
+      >
+        <div class="flex flex-col gap-4">
+          <app-changed-elsewhere-note [form]="nameForm" />
+          <app-text-field class="show-focus" label="Name" value="Network cable sleeve" />
+        </div>
+      </app-patterns-block>
+
+      <app-patterns-block
+        title="13. Saving over a newer change"
+        rule="In a drawer the question takes the place of the buttons, full size: P18. On a page it is a dialog. Fields that differ are listed, one choice for all."
+      >
+        <div class="dialog w-full" role="group" [attr.aria-label]="dialogData.title">
+          <h2 class="t2">{{ dialogData.title }}</h2>
+          <app-patterns-surface bare [content]="dialog" [data]="dialogData" />
+        </div>
+      </app-patterns-block>
+
+      <app-patterns-block title="14. Deleted somewhere else" rule="Your text can still be copied.">
+        <app-record-gone
+          title="This tag was removed on another device"
+          typedText="Name: cable guide"
+        />
+      </app-patterns-block>
+    </div>
+  </div>
+</section>

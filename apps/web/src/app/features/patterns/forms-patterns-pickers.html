@@ -1,0 +1,147 @@
+<section>
+  <h1 class="t1">Date, time, duration and colour</h1>
+  <p class="m mt-1.5 max-w-190">
+    Every picker is a field you can also type in. The picker opens on click, or with Down on the
+    keyboard. Times use 24 hours and the time zone from Settings. Weeks start on Monday.
+  </p>
+
+  <div class="mt-9 grid items-start gap-x-8 gap-y-10 md:grid-cols-2 lg:grid-cols-3">
+    <app-patterns-block
+      title="1. Date"
+      rule="For a deadline or when something happened. Days that can’t be chosen are struck through. Today has a line under it. Choosing a day closes it."
+    >
+      <div class="flex max-w-80 flex-col gap-1.5">
+        <app-date-field label="Ready by" earliest="2026-01-15" [(value)]="deadline" />
+        <app-patterns-surface [content]="calendar" [data]="calendarData" />
+      </div>
+    </app-patterns-block>
+
+    <app-patterns-block
+      title="2. Date range"
+      rule="Filters: “Printed between”. Quick choices first. The first click sets the start, the second the end. Show applies."
+    >
+      <div class="flex flex-col items-start gap-1.5">
+        <app-date-range-filter
+          label="Printed between"
+          verb="Printed"
+          [noun]="['print', 'prints']"
+          [count]="count"
+          [(range)]="range"
+        />
+        <app-patterns-surface [content]="rangePanel" [data]="rangeData" />
+      </div>
+    </app-patterns-block>
+
+    <app-patterns-block
+      title="3. Time"
+      rule="Type 1815, 18.15 or 18:15, all become 18:15. The list goes per 15 minutes and opens at the current value."
+    >
+      <div class="five-rows flex w-60 flex-col gap-1.5">
+        <app-time-field class="show-focus" label="From" [(value)]="from" />
+        <app-patterns-surface isList [content]="timeList" [data]="timeData" [width]="240" />
+      </div>
+    </app-patterns-block>
+
+    <app-patterns-block
+      title="4. Date and time together"
+      rule="For “Since when is this spool in the slot?”. “Now” is one click."
+    >
+      <app-date-time-fields [field]="since" />
+    </app-patterns-block>
+
+    <app-patterns-block
+      title="5. Hours when you can swap plates"
+      rule="From and to per row. An end before the start means the next day, and the row says so."
+    >
+      <app-hours-field label="Weekdays" [(value)]="hours" />
+    </app-patterns-block>
+
+    <app-patterns-block
+      title="6. Hours with a mistake"
+      rule="Checked when you leave the field. Overlap is never fixed silently."
+    >
+      <app-hours-field
+        label="Weekdays"
+        [appPatternsTyped]="['07:00', '08:00', '07:30', '09:00']"
+        [(value)]="overlappingHours"
+      />
+    </app-patterns-block>
+
+    <app-patterns-block
+      title="7. Duration"
+      rule="Hours and minutes apart. 90 minutes becomes 1 h 30 min when you leave the field. Both empty means Unknown."
+    >
+      <app-duration-field
+        label="Print time"
+        hint="As shown in OrcaSlicer. Leave empty if you don’t know."
+        [(value)]="printTime"
+      />
+    </app-patterns-block>
+
+    <app-patterns-block
+      title="8. Short duration"
+      rule="Settings such as swap time. Steps of 5 minutes, 0 to 120. You can also type."
+    >
+      <app-stepper-field
+        label="Time to swap a plate"
+        unit="min"
+        [step]="5"
+        [most]="120"
+        [(value)]="swapTime"
+      />
+    </app-patterns-block>
+
+    <app-patterns-block
+      title="9. A time that can’t be"
+      rule="Clock changes, and dates in the past where they make no sense."
+    >
+      <div class="flex flex-col gap-4">
+        <app-time-field
+          label="Time on Sun 29 March"
+          value="02:30"
+          mistake="This time doesn’t exist. The clock goes from 02:00 to 03:00. Choose 03:00 or later."
+        />
+        <app-date-field
+          label="Ready by"
+          value="2026-01-14"
+          mistake="That’s yesterday. Choose today or later."
+        />
+      </div>
+    </app-patterns-block>
+
+    <app-patterns-block
+      title="10. Colour of a spool"
+      rule="Opens under “Other” inside the form, not in a new window. Choosing a colour fills in the name and code. Both can be changed."
+    >
+      <app-colour-field label="Colour" [(value)]="colour" />
+    </app-patterns-block>
+
+    <app-patterns-block
+      title="11. Colour code with a mistake"
+      rule="The last good colour stays saved until this is fixed. # is optional."
+    >
+      <app-colour-field label="Colour" [appPatternsTyped]="['Pine green', '#2F5G']" />
+    </app-patterns-block>
+
+    <app-patterns-block
+      title="12. Spool preview"
+      rule="The spool drawing shows the colour before you save, on light and on dark. A pale or dark colour always keeps its ring."
+    >
+      <div class="flex items-center gap-4 max-sm:flex-wrap">
+        @for (preview of previews; track $index) {
+          <span class="panel flex-none p-3" [style]="preview">
+            <app-spool-glyph
+              [size]="84"
+              [colour]="colour()?.hex ?? null"
+              [netGrams]="colour() ? 800 : null"
+            />
+          </span>
+        }
+
+        <span class="s m">
+          Colour not known yet? Choose Unknown. The drawing then has a dashed ring without a colour.
+        </span>
+      </div>
+    </app-patterns-block>
+  </div>
+</section>
