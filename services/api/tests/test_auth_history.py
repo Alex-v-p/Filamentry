@@ -1,16 +1,23 @@
 """What the history says about signing in, in the words of D9 and without any secret."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEntry, ActivityFilter, ActivityOutcome
-from filamentry.auth import service
+from filamentry.activity.contracts import (
+    APP,
+    ActivityEntry,
+    ActivityFilter,
+    ActivityOutcome,
+)
+from filamentry.auth import jobs, service
 from filamentry.auth.contracts import SignedIn
-from filamentry.auth.models import SignInSession
+from filamentry.auth.models import SignInSession, Throttle
 from filamentry.core.clock import utc_now
+from filamentry.core.correlation import correlation
 from filamentry.core.database import unit_of_work
 from filamentry.core.settings import get_settings
 from tests.test_activity_sentences_support import check_entry, the_entry
@@ -20,7 +27,10 @@ pytestmark = pytest.mark.postgres
 SETUP_CODE = "synthetic-setup-code"
 PASSWORD = "synthetic-password"
 NEW_PASSWORD = "another-synthetic-password"
+WRONG_PASSWORD = "wrong-password"
 ADDRESS = "192.0.2.7"
+
+Factory = sessionmaker[Session]
 
 
 @pytest.fixture(autouse=True)
@@ -66,7 +76,9 @@ def _last_password_entry(session: Session) -> ActivityEntry:
 
 def test_the_first_password_and_the_one_after_a_reset_read_differently(session: Session) -> None:
     _set_up(session)
-    check_entry(_last_password_entry(session), reads="Set up Filamentry")
+    check_entry(
+        _last_password_entry(session), reads="Set up Filamentry", under="With an empty library."
+    )
 
     service.reset_password(session)
     check_entry(
@@ -120,21 +132,128 @@ def test_changing_the_password_counts_the_other_devices(
     check_entry(_last_password_entry(session), reads="Changed the password", under=under)
 
 
-def test_a_refused_password_failed_and_no_entry_holds_a_secret(
-    session_factory: sessionmaker[Session],
-) -> None:
+# --- Wrong passwords ----------------------------------------------------------------------------
+
+
+def _try_wrong_passwords(session: Session, count: int, address: str = ADDRESS) -> datetime:
+    """Without the waiting in between. Returns the time of the last try."""
+    for _ in range(count):
+        service.sign_in(session, WRONG_PASSWORD, address)
+        session.execute(update(Throttle).values(blocked_until=utc_now()))
+
+    return session.scalars(
+        select(Throttle.last_failure_at).where(Throttle.address == address)
+    ).one()
+
+
+def _let_time_pass(session: Session, passed: timedelta) -> None:
+    for entry in session.scalars(select(Throttle)):
+        entry.last_failure_at -= passed
+
+    session.flush()
+
+
+def _refusals(session: Session) -> list[ActivityEntry]:
+    return [entry for entry in _entries(session) if entry.action == "auth.failed"]
+
+
+def test_the_right_password_ends_a_series_of_wrong_ones(session: Session) -> None:
+    _set_up(session)
+    last_try = _try_wrong_passwords(session, 3)
+    assert _refusals(session) == []
+
+    service.sign_in(session, PASSWORD, ADDRESS)
+    refused = the_entry(session, "auth.failed")
+
+    check_entry(refused, reads="Refused 3 wrong passwords")
+    assert refused.outcome is ActivityOutcome.FAILED
+    assert (refused.actor_type, refused.actor_name) == (APP.type, APP.name)
+    assert refused.occurred_at == last_try
+
+
+def test_a_series_that_stopped_is_written_down_once(session_factory: Factory) -> None:
     with unit_of_work(session_factory) as session:
         _set_up(session)
-        service.sign_in(session, "wrong-password", ADDRESS)
-        refused = the_entry(session, "auth.failed")
+        _try_wrong_passwords(session, 1)
 
-        check_entry(refused, reads="Refused 1 wrong password")
-        assert refused.outcome is ActivityOutcome.FAILED
+    jobs.remove_expired(session_factory)
 
-        written = " ".join(
-            f"{entry.summary} {entry.changes} {entry.facts} {entry.items}"
-            for entry in _entries(session)
-        )
+    with unit_of_work(session_factory) as session:
+        assert _refusals(session) == []
+        _let_time_pass(session, timedelta(minutes=16))
 
-    for secret in (SETUP_CODE, PASSWORD, "wrong-password", ADDRESS):
+    jobs.remove_expired(session_factory)
+    jobs.remove_expired(session_factory)
+
+    with session_factory() as session:
+        check_entry(the_entry(session, "auth.failed"), reads="Refused 1 wrong password")
+
+
+def test_a_try_after_a_quiet_time_starts_a_new_series(session: Session) -> None:
+    """Also when the clean-up did not come by in between."""
+    _set_up(session)
+    _try_wrong_passwords(session, 2)
+    _let_time_pass(session, timedelta(minutes=16))
+    _try_wrong_passwords(session, 1)
+
+    check_entry(the_entry(session, "auth.failed"), reads="Refused 2 wrong passwords")
+
+    service.sign_in(session, PASSWORD, ADDRESS)
+
+    assert [entry.summary for entry in _refusals(session)] == [
+        "Refused 2 wrong passwords",
+        "Refused 1 wrong password",
+    ]
+
+
+def test_a_reset_ends_the_series_of_every_address(session: Session) -> None:
+    _set_up(session)
+    _try_wrong_passwords(session, 2)
+    _try_wrong_passwords(session, 1, "192.0.2.8")
+
+    service.reset_password(session)
+
+    assert [entry.summary for entry in _refusals(session)] == [
+        "Refused 2 wrong passwords",
+        "Refused 1 wrong password",
+    ]
+
+
+def test_codes_and_the_present_password_count_in_the_same_series(session: Session) -> None:
+    service.set_up(session, "wrong-code", PASSWORD, ADDRESS)
+    _set_up(session)
+    check_entry(the_entry(session, "auth.failed"), reads="Refused 1 wrong password")
+
+    service.sign_in(session, WRONG_PASSWORD, ADDRESS)
+    service.change_password(session, WRONG_PASSWORD, NEW_PASSWORD, ADDRESS)
+    service.change_password(session, PASSWORD, NEW_PASSWORD, ADDRESS)
+
+    assert _refusals(session)[-1].summary == "Refused 2 wrong passwords"
+
+
+def test_a_series_is_no_step_of_the_sign_in_that_ended_it(session: Session) -> None:
+    with correlation():
+        _set_up(session)
+        _try_wrong_passwords(session, 1)
+        service.sign_in(session, PASSWORD, ADDRESS)
+
+    entries = _entries(session)
+    of_the_series = {entry.correlation_id for entry in _refusals(session)}
+    of_the_owner = {entry.correlation_id for entry in entries if entry.action != "auth.failed"}
+
+    assert not of_the_series & of_the_owner
+
+
+def test_no_entry_holds_a_secret_or_an_address(session: Session) -> None:
+    _set_up(session)
+    _try_wrong_passwords(session, 2)
+    service.change_password(session, PASSWORD, NEW_PASSWORD, ADDRESS)
+    service.reset_password(session)
+    session.flush()
+
+    written = " ".join(
+        session.scalars(text("SELECT row_to_json(entry)::text FROM activity_events entry"))
+    )
+
+    for secret in (SETUP_CODE, PASSWORD, NEW_PASSWORD, WRONG_PASSWORD, ADDRESS):
         assert secret not in written

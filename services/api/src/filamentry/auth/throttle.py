@@ -1,13 +1,16 @@
 """Growing delay after failed attempts, per client address and over all of them together.
 
+The failures of one address are a series until it signs in, stops for a while or the password is
+reset. Whatever ends a series returns it, for the one entry it gets in the history.
+
 Never a lockout: the only user must always get back in.
 """
 
 import math
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import ColumnElement, delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -39,6 +42,14 @@ class Counters:
 
     address: Throttle
     everyone: Throttle
+
+
+@dataclass(frozen=True)
+class WrongTries:
+    """A series of one address that ended. The address itself is told to nobody."""
+
+    count: int
+    last_at: datetime
 
 
 def delay_after(failures: int, limit: Limit = PER_ADDRESS) -> timedelta:
@@ -82,10 +93,21 @@ def seconds_to_wait(counters: Counters) -> int:
     return max(0, math.ceil(remaining))
 
 
+def _is_forgotten(entry: Throttle) -> bool:
+    return utc_now() - entry.last_failure_at > FORGET_AFTER
+
+
+def _series(entry: Throttle) -> WrongTries | None:
+    if entry.failures == 0:
+        return None
+
+    return WrongTries(count=entry.failures, last_at=entry.last_failure_at)
+
+
 def _count(entry: Throttle, limit: Limit) -> None:
     now = utc_now()
 
-    if now - entry.last_failure_at > FORGET_AFTER:
+    if _is_forgotten(entry):
         entry.failures = 0
 
     entry.failures += 1
@@ -93,21 +115,45 @@ def _count(entry: Throttle, limit: Limit) -> None:
     entry.blocked_until = now + delay_after(entry.failures, limit)
 
 
-def count_failure(counters: Counters) -> None:
+def count_failure(counters: Counters) -> WrongTries | None:
+    """Returns the earlier series of this address when it had already ended by itself."""
+    ended = _series(counters.address) if _is_forgotten(counters.address) else None
+
     _count(counters.address, PER_ADDRESS)
     _count(counters.everyone, GLOBAL)
 
+    return ended
 
-def forget_address(session: Session, counters: Counters) -> None:
+
+def forget_address(session: Session, counters: Counters) -> WrongTries | None:
     """After a success. The global count stays: it says nothing about this address."""
     session.delete(counters.address)
 
-
-def delete_old(session: Session) -> None:
-    session.execute(delete(Throttle).where(Throttle.last_failure_at < utc_now() - FORGET_AFTER))
+    return _series(counters.address)
 
 
-def reset_all(session: Session) -> None:
+def _delete_addresses(session: Session, *conditions: ColumnElement[bool]) -> list[WrongTries]:
+    """The caller holds the global row, so no attempt is using one of these."""
+    deleted = session.scalars(
+        delete(Throttle).where(Throttle.address != EVERYONE, *conditions).returning(Throttle)
+    ).all()
+    ended = [series for entry in deleted if (series := _series(entry))]
+
+    return sorted(ended, key=lambda series: series.last_at)
+
+
+def forget_old(session: Session) -> list[WrongTries]:
+    """Ends every series that has been quiet for long enough.
+
+    The global row stays, because an attempt may be waiting for it; its count starts again by
+    itself.
+    """
+    _lock_row(session, EVERYONE)
+
+    return _delete_addresses(session, Throttle.last_failure_at < utc_now() - FORGET_AFTER)
+
+
+def reset_all(session: Session) -> list[WrongTries]:
     """Forgets every failure.
 
     Takes the global row first, like ``lock``, and so must be called before the credential is
@@ -117,4 +163,4 @@ def reset_all(session: Session) -> None:
     everyone.failures = 0
     everyone.blocked_until = utc_now()
 
-    session.execute(delete(Throttle).where(Throttle.address != EVERYONE))
+    return _delete_addresses(session)

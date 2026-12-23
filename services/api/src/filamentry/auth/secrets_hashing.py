@@ -6,17 +6,19 @@ import hmac
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
+from filamentry.auth.passwords import normalised_password
+
 # Argon2id with the library's current parameters; older hashes are upgraded at sign-in.
 password_hasher = PasswordHasher()
 
 
 def hash_password(password: str) -> str:
-    return password_hasher.hash(password)
+    return password_hasher.hash(normalised_password(password))
 
 
 def password_matches(password_hash: str, password: str) -> bool:
     try:
-        return password_hasher.verify(password_hash, password)
+        return password_hasher.verify(password_hash, normalised_password(password))
     except VerificationError, InvalidHashError:
         return False
 

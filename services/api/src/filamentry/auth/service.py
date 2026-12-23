@@ -5,22 +5,21 @@ event are committed.
 """
 
 import secrets
+from dataclasses import replace
+from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from filamentry.activity import service as activity
-from filamentry.activity.contracts import (
-    APP,
-    OWNER,
-    ActivityEvent,
-    ActivityFilter,
-    ActivityOutcome,
-    Actor,
+from filamentry.auth import history, sessions, throttle
+from filamentry.auth.contracts import (
+    Attempt,
+    Refused,
+    SetupCodeKind,
+    SetupNeeded,
+    SetupReason,
 )
-from filamentry.auth import sessions, throttle
-from filamentry.auth.contracts import Attempt, Refused
 from filamentry.auth.models import CREDENTIAL_ID, Credential
 from filamentry.auth.secrets_hashing import (
     hash_password,
@@ -38,6 +37,8 @@ from filamentry.core.errors import (
     TooManyRequestsError,
 )
 from filamentry.core.settings import get_settings
+
+ALREADY_SET_UP = "already_set_up"
 
 
 def has_password(session: Session) -> bool:
@@ -62,12 +63,14 @@ def _lock_credential(session: Session) -> Credential:
 def _configured_setup_code() -> str | None:
     configured = get_settings().auth_setup_token
 
-    return configured.get_secret_value() if configured else None
+    # Spaces around a typed code are ignored, so those around this one are too.
+    return (configured.get_secret_value().strip() or None) if configured else None
 
 
-def _new_setup_code(credential: Credential) -> str:
+def _new_setup_code(credential: Credential, source: SetupCodeKind) -> str:
     code = secrets.token_urlsafe(12)
     credential.setup_code_hash = hash_secret(code)
+    credential.setup_code_source = source
 
     return code
 
@@ -93,7 +96,31 @@ def ensure_setup_code(session: Session) -> str | None:
     if credential.password_hash or credential.setup_code_hash:
         return None
 
-    return _new_setup_code(credential)
+    return _new_setup_code(credential, SetupCodeKind.LOG)
+
+
+def _setup_needed(credential: Credential | None) -> SetupNeeded:
+    was_reset = credential is not None and credential.reset_at is not None
+    code_kind = SetupCodeKind.LOG
+
+    if _configured_setup_code() is not None:
+        code_kind = SetupCodeKind.FIXED
+    elif credential is not None and credential.setup_code_source is not None:
+        code_kind = SetupCodeKind(credential.setup_code_source)
+
+    return SetupNeeded(
+        reason=SetupReason.RESET if was_reset else SetupReason.FIRST, code_kind=code_kind
+    )
+
+
+def setup_needed(session: Session) -> SetupNeeded | None:
+    """What the setup page has to explain, or None once a password is set."""
+    credential = session.get(Credential, CREDENTIAL_ID)
+
+    if credential is not None and credential.password_hash is not None:
+        return None
+
+    return _setup_needed(credential)
 
 
 def _setup_code_matches(credential: Credential, given: str) -> bool:
@@ -101,33 +128,6 @@ def _setup_code_matches(credential: Credential, given: str) -> bool:
     expected_hash = hash_secret(configured) if configured else credential.setup_code_hash
 
     return expected_hash is not None and same_text(expected_hash, hash_secret(given.strip()))
-
-
-# The words are those of docs/design/D9.md, "What is written down". They link to nothing, and never
-# hold a password, a code or an address.
-
-
-def _record(
-    session: Session,
-    action: str,
-    sentence: str,
-    detail: str | None = None,
-    *,
-    actor: Actor = OWNER,
-    outcome: ActivityOutcome = ActivityOutcome.SUCCEEDED,
-) -> None:
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=actor,
-            action=action,
-            target_type="account",
-            target_id=None,
-            sentence=sentence,
-            detail=detail,
-            outcome=outcome,
-        ),
-    )
 
 
 def _refuse_if_waiting(counters: throttle.Counters) -> Refused | None:
@@ -146,28 +146,26 @@ def _refuse_if_waiting(counters: throttle.Counters) -> Refused | None:
 
 
 def _count_failure(session: Session, counters: throttle.Counters) -> None:
-    """A wrong setup code or present password counts, and reads, like a wrong password."""
-    throttle.count_failure(counters)
-
-    # Nobody proved to be the owner, so the app is the actor. The delay limits how often.
-    # ASSUMPTION(wrong-password-series): one entry per attempt. D9 wants one per series, which only
-    # can be written when the series has ended.
-    _record(
-        session,
-        "auth.failed",
-        "Refused 1 wrong password",
-        actor=APP,
-        outcome=ActivityOutcome.FAILED,
-    )
+    if ended := throttle.count_failure(counters):
+        history.wrong_passwords(session, ended)
 
 
-def _was_reset(session: Session) -> bool:
-    """Only the history still knows it: a reset leaves the installation without a password."""
-    _, resets = activity.list_events(
-        session, ActivityFilter(actions=("auth.password_reset",)), limit=1
-    )
+def _forget_failures(session: Session, counters: throttle.Counters) -> None:
+    if ended := throttle.forget_address(session, counters):
+        history.wrong_passwords(session, ended)
 
-    return resets > 0
+
+def end_quiet_series(session: Session) -> None:
+    """Writes down the wrong passwords of every address that stopped trying a while ago."""
+    for ended in throttle.forget_old(session):
+        history.wrong_passwords(session, ended)
+
+
+WHERE_THE_CODE_IS = {
+    SetupCodeKind.LOG: "look in the server log. It works once.",
+    SetupCodeKind.RESET: "run the reset command again. It works once.",
+    SetupCodeKind.FIXED: "look in your installation settings.",
+}
 
 
 def set_up(session: Session, setup_code: str, password: str, address: str) -> Attempt:
@@ -180,31 +178,37 @@ def set_up(session: Session, setup_code: str, password: str, address: str) -> At
 
     if credential.password_hash is not None:
         return Refused(
-            ConflictError("A password is already set. Sign in instead.", code="already_set_up")
+            ConflictError("A password is already set. Sign in instead.", code=ALREADY_SET_UP)
         )
 
     if not _setup_code_matches(credential, setup_code):
         _count_failure(session, counters)
+        where = WHERE_THE_CODE_IS[_setup_needed(credential).code_kind]
 
         return Refused(
             InvalidInputError(
-                "That setup code is not right. Look for it in the log of the API.",
+                f"This code isn't right. Check the capitals, or {where}",
                 code="wrong_setup_code",
                 errors=[FieldProblem(field="setup_token", message="Wrong setup code")],
             )
         )
 
+    was_reset = credential.reset_at is not None
+
     credential.password_hash = hash_password(password)
     credential.password_set_at = utc_now()
     credential.setup_code_hash = None
-    throttle.forget_address(session, counters)
+    credential.setup_code_source = None
+    credential.reset_at = None
+    credential.restored_from_at = None
+    _forget_failures(session, counters)
 
-    _record(
-        session,
-        "auth.password_set",
-        "Chose a new password" if _was_reset(session) else "Set up Filamentry",
-    )
-    _record(session, "auth.signed_in", "Signed in")
+    if was_reset:
+        history.password_set_after_reset(session)
+    else:
+        history.first_password_set(session)
+
+    history.signed_in(session)
 
     return sessions.start(session)
 
@@ -231,24 +235,25 @@ def sign_in(
     if needs_rehash(credential.password_hash):
         credential.password_hash = hash_password(password)
 
-    throttle.forget_address(session, counters)
+    credential.restored_from_at = None
+    _forget_failures(session, counters)
 
     if replaces_token:
         sessions.end(session, replaces_token)
 
-    _record(session, "auth.signed_in", "Signed in")
+    history.signed_in(session)
 
     return sessions.start(session)
 
 
 def sign_out(session: Session, token: str) -> None:
     if sessions.end(session, token):
-        _record(session, "auth.signed_out", "Signed out")
+        history.signed_out(session)
 
 
 def sign_out_everywhere(session: Session) -> None:
     if sessions.end_all(session):
-        _record(session, "auth.signed_out", "Signed out every device")
+        history.signed_out_everywhere(session)
 
 
 def change_password(
@@ -279,27 +284,13 @@ def change_password(
 
     credential.password_hash = hash_password(new_password)
     credential.password_set_at = utc_now()
-    throttle.forget_address(session, counters)
+    _forget_failures(session, counters)
 
-    # One of them is the device that asked.
-    other_devices = sessions.end_all(session) - 1
-    _record(
-        session,
-        "auth.password_set",
-        "Changed the password",
-        _other_devices_signed_out(other_devices),
-    )
+    # One of them is the device that asked. It can be gone: another one signed it out just now.
+    other_devices = max(0, sessions.end_all(session) - 1)
+    history.password_changed(session, other_devices)
 
-    return sessions.start(session)
-
-
-def _other_devices_signed_out(count: int) -> str | None:
-    if count < 1:
-        return None
-    if count == 1:
-        return "Your other device was signed out."
-
-    return f"Your {count:,} other devices were signed out."
+    return replace(sessions.start(session), sessions_ended=other_devices)
 
 
 def reset_password(session: Session) -> str | None:
@@ -308,23 +299,40 @@ def reset_password(session: Session) -> str | None:
     Returns the new setup code, or None when FILAMENTRY_AUTH_SETUP_TOKEN fixes it.
     """
     # Throttle before credential, the order of every attempt; the other way round deadlocks.
-    throttle.reset_all(session)
+    for ended in throttle.reset_all(session):
+        history.wrong_passwords(session, ended)
 
     credential = _lock_credential(session)
+
+    # Without a password there was nothing to take away: that stays a first setup.
+    if credential.password_hash is not None:
+        credential.reset_at = utc_now()
+
     credential.password_hash = None
     credential.password_set_at = None
     credential.setup_code_hash = None
+    credential.setup_code_source = None
 
     sessions.end_all(session)
-    _record(
-        session,
-        "auth.password_reset",
-        "Reset the password",
-        "By the command on the server. Every device was signed out.",
-        actor=APP,
-    )
+    history.password_reset(session)
 
     if _configured_setup_code() is not None:
         return None
 
-    return _new_setup_code(credential)
+    return _new_setup_code(credential, SetupCodeKind.RESET)
+
+
+def note_restore(session: Session, backup_at: datetime) -> None:
+    """After a backup was put back: ends every session, and tells so until somebody signs in.
+
+    For the restore itself, which also writes the entry in the history. No route calls this.
+    """
+    credential = _lock_credential(session)
+    credential.restored_from_at = backup_at
+
+    sessions.end_all(session)
+
+
+def restored_from(session: Session) -> datetime | None:
+    """The time of the backup that was put back, until somebody signs in."""
+    return session.execute(select(Credential.restored_from_at)).scalar_one_or_none()

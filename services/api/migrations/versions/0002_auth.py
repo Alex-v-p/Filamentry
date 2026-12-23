@@ -23,6 +23,9 @@ def upgrade() -> None:
         sa.Column("password_hash", sa.String(), nullable=True),
         sa.Column("setup_code_hash", sa.String(), nullable=True),
         sa.Column("password_set_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("setup_code_source", sa.String(), nullable=True),
+        sa.Column("reset_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("restored_from_at", sa.DateTime(timezone=True), nullable=True),
         sa.CheckConstraint("id = 1", name=op.f("ck_auth_credential_single_row")),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_auth_credential")),
     )
@@ -45,9 +48,16 @@ def upgrade() -> None:
         sa.Column("last_failure_at", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("address", name=op.f("pk_auth_throttle")),
     )
+    op.create_table(
+        "auth_setup_keys",
+        sa.Column("key", sa.String(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.PrimaryKeyConstraint("key", name=op.f("pk_auth_setup_keys")),
+    )
 
 
 def downgrade() -> None:
+    op.drop_table("auth_setup_keys")
     op.drop_table("auth_throttle")
     op.drop_table("auth_sessions")
     op.drop_table("auth_credential")

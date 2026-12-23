@@ -2,17 +2,24 @@
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.auth import sessions, throttle
+from filamentry.auth import service, sessions, setup_keys
 from filamentry.core.database import unit_of_work
 from filamentry.core.jobs import JobRegistry, LoopTask
 
-CLEANUP_INTERVAL_S = 3600
+# A series of wrong passwords gets its entry when it ends, so this looks every minute.
+CLEANUP_INTERVAL_S = 60
 
 
 def remove_expired(factory: sessionmaker[Session]) -> None:
+    """In transactions of their own, so the rows of one are never held while waiting for another."""
+    with unit_of_work(factory) as session:
+        service.end_quiet_series(session)
+
     with unit_of_work(factory) as session:
         sessions.delete_expired(session)
-        throttle.delete_old(session)
+
+    with unit_of_work(factory) as session:
+        setup_keys.forget_old_keys(session)
 
 
 def register(registry: JobRegistry) -> None:

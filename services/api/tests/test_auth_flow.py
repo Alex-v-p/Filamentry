@@ -20,6 +20,7 @@ from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.settings import get_settings
 from filamentry.main import create_app
+from tests.conftest import SavingClient
 
 pytestmark = pytest.mark.postgres
 
@@ -39,7 +40,7 @@ def sign_in_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _device() -> TestClient:
-    return TestClient(create_app(), base_url="https://testserver", headers=ORIGIN)
+    return SavingClient(create_app(), base_url="https://testserver", headers=ORIGIN)
 
 
 @pytest.fixture
@@ -230,7 +231,6 @@ def test_wrong_passwords_slow_down_but_never_lock_out(
     _stop_waiting(session_factory)
 
     assert _sign_in(other).status_code == 200
-    assert _actions(session_factory).count("auth.failed") == 3
 
 
 def _device_at(address: str) -> TestClient:
