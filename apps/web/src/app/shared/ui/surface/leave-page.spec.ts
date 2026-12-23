@@ -376,3 +376,68 @@ describe.each([false, true])('leaving with changes in a drawer (phone: %s)', (ph
     expect(closeTab()).toBe(true);
   });
 });
+
+describe('a third choice that takes a while', () => {
+  /** A save that answers when the test says so. */
+  function slowSave() {
+    let answer!: (mayLeave: boolean) => void;
+    let fail!: (error: Error) => void;
+    const result = new Promise<boolean>((resolve, reject) => {
+      answer = resolve;
+      fail = reject;
+    });
+    const run = vi.fn(() => result);
+
+    return { run, answer: (mayLeave: boolean) => answer(mayLeave), fail: () => fail(new Error()) };
+  }
+
+  const button = (text: string) =>
+    buttons().find((candidate) => candidate.textContent?.includes(text))!;
+
+  async function askOnPage() {
+    await setUpSurfaces();
+
+    const guards = TestBed.inject(UnsavedChanges);
+    const save = slowSave();
+
+    guards.register({
+      sentence: () => 'The figures aren’t saved.',
+      lastField: () => null,
+      extraChoice: { label: 'Save figures', run: save.run },
+    });
+
+    const answer = guards.confirmLeaving();
+
+    await settle();
+
+    return { guards, save, answer };
+  }
+
+  it('runs once, and nothing else answers meanwhile', async () => {
+    const { guards, save, answer } = await askOnPage();
+
+    button('Save figures').click();
+    await settle();
+    button('Saving').click();
+    button('Discard').click();
+    button('Keep editing').click();
+    press('Escape');
+    expect(await guards.confirmLeaving()).toBe(false);
+    await settle();
+
+    expect(save.run).toHaveBeenCalledOnce();
+    expect(openPanes()).toHaveLength(1);
+
+    save.answer(true);
+    expect(await answer).toBe(true);
+  });
+
+  it('stays when the save fails', async () => {
+    const { save, answer } = await askOnPage();
+
+    button('Save figures').click();
+    save.fail();
+
+    expect(await answer).toBe(false);
+  });
+});

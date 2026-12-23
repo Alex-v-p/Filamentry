@@ -39,19 +39,21 @@ export class SignOut {
     try {
       await this.session.signOut();
     } catch (error) {
-      this.report(ApiProblem.from(error));
-      return;
+      const problem = ApiProblem.from(error);
+
+      // Unless the session had already ended, which is what was asked for.
+      if (problem.code !== 'not_signed_in') {
+        this.report(problem);
+        return;
+      }
     }
 
+    // Right away, before the forms see that nobody is signed in and keep a draft.
+    this.unsaved.discardAll();
     this.pendingSaves.discardAll();
   }
 
   private report(problem: ApiProblem): void {
-    // The session had already ended, which is what was asked for.
-    if (problem.code === 'not_signed_in') {
-      return;
-    }
-
     // A server error may come after the session was ended, so it says no more than silence does.
     const isRefusal =
       problem.kind === 'problem' && problem.status !== 500 && problem.code !== 'internal_error';

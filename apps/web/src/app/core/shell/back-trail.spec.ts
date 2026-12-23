@@ -1,10 +1,12 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Location } from '@angular/common';
+import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
 import { BackTrail } from './back-trail';
 import type { PageInfo } from './page-info';
+import { PhoneTopBar } from './phone-top-bar';
 
 @Component({ selector: 'app-test-page', template: '' })
 class Page {}
@@ -24,41 +26,61 @@ async function setUp() {
   const harness = await RouterTestingHarness.create('/');
   const trail = TestBed.inject(BackTrail);
 
-  return { trail, go: (url: string) => harness.navigateByUrl(url) };
+  const router = TestBed.inject(Router);
+  const target = (page: PageInfo) => router.serializeUrl(trail.target(page));
+
+  return { target, go: (url: string) => harness.navigateByUrl(url) };
 }
 
 describe('BackTrail', () => {
   it('leads to the first page above when the page was opened directly', async () => {
-    const { trail } = await setUp();
+    const { target } = await setUp();
 
-    expect(trail.target(ALERTS)).toBe('/');
+    expect(target(ALERTS)).toBe('/');
   });
 
   it('leads to the page you came from, also after visiting a page below', async () => {
-    const { trail, go } = await setUp();
+    const { target, go } = await setUp();
 
     await go('/filament?sort=name');
     await go('/alerts');
 
-    expect(trail.target(ALERTS)).toBe('/filament?sort=name');
+    expect(target(ALERTS)).toBe('/filament?sort=name');
 
     await go('/alerts/12');
     await go('/alerts');
 
-    expect(trail.target(ALERTS)).toBe('/filament?sort=name');
+    expect(target(ALERTS)).toBe('/filament?sort=name');
   });
 
   it('takes only a page above for a page with a fixed set of them', async () => {
-    const { trail, go } = await setUp();
+    const { target, go } = await setUp();
 
     await go('/collections');
     await go('/archive');
 
-    expect(trail.target(ARCHIVE)).toBe('/collections');
+    expect(target(ARCHIVE)).toBe('/collections');
 
     await go('/models/1');
     await go('/archive');
 
-    expect(trail.target(ARCHIVE)).toBe('/more');
+    expect(target(ARCHIVE)).toBe('/more');
+  });
+
+  it('takes the arrow of the phone bar back to a filtered address', async () => {
+    const { go } = await setUp();
+
+    await go('/filament?material=PLA');
+    await go('/alerts');
+
+    const bar = TestBed.createComponent(PhoneTopBar);
+
+    bar.componentRef.setInput('page', ALERTS);
+    bar.componentRef.setInput('alerts', 0);
+    await bar.whenStable();
+    (bar.nativeElement as HTMLElement).querySelector<HTMLElement>('a[aria-label="Back"]')!.click();
+    await bar.whenStable();
+
+    expect(TestBed.inject(Location).path()).toBe('/filament?material=PLA');
   });
 });

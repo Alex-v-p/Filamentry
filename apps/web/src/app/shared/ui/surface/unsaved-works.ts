@@ -12,6 +12,15 @@ export interface ExtraChoice {
   run: () => boolean | Promise<boolean>;
 }
 
+/** A run that fails is no reason to leave: the changes stay. */
+export async function runExtraChoice(choice: ExtraChoice): Promise<boolean> {
+  try {
+    return await choice.run();
+  } catch {
+    return false;
+  }
+}
+
 /** Something that can hold changes nobody saved yet: a form, or a page with its own fields. */
 export interface UnsavedWork {
   /** What would be lost, as a sentence; null when nothing changed. */
@@ -80,6 +89,11 @@ export class UnsavedWorks {
   /** What has changes now, without the forms that the frame of their surface speaks for. */
   changed(): readonly UnsavedWork[] {
     return this.works.filter((work) => !this.hasFrame(work) && work.sentence() !== null);
+  }
+
+  /** Puts the loaded values back everywhere, on the page and in surfaces. */
+  discardAll(): void {
+    this.works.filter((work) => work.sentence() !== null).forEach((work) => work.discard?.());
   }
 
   /** The changed forms inside the frame of this surface. */

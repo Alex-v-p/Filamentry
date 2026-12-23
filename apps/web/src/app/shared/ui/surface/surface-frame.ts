@@ -16,13 +16,21 @@ import {
   signal,
 } from '@angular/core';
 
+import { Button } from '../button/button';
 import { Icon } from '../icon/icon';
 import { isField } from './first-focus';
+import { BODY, BOX, BUTTONS, STACKED_BUTTONS } from './surface-frame-classes';
 import { OpenSurface } from './open-surface';
 import { dragSheetDown } from './sheet-drag';
 import { SurfaceForm } from './surface-types';
 import type { SurfaceStepState } from './surface-step';
-import { ExtraChoice, LeaveQuestion, UnsavedWorks, sentenceOf } from './unsaved-works';
+import {
+  ExtraChoice,
+  LeaveQuestion,
+  UnsavedWorks,
+  runExtraChoice,
+  sentenceOf,
+} from './unsaved-works';
 
 /** The main button of a surface. The frame puts it where the form of the surface wants it. */
 @Directive({ selector: '[surfaceMain]' })
@@ -40,40 +48,6 @@ export interface SurfaceProblem {
   tone?: 'refused' | 'no-answer';
 }
 
-// `--surface-room` is set by the layout, from the room above or below the control.
-const BOX: Record<SurfaceForm, string> = {
-  menu: 'menu max-h-[var(--surface-room,60vh)] w-full overflow-y-auto',
-  popover: 'pop flex max-h-[var(--surface-room,60vh)] w-full flex-col gap-4',
-  list: 'pop flex max-h-[var(--surface-room,60vh)] w-full flex-col p-1.5',
-  dialog: 'dialog max-h-[calc(100dvh-32px)] w-full',
-  drawer: 'drawer static h-full w-full',
-  sheet: 'sheet max-h-[90dvh] touch-none',
-  page: 'flex h-full w-full flex-col overflow-y-auto bg-ground',
-};
-
-// The negative margin leaves room for the focus ring, which a scrolling box would cut off.
-const BODY: Record<SurfaceForm, string> = {
-  menu: 'contents',
-  popover: '-m-1.5 flex min-h-0 flex-col gap-4 overflow-y-auto p-1.5',
-  list: 'contents',
-  dialog: '-m-1.5 flex min-h-0 flex-col gap-[18px] overflow-y-auto p-1.5',
-  drawer: 'bd min-h-0 overflow-y-auto',
-  sheet: 'bd min-h-0 touch-pan-y overflow-y-auto',
-  page: 'flex flex-col gap-6 px-4 pt-2 pb-6 min-[600px]:px-6',
-};
-
-const BUTTONS: Record<SurfaceForm, string> = {
-  menu: '',
-  popover: 'row g8 sp flex-wrap',
-  list: 'row g8 sp flex-wrap p-1.5',
-  dialog: 'ft flex-wrap',
-  drawer: 'ft flex-wrap',
-  sheet: 'ft flex-wrap',
-  page: 'flex flex-wrap gap-3 px-4 pb-6 min-[600px]:px-6',
-};
-
-const STACKED_BUTTONS = 'flex flex-col gap-2 px-4 pb-5';
-
 /** What the question is about: everything in the surface, or only its open step. */
 type AskingAbout = 'surface' | 'step';
 
@@ -89,7 +63,7 @@ type AskingAbout = 'surface' | 'step';
  */
 @Component({
   selector: 'app-surface-frame',
-  imports: [Icon, NgTemplateOutlet],
+  imports: [Button, Icon, NgTemplateOutlet],
   templateUrl: './surface-frame.html',
   host: { class: 'flex min-h-0 w-full flex-col', '[class.h-full]': 'isFullHeight()' },
 })
@@ -128,7 +102,19 @@ export class SurfaceFrame {
 
   protected readonly questionId = inject(_IdGenerator).getId('surface-question-');
 
-  private readonly askingAbout = signal<AskingAbout>('surface');
+  protected readonly askingAbout = signal<AskingAbout>('surface');
+
+  /** The third button's work is under way: it can't be started again. */
+  protected readonly isExtraRunning = signal(false);
+
+  /**
+   * While that work is under way nothing on the question answers and nothing can be typed. A
+   * surface stops counting as saving after 15 s without an answer, and then lets go again.
+   */
+  protected readonly isLocked = computed(() => this.isExtraRunning() && this.surface.saving());
+
+  /** Tells one question from the next, for an answer that comes late. */
+  private questionNumber = 0;
 
   /** Everything but a drawer asks in place of its content, which stays alive behind it. */
   protected readonly replacesContent = computed(
@@ -283,12 +269,16 @@ export class SurfaceFrame {
 
   /** In a drawer the fields stay in view, and typing in one means Keep editing. */
   protected keepEditingByTyping(): void {
-    if (this.isAsking() && this.form() === 'drawer') {
+    if (this.isAsking() && this.form() === 'drawer' && !this.isLocked()) {
       this.stopAsking();
     }
   }
 
   protected keepEditing(): void {
+    if (this.isLocked()) {
+      return;
+    }
+
     // Hidden or inert content can only take the focus after it is drawn again.
     const isCovered = this.replacesContent() || this.asksInSheet();
     const focusField = () => {
@@ -309,6 +299,10 @@ export class SurfaceFrame {
   }
 
   protected discard(): void {
+    if (this.isLocked()) {
+      return;
+    }
+
     if (this.askingAbout() === 'step') {
       const step = this.surface.step();
 
@@ -325,7 +319,26 @@ export class SurfaceFrame {
   }
 
   protected async chooseExtra(choice: ExtraChoice): Promise<void> {
-    if (await choice.run()) {
+    if (this.isExtraRunning()) {
+      return;
+    }
+
+    const question = this.questionNumber;
+
+    this.isExtraRunning.set(true);
+    this.surface.setSaving(true);
+
+    const mayLeave = await runExtraChoice(choice);
+
+    this.isExtraRunning.set(false);
+    this.surface.setSaving(false);
+
+    // After 15 s the owner can move on; a late answer then closes nothing.
+    if (!this.isAsking() || question !== this.questionNumber) {
+      return;
+    }
+
+    if (mayLeave) {
       this.leave();
     } else {
       this.keepEditing();
@@ -374,6 +387,7 @@ export class SurfaceFrame {
   }
 
   private ask(about: AskingAbout): void {
+    this.questionNumber += 1;
     this.askingAbout.set(about);
     this.isAsking.set(true);
 

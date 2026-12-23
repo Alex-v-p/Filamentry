@@ -1,6 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { NavigationEnd, NavigationStart, Router } from '@angular/router';
+import { NavigationEnd, NavigationStart, Router, UrlTree } from '@angular/router';
 
 import type { PageInfo } from './page-info';
 
@@ -34,8 +34,15 @@ export class BackTrail {
     });
   }
 
-  /** The address the arrow of the open page leads to. */
-  target(page: PageInfo): string {
+  /**
+   * Where the arrow of the open page leads. A tree and no text, because `routerLink` would read the
+   * question mark of a filtered address as part of the path.
+   */
+  target(page: PageInfo): UrlTree {
+    return this.router.parseUrl(this.address(page));
+  }
+
+  private address(page: PageInfo): string {
     const direct = page.up ?? '/';
     const origin = this.origins.get(pathOf(this.url()));
 

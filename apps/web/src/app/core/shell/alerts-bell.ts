@@ -15,7 +15,7 @@ import { ALERTS_POPOVER, SURFACE_OPENER } from './shell-sources';
         type="button"
         class="btn quiet icon relative"
         aria-haspopup="dialog"
-        [appTooltip]="mutedText() ?? 'Alerts'"
+        [appTooltip]="tooltip()"
         [attr.aria-label]="label()"
         (click)="openPopover($any($event.currentTarget))"
       >
@@ -29,7 +29,7 @@ import { ALERTS_POPOVER, SURFACE_OPENER } from './shell-sources';
       <a
         class="btn quiet icon relative"
         routerLink="/alerts"
-        [appTooltip]="mutedText() ?? 'Alerts'"
+        [appTooltip]="tooltip()"
         [attr.aria-label]="label()"
       >
         <app-icon name="bell" />
@@ -57,7 +57,7 @@ export class AlertsBell {
 
   protected readonly badge = computed(() => alertBadge(this.count()));
 
-  protected readonly mutedText = computed(() => mutedFailuresText(this.mutedFailures()));
+  protected readonly tooltip = computed(() => alertsTooltip(this.count(), this.mutedFailures()));
 
   protected readonly label = computed(() => alertsLabel(this.count(), this.mutedFailures()));
 
@@ -99,6 +99,15 @@ export function alertsLabel(count: number | null, mutedFailures: number): string
   }
 
   return muted ? `Alerts, ${count} new, ${muted}` : `Alerts, ${count} new`;
+}
+
+/** An unknown number needs saying: a "?" alone explains nothing. */
+export function alertsTooltip(count: number | null, mutedFailures: number): string {
+  if (count === null) {
+    return alertsLabel(count, mutedFailures);
+  }
+
+  return mutedFailuresText(mutedFailures) ?? 'Alerts';
 }
 
 function mutedFailuresText(failures: number): string | null {

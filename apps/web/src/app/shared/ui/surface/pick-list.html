@@ -49,7 +49,7 @@
             data-surface-focus
             [attr.aria-label]="'Search ' + title().toLowerCase()"
             [attr.aria-controls]="id"
-            [attr.aria-activedescendant]="rows().length ? id + '-' + active() : null"
+            [attr.aria-activedescendant]="active() < rows().length ? id + '-' + active() : null"
             [value]="typed()"
             (input)="type($event)"
             (keydown)="handleKey($event)"
@@ -132,7 +132,15 @@
 
         <p class="s m">{{ last.detail }}</p>
 
-        <button type="button" class="btn sm self-start" (click)="closingChosen.emit()">
+        <!-- With nothing above it to start on, the list starts here. -->
+        <button
+          type="button"
+          class="btn sm self-start"
+          data-closing-action
+          [attr.data-surface-focus]="!hasSearch() && !rows().length ? '' : null"
+          (click)="closingChosen.emit()"
+          (keydown)="handleClosingKey($event)"
+        >
           <app-icon name="plus" />
 
           {{ last.actionLabel }}

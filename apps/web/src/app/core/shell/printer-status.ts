@@ -203,7 +203,16 @@ function lastPrint(print: LastPrint | null, nowMs: number): PrinterStatus {
     return status('unknown', 'q', 'Ended, result unknown', `after ${time}`);
   }
 
-  return status('idle', 'printer', 'Idle', `last print ended ${isSeen ? '' : 'before '}${time}`);
+  return status('idle', 'printer', 'Idle', `last print ended ${idleWord(print)}${time}`);
+}
+
+/** Nobody knows when a print with an unknown result ended: only that it was after this moment. */
+function idleWord(print: LastPrint): string {
+  if (print.result === 'unknown') {
+    return 'after ';
+  }
+
+  return (print.endSeen ?? true) ? '' : 'before ';
 }
 
 /** The word in front of the moment a failed print ended. */

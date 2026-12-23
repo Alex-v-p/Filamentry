@@ -253,7 +253,25 @@ export class PickList<Value> {
       return;
     }
 
-    const labels = rows.map((row) => row.option?.text ?? '');
+    this.move(event);
+  }
+
+  /** Enter and Space stay the button's own. */
+  protected handleClosingKey(event: KeyboardEvent): void {
+    this.move(event);
+  }
+
+  /**
+   * The button of the closing row is one more stop for the keys, after the last row. Its empty
+   * label keeps letters from jumping to it.
+   */
+  private move(event: KeyboardEvent): void {
+    const labels = this.rows().map((row) => row.option?.text ?? '');
+
+    if (this.closing()) {
+      labels.push('');
+    }
+
     const next = nextIndex(event, this.active(), labels);
 
     if (next === null) {
@@ -262,7 +280,15 @@ export class PickList<Value> {
 
     event.preventDefault();
     this.active.set(next);
-    this.showActive(!isTyping);
+
+    if (next === this.rows().length) {
+      this.element.querySelector<HTMLElement>('[data-closing-action]')?.focus();
+    } else if (this.hasSearch()) {
+      this.element.querySelector<HTMLElement>('[role="combobox"]')?.focus();
+      this.showActive(false);
+    } else {
+      this.showActive(true);
+    }
   }
 
   protected keepSearchFocused(event: MouseEvent): void {

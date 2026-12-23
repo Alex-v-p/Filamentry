@@ -149,6 +149,13 @@ describe('printerStatus', () => {
     expect(lines({ lastPrint: ended('finished', '2026-01-15T18:40:00') })[0]).toBe('Idle');
   });
 
+  it('never states an end time for a print with an unknown result', () => {
+    expect(lines({ lastPrint: ended('unknown', '2026-01-15T18:31:00') })).toEqual([
+      'Idle',
+      'last print ended after 18:31',
+    ]);
+  });
+
   it('dates the last print that ended on another day', () => {
     expect(lines({ lastPrint: ended('finished', '2026-01-15T00:33:00') })).toEqual([
       'Idle',

@@ -341,3 +341,55 @@ describe('a pick list that loads', () => {
     expect(activeText()).toBe('PETG');
   });
 });
+
+describe('the closing row with the keyboard', () => {
+  const closing = (run: () => void): PickListClosing => ({
+    text: 'None fits.',
+    detail: 'Samples aren’t offered.',
+    actionLabel: 'Add',
+    run,
+  });
+
+  const button = () => find('[data-closing-action]');
+
+  it('is the last stop of the arrow keys and End', async () => {
+    await open(ready(MATERIALS), { closing: closing(vi.fn()) });
+
+    press('End');
+    await settle();
+    expect(document.activeElement).toBe(button());
+
+    press('ArrowUp');
+    await settle();
+    expect(activeText()).toBe('ABS');
+
+    press('ArrowDown');
+    await settle();
+    expect(document.activeElement).toBe(button());
+
+    press('ArrowDown');
+    await settle();
+    expect(activeText()).toBe('PETG');
+  });
+
+  it('is reached from the search, and leads back into it', async () => {
+    await open(ready(COLLECTIONS), { closing: closing(vi.fn()) });
+
+    press('End');
+    await settle();
+    expect(document.activeElement).toBe(button());
+
+    press('ArrowUp');
+    await settle();
+    expect(document.activeElement).toBe(find('[role="combobox"]'));
+    expect(activeText()).toBe('Zoo');
+  });
+
+  it('has the focus at once when there is nothing to choose', async () => {
+    await open(ready([]), { closing: closing(vi.fn()) });
+
+    expect(document.activeElement).toBe(button());
+    // The browser turns this into a click, so the list must leave it alone.
+    expect(press('Enter').defaultPrevented).toBe(false);
+  });
+});

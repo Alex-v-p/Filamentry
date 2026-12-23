@@ -23,7 +23,7 @@
   <div
     [class]="bodyClass()"
     [style.display]="replacesContent() ? 'none' : null"
-    [attr.inert]="asksInSheet() ? '' : null"
+    [attr.inert]="asksInSheet() || isLocked() ? '' : null"
     (focusin)="rememberField($event)"
     (input)="keepEditingByTyping()"
   >
@@ -166,6 +166,7 @@
     class="btn pri"
     [class.grow]="form() === 'drawer'"
     data-surface-keep
+    [attr.aria-disabled]="isLocked() || null"
     (click)="keepEditing()"
   >
     Keep editing
@@ -173,12 +174,17 @@
 </ng-template>
 
 <ng-template #discardButton>
-  <button type="button" class="btn" (click)="discard()">Discard changes</button>
+  <button type="button" class="btn" [attr.aria-disabled]="isLocked() || null" (click)="discard()">
+    Discard changes
+  </button>
 </ng-template>
 
 <ng-template #extraButton>
-  @if (extraChoice(); as choice) {
-    <button type="button" class="btn" (click)="chooseExtra(choice)">{{ choice.label }}</button>
+  <!-- A question about a step goes one step back; this button would close everything. -->
+  @if (askingAbout() === 'surface' && extraChoice(); as choice) {
+    <button appButton [saving]="isExtraRunning()" (click)="chooseExtra(choice)">
+      {{ choice.label }}
+    </button>
   }
 </ng-template>
 

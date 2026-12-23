@@ -5,7 +5,7 @@ import { UnsavedChanges } from '../../shared/ui/surface';
 import { Toasts } from '../../shared/ui/toast';
 import { SessionStore } from '../auth/session-store';
 import { PendingSaves } from '../saves/pending-saves';
-import { alertBadge, alertsLabel } from './alerts-bell';
+import { alertBadge, alertsLabel, alertsTooltip } from './alerts-bell';
 import { jobLine } from './job-line';
 import { bannerFor } from './shell-banner';
 import { SURFACE_OPENER } from './shell-sources';
@@ -19,6 +19,11 @@ describe('alertBadge', () => {
   it('names an unknown number, and a failure that is muted', () => {
     expect(alertsLabel(null, 0)).toBe('Alerts, number unknown');
     expect(alertsLabel(0, 1)).toBe('Alerts, 1 failure while muted');
+  });
+
+  it('explains an unknown number in the tooltip too', () => {
+    expect(alertsTooltip(null, 0)).toBe('Alerts, number unknown');
+    expect(alertsTooltip(3, 0)).toBe('Alerts');
   });
 });
 
@@ -45,7 +50,7 @@ describe('jobLine', () => {
 describe('SignOut', () => {
   const session = { signOut: vi.fn() };
   const toasts = { error: vi.fn() };
-  const unsaved = { sentence: vi.fn() };
+  const unsaved = { sentence: vi.fn(), discardAll: vi.fn() };
   const pendingSaves = { hasAny: vi.fn(), discardAll: vi.fn() };
   const surfaces = { open: vi.fn() };
 
@@ -91,6 +96,29 @@ describe('SignOut', () => {
 
     expect(session.signOut).toHaveBeenCalled();
     expect(pendingSaves.discardAll).toHaveBeenCalled();
+  });
+
+  it('drops everything when the session had already ended', async () => {
+    pendingSaves.hasAny.mockReturnValue(true);
+    answerQuestion(true);
+    session.signOut.mockRejectedValue(
+      new ApiProblem({ kind: 'problem', status: 401, code: 'not_signed_in', detail: 'Test' }),
+    );
+    await TestBed.inject(SignOut).run();
+
+    expect(unsaved.discardAll).toHaveBeenCalled();
+    expect(pendingSaves.discardAll).toHaveBeenCalled();
+    expect(toasts.error).not.toHaveBeenCalled();
+  });
+
+  it('keeps the changes when signing out fails, as the page stays', async () => {
+    unsaved.sentence.mockReturnValue('You changed a name.');
+    answerQuestion(true);
+    session.signOut.mockRejectedValue(new Error('unreachable'));
+    await TestBed.inject(SignOut).run();
+
+    expect(unsaved.discardAll).not.toHaveBeenCalled();
+    expect(pendingSaves.discardAll).not.toHaveBeenCalled();
   });
 
   it('words a refusal differently from no answer, which a server error is too', async () => {
