@@ -35,6 +35,8 @@ export class SurfaceOther {}
 export interface SurfaceProblem {
   title: string;
   text?: string;
+  /** Whether the server said no, or didn't answer at all. Not drawn differently yet. */
+  tone?: 'refused' | 'no-answer';
 }
 
 // `--surface-room` is set by the layout, from the room above or below the control.
