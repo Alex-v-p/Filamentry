@@ -24,6 +24,7 @@ def upgrade() -> None:
         sa.Column("provider", sa.String(), nullable=False),
         sa.Column("display_name", sa.String(), nullable=False),
         sa.Column("simulated", sa.Boolean(), nullable=False),
+        sa.Column("has_recording_clock", sa.Boolean(), nullable=False),
         sa.Column("verified_hardware", sa.Boolean(), nullable=False),
         sa.Column(
             "capabilities",

@@ -15,7 +15,6 @@ from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import AlertCategory, AlertSignal, Severity
 from filamentry.core.clock import utc_now
 from filamentry.core.signals import SignalState
-from filamentry.printer import replay
 from filamentry.printer import signals as printer_signals
 from filamentry.printer.config import PrinterSettings
 from filamentry.printer.contracts import (
@@ -54,14 +53,6 @@ _OUTAGES = {
 
 def outage_key(stream: str, printer_id: UUID) -> str:
     return f"{stream}:{printer_id}"
-
-
-def _has_recording(printer: Printer) -> bool:
-    """Whether its time is that of a recording. The basic demo printer lives on the real clock.
-
-    Stopgap: belongs in ``ProviderDescription``.
-    """
-    return printer.provider == replay.BENCH_DESCRIPTION.provider
 
 
 def _next_look_after_s(printer: Printer, settings: PrinterSettings) -> float:
@@ -147,11 +138,11 @@ def track_outage(
     tracked at every look, before the camera.
     """
     # A recording that can't be read stands still: that says nothing about the printer in it.
-    if _has_recording(printer) and at != printer.clock_at:
+    if printer.has_recording_clock and at != printer.clock_at:
         return
 
     if stream == TELEMETRY:
-        if _has_recording(printer):
+        if printer.has_recording_clock:
             _follow_recording(session, printer, at, settings)
         else:
             _start_after_unwatched_time(session, printer, at, settings)
@@ -239,23 +230,6 @@ def close_outages(session: Session, printer: Printer, at: datetime) -> None:
     for attempt_id in running:
         for category in (AlertCategory.NEEDS_ATTENTION, AlertCategory.TEMPERATURE):
             alerts.stop_watching(session, f"{category}:{attempt_id}", at)
-
-
-def last_status_at(session: Session, attempt_id: UUID) -> datetime | None:
-    """The last status that showed this print running, on the printer's clock.
-
-    None for a print that no printer reported. Once the print ended, this is the last status
-    before the one that said so.
-    """
-    attempt = session.get(Attempt, attempt_id)
-
-    if attempt is None or attempt.observed_job_id is None:
-        return None
-
-    if attempt.state != AttemptState.RUNNING:
-        return attempt.ended_after
-
-    return session.get_one(Job, attempt.observed_job_id).last_seen_at
 
 
 _ENDINGS = {

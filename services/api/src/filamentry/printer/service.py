@@ -110,6 +110,23 @@ def attempts_for_runs(session: Session, planned_run_ids: Sequence[UUID]) -> list
     ]
 
 
+def last_status_at(session: Session, attempt_id: UUID) -> datetime | None:
+    """The last status that showed this print running, on the printer's clock.
+
+    None for a print that no printer reported. Once the print ended, this is the last status
+    before the one that said so.
+    """
+    attempt = session.get(Attempt, attempt_id)
+
+    if attempt is None or attempt.observed_job_id is None:
+        return None
+
+    if attempt.state != AttemptState.RUNNING:
+        return attempt.ended_after
+
+    return session.get_one(Job, attempt.observed_job_id).last_seen_at
+
+
 def get_printer(session: Session, printer_id: UUID, *, lock: bool = False) -> Printer:
     printer = session.get(Printer, printer_id, with_for_update=lock or None)
 

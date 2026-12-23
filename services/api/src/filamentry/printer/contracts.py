@@ -68,6 +68,8 @@ class ProviderDescription(BaseModel):
     display_name: str
     verified_hardware: bool
     simulated: bool
+    # Its observations carry the times of a recording, which stands still between two steps.
+    has_recording_clock: bool = False
     capabilities: dict[Capability, CapabilitySupport]
 
 

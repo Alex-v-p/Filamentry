@@ -15,13 +15,8 @@ from sqlalchemy.orm import Session
 from filamentry.ai import detection_status, printer_clock
 from filamentry.ai.contracts import MissReason, SampleStatus
 from filamentry.ai.models import DetectionSample
-
-# Stopgap: the printer module has this function, but its service does not offer it yet.
-from filamentry.printer.alerting import last_status_at as last_status_at
+from filamentry.printer import service as printer
 from filamentry.printer.contracts import ActiveAttempt
-
-# Neither checked nor missed, so the coverage leaves it out. Stopgap: belongs in ``SampleStatus``.
-NOT_COUNTED = "not_counted"
 
 # ASSUMPTION(detection-limit): how long checking goes on without a status (D7).
 _KEEP_CHECKING_FOR = timedelta(hours=1)
@@ -40,7 +35,7 @@ class PrinterSilence:
 
 def silence(session: Session, attempt: ActiveAttempt) -> PrinterSilence:
     """All on the clock of the print's printer."""
-    last_at = last_status_at(session, attempt.attempt_id)
+    last_at = printer.last_status_at(session, attempt.attempt_id)
 
     if last_at is None:
         return PrinterSilence(None, timedelta(0), is_silent=False, is_over_limit=False)
@@ -65,7 +60,7 @@ def _split_stretch(
     first_at = stretch.sampled_at - timedelta(seconds=(stretch.looks - 1) * interval_s)
 
     if first_at > last_at:
-        stretch.status = NOT_COUNTED
+        stretch.status = SampleStatus.NOT_COUNTED
         return
 
     kept = int((last_at - first_at).total_seconds() // interval_s) + 1
@@ -86,7 +81,7 @@ def _split_stretch(
             slot=rest_slot,
             looks=rest,
             sampled_at=rest_until,
-            status=NOT_COUNTED,
+            status=SampleStatus.NOT_COUNTED,
             reason=stretch.reason,
             findings={},
             sample_output=False,
@@ -105,7 +100,7 @@ def stop_counting_after(
         .where(
             DetectionSample.attempt_id == attempt_id,
             DetectionSample.sampled_at > last_at,
-            DetectionSample.status != NOT_COUNTED,
+            DetectionSample.status != SampleStatus.NOT_COUNTED,
         )
         .order_by(DetectionSample.sampled_at)
         .with_for_update()
@@ -119,7 +114,7 @@ def stop_counting_after(
         if sample.reason == MissReason.NOT_RUN and sample.looks > 1:
             _split_stretch(session, sample, last_at, interval_s)
         else:
-            sample.status = NOT_COUNTED
+            sample.status = SampleStatus.NOT_COUNTED
 
     session.flush()
 
@@ -128,7 +123,10 @@ def count_again(session: Session, attempt_id: UUID) -> None:
     """The same print is still running, so what was seen in between was part of it."""
     left_out = session.scalars(
         select(DetectionSample)
-        .where(DetectionSample.attempt_id == attempt_id, DetectionSample.status == NOT_COUNTED)
+        .where(
+            DetectionSample.attempt_id == attempt_id,
+            DetectionSample.status == SampleStatus.NOT_COUNTED,
+        )
         .order_by(DetectionSample.sampled_at)
         .with_for_update()
     ).all()

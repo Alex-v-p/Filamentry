@@ -79,7 +79,7 @@ def _leave_out_unseen(session: Session, watch: DetectionWatch, interval_s: int) 
         return
 
     unseen_s = (watch.ended_at - watch.seen_running_at).total_seconds()
-    last_status_at = detection_unseen.last_status_at(session, watch.attempt_id)
+    last_status_at = printer.last_status_at(session, watch.attempt_id)
 
     if last_status_at is None or unseen_s <= detection_status.stale_after_s(session):
         return

@@ -29,6 +29,7 @@ def sync_printers(session: Session, specs: list[registry.PrinterSpec]) -> None:
             "provider": description.provider,
             "display_name": description.display_name,
             "simulated": description.simulated,
+            "has_recording_clock": description.has_recording_clock,
             "verified_hardware": description.verified_hardware,
             "capabilities": description.model_dump(mode="json")["capabilities"],
             "configured": True,

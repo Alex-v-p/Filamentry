@@ -36,6 +36,7 @@ BENCH_DESCRIPTION = ProviderDescription(
     display_name="Demo printer (replay)",
     verified_hardware=False,
     simulated=True,
+    has_recording_clock=True,
     capabilities=dict.fromkeys(Capability, CapabilitySupport.SUPPORTED)
     | {Capability.DEVICE_ALERTS: CapabilitySupport.UNSUPPORTED},
 )

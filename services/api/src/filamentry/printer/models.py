@@ -27,6 +27,7 @@ class Printer(IdMixin, TimestampMixin, Base):
     provider: Mapped[str]
     display_name: Mapped[str]
     simulated: Mapped[bool]
+    has_recording_clock: Mapped[bool] = mapped_column(default=False)
     verified_hardware: Mapped[bool]
     capabilities: Mapped[dict[str, Any]]
     configured: Mapped[bool] = mapped_column(default=True)
