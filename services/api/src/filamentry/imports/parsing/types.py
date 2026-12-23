@@ -25,6 +25,8 @@ class ParseLimits(BaseModel):
     max_entries: int = 10_000
     max_total_bytes: int = 4 * 1024 * 1024 * 1024
     max_xml_bytes: int = 1024 * 1024 * 1024
+    # Measured in the development container through read_file: a binary STL of 10 million triangles
+    # took 37 s and 0.7 GiB, a 3MF of 4 million took 44 s and 0.3 GiB.
     max_unique_triangles: int = 10_000_000
     max_placed_triangles: int = 30_000_000
     max_component_depth: int = 10
@@ -72,7 +74,10 @@ class ParsedObject(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    # Stays the same across re-exports: the name, plus a shape suffix when names collide.
+    # The name. A later object (in file order) with the same name and another shape gets a shape
+    # suffix, and an unnamed object is keyed by its shape. So renaming, reordering same-named
+    # objects or changing a suffixed or unnamed shape gives another key: match on name and
+    # fingerprint as well.
     key: str
     name: str | None = None
     fingerprint: str | None = None
@@ -113,7 +118,7 @@ class ParsedGeometry(BaseModel):
     unit: str | None  # "mm", "inch", ... or None: STL does not say
     triangle_count: int
     component_names: tuple[str, ...]
-    # Equal for the same shape, whatever the settings, names or plate positions are.
+    # Equal for the same triangles, whatever the settings, names or plate positions are.
     fingerprint: str
 
 

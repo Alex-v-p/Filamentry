@@ -3,16 +3,21 @@
 Transforms are 4x4 matrices for row vectors, as 3MF writes them: ``point @ matrix``.
 """
 
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
 
 from filamentry.imports.parsing.types import ParseRefused
 
-Points = NDArray[np.float64]
-Indices = NDArray[np.int64]
+Points = NDArray[np.floating[Any]]
+Indices = NDArray[np.integer[Any]]
 Matrix = NDArray[np.float64]
+
+# Work on large meshes goes block by block, so that 10 million triangles fit the memory limit.
+BLOCK_TRIANGLES = 250_000
 
 
 class TooComplex(Exception):
@@ -25,19 +30,35 @@ class Mesh:
     triangles: Indices  # (m, 3)
 
 
+def place(points: Points, matrix: Matrix) -> Points:
+    # Overflow gives infinity, which the measurement refuses.
+    with np.errstate(over="ignore", invalid="ignore"):
+        return points @ matrix[:3, :3] + matrix[3, :3]
+
+
+def corner_blocks(mesh: Mesh, matrix: Matrix) -> Iterator[Points]:
+    """The placed corners as (triangles, 3 corners, 3 axes), one bounded block at a time."""
+    for start in range(0, len(mesh.triangles), BLOCK_TRIANGLES):
+        yield place(mesh.vertices[mesh.triangles[start : start + BLOCK_TRIANGLES]], matrix)
+
+
 @dataclass(frozen=True, eq=False)
 class Instance:
     """One mesh at one place."""
 
     mesh: Mesh
-    transform: Matrix
+    local: Matrix  # relative to the build item: the component transforms
     group: int  # instances of one assembled object share it
     name: str
+    placement: Matrix = field(default_factory=lambda: np.eye(4))  # the build item's transform
+
+    @property
+    def transform(self) -> Matrix:
+        with np.errstate(over="ignore", invalid="ignore"):
+            return self.local @ self.placement
 
     def placed_vertices(self) -> Points:
-        # Overflow gives infinity, which the measurement refuses.
-        with np.errstate(over="ignore", invalid="ignore"):
-            return self.mesh.vertices @ self.transform[:3, :3] + self.transform[3, :3]
+        return place(self.mesh.vertices, self.transform)
 
 
 def damaged_mesh() -> ParseRefused:

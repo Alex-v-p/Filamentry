@@ -76,15 +76,15 @@ def build_plate(sources: PlateSources, settings: ProjectSettings, objects: Objec
     duration = entry.duration_s if entry else None
     summed = _channel_sum(channels)
 
-    if total is not None and summed is not None and _grams_differ(total, summed):
-        conflicts.append(f"The plate total is {total} g but its filaments add up to {summed} g.")
-
     if total is None:
         total = gcode.total_grams
     elif gcode.total_grams is not None and _grams_differ(total, gcode.total_grams):
         conflicts.append(
             f"The slice results say {total} g but the G-code says {gcode.total_grams} g."
         )
+
+    if total is not None and summed is not None and _grams_differ(total, summed):
+        conflicts.append(f"The plate total is {total} g but its filaments add up to {summed} g.")
 
     if duration is None:
         duration = gcode.duration_s

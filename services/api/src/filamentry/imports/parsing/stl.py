@@ -5,7 +5,13 @@ from pathlib import Path
 
 import numpy as np
 
-from filamentry.imports.parsing.scene import Mesh, TooComplex, build_mesh, damaged_mesh
+from filamentry.imports.parsing.scene import (
+    BLOCK_TRIANGLES,
+    Mesh,
+    TooComplex,
+    build_mesh,
+    damaged_mesh,
+)
 from filamentry.imports.parsing.types import ParseLimits, ParseRefused
 
 HEADER_BYTES = 84
@@ -31,10 +37,8 @@ def looks_ascii(head: bytes) -> bool:
     return text.startswith(b"solid") and b"\0" not in head and (b"facet" in head or b"end" in head)
 
 
-def _unwelded(corners: np.ndarray) -> Mesh:
-    coordinates = corners.astype(np.float64).reshape(-1)
-
-    return build_mesh(coordinates, np.arange(len(coordinates) // 3, dtype=np.int64))
+def _unwelded(coordinates: np.ndarray) -> Mesh:
+    return build_mesh(coordinates, np.arange(len(coordinates) // 3, dtype=np.int32))
 
 
 def read_binary(path: Path, triangle_count: int, limits: ParseLimits) -> Mesh:
@@ -42,13 +46,22 @@ def read_binary(path: Path, triangle_count: int, limits: ParseLimits) -> Mesh:
     if triangle_count > limits.max_unique_triangles:
         raise TooComplex
 
-    records = np.fromfile(path, dtype=_TRIANGLE, count=triangle_count, offset=HEADER_BYTES)
+    # Kept as the float32 the file holds, and read in blocks: large files have to fit in memory.
+    corners = np.empty((triangle_count, 3, 3), dtype="<f4")
 
-    return _unwelded(records["corners"])
+    with path.open("rb") as source:
+        source.seek(HEADER_BYTES)
+
+        for start in range(0, triangle_count, BLOCK_TRIANGLES):
+            count = min(BLOCK_TRIANGLES, triangle_count - start)
+            records = np.fromfile(source, dtype=_TRIANGLE, count=count)
+            corners[start : start + count] = records["corners"]
+
+    return _unwelded(corners.reshape(-1))
 
 
 def read_ascii(path: Path, limits: ParseLimits) -> Mesh:
-    coordinates = array("d")
+    coordinates = array("f")
     ended = False
 
     with path.open("rb") as source:
@@ -78,4 +91,4 @@ def read_ascii(path: Path, limits: ParseLimits) -> Mesh:
     if len(coordinates) % 9:
         raise damaged_mesh()
 
-    return _unwelded(np.frombuffer(coordinates, dtype=np.float64))
+    return _unwelded(np.frombuffer(coordinates, dtype=np.float32))

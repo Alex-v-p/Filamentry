@@ -94,7 +94,7 @@ class _PartReader:
         self.triangle_budget = triangle_budget  # one remaining count, shared by all parts
         self.current: ModelObject | None = None
         self.coordinates = array("d")
-        self.indices = array("q")
+        self.indices = array("i")
         self.metadata_name: str | None = None
         self.metadata_text: list[str] = []
         self.metadata_length = 0
@@ -124,12 +124,12 @@ class _PartReader:
             if self.indices:
                 self.current.mesh = build_mesh(
                     np.frombuffer(self.coordinates, dtype=np.float64),
-                    np.frombuffer(self.indices, dtype=np.int64),
+                    np.frombuffer(self.indices, dtype=np.int32),
                 )
 
             self.current = None
             self.coordinates = array("d")
-            self.indices = array("q")
+            self.indices = array("i")
         elif tag == "metadata" and self.metadata_name is not None:
             value = clean_text("".join(self.metadata_text), TEXT_LENGTH)
             name = self.metadata_name[:64]
@@ -221,6 +221,7 @@ def read_model(
         if part == root_part:
             references += model.items
 
-        pending.extend({reference.target[0] for reference in references})
+        # A fixed order, so that reading the same file again gives the same result.
+        pending.extend(dict.fromkeys(reference.target[0] for reference in references))
 
     return model

@@ -1,5 +1,6 @@
 """Turns a 3MF model's build items into placed meshes, after checking that they stay bounded."""
 
+from collections import Counter
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -22,8 +23,9 @@ class ObjectNames:
 @dataclass(frozen=True)
 class Assembly:
     instances: list[Instance]
-    # The object id of each build item; ``Instance.group`` indexes this list.
-    item_ids: list[str]
+    # The target and name of each build item; ``Instance.group`` indexes these lists.
+    item_keys: list[ObjectKey]
+    item_names: list[str | None]
 
 
 @dataclass(frozen=True)
@@ -94,7 +96,20 @@ def _placements(model: Model) -> list[Reference]:
     return [Reference(key, np.eye(4)) for key in model.objects if key not in children]
 
 
-def assemble(model: Model, names: ObjectNames, limits: ParseLimits) -> Assembly:
+def _item_names(
+    model: Model, names: ObjectNames, root: str, keys: list[ObjectKey]
+) -> list[str | None]:
+    """The settings name objects by bare id, which two parts may share: then only the root's."""
+    targets = Counter(object_id for _, object_id in set(keys))
+
+    return [
+        (names.objects.get(key[1]) if key[0] == root or targets[key[1]] == 1 else None)
+        or model.objects[key].name
+        for key in keys
+    ]
+
+
+def assemble(model: Model, names: ObjectNames, limits: ParseLimits, root: str) -> Assembly:
     measure = _Measure(model, limits)
     placements = _placements(model)
     sizes = [measure.of(item.target) for item in placements]
@@ -108,9 +123,12 @@ def assemble(model: Model, names: ObjectNames, limits: ParseLimits) -> Assembly:
     instances: list[Instance] = []
     used_names: dict[str, int] = {}
 
+    item_keys = [item.target for item in placements]
+    item_names = _item_names(model, names, root, item_keys)
+
     for group, item in enumerate(placements):
         root_id = item.target[1]
-        pending: list[tuple[Reference, Matrix]] = [(item, item.transform)]
+        pending: list[tuple[Reference, Matrix]] = [(item, np.eye(4))]
 
         while pending:
             reference, transform = pending.pop()
@@ -122,7 +140,7 @@ def assemble(model: Model, names: ObjectNames, limits: ParseLimits) -> Assembly:
 
             # An object of one mesh is described by the object name alone.
             if target.mesh is not None and len(target.mesh.triangles):
-                object_name = names.objects.get(root_id) or model.objects[item.target].name
+                object_name = item_names[group]
                 part_name = names.parts.get((root_id, part_id)) or target.name
                 name = _node_name(object_name, part_name, reference is item)
 
@@ -131,14 +149,14 @@ def assemble(model: Model, names: ObjectNames, limits: ParseLimits) -> Assembly:
                 if used_names[name] > 1:
                     name = f"{name} ({used_names[name]})"
 
-                instances.append(Instance(target.mesh, transform, group, name))
+                instances.append(Instance(target.mesh, transform, group, name, item.transform))
 
             pending.extend(
                 (component, component.transform @ transform)
                 for component in reversed(target.components)
             )
 
-    return Assembly(instances, [item.target[1] for item in placements])
+    return Assembly(instances, item_keys, item_names)
 
 
 def _node_name(object_name: str | None, part_name: str | None, is_whole_object: bool) -> str:

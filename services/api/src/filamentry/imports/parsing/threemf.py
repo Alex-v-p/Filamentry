@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass, field
 
 from filamentry.imports.parsing.archive import Archive
-from filamentry.imports.parsing.assembly import assemble
+from filamentry.imports.parsing.assembly import Assembly, assemble
 from filamentry.imports.parsing.config3mf import (
     MAX_PLATES,
     ModelSettings,
@@ -37,6 +37,7 @@ _METADATA_NAMES = {
     "Title": "title",
     "Designer": "designer",
     "License": "licence",
+    "LicenseTerms": "licence",  # the name in the 3MF core specification
     "Description": "description",
 }
 
@@ -55,13 +56,22 @@ class ThreeMf:
     thumbnails: list[bytes] = field(default_factory=list)
 
 
-def _relationships(archive: Archive, budget: XmlBudget) -> tuple[str, str | None]:
-    """The root model part and the package thumbnail, as named by ``_rels/.rels``."""
+THUMBNAIL_SKIPPED = ParseProblem(
+    code="thumbnail_skipped", message="The picture inside the file could not be used."
+)
+
+
+def _relationships(archive: Archive, budget: XmlBudget) -> tuple[str, str | None, bool]:
+    """The root model part and the package thumbnail, as named by ``_rels/.rels``.
+
+    The flag says that a thumbnail was named but cannot be used.
+    """
     root = None
     thumbnail = None
+    unusable = False
 
     def start(tag: str, attributes: dict[str, str]) -> None:
-        nonlocal root, thumbnail
+        nonlocal root, thumbnail, unusable
 
         if tag != "Relationship" or attributes.get("TargetMode") == "External":
             return
@@ -71,13 +81,16 @@ def _relationships(archive: Archive, budget: XmlBudget) -> tuple[str, str | None
         if kind.endswith("/3dmodel") and root is None:
             root = resolve_part("", attributes.get("Target", ""))
         elif kind.endswith("/metadata/thumbnail"):
-            thumbnail = resolve_part("", attributes.get("Target", ""))
+            try:
+                thumbnail = resolve_part("", attributes.get("Target", ""))
+            except ParseRefused:
+                unusable = True
 
     if _RELATIONSHIPS in archive:
         with archive.open(_RELATIONSHIPS) as source:
             stream_xml(source, budget, start)
 
-    return root or _DEFAULT_ROOT, thumbnail
+    return root or _DEFAULT_ROOT, thumbnail, unusable
 
 
 def _gcode_members(archive: Archive, layout: ModelSettings) -> dict[str, str]:
@@ -131,17 +144,12 @@ def _plate_sources(
     return sources
 
 
-def _items(
-    item_ids: list[str],
-    layout: ModelSettings,
-    model: Model | None,
-    groups: dict[int, GroupShape],
-) -> list[Item]:
-    object_names = {key[1]: item.name for key, item in model.objects.items()} if model else {}
-
+def _items(assembly: Assembly, groups: dict[int, GroupShape]) -> list[Item]:
     return [
-        Item(object_id, layout.names.objects.get(object_id) or object_names.get(object_id), shape)
-        for number, object_id in enumerate(item_ids)
+        Item(key[1], name, shape, target=f"{key[0]}#{key[1]}")
+        for number, (key, name) in enumerate(
+            zip(assembly.item_keys, assembly.item_names, strict=True)
+        )
         if (shape := groups.get(number)) is not None
     ]
 
@@ -187,17 +195,36 @@ def _metadata(model: Model | None) -> dict[str, str]:
     }
 
 
-def _thumbnails(archive: Archive, declared: str | None, plate_ids: list[str]) -> list[bytes]:
-    """Embedded pictures, best first. Whether one is usable is decided when it is decoded."""
+def _thumbnails(
+    archive: Archive, declared: str | None, plate_ids: list[str]
+) -> tuple[list[bytes], bool]:
+    """Embedded pictures, best first, and whether one of them could not be unpacked.
+
+    Whether a picture is usable is decided when it is decoded.
+    """
     candidates = [declared, "Auxiliaries/.thumbnails/thumbnail_middle.png"]
     candidates += [f"Metadata/plate_{plate_id}.png" for plate_id in ["1", *plate_ids[:3]]]
     pictures = []
+    skipped = False
 
     for name in dict.fromkeys(candidates):
-        if name and name in archive and (data := archive.read(name, MAX_SOURCE_BYTES)):
+        if not name or name not in archive:
+            continue
+
+        try:
+            data = archive.read(name, MAX_SOURCE_BYTES)
+        except ParseRefused as refused:
+            # The limit on the whole file still holds; a damaged picture only loses the picture.
+            if refused.code == "too_large_unpacked":
+                raise
+
+            skipped = True
+            continue
+
+        if data:
             pictures.append(data)
 
-    return pictures
+    return pictures, skipped
 
 
 def _kind(has_mesh: bool, has_slicer_data: bool, has_slices: bool) -> ImportKind:
@@ -209,16 +236,16 @@ def _kind(has_mesh: bool, has_slicer_data: bool, has_slices: bool) -> ImportKind
 
 def _read_shapes(
     archive: Archive, root: str, layout: ModelSettings, budget: XmlBudget, limits: ParseLimits
-) -> tuple[Model, list[Instance], list[str]]:
+) -> tuple[Model, Assembly, dict[int, GroupShape]]:
     model = read_model(archive, root, budget, limits.max_unique_triangles)
-    assembly = assemble(model, layout.names, limits)
+    assembly = assemble(model, layout.names, limits, root)
 
-    return model, assembly.instances, assembly.item_ids
+    return model, assembly, measure_groups(assembly.instances, model.unit)
 
 
 def read_3mf(archive: Archive, limits: ParseLimits) -> ThreeMf:
     budget = XmlBudget(limits)
-    root, declared_thumbnail = _relationships(archive, budget)
+    root, declared_thumbnail, unusable_thumbnail = _relationships(archive, budget)
     layout = read_model_settings(archive, budget)
     info = read_slice_info(archive, budget)
     found_settings = read_project_settings(archive)
@@ -230,20 +257,20 @@ def read_3mf(archive: Archive, limits: ParseLimits) -> ThreeMf:
 
     problems: list[ParseProblem] = []
     model: Model | None = None
-    instances: list[Instance] = []
-    item_ids: list[str] = []
+    assembly = Assembly([], [], [])
+    groups: dict[int, GroupShape] = {}
     too_complex = False
 
     if root in archive:
         try:
-            model, instances, item_ids = _read_shapes(archive, root, layout, budget, limits)
-        except TooComplex:
+            model, assembly, groups = _read_shapes(archive, root, layout, budget, limits)
+        except TooComplex, MemoryError:
             too_complex = True
             problems.append(TOO_COMPLEX)
 
+    instances = assembly.instances
     sources = _plate_sources(layout, info, _read_gcode_members(archive, members))
-    groups = measure_groups(instances)
-    items = _items(item_ids, layout, model, groups)
+    items = _items(assembly, groups)
 
     if too_complex:
         items = [Item(object_id, name) for object_id, name in layout.names.objects.items()]
@@ -256,6 +283,13 @@ def read_3mf(archive: Archive, limits: ParseLimits) -> ThreeMf:
     gcode = next((source.gcode for source in sources.values() if source.gcode), None)
     estimated = any(plate.total_grams or plate.duration_s for plate in plates)
     slice_nozzle = next((e.nozzle_mm for e in info.entries if e.nozzle_mm), None)
+
+    plate_ids = [plate.slicer_plate_id for plate in plates]
+    thumbnails, skipped_thumbnail = _thumbnails(archive, declared_thumbnail, plate_ids)
+    thumbnails += [s.gcode.thumbnail for s in sources.values() if s.gcode and s.gcode.thumbnail]
+
+    if unusable_thumbnail or skipped_thumbnail:
+        problems.append(THUMBNAIL_SKIPPED)
 
     parsed = ParsedFile(
         kind=_kind(
@@ -276,8 +310,5 @@ def read_3mf(archive: Archive, limits: ParseLimits) -> ThreeMf:
         metadata=_metadata(model),
         problems=tuple(problems),
     )
-
-    thumbnails = _thumbnails(archive, declared_thumbnail, [p.slicer_plate_id for p in plates])
-    thumbnails += [s.gcode.thumbnail for s in sources.values() if s.gcode and s.gcode.thumbnail]
 
     return ThreeMf(parsed, instances, thumbnails)

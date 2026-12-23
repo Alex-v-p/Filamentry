@@ -57,8 +57,9 @@ def test_same_name_with_different_shapes_gets_different_keys(tmp_path: Path) -> 
 
     keys = [item.key for item in _parse(project).objects]
 
-    assert len(set(keys)) == 2
-    assert all(key.startswith("clip#") for key in keys)
+    # The first keeps the plain name, so a later namesake does not rename an imported part.
+    assert keys[0] == "clip"
+    assert keys[1].startswith("clip#")
 
 
 def test_fingerprint_ignores_position_names_and_settings(tmp_path: Path) -> None:

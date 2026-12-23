@@ -6,6 +6,7 @@ Geometry and estimates are invented. No G-code here moves anything that exists: 
 
 import io
 import json
+import math
 import struct
 import zipfile
 from collections.abc import Mapping, Sequence
@@ -26,6 +27,60 @@ def tetrahedron(size: float) -> str:
     faces = [(0, 2, 1), (0, 1, 3), (0, 3, 2), (1, 2, 3)]
 
     return mesh(points, faces)
+
+
+def box(x: float, y: float, z: float) -> str:
+    points = [(a, b, c) for a in (0, x) for b in (0, y) for c in (0, z)]
+    faces = [
+        (0, 1, 3),
+        (0, 3, 2),
+        (4, 6, 7),
+        (4, 7, 5),
+        (0, 4, 5),
+        (0, 5, 1),
+        (2, 3, 7),
+        (2, 7, 6),
+        (0, 2, 6),
+        (0, 6, 4),
+        (1, 5, 7),
+        (1, 7, 3),
+    ]
+
+    return mesh(points, faces)
+
+
+def holed_plate(hole: float, segments: int = 128) -> str:
+    """A 100 x 100 x 20 plate with a round hole of the given diameter through its middle."""
+    angles = [2 * math.pi * n / segments for n in range(segments)]
+    inner = [(50 + hole / 2 * math.cos(a), 50 + hole / 2 * math.sin(a)) for a in angles]
+    # The point where the same ray leaves the square.
+    reach = [50 / max(abs(math.cos(a)), abs(math.sin(a))) for a in angles]
+    outer = [
+        (50 + r * math.cos(a), 50 + r * math.sin(a)) for r, a in zip(reach, angles, strict=True)
+    ]
+    points = [(x, y, z) for z in (0, 20) for ring in (inner, outer) for x, y in ring]
+    faces = []
+
+    for n in range(segments):
+        m = (n + 1) % segments
+        low_in, low_out, up_in, up_out = (ring * segments for ring in range(4))
+
+        for a, b, c, d in (
+            (up_in, up_out, up_out, up_in),
+            (low_out, low_in, low_in, low_out),
+            (low_in, up_in, up_in, low_in),
+            (up_out, low_out, low_out, up_out),
+        ):
+            faces += [(a + n, b + n, c + m), (a + n, c + m, d + m)]
+
+    return mesh(points, faces)
+
+
+def placed_model(path: Path, resources: str, items: Sequence[tuple[int, str]]) -> Path:
+    """A plain 3MF with one build item per (object id, transform)."""
+    build = "".join(f'<item objectid="{i}" transform="{t}"/>' for i, t in items)
+
+    return write_zip(path, {"3D/3dmodel.model": model_xml(resources, build)})
 
 
 def mesh(points: Sequence[tuple[object, ...]], faces: Sequence[tuple[int, ...]]) -> str:
@@ -179,7 +234,7 @@ def gcode_comments(
         lines.append("G28 ; home")
 
     lines += [
-        "; filament used [mm] = 3000.00, 1000.00",
+        "; filament used [mm] = 3000.00, 0.00",
         f"; filament used [g] = {grams}, 0.00",
         f"; total filament used [g] = {grams}",
         f"; estimated printing time (normal mode) = {time}",

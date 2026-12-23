@@ -7,9 +7,28 @@ from pathlib import Path
 
 import numpy as np
 
-from filamentry.imports.parsing.scene import Indices, Instance, Points
+from filamentry.imports.parsing.scene import Indices, Instance, Points, corner_blocks
 
 _MAX_COARSENINGS = 24
+# Triangles kept for every component before the rest of the budget is shared out by area.
+_MIN_SHARE = 64
+# Three cell numbers are packed into one 64 bit key.
+_CELL_BITS = 21
+# A box with its triangles facing out; corner n takes axis a from the upper end if bit a is set.
+_BOX_TRIANGLES = (
+    (0, 2, 3),
+    (0, 3, 1),
+    (4, 5, 7),
+    (4, 7, 6),
+    (0, 1, 5),
+    (0, 5, 4),
+    (2, 6, 7),
+    (2, 7, 3),
+    (0, 4, 6),
+    (0, 6, 2),
+    (1, 3, 7),
+    (1, 7, 5),
+)
 
 
 @dataclass(frozen=True, eq=False)
@@ -25,30 +44,135 @@ def _weld(vertices: Points, triangles: Indices) -> tuple[Points, Indices]:
     return unique, position.reshape(-1)[triangles]
 
 
-def _cluster(vertices: Points, triangles: Indices, cell: float) -> tuple[Points, Indices]:
-    """Merges all corners inside one grid cell into their average and drops collapsed triangles."""
-    cells = np.floor((vertices - vertices.min(axis=0)) / cell).astype(np.int64)
-    _, position = np.unique(cells, axis=0, return_inverse=True)
-    position = position.reshape(-1)
+def _compact(vertices: Points, triangles: Indices) -> tuple[Points, Indices]:
+    used, position = np.unique(triangles, return_inverse=True)
 
-    counts = np.bincount(position)
-    merged = np.stack(
-        [np.bincount(position, weights=vertices[:, axis]) / counts for axis in range(3)], axis=1
-    )
+    return vertices[used], position.reshape(triangles.shape)
 
-    remapped = position[triangles]
-    a, b, c = remapped.T
-    remapped = remapped[(a != b) & (b != c) & (a != c)]
-    _, first = np.unique(np.sort(remapped, axis=1), axis=0, return_index=True)
 
-    return merged, remapped[np.sort(first)]
+def _distinct(triangles: Indices) -> Indices:
+    _, first = np.unique(np.sort(triangles, axis=1), axis=0, return_index=True)
+
+    return triangles[np.sort(first)]
+
+
+def _keys(corners: Points, lower: Points, cell: float) -> np.ndarray:
+    cells = np.floor((corners - lower) / cell).astype(np.int64)
+
+    return (cells[..., 0] << 2 * _CELL_BITS) | (cells[..., 1] << _CELL_BITS) | cells[..., 2]
+
+
+def _cluster(
+    instance: Instance, lower: Points, cell: float, limit: int
+) -> tuple[Points, Indices] | None:
+    """Merges all corners inside one grid cell into their average and drops collapsed triangles.
+
+    Works block by block. None when the cells are too small to get within ``limit`` triangles.
+    """
+    keys = np.empty(0, dtype=np.int64)
+
+    for corners in corner_blocks(instance.mesh, instance.transform):
+        keys = np.union1d(keys, _keys(corners, lower, cell))
+
+        if len(keys) > 6 * limit + 1000:
+            return None
+
+    sums = np.zeros((len(keys), 3))
+    counts = np.zeros(len(keys))
+    triangles: Indices = np.empty((0, 3), dtype=np.int64)
+
+    for corners in corner_blocks(instance.mesh, instance.transform):
+        position = np.searchsorted(keys, _keys(corners, lower, cell))
+        flat = position.reshape(-1)
+
+        counts += np.bincount(flat, minlength=len(keys))
+
+        for axis in range(3):
+            weights = corners[..., axis].reshape(-1)
+            sums[:, axis] += np.bincount(flat, weights=weights, minlength=len(keys))
+
+        a, b, c = position.T
+        kept = position[(a != b) & (b != c) & (a != c)]
+        triangles = _distinct(np.concatenate([triangles, kept]))
+
+        if len(triangles) > limit:
+            return None
+
+    return _compact(sums / counts[:, None], triangles)
 
 
 def _surface_area(instance: Instance) -> float:
-    corners = instance.placed_vertices()[instance.mesh.triangles]
-    cross = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    total = 0.0
 
-    return float(np.linalg.norm(cross, axis=1).sum() / 2)
+    for corners in corner_blocks(instance.mesh, instance.transform):
+        cross = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+        total += float(np.linalg.norm(cross, axis=1).sum() / 2)
+
+    return total
+
+
+def _bounds(instance: Instance) -> tuple[Points, Points]:
+    lows, highs = zip(
+        *(
+            (corners.min(axis=(0, 1)), corners.max(axis=(0, 1)))
+            for corners in corner_blocks(instance.mesh, instance.transform)
+        ),
+        strict=True,
+    )
+
+    return np.min(lows, axis=0), np.max(highs, axis=0)
+
+
+def _box(lower: Points, upper: Points) -> tuple[Points, Indices]:
+    vertices = np.array(
+        [
+            [(upper if number >> axis & 1 else lower)[axis] for axis in range(3)]
+            for number in range(8)
+        ]
+    )
+
+    return vertices, np.array(_BOX_TRIANGLES)
+
+
+def _original(instance: Instance) -> tuple[Points, Indices]:
+    return _weld(instance.placed_vertices(), instance.mesh.triangles)
+
+
+def _outward(instance: Instance, triangles: Indices) -> Indices:
+    """A mirroring transform turns every triangle inside out, so its corner order is reversed."""
+    mirrored = np.linalg.det(instance.transform[:3, :3]) < 0
+
+    return triangles[:, ::-1] if mirrored else triangles
+
+
+def _simplified(instance: Instance, area: float, share: int) -> PreviewNode:
+    """One component within its share of triangles. It is never left out."""
+    if len(instance.mesh.triangles) <= share:
+        vertices, triangles = _original(instance)
+
+        return PreviewNode(instance.name, vertices, _outward(instance, triangles))
+
+    lower, upper = _bounds(instance)
+    finest = float((upper - lower).max()) / (2**_CELL_BITS - 2)
+    # A surface of area A on a grid of cell size c keeps roughly 2A / c² triangles.
+    cell = max((2 * area / share) ** 0.5, finest, 1e-6)
+
+    for _ in range(_MAX_COARSENINGS):
+        clustered = _cluster(instance, lower, cell, share)
+
+        if clustered is None:
+            cell *= 1.4
+            continue
+
+        vertices, triangles = clustered
+
+        if len(triangles):
+            return PreviewNode(instance.name, vertices, _outward(instance, triangles))
+
+        break
+
+    # The whole component fell into too few cells: its outline still shows that it is there.
+    return PreviewNode(instance.name, *_box(lower, upper))
 
 
 def build_preview(instances: list[Instance], max_triangles: int) -> tuple[list[PreviewNode], bool]:
@@ -56,55 +180,25 @@ def build_preview(instances: list[Instance], max_triangles: int) -> tuple[list[P
     instances = [i for i in instances if len(i.mesh.triangles)]
 
     if sum(len(i.mesh.triangles) for i in instances) <= max_triangles:
-        nodes = [
-            PreviewNode(i.name, *_weld(i.placed_vertices(), i.mesh.triangles)) for i in instances
-        ]
+        nodes = []
+
+        for instance in instances:
+            vertices, triangles = _original(instance)
+            nodes.append(PreviewNode(instance.name, vertices, _outward(instance, triangles)))
 
         return nodes, False
 
-    # A surface of area A on a grid of cell size c keeps roughly 2A / c² triangles.
-    area = sum(_surface_area(instance) for instance in instances)
-    cell = max((2 * area / max_triangles) ** 0.5, 1e-6)
+    areas = [_surface_area(instance) for instance in instances]
+    reserved = min(max_triangles // len(instances), _MIN_SHARE)
+    spare = max_triangles - reserved * len(instances)
+    total_area = sum(areas) or 1.0
 
-    for _ in range(_MAX_COARSENINGS):
-        nodes = []
-        total = 0
-
-        for instance in instances:
-            vertices, triangles = _cluster(
-                instance.placed_vertices(), instance.mesh.triangles, cell
-            )
-            total += len(triangles)
-
-            if total > max_triangles:
-                break
-
-            if len(triangles):
-                nodes.append(PreviewNode(instance.name, *_compact(vertices, triangles)))
-
-        if total <= max_triangles and nodes:
-            return nodes, True
-
-        cell *= 1.4
-
-    return _sample(instances, max_triangles), True
-
-
-def _compact(vertices: Points, triangles: Indices) -> tuple[Points, Indices]:
-    used, position = np.unique(triangles, return_inverse=True)
-
-    return vertices[used], position.reshape(triangles.shape)
-
-
-def _sample(instances: list[Instance], max_triangles: int) -> list[PreviewNode]:
-    """Last resort when clustering cannot reach the budget: keep every n-th triangle."""
-    total = sum(len(i.mesh.triangles) for i in instances)
-    step = -(-total // max(max_triangles - len(instances), 1))
-
-    return [
-        PreviewNode(i.name, *_compact(i.placed_vertices(), i.mesh.triangles[::step]))
-        for i in instances
+    nodes = [
+        _simplified(instance, area, max(reserved + int(spare * area / total_area), 1))
+        for instance, area in zip(instances, areas, strict=True)
     ]
+
+    return nodes, True
 
 
 def write_glb(path: Path, nodes: list[PreviewNode], unit: str | None, simplified: bool) -> None:

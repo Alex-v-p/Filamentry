@@ -25,7 +25,11 @@ from filamentry.imports.parsing.stl import (
     read_ascii,
     read_binary,
 )
-from filamentry.imports.parsing.threemf import TOO_COMPLEX, read_3mf
+from filamentry.imports.parsing.threemf import (
+    THUMBNAIL_SKIPPED,
+    TOO_COMPLEX,
+    read_3mf,
+)
 from filamentry.imports.parsing.thumbnail import render, save_embedded
 from filamentry.imports.parsing.types import (
     ImportKind,
@@ -138,7 +142,8 @@ def _stl(
         groups = measure_groups(instances)
         geometry = describe_geometry(instances, groups, unit=None)
         items = [Item("mesh", None, shape) for shape in groups.values()]
-    except TooComplex:
+    except TooComplex, MemoryError:
+        instances = []
         problems = (TOO_COMPLEX,)
 
     objects = group_objects(items).objects
@@ -202,13 +207,8 @@ def _with_pictures(
         if any(save_embedded(data, limits.max_thumbnail_pixels, target) for data in embedded):
             changes["thumbnail_file"] = THUMBNAIL_NAME
         else:
-            if embedded:
-                problems.append(
-                    ParseProblem(
-                        code="thumbnail_skipped",
-                        message="The picture inside the file could not be used.",
-                    )
-                )
+            if embedded and THUMBNAIL_SKIPPED not in problems:
+                problems.append(THUMBNAIL_SKIPPED)
 
             if nodes:
                 render(nodes, target)

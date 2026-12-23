@@ -112,7 +112,8 @@ def _summarise(first: str, last: str, has_commands: bool, sha256: str | None) ->
     channels = _channels(values)
     total_grams = to_positive_decimal(total)
 
-    if total_grams is None and channels:
+    # A sum that leaves a filament out would look like a complete figure.
+    if total_grams is None and all(c.grams is not None for c in channels):
         total_grams = sum((c.grams for c in channels if c.grams is not None), Decimal(0)) or None
 
     generator = _GENERATOR.search(first)
@@ -134,7 +135,10 @@ def _summarise(first: str, last: str, has_commands: bool, sha256: str | None) ->
 
 def _channels(values: dict[str, str]) -> tuple[ParsedChannel, ...]:
     """Per filament figures; slots that used nothing are left out."""
-    grams = values.get("filament used [g]", "").split(",")[:_MAX_CHANNELS]
+    if "filament used [g]" not in values:
+        return ()
+
+    grams = values["filament used [g]"].split(",")[:_MAX_CHANNELS]
     millimetres = values.get("filament used [mm]", "").split(",")
     materials = values.get("filament_type", "").split(";")
     colours = values.get("filament_colour", "").split(";")
@@ -142,11 +146,14 @@ def _channels(values: dict[str, str]) -> tuple[ParsedChannel, ...]:
 
     for index, text in enumerate(grams):
         used = to_positive_decimal(text)
+        length = to_decimal(millimetres[index]) if index < len(millimetres) else None
 
-        if used is None:
+        # A readable zero is an unused slot, unless filament was fed through it.
+        unused = to_decimal(text) == 0 and not length
+
+        if used is None and (unused or length == 0):
             continue
 
-        length = to_decimal(millimetres[index]) if index < len(millimetres) else None
         channels.append(
             ParsedChannel(
                 channel=index + 1,

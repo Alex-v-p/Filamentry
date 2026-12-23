@@ -16,6 +16,8 @@ class Item:
     object_id: str
     name: str | None
     shape: GroupShape | None = None
+    # What the id points to, when two parts of a file can share the id.
+    target: str | None = None
 
 
 @dataclass(frozen=True)
@@ -49,12 +51,17 @@ def _identity(item: Item) -> tuple[str | None, str | None]:
         return item.name, item.shape.fingerprint
 
     # Without a shape, unnamed objects can only be told apart by their id.
-    return item.name, None if item.name else item.object_id
+    return item.name, None if item.name else item.target or item.object_id
 
 
 def group_objects(items: list[Item]) -> Objects:
     identities = [_identity(item) for item in items]
-    shapes_per_name = Counter(name for name, _ in set(identities))
+    # The first shape of a name in file order keeps the plain name as its key.
+    first_shapes: dict[str, str | None] = {}
+
+    for name, shape_id in identities:
+        if name is not None:
+            first_shapes.setdefault(name, shape_id)
 
     keys: list[str] = []
     objects: dict[str, ParsedObject] = {}
@@ -63,7 +70,7 @@ def group_objects(items: list[Item]) -> Objects:
     for item, (name, shape_id) in zip(items, identities, strict=True):
         if name is None:
             key = (shape_id or item.object_id)[: _SHAPE_SUFFIX * 2]
-        elif shapes_per_name[name] > 1:
+        elif shape_id != first_shapes[name]:
             key = f"{name}#{(shape_id or item.object_id)[:_SHAPE_SUFFIX]}"
         else:
             key = name
@@ -73,6 +80,16 @@ def group_objects(items: list[Item]) -> Objects:
 
         if key not in objects:
             objects[key] = _parsed_object(key, item)
+
+    # A plate that names an id shared by several parts cannot be matched, so it stays unassigned.
+    targets: dict[str, set[str | None]] = {}
+
+    for item in items:
+        targets.setdefault(item.object_id, set()).add(item.target)
+
+    for object_id, found in targets.items():
+        if len(found) > 1:
+            del keys_by_id[object_id]
 
     return Objects(tuple(objects.values()), tuple(keys), keys_by_id)
 

@@ -1,6 +1,7 @@
 """Hostile and damaged files (H26 to H28, F6 to F16, F24)."""
 
 import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -213,17 +214,27 @@ def test_refusal_reaches_the_caller_through_the_child(tmp_path: Path) -> None:
     assert refused.value.code == "empty_file"
 
 
+_GRANDCHILD = (
+    "import pathlib, subprocess, sys, os, time;"
+    "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']);"
+    "pathlib.Path({pid_file!r}).write_text(str(child.pid));"
+)
+
+
+def _has_ended(pid: int) -> bool:
+    try:
+        status = Path(f"/proc/{pid}/stat").read_text()
+    except FileNotFoundError:
+        return True
+
+    # A zombie has ended and only waits to be collected.
+    return status.rsplit(")", 1)[1].split()[0] == "Z"
+
+
 @pytest.mark.parametrize(
     ("script", "code"),
     [
         ("import time; time.sleep(30)", "took_too_long"),
-        # A grandchild must not survive the reader: the whole group is killed.
-        (
-            "import subprocess, sys, time;"
-            "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']);"
-            "time.sleep(30)",
-            "took_too_long",
-        ),
         ("import os; os.abort()", "reader_crashed"),
         ("print('not json')", "reader_crashed"),
     ],
@@ -238,6 +249,35 @@ def test_hanging_or_crashing_reader_is_contained(
         reader.read_file(source, source.name, tmp_path / "out", ParseLimits(timeout_s=1))
 
     assert refused.value.code == code
+
+
+@pytest.mark.parametrize(
+    ("ending", "code"),
+    [
+        ("time.sleep(30)", "took_too_long"),
+        ("os.abort()", "reader_crashed"),
+        ("sys.exit(0)", "reader_crashed"),
+    ],
+)
+def test_nothing_the_reader_started_survives_it(
+    ending: str, code: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pid_file = tmp_path / "grandchild.pid"
+    _child(monkeypatch, _GRANDCHILD.format(pid_file=str(pid_file)) + ending)
+    source = samples.binary_stl(tmp_path / "part.stl")
+
+    with pytest.raises(ParseRefused) as refused:
+        reader.read_file(source, source.name, tmp_path / "out", ParseLimits(timeout_s=2))
+
+    assert refused.value.code == code
+
+    grandchild = int(pid_file.read_text())
+    deadline = time.monotonic() + 5
+
+    while not _has_ended(grandchild) and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+    assert _has_ended(grandchild)
 
 
 def test_memory_limit_applies_to_the_child(tmp_path: Path) -> None:

@@ -4,8 +4,10 @@ The child gets its own process group, a memory and CPU limit and a wall-clock ti
 with JSON only. Nothing it sends back is unpickled or executed.
 """
 
+import contextlib
 import json
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -80,13 +82,14 @@ def _run_child(job: Mapping[str, object], timeout_s: int) -> ParsedFile:
         )
 
         try:
-            process.communicate(json.dumps(job).encode(), timeout=timeout_s)
-        except subprocess.TimeoutExpired:
-            raise ParseRefused(
-                "took_too_long", "Reading this file took too long, so it was stopped."
-            ) from None
+            finished = _send_and_wait(process, json.dumps(job).encode(), timeout_s)
         finally:
             _kill_group(process)
+
+        if not finished:
+            raise ParseRefused(
+                "took_too_long", "Reading this file took too long, so it was stopped."
+            )
 
         if process.returncode == -signal.SIGXCPU:
             raise ParseRefused("took_too_long", "Reading this file took too long.")
@@ -97,10 +100,30 @@ def _run_child(job: Mapping[str, object], timeout_s: int) -> ParsedFile:
     return _decode_answer(process.returncode, answer)
 
 
+def _send_and_wait(process: subprocess.Popen[bytes], job: bytes, timeout_s: int) -> bool:
+    """Whether the reader ended in time. It is not reaped yet, so its group id stays its own."""
+    # A reader that died at once is judged by its exit code.
+    if process.stdin is not None:
+        with contextlib.suppress(BrokenPipeError):
+            process.stdin.write(job)
+            process.stdin.close()
+
+    descriptor = os.pidfd_open(process.pid)
+
+    try:
+        ended, _, _ = select.select([descriptor], [], [], timeout_s)
+    finally:
+        os.close(descriptor)
+
+    return bool(ended)
+
+
 def _kill_group(process: subprocess.Popen[bytes]) -> None:
-    if process.poll() is None:
+    """Ends the reader and whatever it started, also after it has exited or crashed."""
+    with contextlib.suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGKILL)
-        process.wait()
+
+    process.wait()
 
 
 def _decode_answer(return_code: int, answer: bytes) -> ParsedFile:
