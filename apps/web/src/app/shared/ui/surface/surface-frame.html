@@ -1,0 +1,110 @@
+<div
+  [class]="boxClass()"
+  [attr.role]="isDialog() ? 'dialog' : null"
+  [attr.aria-modal]="isDialog() && isModal() ? 'true' : null"
+  [attr.aria-labelledby]="isDialog() ? titleId : null"
+  [attr.data-surface-title-first]="titleFirst() ? '' : null"
+>
+  @if (form() === 'page') {
+    <header class="ph-top min-[600px]:pl-6">
+      <button
+        type="button"
+        class="btn icon quiet -ml-3"
+        aria-label="Back"
+        (click)="surface.requestClose()"
+      >
+        <app-icon name="left" />
+      </button>
+
+      <h1 class="t3 grow" tabindex="-1" data-surface-title [id]="titleId">{{ surface.title }}</h1>
+    </header>
+  }
+
+  <div [class]="bodyClass()" (focusin)="rememberField($event)">
+    @if (isDialog() && form() !== 'page') {
+      <div class="row sp">
+        <h2 tabindex="-1" data-surface-title [class]="titleClass()" [id]="titleId">
+          {{ surface.title }}
+        </h2>
+
+        @if (hasCloseButton()) {
+          <button
+            type="button"
+            class="btn icon quiet flex-none"
+            aria-label="Close"
+            (click)="surface.requestClose()"
+          >
+            <app-icon name="x" />
+          </button>
+        }
+      </div>
+    }
+
+    <div class="contents" data-surface-content>
+      <ng-content />
+    </div>
+  </div>
+
+  @if (hasButtons()) {
+    <div data-surface-buttons [class]="buttonsClass()">
+      @if (shownProblem(); as problem) {
+        <div class="w-full" role="alert">
+          @if (form() === 'popover') {
+            <p class="err-t">
+              <app-icon name="warn" [size]="16" />
+              <span>{{ problem.title }}. {{ problem.text }}</span>
+            </p>
+          } @else {
+            <div class="note bad">
+              <app-icon name="warn" class="mt-0.5 text-bad" />
+
+              <div class="grow">
+                <p class="b">{{ problem.title }}</p>
+
+                @if (problem.text) {
+                  <p class="s">{{ problem.text }}</p>
+                }
+              </div>
+            </div>
+          }
+        </div>
+      }
+
+      <ng-content select="[surfaceNote]" />
+
+      @if (isAsking()) {
+        <p class="b w-full">{{ unsaved() }}</p>
+
+        <button type="button" class="btn pri grow" data-surface-keep (click)="keepEditing()">
+          Keep editing
+        </button>
+
+        <button type="button" class="btn" (click)="discard()">Discard</button>
+      } @else {
+        @if (!isMainFirst()) {
+          <div class="contents">
+            <ng-container [ngTemplateOutlet]="otherButtons" />
+          </div>
+        }
+
+        <div
+          data-surface-main
+          [class]="isStacked() || isMainWide() ? 'flex flex-col' : 'contents'"
+          [class.grow]="isMainWide() && !isStacked()"
+        >
+          <ng-content select="[surfaceMain]" />
+        </div>
+
+        @if (isMainFirst()) {
+          <div class="contents">
+            <ng-container [ngTemplateOutlet]="otherButtons" />
+          </div>
+        }
+      }
+    </div>
+  }
+</div>
+
+<ng-template #otherButtons>
+  <ng-content select="[surfaceOther]" />
+</ng-template>
