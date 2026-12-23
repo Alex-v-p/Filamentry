@@ -15,13 +15,15 @@ from filamentry.library.models import FitRecord, Model, Part, PrintRecord, Revis
 
 @dataclass(frozen=True)
 class CopyCounts:
-    """Copies of real prints. A total is None when some print was not checked."""
+    """Copies of real prints. A total is None when some print is not checked or not known."""
 
     good: int | None
     failed: int | None
     confirmed_good: int
     confirmed_failed: int
     prints_without_counts: int
+    # Prints of the model with something unknown on the plate: it may have been this revision.
+    prints_with_unknown_contents: int
     simulated_prints: int  # shown in the print list, counted nowhere else
 
 
@@ -30,6 +32,8 @@ class RevisionStanding:
     revision: Revision
     fit_records: list[FitRecord] = field(default_factory=list)  # oldest first
     prints: list[PrintRecord] = field(default_factory=list)  # oldest first, undated first
+    # Those of the whole model, see ``load_unknown_contents``.
+    unknown_contents: Sequence[PrintRecord] = ()
 
     @property
     def fit(self) -> FitResult:
@@ -63,15 +67,17 @@ class RevisionStanding:
         failed = [record.copies_failed for record in prints]
         confirmed_good = sum(count for count in good if count is not None)
         confirmed_failed = sum(count for count in failed if count is not None)
+        unknown_prints = sum(not record.simulated for record in self.unknown_contents)
 
         return CopyCounts(
-            good=None if None in good else confirmed_good,
-            failed=None if None in failed else confirmed_failed,
+            good=None if unknown_prints or None in good else confirmed_good,
+            failed=None if unknown_prints or None in failed else confirmed_failed,
             confirmed_good=confirmed_good,
             confirmed_failed=confirmed_failed,
             prints_without_counts=sum(
                 record.copies_good is None or record.copies_failed is None for record in prints
             ),
+            prints_with_unknown_contents=unknown_prints,
             simulated_prints=len(self.prints) - len(prints),
         )
 
@@ -129,6 +135,22 @@ def revision_ref(model: Model, part: Part, revision: Revision) -> RevisionRef:
     )
 
 
+def load_unknown_contents(
+    session: Session, model_ids: Sequence[UUID]
+) -> dict[UUID, list[PrintRecord]]:
+    """Prints of each model with something unknown on the plate; oldest first, undated first."""
+    by_model: dict[UUID, list[PrintRecord]] = defaultdict(list)
+
+    for record in session.scalars(
+        select(PrintRecord)
+        .where(PrintRecord.model_id.in_(model_ids), PrintRecord.revision_id.is_(None))
+        .order_by(PrintRecord.finished_at.asc().nulls_first(), PrintRecord.id)
+    ):
+        by_model[record.model_id].append(record)
+
+    return by_model
+
+
 def load_standings(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, list[PartStanding]]:
     """The parts in use of each model, with their revisions, verdicts and prints."""
     parts = session.scalars(
@@ -142,7 +164,14 @@ def load_standings(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, li
         .where(Revision.part_id.in_(by_part))
         .order_by(Revision.created_at, Revision.id)
     ).all()
-    by_revision = {revision.id: RevisionStanding(revision) for revision in revisions}
+    unknown_contents = load_unknown_contents(session, model_ids)
+    by_revision = {
+        revision.id: RevisionStanding(
+            revision,
+            unknown_contents=unknown_contents.get(by_part[revision.part_id].part.model_id, ()),
+        )
+        for revision in revisions
+    }
 
     for revision in revisions:
         by_part[revision.part_id].revisions.append(by_revision[revision.id])
@@ -159,7 +188,8 @@ def load_standings(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, li
         .where(PrintRecord.revision_id.in_(by_revision))
         .order_by(PrintRecord.finished_at.asc().nulls_first(), PrintRecord.id)
     ):
-        by_revision[print_record.revision_id].prints.append(print_record)
+        if print_record.revision_id is not None:
+            by_revision[print_record.revision_id].prints.append(print_record)
 
     by_model: dict[UUID, list[PartStanding]] = defaultdict(list)
 

@@ -80,7 +80,11 @@ def _searchable_texts(session: Session, model: Model) -> Iterator[tuple[str, str
 
     prints = session.scalars(
         select(PrintRecord)
-        .where(PrintRecord.revision_id.in_(revision_ids), PrintRecord.simulated.is_(False))
+        .where(
+            PrintRecord.model_id == model.id,
+            or_(PrintRecord.revision_id.is_(None), PrintRecord.revision_id.in_(revision_ids)),
+            PrintRecord.simulated.is_(False),
+        )
         .order_by(PrintRecord.finished_at.desc().nulls_last(), PrintRecord.id.desc())
     ).all()
 

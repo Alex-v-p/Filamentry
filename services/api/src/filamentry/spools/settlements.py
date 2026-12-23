@@ -20,15 +20,8 @@ from filamentry.core.quantities import format_decimal
 from filamentry.core.signals import Provenance
 from filamentry.spools import run_outcomes
 from filamentry.spools.administration import EntryKind
-from filamentry.spools.attempts import active_lines, entries_of, is_complete, lock_attempt
-from filamentry.spools.balance import is_contained
-from filamentry.spools.contracts import (
-    LineEffect,
-    SettledLine,
-    Settlement,
-    SettlementResult,
-    UsageLine,
-)
+from filamentry.spools.attempts import active_lines, entries_of, lock_attempt
+from filamentry.spools.contracts import Settlement, SettlementResult, UsageLine
 from filamentry.spools.inputs import grams_text, not_negative_grams
 from filamentry.spools.models import (
     AttemptUsage,
@@ -40,6 +33,7 @@ from filamentry.spools.models import (
 )
 from filamentry.spools.placement import place_usage
 from filamentry.spools.run_links import close_run, link
+from filamentry.spools.settlement_result import describe_settlement
 from filamentry.spools.stock import latest_readings, load_books, lock_spools, mark_stock_changed
 
 
@@ -79,7 +73,7 @@ def settle_attempt(session: Session, actor: Actor, settlement: Settlement) -> Se
             operation=settle_once,
         )
 
-    return _describe(session, settlement.attempt_id, changed)
+    return describe_settlement(session, settlement.attempt_id, changed)
 
 
 def _check_lines(lines: Sequence[UsageLine]) -> None:
@@ -129,7 +123,7 @@ def _settle(session: Session, actor: Actor, settlement: Settlement) -> bool:
     current = active_lines(session, attempt.attempt_id)
     is_first = attempt.settlement_number == 0
 
-    if not is_first and _is_repeat(current, settlement):
+    if not is_first and {_as_usage(line) for line in current} == set(settlement.lines):
         # The same usage, but the owner now also said which planned run it was.
         if linked_now:
             close_run(session, attempt, record_event=True)
@@ -168,7 +162,7 @@ def _settle(session: Session, actor: Actor, settlement: Settlement) -> bool:
         mark_stock_changed(session, touched)
         close_run(session, attempt, record_event=False)
 
-    _record_settlement(session, actor, attempt, spools)
+    _record_settlement(session, actor, attempt, spools, settlement.label)
 
     return True
 
@@ -203,20 +197,6 @@ def _check_correction(attempt: AttemptUsage, settlement: Settlement) -> None:
             "A simulated print cannot become a real one, or the other way around.",
             code="simulation_mismatch",
         )
-
-
-def _is_repeat(current: Sequence[SettlementLine], settlement: Settlement) -> bool:
-    """Whether the attempt already has this usage.
-
-    Confirming the same grams again, from an estimate on one device and typed on another, is a
-    repeat. A correction compares everything, so it can turn an estimate into a confirmed amount.
-    """
-    if settlement.corrects is not None:
-        return {_as_usage(line) for line in current} == set(settlement.lines)
-
-    return {(line.spool_id, line.channel, line.grams) for line in current} == {
-        (line.spool_id, line.channel, line.grams) for line in settlement.lines
-    }
 
 
 def _unchanged_lines(current: Sequence[SettlementLine], wanted: Sequence[UsageLine]) -> set[UUID]:
@@ -307,7 +287,11 @@ def _measured_at(reading: WeighIn | None) -> datetime | None:
 
 
 def _record_settlement(
-    session: Session, actor: Actor, attempt: AttemptUsage, spools: dict[UUID, Spool]
+    session: Session,
+    actor: Actor,
+    attempt: AttemptUsage,
+    spools: dict[UUID, Spool],
+    label: str | None,
 ) -> None:
     """One event per settlement, whatever the number of spools."""
     parts = []
@@ -333,6 +317,7 @@ def _record_settlement(
             action=action,
             target_type="attempt",
             target_id=attempt.attempt_id,
+            target_label=label,
             summary=f"{prefix}: {', '.join(parts)}.",
             changes={
                 "settlement_number": {"from": number - 1 or None, "to": number},
@@ -352,58 +337,3 @@ def _record_settlement(
 
 def _label(session: Session, spool_id: UUID) -> str:
     return session.get_one(Spool, spool_id).label
-
-
-# --- Result -------------------------------------------------------------------------------------
-
-
-def _describe(session: Session, attempt_id: UUID, changed: bool) -> SettlementResult:
-    attempt = session.get_one(AttemptUsage, attempt_id)
-    lines = active_lines(session, attempt_id)
-    spool_ids = {line.spool_id for line in lines if line.spool_id is not None}
-    books = load_books(session, spool_ids)
-    entries = entries_of(session, {line.id for line in lines})
-    described = []
-
-    for line in lines:
-        book = None if line.spool_id is None else books[line.spool_id]
-        reading = None if book is None else book.reading
-        occurred = [entry.occurred_at for entry in entries if entry.settlement_line_id == line.id]
-        described.append(
-            SettledLine(
-                spool_id=line.spool_id,
-                channel=line.channel,
-                grams=line.grams,
-                effect=_effect(attempt, line, occurred, reading),
-                net_g=None if book is None else book.balance.net_g,
-            )
-        )
-
-    return SettlementResult(
-        number=attempt.settlement_number,
-        changed=changed,
-        complete=is_complete(lines),
-        lines=tuple(described),
-    )
-
-
-def _effect(
-    attempt: AttemptUsage,
-    line: SettlementLine,
-    occurred: Sequence[datetime],
-    reading: WeighIn | None,
-) -> LineEffect:
-    if attempt.simulated:
-        return LineEffect.HISTORY_ONLY
-    if line.grams is None:
-        return LineEffect.UNKNOWN_GRAMS
-    if line.spool_id is None:
-        return LineEffect.HISTORY_ONLY
-
-    assert attempt.effective_at is not None  # noqa: S101 - set at the first settlement
-    took_effect_at = max(occurred, default=attempt.effective_at)
-
-    if is_contained(took_effect_at, reading):
-        return LineEffect.ALREADY_WEIGHED
-
-    return LineEffect.DEDUCTED

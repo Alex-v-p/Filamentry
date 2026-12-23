@@ -17,9 +17,9 @@ from filamentry.library.contracts import (
 from filamentry.library.files import file_facts
 from filamentry.library.indexing import VISIBLE_TAG_STATES
 from filamentry.library.models import FileFacts, ModelFile, SourceLink, Tag
-from filamentry.library.prints import imported_print, print_fact
+from filamentry.library.prints import imported_print, print_fact, unknown_contents_print
 from filamentry.library.records import get_model
-from filamentry.library.standings import load_standings, revision_ref
+from filamentry.library.standings import load_standings, load_unknown_contents, revision_ref
 
 
 def _geometry(facts: FileFacts) -> GeometryFacts | None:
@@ -121,4 +121,8 @@ def model_context(session: Session, model_id: UUID) -> ModelContext:
         aliases=tuple(alias_labels(session, model.id)),
         collections=tuple(collection_names(session, model.id)),
         parts=tuple(parts),
+        prints_with_unknown_contents=tuple(
+            unknown_contents_print(record)
+            for record in load_unknown_contents(session, [model.id]).get(model.id, [])
+        ),
     )

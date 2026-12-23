@@ -17,7 +17,7 @@ from filamentry.spools.catalogue import (
 )
 from filamentry.spools.ledger import adjust_spool, explain_balance, spool_ledger
 from filamentry.spools.reservations import replace_reservations, reservations_for_runs
-from filamentry.spools.run_links import link_run, unlink_run
+from filamentry.spools.run_links import link_run, lock_for_settlements, unlink_run
 from filamentry.spools.run_outcomes import await_settlement
 from filamentry.spools.settlements import settle_attempt
 from filamentry.spools.slots import assign_slot, clear_slot, slots_at
@@ -40,6 +40,7 @@ __all__ = [
     "get_spool",
     "link_run",
     "list_stock",
+    "lock_for_settlements",
     "low_stock",
     "preview_reading",
     "preview_tare_correction",

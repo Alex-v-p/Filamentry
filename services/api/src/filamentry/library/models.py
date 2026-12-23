@@ -98,13 +98,25 @@ class FitRecord(IdMixin, CreatedMixin, Base):
 
 
 class PrintRecord(IdMixin, TimestampMixin, Base):
-    """What the printer module (or an import) reported about one finished print of a revision."""
+    """What the printer module (or an import) reported about one finished print of a revision.
+
+    Without a revision: something of this model was printed, but nobody knows which parts.
+    """
 
     __tablename__ = "library_prints"
-    __table_args__ = (UniqueConstraint("attempt_id", "revision_id"),)
+    __table_args__ = (
+        UniqueConstraint("attempt_id", "revision_id"),
+        Index(
+            "uq_library_prints_unknown_contents",
+            "attempt_id",
+            unique=True,
+            postgresql_where=text("revision_id IS NULL"),
+        ),
+    )
 
     attempt_id: Mapped[UUID | None]
-    revision_id: Mapped[UUID] = mapped_column(ForeignKey("library_revisions.id"), index=True)
+    model_id: Mapped[UUID] = mapped_column(ForeignKey("library_models.id"), index=True)
+    revision_id: Mapped[UUID | None] = mapped_column(ForeignKey("library_revisions.id"), index=True)
     outcome: Mapped[str]
     copies: Mapped[int | None]
     copies_good: Mapped[int | None]

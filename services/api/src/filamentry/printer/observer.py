@@ -13,8 +13,9 @@ from filamentry.core.database import unit_of_work
 from filamentry.core.ids import new_id
 from filamentry.core.settings import get_settings
 from filamentry.printer import ingest, registry, signals
+from filamentry.printer.bounded_http import AnswerTooLarge
 from filamentry.printer.config import get_printer_settings
-from filamentry.printer.contracts import PrinterObserver
+from filamentry.printer.contracts import PrinterObserver, ProviderDataError
 from filamentry.printer.models import Printer
 
 logger = logging.getLogger(__name__)
@@ -69,7 +70,10 @@ def _safe_message(error: Exception) -> str:
     if isinstance(error, httpx.HTTPError):
         return "The printer could not be reached."
 
-    if isinstance(error, ValueError) or type(error).__name__ == "ProviderDataError":
+    if isinstance(error, AnswerTooLarge):
+        return "The printer sent more data than the app accepts."
+
+    if isinstance(error, ValueError | ProviderDataError):
         return "The printer answered in a format the app does not understand."
 
     return "Observing the printer failed."
@@ -77,11 +81,7 @@ def _safe_message(error: Exception) -> str:
 
 def _is_answer(error: Exception) -> bool:
     """The printer said something: an error status, or something the app cannot read."""
-    understood_nothing = (
-        isinstance(error, ValueError) or type(error).__name__ == "ProviderDataError"
-    )
-
-    return understood_nothing or isinstance(error, httpx.HTTPStatusError)
+    return isinstance(error, ValueError | ProviderDataError | httpx.HTTPStatusError)
 
 
 def _look(connection: PrinterObserver, *, telemetry: bool, camera: bool) -> ingest.Look:

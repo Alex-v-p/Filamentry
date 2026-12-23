@@ -95,17 +95,18 @@ def test_a4_a6_the_same_usage_again_changes_nothing(
     assert count_events(session, "ledger.consumed") == 1
 
 
-def test_a6_an_accepted_estimate_and_the_same_typed_amount_count_once(
+def test_an_estimate_becomes_a_typed_amount_only_as_a_correction(
     session: Session, black_b: UUID
 ) -> None:
     attempt_id = uuid4()
     settle(session, attempt_id, [used(black_b, 44, provenance=Provenance.SLICER)])
-    repeated = settle(session, attempt_id, [used(black_b, 44)])
 
-    assert (repeated.number, repeated.changed) == (1, False)
+    with pytest.raises(ConflictError) as refused:
+        settle(session, attempt_id, [used(black_b, 44)])
+
+    assert refused.value.code == "already_settled"
     assert stock_of(session, black_b).estimated_since_g == 44
 
-    # Said as a correction, the same grams do become a confirmed amount.
     corrected = settle(session, attempt_id, [used(black_b, 44)], corrects=1)
 
     assert (corrected.number, corrected.changed) == (2, True)

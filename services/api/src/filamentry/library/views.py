@@ -50,6 +50,7 @@ from filamentry.library.standings import (
     PartStanding,
     RevisionStanding,
     load_standings,
+    load_unknown_contents,
     model_is_proven,
 )
 
@@ -128,6 +129,7 @@ def summaries(
         model.id: model for model in session.scalars(select(Model).where(Model.id.in_(model_ids)))
     }
     standings = load_standings(session, model_ids)
+    unknown_contents = load_unknown_contents(session, model_ids)
     references = _references(session, model_ids)
     facts = file_facts(
         session, [ref.stored_file_id for refs in references.values() for ref in refs]
@@ -161,9 +163,13 @@ def summaries(
         files = references.get(model_id, [])
         pictured = _preferred_files(files, parts)
         sizes = [size for ref in pictured if (size := _size(facts.get(ref.stored_file_id)))]
+        unknown_prints = [
+            record for record in unknown_contents.get(model_id, []) if not record.simulated
+        ]
         prints = [
             record for part in parts for item in part.revisions for record in item.real_prints
         ]
+        prints += unknown_prints
         # Undated history counts as the oldest.
         latest = max(
             prints,
@@ -200,7 +206,9 @@ def summaries(
                 preview_file_id=pictured[0].stored_file_id if pictured else None,
                 has_files=bool(files),
                 link_only=not files and model.id in linked,
-                print_count=len(prints),
+                # One print can have several records: one per part on its plate.
+                print_count=len({record.attempt_id or record.id for record in prints}),
+                prints_with_unknown_contents=len(unknown_prints),
                 last_print=print_out(latest) if latest else None,
                 matched=matched.get(model.id, {}),
                 added_at=model.created_at,
@@ -346,6 +354,10 @@ def model_detail(session: Session, model_id: UUID) -> ModelDetail:
         ],
         archived_parts=_archived_parts(session, model.id),
         files=[file for file in files if file.revision_id is None],
+        prints_with_unknown_contents=[
+            print_out(record)
+            for record in load_unknown_contents(session, [model.id]).get(model.id, [])
+        ],
         same_file_as=_same_file_elsewhere(session, model.id, references),
         added_at=model.created_at,
     )

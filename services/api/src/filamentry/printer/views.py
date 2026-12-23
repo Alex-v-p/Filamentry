@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from filamentry.core.signals import Reading, SignalState
 from filamentry.imports import service as imports
 from filamentry.library import service as library
-from filamentry.printer import completion, matching, merging, service, signals, tracking
+from filamentry.printer import completion, estimates, matching, merging, service, signals, tracking
 from filamentry.printer.config import PrinterSettings, get_printer_settings
 from filamentry.printer.contents import contents_of
 from filamentry.printer.contracts import (
@@ -232,6 +232,7 @@ def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
                 if match
                 else None,
                 contents=content_views,
+                contents_known=attempt.contents_known,
                 usage_confirmed=attempt.usage_confirmed,
                 settlement_complete=attempt.settlement_complete,
                 settlement_number=attempt.settlement_number,
@@ -239,7 +240,7 @@ def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
                 history_grams=attempt.history_grams,
                 suggested_lines=[
                     SuggestedLineView.model_validate(line)
-                    for line in completion.suggestion(session, attempt)
+                    for line in estimates.suggestion(session, attempt)
                 ]
                 if open_usage
                 else [],
