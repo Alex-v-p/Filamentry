@@ -10,15 +10,10 @@ from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor
 from filamentry.core.errors import InvalidInputError
 from filamentry.imports import parts, plates, slice_contents
+from filamentry.imports.grouping import Confidence, ObjectGroup, PartChange, name_key
 from filamentry.imports.models import ProjectObject, SlicerProject
 from filamentry.imports.objects import object_rows, refresh_plate
-from filamentry.imports.parts import (
-    Confidence,
-    ObjectGroup,
-    PartChange,
-    add_first_revision,
-    revision_for_part,
-)
+from filamentry.imports.parts import add_first_revision, revision_for_part
 from filamentry.library import service as library
 from filamentry.library.contracts import NewPart, PartInfo, PartKind, RevisionRef
 
@@ -118,6 +113,10 @@ def _revision_of_group(
             return rules.new_revisions[part.part_id]
 
         if group.change is PartChange.SAME or rules.accept_changed:
+            # A new name for a known shape may be another part, so the owner says.
+            if group.confidence is Confidence.UNSURE and not rules.accept_changed:
+                return None
+
             if group.existing_revision_id:
                 return group.existing_revision_id
 
@@ -253,7 +252,7 @@ def _looks_the_same(first: ProjectObject, second: ProjectObject) -> bool:
     if first.fingerprint and second.fingerprint:
         return first.fingerprint == second.fingerprint
 
-    return parts.name_key(first.name) == parts.name_key(second.name)
+    return name_key(first.name) == name_key(second.name)
 
 
 def _holds_others(

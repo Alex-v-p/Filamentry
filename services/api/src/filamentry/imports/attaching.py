@@ -13,6 +13,7 @@ from filamentry.core.errors import NotFoundError
 from filamentry.core.signals import Provenance
 from filamentry.imports import parts, plates
 from filamentry.imports.contracts import ImportStatus, PlateContent
+from filamentry.imports.grouping import ObjectGroup, group_objects
 from filamentry.imports.linking import LinkRules, Links, link_groups
 from filamentry.imports.models import (
     ImportRecord,
@@ -77,7 +78,7 @@ def attach(
     rules = rules or LinkRules(revision_id=record.target_revision_id)
     seen = file_objects(parsed, record.file_name)
     project_id = project.id if project else None
-    groups = parts.match_existing(session, model_id, parts.group_objects(seen), project_id)
+    groups = parts.match_existing(session, model_id, group_objects(seen), project_id)
     project_revision_id = project.revision_id if project else None
     links = link_groups(session, actor, model_id, groups, rules, project_revision_id)
 
@@ -167,7 +168,7 @@ def _note_parts_not_in_file(
     record: ImportRecord,
     parsed: ParsedFile,
     model_id: UUID,
-    groups: list[parts.ObjectGroup],
+    groups: list[ObjectGroup],
 ) -> None:
     """A difference worth showing for a later import. It removes nothing."""
     if parsed.geometry is None or not groups or record.target_revision_id is not None:

@@ -17,6 +17,7 @@ from filamentry.imports.attaching import (
     revision_ref,
 )
 from filamentry.imports.contracts import ImportTargetKind
+from filamentry.imports.grouping import PartChange, group_objects
 from filamentry.imports.linking import LinkRules
 from filamentry.imports.matching import project_candidates
 from filamentry.imports.models import ImportRecord, Plate, SlicerProject
@@ -120,11 +121,11 @@ def _file_on_model(
     groups = parts.match_existing(
         session,
         model_id,
-        parts.group_objects(file_objects(parsed, record.file_name)),
+        group_objects(file_objects(parsed, record.file_name)),
         project.id if project else None,
     )
     known = [group for group in groups if group.existing_part_id]
-    changed = [group for group in groups if group.change is parts.PartChange.CHANGED_SHAPE]
+    changed = [group for group in groups if group.change is PartChange.CHANGED_SHAPE]
 
     # Every object we recognise is unchanged: a re-slice or a smaller project of known parts.
     if known and not changed and all(group.matched_by_shape for group in known):

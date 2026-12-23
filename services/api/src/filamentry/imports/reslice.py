@@ -9,7 +9,8 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from filamentry.imports import parts, plates
+from filamentry.imports import plates
+from filamentry.imports.grouping import name_key
 from filamentry.imports.models import Plate, ProjectObject, SlicerProject
 from filamentry.imports.objects import file_objects, object_rows, objects_on_plate
 from filamentry.imports.parsing.types import ParsedFile, ParsedPlate
@@ -126,7 +127,7 @@ def _corresponds(
 
 
 def _placed(name: str, fingerprint: str | None, copies: int) -> Placed:
-    identities = {("name", parts.name_key(name))}
+    identities = {("name", name_key(name))}
 
     if fingerprint:
         identities.add(("shape", fingerprint))

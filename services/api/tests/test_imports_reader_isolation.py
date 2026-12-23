@@ -9,14 +9,19 @@ environments are ever looked at.
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 import filamentry
+from filamentry.imports.parsing import isolation, reader
 
 MARKER = "FILAMENTRY_SYNTHETIC_SECRET=synthetic-marker"
 
 PROBE = """
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 from filamentry.imports.parsing import child
 from filamentry.imports.parsing.types import ParseRefused
@@ -42,6 +47,7 @@ child.run(probe)
 WORKER = """
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 from filamentry.imports.parsing import reader
 from filamentry.imports.parsing.types import ParseRefused
@@ -79,3 +85,24 @@ def test_the_reader_cannot_read_the_environment_of_other_processes(tmp_path: Pat
         neighbour.wait()
 
     assert worker.stdout.strip() == "probe nothing"
+
+
+def test_a_host_without_landlock_is_logged_once(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(isolation, "landlock_is_available", lambda: False)
+    reader._warn_once_without_sandbox.cache_clear()
+
+    reader._warn_once_without_sandbox()
+    reader._warn_once_without_sandbox()
+    reader._warn_once_without_sandbox.cache_clear()
+
+    assert [record.levelname for record in caplog.records] == ["WARNING"]
+
+
+def test_a_protection_that_fails_is_not_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+    refusing = SimpleNamespace(prctl=lambda *_: -1)
+    monkeypatch.setattr(isolation, "_libc", lambda: refusing)
+
+    with pytest.raises(OSError, match="PR_SET_DUMPABLE"):
+        isolation.hide_this_process()

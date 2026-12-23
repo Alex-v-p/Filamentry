@@ -5,25 +5,33 @@ with JSON only. Nothing it sends back is unpickled or executed.
 """
 
 import contextlib
+import functools
 import json
+import logging
 import os
 import select
+import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Mapping
 from pathlib import Path
 
 import filamentry
-from filamentry.imports.parsing.isolation import hide_this_process
+from filamentry.core.jobs import LEASE
+from filamentry.imports.parsing import isolation
 from filamentry.imports.parsing.types import ParsedFile, ParseLimits, ParseRefused
+
+logger = logging.getLogger(__name__)
 
 PREVIEW_NAME = "preview.glb"
 THUMBNAIL_NAME = "thumbnail.webp"
 
 # Far more than a result with every text field at its cap needs.
 _MAX_ANSWER_BYTES = 64 * 1024 * 1024
+_WORKING_PREFIX = ".reading-"
 
 
 def read_file(
@@ -38,7 +46,7 @@ def read_file(
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # The reader writes aside, so a failed or repeated read never damages files already in use.
-    with tempfile.TemporaryDirectory(dir=output_dir, prefix=".reading-") as working_dir:
+    with tempfile.TemporaryDirectory(dir=output_dir, prefix=_WORKING_PREFIX) as working_dir:
         job = {
             "path": str(path.resolve()),
             "original_name": original_name,
@@ -46,19 +54,49 @@ def read_file(
             "limits": limits.model_dump(),
         }
         parsed = _run_child(job, limits.timeout_s)
-        _publish(Path(working_dir), output_dir)
+        published = _publish(Path(working_dir), output_dir)
 
-    return parsed
+    # The answer comes from the reader of an untrusted file, so it cannot name other files.
+    return parsed.model_copy(
+        update={
+            "preview_file": PREVIEW_NAME if PREVIEW_NAME in published else None,
+            "thumbnail_file": THUMBNAIL_NAME if THUMBNAIL_NAME in published else None,
+        }
+    )
 
 
-def _publish(working_dir: Path, output_dir: Path) -> None:
-    """Moves the derived files into place, each in one step."""
+def _publish(working_dir: Path, output_dir: Path) -> set[str]:
+    """Moves the derived files into place, each in one step, and says which there were."""
+    published = set()
+
     for name in (PREVIEW_NAME, THUMBNAIL_NAME):
         made = working_dir / name
 
         # A link could point anywhere, and the app serves what stands here.
         if made.is_file() and not made.is_symlink():
             made.replace(output_dir / name)
+            published.add(name)
+
+    return published
+
+
+def remove_abandoned_folders(imports_dir: Path) -> None:
+    """Working folders that a killed worker left behind. No read lasts as long as a job lease."""
+    oldest_in_use = time.time() - LEASE.total_seconds()
+
+    for folder in imports_dir.glob(f"*/{_WORKING_PREFIX}*"):
+        with contextlib.suppress(FileNotFoundError):
+            if folder.stat().st_mtime < oldest_in_use:
+                shutil.rmtree(folder)
+
+
+@functools.cache
+def _warn_once_without_sandbox() -> None:
+    if not isolation.landlock_is_available():
+        logger.warning(
+            "Landlock is not available on this host, so the file reader can read the "
+            "environment of other processes of its user, such as the health check."
+        )
 
 
 def _child_command() -> list[str]:
@@ -80,7 +118,8 @@ def _child_environment() -> dict[str, str]:
 
 def _run_child(job: Mapping[str, object], timeout_s: int) -> ParsedFile:
     # Before the reader exists, so it never sees a worker it could read.
-    hide_this_process()
+    isolation.hide_this_process()
+    _warn_once_without_sandbox()
 
     with tempfile.TemporaryFile() as answer_file:
         process = subprocess.Popen(  # noqa: S603 - fixed command, the job travels on stdin

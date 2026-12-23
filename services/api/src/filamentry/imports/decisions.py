@@ -16,6 +16,7 @@ from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
 from filamentry.imports import filing, manual, parts, plate_choice, plates
 from filamentry.imports.attaching import QuestionKind, attach, attach_to_new_model, finish_record
+from filamentry.imports.grouping import group_objects
 from filamentry.imports.linking import LinkRules, PartChoice, apply_choices, link_all_to
 from filamentry.imports.models import ImportRecord, SlicerProject
 from filamentry.imports.objects import object_rows, seen_objects
@@ -233,7 +234,7 @@ def _add_revisions(
 
 
 def _is_one_object(parsed: ParsedFile) -> bool:
-    return len(parts.group_objects(seen_objects(parsed))) <= 1
+    return len(group_objects(seen_objects(parsed))) <= 1
 
 
 def _move_to_new_revisions(

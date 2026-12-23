@@ -1,12 +1,8 @@
-"""Which parts the objects of a file are.
-
-Objects are grouped by shape and name, then compared with the parts the model already has.
-"""
+"""Which parts of a model the grouped objects of a file are, and the revisions they link to."""
 
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
-from enum import StrEnum
+from dataclasses import dataclass, field, replace
 from typing import Any
 from uuid import UUID
 
@@ -14,139 +10,20 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
+from filamentry.imports.grouping import (
+    Confidence,
+    ObjectGroup,
+    PartChange,
+    Reason,
+    ReasonCode,
+    name_key,
+    with_unique_names,
+)
 from filamentry.imports.models import ProjectObject, SlicerProject
 from filamentry.imports.objects import SeenObject
-from filamentry.imports.values import normalised_name, object_stem
+from filamentry.imports.values import object_stem
 from filamentry.library import service as library
 from filamentry.library.contracts import NewRevision, PartInfo, PartKind
-
-
-class Confidence(StrEnum):
-    CERTAIN = "certain"
-    LIKELY = "likely"
-    UNSURE = "unsure"
-
-
-class ReasonCode(StrEnum):
-    SAME_SHAPE = "same_shape"
-    SAME_NAME = "same_name"
-    SHAPE_UNKNOWN = "shape_unknown"
-    DIFFERENT_NAMES = "different_names"  # one shape under several names
-    NAME_HAS_OTHER_SHAPE = "name_has_other_shape"
-    MATCHES_EXISTING_PART = "matches_existing_part"
-
-
-class PartChange(StrEnum):
-    NEW = "new"
-    SAME = "same"
-    CHANGED_SHAPE = "changed_shape"
-
-
-@dataclass(frozen=True)
-class Reason:
-    code: ReasonCode
-    count: int
-
-
-@dataclass(frozen=True)
-class ObjectGroup:
-    """Objects that look like copies of one part."""
-
-    name: str
-    object_keys: tuple[str, ...]
-    object_names: tuple[str, ...]
-    copies: int
-    fingerprint: str | None
-    confidence: Confidence
-    reasons: tuple[Reason, ...]
-    existing_part_id: UUID | None = None
-    # The revision already recorded for this shape or name, which is not always the best one.
-    existing_revision_id: UUID | None = None
-    change: PartChange = PartChange.NEW
-    matched_by_shape: bool = False
-
-
-def name_key(name: str) -> str:
-    stem = object_stem(name)
-
-    return normalised_name(stem) or stem.casefold()
-
-
-def group_objects(seen: Sequence[SeenObject]) -> list[ObjectGroup]:
-    """One group per shape; objects without a known shape are grouped by name."""
-    clusters: defaultdict[tuple[str, str], list[SeenObject]] = defaultdict(list)
-
-    for entry in seen:
-        if entry.fingerprint:
-            clusters["shape", entry.fingerprint].append(entry)
-        else:
-            clusters["name", name_key(entry.name)].append(entry)
-
-    shapes_per_name: defaultdict[str, int] = defaultdict(int)
-
-    for members in clusters.values():
-        for key in {name_key(member.name) for member in members}:
-            shapes_per_name[key] += 1
-
-    groups = []
-    used_names: set[str] = set()
-
-    for members in clusters.values():
-        group = _group(members, shapes_per_name)
-        name = group.name
-        number = 1
-
-        # Two different shapes under one name are two parts, so they need two names.
-        while normalised_name(name) in used_names:
-            number += 1
-            name = f"{group.name} ({number})"
-
-        used_names.add(normalised_name(name))
-        groups.append(replace(group, name=name))
-
-    return groups
-
-
-def _group(members: list[SeenObject], shapes_per_name: dict[str, int]) -> ObjectGroup:
-    copies = sum(member.copies for member in members)
-    fingerprint = members[0].fingerprint
-    names = {name_key(member.name) for member in members}
-    name_is_shared = any(shapes_per_name[name] > 1 for name in names)
-    reasons = []
-
-    if fingerprint and copies > 1:
-        reasons.append(Reason(ReasonCode.SAME_SHAPE, copies))
-
-    if len(names) == 1 and copies > 1:
-        reasons.append(Reason(ReasonCode.SAME_NAME, copies))
-
-    if len(names) > 1:
-        reasons.append(Reason(ReasonCode.DIFFERENT_NAMES, len(names)))
-
-    if not fingerprint:
-        reasons.append(Reason(ReasonCode.SHAPE_UNKNOWN, copies))
-
-    if name_is_shared:
-        reasons.append(
-            Reason(ReasonCode.NAME_HAS_OTHER_SHAPE, max(shapes_per_name[n] for n in names))
-        )
-
-    if len(names) > 1 or name_is_shared:
-        confidence = Confidence.UNSURE
-    elif not fingerprint and copies > 1:
-        confidence = Confidence.LIKELY
-    else:
-        confidence = Confidence.CERTAIN
-
-    return ObjectGroup(
-        name=object_stem(members[0].name),
-        object_keys=tuple(member.key for member in members),
-        object_names=tuple(dict.fromkeys(member.name for member in members)),
-        copies=copies,
-        fingerprint=fingerprint,
-        confidence=confidence,
-        reasons=tuple(reasons),
-    )
 
 
 @dataclass(frozen=True)
@@ -155,6 +32,20 @@ class Recorded:
 
     part_id: UUID
     revision_id: UUID | None
+
+
+# The links of one shape, per object key and name, the strongest one last.
+ShapeLinks = dict[tuple[str, str], Recorded]
+
+
+@dataclass
+class Known:
+    """What the model's files and parts already say about objects."""
+
+    by_shape: defaultdict[str, ShapeLinks] = field(default_factory=lambda: defaultdict(dict))
+    by_name: dict[str, Recorded] = field(default_factory=dict)
+    shapes_of_part: defaultdict[UUID, set[str]] = field(default_factory=lambda: defaultdict(set))
+    names_of_part: defaultdict[UUID, set[str]] = field(default_factory=lambda: defaultdict(set))
 
 
 def match_existing(
@@ -171,9 +62,7 @@ def match_existing(
     rows = sorted(linked_objects(session, model_id), key=lambda row: row.project_id == project_id)
     refs = library.revision_refs(session, [row.revision_id for row in rows if row.revision_id])
 
-    by_shape: dict[str, Recorded] = {}
-    by_name: dict[str, Recorded] = {}
-    shapes_of_part: defaultdict[UUID, set[str]] = defaultdict(set)
+    known = Known()
 
     for row in rows:
         ref = refs.get(row.revision_id) if row.revision_id else None
@@ -182,11 +71,16 @@ def match_existing(
             continue
 
         recorded = Recorded(ref.part_id, ref.revision_id)
-        by_name[name_key(row.name)] = recorded
+        name = name_key(row.name)
+        known.by_name[name] = recorded
+        known.names_of_part[ref.part_id].add(name)
 
         if row.fingerprint:
-            by_shape[row.fingerprint] = recorded
-            shapes_of_part[ref.part_id].add(row.fingerprint)
+            links = known.by_shape[row.fingerprint]
+            # Taken out first, so that the latest link is also the last one.
+            links.pop((row.key, name), None)
+            links[row.key, name] = recorded
+            known.shapes_of_part[ref.part_id].add(row.fingerprint)
 
     # The names the owner gave the parts win over object names.
     for part in parts:
@@ -194,11 +88,12 @@ def match_existing(
             continue
 
         key = name_key(part.name)
+        known.names_of_part[part.part_id].add(key)
 
-        if key not in by_name or by_name[key].part_id != part.part_id:
-            by_name[key] = Recorded(part.part_id, None)
+        if key not in known.by_name or known.by_name[key].part_id != part.part_id:
+            known.by_name[key] = Recorded(part.part_id, None)
 
-    return [_matched(group, by_shape, by_name, shapes_of_part) for group in groups]
+    return with_unique_names([piece for group in groups for piece in _matched(group, known)])
 
 
 def linked_objects(session: Session, model_id: UUID) -> list[ProjectObject]:
@@ -213,42 +108,92 @@ def linked_objects(session: Session, model_id: UUID) -> list[ProjectObject]:
     return list(session.scalars(statement))
 
 
-def _matched(
-    group: ObjectGroup,
-    by_shape: dict[str, Recorded],
-    by_name: dict[str, Recorded],
-    shapes_of_part: dict[UUID, set[str]],
-) -> ObjectGroup:
-    matches_part = (*group.reasons, Reason(ReasonCode.MATCHES_EXISTING_PART, 1))
+def _matched(group: ObjectGroup, known: Known) -> list[ObjectGroup]:
+    """The group as the model knows it: split up when its shape is linked to several parts."""
+    links = known.by_shape.get(group.fingerprint) if group.fingerprint else None
 
-    if group.fingerprint and group.fingerprint in by_shape:
-        recorded = by_shape[group.fingerprint]
+    if not links:
+        return [_matched_by_name(group, known)]
 
-        return replace(
-            group,
-            existing_part_id=recorded.part_id,
-            existing_revision_id=recorded.revision_id,
-            change=PartChange.SAME,
-            matched_by_shape=True,
-            confidence=Confidence.CERTAIN,
-            reasons=matches_part,
-        )
+    if len({recorded.part_id for recorded in links.values()}) > 1:
+        return _split_by_link(group, links, known)
 
-    named = by_name.get(name_key(group.name))
+    return [_as_recorded_shape(group, list(links.values())[-1], known)]
+
+
+def _split_by_link(group: ObjectGroup, links: ShapeLinks, known: Known) -> list[ObjectGroup]:
+    """Each object follows its own link. Those that cannot be placed stay a question."""
+    placed: defaultdict[Recorded | None, list[SeenObject]] = defaultdict(list)
+
+    for member in group.members:
+        placed[_link_of(member, links)].append(member)
+
+    pieces = []
+
+    for recorded, members in placed.items():
+        piece = replace(group, name=object_stem(members[0].name), members=tuple(members))
+
+        if recorded is None:
+            pieces.append(replace(piece, confidence=Confidence.UNSURE))
+        else:
+            pieces.append(_as_recorded_shape(replace(piece, reasons=()), recorded, known))
+
+    return pieces
+
+
+def _link_of(member: SeenObject, links: ShapeLinks) -> Recorded | None:
+    """The object's own link, else that of its name when the name means one part only."""
+    name = name_key(member.name)
+
+    if itself := links.get((member.key, name)):
+        return itself
+
+    same_name = [recorded for (_, other), recorded in links.items() if other == name]
+
+    if len({recorded.part_id for recorded in same_name}) != 1:
+        return None
+
+    return same_name[-1]
+
+
+def _as_recorded_shape(group: ObjectGroup, recorded: Recorded, known: Known) -> ObjectGroup:
+    is_new_name = _has_unconfirmed_name(group, recorded.part_id, known)
+
+    return replace(
+        group,
+        existing_part_id=recorded.part_id,
+        existing_revision_id=recorded.revision_id,
+        change=PartChange.SAME,
+        matched_by_shape=True,
+        confidence=Confidence.UNSURE if is_new_name else Confidence.CERTAIN,
+        reasons=(*group.reasons, Reason(ReasonCode.MATCHES_EXISTING_PART, 1)),
+    )
+
+
+def _matched_by_name(group: ObjectGroup, known: Known) -> ObjectGroup:
+    named = known.by_name.get(name_key(group.name))
 
     if named is None:
         return group
 
-    has_other_shape = bool(group.fingerprint) and bool(shapes_of_part.get(named.part_id))
+    has_other_shape = bool(group.fingerprint) and bool(known.shapes_of_part.get(named.part_id))
+    is_unsure = has_other_shape or _has_unconfirmed_name(group, named.part_id, known)
 
     return replace(
         group,
         existing_part_id=named.part_id,
         existing_revision_id=named.revision_id,
         change=PartChange.CHANGED_SHAPE if has_other_shape else PartChange.SAME,
-        confidence=Confidence.UNSURE if has_other_shape else Confidence.LIKELY,
-        reasons=matches_part,
+        confidence=Confidence.UNSURE if is_unsure else Confidence.LIKELY,
+        reasons=(*group.reasons, Reason(ReasonCode.MATCHES_EXISTING_PART, 1)),
     )
+
+
+def _has_unconfirmed_name(group: ObjectGroup, part_id: UUID, known: Known) -> bool:
+    """Whether one of several names was never linked to this part, so it may be another one."""
+    names = {name_key(member.name) for member in group.members}
+
+    return len(names) > 1 and not names <= known.names_of_part.get(part_id, set())
 
 
 def proposal(
