@@ -141,7 +141,7 @@ def test_a_run_dropped_because_ai_was_turned_off_is_cancelled_by_filamentry(
 # --- Descriptions and filters -------------------------------------------------------------------
 
 
-def test_an_accepted_description_can_be_undone_until_it_changes(
+def test_an_accepted_description_is_one_entry_that_is_changed_on_the_model(
     session_factory: sessionmaker[Session], clip: UUID
 ) -> None:
     suggest(session_factory, clip, Feature.SUMMARIES)
@@ -166,12 +166,7 @@ def test_an_accepted_description_can_be_undone_until_it_changes(
             own={clip: ("You accepted the description", under)},
         )
         assert accepted.changes["description"]["from"] is None
-        assert accepted.undo.availability is UndoAvailability.POSSIBLE
-
-        save(session, clip, description="My own words")
-
-        accepted = the_entry(session, "ai.proposal_accepted")
-        assert accepted.undo.by_event_id == entries_of(session, clip)[0].id
+        assert accepted.undo.reason == "not_offered"
 
 
 def test_a_description_the_owner_typed_himself_already_gives_no_second_entry(

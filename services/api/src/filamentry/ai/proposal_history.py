@@ -173,7 +173,9 @@ def tag_accepted(session: Session, actor: Actor, proposal: Proposal, tag: str) -
         model=model,
         changes={"tags": change(before, list(after))},
         changed_values=changed_values,
-        can_undo=True,
+        # What the owner accepted is changed on the model (D9, "AI, about Models"). The undo in the
+        # message after accepting is an action of this module: ``tag_undone``.
+        can_undo=proposal.automatic,
     )
 
     # What AI added by itself is one entry (D9, "A tag that AI added by itself").
@@ -181,29 +183,60 @@ def tag_accepted(session: Session, actor: Actor, proposal: Proposal, tag: str) -
         _record_added(session, proposal, model, history_text.tag_added(label, named))
 
 
-def tag_was_there(session: Session, actor: Actor, proposal: Proposal, tag: str) -> None:
-    """Accepted, while the model had the tag already: nothing was added, so nothing to undo."""
+def tag_was_there(
+    session: Session, actor: Actor, proposal: Proposal, tag: str, *, is_edited: bool
+) -> None:
+    """Accepted, while the model had the tag already: nothing was added, so nothing to undo.
+
+    ``is_edited``: the owner made another tag of the suggested one, which is turned down.
+    """
     assert proposal.existing_tag is not None  # noqa: S101 - the caller found it on the model
     model = _model(session, proposal)
     named = _named_model(session, proposal.correlation_id, model)
-    words = history_text.tag_accepted_that_was_there(tag, proposal.existing_tag, named)
-    _record(session, actor, "ai.proposal_accepted", proposal, words, model=model)
+    suggested_tag = proposal.value["tag"]
+    changed_values = []
+
+    if not is_edited:
+        words = history_text.tag_accepted_that_was_there(tag, proposal.existing_tag, named)
+    else:
+        words = history_text.tag_changed_and_accepted(
+            tag, suggested_tag, named, existing=proposal.existing_tag
+        )
+        # The suggested one was turned down in the same step.
+        changed_values.append(library.tag_value(model.id, suggested_tag))
+
+    _record(
+        session,
+        actor,
+        "ai.proposal_accepted",
+        proposal,
+        words,
+        model=model,
+        changed_values=changed_values,
+    )
 
 
 def _record_added(session: Session, proposal: Proposal, model: LinkedItem, words: Words) -> None:
     """The last step of the group: the app put what the owner accepted on the model.
 
-    The step of the owner holds the old and new value and the undo.
+    The step of the owner holds the old and new value.
     """
     _record(session, APP, "ai.proposal_applied", proposal, words, model=model)
 
 
 def tag_undone(
-    session: Session, actor: Actor, proposal: Proposal, tag: str, *, before: Sequence[str]
+    session: Session,
+    actor: Actor,
+    proposal: Proposal,
+    tag: str,
+    *,
+    before: Sequence[str],
+    was_as_accepted: bool,
 ) -> None:
-    """The undo of the entry about accepting it, or else an entry about removing the tag.
+    """The undo of a tag that AI added by itself, or that the owner accepted.
 
-    ``before`` are the tags that the model had until now.
+    ``before`` are the tags that the model had until now. ``was_as_accepted``: he didn't change the
+    tag after he accepted it, for example by keeping it as his own.
     """
     tag = _as_written(before, tag)
     model = _model(session, proposal)
@@ -216,14 +249,21 @@ def tag_undone(
         proposal_id=proposal.id,
     )
 
-    # Accepted in the library itself, or kept as his own and let go again since.
+    # Only what AI did by itself has an undo in the history, which this entry then uses up.
     if accepted is None or accepted.undo.availability is not UndoAvailability.POSSIBLE:
+        if accepted is not None and was_as_accepted:
+            tags_line = history_text.tags_line(before, after)
+            words = history_text.tag_undone(model, tag, tags_line, accepted.occurred_at)
+        else:
+            # Accepted in the library itself, or changed since.
+            words = history_text.tag_removed(model, tag, before=before, after=after)
+
         _record(
             session,
             actor,
             "ai.proposal_undone",
             proposal,
-            history_text.tag_removed(model, tag, before=before, after=after),
+            words,
             model=model,
             changes=changes,
             changed_values=[library.tag_value(model.id, tag)],
@@ -283,7 +323,6 @@ def text_accepted(session: Session, actor: Actor, proposal: Proposal, text: str)
         model=model,
         changes={proposal.kind: change(before, text)},
         changed_values=[value],
-        can_undo=True,
     )
 
     # An accepted summary stays in this module: nothing is added to the model.

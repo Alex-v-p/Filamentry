@@ -10,11 +10,13 @@ from filamentry.activity.contracts import OWNER, ActorType
 from filamentry.core.database import unit_of_work
 from filamentry.core.signals import Provenance
 from filamentry.imports import decisions, plates, service
+from filamentry.imports.attaching import QuestionKind
 from filamentry.imports.contracts import ChannelRequirement, NewPlate
+from filamentry.imports.decisions import RevisionAction
 from filamentry.imports.linking import PartChoice
-from filamentry.imports.parsing.types import ImportKind, ParsedFile
+from filamentry.imports.parsing.types import ImportKind, ParsedFile, ParsedObject
 from filamentry.library import service as library
-from filamentry.library.contracts import NewModel, PartKind
+from filamentry.library.contracts import NewModel, NewPart, PartKind
 from tests.test_activity_sentences_support import check_entry, the_entry, written_out
 from tests.test_imports_history_files import entries
 from tests.test_imports_history_plates import can_undo, enter
@@ -176,3 +178,46 @@ def test_shapes_that_find_their_part_by_themselves_are_linked_by_the_app(
         under="[Rail]",
         own={record.model_id: ("Filamentry linked shapes of **spare.3mf** to 1 part", "[Rail]")},
     )
+
+
+def _loose_mesh(name: str) -> ParsedFile:
+    """An STL: one shape, and no plates that say what it is of."""
+    return ParsedFile(
+        kind=ImportKind.PLAIN_MESH,
+        geometry=project(shape=name).geometry,
+        objects=(ParsedObject(key=name, name=name, fingerprint=name),),
+    )
+
+
+@pytest.mark.parametrize("action", [RevisionAction.NEW_PART, RevisionAction.NEW_REVISION])
+def test_a_file_that_became_a_new_part_or_revision_is_not_linked_to_it_once_more(
+    importer: Importer, session_factory: Factory, action: RevisionAction
+) -> None:
+    first = importer.one("a.stl", b"a", _loose_mesh("a"))
+    asked = importer.one("b.stl", b"b", _loose_mesh("b"), into_model(first.model_id))
+    assert asked.question["kind"] == QuestionKind.NEW_REVISION
+
+    with unit_of_work(session_factory) as session:
+        [first_part] = library.parts_of(session, first.model_id)
+
+        if action is RevisionAction.NEW_REVISION:
+            # The only part of a model is never named, so there have to be two.
+            library.rename_part(session, OWNER, first_part.part_id, "Frame")
+            library.add_part(session, OWNER, NewPart(first.model_id, "Rail"))
+
+        decisions.decide_revision(
+            session,
+            OWNER,
+            asked.id,
+            asked.version,
+            action,
+            part_ids=[first_part.part_id] if action is RevisionAction.NEW_REVISION else [],
+            part_name="Lid" if action is RevisionAction.NEW_PART else None,
+        )
+
+    with session_factory() as session:
+        assert entries(session, "parts.linked") == []
+        assert entries(session, "revision.added")
+        assert "Added **b.stl** to [a]" in {
+            written_out(entry.sentence) for entry in entries(session, "file.attached")
+        }

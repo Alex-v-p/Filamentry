@@ -148,14 +148,17 @@ def _is_edited_tag(proposal: Proposal, value: str) -> bool:
 
 
 def _tag_already_there(session: Session, proposal: Proposal, value: Any) -> str | None:
-    """The suggested tag as the model has it by now, perhaps in another spelling."""
+    """The chosen tag as the model has it by now, perhaps in another spelling."""
     if proposal.kind != ProposalKind.TAG or proposal.model_id is None:
         return None
 
-    if proposal.status not in (ProposalStatus.PENDING, ProposalStatus.SUPERSEDED):
-        return None
+    can_accept = [ProposalStatus.PENDING]
 
-    if _is_edited_tag(proposal, value):
+    # Superseded: the owner typed the suggested tag himself. That says nothing about another word.
+    if not _is_edited_tag(proposal, value):
+        can_accept.append(ProposalStatus.SUPERSEDED)
+
+    if proposal.status not in can_accept:
         return None
 
     return existing_tag(library.model_context(session, proposal.model_id), value)
@@ -165,15 +168,22 @@ def _accept_as_it_is(
     session: Session, actor: Actor, proposal: Proposal, value: str, existing: str
 ) -> None:
     """The model has this tag already: nothing is added, and the suggestion counts as accepted."""
+    is_edited = _is_edited_tag(proposal, value)
+
     with correlation(proposal.correlation_id):
-        # The library can see two tags there, such as "wall mount" and "wallmount".
-        library.close_suggestion(session, _library_id(proposal))
+        if is_edited:
+            # The owner chose another word for it, so the suggested one won't come back.
+            _reject_tag(session, actor, proposal)
+        else:
+            # The library can see two tags there, such as "wall mount" and "wallmount".
+            library.close_suggestion(session, _library_id(proposal))
+
         proposal.status = ProposalStatus.ACCEPTED
         proposal.accepted_value = {"tag": value}
         proposal.existing_tag = existing
         proposal.decided_at = utc_now()
         session.flush()
-        proposal_history.tag_was_there(session, actor, proposal, value)
+        proposal_history.tag_was_there(session, actor, proposal, value, is_edited=is_edited)
 
 
 def message_about(proposal: Proposal) -> str | None:
@@ -361,6 +371,7 @@ def undo(session: Session, actor: Actor, proposal_id: UUID) -> Proposal:
 
     with correlation(proposal.correlation_id):
         before = library.model_context(session, proposal.model_id)
+        was_as_accepted = library.is_as_accepted(session, _library_id(proposal))
 
         # ASSUMPTION(library-undo): rejecting an accepted suggestion removes the tag it added.
         library.decide_tag(session, actor, _library_id(proposal), accept=False)
@@ -376,6 +387,13 @@ def undo(session: Session, actor: Actor, proposal_id: UUID) -> Proposal:
 
         # He may have removed the tag himself already, which has its own entry.
         if has_tag(before, tag):
-            proposal_history.tag_undone(session, actor, proposal, tag, before=before.tags)
+            proposal_history.tag_undone(
+                session,
+                actor,
+                proposal,
+                tag,
+                before=before.tags,
+                was_as_accepted=was_as_accepted,
+            )
 
     return proposal

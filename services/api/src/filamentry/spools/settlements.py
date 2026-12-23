@@ -27,6 +27,7 @@ from filamentry.spools import history, history_print_text, run_outcomes
 from filamentry.spools.administration import EntryKind
 from filamentry.spools.attempts import active_lines, entries_of, is_complete, lock_attempt
 from filamentry.spools.contracts import (
+    SETTLEMENT_NUMBER_FACT,
     ReservationNote,
     ReservationState,
     Settlement,
@@ -183,8 +184,9 @@ def _settle(session: Session, actor: Actor, settlement: Settlement) -> tuple[boo
         mark_stock_changed(session, touched)
         reservations = _close_reservations(session, attempt)
 
-    settled = _describe(session, attempt, settlement, used_before, left_before, reservations)
-    _record_settlement(session, actor, attempt, settled)
+    if settlement.record_event:
+        settled = _describe(session, attempt, settlement, used_before, left_before, reservations)
+        _record_settlement(session, actor, attempt, settled)
 
     return True, ReservationNote()
 
@@ -405,7 +407,7 @@ def _record_settlement(
         ),
     }
     facts = {
-        "settlement_number": number,
+        SETTLEMENT_NUMBER_FACT: number,
         "complete": is_complete(active_lines(session, attempt.attempt_id)),
         "simulated": attempt.simulated,
     }

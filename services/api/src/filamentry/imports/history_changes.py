@@ -291,13 +291,17 @@ def _record_parts(
     )
 
 
-def _objects_to_tell(record: ImportRecord, found: Difference) -> list[UUID]:
+def _objects_to_tell(
+    record: ImportRecord, found: Difference, *, is_new_part_or_revision: bool = False
+) -> list[UUID]:
     """The objects whose link to a part is news of its own.
 
-    A plate that comes with the file shows what is on it. A file that was added to a revision says
-    by itself which part it is.
+    A plate that comes with the file shows what is on it. A file that was added to a revision, or
+    that a new part or revision was made from, says by itself which part it is.
     """
-    if found.has_new_plates or record.target_revision_id is not None:
+    says_its_part = is_new_part_or_revision or record.target_revision_id is not None
+
+    if found.has_new_plates or says_its_part:
         return found.relinked
 
     return found.links
@@ -312,11 +316,17 @@ def has_own_entry(session: Session, record: ImportRecord, found: Difference) -> 
 
 
 def record_file_changes(
-    session: Session, actor: Actor, record: ImportRecord, found: Difference
+    session: Session,
+    actor: Actor,
+    record: ImportRecord,
+    found: Difference,
+    *,
+    is_new_part_or_revision: bool = False,
 ) -> None:
     """What a file changed about plates and objects that were there already, in one entry.
 
-    ``actor`` is the app when the file found its place by itself.
+    ``actor`` is the app when the file found its place by itself. ``is_new_part_or_revision``: a
+    part or revision was just made from the file, which has an entry of its own.
     """
     if record.model_id is None:
         return
@@ -324,7 +334,7 @@ def record_file_changes(
     attached_to = found.attached
 
     if not attached_to:
-        objects = _objects_to_tell(record, found)
+        objects = _objects_to_tell(record, found, is_new_part_or_revision=is_new_part_or_revision)
         _record_parts(session, actor, record.model_id, file_items(record), found, objects)
         return
 
@@ -359,12 +369,19 @@ def record_file_changes(
 
 
 def record_file_answer(
-    session: Session, actor: Actor, record: ImportRecord, before: ModelState
+    session: Session,
+    actor: Actor,
+    record: ImportRecord,
+    before: ModelState,
+    *,
+    is_new_part_or_revision: bool = False,
 ) -> None:
     """The owner said where a file belongs or what it is, which can change what was there."""
     if record.model_id is not None:
         found = difference(session, record.model_id, before)
-        record_file_changes(session, actor, record, found)
+        record_file_changes(
+            session, actor, record, found, is_new_part_or_revision=is_new_part_or_revision
+        )
 
 
 def record_same_file(

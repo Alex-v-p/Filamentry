@@ -117,6 +117,67 @@ def test_a_tag_that_was_there_is_not_suggested_again_in_another_spelling(
         proposals.undo(session, OWNER, proposal_id)
 
 
+def test_a_tag_accepted_in_the_library_in_another_spelling_closes_the_suggestion(
+    client: TestClient, session_factory: Factory, clip: UUID
+) -> None:
+    suggest(session_factory, clip)
+    proposal_id = proposal_of(session_factory, clip)
+
+    with unit_of_work(session_factory) as session:
+        library.add_tag(session, OWNER, clip, "cablemanagement")
+
+    # The second request comes from an old tab.
+    for _ in range(2):
+        decided = client.post(
+            f"/api/v1/library/tag-proposals/{proposal_id}/decision",
+            json={"accept": True},
+            headers={"Idempotency-Key": str(uuid4())},
+        )
+        assert decided.status_code == 200, decided.text
+
+    assert proposal_of(session_factory, clip) == proposal_id
+
+    with session_factory() as session:
+        closed = proposals.get(session, proposal_id)
+        assert closed.status == ProposalStatus.ACCEPTED
+        assert proposals.message_about(closed) == "It already has “cablemanagement”."
+        assert library.model_context(session, clip).tags == ("cablemanagement", "desk")
+        assert actions_of(session, clip)[-1] == "tag.accepted"
+        assert "ai.proposal_accepted" not in actions_of(session, clip)
+
+
+@pytest.mark.parametrize("word", ["desk", "DESK"])
+def test_changing_a_suggestion_to_a_tag_that_is_there_only_turns_the_suggested_one_down(
+    session_factory: Factory, clip: UUID, word: str
+) -> None:
+    suggest(session_factory, clip)
+    proposal_id = proposal_of(session_factory, clip)
+
+    for _ in range(2):
+        with unit_of_work(session_factory) as session:
+            decided = proposals.decide(session, OWNER, proposal_id, accept=True, value=word)
+            assert decided.status == ProposalStatus.ACCEPTED
+            assert proposals.message_about(decided) == "It already has “desk”."
+
+    with session_factory() as session:
+        under = (
+            'It already had the tag "desk". '
+            "Cable management won't be suggested again for this model."
+        )
+        words = f"ccepted #{word}#, rejected ?{TAG}?"
+        check_entry(
+            the_entry(session, "ai.proposal_accepted"),
+            reads=f"A{words}",
+            under=under,
+            linked={clip},
+            own={clip: (f"You a{words}", under)},
+        )
+        assert actions_of(session, clip)[-1] == "ai.proposal_accepted"
+        assert library.model_context(session, clip).tags == ("desk",)
+        [refused] = session.query(Tag).filter_by(model_id=clip, state="rejected")
+        assert refused.label == TAG
+
+
 # --- Steps of a group for several models --------------------------------------------------------
 
 

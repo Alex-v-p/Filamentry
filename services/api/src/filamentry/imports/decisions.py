@@ -215,7 +215,13 @@ def decide_revision(
         )
 
     _close(session, actor, record)
-    history_changes.record_file_answer(session, actor, record, before)
+    history_changes.record_file_answer(
+        session,
+        actor,
+        record,
+        before,
+        is_new_part_or_revision=action is not RevisionAction.SAME,
+    )
 
     return record
 

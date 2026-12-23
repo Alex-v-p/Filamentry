@@ -60,18 +60,16 @@ from filamentry.library.sources import (
     saved_elsewhere,
     update_source,
 )
-from filamentry.library.tags import (
+from filamentry.library.tag_suggestions import (
     DecidedSuggestion,
     SuggestionOutcome,
-    add_tag,
     close_suggestion,
     decide_tag,
     decided_suggestions,
-    is_same_tag,
-    remove_tag,
-    set_tag_lock,
+    is_as_accepted,
     suggest_tag,
 )
+from filamentry.library.tags import add_tag, is_same_tag, remove_tag, set_tag_lock
 from filamentry.library.undo_values import description_value, revision_unused, tag_value
 
 __all__ = [
@@ -95,6 +93,7 @@ __all__ = [
     "description_value",
     "find_source",
     "hold_file",
+    "is_as_accepted",
     "is_same_tag",
     "link_only_matches",
     "lock_models_of_prints",

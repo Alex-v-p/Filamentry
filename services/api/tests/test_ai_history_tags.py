@@ -12,6 +12,7 @@ from filamentry.activity.contracts import (
     ActorType,
     UndoAvailability,
 )
+from filamentry.activity.sentences import moment
 from filamentry.ai import history_text, proposals, service
 from filamentry.ai.contracts import ProposalStatus
 from filamentry.ai.history_text import Words
@@ -93,7 +94,7 @@ def test_asking_suggesting_and_accepting_are_one_group_of_four_steps(
         assert accepted.changes == {"tags": {"from": ["desk"], "to": [TAG, "desk"]}}
         assert accepted.ai and accepted.ai["sample"] and accepted.ai["model"] == "sample-text-1"
 
-        # What the app did with it is the last step. The step of the owner has the undo.
+        # What the app did with it is the last step.
         assert added.actor_type is ActorType.APP
         check_entry(
             added,
@@ -101,7 +102,8 @@ def test_asking_suggesting_and_accepting_are_one_group_of_four_steps(
             linked={clip, run_id},
             own={clip: (f"Filamentry added the tag #{TAG}#", "")},
         )
-        assert accepted.undo.availability is UndoAvailability.POSSIBLE
+        # It is changed on the model (D9, "AI, about Models").
+        assert accepted.undo.reason == "not_offered"
         assert added.undo.reason == "not_offered"
 
         # What AI made about a model is a real record, on the real clock.
@@ -148,12 +150,6 @@ def test_another_tag_of_the_owner_is_accepted_and_the_suggested_one_rejected(
         assert written_out(entry.sentence) == f"Accepted #wall cables#, rejected ?{TAG}?"
         assert entry.changes["tags"]["to"] == ["desk", "wall cables"]
 
-        library.remove_tag(session, OWNER, clip, "wall cables")
-
-    with session_factory() as session:
-        entry = the_entry(session, "ai.proposal_accepted")
-        assert entry.undo.availability is UndoAvailability.IMPOSSIBLE
-
 
 def test_a_tag_that_ai_adds_by_itself_is_one_entry_that_can_be_undone(
     session_factory: sessionmaker[Session], clip: UUID
@@ -188,7 +184,7 @@ def test_a_tag_that_ai_adds_by_itself_is_one_entry_that_can_be_undone(
         assert undone.actor_type is ActorType.OWNER
 
 
-def test_undoing_an_accepted_tag_names_the_entry_it_undoes(
+def test_undoing_an_accepted_tag_from_the_message_reads_as_an_undo(
     session_factory: sessionmaker[Session], clip: UUID
 ) -> None:
     proposal_id = _accept(session_factory, clip)
@@ -198,7 +194,28 @@ def test_undoing_an_accepted_tag_names_the_entry_it_undoes(
 
     with session_factory() as session:
         accepted = the_entry(session, "ai.proposal_accepted")
-        assert the_entry(session, "ai.proposal_undone").undoes_event_id == accepted.id
+        under = f"Tags: {TAG}, desk to desk. Undoes the entry of {moment(accepted.occurred_at)}."
+        check_entry(
+            the_entry(session, "ai.proposal_undone"),
+            reads=f'Undid the tag "{TAG}" on [Cable clip]',
+            under=under,
+            linked={clip},
+            own={clip: (f'You undid the tag "{TAG}"', under)},
+        )
+
+
+def test_undoing_an_accepted_tag_that_was_kept_since_reads_as_removing_it(
+    session_factory: sessionmaker[Session], clip: UUID
+) -> None:
+    proposal_id = _accept(session_factory, clip)
+
+    with unit_of_work(session_factory) as session:
+        library.set_tag_lock(session, OWNER, clip, TAG, True)
+        library.set_tag_lock(session, OWNER, clip, TAG, False)
+        proposals.undo(session, OWNER, proposal_id)
+
+        taken_back = the_entry(session, "ai.proposal_undone")
+        assert written_out(taken_back.sentence) == f'Removed the tag "{TAG}" from [Cable clip]'
 
 
 def test_changing_the_tag_in_the_library_ends_the_undo(

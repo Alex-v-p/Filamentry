@@ -10,6 +10,7 @@ puts that in front ("You accepted the description").
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from string.templatelib import Template
 from typing import Any
 
@@ -19,7 +20,7 @@ from filamentry.activity.contracts import (
     SuggestedTagPart,
     Wording,
 )
-from filamentry.activity.sentences import counted
+from filamentry.activity.sentences import counted, moment
 from filamentry.ai.contracts import DetectionKind, Feature, Sensitivity
 from filamentry.ai.detection_rules import TrialFigures
 
@@ -145,8 +146,12 @@ def tag_accepted_that_was_there(tag: str, existing: str, model: LinkedItem | Non
         t"Accepted {AcceptedTagPart(tag)}",
         model,
         word="for",
-        detail=f'It already had the tag "{existing}".',
+        detail=_had_already(existing),
     )
+
+
+def _had_already(existing: str) -> str:
+    return f'It already had the tag "{existing}".'
 
 
 def already_has(existing: str) -> str:
@@ -154,15 +159,18 @@ def already_has(existing: str) -> str:
     return f"It already has “{existing}”."
 
 
-def tag_changed_and_accepted(tag: str, suggested: str, model: LinkedItem | None = None) -> Words:
-    """The owner made another tag of it."""
+def tag_changed_and_accepted(
+    tag: str, suggested: str, model: LinkedItem | None = None, *, existing: str | None = None
+) -> Words:
+    """The owner made another tag of it. ``existing``: how the model had that one already."""
     accepted = t"Accepted {AcceptedTagPart(tag)}"
     rejected = t"rejected {SuggestedTagPart(suggested)}"
     short = t"{accepted}, {rejected}"
+    was_there = "" if existing is None else f"{_had_already(existing)} "
 
     return Words(
         sentence=short if model is None else t"{accepted} for {model}, {rejected}",
-        detail=_not_again(suggested),
+        detail=f"{was_there}{_not_again(suggested)}",
         in_model=short,
     )
 
@@ -221,10 +229,19 @@ def undid_the_tag(tag: str) -> Template:
     return t'Undid the tag "{tag}"'
 
 
+def tag_undone(model: LinkedItem, tag: str, change: str, accepted_at: datetime) -> Words:
+    """The undo in the message after accepting. Its entry reads like that of any other undo."""
+    return Words(
+        sentence=t"Undid {the_tag(model, tag)}",
+        detail=f"{change} Undoes the entry of {moment(accepted_at)}.",
+        in_model=undid_the_tag(tag),
+    )
+
+
 def tag_removed(
     model: LinkedItem, tag: str, *, before: Sequence[str], after: Sequence[str]
 ) -> Words:
-    """Taking back a tag whose own entry can't be undone, reads as removing it."""
+    """Taking back a tag that was changed since it was accepted, reads as removing it."""
     return Words(
         sentence=t'Removed the tag "{tag}" from {model}',
         detail=tags_line(before, after),

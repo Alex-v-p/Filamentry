@@ -1,4 +1,6 @@
-"""Every sentence that the history has about prints and about watching the printer.
+"""The sentences that the history has about one print and about watching the printer.
+
+Those about several prints whose estimates were accepted together are in ``history_estimate_text``.
 
 The words are those of docs/design/D9.md, "What is written down" and "How prints and alerts read".
 They are stored for good, so a change here only changes new entries. An action without a row there

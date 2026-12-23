@@ -29,7 +29,7 @@ from filamentry.activity.contracts import (
 from filamentry.imports import service as imports
 from filamentry.library import service as library
 from filamentry.printer.history_format import said_by
-from filamentry.printer.history_reservations import ReservedFilament
+from filamentry.printer.history_reservations import Reservations, ReservedFilament
 from filamentry.printer.history_subject import PrintSubject
 from filamentry.printer.history_text import Words
 from filamentry.printer.models import Attempt
@@ -38,7 +38,8 @@ from filamentry.spools.contracts import ReservationState
 
 PRINTER = Actor(ActorType.CONNECTOR, "printer")
 
-# The fact that marks an entry in which the owner said how the print turned out.
+# The fact that marks an entry in which the owner said how the print turned out. An entry about
+# several prints has it with the item of each print.
 RESULT_FACT = "result"
 
 _RESULT_ACTIONS = (
@@ -47,6 +48,7 @@ _RESULT_ACTIONS = (
     "ledger.consumed",
     "ledger.corrected",
     "ledger.simulated",
+    "ledger.consumed_together",
 )
 
 # Newest first, so the last result is among the first few.
@@ -232,6 +234,11 @@ def reserved_for(session: Session, planned_run_id: UUID | None) -> list[Reserved
     ]
 
 
+def unused_spools(reserved: Iterable[ReservedFilament]) -> tuple[LinkedItem, ...]:
+    """Spools that a confirmed print didn't use, each with the line for its own history."""
+    return Reservations(unused=tuple(reserved)).spools
+
+
 def came_back(
     before: Sequence[ReservedFilament], after: Sequence[ReservedFilament]
 ) -> list[ReservedFilament]:
@@ -269,11 +276,11 @@ def last_result(session: Session, attempt_id: UUID) -> ActivityEntry | None:
         limit=_LOOK_BACK,
     )
 
-    return next(
-        (
-            entry
-            for entry in entries
-            if entry.target_id == attempt_id and RESULT_FACT in entry.facts
-        ),
-        None,
-    )
+    return next((entry for entry in entries if _has_result_of(entry, attempt_id)), None)
+
+
+def _has_result_of(entry: ActivityEntry, attempt_id: UUID) -> bool:
+    if entry.target_id == attempt_id:
+        return RESULT_FACT in entry.facts
+
+    return any(item.id == attempt_id and RESULT_FACT in item.facts for item in entry.items)

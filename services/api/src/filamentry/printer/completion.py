@@ -179,6 +179,8 @@ def _settle(
     form: Confirmation,
     request_key: str,
     also: PrintChanges,
+    *,
+    record_event: bool,
 ) -> bool:
     """Returns False when the ledger already had this usage."""
     if attempt.origin == AttemptOrigin.IMPORTED:
@@ -199,6 +201,7 @@ def _settle(
             simulated=attempt.simulated,
             label=attempt.label,
             also=also,
+            record_event=record_event,
         ),
     )
 
@@ -223,13 +226,22 @@ def _says_how_it_went(form: Confirmation) -> bool:
 
 
 def confirm(
-    session: Session, actor: Actor, attempt: Attempt, form: Confirmation, request_key: str
-) -> None:
+    session: Session,
+    actor: Actor,
+    attempt: Attempt,
+    form: Confirmation,
+    request_key: str,
+    *,
+    record_event: bool = True,
+) -> Confirmed:
     """Saves outcome, copies and usage in one transaction, spools and library included.
 
     The caller holds the attempt's row lock; spools are locked next and models last, as everywhere
     in this module, so two requests never wait for each other in a circle. Confirming the same
     again changes nothing.
+
+    ``record_event`` False: the caller writes one entry about several prints, from what this
+    returns.
     """
     before = answers_of(session, attempt)
     ends_undo: dict[str, str] = {}
@@ -265,7 +277,9 @@ def confirm(
     if form.lines is not None:
         subject = subject_of(session, attempt)
         also = words_for_ledger(actor, attempt, subject, before, after, ends_undo)
-        usage_changed = _settle(session, actor, attempt, form, request_key, also)
+        usage_changed = _settle(
+            session, actor, attempt, form, request_key, also, record_event=record_event
+        )
     elif attempt.planned_run_id is not None and not attempt.usage_confirmed:
         spools.await_settlement(session, attempt.planned_run_id, matching.times_of(attempt))
 
@@ -275,9 +289,10 @@ def confirm(
     says_how_it_went = _says_how_it_went(form)
     is_first_result = says_how_it_went and history.last_result(session, attempt.id) is None
     has_news = before != after or usage_changed or is_first_result
+    confirmed = Confirmed(before, after, says_how_it_went, ends_undo)
 
     if not has_news and attempt.reported_to_library:
-        return
+        return confirmed
 
     attempt.updated_at = utc_now()
     facts.lock_models(session, [attempt])
@@ -290,6 +305,7 @@ def confirm(
 
     # One act of the owner is one entry of this print, and the ledger already wrote it with
     # everything else that changed (``PrintChanges``).
-    if has_news and not usage_changed:
-        confirmed = Confirmed(before, after, says_how_it_went, ends_undo)
+    if record_event and has_news and not usage_changed:
         record_confirmed(session, actor, attempt, confirmed)
+
+    return confirmed

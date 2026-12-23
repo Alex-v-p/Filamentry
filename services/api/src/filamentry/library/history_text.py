@@ -255,6 +255,14 @@ def tag_accepted(model: LinkedItem, label: str) -> Words:
     return Words(sentence=t"Accepted {AcceptedTagPart(label)} for {model}")
 
 
+def tag_accepted_that_was_there(model: LinkedItem, label: str, existing: str) -> Words:
+    """``existing`` is how the model has it: the same tag, perhaps in another spelling."""
+    return Words(
+        sentence=t"Accepted {AcceptedTagPart(label)} for {model}",
+        detail=f'It already had the tag "{existing}".',
+    )
+
+
 def tag_rejected(model: LinkedItem, label: str) -> Words:
     return Words(
         sentence=t"Rejected {SuggestedTagPart(label)} for {model}",

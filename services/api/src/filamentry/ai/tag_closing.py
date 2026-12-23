@@ -20,6 +20,7 @@ STATUS_AFTER = {
     SuggestionOutcome.ACCEPTED: ProposalStatus.ACCEPTED,
     SuggestionOutcome.REJECTED: ProposalStatus.REJECTED,
     SuggestionOutcome.OVERTAKEN: ProposalStatus.SUPERSEDED,
+    SuggestionOutcome.ALREADY_THERE: ProposalStatus.ACCEPTED,
 }
 
 
@@ -51,5 +52,8 @@ def close_decided(session: Session, waiting: Iterable[Proposal]) -> None:
 
         if decided.outcome is SuggestionOutcome.ACCEPTED:
             proposal.accepted_value = {"tag": decided.label}
+        elif decided.outcome is SuggestionOutcome.ALREADY_THERE:
+            proposal.accepted_value = proposal.value
+            proposal.existing_tag = decided.label
 
     session.flush()

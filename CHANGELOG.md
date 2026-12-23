@@ -43,6 +43,8 @@ First version in progress. No finished screens yet; the parts below work through
 - The 3D viewer shows the colours of the filament, and says "Can't compare" for sizes when the unit of a file is unknown.
 - When something you are editing was deleted on another device, a dialog says so and shows what you typed, so you can still copy it.
 - Accepting a suggested tag that the model already has, also in another spelling, adds nothing, says so and no longer counts as rejecting it.
+- Changing a suggested tag to one that the model already has adds nothing and closes the suggestion, instead of refusing it.
+- Accepting all estimates is one entry in the history, with the prints that were saved and their grams.
 - The dialog for a deleted item has one button, "Close", when nothing you typed can be shown.
 - The time between two looks of the camera detection is always 30 seconds and no longer a setting.
 - An alert can't be closed as an action of its own any more: it closes by itself or with "Looks fine".

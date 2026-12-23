@@ -1,13 +1,14 @@
 """What this module's history entries share: the values an undo depends on, and earlier entries."""
 
 from collections.abc import Iterable
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import CHANGED_SINCE, ActivityEntry, ActivityFilter, UndoRule
-from filamentry.spools.contracts import SlotKind
+from filamentry.spools.contracts import SETTLEMENT_NUMBER_FACT, SlotKind
 from filamentry.spools.models import WeighIn
 
 # --- Why an entry can no longer be undone ---------------------------------------------------------
@@ -47,6 +48,7 @@ def slot_content(printer_id: UUID, kind: SlotKind, channel: int | None) -> str:
 
 
 def usage(attempt_id: UUID) -> str:
+    """Also ``service.usage_value``, for a caller that writes the entry of a settlement."""
     return f"print.usage:{attempt_id}"
 
 
@@ -81,8 +83,8 @@ def entry_of_settlement(session: Session, attempt_id: UUID, number: int) -> Acti
     return _entry_with(
         session,
         attempt_id,
-        ("ledger.consumed", "ledger.corrected", "ledger.simulated"),
-        "settlement_number",
+        ("ledger.consumed", "ledger.corrected", "ledger.simulated", "ledger.consumed_together"),
+        SETTLEMENT_NUMBER_FACT,
         number,
     )
 
@@ -93,4 +95,11 @@ def _entry_with(
     wanted = ActivityFilter(item_ids=(item_id,), actions=tuple(actions))
     entries, _ = activity.list_events(session, wanted, limit=_LOOK_BACK)
 
-    return next((entry for entry in entries if entry.facts.get(fact) == value), None)
+    return next((entry for entry in entries if _facts(entry, item_id).get(fact) == value), None)
+
+
+def _facts(entry: ActivityEntry, item_id: UUID) -> dict[str, Any]:
+    """An entry about several prints has the facts of each print with its item."""
+    of_item = next((item.facts for item in entry.items if item.id == item_id), {})
+
+    return {**entry.facts, **of_item}

@@ -164,6 +164,10 @@ class PrintChanges:
     ends_undo: Mapping[str, str] = field(default_factory=dict)
 
 
+# The fact that says which settlement an entry is about, so that a correction finds it.
+SETTLEMENT_NUMBER_FACT = "settlement_number"
+
+
 @dataclass(frozen=True)
 class Settlement:
     """The complete usage of one attempt, as confirmed by the owner.
@@ -174,6 +178,10 @@ class Settlement:
     corrected; without it they conflict (``already_settled``). Lines are the same only when
     everything about them is: the spool, channel and grams, where the grams come from, and how
     much was used after a weigh-in. A correction keeps the original effective time.
+
+    ``record_event`` False: the caller writes one entry about several prints, with the action
+    ``ledger.consumed_together``. It holds an item per print with ``SETTLEMENT_NUMBER_FACT`` in
+    its facts, and ends the undo of ``spools.usage_value``. ``also`` then goes unused.
     """
 
     attempt_id: UUID
@@ -185,6 +193,7 @@ class Settlement:
     simulated: bool = False  # kept as history only: a simulated print never changes a spool
     label: str | None = None  # what the history calls the print
     also: PrintChanges = field(default_factory=PrintChanges)  # not part of what is a repeat
+    record_event: bool = True
 
 
 class LineEffect(StrEnum):

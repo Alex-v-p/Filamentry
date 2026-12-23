@@ -1,5 +1,6 @@
 """Usage suggested from the plate's estimate, and accepting it for many prints at once."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -10,7 +11,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import Actor
 from filamentry.core.errors import DomainError
 from filamentry.core.signals import Provenance
-from filamentry.printer import facts
+from filamentry.printer import facts, history
 from filamentry.printer.completion import (
     Confirmation,
     ContentResult,
@@ -20,6 +21,8 @@ from filamentry.printer.completion import (
 )
 from filamentry.printer.contents import contents_of, known_plate, used_channels
 from filamentry.printer.contracts import AttemptState
+from filamentry.printer.estimates_history import AcceptedEstimate, record_accepted
+from filamentry.printer.history_reservations import ReservedFilament
 from filamentry.printer.models import Attempt
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SlotKind, UsageLine
@@ -117,8 +120,11 @@ def _end_order(attempt: Attempt) -> tuple[bool, datetime, UUID]:
 def accept_estimates(
     session: Session, actor: Actor, request_key: str
 ) -> tuple[list[UUID], list[tuple[UUID, str]]]:
-    """Confirms every finished print whose estimate is complete. Others stay on the list."""
-    accepted: list[UUID] = []
+    """Confirms every finished print whose estimate is complete. Others stay on the list.
+
+    This is one act of the owner, so all prints that were saved share one entry.
+    """
+    accepted: list[AcceptedEstimate] = []
     skipped: list[tuple[UUID, str]] = []
     forms: list[tuple[Attempt, Confirmation]] = []
     # Prints, then spools, then models, each in ID order: see ``completion.confirm``.
@@ -150,14 +156,29 @@ def accept_estimates(
     facts.lock_models(session, [attempt for attempt, _ in forms])
 
     for attempt, form in forms:
+        reserved = history.reserved_for(session, attempt.planned_run_id)
+
         try:
             # One print that needs the owner's answer must not undo the others.
             with session.begin_nested():
-                confirm(session, actor, attempt, form, request_key)
+                confirmed = confirm(session, actor, attempt, form, request_key, record_event=False)
         except DomainError as error:
             skipped.append((attempt.id, error.code))
             continue
 
-        accepted.append(attempt.id)
+        unused = _no_longer_reserved(session, attempt, reserved)
+        accepted.append(AcceptedEstimate(attempt, confirmed, unused))
 
-    return accepted, skipped
+    record_accepted(session, actor, accepted)
+
+    return [one.attempt.id for one in accepted], skipped
+
+
+def _no_longer_reserved(
+    session: Session, attempt: Attempt, before: Sequence[ReservedFilament]
+) -> list[ReservedFilament]:
+    """What became free on spools that the print didn't use."""
+    used = {spool.id for spool in history.used_spools(session, attempt)}
+    still_reserved = {one.spool.id for one in history.reserved_for(session, attempt.planned_run_id)}
+
+    return [one for one in before if one.spool.id not in used | still_reserved]

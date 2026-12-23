@@ -52,7 +52,7 @@ def words_for_ledger(
 
 @dataclass(frozen=True)
 class Confirmed:
-    """What one form changed, for the entry about it when the usage stayed the same.
+    """What one form changed, for an entry that the ledger doesn't write.
 
     ``ends_undo``: of the alerts and the fits.
     """
@@ -111,9 +111,16 @@ def record_confirmed(
         changes=changes,
         facts=facts,
         undo=undo,
-        ends_undo={**_ended_values(attempt, changes), **confirmed.ends_undo},
+        ends_undo=ended_by(attempt, confirmed),
         corrects=corrects,
     )
+
+
+def ended_by(attempt: Attempt, confirmed: Confirmed) -> dict[str, str]:
+    """The values of the print, its alerts and its fits that got a new value."""
+    changes = answer_changes(confirmed.before, confirmed.after)
+
+    return {**_ended_values(attempt, changes), **confirmed.ends_undo}
 
 
 def _ended_values(attempt: Attempt, changes: dict[str, Any]) -> dict[str, str]:
