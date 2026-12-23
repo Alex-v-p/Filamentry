@@ -180,6 +180,8 @@ class Tag(IdMixin, TimestampMixin, Base):
     proposal_id: Mapped[UUID | None]
     origin: Mapped[str | None]
     applied_by: Mapped[str | None]
+    # When the owner last added, removed, locked or decided it; older suggestions are stale.
+    owner_changed_at: Mapped[datetime | None]
 
 
 class TagProposal(CreatedMixin, Base):
@@ -192,6 +194,9 @@ class TagProposal(CreatedMixin, Base):
     key: Mapped[str]
     origin: Mapped[str]
     evidence: Mapped[dict[str, Any]]
+    # The last decision on it; null while it is open.
+    accepted: Mapped[bool | None]
+    decided_at: Mapped[datetime | None]
 
 
 class Alias(Base):

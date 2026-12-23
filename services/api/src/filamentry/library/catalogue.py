@@ -17,7 +17,7 @@ from filamentry.library.indexing import reindex
 from filamentry.library.models import Alias, Collection, CollectionMember, Model, Part
 from filamentry.library.records import get_model, log
 from filamentry.library.sources import add_source
-from filamentry.library.tags import add_tag, remove_tag
+from filamentry.library.tags import add_tag, change_tags
 from filamentry.library.text import clean_label, fold
 
 
@@ -266,11 +266,7 @@ def bulk_tags(
     models = _bulk_models(session, model_ids)
 
     for model in models:
-        for label in add:
-            add_tag(session, actor, model.id, label)
-
-        for label in remove:
-            remove_tag(session, actor, model.id, label)
+        change_tags(session, actor, model.id, add, remove)
 
     log(
         session,

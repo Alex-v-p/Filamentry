@@ -1,11 +1,16 @@
 """Models with several parts, with the NAS enclosure as the example (B14)."""
 
+import time
+from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy.orm import Session
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
+from filamentry.activity.models import ActivityRecord
+from filamentry.core.database import unit_of_work
 from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.library import service as library
 from filamentry.library.contracts import (
@@ -161,6 +166,61 @@ def test_merging_and_splitting_keep_every_revision(session: Session, enclosure: 
         "Sled",
         [enclosure.rail_r1],
     )
+
+
+def wait_until_blocked(session_factory: sessionmaker[Session]) -> None:
+    """Returns once another connection of this database is waiting for a lock."""
+    waiting = text(
+        "SELECT count(*) FROM pg_stat_activity "
+        "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+    )
+
+    for _ in range(500):
+        with session_factory() as watcher:
+            if watcher.scalar(waiting):
+                return
+
+        time.sleep(0.01)
+
+    raise AssertionError("Nothing is waiting for a lock.")
+
+
+def test_a_revision_added_during_a_merge_is_refused_not_stranded(
+    session_factory: sessionmaker[Session],
+) -> None:
+    with unit_of_work(session_factory) as session:
+        enclosure = Enclosure(session)
+
+    def add() -> None:
+        with unit_of_work(session_factory) as other:
+            library.add_revision(other, OWNER, NewRevision(enclosure.rail, "r2"))
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with unit_of_work(session_factory) as merging:
+            library.merge_parts(merging, OWNER, enclosure.rail, enclosure.frame)
+            adding = pool.submit(add)
+            wait_until_blocked(session_factory)
+
+        with pytest.raises(ConflictError) as refused:
+            adding.result(timeout=10)
+
+    assert refused.value.code == "part_archived"
+
+
+def test_a_merge_records_new_labels_and_lost_preferences(
+    session: Session, enclosure: Enclosure
+) -> None:
+    library.set_preferred(session, OWNER, enclosure.frame_r1, True)
+    library.set_preferred(session, OWNER, enclosure.rail_r1, True)
+
+    library.merge_parts(session, OWNER, enclosure.rail, enclosure.frame)
+    changes = session.scalars(
+        select(ActivityRecord.changes).where(ActivityRecord.action == "part.merged")
+    ).one()
+
+    moved = str(enclosure.rail_r1)
+    assert changes["labels"] == {"from": {moved: "r1"}, "to": {moved: "r1 (Drive rail)"}}
+    assert changes["preferred"] == {"from": [moved], "to": []}
 
 
 def test_a_model_keeps_at_least_one_part(session: Session) -> None:

@@ -40,7 +40,11 @@ def log(
 
 
 def get_model(session: Session, model_id: UUID, *, lock: bool = False) -> Model:
-    model = session.get(Model, model_id, with_for_update=lock)
+    if lock:
+        # Unsaved changes first: the locked read replaces what the session holds.
+        session.flush()
+
+    model = session.get(Model, model_id, with_for_update=lock, populate_existing=lock)
 
     if model is None:
         raise NotFoundError("This model does not exist.")
@@ -64,6 +68,26 @@ def get_revision(session: Session, revision_id: UUID) -> Revision:
         raise NotFoundError("This revision does not exist.")
 
     return revision
+
+
+def lock_part(session: Session, part_id: UUID) -> tuple[Model, Part]:
+    """Locks the part's model and reads the part again, as the lock holder before us left it."""
+    model = get_model(session, get_part(session, part_id).model_id, lock=True)
+    part = get_part(session, part_id)
+    session.refresh(part)
+
+    return model, part
+
+
+def lock_revision(session: Session, revision_id: UUID) -> tuple[Model, Part, Revision]:
+    """Like ``lock_part``; a merge or split may have moved the revision while we waited."""
+    revision = get_revision(session, revision_id)
+    model = get_model(session, get_part(session, revision.part_id).model_id, lock=True)
+    session.refresh(revision)
+    part = get_part(session, revision.part_id)
+    session.refresh(part)
+
+    return model, part, revision
 
 
 def get_model_file(session: Session, model_file_id: UUID) -> ModelFile:

@@ -43,7 +43,7 @@ def _of_prints(column: Any, model_ids: Sequence[UUID]) -> Select[Any]:
         select(column, Part.model_id)
         .join(Revision, Revision.id == PrintRecord.revision_id)
         .join(Part, Part.id == Revision.part_id)
-        .where(Part.model_id.in_(model_ids))
+        .where(Part.model_id.in_(model_ids), PrintRecord.simulated.is_(False))
     )
 
 

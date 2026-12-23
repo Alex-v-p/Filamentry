@@ -17,7 +17,7 @@ from filamentry.library.contracts import (
 from filamentry.library.files import file_facts
 from filamentry.library.indexing import VISIBLE_TAG_STATES
 from filamentry.library.models import FileFacts, ModelFile, SourceLink, Tag
-from filamentry.library.prints import print_fact
+from filamentry.library.prints import imported_print, print_fact
 from filamentry.library.records import get_model
 from filamentry.library.standings import load_standings, revision_ref
 
@@ -77,6 +77,11 @@ def model_context(session: Session, model_id: UUID) -> ModelContext:
                         print_fact(record)
                         for record in item.prints
                         if record.attempt_id is not None
+                    ),
+                    imported_prints=tuple(
+                        imported_print(record)
+                        for record in item.prints
+                        if record.attempt_id is None
                     ),
                 )
             )

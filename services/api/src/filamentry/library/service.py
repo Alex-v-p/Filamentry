@@ -45,6 +45,7 @@ from filamentry.library.search import search
 from filamentry.library.sources import (
     ModelMatch,
     add_source,
+    find_source,
     link_only_matches,
     remove_source,
     saved_elsewhere,
@@ -64,6 +65,7 @@ __all__ = [
     "bulk_tags",
     "create_model",
     "decide_tag",
+    "find_source",
     "link_only_matches",
     "mark_file_missing",
     "mark_opened",

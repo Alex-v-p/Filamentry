@@ -1,21 +1,24 @@
 """Tag decisions, fit verdicts and print reports: repeats change nothing."""
 
-from datetime import date
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER, Actor, ActorType
 from filamentry.activity.models import ActivityRecord
-from filamentry.core.errors import NotFoundError
+from filamentry.core.database import unit_of_work
+from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
 from filamentry.library import service as library
 from filamentry.library.contracts import (
     FitNote,
     FitResult,
     ImportedPrint,
+    LibraryQuery,
     NewModel,
     NewRevision,
     PrintFact,
@@ -23,7 +26,9 @@ from filamentry.library.contracts import (
     SuggestionOrigin,
     TagSuggestion,
 )
-from filamentry.library.views import model_detail
+from filamentry.library.revisions import local_today
+from filamentry.library.views import list_models, model_detail
+from tests.test_library_parts import wait_until_blocked
 
 pytestmark = pytest.mark.postgres
 
@@ -96,6 +101,156 @@ def test_the_latest_verdict_is_the_fit_and_a_repeat_is_ignored(
 
     assert library.record_fit(session, OWNER, later) == first
     assert library.revision_refs(session, [revision_id])[revision_id].fit is FitResult.POOR_FIT
+
+
+def test_an_earlier_verdict_can_be_given_again_on_the_same_day(
+    session: Session, model_id: UUID
+) -> None:
+    part_id = library.parts_of(session, model_id)[0].part_id
+    revision_id = library.add_revision(session, OWNER, NewRevision(part_id, "a"))
+
+    def record(verdict: FitResult) -> UUID:
+        return library.record_fit(
+            session, OWNER, FitNote(revision_id, verdict, None, date(2026, 3, 1))
+        )
+
+    first = record(FitResult.FIT_CONFIRMED)
+    record(FitResult.POOR_FIT)
+    third = record(FitResult.FIT_CONFIRMED)
+
+    assert third != first
+    assert record(FitResult.FIT_CONFIRMED) == third
+    assert library.revision_refs(session, [revision_id])[revision_id].fit is FitResult.FIT_CONFIRMED
+
+
+def test_a_verdict_cannot_be_dated_in_the_future(session: Session, model_id: UUID) -> None:
+    part_id = library.parts_of(session, model_id)[0].part_id
+    revision_id = library.add_revision(session, OWNER, NewRevision(part_id, "a"))
+    tomorrow = local_today() + timedelta(days=1)
+
+    with pytest.raises(InvalidInputError):
+        library.record_fit(session, OWNER, FitNote(revision_id, FitResult.POOR_FIT, None, tomorrow))
+
+
+def test_a_repeated_accept_does_not_bring_a_removed_tag_back(
+    session: Session, model_id: UUID
+) -> None:
+    proposal_id = suggest(session, model_id, "bracket")
+    library.decide_tag(session, OWNER, proposal_id, accept=True)
+    library.remove_tag(session, OWNER, model_id, "bracket")
+    events = event_count(session)
+
+    library.decide_tag(session, OWNER, proposal_id, accept=True)
+
+    assert "bracket" not in tags(session, model_id)
+    assert event_count(session) == events
+
+
+def test_a_suggestion_that_is_older_than_the_owners_edit_is_refused(
+    session: Session, model_id: UUID
+) -> None:
+    proposal_id = suggest(session, model_id, "bracket")
+    library.remove_tag(session, OWNER, model_id, "bracket")
+
+    with pytest.raises(ConflictError) as refused:
+        library.decide_tag(session, OWNER, proposal_id, accept=True)
+
+    assert refused.value.code == "changed_since_suggested"
+    assert "bracket" not in tags(session, model_id)
+
+
+def test_the_owner_can_change_their_mind_about_a_suggestion(
+    session: Session, model_id: UUID
+) -> None:
+    proposal_id = suggest(session, model_id, "bracket")
+    library.decide_tag(session, OWNER, proposal_id, accept=False)
+    library.decide_tag(session, OWNER, proposal_id, accept=True)
+
+    assert tags(session, model_id)["bracket"] == ("accepted", "owner")
+
+
+def test_simulated_prints_are_shown_but_prove_and_disprove_nothing(
+    session: Session, model_id: UUID
+) -> None:
+    part_id = library.parts_of(session, model_id)[0].part_id
+    revision_id = library.add_revision(session, OWNER, NewRevision(part_id, "a"))
+    attempt_id = uuid4()
+    fact = PrintFact(
+        attempt_id,
+        revision_id,
+        PrintOutcome.FAILED,
+        copies=1,
+        copies_good=0,
+        copies_failed=1,
+        finished_at=None,
+        material="PETG",
+        simulated=True,
+    )
+    library.record_prints(session, attempt_id, [fact])
+
+    [summary] = list_models(session, LibraryQuery(), limit=10, offset=0)[0]
+    [part] = model_detail(session, model_id).parts
+    [revision] = part.revisions
+
+    assert (summary.print_count, summary.last_print) == (0, None)
+    assert part.best_revision_id == revision_id
+    assert [record.simulated for record in revision.prints] == [True]
+    assert (revision.copies.failed, revision.copies.simulated_prints) == (0, 1)
+
+    for query in (LibraryQuery(last_outcome=PrintOutcome.FAILED), LibraryQuery(material="petg")):
+        assert library.search(session, query) == ([], 0)
+
+
+def test_copy_totals_with_an_unchecked_print_are_unknown(session: Session, model_id: UUID) -> None:
+    part_id = library.parts_of(session, model_id)[0].part_id
+    revision_id = library.add_revision(session, OWNER, NewRevision(part_id, "a"))
+
+    for good, failed in ((2, 1), (None, None)):
+        attempt_id = uuid4()
+        library.record_prints(
+            session,
+            attempt_id,
+            [PrintFact(attempt_id, revision_id, PrintOutcome.SUCCESS, 4, good, failed, None)],
+        )
+
+    copies = model_detail(session, model_id).parts[0].revisions[0].copies
+
+    assert (copies.good, copies.failed) == (None, None)
+    assert (copies.confirmed_good, copies.confirmed_failed) == (2, 1)
+
+
+def test_imported_history_is_part_of_the_evidence(session: Session, model_id: UUID) -> None:
+    part_id = library.parts_of(session, model_id)[0].part_id
+    revision_id = library.add_revision(session, OWNER, NewRevision(part_id, "r1"))
+    imported = ImportedPrint(revision_id, PrintOutcome.FAILED, grams=Decimal("23.1"))
+    library.record_imported_print(session, imported)
+
+    [revision] = library.model_context(session, model_id).parts[0].revisions
+
+    assert revision.imported_prints == (imported,)
+
+
+def test_two_first_reports_of_one_attempt_at_the_same_time_are_one(
+    session_factory: sessionmaker[Session],
+) -> None:
+    with unit_of_work(session_factory) as session:
+        part_id = library.create_model(session, OWNER, NewModel("Clip")).part_id
+        revision_id = library.add_revision(session, OWNER, NewRevision(part_id, "a"))
+
+    attempt_id = uuid4()
+    fact = PrintFact(attempt_id, revision_id, PrintOutcome.SUCCESS, 1, 1, 0, None)
+
+    def report() -> None:
+        with unit_of_work(session_factory) as other:
+            library.record_prints(other, attempt_id, [fact])
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with unit_of_work(session_factory) as first:
+            library.record_prints(first, attempt_id, [fact])
+            second = pool.submit(report)
+            wait_until_blocked(session_factory)
+
+        second.result(timeout=10)
 
 
 def test_an_attempt_report_replaces_the_earlier_one(session: Session, model_id: UUID) -> None:

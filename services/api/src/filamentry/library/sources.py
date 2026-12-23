@@ -95,17 +95,22 @@ def _log_source(
     reindex(session, model.id)
 
 
+def find_source(session: Session, model_id: UUID, url: str) -> UUID | None:
+    """The link of this model that has the address already, however it is written."""
+    return session.scalar(
+        select(SourceLink.id).where(
+            SourceLink.model_id == model_id, SourceLink.url_key == url_key(url)
+        )
+    )
+
+
 def add_source(
     session: Session, actor: Actor, model_id: UUID, url: str, label: str | None = None
 ) -> UUID:
     """Saves a link on a model. The same address on the same model is kept once."""
     model = get_model(session, model_id, lock=True)
     url = check_url(url)
-    existing = session.scalar(
-        select(SourceLink.id).where(
-            SourceLink.model_id == model.id, SourceLink.url_key == url_key(url)
-        )
-    )
+    existing = find_source(session, model.id, url)
 
     if existing is not None:
         return existing

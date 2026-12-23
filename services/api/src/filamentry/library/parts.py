@@ -13,7 +13,14 @@ from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.library.contracts import NewPart, PartInfo, PartKind
 from filamentry.library.indexing import reindex
 from filamentry.library.models import Model, ModelFile, Part, Revision
-from filamentry.library.records import active_parts, get_model, get_part, log, owner_name
+from filamentry.library.records import (
+    active_parts,
+    get_model,
+    get_part,
+    lock_part,
+    log,
+    owner_name,
+)
 from filamentry.library.standings import load_standings, revision_ref
 from filamentry.library.text import clean_label
 
@@ -153,8 +160,7 @@ def update_part(
     version: int | None = None,
 ) -> None:
     """Changes what is given; None leaves a value as it is. A repeat changes nothing."""
-    part = get_part(session, part_id)
-    model = get_model(session, part.model_id, lock=True)
+    model, part = lock_part(session, part_id)
 
     if version is not None:
         part.check_version(version)
@@ -231,32 +237,52 @@ def reorder_parts(session: Session, actor: Actor, model_id: UUID, part_ids: Sequ
 
 def _move_revisions(
     session: Session, revisions: Sequence[Revision], target: Part, source_name: str | None
-) -> None:
-    """Moves revisions with their files, verdicts and prints, which all hang on the revision."""
+) -> dict[str, dict[str, object]]:
+    """Moves revisions with their files, verdicts and prints, which all hang on the revision.
+
+    Returns the history of what else changed on the way: new labels and lost preferences.
+    """
     in_target = session.scalars(select(Revision).where(Revision.part_id == target.id)).all()
     labels = {revision.label for revision in in_target}
     has_preferred = any(revision.preferred_at for revision in in_target)
+    old_labels: dict[str, str] = {}
+    new_labels: dict[str, str] = {}
+    unpreferred: list[str] = []
 
     for revision in revisions:
         if revision.label in labels:
+            old_labels[str(revision.id)] = revision.label
             suffix = f" ({source_name or 'merged'})"
 
             while revision.label in labels:
                 revision.label += suffix
 
-        if has_preferred:
+            new_labels[str(revision.id)] = revision.label
+
+        if has_preferred and revision.preferred_at is not None:
+            unpreferred.append(str(revision.id))
             revision.preferred_at = None
 
         labels.add(revision.label)
         revision.part_id = target.id
         session.flush()
 
+    changes: dict[str, dict[str, object]] = {}
+
+    if new_labels:
+        changes["labels"] = {"from": old_labels, "to": new_labels}
+
+    if unpreferred:
+        changes["preferred"] = {"from": unpreferred, "to": []}
+
+    return changes
+
 
 def merge_parts(session: Session, actor: Actor, part_id: UUID, into_part_id: UUID) -> None:
     """Moves every revision of one part to another and archives the emptied part."""
-    source = get_part(session, part_id)
+    model, source = lock_part(session, part_id)
     target = get_part(session, into_part_id)
-    model = get_model(session, source.model_id, lock=True)
+    session.refresh(target)
 
     if source.merged_into_id == target.id:
         return
@@ -271,7 +297,7 @@ def merge_parts(session: Session, actor: Actor, part_id: UUID, into_part_id: UUI
         select(Revision).where(Revision.part_id == source.id).order_by(Revision.created_at)
     ).all()
     moved = [str(revision.id) for revision in revisions]
-    _move_revisions(session, revisions, target, source.name)
+    also_changed = _move_revisions(session, revisions, target, source.name)
     source.archived_at = utc_now()
     source.merged_into_id = target.id
     log(
@@ -282,7 +308,10 @@ def merge_parts(session: Session, actor: Actor, part_id: UUID, into_part_id: UUI
         target.id,
         f"Merged part “{source.name}” into “{target.name}” of “{model.name}”",
         label=owner_name(model, target),
-        changes={"revisions": {"from": str(source.id), "to": str(target.id), "moved": moved}},
+        changes={
+            "revisions": {"from": str(source.id), "to": str(target.id), "moved": moved},
+            **also_changed,
+        },
     )
     reindex(session, model.id)
 
@@ -296,8 +325,7 @@ def split_part(
     first_part_name: str | None = None,
 ) -> UUID:
     """Makes a new part out of some revisions of a part."""
-    source = get_part(session, part_id)
-    model = get_model(session, source.model_id, lock=True)
+    model, source = lock_part(session, part_id)
     name = clean_label(name, "A part name")
 
     if source.name is None:
@@ -331,7 +359,7 @@ def split_part(
     session.add(part)
     session.flush()
     moved = [str(revision.id) for revision in revisions]
-    _move_revisions(session, revisions, part, source.name)
+    also_changed = _move_revisions(session, revisions, part, source.name)
     log(
         session,
         actor,
@@ -340,7 +368,10 @@ def split_part(
         part.id,
         f"Split part “{name}” off “{source.name}” in “{model.name}”",
         label=owner_name(model, part),
-        changes={"revisions": {"from": str(source.id), "to": str(part.id), "moved": moved}},
+        changes={
+            "revisions": {"from": str(source.id), "to": str(part.id), "moved": moved},
+            **also_changed,
+        },
     )
     reindex(session, model.id)
 

@@ -171,6 +171,19 @@ def test_nothing_is_found_for_noise(
     assert found(session, text) == []
 
 
+def test_one_exact_name_word_is_enough_when_nothing_matches_more(session: Session) -> None:
+    library.create_model(session, OWNER, NewModel("NAS bracket"))
+    library.create_model(session, OWNER, NewModel("Camera mount"))
+
+    assert found(session, "raspberry pi bracket") == ["NAS bracket"]
+
+
+def test_a_very_long_query_still_answers(session: Session, catalogue: dict[str, uuid.UUID]) -> None:
+    text = "muurdoorvoer " + " ".join(f"word{index}" for index in range(100))
+
+    assert found(session, text) == ["Split Ethernet sleeve"]
+
+
 def test_a_suggested_tag_is_not_searchable_until_it_is_accepted(
     session: Session, catalogue: dict[str, uuid.UUID]
 ) -> None:

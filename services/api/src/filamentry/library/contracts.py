@@ -297,6 +297,8 @@ class RevisionContext:
     file_names: tuple[str, ...]
     geometry: tuple[GeometryFacts, ...]
     prints: tuple[PrintFact, ...]
+    # History from before the app, which has no attempt.
+    imported_prints: tuple[ImportedPrint, ...] = ()
 
 
 @dataclass(frozen=True)

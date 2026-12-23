@@ -16,9 +16,9 @@ from filamentry.library.contracts import FitNote, FitResult, NewRevision, Revisi
 from filamentry.library.indexing import reindex
 from filamentry.library.models import FitRecord, Model, Part, Revision
 from filamentry.library.records import (
-    get_model,
-    get_part,
     get_revision,
+    lock_part,
+    lock_revision,
     log,
     owner_name,
     revision_owner,
@@ -43,8 +43,7 @@ def _check_label_is_free(session: Session, part_id: UUID, label: str, own_id: UU
 
 
 def add_revision(session: Session, actor: Actor, new: NewRevision) -> UUID:
-    part = get_part(session, new.part_id)
-    model = get_model(session, part.model_id, lock=True)
+    model, part = lock_part(session, new.part_id)
     label = clean_label(new.label, "A revision label")
 
     # Nothing would show a revision that hangs on an archived or merged part.
@@ -85,8 +84,7 @@ def update_revision(
     archived: bool,
 ) -> None:
     """Replaces the editable values. Revisions are archived, never deleted."""
-    revision = get_revision(session, revision_id)
-    model, part = revision_owner(session, revision)
+    model, part, revision = lock_revision(session, revision_id)
     revision.check_version(version)
     label = clean_label(label, "A revision label")
     changes: dict[str, dict[str, object]] = {}
@@ -125,9 +123,7 @@ def update_revision(
 
 def set_preferred(session: Session, actor: Actor, revision_id: UUID, preferred: bool) -> None:
     """The owner's choice of which revision to use; at most one per part."""
-    revision = get_revision(session, revision_id)
-    model, part = revision_owner(session, revision)
-    get_model(session, model.id, lock=True)
+    model, part, revision = lock_revision(session, revision_id)
 
     if preferred == (revision.preferred_at is not None):
         return
@@ -161,24 +157,28 @@ def set_preferred(session: Session, actor: Actor, revision_id: UUID, preferred: 
 def record_fit(session: Session, actor: Actor, note: FitNote) -> UUID:
     """Adds a verdict. The one with the latest date is the revision's fit.
 
-    Saying the same again changes nothing.
+    Saying again what is already the last word for that day changes nothing.
     """
-    revision = get_revision(session, note.revision_id)
-    model, part = revision_owner(session, revision)
-    get_model(session, model.id, lock=True)
-    text = (note.note or "").strip() or None
-    repeat = session.scalar(
-        select(FitRecord.id).where(
-            FitRecord.revision_id == revision.id,
-            FitRecord.verdict == note.verdict,
-            FitRecord.note.is_not_distinct_from(text),
-            FitRecord.noted_on == note.noted_on,
-            FitRecord.attempt_id.is_not_distinct_from(note.attempt_id),
-        )
-    )
+    model, part, revision = lock_revision(session, note.revision_id)
 
-    if repeat is not None:
-        return repeat
+    # A typing mistake in the year would otherwise outrank every later verdict.
+    if note.noted_on > local_today():
+        raise InvalidInputError("The date of a verdict cannot be in the future.")
+
+    text = (note.note or "").strip() or None
+    last = session.scalars(
+        select(FitRecord)
+        .where(FitRecord.revision_id == revision.id, FitRecord.noted_on == note.noted_on)
+        .order_by(FitRecord.created_at.desc(), FitRecord.id.desc())
+        .limit(1)
+    ).first()
+
+    if last is not None and (last.verdict, last.note, last.attempt_id) == (
+        note.verdict,
+        text,
+        note.attempt_id,
+    ):
+        return last.id
 
     record = FitRecord(
         revision_id=revision.id,

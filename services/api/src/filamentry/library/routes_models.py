@@ -41,19 +41,20 @@ from filamentry.library.schemas import (
     TagDecision,
     TagLock,
     TagName,
+    Text,
 )
 
 router = APIRouter()
 
 
 def library_query(
-    text: Annotated[str | None, Query(max_length=500)] = None,
-    tag: Annotated[list[str] | None, Query()] = None,
-    collection: str | None = None,
-    creator: str | None = None,
-    material: str | None = None,
-    colour_name: str | None = None,
-    printer_name: str | None = None,
+    text: Annotated[Text | None, Query(max_length=500)] = None,
+    tag: Annotated[list[Text] | None, Query()] = None,
+    collection: Text | None = None,
+    creator: Text | None = None,
+    material: Text | None = None,
+    colour_name: Text | None = None,
+    printer_name: Text | None = None,
     fit: FitResult | None = None,
     last_outcome: PrintOutcome | None = None,
     min_size_mm: Annotated[Decimal | None, Query(ge=0)] = None,
@@ -245,14 +246,14 @@ def bulk_collections(session: SessionDep, body: BulkChange, key: IdempotencyKey)
 
 
 @router.get("/links/check")
-def check_link(session: SessionDep, url: Annotated[str, Query(max_length=2000)]) -> LinkMatches:
+def check_link(session: SessionDep, url: Annotated[Text, Query(max_length=2000)]) -> LinkMatches:
     """Whether a link is already saved, also when it is written a bit differently."""
     return LinkMatches(matches=_link_matches(session, url))
 
 
 @router.get("/links/for-file")
 def links_for_file(
-    session: SessionDep, file_name: Annotated[str, Query(max_length=500)]
+    session: SessionDep, file_name: Annotated[Text, Query(max_length=500)]
 ) -> LinkMatches:
     """Saved links without files that an uploaded file name probably belongs to."""
     matches = service.link_only_matches(session, file_name)
@@ -262,9 +263,14 @@ def links_for_file(
 
 @router.post("/models/{model_id}/sources", status_code=201)
 def add_source(session: SessionDep, model_id: UUID, body: SourceWrite) -> SourceSaved:
+    already_saved = service.find_source(session, model_id, body.url) is not None
     link_id = service.add_source(session, OWNER, model_id, body.url, body.label)
 
-    return SourceSaved(id=link_id, same_link=_link_matches(session, body.url, model_id))
+    return SourceSaved(
+        id=link_id,
+        already_saved=already_saved,
+        same_link=_link_matches(session, body.url, model_id),
+    )
 
 
 @router.put("/sources/{source_id}")

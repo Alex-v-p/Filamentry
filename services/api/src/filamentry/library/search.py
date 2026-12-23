@@ -54,6 +54,10 @@ FIELD_WEIGHTS = {
 }
 # Below this share of the best score a result is noise.
 RELATIVE_CUTOFF = 0.15
+# Fields where one exact word is worth showing even when the other words match nothing.
+TELLING_FIELDS = ("name", "alias", "tag", "part")
+# More words than this add nothing but time.
+MAX_TERMS = 20
 
 
 @dataclass
@@ -113,65 +117,81 @@ def match_quality(term: str, word: str) -> float:
     return 0.0
 
 
+def _matching_words(
+    session: Session, terms: Sequence[str], among: Select[Any]
+) -> dict[str, list[tuple[str, float]]]:
+    """For each indexed word that matches: the terms it matches and how well.
+
+    Every distinct word is judged once, however many models use it.
+    """
+    vocabulary = select(SearchWord.word).where(SearchWord.model_id.in_(among)).distinct().cte()
+    term = column("term", Text)
+    wanted = func.unnest(literal(list(terms), ARRAY(Text))).table_valued(term).render_derived()
+    # A generous first cut in the database; match_quality decides what really counts.
+    candidates = select(vocabulary.c.word, wanted.c.term).join(
+        wanted,
+        or_(
+            vocabulary.c.word.contains(wanted.c.term),
+            wanted.c.term.contains(vocabulary.c.word),
+            func.similarity(vocabulary.c.word, wanted.c.term) > 0.2,
+        ),
+    )
+    matches: dict[str, list[tuple[str, float]]] = defaultdict(list)
+
+    for word, found_term in session.execute(candidates):
+        quality = match_quality(found_term, word)
+
+        if quality:
+            matches[word].append((found_term, quality))
+
+    return matches
+
+
 def lexical_ranking(session: Session, text: str, among: Select[Any]) -> list[Ranked]:
     """Models among the given IDs that match the text, best first.
 
     A later semantic ranking (L8) appends its own finds after this list; it never reorders it.
     """
-    terms = search_terms(text)
+    terms = search_terms(text)[:MAX_TERMS]
 
     if not terms:
         return []
 
-    term = column("term", Text)
-    wanted = func.unnest(literal(terms, ARRAY(Text))).table_valued(term).render_derived()
-    # A generous first cut in the database; match_quality decides what really counts.
-    candidates = (
-        select(
-            SearchWord.model_id,
-            SearchWord.field,
-            SearchWord.value,
-            SearchWord.word,
-            wanted.c.term,
-        )
-        .join(
-            wanted,
-            or_(
-                SearchWord.word.contains(wanted.c.term),
-                wanted.c.term.contains(SearchWord.word),
-                func.similarity(SearchWord.word, wanted.c.term) > 0.2,
-            ),
-        )
+    matches = _matching_words(session, terms, among)
+    rows = select(SearchWord.model_id, SearchWord.field, SearchWord.value, SearchWord.word).where(
         # Filtered first, so a hidden strong match cannot push visible ones below the cut-off.
-        .where(SearchWord.model_id.in_(among))
+        SearchWord.model_id.in_(among),
+        SearchWord.word.in_(list(matches)),
     )
     best: dict[UUID, dict[str, float]] = defaultdict(dict)
     evidence: dict[UUID, dict[str, dict[str, float]]] = defaultdict(lambda: defaultdict(dict))
+    told_exactly: set[UUID] = set()
 
-    for model_id, field_name, value, word, found_term in session.execute(candidates):
-        quality = match_quality(found_term, word)
+    for model_id, field_name, value, word in session.execute(rows):
+        for found_term, quality in matches[word]:
+            score = quality * FIELD_WEIGHTS[field_name]
+            best[model_id][found_term] = max(score, best[model_id].get(found_term, 0.0))
+            texts = evidence[model_id][field_name]
+            texts[value] = texts.get(value, 0.0) + score
 
-        if not quality:
-            continue
-
-        score = quality * FIELD_WEIGHTS[field_name]
-        best[model_id][found_term] = max(score, best[model_id].get(found_term, 0.0))
-        texts = evidence[model_id][field_name]
-        texts[value] = texts.get(value, 0.0) + score
+            if quality == 1.0 and field_name in TELLING_FIELDS:
+                told_exactly.add(model_id)
 
     # With three or more words, one stray word in common is not a find.
     needed = 2 if len(terms) >= 3 else 1
+    found = [model_id for model_id, scores in best.items() if len(scores) >= needed]
+    # Unless nothing else is left: then one exact name, tag or part is better than silence.
+    found = found or list(told_exactly)
     ranked = [
         Ranked(
             model_id=model_id,
-            score=sum(scores.values()) * len(scores) / len(terms),
+            score=sum(best[model_id].values()) * len(best[model_id]) / len(terms),
             matched={
                 field_name: "; ".join(sorted(texts, key=lambda item: (-texts[item], item))[:3])
                 for field_name, texts in evidence[model_id].items()
             },
         )
-        for model_id, scores in best.items()
-        if len(scores) >= needed
+        for model_id in found
     ]
     ranked.sort(key=lambda item: (-item.score, item.model_id))
 
@@ -186,7 +206,7 @@ def _has_print(*conditions: ColumnElement[bool]) -> ColumnElement[bool]:
         select(PrintRecord.id)
         .join(Revision, Revision.id == PrintRecord.revision_id)
         .join(Part, Part.id == Revision.part_id)
-        .where(Part.model_id == Model.id, *conditions)
+        .where(Part.model_id == Model.id, PrintRecord.simulated.is_(False), *conditions)
     )
 
 
@@ -195,7 +215,7 @@ def last_outcome_column() -> ColumnElement[str]:
         select(PrintRecord.outcome)
         .join(Revision, Revision.id == PrintRecord.revision_id)
         .join(Part, Part.id == Revision.part_id)
-        .where(Part.model_id == Model.id)
+        .where(Part.model_id == Model.id, PrintRecord.simulated.is_(False))
         .order_by(PrintRecord.finished_at.desc().nulls_last(), PrintRecord.id.desc())
         .limit(1)
         .correlate(Model)

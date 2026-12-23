@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 from filamentry.core.quantities import Grams, Seconds, UtcInstant
 from filamentry.core.signals import Provenance
@@ -18,11 +18,23 @@ from filamentry.library.contracts import (
     TagState,
 )
 
-Name = Annotated[str, Field(min_length=1, max_length=300)]
-ShortText = Annotated[str, Field(max_length=300)]
-LongText = Annotated[str, Field(max_length=20_000)]
-Url = Annotated[str, Field(min_length=1, max_length=2000)]
+
+def _refuse_nul(value: str) -> str:
+    """PostgreSQL cannot store or compare the NUL character."""
+    if "\x00" in value:
+        raise ValueError("Remove the invisible NUL character from this text.")
+
+    return value
+
+
+Text = Annotated[str, AfterValidator(_refuse_nul)]
+Name = Annotated[Text, Field(min_length=1, max_length=300)]
+ShortText = Annotated[Text, Field(max_length=300)]
+LongText = Annotated[Text, Field(max_length=20_000)]
+Url = Annotated[Text, Field(min_length=1, max_length=2000)]
 Labels = Annotated[list[Name], Field(max_length=100)]
+# Each label is applied to every chosen model, so one request stays short.
+BulkLabels = Annotated[list[Name], Field(max_length=20)]
 Quantity = Annotated[int, Field(ge=1, le=10_000)]
 
 
@@ -81,8 +93,8 @@ class TagDecision(BaseModel):
 
 class BulkChange(BaseModel):
     model_ids: Annotated[list[UUID], Field(min_length=1, max_length=500)]
-    add: Labels = []
-    remove: Labels = []
+    add: BulkLabels = []
+    remove: BulkLabels = []
 
 
 class SourceWrite(BaseModel):
@@ -171,6 +183,8 @@ class ModelCreated(BaseModel):
 
 class SourceSaved(BaseModel):
     id: UUID
+    # The model had this address already: the saved link and its label were kept.
+    already_saved: bool = False
     same_link: list[LinkMatch] = []
 
 
@@ -295,9 +309,14 @@ class FitOut(BaseModel):
 
 
 class Copies(BaseModel):
-    good: int
-    failed: int
+    """Simulated prints are left out. A total is null while some print is unchecked."""
+
+    good: int | None
+    failed: int | None
+    confirmed_good: int
+    confirmed_failed: int
     prints_without_counts: int
+    simulated_prints: int
 
 
 class RevisionOut(BaseModel):

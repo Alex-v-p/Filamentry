@@ -15,11 +15,14 @@ from filamentry.library.models import FitRecord, Model, Part, PrintRecord, Revis
 
 @dataclass(frozen=True)
 class CopyCounts:
-    """Confirmed copies only; ``prints_without_counts`` says how many prints were not checked."""
+    """Copies of real prints. A total is None when some print was not checked."""
 
-    good: int = 0
-    failed: int = 0
-    prints_without_counts: int = 0
+    good: int | None
+    failed: int | None
+    confirmed_good: int
+    confirmed_failed: int
+    prints_without_counts: int
+    simulated_prints: int  # shown in the print list, counted nowhere else
 
 
 @dataclass
@@ -43,19 +46,33 @@ class RevisionStanding:
         return max(confirmations, default=(date.min, self.revision.created_at))
 
     @property
+    def real_prints(self) -> list[PrintRecord]:
+        """Simulated prints are no evidence about the design."""
+        return [record for record in self.prints if not record.simulated]
+
+    @property
     def known_to_have_failed(self) -> bool:
-        outcomes = {record.outcome for record in self.prints}
+        outcomes = {record.outcome for record in self.real_prints}
 
         return PrintOutcome.FAILED in outcomes and PrintOutcome.SUCCESS not in outcomes
 
     @property
     def copies(self) -> CopyCounts:
+        prints = self.real_prints
+        good = [record.copies_good for record in prints]
+        failed = [record.copies_failed for record in prints]
+        confirmed_good = sum(count for count in good if count is not None)
+        confirmed_failed = sum(count for count in failed if count is not None)
+
         return CopyCounts(
-            good=sum(record.copies_good or 0 for record in self.prints),
-            failed=sum(record.copies_failed or 0 for record in self.prints),
+            good=None if None in good else confirmed_good,
+            failed=None if None in failed else confirmed_failed,
+            confirmed_good=confirmed_good,
+            confirmed_failed=confirmed_failed,
             prints_without_counts=sum(
-                record.copies_good is None or record.copies_failed is None for record in self.prints
+                record.copies_good is None or record.copies_failed is None for record in prints
             ),
+            simulated_prints=len(self.prints) - len(prints),
         )
 
 

@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import asdict
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import APP
@@ -35,6 +35,21 @@ def print_fact(record: PrintRecord) -> PrintFact:
         grams_provenance=(Provenance(record.grams_provenance) if record.grams_provenance else None),
         plate_grams=record.plate_grams,
         duration_s=record.duration_s,
+        notes=record.notes,
+        simulated=record.simulated,
+    )
+
+
+def imported_print(record: PrintRecord) -> ImportedPrint:
+    """Only for records without an attempt."""
+    return ImportedPrint(
+        revision_id=record.revision_id,
+        outcome=PrintOutcome(record.outcome),
+        finished_at=record.finished_at,
+        printer_name=record.printer_name,
+        material=record.material,
+        colour_name=record.colour_name,
+        grams=record.grams,
         notes=record.notes,
         simulated=record.simulated,
     )
@@ -71,8 +86,12 @@ def record_prints(session: Session, attempt_id: UUID, facts: Sequence[PrintFact]
     if len(wanted) != len(facts):
         raise InvalidInputError("An attempt lists each revision once.")
 
+    # There may be no rows to lock yet: two first reports of an attempt wait on this instead.
+    session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(str(attempt_id), 0))))
     records = session.scalars(
-        select(PrintRecord).where(PrintRecord.attempt_id == attempt_id).with_for_update()
+        select(PrintRecord)
+        .where(PrintRecord.attempt_id == attempt_id)
+        .execution_options(populate_existing=True)
     ).all()
     known = {record.revision_id: print_fact(record) for record in records}
 

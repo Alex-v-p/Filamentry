@@ -2,6 +2,7 @@
 
 import io
 import uuid
+from decimal import Decimal
 from typing import Any
 from urllib.parse import quote
 
@@ -15,6 +16,7 @@ from filamentry.library import service as library
 from filamentry.library.contracts import (
     DerivativeKind,
     FileRole,
+    GeometryFacts,
     NewModel,
     NewModelFile,
 )
@@ -127,6 +129,89 @@ def test_two_revisions_are_compared_with_unknown_left_empty(client: TestClient) 
     assert compared["size_difference_mm"] is None
 
 
+def test_revisions_with_recorded_sizes_are_compared_side_by_side(
+    client: TestClient, session_factory: sessionmaker[Session]
+) -> None:
+    created = post(client, "/models", {"name": "Sleeve"}).json()
+    path = f"/parts/{created['part_id']}/revisions"
+    revisions = {label: post(client, path, {"label": label}).json()["id"] for label in "ab"}
+
+    with session_factory() as session, session.begin():
+        for label, height in (("a", 18), ("b", 12)):
+            stored = library.store_file(session, io.BytesIO(label.encode()))
+            library.attach_file(
+                session,
+                OWNER,
+                NewModelFile(
+                    uuid.UUID(created["model_id"]),
+                    uuid.UUID(revisions[label]),
+                    stored.id,
+                    f"sleeve-{label}.stl",
+                    FileRole.MODEL,
+                ),
+            )
+            sides = (Decimal(25), Decimal(27), Decimal(height))
+            library.record_geometry(session, stored.id, GeometryFacts(*sides, "mm", None, 12, 2))
+
+    compared = client.get(f"{BASE}/revisions/{revisions['a']}/compare/{revisions['b']}").json()
+
+    def sides_of(size: dict[str, str]) -> list[Decimal]:
+        return [Decimal(size[axis]) for axis in "xyz"]
+
+    assert sides_of(compared["first"]["size_mm"]) == [25, 27, 18]
+    assert sides_of(compared["second"]["size_mm"]) == [25, 27, 12]
+    assert sides_of(compared["size_difference_mm"]) == [0, 0, -6]
+
+
+def test_a_source_link_can_be_changed_and_removed(client: TestClient) -> None:
+    model_id = create(client, "Guard", source_url="https://example.invalid/one")
+    path = f"/models/{model_id}/sources"
+    second = post(client, path, {"url": "https://example.invalid/two"}).json()["id"]
+
+    def urls() -> list[str]:
+        return [link["url"] for link in client.get(f"{BASE}/models/{model_id}").json()["sources"]]
+
+    taken = client.put(f"{BASE}/sources/{second}", json={"url": "http://example.invalid/one/"})
+    changed = client.put(f"{BASE}/sources/{second}", json={"url": "https://example.invalid/3"})
+
+    assert (taken.status_code, changed.status_code) == (409, 200)
+    assert urls() == ["https://example.invalid/one", "https://example.invalid/3"]
+
+    client.delete(f"{BASE}/sources/{second}")
+
+    assert urls() == ["https://example.invalid/one"]
+
+
+def test_pages_behind_a_hash_route_are_different_links(client: TestClient) -> None:
+    model_id = create(client, "Guard", source_url="https://example.invalid/#/model/1")
+    path = f"/models/{model_id}/sources"
+
+    other = post(client, path, {"url": "https://example.invalid/#/model/2"}).json()
+    again = post(client, path, {"url": "https://example.invalid/#/model/2"}).json()
+
+    assert (other["already_saved"], again["already_saved"]) == (False, True)
+    assert len(client.get(f"{BASE}/models/{model_id}").json()["sources"]) == 2
+
+
+def test_a_very_long_non_ascii_link_can_be_saved(client: TestClient) -> None:
+    url = "https://example.invalid/" + "".join(chr(0x4E00 + index) for index in range(1900))
+
+    create(client, "Guard", source_url=url)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"name": "Gu\x00ard"}, {"name": "Guard", "notes": "a\x00"}],
+)
+def test_a_nul_character_is_refused_in_a_body(client: TestClient, body: Any) -> None:
+    assert post(client, "/models", body).status_code == 422
+
+
+@pytest.mark.parametrize("name", ["text", "creator", "tag", "collection", "material"])
+def test_a_nul_character_is_refused_in_a_filter(client: TestClient, name: str) -> None:
+    assert client.get(f"{BASE}/models", params={name: "\x00"}).status_code == 422
+
+
 def attach(
     session_factory: sessionmaker[Session], name: str, role: FileRole, content: bytes
 ) -> tuple[uuid.UUID, uuid.UUID]:
@@ -213,6 +298,8 @@ def test_a_simple_model_stays_simple_through_every_parts_route(client: TestClien
         f"{BASE}/parts/{part_id}",
         json={"version": detail["parts"][0]["version"], "archived": True},
     )
+    revision_id = detail["parts"][0]["revisions"][0]["id"]
+    split = post(client, f"/parts/{part_id}/split", {"revision_ids": [revision_id], "name": "Cap"})
     unnamed_second = post(client, f"/models/{model_id}/parts", {"name": "Cap"})
     listed = client.get(f"{BASE}/models").json()["items"][0]
 
@@ -220,6 +307,8 @@ def test_a_simple_model_stays_simple_through_every_parts_route(client: TestClien
     assert merged.status_code == 422
     assert archived.json()["code"] == "last_part"
     assert unnamed_second.json()["code"] == "name_first_part"
+    assert split.json()["code"] == "name_first_part"
+    assert len(client.get(f"{BASE}/models/{model_id}").json()["parts"]) == 1
     assert (detail["is_simple"], listed["is_simple"]) == (True, True)
     assert [part["name"] for part in detail["parts"]] == [None]
     assert detail["archived_parts"] == []

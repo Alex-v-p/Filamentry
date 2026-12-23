@@ -161,7 +161,9 @@ def summaries(
         files = references.get(model_id, [])
         pictured = _preferred_files(files, parts)
         sizes = [size for ref in pictured if (size := _size(facts.get(ref.stored_file_id)))]
-        prints = [record for part in parts for item in part.revisions for record in item.prints]
+        prints = [
+            record for part in parts for item in part.revisions for record in item.real_prints
+        ]
         # Undated history counts as the oldest.
         latest = max(
             prints,
@@ -364,7 +366,7 @@ def _compared_side(
         fit=item.fit,
         fit_note=item.fit_records[-1].note if item.fit_records else None,
         size_mm=sizes[0] if sizes else None,
-        materials=sorted({record.material for record in item.prints if record.material}),
+        materials=sorted({record.material for record in item.real_prints if record.material}),
         prints=[print_out(record) for record in item.prints],
     )
 

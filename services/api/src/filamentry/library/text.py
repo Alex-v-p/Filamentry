@@ -1,5 +1,6 @@
 """Folding of names, tags and search words, and the check of saved web addresses."""
 
+import hashlib
 import re
 import unicodedata
 from urllib.parse import parse_qsl, urlencode, urlsplit
@@ -81,7 +82,10 @@ def check_url(url: str) -> str:
 
 
 def url_key(url: str) -> str:
-    """The same page written differently gives the same key."""
+    """The same page written differently gives the same key.
+
+    A digest, because an address can be longer than an index entry may be.
+    """
     parts = urlsplit(check_url(url))
     host = (parts.hostname or "").removeprefix("www.")
     port = "" if parts.port in (None, 80, 443) else f":{parts.port}"
@@ -93,4 +97,10 @@ def url_key(url: str) -> str:
         )
     )
 
-    return f"{host}{port}{parts.path.rstrip('/')}" + (f"?{query}" if query else "")
+    normalised = f"{host}{port}{parts.path.rstrip('/')}" + (f"?{query}" if query else "")
+
+    # Sites that route with "#" have one page per fragment; other fragments point within a page.
+    if parts.fragment.startswith(("/", "!")):
+        normalised += f"#{parts.fragment}"
+
+    return hashlib.sha256(normalised.encode()).hexdigest()
