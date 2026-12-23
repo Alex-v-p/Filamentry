@@ -118,6 +118,15 @@ class _Judged:
     seen: frozenset[DetectionKind]
 
 
+@dataclass(frozen=True)
+class _Alarm:
+    """One alert of the live rule. The label where it fired says whether it was right."""
+
+    kind: DetectionKind
+    fired_at: _Judged
+    sighting: Sequence[_Judged]  # the unbroken run in which detection saw the problem
+
+
 def trial_figures(
     pictures: Sequence[TrialPicture], *, limit: float, persistence_s: int
 ) -> TrialFigures:
@@ -130,9 +139,10 @@ def trial_figures(
     problems = [picture for picture in checked if picture.label is not Fine.NOTHING_WRONG]
     fine_s = (len(checked) - len(problems)) * PICTURE_S
 
+    alarms = {kind: list(_alarms(judged, kind, persistence_s)) for kind in DetectionKind}
     runs = list(_problem_runs(judged, persistence_s))
     failures = tuple(
-        _failure(kind, run, persistence_s)
+        _failure(kind, run, alarms[kind])
         for kind, run in runs
         if len(run) >= MIN_PICTURES_OF_A_FAILURE
     )
@@ -140,9 +150,10 @@ def trial_figures(
     false_alarms = tuple(
         sorted(
             (
-                alarm
+                _false_alarm(judged, alarm)
                 for kind in DetectionKind
-                for alarm in _false_alarms(judged, kind, persistence_s)
+                for alarm in alarms[kind]
+                if alarm.fired_at.label is not kind
             ),
             key=lambda alarm: alarm.pictures,
         )
@@ -212,18 +223,10 @@ def _is_apart(earlier: _Judged, later: _Judged, persistence_s: int) -> bool:
     return later.at_s - earlier.at_s > max_gap_s(persistence_s, PICTURE_S)
 
 
-def _failure(kind: DetectionKind, run: Sequence[_Judged], persistence_s: int) -> Failure:
+def _failure(kind: DetectionKind, run: Sequence[_Judged], alarms: Sequence[_Alarm]) -> Failure:
     checked = [picture for picture in run if picture.is_checked]
     others = Counter(seen for picture in checked for seen in picture.seen if seen is not kind)
-    # Only its own pictures count: a false alarm just before it doesn't find it.
-    alert = next(
-        (
-            picture
-            for sighting in _sightings(checked, kind, persistence_s)
-            if (picture := _alert(sighting, kind, persistence_s)) is not None
-        ),
-        None,
-    )
+    fired_at = next((alarm.fired_at for alarm in alarms if alarm.fired_at in run), None)
 
     return Failure(
         kind=kind,
@@ -231,39 +234,38 @@ def _failure(kind: DetectionKind, run: Sequence[_Judged], persistence_s: int) ->
         checked=len(checked),
         recognised=sum(kind in picture.seen for picture in checked),
         other_kinds=dict(others),
-        delay_s=alert.at_s - run[0].at_s if alert else None,
+        delay_s=fired_at.at_s - run[0].at_s if fired_at else None,
     )
 
 
-def _false_alarms(
-    judged: Sequence[_Judged], kind: DetectionKind, persistence_s: int
-) -> Iterator[FalseAlarm]:
-    """One per unbroken run in which detection sees a problem that the labels don't name."""
-    elsewhere: list[_Judged] = []
-    stretches = [elsewhere]
+def _alarms(judged: Sequence[_Judged], kind: DetectionKind, persistence_s: int) -> Iterator[_Alarm]:
+    """Where the live alert rule fires, once per sighting. It knows nothing of the labels."""
+    checked = [picture for picture in judged if picture.is_checked]
 
-    for picture in judged:
-        if picture.label is kind:
-            elsewhere = []
-            stretches.append(elsewhere)
-        else:
-            elsewhere.append(picture)
+    for sighting in _sightings(checked, kind, persistence_s):
+        fired_at = _alert(sighting, kind, persistence_s)
 
-    for stretch in stretches:
-        checked = [picture for picture in stretch if picture.is_checked]
+        if fired_at is not None:
+            yield _Alarm(kind, fired_at, sighting)
 
-        for sighting in _sightings(checked, kind, persistence_s):
-            if _alert(sighting, kind, persistence_s) is None:
-                continue
 
-            first, last = sighting[0].position, sighting[-1].position
-            between = [picture for picture in stretch if first <= picture.position <= last]
+def _false_alarm(judged: Sequence[_Judged], alarm: _Alarm) -> FalseAlarm:
+    """Its pictures: the unbroken part of the sighting, around the alarm, without that label."""
+    named = [picture.position for picture in judged if picture.label is alarm.kind]
+    after = max((at for at in named if at < alarm.fired_at.position), default=-1)
+    before = min(
+        (at for at in named if at > alarm.fired_at.position), default=judged[-1].position + 1
+    )
 
-            yield FalseAlarm(
-                kind=kind,
-                pictures=tuple(picture.position for picture in between),
-                not_checked=sum(not picture.is_checked for picture in between),
-            )
+    seen = [picture.position for picture in alarm.sighting if after < picture.position < before]
+    first, last = seen[0], seen[-1]
+    pictures = [picture for picture in judged if first <= picture.position <= last]
+
+    return FalseAlarm(
+        kind=alarm.kind,
+        pictures=tuple(picture.position for picture in pictures),
+        not_checked=sum(not picture.is_checked for picture in pictures),
+    )
 
 
 def _sightings(

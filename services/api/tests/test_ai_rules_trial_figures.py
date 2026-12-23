@@ -170,10 +170,62 @@ def test_a_false_alarm_before_a_failure_does_not_find_it() -> None:
     assert figures.failures_found == 0
 
 
-def test_seeing_a_problem_long_after_it_was_over_is_a_false_alarm() -> None:
+def test_an_alarm_that_goes_on_after_its_failure_is_still_one_alarm() -> None:
     figures = count(pictures([(STRANDS, SEES_STRANDS)] * 2 + [(FINE, SEES_STRANDS)] * 100))
 
-    assert (figures.failures_found, figures.false_alarm_count) == (1, 1)
+    assert (figures.failures_found, figures.false_alarm_count) == (1, 0)
+
+
+def test_an_alarm_that_goes_on_into_a_failure_fires_only_before_it() -> None:
+    figures = count(pictures([(FINE, SEES_STRANDS)] * 3 + [(STRANDS, SEES_STRANDS)] * 3))
+
+    assert (figures.failures_found, figures.false_alarm_count) == (0, 1)
+    assert figures.false_alarms[0].pictures == (0, 1, 2)
+
+
+def labelled(labels: str, seen: str, *, persistence_s: int) -> TrialFigures:
+    """S: loose strands, F: nothing wrong. ``seen``: x where detection sees strands, ? unchecked."""
+    label_of: dict[str, Label] = {"S": STRANDS, "F": FINE}
+    scores_of = {"x": SEES_STRANDS, "-": SEES_NOTHING, "?": None}
+    rows: list[Row] = [
+        (label_of[label], scores_of[mark]) for label, mark in zip(labels, seen, strict=True)
+    ]
+
+    return count(pictures(rows), persistence_s=persistence_s)
+
+
+@pytest.mark.parametrize(
+    ("labels", "seen", "persistence_s", "row"),
+    [
+        ("SSFF", "-xx-", 30, (2,)),
+        ("SSFF", "xxx-", 60, (2,)),
+        ("SSFFF", "-x?xx", 60, (3, 4)),
+        ("SFFFSS", "xx?xxx", 120, None),
+        ("FFFSSFF", "xx?xxxx", 30, (0, 1)),
+    ],
+)
+def test_an_alarm_that_fires_where_the_label_does_not_name_it_is_false(
+    labels: str, seen: str, persistence_s: int, row: tuple[int, ...] | None
+) -> None:
+    """Also when the problem was seen across the border; only the pictures without it are shown."""
+    figures = labelled(labels, seen, persistence_s=persistence_s)
+
+    assert [alarm.pictures for alarm in figures.false_alarms] == ([row] if row else [])
+    assert figures.failures_found == (1 if row is None else 0)
+
+
+@pytest.mark.parametrize(
+    ("labels", "seen", "persistence_s", "delay_s"),
+    [("FSSS", "xx--", 30, 0), ("FSSS", "xxx-", 60, 30), ("FFSSS", "-xxx-", 60, 30)],
+)
+def test_an_alarm_that_fires_inside_a_failure_finds_it(
+    labels: str, seen: str, persistence_s: int, delay_s: int
+) -> None:
+    figures = labelled(labels, seen, persistence_s=persistence_s)
+
+    assert figures.failures_found == 1
+    assert figures.failures[0].delay_s == delay_s
+    assert figures.false_alarm_count == 0
 
 
 @pytest.mark.parametrize(("score", "found"), [(0.70, 1), (0.69, 0)])

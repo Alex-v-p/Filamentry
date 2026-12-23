@@ -12,22 +12,13 @@ from enum import StrEnum
 SMALL_UP_TO_MM = Decimal(50)
 LARGE_OVER_MM = Decimal(200)
 
-_MM_PER_UNIT = {
-    "um": Decimal("0.001"),
-    "mm": Decimal(1),
-    "cm": Decimal(10),
-    "inch": Decimal("25.4"),
-    "ft": Decimal("304.8"),
-    "m": Decimal(1000),
-}
-
 
 @dataclass(frozen=True)
 class PartSize:
     """The longest side of one part in its newest revision."""
 
-    longest_side: Decimal | None
-    unit: str | None  # None: the file doesn't say
+    # In millimetres, converted by the library (``size_in_mm``). None: side or unit is unknown.
+    longest_side_mm: Decimal | None
     # The unit is an assumption of the app or the owner, not something the file says.
     is_unit_assumed: bool = False
 
@@ -65,7 +56,9 @@ def rule_tags(facts: TagFacts) -> tuple[RuleTag, ...]:
 
 def _size(parts: Sequence[PartSize]) -> Iterator[RuleTag]:
     """The size of the largest part. Exactly 50 mm is small, exactly 200 mm isn't large."""
-    known = [(side, part) for part in parts if (side := _side_mm(part)) is not None]
+    known = [
+        (side, part) for part in parts if (side := part.longest_side_mm) is not None and side > 0
+    ]
 
     if not known:
         return
@@ -86,15 +79,6 @@ def _size(parts: Sequence[PartSize]) -> Iterator[RuleTag]:
         longest_side_mm=side,
         is_unit_assumed=largest.is_unit_assumed,
     )
-
-
-def _side_mm(part: PartSize) -> Decimal | None:
-    per_unit = _MM_PER_UNIT.get(part.unit) if part.unit else None
-
-    if per_unit is None or part.longest_side is None or part.longest_side <= 0:
-        return None
-
-    return part.longest_side * per_unit
 
 
 def _materials(facts: TagFacts) -> Iterator[RuleTag]:

@@ -336,6 +336,48 @@ def test_checking_that_stopped_counts_until_the_last_status() -> None:
     assert going_on.claim == "so_far"
 
 
+def test_checking_stops_an_hour_after_the_expected_end_also_with_a_later_status() -> None:
+    late = replace(
+        record("18:00", "19:30", looks("18:00:30", "19:00:00"), last_status="19:00"),
+        expected_end_at=at("18:30"),
+    )
+    no_estimate = replace(late, expected_end_at=None)
+
+    def claim(print_record: PrintRecord, now: str) -> str:
+        return coverage_rules.coverage(replace(print_record, now=at(now))).claim
+
+    assert claim(late, "19:30") == "so_far"
+    assert claim(late, "19:30:01") == "until_last_status"
+    assert claim(no_estimate, "20:00") == "so_far"
+    assert claim(no_estimate, "20:00:01") == "until_last_status"
+
+
+@pytest.mark.parametrize("has_ended", [False, True])
+def test_a_picture_after_the_last_status_that_reached_the_limit_is_not_forgotten(
+    has_ended: bool,
+) -> None:
+    seen = [
+        *looks("18:00:30", "19:00:00"),
+        Look(at("19:05"), "checked", reached=frozenset({STRANDS})),
+    ]
+    silent = replace(
+        record("18:00", "20:01", seen, last_status="19:00"),
+        expected_end_at=at("18:30"),
+        has_ended=has_ended,
+    )
+    result = coverage_rules.coverage(silent)
+
+    assert (result.checked, result.expected, result.percent) == (120, 120, 100)
+    assert result.last_checked_at == at("19:00")
+    assert not result.nothing_seen
+    assert result.reached_without_alert == 1
+
+    alerted = coverage_rules.coverage(replace(silent, alerted_kinds=frozenset({STRANDS})))
+
+    assert not alerted.nothing_seen
+    assert alerted.reached_without_alert == 0
+
+
 def test_time_before_detection_was_turned_on_is_not_checked() -> None:
     turned_on = replace(
         record("18:01", "18:16", looks("18:11:30", "18:16:00")),
@@ -376,6 +418,25 @@ def test_detection_that_was_never_on_gives_no_percentage_and_no_bar() -> None:
 
     assert (result.percent, result.expected, result.stretches) == (None, 0, ())
     assert not result.nothing_seen
+
+
+def test_ai_that_goes_off_while_detection_is_off_changes_nothing() -> None:
+    """The switch goes first, so the reason stays the same and detection was never on."""
+    off = replace(
+        record("18:01", "18:31"),
+        stopped_by_at_start=MissReason.DETECTION_OFF,
+        changes=(CheckingChange(at("18:11"), MissReason.DETECTION_OFF),),
+    )
+    never_on = coverage_rules.coverage(off)
+
+    assert (never_on.percent, never_on.expected, never_on.stretches) == (None, 0, ())
+
+    # Any other reason says that detection was turned on, here while AI was off.
+    turned_on = coverage_rules.coverage(
+        replace(off, changes=(CheckingChange(at("18:11"), MissReason.AI_OFF),))
+    )
+
+    assert dict(turned_on.missed) == {MissReason.NOT_ON_YET: 20, MissReason.AI_OFF: 40}
 
 
 def test_not_one_checked_picture_is_a_hatched_bar_without_a_percentage() -> None:

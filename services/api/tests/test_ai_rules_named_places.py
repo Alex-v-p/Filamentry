@@ -52,6 +52,10 @@ def test_the_app_fills_in_every_value() -> None:
         "It has {count} hundred prints.",
         "TWO prints did fit.",
         "It's the two‐three of them.",
+        "It has a trillion prints.",
+        "It is a quadruple print.",
+        "It took some sevenths of the spool.",
+        "It is off by hundredths.",
     ],
 )
 def test_a_number_of_the_model_itself_is_refused(text: str) -> None:
@@ -75,6 +79,9 @@ def test_a_number_of_the_model_itself_is_refused(text: str) -> None:
         "Weigh it after the print.",
         "It may still be printing.",
         "May it fit?",
+        "It takes seconds.",
+        "{grams} per plate.",
+        "Compatible brackets.",
     ],
 )
 def test_words_that_are_no_number_pass(text: str) -> None:
@@ -158,6 +165,8 @@ def test_a_date_of_the_model_itself_is_refused(text: str) -> None:
         "It fits. Maar dat is niet zeker.",
         "Это подходит.",
         "Halterung Netzwerkkabel Wanddurchführung Büro",
+        "Halterung Netzwerkkabel. Wanddurchführung Büro.",
+        "Houder voor kabel.",
     ],
 )
 def test_another_language_is_refused(text: str) -> None:
@@ -210,9 +219,29 @@ def test_an_unusable_text_gives_nothing_to_show() -> None:
         ("12.7 g", True),
         ("12,7 g", True),
         ("12 g", False),
+        ("25-mm", True),
+        ("25-cm", False),
+        ("seven-cm", False),
+        ("two-in-one", True),
+        ("25 kilo", False),
+        ("25-kilo", False),
+        ("25%", False),
+        ("0.125 mm", True),
+        ("1 g", False),
+        ("1000 g", False),
+        ("1,000 g", False),
+        ("1.000.000", False),
+        ("000", False),
     ],
 )
 def test_an_ai_tag_only_has_numbers_that_are_on_the_model(tag: str, is_known: bool) -> None:
-    model_texts = ("Sleeve in two halves", "25 mm", "Cable comb, 7 slots", "12.7 g")
+    model_texts = (
+        "Sleeve in two halves",
+        "25 mm",
+        "Cable comb, 7 slots",
+        "12.7 g",
+        "0.125 mm",
+        "1,000 g",
+    )
 
     assert has_only_known_numbers(tag, model_texts) is is_known

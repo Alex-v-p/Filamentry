@@ -42,20 +42,29 @@ _CARDINALS = {
 _ORDINALS = _words(
     "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth "
     "thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth twentieth "
-    "thirtieth fortieth fiftieth sixtieth seventieth eightieth ninetieth hundredth thousandth"
+    "thirtieth fortieth fiftieth sixtieth seventieth eightieth ninetieth hundredth thousandth "
+    "millionth billionth"
 )
+# "Two thirds". "Seconds" are a time, not a fraction.
+_FRACTIONS = [f"{ordinal}s" for ordinal in _ORDINALS if ordinal not in ("first", "second")]
 _OTHER_AMOUNTS = _words(
-    "hundred hundreds thousand thousands million millions billion billions tens dozen dozens "
-    "twice thrice both half halves quarter quarters thirds fourths fifths sixths eighths tenths "
-    "couple pair pairs double triple"
+    "hundred hundreds thousand thousands million millions billion billions trillion "
+    "trillions tens dozen dozens twice thrice both half halves quarter quarters couple pair pairs "
+    "double triple quadruple quintuple"
 )
-# A number in a name or tag, with its unit. "<0.5>" stands for a sign such as ½.
+_UNIT = r"(?:mm|cm|m|um|inch|in|ft|g|kg|ml|l|h|min|v|w|tb|gb)"
+# "25-mm" and "three-cm", but not "two-in-one".
+_HYPHEN_BEFORE_UNIT = re.compile(rf"-(?={_UNIT}(?![\w-]))")
+# A number in a name or tag, with its unit or else the word or sign behind it, which may be a unit
+# that isn't known here. "<0.5>" stands for a sign such as ½.
 _NUMBER_IN_NAME = re.compile(
-    r"(?:(?P<digits>\d+(?:[.,]\d+)?)|<(?P<sign>[\d.e+-]+)>|(?P<word>[^\W\d_]+(?:-[^\W\d_]+)*))"
-    r"(?:\s*(?P<unit>mm|cm|m|um|inch|in|ft|g|kg|ml|l|h|min|v|w|tb|gb)\b)?"
+    r"(?:(?P<digits>\d+(?:[.,]\d+)*)|<(?P<sign>[\d.e+-]+)>|(?P<word>[^\W\d_]+(?:-[^\W\d_]+)*))"
+    rf"(?:\s*(?P<unit>{_UNIT})\b|(?=[\s-]*(?P<behind>[^\W\d_]+|[%°\"'′])))?"
 )
+# "1,000" is a thousand or one, and "1.2.3" is no amount at all.
+_AMBIGUOUS_DIGITS = re.compile(r"[1-9]\d*[.,]\d{3}|\d+(?:[.,]\d+){2,}")
 # "One" and "once" pass; "none", "all" and "most" are no numbers.
-_NUMBER_WORDS = frozenset({*_CARDINALS, *_ORDINALS, *_OTHER_AMOUNTS} - {"one"})
+_NUMBER_WORDS = frozenset({*_CARDINALS, *_ORDINALS, *_FRACTIONS, *_OTHER_AMOUNTS} - {"one"})
 _LONGEST_FIRST = sorted({*_NUMBER_WORDS, "one"}, key=len, reverse=True)
 _NUMBERS_GLUED = re.compile(f"(?:{'|'.join(_LONGEST_FIRST)})+")
 
@@ -92,6 +101,7 @@ _ENGLISH = frozenset(
         "spools tag tags version versions white"
     )
 )
+# Without "per", which is as common in English as in Italian.
 _OTHER_LANGUAGES = frozenset(
     _words(
         "aan als bij dat deze dit een en er geen het hij ik je maar met naar niet nog om ook te "
@@ -99,7 +109,7 @@ _OTHER_LANGUAGES = frozenset(
         "eine einen für ist kein keine mit nach nicht oder sich sie sind und von war wird zu au "
         "aux avec ce cette dans des du elle est et il la le les mais ne nous ou par pas pour que "
         "qui sont sur un une con del el en es esta este la las lo los para pero por que se sin su "
-        "una y che di gli il non per più sono"
+        "una y che di gli il non più sono"
     )
 )
 _MIN_WORDS_TO_JUDGE = 4
@@ -184,11 +194,20 @@ def has_only_known_numbers(tag: str, model_texts: Iterable[str]) -> bool:
     known = [number for text in model_texts for number in _numbers(text)]
 
     return all(
-        any(
-            value == known_value and unit in (None, known_unit) for known_value, known_unit in known
-        )
-        for value, unit in _numbers(tag)
+        any(_is_same_number(number, known_number) for known_number in known)
+        for number in _numbers(tag)
     )
+
+
+def _is_same_number(number: _Number, known: _Number) -> bool:
+    """ "25 kilo" isn't "25 mm", but "7 slots" may be the 7 of "comb 7"."""
+    if number.value is None or number.value != known.value:
+        return False
+
+    if number.unit is None and known.unit is None:
+        return True
+
+    return number.unit == known.unit or (number.unit is None and number.behind is None)
 
 
 def _parts(text: str) -> Iterator[str | Place]:
@@ -306,14 +325,14 @@ def _is_english(text: str) -> bool:
     if any(character.isalpha() and not _is_latin(character) for character in text):
         return False
 
-    has_words = False
+    word_count = 0
     has_english = False
 
     for sentence in _SENTENCE_END.split(text):
         words = [word.casefold().replace("’", "'") for word in _WORD.findall(sentence)]
         english = sum(word in _ENGLISH for word in words)
         other = sum(word in _OTHER_LANGUAGES and word not in _ENGLISH for word in words)
-        has_words = has_words or bool(words)
+        word_count += len(words)
         has_english = has_english or english > 0
 
         if other and other >= english:
@@ -322,25 +341,41 @@ def _is_english(text: str) -> bool:
         if len(words) >= _MIN_WORDS_TO_JUDGE and english < _MIN_ENGLISH_SHARE * len(words):
             return False
 
-    # A text of only places has no language of its own.
-    return has_english or not has_words
+    # A few words without any sign of a language, such as "Compatible brackets", can't be judged.
+    return has_english or word_count < _MIN_WORDS_TO_JUDGE
 
 
 def _is_latin(character: str) -> bool:
     return unicodedata.name(character, "").startswith("LATIN")
 
 
-def _numbers(text: str) -> Iterator[tuple[Decimal | str, str | None]]:
-    """The numbers in a name or a tag, each with the unit behind it."""
-    for match in _NUMBER_IN_NAME.finditer(_plain_letters(_spelled_out_signs(text))):
-        digits, sign, word, unit = match["digits"], match["sign"], match["word"], match["unit"]
+@dataclass(frozen=True)
+class _Number:
+    """A number in a name or a tag."""
+
+    value: Decimal | str | None  # None: it can be read in two ways, so it equals nothing
+    unit: str | None
+    behind: str | None  # the word or sign behind it when that is no known unit
+
+
+def _numbers(text: str) -> Iterator[_Number]:
+    plain = _HYPHEN_BEFORE_UNIT.sub(" ", _plain_letters(_spelled_out_signs(text)))
+
+    for match in _NUMBER_IN_NAME.finditer(plain):
+        digits, sign, word = match["digits"], match["sign"], match["word"]
+        value: Decimal | str | None
 
         if digits:
-            yield Decimal(digits.replace(",", ".")), unit
+            is_ambiguous = _AMBIGUOUS_DIGITS.fullmatch(digits)
+            value = None if is_ambiguous else Decimal(digits.replace(",", "."))
         elif sign:
-            yield sign, unit
+            value = sign
         elif _is_number_word(word):
-            yield _value_of(word), unit
+            value = _value_of(word)
+        else:
+            continue
+
+        yield _Number(value, match["unit"], match["behind"])
 
 
 def _spelled_out_signs(text: str) -> str:

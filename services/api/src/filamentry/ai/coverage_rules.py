@@ -72,7 +72,12 @@ class Period:
 
 @dataclass(frozen=True)
 class CheckingChange:
-    """From ``at`` on nothing is checked for this reason, or checking goes on (None)."""
+    """From ``at`` on nothing is checked for this reason, or checking goes on (None).
+
+    The switch of detection goes before every other reason: while it is off the reason stays
+    ``DETECTION_OFF``, also when AI goes off or its model disappears meanwhile. Any other reason
+    therefore says that the switch was on.
+    """
 
     at: datetime
     stopped_by: MissReason | None
@@ -137,7 +142,8 @@ class PrintCoverage:
     last_checked_at: datetime | None  # not the time of the newest picture
     # At least one picture checked, none reached the limit and no alert.
     nothing_seen: bool
-    # "Something in 1 picture, too short for an alert."
+    # "Something in 1 picture, too short for an alert." Like ``nothing_seen`` this is about every
+    # checked picture of the print, also after ``counted_until``: what was seen stays seen.
     reached_without_alert: int
     is_demo: bool
 
@@ -207,7 +213,7 @@ def coverage(record: PrintRecord) -> PrintCoverage:
         for look in record.looks
         if look.state == "checked" and reach.start <= look.due_at <= reach.until
     ]
-    reached = [look for look in pictures if look.reached]
+    has_reached = any(look.reached for look in record.looks if look.state == "checked")
 
     return PrintCoverage(
         stretches=stretches,
@@ -224,9 +230,20 @@ def coverage(record: PrintRecord) -> PrintCoverage:
         start_known=record.started_at is not None,
         end_known=record.has_ended and record.ended_at is not None,
         last_checked_at=max((look.picture_at or look.due_at for look in pictures), default=None),
-        nothing_seen=checked > 0 and not reached and not record.alerted_kinds,
-        reached_without_alert=sum(bool(look.reached - record.alerted_kinds) for look in reached),
+        nothing_seen=checked > 0 and not has_reached and not record.alerted_kinds,
+        reached_without_alert=_reached_without_alert(record),
         is_demo=record.is_demo,
+    )
+
+
+def _reached_without_alert(record: PrintRecord) -> int:
+    """In how many pictures something was seen that no alert tells about."""
+    return len(
+        {
+            look.due_at
+            for look in record.looks
+            if look.state == "checked" and look.reached - record.alerted_kinds
+        }
     )
 
 
@@ -246,7 +263,7 @@ def _nothing_counted(record: PrintRecord, reach: _Reach | None) -> PrintCoverage
         end_known=record.has_ended and record.ended_at is not None,
         last_checked_at=None,
         nothing_seen=False,
-        reached_without_alert=0,
+        reached_without_alert=_reached_without_alert(record),
         is_demo=record.is_demo,
     )
 
@@ -273,9 +290,10 @@ def _reach(record: PrintRecord) -> _Reach | None:
 
 
 def _checking_stopped(record: PrintRecord) -> bool:
-    known = [moment for moment in (record.expected_end_at, record.last_status_at) if moment]
+    """The last status only counts for a print without an expected end (D7)."""
+    counted_from = record.expected_end_at or record.last_status_at
 
-    return bool(known) and record.now > max(known) + KEEP_CHECKING_FOR
+    return counted_from is not None and record.now > counted_from + KEEP_CHECKING_FOR
 
 
 def _was_never_on(record: PrintRecord) -> bool:
