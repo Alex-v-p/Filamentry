@@ -136,7 +136,7 @@ class HeaderLastPrint(BaseModel):
 class HeaderStatus(BaseModel):
     """Facts for the printer status in the header (D1, "Header parts"). The page makes the words."""
 
-    printer_id: UUID
+    printer_id: UUID | None  # None: set up, but never looked at yet
     is_demo: bool
     # "Now" on the printer's clock; the times below are on that clock too.
     now: UtcInstant

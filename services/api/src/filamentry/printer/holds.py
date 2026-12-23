@@ -1,0 +1,418 @@
+"""Prints that still hold filament, and which spools each of them uses or may use.
+
+A print that runs, or ended without all of its grams confirmed, keeps filament from new plates
+(D1, "Filament of a running or unconfirmed print is not free"; D4, "Unknown spool"). This says what
+is known about each one. How much that leaves is the rule of ``spools.service.what_is_free``.
+"""
+
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from filamentry.core.signals import SignalState
+from filamentry.imports import service as imports
+from filamentry.imports.contracts import ChannelRequirement, EstimateState, PlateRequirement
+from filamentry.printer import demo_state, signals
+from filamentry.printer.completion import to_confirm
+from filamentry.printer.config import get_printer_settings
+from filamentry.printer.contents import used_channels
+from filamentry.printer.contracts import (
+    AttemptState,
+    Capability,
+    CapabilitySupport,
+    PrintEnd,
+    PrinterStatus,
+    PrintFilament,
+    SpoolOfPrint,
+    UnsettledPrint,
+)
+from filamentry.printer.models import Attempt, AttemptContentRow, Job, Printer
+from filamentry.spools import service as spools
+from filamentry.spools.contracts import SlotAssignment, SlotKind, SpoolStock
+
+
+@dataclass(frozen=True)
+class _Slot:
+    """Where a colour comes from. ``kind`` None: the printer didn't say which slot."""
+
+    kind: SlotKind | None
+    channel: int | None = None
+
+    def holds(self, assignment: SlotAssignment) -> bool:
+        return (assignment.slot_kind, assignment.channel) == (self.kind, self.channel)
+
+
+_UNKNOWN_SLOT = _Slot(None)
+
+
+@dataclass(frozen=True)
+class _Around:
+    """What is the same for every print, read once."""
+
+    stock: Sequence[SpoolStock]
+    plates: Mapping[UUID, PlateRequirement]
+    estimate_states: Mapping[UUID, EstimateState | None]
+    demo_ids: Collection[UUID]
+    revisions: Mapping[UUID, tuple[UUID, ...]]
+
+
+def unsettled_prints(session: Session) -> list[UnsettledPrint]:
+    """Every print that runs, or ended while grams are still to be confirmed; oldest first."""
+    attempts = _waiting(session)
+
+    if not attempts:
+        return []
+
+    attempt_ids = [attempt.id for attempt in attempts]
+    plate_ids = [attempt.plate_id for attempt in attempts if attempt.plate_id is not None]
+    around = _Around(
+        stock=spools.list_stock(session),
+        plates=imports.plate_requirements(session, plate_ids) if plate_ids else {},
+        estimate_states=imports.estimate_states(session, plate_ids) if plate_ids else {},
+        demo_ids=demo_state.demo_print_ids(session, attempt_ids),
+        revisions=_revisions(session, attempt_ids),
+    )
+
+    return [_unsettled(session, attempt, around) for attempt in attempts]
+
+
+def _waiting(session: Session) -> Sequence[Attempt]:
+    running = select(Attempt.id).where(
+        Attempt.state == AttemptState.RUNNING, Attempt.merged_into_id.is_(None)
+    )
+    unconfirmed = to_confirm().with_only_columns(Attempt.id)
+
+    return session.scalars(
+        select(Attempt)
+        .where(or_(Attempt.id.in_(running), Attempt.id.in_(unconfirmed)))
+        .order_by(Attempt.started_at.asc().nulls_first(), Attempt.id)
+    ).all()
+
+
+def _revisions(session: Session, attempt_ids: Sequence[UUID]) -> Mapping[UUID, tuple[UUID, ...]]:
+    by_attempt: dict[UUID, tuple[UUID, ...]] = {}
+
+    for attempt_id, revision_id in session.execute(
+        select(AttemptContentRow.attempt_id, AttemptContentRow.revision_id)
+        .where(AttemptContentRow.attempt_id.in_(attempt_ids))
+        .order_by(AttemptContentRow.attempt_id, AttemptContentRow.revision_id)
+    ):
+        by_attempt[attempt_id] = (*by_attempt.get(attempt_id, ()), revision_id)
+
+    return by_attempt
+
+
+# --- One print ------------------------------------------------------------------------------------
+
+
+def _unsettled(session: Session, attempt: Attempt, around: _Around) -> UnsettledPrint:
+    printer = session.get(Printer, attempt.printer_id) if attempt.printer_id else None
+    job = session.get(Job, attempt.observed_job_id) if attempt.observed_job_id else None
+    is_running = attempt.state == AttemptState.RUNNING
+    seen_until = job.last_seen_at if is_running and job is not None else attempt.ended_after
+    is_demo = attempt.id in around.demo_ids
+    search = _SpoolSearch(session, attempt, printer, job, around, is_demo=is_demo)
+
+    return UnsettledPrint(
+        attempt_id=attempt.id,
+        name=attempt.label,
+        end=_end_of(attempt, printer, job),
+        is_demo=is_demo,
+        planned_run_id=attempt.planned_run_id,
+        plate_id=attempt.plate_id,
+        revision_ids=around.revisions.get(attempt.id, ()),
+        started_at=attempt.started_at,
+        seen_running_until=seen_until,
+        ended_by=None if is_running else _ended_by(attempt),
+        usage_confirmed=attempt.usage_confirmed,
+        filaments=search.filaments(),
+    )
+
+
+def _ended_by(attempt: Attempt) -> datetime:
+    """A print that was logged with a result ended at the latest when it was logged."""
+    return attempt.ended_by or attempt.created_at
+
+
+def _end_of(attempt: Attempt, printer: Printer | None, job: Job | None) -> PrintEnd:
+    if attempt.state != AttemptState.RUNNING:
+        return PrintEnd.ENDED
+
+    if printer is None or job is None or not printer.configured or printer.paused:
+        return PrintEnd.NOT_KNOWN
+
+    status = signals.read_signal(
+        printer,
+        "status",
+        signals.printer_now(printer),
+        get_printer_settings(),
+        supported=True,
+    )
+    is_printing = status.state is SignalState.FRESH and status.value == PrinterStatus.PRINTING
+
+    return PrintEnd.RUNNING if is_printing else PrintEnd.NOT_KNOWN
+
+
+# --- Its spools -----------------------------------------------------------------------------------
+
+
+class _SpoolSearch:
+    """Finds the spools of one print, colour by colour."""
+
+    def __init__(
+        self,
+        session: Session,
+        attempt: Attempt,
+        printer: Printer | None,
+        job: Job | None,
+        around: _Around,
+        *,
+        is_demo: bool,
+    ) -> None:
+        self._attempt = attempt
+        self._printer = printer
+        self._job = job
+        self._plate = around.plates.get(attempt.plate_id) if attempt.plate_id else None
+        self._has_current_estimate = (
+            attempt.plate_id is not None
+            and around.estimate_states.get(attempt.plate_id) is EstimateState.CURRENT
+        )
+        # A demo print uses sample spools only, and any other print the owner's own.
+        self._stock = {
+            stock.spool_id: stock for stock in around.stock if stock.simulated == is_demo
+        }
+        self._start = attempt.started_at or attempt.ended_after or attempt.ended_by
+        self._end = None if attempt.state == AttemptState.RUNNING else _ended_by(attempt)
+        self._loaded: Sequence[SlotAssignment] = ()
+
+        if printer is not None and self._start is not None:
+            self._loaded = spools.slots_during(session, printer.id, self._start, self._end)
+
+    def filaments(self) -> tuple[PrintFilament, ...]:
+        if self._attempt.usage_confirmed:
+            return self._partly_confirmed()
+
+        return tuple(
+            self._of_slot(slot, self._requirements_of(slot)) for slot in self._slots_used()
+        )
+
+    def _slots_used(self) -> list[_Slot]:
+        """The slots it prints from; one unknown slot when nobody knows."""
+        if self._printer is None:
+            return [_UNKNOWN_SLOT]
+
+        channels = self._channels()
+
+        if channels:
+            return [_Slot(SlotKind.FEEDER, channel) for channel in channels]
+
+        return [_UNKNOWN_SLOT if _has_slots(self._printer) else _Slot(SlotKind.EXTERNAL)]
+
+    def _channels(self) -> list[int]:
+        if self._job is not None and self._job.channels:
+            return sorted(set(self._job.channels))
+
+        reported = _reported_channels(self._printer, self._job)
+
+        if reported:
+            return reported
+
+        # As when its grams are suggested: filament 2 of the plate stands for slot 2.
+        return [channel.channel for channel in used_channels(self._plate)] if self._plate else []
+
+    def _requirements_of(self, slot: _Slot) -> list[ChannelRequirement]:
+        """What the linked plate says about this colour; everything it needs for an unknown slot."""
+        if self._plate is None:
+            return []
+
+        needed = used_channels(self._plate)
+
+        if slot.kind is not SlotKind.FEEDER:
+            return needed
+
+        return [one for one in needed if one.channel == slot.channel]
+
+    def _of_slot(self, slot: _Slot, wanted: Sequence[ChannelRequirement]) -> PrintFilament:
+        certain, is_complete = self._loaded_in(slot)
+        found = list(certain)
+
+        if not is_complete:
+            found += self._candidates(slot, wanted, besides={one.spool_id for one in certain})
+
+        return PrintFilament(
+            channel=slot.channel,
+            spools=tuple(found),
+            estimate_g=self._estimate(found, wanted) if is_complete else None,
+        )
+
+    def _loaded_in(self, slot: _Slot) -> tuple[list[SpoolOfPrint], bool]:
+        """The spools that were in the slot during the print, and whether that is all of it.
+
+        A stretch in which the slot was unknown leaves something open. So does one in which it was
+        empty, or held a spool of the other kind: the print used something else then.
+        """
+        if self._start is None:
+            return [], False
+
+        known_until = self._start
+        is_complete = slot.kind is not None
+        found: dict[UUID, SpoolOfPrint] = {}
+
+        for assignment in self._loaded:
+            if not slot.holds(assignment):
+                continue
+
+            is_complete &= assignment.loaded_from <= known_until
+
+            if assignment.spool_id in self._stock and assignment.spool_id is not None:
+                joined_at = max(assignment.loaded_from, self._start)
+                found.setdefault(
+                    assignment.spool_id,
+                    SpoolOfPrint(
+                        assignment.spool_id, is_certain=True, joined_at=self._began(joined_at)
+                    ),
+                )
+            else:
+                is_complete = False
+
+            if assignment.loaded_until is None:
+                return list(found.values()), is_complete
+
+            known_until = max(known_until, assignment.loaded_until)
+
+        reaches_the_end = self._end is not None and known_until >= self._end and bool(found)
+
+        return list(found.values()), is_complete and reaches_the_end
+
+    def _began(self, joined_at: datetime) -> datetime | None:
+        """Of a print that was seen only part way, nobody knows when it began."""
+        is_from_start = joined_at == self._start
+
+        if is_from_start and (self._attempt.started_at is None or self._attempt.joined_late):
+            return None
+
+        return joined_at
+
+    def _candidates(
+        self, slot: _Slot, wanted: Sequence[ChannelRequirement], besides: Collection[UUID]
+    ) -> list[SpoolOfPrint]:
+        """Every spool of the same kind that it may be: not in another known slot, and of the
+        material and colour of the linked plate. Without a plate that is all of them."""
+        elsewhere: set[UUID | None] = set()
+
+        # When the slot itself isn't known, no slot counts as another one.
+        if slot.kind is not None:
+            elsewhere = {
+                one.spool_id
+                for one in self._loaded
+                if one.loaded_until is None
+                and one.slot_kind is not SlotKind.UNKNOWN
+                and not slot.holds(one)
+            }
+
+        return [
+            SpoolOfPrint(spool_id, is_certain=False, joined_at=self._began_somewhere())
+            for spool_id, stock in self._stock.items()
+            if spool_id not in elsewhere
+            and spool_id not in besides
+            and (not wanted or any(_may_be(stock, one) for one in wanted))
+        ]
+
+    def _began_somewhere(self) -> datetime | None:
+        return None if self._start is None else self._began(self._start)
+
+    def _estimate(
+        self, found: Sequence[SpoolOfPrint], wanted: Sequence[ChannelRequirement]
+    ) -> Decimal | None:
+        """Only for one spool during the whole print, and for the filament that is on it."""
+        if len(found) != 1 or len(wanted) != 1 or not self._has_current_estimate:
+            return None
+
+        [need] = wanted
+        stock = self._stock[found[0].spool_id]
+
+        return need.grams if _is_same_filament(stock, need) else None
+
+    # --- Confirmed, but not completely ---
+
+    def _partly_confirmed(self) -> tuple[PrintFilament, ...]:
+        return tuple(
+            filament
+            for line in self._attempt.usage_lines
+            if (filament := self._of_line(line)) is not None
+        )
+
+    def _of_line(self, line: Mapping[str, Any]) -> PrintFilament | None:
+        """None for a line that is settled: its grams are off its spool, or it used nothing."""
+        channel = line["channel"]
+        grams = None if line["grams"] is None else Decimal(line["grams"])
+
+        if line["spool_id"] is not None:
+            if grams is not None:
+                return None
+
+            spool_id = UUID(line["spool_id"])
+            used = [SpoolOfPrint(spool_id, is_certain=True, joined_at=self._began_somewhere())]
+
+            return PrintFilament(channel, tuple(used), estimate_g=None, is_confirmed=True)
+
+        # 0 g on an unknown spool means that there was no other spool.
+        if grams == 0:
+            return None
+
+        slot = _UNKNOWN_SLOT if channel is None else _Slot(SlotKind.FEEDER, channel)
+        known = {
+            UUID(one["spool_id"])
+            for one in self._attempt.usage_lines
+            if one["spool_id"] is not None
+        }
+        maybe = self._candidates(slot, self._requirements_of(slot), besides=known)
+
+        return PrintFilament(channel, tuple(maybe), estimate_g=None, is_confirmed=True)
+
+
+def _has_slots(printer: Printer) -> bool:
+    support = printer.capabilities.get(Capability.CHANNELS)
+
+    return support not in (None, CapabilitySupport.UNSUPPORTED)
+
+
+def _reported_channels(printer: Printer | None, job: Job | None) -> list[int]:
+    """STOPGAP: ``Job.channels`` isn't filled in yet, so this reads the job that the printer shows
+    now. Once another job stands there, or none, the slots of a print are unknown."""
+    shown = (printer.signals.get("job") or {}).get("value") if printer is not None else None
+
+    if job is None or not shown:
+        return []
+
+    if (shown.get("external_id"), shown.get("label")) != (job.external_id, job.label):
+        return []
+
+    return sorted(set(shown.get("channels") or ()))
+
+
+def _is_same(one: str | None, other: str | None) -> bool:
+    return one is not None and other is not None and one.casefold() == other.casefold()
+
+
+def _colour_of(filament: SpoolStock | ChannelRequirement) -> str | None:
+    return imports.colour_name(filament.colour_name, filament.colour_hex)
+
+
+def _is_same_filament(stock: SpoolStock, need: ChannelRequirement) -> bool:
+    return _is_same(stock.material, need.material) and _is_same(_colour_of(stock), _colour_of(need))
+
+
+def _may_be(stock: SpoolStock, need: ChannelRequirement) -> bool:
+    """What the plate doesn't say leaves no spool out."""
+    colour = _colour_of(need)
+
+    return (need.material is None or _is_same(stock.material, need.material)) and (
+        colour is None or _is_same(_colour_of(stock), colour)
+    )

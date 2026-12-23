@@ -6,14 +6,20 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from filamentry.imports import history, manual, matching, queries, undo_values
+from filamentry.imports import (
+    estimate_state,
+    history,
+    manual,
+    matching,
+    queries,
+    removal,
+    undo_values,
+)
+from filamentry.imports import model_facts as facts_of_models
 from filamentry.imports.contracts import (
-    EstimateState,
     ExternalJobHint,
-    ImportProgress,
     KnownTotals,
     MatchCandidate,
-    ModelFileFacts,
     PlateQuery,
     PlateRequirement,
     PlateSearchResult,
@@ -31,6 +37,19 @@ recorded_as_demo = history.recorded_as_demo
 
 # For ``ends_undo`` of an entry that plans or prints this plate for the first time.
 plate_unused = undo_values.plate_unused
+
+# For lists of many models: plates with their estimates, and what the tiles say about files.
+model_facts = facts_of_models.model_facts
+models_of_plates = facts_of_models.models_of_plates
+watched_progress = facts_of_models.watched_progress
+colour_name = facts_of_models.colour_name
+
+# Whether an estimate is current, old or not confirmed. Nobody else decides that.
+estimate_states = estimate_state.estimate_states
+
+# For deleting a model for good.
+files_still_used = removal.files_still_used
+remove_model = removal.remove_model
 
 
 def plate_requirements(session: Session, plate_ids: Sequence[UUID]) -> dict[UUID, PlateRequirement]:
@@ -65,17 +84,3 @@ def match_candidates(session: Session, hint: ExternalJobHint) -> list[MatchCandi
 
 def find_plates(session: Session, query: PlateQuery) -> PlateSearchResult:
     return queries.search_plates(session, query)
-
-
-def model_facts(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, ModelFileFacts]:
-    raise NotImplementedError
-
-
-def estimate_states(
-    session: Session, plate_ids: Sequence[UUID]
-) -> dict[UUID, EstimateState | None]:
-    raise NotImplementedError
-
-
-def watched_progress(session: Session) -> ImportProgress | None:
-    raise NotImplementedError

@@ -10,11 +10,13 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor
 from filamentry.activity.sentences import change
+from filamentry.alerts import service as alerts
+from filamentry.alerts.contracts import PrinterSource
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import InvalidInputError, NotFoundError
-from filamentry.printer import alerting, frames, history_text, signals
+from filamentry.core.signals import Reading
+from filamentry.printer import alerting, contents, frames, history_text, holds, signals
 from filamentry.printer.config import get_printer_settings
-from filamentry.printer.contents import contents_of
 from filamentry.printer.contracts import (
     ActiveAttempt,
     AttemptContent,
@@ -22,8 +24,24 @@ from filamentry.printer.contracts import (
     AttemptState,
     AttemptSummary,
     CameraFrame,
+    Capability,
+    CapabilitySupport,
+    SourceKind,
+    SourceState,
 )
 from filamentry.printer.models import Attempt, Job, Printer
+
+# Prints that hold filament: the material check and later the planner go by it.
+unsettled_prints = holds.unsettled_prints
+
+# For ``catalogue``, before a model is deleted for good: its prints stay, with their names.
+keep_names = contents.keep_names
+
+_SOURCE_KINDS = {
+    PrinterSource.OFF: SourceKind.OFF,
+    PrinterSource.DEMO: SourceKind.DEMO,
+    PrinterSource.CC2: SourceKind.OWN,
+}
 
 
 def latest_frame(session: Session, printer_id: UUID) -> CameraFrame | None:
@@ -50,7 +68,7 @@ def _contents(session: Session, attempt_id: UUID) -> tuple[AttemptContent, ...]:
         AttemptContent(
             revision_id=row.revision_id, copies=row.copies, good=row.good, failed=row.failed
         )
-        for row in contents_of(session, attempt_id)
+        for row in contents.contents_of(session, attempt_id)
     )
 
 
@@ -79,10 +97,24 @@ def active_attempts(session: Session) -> list[ActiveAttempt]:
             started_at=attempt.started_at,
             expected_finish_at=job.expected_finish_at if job else None,
             contents_known=attempt.contents_known,
+            progress_pct=_progress(session, attempt.printer_id),
         )
         for attempt, job in rows
         if attempt.printer_id is not None
     ]
+
+
+def _progress(session: Session, printer_id: UUID) -> Reading[float]:
+    printer = get_printer(session, printer_id)
+    reading = signals.read_signal(
+        printer,
+        "progress",
+        signals.printer_now(printer),
+        get_printer_settings(),
+        supported=printer.capabilities.get(Capability.PROGRESS) != CapabilitySupport.UNSUPPORTED,
+    )
+
+    return Reading[float].model_validate(reading.model_dump())
 
 
 def attempts_for_runs(session: Session, planned_run_ids: Sequence[UUID]) -> list[AttemptSummary]:
@@ -220,3 +252,41 @@ def set_monitoring(
 
 def _moment(at: datetime | None) -> str | None:
     return None if at is None else at.isoformat()
+
+
+# --- Which printer the app follows ----------------------------------------------------------------
+
+
+def source_state(session: Session) -> SourceState:
+    """The printer source that is on, the printer itself and the time there.
+
+    For the recorded demo that is the step it is at, so "the last 7 days" of a demo print are
+    counted from the day of the recording.
+    """
+    kind = _SOURCE_KINDS[alerts.printer_source()]
+    printer = followed_printer(session, kind)
+
+    if printer is None:
+        return SourceState(kind=kind, printer_id=None, now=utc_now())
+
+    reported = printer.signals.get("channels") or {}
+
+    return SourceState(
+        kind=kind,
+        printer_id=printer.id,
+        now=signals.step_reached(printer),
+        channels=tuple(sorted(channel["channel"] for channel in reported.get("value") or ())),
+    )
+
+
+def followed_printer(session: Session, kind: SourceKind) -> Printer | None:
+    """The configured printer of this source. The demo has two: the recording goes first."""
+    if kind is SourceKind.OFF:
+        return None
+
+    return session.scalars(
+        select(Printer)
+        .where(Printer.configured.is_(True), Printer.simulated.is_(kind is SourceKind.DEMO))
+        .order_by(Printer.has_recording_clock.desc(), Printer.key)
+        .limit(1)
+    ).first()

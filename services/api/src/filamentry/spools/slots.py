@@ -12,13 +12,15 @@ from filamentry.activity.contracts import ActivityEvent, Actor, LinkedItem, Word
 from filamentry.activity.sentences import change as value_change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
-from filamentry.spools import history, history_text
+from filamentry.spools import contracts, history, history_text
 from filamentry.spools.contracts import (
     AttemptToReview,
     SlotAssignment,
     SlotChange,
     SlotChangeResult,
     SlotKind,
+    SlotState,
+    SlotStates,
 )
 from filamentry.spools.history_format import slot_name, spool_item
 from filamentry.spools.history_text import SlotContent, SlotMove
@@ -28,6 +30,10 @@ from filamentry.spools.stock import lock_spool, refuse_retired
 
 # Slot changes are rare and touch several rows, so they simply run one after the other.
 _SLOTS_LOCK = 7_302_051
+
+# ASSUMPTION(holder-without-printer): the spool holder also exists without a printer (D4). What is
+# on it then stands under this ID, because every place belongs to a printer.
+NO_PRINTER = UUID(int=0)
 
 
 def lock_slots(session: Session) -> None:
@@ -53,6 +59,79 @@ def slots_at(session: Session, printer_id: UUID, at: datetime) -> list[SlotAssig
     )
 
     return [_assignment(row) for row in rows]
+
+
+def slots_during(
+    session: Session, printer_id: UUID, start: datetime, end: datetime | None
+) -> list[SlotAssignment]:
+    """Everything that was in the slots between two moments, oldest first. ``end`` None: until now.
+
+    A stretch that is missing here is unknown.
+    """
+    rows = session.scalars(
+        select(SlotInterval)
+        .where(
+            SlotInterval.printer_id == printer_id,
+            _reaches(start),
+            true() if end is None else SlotInterval.loaded_from < end,
+        )
+        .order_by(SlotInterval.loaded_from, SlotInterval.id)
+        .execution_options(populate_existing=True)
+    )
+
+    return [_assignment(row) for row in rows]
+
+
+def slot_states(
+    session: Session, printer_id: UUID | None, channels: Sequence[int] = ()
+) -> SlotStates:
+    """What the owner said is in each place now. Unknown is never the same as empty.
+
+    ``channels`` are the slots that the printer last reported; without any there is only the spool
+    holder. A spool that is in the printer in an unknown place stands behind the slots, as a place
+    of the kind ``unknown``. ``printer_id`` None: no printer is connected.
+    """
+    printer_id = printer_id or NO_PRINTER
+    rows = session.scalars(
+        select(SlotInterval)
+        .where(
+            SlotInterval.printer_id == printer_id,
+            SlotInterval.voided_at.is_(None),
+            SlotInterval.loaded_until.is_(None),
+        )
+        .order_by(SlotInterval.loaded_from, SlotInterval.id)
+    ).all()
+    known = {
+        (SlotKind(row.slot_kind), row.channel): row
+        for row in rows
+        if row.slot_kind != SlotKind.UNKNOWN
+    }
+
+    def state(kind: SlotKind, channel: int | None) -> SlotState:
+        return _state(kind, channel, known.get((kind, channel)))
+
+    in_unknown_place = [
+        _state(SlotKind.UNKNOWN, None, row) for row in rows if row.slot_kind == SlotKind.UNKNOWN
+    ]
+
+    return SlotStates(
+        printer_id=printer_id,
+        slots=(
+            *(state(SlotKind.FEEDER, channel) for channel in sorted(channels)),
+            *in_unknown_place,
+        ),
+        holder=state(SlotKind.EXTERNAL, None),
+    )
+
+
+def _state(kind: SlotKind, channel: int | None, row: SlotInterval | None) -> SlotState:
+    if row is None:
+        return SlotState(kind, channel, contracts.SlotContent.UNKNOWN)
+
+    if row.spool_id is None:
+        return SlotState(kind, channel, contracts.SlotContent.EMPTY)
+
+    return SlotState(kind, channel, contracts.SlotContent.SPOOL, row.spool_id)
 
 
 def assign_slot(session: Session, actor: Actor, change: SlotChange) -> SlotChangeResult:
