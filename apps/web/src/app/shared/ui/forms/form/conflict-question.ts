@@ -90,11 +90,18 @@ export function afterNewerVersion<Model>(
 
   if (question.conflicts.length === 0) {
     const { base, mine } = question;
-    const { merged } = mergeChanges(shape, { base, mine, theirs: newest.values });
+    const { merged, ownKeys } = mergeChanges(shape, { base, mine, theirs: newest.values });
 
     return {
       kind: 'save',
-      attempt: { ...startingFrom(newest, merged), notUsed: null, answered: null },
+      attempt: {
+        ...startingFrom(newest, merged),
+        // What the owner changed is still compared with the version they started from, also when the
+        // other device has the same value by now: it can change there once more.
+        base: { ...newest.values, ...pickValues(base, ownKeys) },
+        notUsed: null,
+        answered: null,
+      },
     };
   }
 

@@ -646,6 +646,56 @@ describe('an edit form without an answer', () => {
       expect(form.values()).toMatchObject({ name: 'Mine', notes: 'Theirs' });
     });
 
+    it.each([
+      { what: 'a field, form closed', isReload: false, isGroup: false },
+      { what: 'a group, form closed', isReload: false, isGroup: true },
+      { what: 'a field, page loaded again', isReload: true, isGroup: false },
+      { what: 'a group, page loaded again', isReload: true, isGroup: true },
+    ])(
+      'still starts from the first version when it opens again ($what)',
+      async ({ isReload, isGroup }) => {
+        const newest = onServer(isGroup ? { notes: 'Theirs' } : { name: 'Theirs' });
+        const overrides: Parameters<typeof setup>[0] = {
+          readCurrent: newest,
+          groups: isGroup ? [{ keys: ['name', 'notes'], label: 'Text', noun: 'the text' }] : [],
+        };
+        let page = setup(overrides);
+        const { form, close } = page.open(record);
+
+        page.type(form, { name: 'Mine' });
+        page.server.next = ['never arrives'];
+        await form.save();
+
+        if (isReload) {
+          page.session.set('signed_out');
+          TestBed.tick();
+          TestBed.resetTestingModule();
+          page = setup(overrides);
+        } else {
+          close();
+        }
+
+        page.lookUps.answer = refusal;
+        await page.lookUp();
+
+        // The page has the newest record by now.
+        const again = page.open({ values: { ...record.values, name: 'Theirs' }, version: 2 }).form;
+
+        await vi.advanceTimersByTimeAsync(0);
+        expect(again.values().name).toBe('Mine');
+        again.dismissQuestion();
+
+        const sentBefore = page.server.requests.length;
+
+        page.server.next = [apiProblem('changed_elsewhere')];
+        expect(await again.save()).toBe('asking');
+        expect(again.question()?.conflicts).toHaveLength(1);
+        expect(page.server.requests).toHaveLength(sentBefore + 1);
+        expect(page.server.requests.at(-1)?.version).toBe(1);
+        expect(page.server.spools).toHaveLength(0);
+      },
+    );
+
     it('combines other fields and saves again by itself, with a new key', async () => {
       const { server, lookUps, events, open, type, lookUp } = setup({
         readCurrent: onServer({ notes: 'Theirs' }),

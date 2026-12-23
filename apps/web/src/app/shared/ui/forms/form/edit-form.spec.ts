@@ -457,7 +457,27 @@ describe('createEditForm', () => {
       server.changeElsewhere({ name: 'Mine' });
 
       expect(await form.useMine()).toBe('saved');
-      expect(server.requests.at(-1)).toMatchObject({ changes: {}, notUsed: null });
+      expect(server.requests.at(-1)?.notUsed).toBeNull();
+      expect(server.record.values.name).toBe('Mine');
+    });
+
+    it('asks when the same value on both sides changed there once more', async () => {
+      let tries = 0;
+      const { form, server, type } = setup({
+        send: (request) => {
+          tries += 1;
+          server.changeElsewhere({ name: tries === 1 ? 'Mine' : 'Third' });
+
+          return server.save(request);
+        },
+      });
+
+      type({ name: 'Mine' });
+
+      expect(await form.save()).toBe('asking');
+      expect(form.question()?.conflicts).toMatchObject([
+        { mine: 'Mine', theirs: 'Third', before: 'Split Ethernet sleeve' },
+      ]);
     });
 
     it('asks when a field changed there between two saves of its own', async () => {

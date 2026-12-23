@@ -75,6 +75,14 @@ export interface MergeInput<Model> {
   theirs: Model;
 }
 
+export interface MergedChanges<Model> {
+  merged: Model;
+
+  /** The fields that the owner changed, with everything in the same group. */
+  ownKeys: (keyof Model & string)[];
+  conflicts: FieldConflict<Model>[];
+}
+
 export function keysOf<Model>(fields: FieldDescriptions<Model>): (keyof Model & string)[] {
   return Object.keys(fields) as (keyof Model & string)[];
 }
@@ -129,8 +137,9 @@ export function isNewerVersion(version: number | null, than: number | null): boo
 export function mergeChanges<Model>(
   shape: FormShape<Model>,
   { base, mine, theirs }: MergeInput<Model>,
-): { merged: Model; conflicts: FieldConflict<Model>[] } {
+): MergedChanges<Model> {
   const merged = { ...theirs };
+  const ownKeys: (keyof Model & string)[] = [];
   const conflicts: FieldConflict<Model>[] = [];
 
   for (const group of groupsOf(shape)) {
@@ -142,6 +151,7 @@ export function mergeChanges<Model>(
       continue;
     }
 
+    ownKeys.push(...keys);
     Object.assign(merged as object, pickValues(mine, keys));
 
     if (!isSameGroup(theirs, base) && !isSameGroup(mine, theirs)) {
@@ -158,7 +168,7 @@ export function mergeChanges<Model>(
     }
   }
 
-  return { merged, conflicts };
+  return { merged, ownKeys, conflicts };
 }
 
 /** The owner's side of a conflict, with the text of fields that can't be read as it was typed. */
