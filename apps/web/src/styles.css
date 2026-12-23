@@ -1,2 +1,59 @@
-/* Global styles. Theme tokens arrive with the approved design foundation (D0). */
+/* Global styles: Tailwind, the font, the tokens and the shared components. */
 @import 'tailwindcss';
+@import '@fontsource-variable/hanken-grotesk';
+@import './styles/tokens.css';
+@import './styles/components.css';
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    background: var(--ground);
+    color: var(--ink);
+  }
+
+  /* Spacing utilities use rem: keep the 4 px scale although the text size is 15 px. */
+  :root {
+    --spacing: 4px;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  a.link,
+  .link {
+    color: var(--link);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1px;
+    font-weight: 500;
+  }
+
+  :focus-visible {
+    outline: 2.5px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  svg.i {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+}
