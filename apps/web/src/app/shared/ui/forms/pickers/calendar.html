@@ -48,6 +48,7 @@
               [class.line-through]="!day.isAllowed"
               [class.cursor-not-allowed]="!day.isAllowed"
               [tabIndex]="day.day === current() ? 0 : -1"
+              [attr.data-surface-focus]="day.day === current() ? '' : null"
               [attr.aria-label]="day.label"
               [attr.aria-current]="day.isToday ? 'date' : null"
               [attr.aria-disabled]="day.isAllowed ? null : true"

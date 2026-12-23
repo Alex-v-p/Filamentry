@@ -46,7 +46,7 @@ export interface ConflictDialogData extends ConflictDialogOptions {
 
         <button
           appButton
-          cdkFocusInitial
+          data-surface-focus
           kind="primary"
           [saving]="data.form.saving() && chosen() === 'mine'"
           [unavailable]="data.form.saving() && chosen() !== 'mine'"

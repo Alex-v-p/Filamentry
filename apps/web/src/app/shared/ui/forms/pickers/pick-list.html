@@ -35,6 +35,7 @@
 
           <input
             #search
+            data-surface-focus
             type="text"
             role="combobox"
             aria-expanded="true"
@@ -56,6 +57,7 @@
       class="options relative max-h-[60vh] overflow-y-auto"
       role="listbox"
       [id]="listId"
+      [attr.data-surface-focus]="hasSearch() ? null : ''"
       [tabIndex]="hasSearch() ? -1 : 0"
       [attr.aria-label]="data.label"
       [attr.aria-activedescendant]="rowId(active())"
