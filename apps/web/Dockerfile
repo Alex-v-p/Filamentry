@@ -7,6 +7,8 @@ RUN npm ci --no-audit --no-fund
 
 FROM dependencies AS development
 COPY services/api/openapi /app/services/api/openapi
+# The app shows the setup guide from its own build.
+COPY docs/guide.md /app/docs/guide.md
 COPY apps/web ./
 EXPOSE 8080
 CMD ["npm", "start"]

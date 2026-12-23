@@ -1,23 +1,28 @@
-import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
-import { Observable, firstValueFrom } from 'rxjs';
+import { DestroyRef, Injectable, computed, inject, signal, untracked } from '@angular/core';
+import { Observable, defer, finalize, firstValueFrom, tap } from 'rxjs';
 
 import { ApiClient } from '../api/api-client';
 import { CsrfToken } from '../api/csrf-token';
 import type { components } from '../api/generated/api';
 import { ApiProblem } from '../api/problem';
-import { randomId } from '../api/random-id';
 import { SessionCache } from '../data/session-cache';
+import { PageHold } from './page-hold';
+import { normalisedPassword } from './password-rules';
 
 /** What every sign-in endpoint answers. */
 export type SessionInfo = components['schemas']['SessionState'];
 
 export type SessionState = components['schemas']['SessionStatus'];
 
+export type PasswordChanged = components['schemas']['PasswordChanged'];
+
+/** How the last session of this tab ended. `ended`: not by the owner's doing here. */
+export type SessionEnding = 'ended' | 'signed_out' | 'signed_out_everywhere';
+
 export const SESSION_CHANNEL = 'filamentry-session';
 
-const FIRST_RETRY_MS = 1000;
-
-const MAX_RETRY_MS = 30_000;
+/** How often the server is asked again while it never answered (docs/design/D9.md, F3.10). */
+const RETRY_MS = 10_000;
 
 /**
  * Who is signed in. Other tabs are only told that something changed; each one then asks the
@@ -30,6 +35,8 @@ export class SessionStore {
   private readonly csrf = inject(CsrfToken);
 
   private readonly cache = inject(SessionCache);
+
+  private readonly hold = inject(PageHold);
 
   private readonly channel =
     typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(SESSION_CHANNEL);
@@ -46,11 +53,11 @@ export class SessionStore {
 
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
 
-  private retryMs = FIRST_RETRY_MS;
-
   private readonly info = signal<SessionInfo | null>(null);
 
   private readonly problem = signal<ApiProblem | null>(null);
+
+  private readonly ending = signal<SessionEnding | null>(null);
 
   readonly session = this.info.asReadonly();
 
@@ -58,6 +65,9 @@ export class SessionStore {
   readonly state = computed<SessionState | 'unknown'>(() => this.info()?.state ?? 'unknown');
 
   readonly loadError = this.problem.asReadonly();
+
+  /** Null while signed in, and when this tab never saw a session end. */
+  readonly endedHow = this.ending.asReadonly();
 
   constructor() {
     if (this.channel) {
@@ -110,27 +120,49 @@ export class SessionStore {
     return loading;
   }
 
-  setup(setupToken: string, password: string): Promise<void> {
-    const body = { setup_token: setupToken, password };
+  /**
+   * One key per set of values, kept by the caller: the same key never goes out with others. The
+   * request is cancelled when the caller stops listening.
+   */
+  setup(setupToken: string, password: string, idempotencyKey: string): Observable<SessionInfo> {
+    const body = { setup_token: setupToken, password: normalisedPassword(password) };
 
-    // A new key for every try: these pages don't look up a lost answer yet.
-    return this.change(this.api.post('/api/v1/auth/setup', { body, idempotencyKey: randomId() }));
+    return this.changing$(this.api.post('/api/v1/auth/setup', { body, idempotencyKey }));
   }
 
   signIn(password: string): Promise<void> {
-    return this.change(this.api.post('/api/v1/auth/sign-in', { body: { password } }));
+    const body = { password: normalisedPassword(password) };
+
+    return this.change(this.api.post('/api/v1/auth/sign-in', { body }));
   }
 
   signOut(): Promise<void> {
-    return this.change(this.api.post('/api/v1/auth/sign-out'));
+    return this.change(this.api.post('/api/v1/auth/sign-out'), 'signed_out');
   }
 
-  changePassword(currentPassword: string, newPassword: string): Promise<void> {
-    const body = { current_password: currentPassword, new_password: newPassword };
+  signOutEverywhere(): Promise<void> {
+    const request = this.api.post('/api/v1/auth/sign-out-everywhere');
 
-    return this.change(
-      this.api.post('/api/v1/auth/change-password', { body, idempotencyKey: randomId() }),
-    );
+    return this.change(request, 'signed_out_everywhere');
+  }
+
+  /** As `setup`: the key belongs to the form that asks. */
+  changePassword(
+    currentPassword: string,
+    newPassword: string,
+    idempotencyKey: string,
+  ): Observable<PasswordChanged> {
+    const body = {
+      current_password: normalisedPassword(currentPassword),
+      new_password: normalisedPassword(newPassword),
+    };
+
+    return this.changing$(this.api.post('/api/v1/auth/change-password', { body, idempotencyKey }));
+  }
+
+  /** The sign-in page then says nothing about it, after "Leave without saving". */
+  forgetEnding(): void {
+    this.ending.set(null);
   }
 
   /**
@@ -157,29 +189,45 @@ export class SessionStore {
     });
   }
 
-  private async change(request: Observable<SessionInfo>): Promise<void> {
-    let info: SessionInfo;
+  private async change(request: Observable<SessionInfo>, ending?: SessionEnding): Promise<void> {
+    await firstValueFrom(this.changing$(request, ending));
+  }
 
-    this.changing++;
+  /** While it is under way, other answers about the session are ignored. */
+  private changing$<Info extends SessionInfo>(
+    request: Observable<Info>,
+    ending?: SessionEnding,
+  ): Observable<Info> {
+    return defer(() => {
+      let isOpen = true;
+      const settle = () => {
+        if (isOpen) {
+          isOpen = false;
+          this.changing--;
+        }
+      };
 
-    try {
-      info = await firstValueFrom(request);
-    } catch (error) {
-      const problem = ApiProblem.from(error);
+      this.changing++;
 
-      this.changing--;
+      return request.pipe(
+        tap({
+          next: (info) => {
+            settle();
+            this.revision++;
+            this.apply(info, ending);
+            this.channel?.postMessage('changed');
+          },
+          error: (error: unknown) => {
+            settle();
 
-      if (problem.code === 'not_signed_in') {
-        this.expired();
-      }
-
-      throw problem;
-    }
-
-    this.changing--;
-    this.revision++;
-    this.apply(info);
-    this.channel?.postMessage('changed');
+            if (ApiProblem.from(error).code === 'not_signed_in') {
+              this.expired();
+            }
+          },
+        }),
+        finalize(settle),
+      );
+    });
   }
 
   /** Without a first answer there is no CSRF token and no guard decision, so ask again. */
@@ -189,25 +237,41 @@ export class SessionStore {
     }
 
     clearTimeout(this.retryTimer);
-    this.retryTimer = setTimeout(() => void this.load(), this.retryMs);
-    this.retryMs = Math.min(this.retryMs * 2, MAX_RETRY_MS);
+    this.retryTimer = setTimeout(() => void this.load(), RETRY_MS);
   }
 
-  private apply(info: SessionInfo): void {
-    const previous = this.info()?.state;
+  private apply(info: SessionInfo, ending: SessionEnding = 'ended'): void {
+    const previous = untracked(this.info)?.state;
 
     clearTimeout(this.retryTimer);
-    this.retryMs = FIRST_RETRY_MS;
     this.csrf.value = info.csrf_token ?? null;
     this.problem.set(null);
     this.info.set(info);
 
     if (previous === 'signed_in' && info.state !== 'signed_in') {
-      this.cache.clear();
+      this.endSession(ending);
+    }
+
+    if (info.state === 'signed_in') {
+      this.ending.set(null);
     }
 
     if (previous !== undefined && previous !== 'signed_in' && info.state === 'signed_in') {
+      this.hold.release();
       this.cache.restore();
     }
+  }
+
+  /** What was loaded stays while the page is held for a sign-in over it. */
+  private endSession(ending: SessionEnding): void {
+    this.ending.set(ending);
+
+    if (ending !== 'ended') {
+      this.hold.release();
+    } else if (untracked(() => this.hold.holdIfNeeded())) {
+      return;
+    }
+
+    this.cache.clear();
   }
 }

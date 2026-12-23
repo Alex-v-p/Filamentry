@@ -437,11 +437,23 @@ export function createEditForm<Model extends object, Saved = unknown>(
     }
   }
 
+  /** "Sign in again" was answered: that the session had ended is no longer why it isn't saved. */
+  function forgetSignInProblem(): void {
+    const reason = problem();
+
+    if (reason && needsSignIn(reason)) {
+      problem.set(null);
+    }
+  }
+
   // Again when the owner signs in later: nothing typed shows before that.
   effect(() => {
     if (drafts.isSignedIn()) {
       pending.restored();
-      untracked(goOnWithKept);
+      untracked(() => {
+        forgetSignInProblem();
+        goOnWithKept();
+      });
     }
   });
 

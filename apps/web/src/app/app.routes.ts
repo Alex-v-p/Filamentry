@@ -1,7 +1,12 @@
 import { isDevMode } from '@angular/core';
 import { Routes } from '@angular/router';
 
-import { requireSetup, requireSignedIn, requireSignedOut } from './core/auth/guards';
+import {
+  loadSession,
+  requireSignedIn,
+  requireSignedOut,
+  stayWhileSigningIn,
+} from './core/auth/guards';
 import { shellRoutes } from './core/shell/shell.routes';
 
 export const routes: Routes = [
@@ -13,8 +18,13 @@ export const routes: Routes = [
   },
   {
     path: 'setup',
-    canActivate: [requireSetup],
+    canActivate: [loadSession],
     loadComponent: () => import('./features/sign-in/setup-page').then((module) => module.SetupPage),
+  },
+  // Public: it helps with signing in, so it opens without a session and without the server.
+  {
+    path: 'guide',
+    loadComponent: () => import('./features/guide/guide-page').then((module) => module.GuidePage),
   },
   ...(isDevMode()
     ? [
@@ -28,6 +38,8 @@ export const routes: Routes = [
   {
     path: '',
     canActivate: [requireSignedIn],
+    canActivateChild: [stayWhileSigningIn],
+    canDeactivate: [stayWhileSigningIn],
     loadComponent: () => import('./core/shell/shell').then((module) => module.Shell),
     children: shellRoutes,
   },

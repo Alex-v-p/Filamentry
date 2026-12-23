@@ -1,0 +1,88 @@
+<main class="col g12">
+  @for (block of blocks; track $index) {
+    @switch (block.kind) {
+      @case ('title') {
+        <h1 class="t1">{{ block.text }}</h1>
+      }
+
+      @case ('heading') {
+        <h2 class="t2 mt-6 scroll-mt-4" [id]="block.anchor">{{ block.text }}</h2>
+      }
+
+      @case ('subheading') {
+        <h3 class="t3 mt-2 scroll-mt-4" [id]="block.anchor">{{ block.text }}</h3>
+      }
+
+      @case ('paragraph') {
+        <p>
+          <ng-container
+            [ngTemplateOutlet]="line"
+            [ngTemplateOutletContext]="{ $implicit: block.parts }"
+          />
+        </p>
+      }
+
+      @case ('list') {
+        @if (block.ordered) {
+          <ol class="col g8 list-decimal pl-6">
+            @for (item of block.items; track $index) {
+              <li>
+                <ng-container
+                  [ngTemplateOutlet]="line"
+                  [ngTemplateOutletContext]="{ $implicit: item }"
+                />
+              </li>
+            }
+          </ol>
+        } @else {
+          <ul class="col g8 list-disc pl-6">
+            @for (item of block.items; track $index) {
+              <li>
+                <ng-container
+                  [ngTemplateOutlet]="line"
+                  [ngTemplateOutletContext]="{ $implicit: item }"
+                />
+              </li>
+            }
+          </ul>
+        }
+      }
+
+      @case ('command') {
+        <div class="row g8 items-start">
+          <pre
+            class="grow overflow-x-auto rounded-[var(--r-s)] bg-hover px-2.5 py-2 font-[inherit] font-semibold break-words whitespace-pre-wrap"
+          ><code class="font-[inherit]">{{ block.text }}</code></pre>
+
+          <button type="button" class="btn sm flex-none" (click)="copy(block.text)">
+            {{ copied() === block.text ? 'Copied' : 'Copy' }}
+          </button>
+        </div>
+      }
+    }
+  }
+</main>
+
+<ng-template #line let-parts>
+  @for (part of parts; track $index) {
+    @switch (part.kind) {
+      @case ('code') {
+        <code class="rounded-[var(--r-s)] bg-hover px-1 font-[inherit] font-semibold break-words">{{
+          part.text
+        }}</code>
+      }
+
+      @case ('bold') {
+        <b>{{ part.text }}</b>
+      }
+
+      @case ('link') {
+        <a class="link" [href]="part.address">{{ part.text }}</a>
+      }
+
+      @default {
+        {{ part.text }}
+      }
+    }
+  }
+</ng-template>

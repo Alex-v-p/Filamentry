@@ -3,11 +3,12 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { Component, EnvironmentInjector, Injector, createEnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
 
 import { CsrfToken } from '../api/csrf-token';
 import { sessionInterceptor } from '../api/interceptors';
 import { SessionCache } from '../data/session-cache';
-import { requireSetup, requireSignedIn, requireSignedOut } from './guards';
+import { loadSession, requireSignedIn, requireSignedOut } from './guards';
 import { safeReturnUrl } from './return-url';
 import { redirectWhenSessionEnds } from './session-redirect';
 import { SessionInfo, SessionState, SessionStore } from './session-store';
@@ -43,7 +44,7 @@ function setup() {
         { path: 'models/:id', component: Empty, canActivate: [requireSignedIn] },
         { path: 'slow', loadComponent: () => slowPage, canActivate: [requireSignedIn] },
         { path: 'sign-in', component: Empty, canActivate: [requireSignedOut] },
-        { path: 'setup', component: Empty, canActivate: [requireSetup] },
+        { path: 'setup', component: Empty, canActivate: [loadSession] },
       ]),
     ],
   });
@@ -87,7 +88,7 @@ describe('safeReturnUrl', () => {
 describe('guards', () => {
   it.each([
     ['signed_out', '/models/7', '/sign-in?returnTo=%2Fmodels%2F7'],
-    ['signed_out', '/setup', '/sign-in'],
+    ['signed_out', '/setup', '/setup'],
     ['setup_required', '/models/7', '/setup'],
     ['signed_in', '/sign-in?returnTo=%2Fmodels%2F7', '/models/7'],
     ['signed_in', '/sign-in?returnTo=https%3A%2F%2Fexample.invalid', '/'],
@@ -155,40 +156,38 @@ describe('SessionStore', () => {
 
     TestBed.inject(SessionCache).register(clear);
 
-    const changing = store.changePassword('synthetic-old', 'synthetic-new');
+    const changing = firstValueFrom(
+      store.changePassword('synthetic-old', 'synthetic-new', 'synthetic-key'),
+    );
 
     store.expired();
     http.expectNone('/api/v1/auth/session');
-    http.expectOne('/api/v1/auth/change-password').flush(sessionInfo('signed_in'));
+
+    const request = http.expectOne('/api/v1/auth/change-password');
+
+    expect(request.request.headers.get('Idempotency-Key')).toBe('synthetic-key');
+    request.flush(sessionInfo('signed_in'));
     await changing;
 
     expect(store.state()).toBe('signed_in');
     expect(clear).not.toHaveBeenCalled();
   });
 
-  it('sends a new key with every try to set up or to change the password', async () => {
+  it('reads the session again once a cancelled setup is over', async () => {
     const { store, http } = await loadAs('setup_required');
-    const keys: (string | null)[] = [];
+    const setting = store
+      .setup('synthetic-code', 'synthetic-password', 'synthetic-key')
+      .subscribe();
 
-    const answer = (path: string) => {
-      const request = http.expectOne(`/api/v1/auth/${path}`);
+    setting.unsubscribe();
+    expect(http.expectOne('/api/v1/auth/setup').cancelled).toBe(true);
 
-      keys.push(request.request.headers.get('Idempotency-Key'));
-      request.flush(sessionInfo('signed_in'));
-    };
+    const loading = store.load();
 
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const settingUp = store.setup('synthetic-code', 'synthetic-password');
-      answer('setup');
-      await settingUp;
+    http.expectOne('/api/v1/auth/session').flush(sessionInfo('signed_out'));
+    await loading;
 
-      const changing = store.changePassword('synthetic-password', 'synthetic-new');
-      answer('change-password');
-      await changing;
-    }
-
-    expect(keys).not.toContain(null);
-    expect(new Set(keys).size).toBe(4);
+    expect(store.state()).toBe('signed_out');
   });
 
   it('stays signed in when a 401 came from an earlier session', async () => {
@@ -202,7 +201,7 @@ describe('SessionStore', () => {
     expect(TestBed.inject(CsrfToken).value).toBe('synthetic-token');
   });
 
-  it('retries the first read with a longer wait each time', async () => {
+  it('asks again every 10 s while the server never answered', async () => {
     vi.useFakeTimers();
 
     const { store, http } = setup();
@@ -211,9 +210,9 @@ describe('SessionStore', () => {
 
     void store.load();
     unreachable();
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(10_000);
     unreachable();
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(9000);
     http.expectNone('/api/v1/auth/session');
     await vi.advanceTimersByTimeAsync(1000);
     http.expectOne('/api/v1/auth/session').flush(sessionInfo('signed_in'));

@@ -1,38 +1,44 @@
-<main>
-  @if (cannotWorkHere()) {
-    <!-- "Open the https address" joins when the API gives that address, "How to set this up" when
-         the guide exists. -->
-    <app-problem-block
-      class="panel p-6"
-      [level]="1"
-      icon="lock"
-      heading="Use the secure address"
-      text="You opened Filamentry with http. Your sign-in can’t be kept safely this way, so signing in is off."
-    />
+<app-entrance>
+  @if (block(); as kind) {
+    <app-server-block [kind]="kind" />
   } @else {
-    <form class="panel col g16 p-6" (submit)="signIn($event, password.value)">
-      <h1 class="t2">Sign in</h1>
+    <form class="col g24" novalidate (submit)="submit($event)">
+      <h1 class="t1">Sign in</h1>
 
-      <div class="field">
-        <label for="password">Password</label>
-
-        <input
-          #password
-          id="password"
-          class="input"
-          type="password"
-          autocomplete="current-password"
-          required
+      @if (message(); as shown) {
+        <app-note
+          [kind]="shown.kind"
+          [icon]="shown.icon"
+          [heading]="shown.heading"
+          [body]="shown.body"
         />
-      </div>
-
-      @if (error(); as message) {
-        <p class="err-t" role="alert">{{ message }}</p>
       }
 
-      <button appButton type="submit" kind="primary" [busy]="busy()" [busyText]="null">
-        Sign in
+      <app-password-field
+        label="Password"
+        [value]="login.password()"
+        (valueChange)="login.type($event)"
+        [mistake]="login.mistake()"
+        [disabled]="login.busy() || login.wait.isWaiting()"
+      />
+
+      <button
+        #button
+        appButton
+        type="submit"
+        kind="primary"
+        [busy]="login.busy()"
+        busyText="Signing in"
+        [unavailable]="login.wait.isWaiting()"
+      >
+        {{ login.wait.isWaiting() ? 'Try again in ' + login.wait.secondsLeft() + ' s' : 'Sign in' }}
       </button>
+
+      <p class="s m">
+        Forgot it? Run the reset command on the server. The
+        <app-guide-link section="reset">setup guide</app-guide-link> shows how. It signs out every
+        device.
+      </p>
     </form>
   }
-</main>
+</app-entrance>
