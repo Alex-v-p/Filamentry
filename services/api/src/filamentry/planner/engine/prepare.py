@@ -82,7 +82,11 @@ class Prepared:
         grew = True
 
         while grew:
-            more = {r for r, before in self.waits_for.items() if r not in dropped and before & dropped}
+            more = {
+                run_id
+                for run_id, before in self.waits_for.items()
+                if run_id not in dropped and before & dropped
+            }
             dropped |= more
             grew = bool(more)
 
@@ -321,5 +325,3 @@ def _check_no_cycle(problem: PlanningProblem) -> None:
             raise InvalidProblemError(f"these runs wait for each other: {sorted(before)}")
 
         before = {run_id: waits - free for run_id, waits in before.items() if run_id not in free}
-
-

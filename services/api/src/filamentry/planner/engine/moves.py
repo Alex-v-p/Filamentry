@@ -1,0 +1,251 @@
+"""The useful next moves on one printer: take the last print off, load spools, start a run."""
+
+from collections.abc import Iterator
+from itertools import combinations
+
+from filamentry.planner.engine.calendar import AttendedHours, Block
+from filamentry.planner.engine.timing import Aim, Job, Limits, Step, Timing
+
+
+class Moves:
+    def __init__(self, timing: Timing, aim: Aim, limits: Limits | None) -> None:
+        self._timing = timing
+        self._aim = aim
+        self._limits = limits
+        self._calendar = timing.calendar
+        self._work_left: dict[int, int] = {}
+        self._still_needed: dict[int, frozenset[int]] = {}
+
+    def work_after(self, done: int) -> int:
+        """Printing and removing that is certainly still to come."""
+        known = self._work_left.get(done)
+
+        if known is None:
+            between = self._timing.handling + self._timing.cooling
+            known = sum(job.duration + between for job in self._timing.jobs if not job.bit & done)
+            self._work_left[done] = known
+
+        return known
+
+    def removals(self, step: Step) -> Iterator[tuple[Block | None, int, int, int]]:
+        """Ways to take the last print off: (block, seconds late, window, visits so far).
+
+        As early as possible is best for everything but the number of visits. To save one, the
+        print can wait on the bed until the window in which the next one starts.
+        """
+        if not step.last:
+            yield None, step.late, step.window, step.visits
+            return
+
+        hours = self.hours_on_bed(step)
+        ready = step.finish + self._timing.cooling
+        first = hours.fit(ready, self._timing.handling)
+
+        if first is None:
+            return
+
+        blocks = [first]
+
+        if self._aim is not Aim.FASTEST and first.window != step.window:
+            blocks += self._later_removals(step, hours, ready, first.window)
+
+        for block in blocks:
+            late = self.late_after(step, block.end)
+
+            if late is not None:
+                yield block, late, block.window, step.visits + (block.window != step.window)
+
+    def _later_removals(
+        self, step: Step, hours: AttendedHours, ready: int, after: int
+    ) -> Iterator[Block]:
+        limit = self._calendar.horizon_end
+
+        if self._limits is not None:
+            # This removal, then every print that is left with the removals and cooling in between.
+            limit = self._limits.finish - self.work_after(step.done) + self._timing.cooling
+
+        for window in range(after + 1, len(self._calendar.windows)):
+            if self._calendar.windows[window].begin > limit:
+                return
+
+            block = hours.fit_in_window(window, ready, self._timing.handling)
+
+            if block is not None:
+                yield block
+
+    def starts(
+        self, step: Step, job: Job, ready: int, not_before: int, lead: int
+    ) -> Iterator[tuple[int, int, int]]:
+        """Useful starts: (instant, operator window, 1 for a night finish)."""
+        hours = self._calendar.attended_hours(no_overnight_swaps=job.no_overnight_swaps)
+        latest = self._latest_start(step, job)
+        every_window = self._aim is not Aim.FASTEST
+        found_any = False
+
+        for index in range(hours.index_at(max(ready, not_before)), len(hours.segments)):
+            segment = hours.segments[index]
+
+            if segment.begin > latest:
+                return
+
+            earliest = max(max(segment.begin, ready) + lead, not_before)
+            until = min(segment.end, latest)
+            start = self._settle(job, earliest, until, daytime=False)
+
+            if start is None:
+                continue
+
+            night = self._is_night_finish(start + job.duration)
+
+            # A later window is only of use for its own visit, or to avoid the first night finish.
+            if every_window or not found_any or not night:
+                found_any = True
+                yield start, segment.window, night
+
+            if night:
+                by_day = self._settle(job, start, until, daytime=True)
+
+                if by_day is None:
+                    continue
+
+                yield by_day, segment.window, 0
+
+            if not every_window:
+                return
+
+    def _latest_start(self, step: Step, job: Job) -> int:
+        latest = self._calendar.horizon_end
+
+        if self._limits is not None:
+            # Everything left has to fit before the limit. Nothing is removed after the last print.
+            between = self._timing.handling + self._timing.cooling
+            work = self.work_after(step.done) - between
+            latest = min(latest, self._limits.finish - work)
+
+        if job.pinned_start is not None:
+            latest = min(latest, job.pinned_start)
+
+        return latest
+
+    def _settle(self, job: Job, earliest: int, latest: int, *, daytime: bool) -> int | None:
+        """The first instant from ``earliest`` that respects the pin and the nights."""
+        start = earliest if job.pinned_start is None else max(earliest, job.pinned_start)
+
+        while start <= latest:
+            if job.no_overnight_running:
+                sleep = self._calendar.sleep_during(start, start + job.duration)
+
+                if sleep is not None:
+                    start = sleep.end
+                    continue
+
+            if daytime:
+                sleep = self._calendar.sleep_at(start + job.duration)
+
+                if sleep is not None:
+                    start = sleep.end - job.duration
+                    continue
+
+            return start
+
+        return None
+
+    def _is_night_finish(self, finish: int) -> int:
+        if not self._timing.prefer_daytime_finish:
+            return 0
+
+        return int(self._calendar.sleep_at(finish) is not None)
+
+    # --- Reviews, deadlines and spools -----------------------------------------------------------
+
+    def reviews_after(self, step: Step, removal: Block | None) -> tuple[int, ...]:
+        if removal is None or not self._timing.reviews:
+            return step.reviewed
+
+        ends = list(step.reviewed)
+        on_bed = self._bit_on_bed(step)
+
+        for index, review in enumerate(self._timing.reviews):
+            if on_bed & review.tests and not review.tests & ~step.done:
+                block = self._calendar.attended.fit(removal.end, review.length)
+                ends[index] = block.end if block else self._calendar.horizon_end + 1
+
+        return tuple(ends)
+
+    def review_ends(self, job: Job, reviewed: tuple[int, ...]) -> Iterator[int]:
+        yield 0
+
+        for index, review in enumerate(self._timing.reviews):
+            if review.dependents & job.bit:
+                yield reviewed[index]
+
+    def late_after(self, step: Step, removed_at: int) -> int | None:
+        """Seconds late so far, or None when a hard deadline is missed."""
+        late = step.late
+        on_bed = self._bit_on_bed(step)
+
+        for due in self._timing.dues:
+            if not on_bed & due.jobs or due.jobs & ~step.done or removed_at <= due.at:
+                continue
+
+            if due.hard:
+                return None
+
+            late += removed_at - due.at
+
+        return late
+
+    def misses_hard_deadline(self, finish: int, done: int) -> bool:
+        for due in self._timing.dues:
+            if not due.hard:
+                continue
+
+            left = [job for job in self._timing.jobs if job.bit & due.jobs & ~done]
+
+            if left and finish + self._timing.handling + sum(j.duration for j in left) > due.at:
+                return True
+
+        return False
+
+    def loadings(self, step: Step, job: Job) -> Iterator[tuple[frozenset[int], int]]:
+        """Spools that stay loaded for later runs, and how many had to be loaded for this one."""
+        if not self._timing.track_spools:
+            yield step.loaded, 0
+            return
+
+        loads = len(job.spools - step.loaded)
+        needed = self.needed_after(step.done | job.bit)
+        others = sorted((step.loaded - job.spools) & needed)
+        room = self._timing.slot_count - len(job.spools)
+        stays = job.spools & needed
+
+        if len(others) <= room:
+            yield stays | frozenset(others), loads
+            return
+
+        for kept in combinations(others, max(room, 0)):
+            yield stays | frozenset(kept), loads
+
+    def needed_after(self, done: int) -> frozenset[int]:
+        known = self._still_needed.get(done)
+
+        if known is None:
+            waiting = [job.spools for job in self._timing.jobs if not job.bit & done]
+            known = frozenset().union(*waiting) if self._timing.track_spools else frozenset()
+            self._still_needed[done] = known
+
+        return known
+
+    def _bit_on_bed(self, step: Step) -> int:
+        if step.job is not None:
+            return step.job.bit
+
+        return self._timing.on_bed.bit if self._timing.on_bed else 0
+
+    def hours_on_bed(self, step: Step) -> AttendedHours:
+        if step.job is not None:
+            quiet = step.job.no_overnight_swaps
+        else:
+            quiet = self._timing.on_bed is not None and self._timing.on_bed.no_overnight_swaps
+
+        return self._calendar.attended_hours(no_overnight_swaps=quiet)

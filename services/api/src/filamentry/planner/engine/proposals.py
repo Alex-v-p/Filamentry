@@ -1,0 +1,101 @@
+"""What the owner could change when not everything fits. Every proposal is solved again.
+
+Nothing here is applied: a proposal carries what it would change and the plan's difference. Only
+proposals that place more runs than the plan as it stands are kept.
+"""
+
+from collections.abc import Callable
+from dataclasses import replace
+
+from filamentry.planner.engine.ideas import Ideas
+from filamentry.planner.engine.meter import Meter
+from filamentry.planner.engine.prepare import Prepared
+from filamentry.planner.engine.types import (
+    PlanResult,
+    Proposal,
+    ProposalKind,
+    ProposalOutcome,
+    UnplacedReason,
+)
+
+type Solve = Callable[[Prepared, Meter], PlanResult]
+
+_MOST_PROPOSALS = 12
+
+# These ask the owner to give up a rule. The others add filament, a plate or a choice.
+_GIVES_UP_A_RULE = {
+    ProposalKind.OTHER_COLOUR,
+    ProposalKind.ALLOW_OVERNIGHT,
+    ProposalKind.MOVE_DEADLINE,
+    ProposalKind.RELEASE_PIN,
+}
+
+
+def find_proposals(
+    prepared: Prepared, result: PlanResult, solve: Solve, meter: Meter
+) -> tuple[Proposal, ...]:
+    # Together the proposals may take as long as the plan itself.
+    budget = meter.aside(meter.max_steps)
+    ideas = Ideas(prepared, result, budget)
+    found: dict[str, Proposal] = {}
+
+    for idea in ideas.all():
+        if len(found) == _MOST_PROPOSALS or budget.exhausted:
+            break
+
+        if idea.group in found:
+            continue
+
+        variant = Prepared(idea.problem, prepared.calendar)
+        changed = solve(variant, budget.part(budget.max_steps // 6))
+
+        if _places_more(result, changed):
+            locked = (
+                idea.proposal.kind in _GIVES_UP_A_RULE
+                and idea.proposal.relaxes in prepared.problem.rules.locked
+            )
+            found[idea.group] = replace(
+                idea.proposal, outcome=_outcome(result, changed), relaxes_locked=locked
+            )
+
+    return tuple(found.values())
+
+
+def _places_more(before: PlanResult, after: PlanResult) -> bool:
+    if any(item.reason is UnplacedReason.OUT_OF_TIME for item in after.unplaced):
+        return False
+
+    left_out = {item.run_id for item in before.unplaced}
+    still_out = {item.run_id for item in after.unplaced}
+
+    return still_out < left_out
+
+
+def _outcome(before: PlanResult, after: PlanResult) -> ProposalOutcome:
+    old = before.totals
+    new = after.totals
+    had = {run.run_id for run in before.planned}
+
+    finish_delta: int | None = None
+
+    if old.last_print_finish_at is not None and new.last_print_finish_at is not None:
+        difference = new.last_print_finish_at - old.last_print_finish_at
+        finish_delta = int(difference.total_seconds())
+
+    visits_delta: int | None = None
+
+    if old.visits is not None and new.visits is not None:
+        visits_delta = new.visits - old.visits
+
+    return ProposalOutcome(
+        status=after.status,
+        last_print_finish_at=new.last_print_finish_at,
+        project_complete_at=new.project_complete_at,
+        visits=new.visits,
+        reserved_g=new.reserved_g,
+        unplaced_run_ids=tuple(item.run_id for item in after.unplaced),
+        added_run_ids=tuple(run.run_id for run in after.planned if run.run_id not in had),
+        finish_delta_s=finish_delta,
+        visits_delta=visits_delta,
+        reserved_delta_g=new.reserved_g - old.reserved_g,
+    )

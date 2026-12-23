@@ -68,6 +68,7 @@ __all__ = [
     "ProposalKind",
     "ProposalOutcome",
     "Removal",
+    "ReservePolicy",
     "RetryRisk",
     "Rules",
     "Run",
@@ -109,6 +110,14 @@ class FilamentMatch:
 
 
 @dataclass(frozen=True)
+class ReservePolicy:
+    """How much more than the estimate a channel holds back: ``ceil(grams x factor + fixed)``."""
+
+    factor: Decimal = Decimal("1.08")
+    fixed_g: Decimal = Decimal(3)
+
+
+@dataclass(frozen=True)
 class ChannelNeed:
     """One filament of a plate. Build it with ``reserve.channel_need`` to get the reserve right.
 
@@ -137,6 +146,12 @@ class Run:
     duration_s: int | None
     copy: int = 1
     optional: bool = False
+    # The plate holds a part revision that is no longer in use. It stays out of the plan until the
+    # owner allows the older version for this project.
+    holds_older_version: bool = False
+    older_version_allowed: bool = False
+    # How many separate pieces lie on the plate. A single piece cannot be split over two plates.
+    pieces: int | None = None
     # Everything the printer must offer, such as "nozzle:0.4". Compared as plain text.
     requires: frozenset[str] = frozenset()
     # None: any printer that offers what the run requires.
@@ -338,7 +353,7 @@ class Budget:
     end up with another, still valid plan.
     """
 
-    max_steps: int = 600_000
+    max_steps: int = 300_000
     time_limit_s: float | None = None
 
 
@@ -359,4 +374,6 @@ class PlanningProblem:
     deadlines: tuple[Deadline, ...] = ()
     allowances: Allowances = field(default_factory=Allowances)
     rules: Rules = field(default_factory=Rules)
+    # Only for changed plates in proposals: the runs above carry their reserve.
+    reserve: ReservePolicy = field(default_factory=ReservePolicy)
     budget: Budget = field(default_factory=Budget)

@@ -120,14 +120,11 @@ class AllocationSearch:
 
     def solutions(self, limit: int) -> Iterator[Allocation]:
         """Up to ``limit`` allocations. ``complete`` is False when some were not looked at."""
-        found = 0
-
-        for allocation in self._search(0, list(self._capacities), {}):
+        for found, allocation in enumerate(self._search(0, list(self._capacities), {})):
             if found == limit:
                 self.complete = False
                 return
 
-            found += 1
             yield allocation
 
     def _search(self, index: int, left: list[int], chosen: Allocation) -> Iterator[Allocation]:

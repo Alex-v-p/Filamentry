@@ -142,9 +142,13 @@ class SpoolShortfall:
 class UnplacedReason(StrEnum):
     MISSING_ESTIMATE = "missing_estimate"
     UNKNOWN_FILAMENT = "unknown_filament"
+    OLDER_VERSION = "older_version"
+    # It could fit on a spool nobody weighed yet; ``missing`` names those spools.
+    UNKNOWN_SPOOL_AMOUNT = "unknown_spool_amount"
     GATE_FAILED = "gate_failed"
     WAITS_FOR_UNPLACED = "waits_for_unplaced"
     BLOCKED = "blocked"  # see the blocker with this run
+    OUT_OF_TIME = "out_of_time"  # the budget ran out before a place was found
 
 
 @dataclass(frozen=True)
@@ -152,7 +156,7 @@ class Unplaced:
     run_id: str
     reason: UnplacedReason
     shortfalls: tuple[SpoolShortfall, ...] = ()  # smallest first
-    missing: tuple[str, ...] = ()  # "duration", "grams:2", "colour:1"
+    missing: tuple[str, ...] = ()  # "duration", "grams:2", "colour:1", "spool:<id>"
     waits_for: tuple[str, ...] = ()  # run or gate ids
 
 
@@ -222,6 +226,7 @@ class Proposal:
     outcome: ProposalOutcome
     relaxes: BlockerKind
     relaxes_locked: bool  # the owner locked this constraint
+    after_run_ids: tuple[str, ...] = ()  # weigh the spool once these are printed
     channel: int | None = None
     spool_id: str | None = None  # the spool to weigh, or to print the other colour from
     colour: str | None = None
