@@ -25,12 +25,18 @@ def upgrade() -> None:
         sa.Column("severity", sa.String(), nullable=False),
         sa.Column("title", sa.String(), nullable=False),
         sa.Column("detail", sa.Text(), nullable=False),
+        sa.Column("evidence", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("printer_id", sa.Uuid(), nullable=True),
         sa.Column("attempt_id", sa.Uuid(), nullable=True),
         sa.Column("simulated", sa.Boolean(), nullable=False),
         sa.Column("first_observed_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("started_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("last_observed_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("resolved_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("closed_by", sa.String(), nullable=True),
+        sa.Column("new_since", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("handled_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("answer", sa.String(), nullable=True),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
@@ -40,10 +46,13 @@ def upgrade() -> None:
         op.f("ix_alerts_incidents_attempt_id"), "alerts_incidents", ["attempt_id"], unique=False
     )
     op.create_index(
-        op.f("ix_alerts_incidents_last_observed_at"),
-        "alerts_incidents",
-        ["last_observed_at"],
-        unique=False,
+        op.f("ix_alerts_incidents_handled_at"), "alerts_incidents", ["handled_at"], unique=False
+    )
+    op.create_index(
+        op.f("ix_alerts_incidents_incident_key"), "alerts_incidents", ["incident_key"], unique=False
+    )
+    op.create_index(
+        op.f("ix_alerts_incidents_started_at"), "alerts_incidents", ["started_at"], unique=False
     )
     op.create_index(
         "uq_alerts_incidents_open_key",
@@ -71,7 +80,35 @@ def upgrade() -> None:
         op.f("ix_alerts_findings_incident_id"), "alerts_findings", ["incident_id"], unique=False
     )
 
+    op.create_table(
+        "alerts_periods",
+        sa.Column("incident_id", sa.Uuid(), nullable=False),
+        sa.Column("started_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("ended_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["incident_id"], ["alerts_incidents.id"], name=op.f("fk_alerts_periods_incident_id")
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_alerts_periods")),
+    )
+    op.create_index(
+        op.f("ix_alerts_periods_incident_id"), "alerts_periods", ["incident_id"], unique=False
+    )
+    op.create_table(
+        "alerts_kind_choices",
+        sa.Column("kind", sa.String(), nullable=False),
+        sa.Column("muted", sa.Boolean(), nullable=False),
+        sa.Column("muted_until", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("until_attempt_id", sa.Uuid(), nullable=True),
+        sa.Column("version", sa.Integer(), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.PrimaryKeyConstraint("kind", name=op.f("pk_alerts_kind_choices")),
+    )
+
 
 def downgrade() -> None:
+    op.drop_table("alerts_kind_choices")
+    op.drop_table("alerts_periods")
     op.drop_table("alerts_findings")
     op.drop_table("alerts_incidents")

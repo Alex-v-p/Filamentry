@@ -17,6 +17,39 @@ class AlertCategory(StrEnum):
     FINISH_SHIFTED = "finish_shifted"
     LOW_STOCK = "low_stock"
     PRINT_FINISHED = "print_finished"
+    PRINT_ENDED_UNKNOWN = "print_ended_unknown"  # it ended, but nobody saw how
+    PRINT_CANCELLED = "print_cancelled"  # not a failure: recorded quietly
+    VISIT_MOVED = "visit_moved"  # the next needed visit left its planned window
+
+
+class AlertKind(StrEnum):
+    """What the owner filters and mutes. Several categories can share a kind."""
+
+    POSSIBLE_PROBLEM = "possible_problem"
+    PRINTER_FAILURE = "printer_failure"
+    NEEDS_ATTENTION = "needs_attention"
+    TEMPERATURE = "temperature"
+    CAMERA = "camera"
+    STATUS = "status"
+    HOURS = "hours"
+    FILAMENT = "filament"
+    ENDED = "ended"
+
+
+KIND_OF_CATEGORY = {
+    AlertCategory.VISUAL_FAILURE: AlertKind.POSSIBLE_PROBLEM,
+    AlertCategory.PRINTER_FAILURE: AlertKind.PRINTER_FAILURE,
+    AlertCategory.NEEDS_ATTENTION: AlertKind.NEEDS_ATTENTION,
+    AlertCategory.TEMPERATURE: AlertKind.TEMPERATURE,
+    AlertCategory.CAMERA_INTERRUPTED: AlertKind.CAMERA,
+    AlertCategory.TELEMETRY_INTERRUPTED: AlertKind.STATUS,
+    AlertCategory.FINISH_SHIFTED: AlertKind.HOURS,
+    AlertCategory.VISIT_MOVED: AlertKind.HOURS,
+    AlertCategory.LOW_STOCK: AlertKind.FILAMENT,
+    AlertCategory.PRINT_FINISHED: AlertKind.ENDED,
+    AlertCategory.PRINT_ENDED_UNKNOWN: AlertKind.ENDED,
+    AlertCategory.PRINT_CANCELLED: AlertKind.ENDED,
+}
 
 
 class Severity(StrEnum):
@@ -30,8 +63,12 @@ class AlertSignal:
     """One finding. ``finding_key`` deduplicates; ``incident_key`` groups findings.
 
     Reporting a finding twice changes nothing. Several findings with one incident key make one
-    incident and at most one notification. After ``resolve`` the same incident key can open a new
-    incident, so keys name the problem ("camera:<printer id>"), not the occurrence.
+    incident and at most one notification. Keys name the problem ("camera:<printer id>"), not the
+    occurrence: after ``resolve`` the same key can reopen the incident or open a new one, by the
+    rules of its category.
+
+    ``observed_at`` is when the finding was made; ``started_at`` is when the problem began, if
+    that was earlier (an outage begins with the last good reading).
     """
 
     finding_key: str
@@ -45,6 +82,7 @@ class AlertSignal:
     attempt_id: UUID | None = None
     evidence: dict[str, Any] = field(default_factory=dict)
     simulated: bool = False
+    started_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -52,3 +90,30 @@ class ReportedAlert:
     incident_id: UUID
     new_finding: bool
     new_incident: bool
+
+
+@dataclass(frozen=True)
+class OpenAlert:
+    """What the reporting module may know about an incident that is still open."""
+
+    incident_id: UUID
+    evidence: dict[str, Any]
+    # Set while the problem is gone but the incident has not closed yet.
+    back_since: datetime | None
+
+
+@dataclass(frozen=True)
+class VisitForecast:
+    """The next time the owner is needed at the printer, against the window it was planned in.
+
+    ``visit_key`` names the planned visit and stays the same while its forecast moves.
+    """
+
+    visit_key: str
+    window_start_at: datetime
+    window_end_at: datetime
+    needed_at: datetime
+    observed_at: datetime
+    printer_id: UUID | None = None
+    attempt_id: UUID | None = None
+    simulated: bool = False

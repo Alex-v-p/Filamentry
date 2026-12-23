@@ -119,10 +119,10 @@ def test_replaying_twice_with_a_restart_changes_nothing(
     assert len(incidents_of(session_factory, AlertCategory.TEMPERATURE)) == 1
     assert len(incidents_of(session_factory, AlertCategory.FINISH_SHIFTED)) == 1
 
-    # One outage each time it lasted past its threshold, all resolved after recovery.
+    # An outage that returns soon stays the same alert (tests/test_alerts_replay.py).
     camera = incidents_of(session_factory, AlertCategory.CAMERA_INTERRUPTED)
     telemetry = incidents_of(session_factory, AlertCategory.TELEMETRY_INTERRUPTED)
-    assert len(camera) == 2 and len(telemetry) == 1
+    assert len(camera) == 1 and len(telemetry) == 1
     assert all(incident.resolved_at for incident in camera + telemetry)
 
 
