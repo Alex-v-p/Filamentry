@@ -41,6 +41,8 @@ class AlertView(BaseModel):
     printer_id: UUID | None
     attempt_id: UUID | None
     simulated: bool
+    # A sample alert: it gets the mark "Demo" while the marks show.
+    is_demo: bool
     first_observed_at: datetime
     started_at: datetime
     last_observed_at: datetime

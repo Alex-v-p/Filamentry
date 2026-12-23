@@ -71,6 +71,14 @@ class Severity(StrEnum):
     CRITICAL = "critical"
 
 
+class PrinterSource(StrEnum):
+    """Which printer the app follows. ``demo`` is the recorded demo, ``cc2`` the owner's own."""
+
+    DEMO = "demo"
+    CC2 = "cc2"
+    OFF = "off"
+
+
 class CameraProblem(StrEnum):
     """The sorts of problem that a picture can show."""
 
