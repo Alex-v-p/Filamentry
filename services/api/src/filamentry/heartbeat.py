@@ -18,7 +18,8 @@ from filamentry.core.settings import get_settings
 
 FOLDER = Path("/tmp/filamentry-worker")  # noqa: S108 - private to the container
 
-# Compose gives the whole check 5 s.
+# Compose gives the whole check 5 s. A name lookup that takes longer, because the database container
+# is gone, runs into that limit, which counts as unhealthy as well.
 CONNECT_TIMEOUT_S = 2
 
 
