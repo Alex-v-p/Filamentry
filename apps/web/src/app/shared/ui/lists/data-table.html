@@ -14,7 +14,7 @@
   @if (isSelecting()) {
     <div class="row justify-end">
       <button #selectAll type="button" class="btn quiet sm" (click)="togglePage()">
-        Select all {{ rows().length }}
+        {{ isPageSelected() ? 'Clear these' : 'Select all' }} {{ rows().length }}
       </button>
     </div>
   }

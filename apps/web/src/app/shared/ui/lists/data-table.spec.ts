@@ -137,7 +137,11 @@ describe('DataTable', () => {
 
     await click(button('Select all 212'));
     expect(host.phoneSelection.count()).toBe(3);
-    expect(document.activeElement).toBe(button('Select all 2'));
+    expect(document.activeElement).toBe(button('Clear these 2'));
+
+    await click(button('Clear these 2'));
+    expect([...host.phoneSelection.ids()]).toEqual(['Guard']);
+    expect(button('Select all 2')).toBeDefined();
 
     fixture.nativeElement.remove();
   });

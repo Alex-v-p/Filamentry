@@ -6,7 +6,14 @@
  */
 import { Location } from '@angular/common';
 import { Injectable, inject } from '@angular/core';
-import { NavigationEnd, NavigationStart, Router } from '@angular/router';
+import {
+  NavigationCancel,
+  NavigationEnd,
+  NavigationError,
+  NavigationSkipped,
+  NavigationStart,
+  Router,
+} from '@angular/router';
 
 /** Marks the entry. Entries that surfaces add on top copy the state, so they carry it too. */
 const STEP_KEY = 'selectionStep';
@@ -21,7 +28,8 @@ export class BackStep {
 
   private isSteppingBack = false;
 
-  private isBeingReplaced = false;
+  /** The navigation that is taking the entry's place in the history. */
+  private replacingNavigation: number | null = null;
 
   constructor() {
     this.location.subscribe(() => this.browserMoved());
@@ -29,10 +37,14 @@ export class BackStep {
     this.router.events.subscribe((event) => {
       if (event instanceof NavigationStart) {
         this.letNavigationReplaceEntry(event);
-      } else if (event instanceof NavigationEnd && this.isBeingReplaced) {
-        // Still held after a change of page or sort: Back has to find the entry on top again.
-        this.isBeingReplaced = false;
-        this.addEntry();
+      } else if (event instanceof NavigationEnd) {
+        this.finishReplacing(event.id, () => this.addEntry());
+      } else if (
+        event instanceof NavigationCancel ||
+        event instanceof NavigationError ||
+        event instanceof NavigationSkipped
+      ) {
+        this.finishReplacing(event.id, () => this.markCurrentEntry());
       }
     });
   }
@@ -51,6 +63,7 @@ export class BackStep {
     }
 
     this.onBack = null;
+    this.replacingNavigation = null;
 
     // After leaving the page the entry is no longer on top, and going back would undo that.
     if (this.isOnEntry()) {
@@ -84,7 +97,20 @@ export class BackStep {
 
     if (event.navigationTrigger === 'imperative' && this.onBack && this.isOnEntry() && navigation) {
       navigation.extras.replaceUrl = true;
-      this.isBeingReplaced = true;
+      this.replacingNavigation = event.id;
+    }
+  }
+
+  /** `restoreEntry` only runs while something is held: leaving the page gives the entry up. */
+  private finishReplacing(navigation: number, restoreEntry: () => void): void {
+    if (this.replacingNavigation !== navigation) {
+      return;
+    }
+
+    this.replacingNavigation = null;
+
+    if (this.onBack) {
+      restoreEntry();
     }
   }
 
@@ -93,9 +119,18 @@ export class BackStep {
       return;
     }
 
-    const state = { ...(this.location.getState() as object | null), [STEP_KEY]: true };
+    this.location.go(this.location.path(true), '', this.markedState());
+  }
 
-    this.location.go(this.location.path(true), '', state);
+  /** The router writes its own state back when a navigation fails, which wipes the mark. */
+  private markCurrentEntry(): void {
+    if (!this.isOnEntry()) {
+      this.location.replaceState(this.location.path(true), '', this.markedState());
+    }
+  }
+
+  private markedState(): object {
+    return { ...(this.location.getState() as object | null), [STEP_KEY]: true };
   }
 
   private isOnEntry(): boolean {
