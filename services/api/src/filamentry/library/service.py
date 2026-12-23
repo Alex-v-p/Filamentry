@@ -46,6 +46,7 @@ from filamentry.library.revisions import (
     revision_refs,
     set_preferred,
     update_revision,
+    values_changed_by_fit,
 )
 from filamentry.library.search import search
 from filamentry.library.sources import (
@@ -127,4 +128,5 @@ __all__ = [
     "update_part",
     "update_revision",
     "update_source",
+    "values_changed_by_fit",
 ]

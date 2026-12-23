@@ -108,27 +108,12 @@ def _end_by_owner(session: Session, attempt: Attempt, outcome: AttemptState) -> 
     attempt.state = outcome
 
 
-def _record_fit(
-    session: Session, actor: Actor, attempt: Attempt, revision_id: UUID, verdict: FitResult
-) -> dict[str, str]:
-    """The entry of the print says it. Returns which older entries can't be undone any more."""
-    ends_undo: dict[str, str] = {}
-    today = utc_now().astimezone(local_timezone()).date()
-    library.record_fit(
-        session,
-        actor,
-        FitNote(revision_id, verdict, note=None, noted_on=today, attempt_id=attempt.id),
-        caller_ends_undo=ends_undo,
-    )
-
-    return ends_undo
-
-
 def _apply_contents(
     session: Session, attempt: Attempt, results: tuple[ContentResult, ...]
-) -> list[tuple[UUID, FitResult]]:
+) -> list[FitNote]:
     """Stores the counts. Returns the verdicts that are news to the library."""
     news = []
+    today = utc_now().astimezone(local_timezone()).date()
     rows = {row.revision_id: row for row in contents_of(session, attempt.id)}
 
     if len({result.revision_id for result in results}) != len(results):
@@ -155,7 +140,11 @@ def _apply_contents(
 
         # A simulated print proves nothing about a real part.
         if result.fit is not None and is_new_verdict and not attempt.simulated:
-            news.append((row.revision_id, result.fit))
+            news.append(
+                FitNote(
+                    row.revision_id, result.fit, note=None, noted_on=today, attempt_id=attempt.id
+                )
+            )
 
     session.flush()
 
@@ -243,6 +232,7 @@ def confirm(
     again changes nothing.
     """
     before = answers_of(session, attempt)
+    ends_undo: dict[str, str] = {}
 
     if form.outcome is not None:
         if form.outcome in (AttemptState.RUNNING, AttemptState.ENDED_UNKNOWN):
@@ -255,7 +245,7 @@ def confirm(
 
     # While nobody knows how it ended, the alert that asks for it stays open.
     if attempt.state != AttemptState.ENDED_UNKNOWN or _says_how_it_went(form):
-        alerting.print_result_noted(session, actor, attempt)
+        ends_undo |= history.changed(*alerting.print_result_noted(session, actor, attempt))
 
     if form.notes is not None:
         # Only spaces is no note.
@@ -268,8 +258,13 @@ def confirm(
     after = answers_of(session, attempt)
     usage_changed = False
 
+    # Worked out before settling, whose entry needs it too: spools are locked before models.
+    for fit_note in new_verdicts:
+        ends_undo |= library.values_changed_by_fit(session, fit_note)
+
     if form.lines is not None:
-        also = words_for_ledger(actor, attempt, subject_of(session, attempt), before, after)
+        subject = subject_of(session, attempt)
+        also = words_for_ledger(actor, attempt, subject, before, after, ends_undo)
         usage_changed = _settle(session, actor, attempt, form, request_key, also)
     elif attempt.planned_run_id is not None and not attempt.usage_confirmed:
         spools.await_settlement(session, attempt.planned_run_id, matching.times_of(attempt))
@@ -286,16 +281,15 @@ def confirm(
 
     attempt.updated_at = utc_now()
     facts.lock_models(session, [attempt])
-    ends_undo: dict[str, str] = {}
 
-    for revision_id, verdict in new_verdicts:
-        ends_undo |= _record_fit(session, actor, attempt, revision_id, verdict)
+    # The entry of the print says it.
+    for fit_note in new_verdicts:
+        library.record_fit(session, actor, fit_note, record_event=False)
 
     facts.report(session, attempt)
 
     # One act of the owner is one entry of this print, and the ledger already wrote it with
-    # everything else that changed (``PrintChanges``). It has no place for ``ends_undo`` yet, so
-    # after a form with new grams an older verdict or "marked as started" still offers its undo.
+    # everything else that changed (``PrintChanges``).
     if has_news and not usage_changed:
         confirmed = Confirmed(before, after, says_how_it_went, ends_undo)
         record_confirmed(session, actor, attempt, confirmed)

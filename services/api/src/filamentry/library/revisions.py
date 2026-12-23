@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
@@ -50,6 +50,9 @@ from filamentry.library.undo_values import (
     revision_unused,
     revision_value,
 )
+
+# Why an added revision can't be taken back once somebody said how it fits.
+_FIT_RECORDED = "fit_recorded"
 
 
 def local_today() -> date:
@@ -367,20 +370,38 @@ def _add_fit_record(session: Session, revision: Revision, note: FitNote) -> FitR
     return record
 
 
+def values_changed_by_fit(session: Session, note: FitNote) -> dict[str, str]:
+    """The ``ends_undo`` of the caller's entry about this verdict. Ask before ``record_fit``.
+
+    It locks nothing, so a caller can also ask it before it locks spools.
+    """
+    revision = get_revision(session, note.revision_id)
+    has_later_verdict = session.scalar(
+        select(
+            exists().where(FitRecord.revision_id == revision.id, FitRecord.noted_on > note.noted_on)
+        )
+    )
+    ends_undo = {revision_unused(revision.id): _FIT_RECORDED}
+
+    if revision.fit != note.verdict and not has_later_verdict:
+        ends_undo[revision_value(revision.id, "fit")] = CHANGED_SINCE
+
+    return ends_undo
+
+
 def record_fit(
     session: Session,
     actor: Actor,
     note: FitNote,
     *,
-    caller_ends_undo: dict[str, str] | None = None,
+    record_event: bool = True,
 ) -> UUID:
     """Adds a verdict. The one with the latest date is the revision's fit.
 
     Saying again what is already the last word for that day changes nothing.
 
-    Give ``caller_ends_undo`` when the verdict is part of something the caller records itself, such
-    as confirming a print. Then nothing is written here, and the values that changed are added to
-    it, for the ``ends_undo`` of the caller's entry.
+    ``record_event`` False: the verdict is part of something the caller records itself, such as
+    confirming a print. That entry needs ``values_changed_by_fit`` in its ``ends_undo``.
     """
     model, part, revision = lock_revision(session, note.revision_id)
 
@@ -412,11 +433,8 @@ def record_fit(
     changed_value = (
         fit_record_value(record.id) if now is previous else revision_value(revision.id, "fit")
     )
-    ends_undo = {revision_unused(revision.id): "fit_recorded"}
 
-    if caller_ends_undo is not None:
-        caller_ends_undo.update({changed_value: CHANGED_SINCE, **ends_undo})
-    else:
+    if record_event:
         owner = _owner(model, part)
 
         if now is previous:
@@ -444,7 +462,7 @@ def record_fit(
                 "noted_on": note.noted_on.isoformat(),
             },
             changed_values=[changed_value],
-            ends_undo=ends_undo,
+            ends_undo={revision_unused(revision.id): _FIT_RECORDED},
         )
 
     # A poor verdict on yet another revision says nothing about the one the app keeps in use.

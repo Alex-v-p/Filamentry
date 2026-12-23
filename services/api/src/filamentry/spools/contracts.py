@@ -151,6 +151,9 @@ class PrintChanges:
 
     Everything the caller changed must be in ``result`` or ``changes``: with either of them the
     history offers no undo, because spools can only take back the grams.
+
+    ``ends_undo`` is that of ``ActivityEvent``: the caller's values that this gives a new value, so
+    that older entries about them can't be undone any more. Spools adds the usage itself.
     """
 
     called: Wording | None = None
@@ -158,6 +161,7 @@ class PrintChanges:
     changes: Mapping[str, Any] = field(default_factory=dict)
     facts: Mapping[str, Any] = field(default_factory=dict)
     items: tuple[LinkedItem, ...] = ()
+    ends_undo: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

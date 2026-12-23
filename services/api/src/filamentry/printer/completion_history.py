@@ -20,9 +20,18 @@ from filamentry.spools.contracts import PrintChanges
 
 
 def words_for_ledger(
-    actor: Actor, attempt: Attempt, subject: PrintSubject, before: Answers, after: Answers
+    actor: Actor,
+    attempt: Attempt,
+    subject: PrintSubject,
+    before: Answers,
+    after: Answers,
+    ends_undo: dict[str, str],
 ) -> PrintChanges:
-    """What the ledger's entry says about the print, beside what it used."""
+    """What the ledger's entry says about the print, beside what it used.
+
+    ``ends_undo``: of the alerts and the fits that this form changes.
+    """
+    changes = answer_changes(before, after)
     words = history_text.confirmed_with_grams(
         actor, subject, before, after, is_correction=attempt.usage_confirmed
     )
@@ -30,15 +39,23 @@ def words_for_ledger(
     return PrintChanges(
         called=words.called,
         result=words.result,
-        changes=answer_changes(before, after),
+        changes=changes,
         facts={history.RESULT_FACT: after.state.value},
         items=history.items_of(actor, About(subject), words.own),
+        ends_undo={
+            **history.uses(subject),
+            **_ended_values(attempt, changes),
+            **ends_undo,
+        },
     )
 
 
 @dataclass(frozen=True)
 class Confirmed:
-    """What one form changed, for the entry about it when the usage stayed the same."""
+    """What one form changed, for the entry about it when the usage stayed the same.
+
+    ``ends_undo``: of the alerts and the fits.
+    """
 
     before: Answers
     after: Answers

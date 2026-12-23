@@ -428,7 +428,7 @@ def _record_settlement(
             sample=attempt.simulated and actor.type is not ActorType.OWNER,
             # Only moving grams to another spool is undone here; the rest is changed on the print.
             undo=history.while_unchanged(usage) if words.can_be_undone else NO_UNDO,
-            ends_undo=history.changed(usage),
+            ends_undo={**settled.also.ends_undo, **history.changed(usage)},
         ),
     )
 

@@ -264,16 +264,20 @@ def _close_while_running(session: Session, attempt: Attempt, at: datetime) -> No
         alerts.resolve(session, f"{category}:{attempt.id}", at)
 
 
-def print_result_noted(session: Session, actor: Actor, attempt: Attempt) -> None:
+def print_result_noted(session: Session, actor: Actor, attempt: Attempt) -> tuple[str, ...]:
     """The owner said how a print ended, possibly one the app still took to be running.
 
-    Safe to repeat. Closes on the printer's clock, like everything the readings raised.
+    Safe to repeat. Closes on the printer's clock, like everything the readings raised. Returns the
+    values of the alerts that this changed, for the ``ends_undo`` of the entry about the result.
     """
+    changed_values = alerts.values_changed_by_result(session, attempt.id)
     printer = session.get(Printer, attempt.printer_id) if attempt.printer_id else None
     at = utc_now() if printer is None else printer_signals.printer_now(printer)
 
     _close_while_running(session, attempt, at)
     alerts.handle_print_result(session, actor, attempt.id)
+
+    return changed_values
 
 
 def attempt_ended(session: Session, attempt: Attempt, at: datetime) -> None:

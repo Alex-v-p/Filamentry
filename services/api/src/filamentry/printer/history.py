@@ -26,6 +26,7 @@ from filamentry.activity.contracts import (
     LinkedItem,
     UndoRule,
 )
+from filamentry.imports import service as imports
 from filamentry.library import service as library
 from filamentry.printer.history_format import said_by
 from filamentry.printer.history_reservations import ReservedFilament
@@ -131,7 +132,7 @@ def log(
 ) -> None:
     """Writes one entry about a print.
 
-    A print uses the revisions that are linked, so an added revision can't be taken back any more.
+    Every entry says that what the print is of was used (``uses``).
     """
     activity.record(
         session,
@@ -151,15 +152,21 @@ def log(
             # What the owner does is never a sample, also not on a recorded print.
             sample=attempt.simulated and actor.type is not ActorType.OWNER,
             undo=undo,
-            ends_undo={**uses_revisions(about.subject), **(ends_undo or {})},
+            ends_undo={**uses(about.subject), **(ends_undo or {})},
             corrects_event_id=corrects.id if corrects else None,
             dedupe_key=dedupe_key,
         ),
     )
 
 
-def uses_revisions(subject: PrintSubject) -> dict[str, str]:
-    return {library.revision_unused(revision): "printed" for revision in subject.revision_ids}
+def uses(subject: PrintSubject) -> dict[str, str]:
+    """What a print is of was used, so adding that plate or revision can't be undone any more."""
+    used = [library.revision_unused(revision) for revision in subject.revision_ids]
+
+    if subject.plate is not None:
+        used.append(imports.plate_unused(subject.plate.id))
+
+    return dict.fromkeys(used, "printed")
 
 
 def items_of(actor: Actor, about: About, words: Words) -> tuple[LinkedItem, ...]:

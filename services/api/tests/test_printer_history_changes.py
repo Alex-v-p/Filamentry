@@ -1,5 +1,6 @@
 """What an entry about a print stores beside its sentence, and which forms are a result (D9)."""
 
+from collections.abc import Callable
 from typing import Any
 from uuid import UUID
 
@@ -7,14 +8,26 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.activity.contracts import OWNER, ActivityEntry, UndoAvailability
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import (
+    OWNER,
+    ActivityEntry,
+    ActivityEvent,
+    UndoAvailability,
+    UndoRule,
+)
+from filamentry.alerts import inbox
+from filamentry.alerts.inbox import InboxFilter
+from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
+from filamentry.imports import service as imports
 from filamentry.library import service as library
 from filamentry.library.contracts import FitNote, FitResult
 from filamentry.library.revisions import local_today
 from filamentry.printer.contracts import PrinterStatus
 from filamentry.printer.history import RESULT_FACT
 from filamentry.printer.history_format import duration_change
+from tests.test_activity_sentences_support import the_entry
 from tests.test_printer_fixes_support import ATTEMPTS, black_b, confirm, line, log_print, plates
 from tests.test_printer_history_support import (
     Comb,
@@ -37,6 +50,21 @@ type Factory = sessionmaker[Session]
 
 def _part(copies: int, good: int | None, failed: int | None, fit: str) -> dict[str, Any]:
     return {"copies": copies, "good": good, "failed": failed, "fit": fit}
+
+
+def _entry(factory: Factory, action: str) -> ActivityEntry:
+    with factory() as session:
+        return the_entry(session, action)
+
+
+def _mark_end_alert_as_new(factory: Factory, attempt: dict[str, Any]) -> None:
+    """Marks the alert about how the print ended as seen and as new again."""
+    with unit_of_work(factory) as session:
+        wanted = InboxFilter(attempt_id=UUID(attempt["id"]))
+        [alert] = inbox.list_incidents(session, wanted, limit=2, offset=0)[0]
+
+        for seen in (True, False):
+            inbox.set_seen(session, OWNER, alert.id, seen=seen, shown_new_since=utc_now())
 
 
 # --- Which form is a result -----------------------------------------------------------------------
@@ -167,7 +195,12 @@ def test_taking_a_counted_part_off_the_plate_stores_its_counts(
 
 
 def _merge(
-    client: TestClient, bench: Bench, comb: Comb, end: PrinterStatus, **form: Any
+    client: TestClient,
+    bench: Bench,
+    comb: Comb,
+    end: PrinterStatus,
+    before_merging: Callable[[dict[str, Any]], None] = lambda seen: None,
+    **form: Any,
 ) -> dict[str, Any]:
     """A print the printer reported, merged with a confirmed one that was logged by hand."""
     bench.see(look(0, progress=0.5))
@@ -180,6 +213,7 @@ def _merge(
         ended_at=look(1860).observed_at.isoformat(),
     )
     assert confirm(client, logged, **form).status_code == 200
+    before_merging(seen)
 
     return change(client, seen, "merge", other_attempt_id=logged["id"])
 
@@ -210,26 +244,64 @@ def test_merging_says_and_stores_the_result_that_is_taken_over(
     assert last_of(bench.factory, merged).corrects_event_id == entry.id
 
 
+@pytest.mark.parametrize(
+    ("end", "dropped", "said_before"),
+    [
+        (PrinterStatus.FINISHED, "failed", "Failed"),
+        # The printer still shows it as printing, so nobody saw it end yet.
+        (PrinterStatus.PRINTING, "succeeded", "Good"),
+    ],
+)
+@pytest.mark.parametrize("has_counts", [False, True])
 def test_a_result_that_merging_drops_is_not_the_answer_for_the_print(
-    bench: Bench, client: TestClient, comb: Comb
+    bench: Bench,
+    client: TestClient,
+    comb: Comb,
+    end: PrinterStatus,
+    dropped: str,
+    said_before: str,
+    has_counts: bool,
 ) -> None:
-    merged = _merge(client, bench, comb, PrinterStatus.FINISHED, outcome="failed")
+    pieces = (0, 3, "failed") if dropped == "failed" else (3, 0, "fit_confirmed")
+    answer = _part(3, *pieces) if has_counts else _part(3, None, None, "untested")
+    contents = [counts(comb.revision, *pieces)] if has_counts else []
+    merged = _merge(client, bench, comb, end, outcome=dropped, contents=contents)
     entry = last_of(bench.factory, merged)
+    times, _, rest = reads(entry)[1].partition(". ")
 
-    assert reads(entry)[1].endswith(". Not kept: Failed.")
+    assert " and " in times
+    assert rest == f"Not kept: {said_before}."
     assert "state" not in entry.changes
+    assert entry.changes["contents"]["to"] == {str(comb.revision): answer}
     assert RESULT_FACT not in entry.facts
 
+    if end is PrinterStatus.PRINTING:
+        bench.see(look(1860, PrinterStatus.FINISHED, progress=100))
+        [merged] = client.get(ATTEMPTS).json()["items"]
+
+    entries_before = len(history_of(bench.factory, merged))
     confirm(client, merged, outcome="succeeded")
-    assert reads(last_of(bench.factory, merged))[0].startswith("Saved the result of")
+    result = last_of(bench.factory, merged)
+
+    assert len(history_of(bench.factory, merged)) == entries_before + 1
+    assert reads(result)[0].startswith("Saved the result of")
+    assert result.corrects_event_id is None
+
+
+def test_a_merge_with_a_result_ends_the_undo_of_marking_the_alert_of_its_end_as_new(
+    bench: Bench, client: TestClient, comb: Comb
+) -> None:
+    def mark_as_new(seen: dict[str, Any]) -> None:
+        _mark_end_alert_as_new(bench.factory, seen)
+
+    form = {"outcome": "succeeded"}
+    merged = _merge(client, bench, comb, PrinterStatus.FINISHED, before_merging=mark_as_new, **form)
+    marked = _entry(bench.factory, "alert.marked_new")
+
+    assert marked.undo.by_event_id == last_of(bench.factory, merged).id
 
 
 # --- Older entries after a confirmation with grams ------------------------------------------------
-
-_LEDGER_CANNOT_END_UNDO = pytest.mark.xfail(
-    strict=True,
-    reason="spools.contracts.PrintChanges has no ends_undo, so the ledger's entry ends no undo",
-)
 
 
 def _undo_after_grams(
@@ -241,7 +313,6 @@ def _undo_after_grams(
     return now.undo.availability
 
 
-@_LEDGER_CANNOT_END_UNDO
 def test_marked_as_started_cannot_be_undone_after_a_result_with_grams(
     client: TestClient, session_factory: Factory, comb: Comb, black_b: UUID
 ) -> None:
@@ -257,7 +328,6 @@ def test_marked_as_started_cannot_be_undone_after_a_result_with_grams(
     )
 
 
-@_LEDGER_CANNOT_END_UNDO
 def test_an_older_verdict_cannot_be_undone_after_a_fit_with_grams(
     client: TestClient, session_factory: Factory, comb: Comb, black_b: UUID
 ) -> None:
@@ -277,3 +347,42 @@ def test_an_older_verdict_cannot_be_undone_after_a_fit_with_grams(
         _undo_after_grams(client, session_factory, attempt, verdict, **form)
         is UndoAvailability.IMPOSSIBLE
     )
+
+
+@pytest.mark.parametrize("has_grams", [False, True])
+def test_a_result_ends_the_undo_of_marking_the_alert_of_its_end_as_new(
+    bench: Bench, client: TestClient, black_b: UUID, has_grams: bool
+) -> None:
+    bench.see(look(0, progress=0.5))
+    bench.see(look(1800, PrinterStatus.FINISHED, progress=100))
+    [seen] = client.get(ATTEMPTS).json()["items"]
+    _mark_end_alert_as_new(bench.factory, seen)
+    marked = _entry(bench.factory, "alert.marked_new")
+    assert marked.undo.availability is UndoAvailability.POSSIBLE
+
+    lines = {"lines": [line(black_b, "5")]} if has_grams else {}
+    assert confirm(client, seen, outcome="succeeded", **lines).status_code == 200
+
+    marked = _entry(bench.factory, "alert.marked_new")
+    assert marked.undo.by_event_id == last_of(bench.factory, seen).id
+
+
+def test_a_print_ends_the_undo_of_adding_its_plate(
+    client: TestClient, session_factory: Factory, comb: Comb
+) -> None:
+    with unit_of_work(session_factory) as session:
+        added = ActivityEvent(
+            actor=OWNER,
+            action="test.plate_added",
+            target_type="plate",
+            target_id=comb.plate,
+            sentence="Synthetic plate",
+            undo=UndoRule(possible=True, depends_on=(imports.plate_unused(comb.plate),)),
+        )
+        activity.record(session, added)
+
+    attempt = log_print(client, plate_id=str(comb.plate))
+    undo = _entry(session_factory, "test.plate_added").undo
+
+    assert undo.reason == "printed"
+    assert undo.by_event_id == last_of(session_factory, attempt).id
