@@ -254,6 +254,10 @@ export class CollectionDemo {
 
       @if (step.isOpen()) {
         <button surfaceOther type="button" class="btn" (click)="step.back()">Cancel</button>
+      } @else {
+        <button surfaceOther type="button" class="btn" (click)="surface.requestClose()">
+          Cancel
+        </button>
       }
 
       @if (step.isOpen()) {

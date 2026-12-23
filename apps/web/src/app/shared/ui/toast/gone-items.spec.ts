@@ -242,6 +242,43 @@ describe('a record that was deleted elsewhere', () => {
     expect(pending.hasAny()).toBe(false);
   });
 
+  it.each(['signed_out', 'setup_required', 'unknown'])(
+    'can be closed and discarded when it opens with the session %s',
+    async (state) => {
+      const { goneItems, pending, session } = await setUp();
+
+      session.set(state as SessionState);
+      goneItems.report(MODEL, DELETED);
+      await settle();
+      expect(dialog()).toContain('Holds five cables.');
+
+      press('Escape');
+      await settle();
+      expect(openPanes()).toHaveLength(0);
+
+      goneItems.report(MODEL, DELETED);
+      await settle();
+      await click('Discard');
+      expect(openPanes()).toHaveLength(0);
+      expect(pending.hasAny()).toBe(false);
+    },
+  );
+
+  it('opens again when asked for right after it was closed', async () => {
+    const { goneItems } = await setUp();
+
+    goneItems.report(MODEL, DELETED);
+    await settle();
+    press('Escape');
+    goneItems.report(MODEL, DELETED);
+    await settle();
+    expect(openPanes()).toHaveLength(1);
+
+    goneItems.report(MODEL, DELETED);
+    await settle();
+    expect(openPanes()).toHaveLength(1);
+  });
+
   it('takes the text off the screen when the session ends', async () => {
     const { goneItems, session } = await setUp();
 

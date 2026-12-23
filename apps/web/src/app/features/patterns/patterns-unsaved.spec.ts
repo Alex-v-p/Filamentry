@@ -86,13 +86,25 @@ describe('the pattern pages', () => {
     await settle();
     find('.cdk-overlay-pane input[type=checkbox]').click();
     await settle();
-    button('Cancel')?.click();
-    find('.cdk-overlay-pane').dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-    );
+    button('Cancel').click();
     await settle();
 
     expect(isAsking()).toBe(true);
+  });
+
+  it('closes the dialog with a step on Cancel while nothing is ticked', async () => {
+    await setUp();
+
+    const dialog = TestBed.inject(Surfaces).open(CollectionStepDemo, {
+      kind: 'dialog',
+      title: 'Add',
+    });
+
+    await settle();
+    button('Cancel').click();
+    await settle();
+
+    expect(dialog.isOpen()).toBe(false);
   });
 
   it('returns to "New collection" after its step, also when the click gave it no focus', async () => {
