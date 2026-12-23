@@ -47,6 +47,7 @@ class Watched:
         self.bench = bench
         self.now = START
         patch.setattr(printer_clock, "now_at", lambda session, printer_id: self.now)
+        patch.setattr(printer_clock, "look_time", lambda session, attempt: self.now)
         patch.setattr(detection_schedule, "utc_now", lambda: self.now)
         patch.setattr(detection_status, "utc_now", lambda: self.now)
 

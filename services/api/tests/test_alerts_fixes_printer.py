@@ -66,15 +66,12 @@ def _close_by_owner(bench: Bench, incident: Incident) -> None:
 
 def _time_passes(bench: Bench, seconds: float) -> None:
     """As if the last look was that much longer ago, on every clock the app keeps."""
-    earlier = timedelta(seconds=seconds)
+    passed = timedelta(seconds=seconds)
+    bench.clock_ahead += passed
 
     with bench.factory.begin() as session:
-        for printer in session.scalars(select(Printer)):
-            if printer.clock_wall_at is not None:
-                printer.clock_wall_at -= earlier
-
         for last_look in session.scalars(select(PrinterLook)):
-            last_look.looked_at -= earlier
+            last_look.looked_at -= passed
 
 
 def _keeps_failing(bench: Bench, seconds: int) -> None:
