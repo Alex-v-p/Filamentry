@@ -1,6 +1,5 @@
-"""Readings, empty-spool weights and what a reading says about unconfirmed prints."""
+"""Readings: a weight on the scale, or an amount the owner states. Preview first, then save."""
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -13,17 +12,8 @@ from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
-from filamentry.core.quantities import format_decimal
-from filamentry.spools.administration import (
-    NewReading,
-    ReadingResult,
-    RestatedReading,
-    TareCorrection,
-    UnconfirmedPrint,
-    UsageSuggestion,
-)
-from filamentry.spools.balance import ZERO, Balance, calculate_balance, is_contained
-from filamentry.spools.contracts import AmountState, ReservationState
+from filamentry.spools.administration import NewReading, ReadingResult
+from filamentry.spools.balance import ZERO, Balance, calculate_balance
 from filamentry.spools.inputs import grams_change, grams_text, not_negative_grams, past_instant
 from filamentry.spools.models import AttemptUsage, SettlementLine, Spool, Tare, WeighIn
 from filamentry.spools.stock import (
@@ -34,8 +24,8 @@ from filamentry.spools.stock import (
     mark_stock_changed,
     refuse_retired,
 )
-
-# --- Readings -----------------------------------------------------------------------------------
+from filamentry.spools.tares import add_tare
+from filamentry.spools.weigh_to_confirm import suggest_usage
 
 
 @dataclass(frozen=True)
@@ -210,7 +200,7 @@ def _result(
 
     if is_latest:
         after = calculate_balance(reading, before.entries, before.holds)
-        suggestion = _suggest_usage(session, before, reading, after)
+        suggestion = suggest_usage(session, before, reading, after)
 
     assert after.net_g is not None  # noqa: S101 - there is a reading, so the amount is known
 
@@ -231,263 +221,4 @@ def _result(
         available_g=after.available_g or ZERO,
         over_reserved_g=after.over_reserved_g or ZERO,
         suggestion=suggestion,
-    )
-
-
-# --- Weigh to confirm ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class _UnconfirmedUse:
-    """One channel of a print that ended, or may have ended, without a confirmed amount."""
-
-    print_key: UUID  # the planned run, or the attempt when it was not planned
-    planned_run_id: UUID | None
-    attempt_id: UUID | None
-    channel: int | None
-    label: str | None
-    started_at: datetime | None
-    ended_by: datetime | None
-
-
-def _suggest_usage(
-    session: Session, before: SpoolBook, reading: WeighIn, after: Balance
-) -> UsageSuggestion | None:
-    """The measured difference, when it can only come from prints that wait for confirmation.
-
-    Both ends must be weighed, and every waiting print must lie entirely between the two readings:
-    otherwise the difference is not the usage of a print, and nothing is suggested.
-    """
-    previous = before.reading
-    both_weighed = (
-        previous is not None
-        and previous.amount_state is AmountState.MEASURED
-        and reading.amount_state is AmountState.MEASURED
-    )
-
-    if previous is None or not both_weighed:
-        return None
-
-    used_g = (before.balance.net_g or ZERO) - (after.net_g or ZERO)
-    waiting = [
-        use
-        for use in _unconfirmed_uses(session, before)
-        if use.ended_by is None or not is_contained(use.ended_by, previous)
-    ]
-    all_in_between = all(
-        use.started_at is not None
-        and use.started_at >= previous.measured_at
-        and use.ended_by is not None
-        and is_contained(use.ended_by, reading)
-        for use in waiting
-    )
-
-    if not waiting or not all_in_between or used_g <= 0:
-        return None
-
-    return UsageSuggestion(
-        used_g=used_g,
-        prints=_group_by_print(waiting),
-        includes_estimates=before.balance.estimated_since_g != 0,
-    )
-
-
-def _unconfirmed_uses(session: Session, book: SpoolBook) -> list[_UnconfirmedUse]:
-    """From the reservations that wait for usage, and from settled lines without grams."""
-    waiting_holds = [
-        hold for hold in book.holds if hold.state == ReservationState.AWAITING_SETTLEMENT
-    ]
-    run_ids = {hold.planned_run_id for hold in waiting_holds}
-    attempt_of_run = {
-        attempt.planned_run_id: attempt.attempt_id
-        for attempt in session.scalars(
-            select(AttemptUsage).where(AttemptUsage.planned_run_id.in_(run_ids))
-        )
-    }
-    uses = [
-        _UnconfirmedUse(
-            print_key=hold.planned_run_id,
-            planned_run_id=hold.planned_run_id,
-            attempt_id=attempt_of_run.get(hold.planned_run_id),
-            channel=hold.channel,
-            label=hold.label,
-            started_at=hold.started_at,
-            ended_by=hold.ended_by,
-        )
-        for hold in waiting_holds
-    ]
-
-    lines_without_grams = session.execute(
-        select(SettlementLine, AttemptUsage)
-        .join(AttemptUsage, AttemptUsage.attempt_id == SettlementLine.attempt_id)
-        .where(
-            SettlementLine.spool_id == book.spool.id,
-            SettlementLine.superseded_by_id.is_(None),
-            SettlementLine.grams.is_(None),
-            AttemptUsage.simulated.is_(False),
-        )
-        .order_by(SettlementLine.id)
-    )
-
-    for line, attempt in lines_without_grams:
-        # Its reservation is in the list already.
-        if attempt.planned_run_id in run_ids:
-            continue
-
-        uses.append(
-            _UnconfirmedUse(
-                print_key=attempt.attempt_id,
-                planned_run_id=attempt.planned_run_id,
-                attempt_id=attempt.attempt_id,
-                channel=line.channel,
-                label=None,
-                started_at=attempt.started_at,
-                ended_by=attempt.effective_at,
-            )
-        )
-
-    return uses
-
-
-def _group_by_print(uses: Sequence[_UnconfirmedUse]) -> tuple[UnconfirmedPrint, ...]:
-    by_print: dict[UUID, list[_UnconfirmedUse]] = {}
-
-    for use in uses:
-        by_print.setdefault(use.print_key, []).append(use)
-
-    return tuple(
-        UnconfirmedPrint(
-            planned_run_id=group[0].planned_run_id,
-            attempt_id=group[0].attempt_id,
-            channel=group[0].channel if len(group) == 1 else None,
-            label=group[0].label,
-        )
-        for group in by_print.values()
-    )
-
-
-# --- Empty-spool weight -------------------------------------------------------------------------
-
-
-def add_tare(session: Session, spool_id: UUID, tare_g: Decimal, reason: str | None) -> Tare:
-    """Saves the next version of the empty weight. Requires the lock on the spool."""
-    not_negative_grams(tare_g, "empty weight")
-    previous = current_tares(session, [spool_id]).get(spool_id)
-    tare = Tare(
-        spool_id=spool_id,
-        number=1 if previous is None else previous.number + 1,
-        tare_g=tare_g,
-        reason=reason,
-    )
-    session.add(tare)
-    session.flush()
-
-    return tare
-
-
-def preview_tare_correction(session: Session, spool_id: UUID, tare_g: Decimal) -> TareCorrection:
-    """Which readings would be restated, and the balance after it. Writes nothing."""
-    correction, _ = _restate(session, load_book(session, spool_id), tare_g)
-
-    return correction
-
-
-def correct_tare(
-    session: Session, actor: Actor, spool_id: UUID, tare_g: Decimal, reason: str | None = None
-) -> TareCorrection:
-    """The empty weight was wrong: restates every reading that used the current version.
-
-    The old version stays stored. The same weight again changes nothing.
-    """
-    spool = lock_spool(session, spool_id)
-    correction, readings = _restate(session, load_book(session, spool_id), tare_g)
-
-    if correction.previous_tare_g == tare_g:
-        return correction
-
-    corrected = add_tare(session, spool_id, tare_g, reason)
-
-    for reading in readings:
-        reading.tare = corrected
-    mark_stock_changed(session, [spool_id])
-
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=actor,
-            action="spool.tare_corrected",
-            target_type="spool",
-            target_id=spool.id,
-            target_label=spool.label,
-            summary=(
-                f"Corrected the empty weight of {spool.label} to {grams_text(tare_g)};"
-                f" {len(readings)} weighing(s) were recalculated."
-            ),
-            changes={
-                "tare_g": grams_change(correction.previous_tare_g, tare_g),
-                "net_g": grams_change(correction.previous_net_g, correction.net_g),
-            },
-        ),
-    )
-
-    return correction
-
-
-def _restate(
-    session: Session, book: SpoolBook, tare_g: Decimal
-) -> tuple[TareCorrection, list[WeighIn]]:
-    not_negative_grams(tare_g, "empty weight")
-    spool = book.spool
-    current = current_tares(session, [spool.id]).get(spool.id)
-    readings: list[WeighIn] = []
-
-    if current is not None:
-        readings = list(
-            session.scalars(
-                select(WeighIn)
-                .where(WeighIn.tare_id == current.id)
-                .order_by(WeighIn.measured_at, WeighIn.id)
-            )
-        )
-
-    restated = [_restated(reading, tare_g) for reading in readings]
-    latest_change_g = ZERO
-
-    if book.reading is not None and book.reading in readings:
-        assert current is not None  # noqa: S101 - otherwise there are no readings
-        latest_change_g = current.tare_g - tare_g
-
-    net_g = None if book.balance.net_g is None else book.balance.net_g + latest_change_g
-    correction = TareCorrection(
-        spool_id=spool.id,
-        previous_tare_g=None if current is None else current.tare_g,
-        tare_g=tare_g,
-        readings=tuple(restated),
-        previous_net_g=book.balance.net_g,
-        net_g=net_g,
-    )
-
-    return correction, readings
-
-
-def _restated(reading: WeighIn, tare_g: Decimal) -> RestatedReading:
-    assert reading.gross_g is not None  # noqa: S101 - only scale readings have a tare
-
-    if reading.gross_g < tare_g:
-        raise InvalidInputError(
-            f"An earlier weighing of {grams_text(reading.gross_g)} would be less than this empty"
-            " weight.",
-            code="below_empty_weight",
-            context={
-                "measured_at": reading.measured_at.isoformat(),
-                "gross_g": format_decimal(reading.gross_g),
-            },
-        )
-
-    return RestatedReading(
-        weigh_in_id=reading.id,
-        measured_at=reading.measured_at,
-        gross_g=reading.gross_g,
-        previous_net_g=reading.net_g,
-        net_g=reading.gross_g - tare_g,
     )

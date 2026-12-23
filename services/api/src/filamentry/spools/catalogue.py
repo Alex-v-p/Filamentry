@@ -18,7 +18,7 @@ from filamentry.activity.contracts import ActivityEvent, Actor
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.core.quantities import format_decimal
-from filamentry.spools import slots, weighing
+from filamentry.spools import slots, tares, weighing
 from filamentry.spools.administration import (
     NewSpool,
     SpoolDescription,
@@ -100,15 +100,15 @@ def find_spools(
 
     total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
     page = session.scalars(query.order_by(Spool.code).limit(limit).offset(offset)).all()
-    tares = current_tares(session, page)
+    saved_tares = current_tares(session, page)
 
-    return [_details(book, tares) for book in load_books(session, page).values()], total
+    return [_details(book, saved_tares) for book in load_books(session, page).values()], total
 
 
-def _details(book: SpoolBook, tares: dict[UUID, Tare]) -> SpoolDetails:
+def _details(book: SpoolBook, saved_tares: dict[UUID, Tare]) -> SpoolDetails:
     spool = book.spool
     reading = book.reading
-    saved_tare = tares.get(spool.id)
+    saved_tare = saved_tares.get(spool.id)
 
     return SpoolDetails(
         stock=to_stock(book),
@@ -126,7 +126,9 @@ def _details(book: SpoolBook, tares: dict[UUID, Tare]) -> SpoolDetails:
 
 
 def _description(spool: Spool) -> SpoolDescription:
-    return SpoolDescription(**{name: getattr(spool, name) for name in _DESCRIPTION_FIELDS})
+    values: dict[str, Any] = {name: getattr(spool, name) for name in _DESCRIPTION_FIELDS}
+
+    return SpoolDescription(**values)
 
 
 # --- Adding and describing ----------------------------------------------------------------------
@@ -143,7 +145,7 @@ def add_spool(session: Session, actor: Actor, new: NewSpool) -> UUID:
     _save_with_unique_label(session, spool)
 
     if new.tare_g is not None:
-        weighing.add_tare(session, spool.id, new.tare_g, reason=None)
+        tares.add_tare(session, spool.id, new.tare_g, reason=None)
     if new.reading is not None:
         weighing.save_reading(session, spool, new.reading)
 
@@ -213,7 +215,7 @@ def _loggable(value: Any) -> Any:
 
 def _cleaned(description: SpoolDescription) -> SpoolDescription:
     """Trimmed, with blank optional fields as unknown."""
-    texts = {
+    texts: dict[str, Any] = {
         name: (value.strip() or None) if isinstance(value, str) else value
         for name, value in asdict(description).items()
     }

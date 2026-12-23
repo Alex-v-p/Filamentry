@@ -1,31 +1,20 @@
-"""Filament that is promised to planned runs.
-
-``held -> awaiting_settlement -> consumed | released``, or ``held -> released``. Lock order in the
-whole module: attempt, planned runs, slots, spools.
-"""
+"""Promising filament to planned runs, and taking it back while nothing has been printed."""
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import APP, ActivityEvent, Actor
+from filamentry.activity.contracts import ActivityEvent, Actor
 from filamentry.core.errors import ConflictError, InvalidInputError
-from filamentry.core.signals import Provenance
-from filamentry.spools.balance import ACTIVE_STATES, ZERO
-from filamentry.spools.contracts import (
-    AttemptTimes,
-    Reservation,
-    ReservationLine,
-    ReservationState,
-)
+from filamentry.spools.balance import ZERO
+from filamentry.spools.contracts import Reservation, ReservationLine, ReservationState
 from filamentry.spools.inputs import grams_change, grams_text, not_negative_grams
-from filamentry.spools.models import ReservationRow, SettlementLine, Spool
+from filamentry.spools.models import ReservationRow, Spool
+from filamentry.spools.reservation_rows import lock_runs, rows_of_runs, to_line
 from filamentry.spools.stock import (
     load_books,
     lock_spools,
@@ -33,14 +22,6 @@ from filamentry.spools.stock import (
     refuse_over_allocation,
     refuse_retired,
 )
-
-
-def lock_runs(session: Session, planned_run_ids: Iterable[UUID]) -> None:
-    """Reservations of a run change one request at a time. Take this before any spool lock."""
-    for run_id in sorted(set(planned_run_ids)):
-        session.execute(
-            select(func.pg_advisory_xact_lock(func.hashtextextended(f"spools.run:{run_id}", 0)))
-        )
 
 
 def reservations_for_runs(
@@ -53,8 +34,8 @@ def reservations_for_runs(
     """
     found: dict[UUID, list[Reservation]] = {run_id: [] for run_id in planned_run_ids}
 
-    for row in _rows_of_runs(session, planned_run_ids):
-        found[row.planned_run_id].append(Reservation(_line(row), ReservationState(row.state)))
+    for row in rows_of_runs(session, planned_run_ids):
+        found[row.planned_run_id].append(Reservation(to_line(row), ReservationState(row.state)))
 
     return found
 
@@ -95,7 +76,7 @@ def _replace(
     reserved_runs = {line.planned_run_id for line in reserve}
     lock_runs(session, {*release_runs, *reserved_runs})
 
-    rows = _rows_of_runs(session, {*release_runs, *reserved_runs})
+    rows = rows_of_runs(session, {*release_runs, *reserved_runs})
     _refuse_started_runs(rows)
 
     held = {_key(row): row for row in rows if row.state == ReservationState.HELD}
@@ -238,182 +219,7 @@ def _record_change(
         )
 
 
-# --- After the print ----------------------------------------------------------------------------
-
-
-def await_settlement(session: Session, planned_run_id: UUID, times: AttemptTimes) -> None:
-    """The run ended in any way: keep its reservation in full until the usage is confirmed.
-
-    A hold whose print certainly ended before the spool's latest weigh-in no longer lowers the
-    available grams: the scale has already seen that usage. The hold itself stays. Repeating it
-    changes nothing; better times, known after a gap, replace the earlier ones.
-    """
-    lock_runs(session, [planned_run_id])
-    rows = [row for row in _rows_of_runs(session, [planned_run_id]) if row.state in ACTIVE_STATES]
-    outdated = [
-        row
-        for row in rows
-        if row.state == ReservationState.HELD
-        or (row.started_at, row.ended_after, row.ended_by)
-        != (times.started_at, times.ended_after, times.ended_by)
-    ]
-
-    if not outdated:
-        return
-
-    newly_ended = any(row.state == ReservationState.HELD for row in outdated)
-    lock_spools(session, {row.spool_id for row in outdated})
-
-    for row in outdated:
-        _wait_for_usage(row, times)
-    mark_stock_changed(session, {row.spool_id for row in outdated})
-
-    if newly_ended:
-        _record_run_event(
-            session,
-            "reservation.awaiting_usage",
-            planned_run_id,
-            f"{rows[0].label} ended. Its filament stays reserved until the usage is confirmed.",
-        )
-
-
-@dataclass(frozen=True)
-class ConfirmedUsage:
-    """What a settlement says about the reservations of its run."""
-
-    attempt_id: UUID
-    times: AttemptTimes
-    lines: Sequence[SettlementLine]
-
-
-def spools_of_run(session: Session, planned_run_id: UUID) -> set[UUID]:
-    """The spools whose reservation a settlement of this run may change."""
-    return {row.spool_id for row in _rows_of_runs(session, [planned_run_id])}
-
-
-def close_reservations(session: Session, planned_run_id: UUID, usage: ConfirmedUsage) -> set[UUID]:
-    """Brings the run's reservations in line with the confirmed usage; returns changed spools.
-
-    Requires the locks on the run and its spools. Also used for a correction, which can reopen a
-    reservation when an amount turns out to be unknown after all.
-    """
-    changed: set[UUID] = set()
-    reopened: set[UUID] = set()
-
-    for row in _rows_of_runs(session, [planned_run_id]):
-        belongs_to_run_now = row.state in ACTIVE_STATES
-        closed_by_this_attempt = row.closed_by_attempt_id == usage.attempt_id
-
-        if not belongs_to_run_now and not closed_by_this_attempt:
-            continue
-
-        target = _state_after(row, usage.lines)
-
-        if row.state == target:
-            continue
-
-        if target is ReservationState.AWAITING_SETTLEMENT:
-            if not belongs_to_run_now:
-                reopened.add(row.spool_id)
-            _wait_for_usage(row, usage.times)
-        else:
-            row.state = target
-            row.closed_by_attempt_id = usage.attempt_id
-        changed.add(row.spool_id)
-
-    session.flush()
-    refuse_over_allocation(load_books(session, reopened))
-
-    return changed
-
-
-def _state_after(row: ReservationRow, lines: Sequence[SettlementLine]) -> ReservationState:
-    """Filament that may be gone is never shown as free, so any doubt keeps the reservation."""
-    on_channel = [
-        line
-        for line in lines
-        if line.channel is None or row.channel is None or line.channel == row.channel
-    ]
-    of_spool = [line for line in on_channel if line.spool_id == row.spool_id]
-
-    if any(line.grams is None for line in of_spool):
-        return ReservationState.AWAITING_SETTLEMENT
-    if any(line.grams for line in of_spool):
-        return ReservationState.CONSUMED
-    if not of_spool and any(line.spool_id is None for line in on_channel):
-        return ReservationState.AWAITING_SETTLEMENT
-
-    return ReservationState.RELEASED
-
-
-def restore_reservations(session: Session, planned_run_id: UUID, attempt_id: UUID) -> set[UUID]:
-    """The attempt was not this run after all, so the run still has to be printed.
-
-    Requires the locks on the run and its spools. Raises ConflictError (``not_enough_filament``)
-    when a spool can no longer carry the reservation.
-    """
-    restored: set[UUID] = set()
-
-    for row in _rows_of_runs(session, [planned_run_id]):
-        is_waiting = row.state == ReservationState.AWAITING_SETTLEMENT
-
-        if is_waiting or row.closed_by_attempt_id == attempt_id:
-            row.state = ReservationState.HELD
-            row.started_at = None
-            row.ended_after = None
-            row.ended_by = None
-            row.closed_by_attempt_id = None
-            restored.add(row.spool_id)
-
-    session.flush()
-    refuse_over_allocation(load_books(session, restored))
-
-    return restored
-
-
-def record_run_closed(session: Session, planned_run_id: UUID) -> None:
-    _record_run_event(
-        session,
-        "reservation.closed",
-        planned_run_id,
-        "Matched a confirmed print to this planned print and closed its reservation.",
-    )
-
-
-def record_run_restored(session: Session, planned_run_id: UUID) -> None:
-    _record_run_event(
-        session,
-        "reservation.restored",
-        planned_run_id,
-        "Undid the match with a print and reserved the filament of this planned print again.",
-    )
-
-
-def _record_run_event(session: Session, action: str, planned_run_id: UUID, summary: str) -> None:
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=APP,
-            action=action,
-            target_type="planned_run",
-            target_id=planned_run_id,
-            summary=summary,
-        ),
-    )
-
-
-# --- Rows ---------------------------------------------------------------------------------------
-
 type _Key = tuple[UUID, UUID, int | None]
-
-
-def _rows_of_runs(session: Session, planned_run_ids: Iterable[UUID]) -> Sequence[ReservationRow]:
-    return session.scalars(
-        select(ReservationRow)
-        .where(ReservationRow.planned_run_id.in_(set(planned_run_ids)))
-        .order_by(ReservationRow.id)
-        .execution_options(populate_existing=True)
-    ).all()
 
 
 def _key(item: ReservationRow | ReservationLine) -> _Key:
@@ -421,19 +227,7 @@ def _key(item: ReservationRow | ReservationLine) -> _Key:
 
 
 def _is_same(row: ReservationRow | None, line: ReservationLine) -> bool:
-    return row is not None and _line(row) == line
-
-
-def _line(row: ReservationRow) -> ReservationLine:
-    return ReservationLine(
-        planned_run_id=row.planned_run_id,
-        spool_id=row.spool_id,
-        channel=row.channel,
-        reserved_g=row.reserved_g,
-        estimate_g=row.estimate_g,
-        estimate_provenance=Provenance(row.estimate_provenance),
-        label=row.label,
-    )
+    return row is not None and to_line(row) == line
 
 
 def _new_row(line: ReservationLine) -> ReservationRow:
@@ -447,11 +241,3 @@ def _new_row(line: ReservationLine) -> ReservationRow:
         label=line.label,
         state=ReservationState.HELD,
     )
-
-
-def _wait_for_usage(row: ReservationRow, times: AttemptTimes) -> None:
-    row.state = ReservationState.AWAITING_SETTLEMENT
-    row.started_at = times.started_at
-    row.ended_after = times.ended_after
-    row.ended_by = times.ended_by
-    row.closed_by_attempt_id = None

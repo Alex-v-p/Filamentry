@@ -10,9 +10,9 @@ from sqlalchemy.orm import Session
 
 from filamentry.core.errors import NotFoundError
 from filamentry.core.signals import Provenance
+from filamentry.spools.attempts import is_complete
 from filamentry.spools.contracts import AttemptCost, AttemptUsageReport, SettledUsageLine
 from filamentry.spools.models import AttemptUsage, SettlementLine, SettlementRow, Spool
-from filamentry.spools.settlements import is_complete
 
 _CENT = Decimal("0.01")
 

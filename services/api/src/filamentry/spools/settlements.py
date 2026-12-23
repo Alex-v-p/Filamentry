@@ -4,13 +4,11 @@ An attempt's usage is counted once. Repeated requests change nothing, and a corr
 single lines with compensating entries at the time the print ended.
 """
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
@@ -20,11 +18,11 @@ from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.core.idempotency import run_once
 from filamentry.core.quantities import format_decimal
 from filamentry.core.signals import Provenance
-from filamentry.spools import reservations
+from filamentry.spools import run_outcomes
 from filamentry.spools.administration import EntryKind
+from filamentry.spools.attempts import active_lines, entries_of, is_complete, lock_attempt
 from filamentry.spools.balance import is_contained
 from filamentry.spools.contracts import (
-    AttemptTimes,
     LineEffect,
     SettledLine,
     Settlement,
@@ -41,12 +39,8 @@ from filamentry.spools.models import (
     WeighIn,
 )
 from filamentry.spools.placement import place_usage
-from filamentry.spools.stock import (
-    latest_readings,
-    load_books,
-    lock_spools,
-    mark_stock_changed,
-)
+from filamentry.spools.run_links import close_run, link
+from filamentry.spools.stock import latest_readings, load_books, lock_spools, mark_stock_changed
 
 
 class _Receipt(BaseModel):
@@ -73,7 +67,7 @@ def settle_attempt(session: Session, actor: Actor, settlement: Settlement) -> Se
         nonlocal changed
         changed = _settle(session, actor, settlement)
 
-        return _Receipt(number=_lock_attempt(session, settlement.attempt_id).settlement_number)
+        return _Receipt(number=lock_attempt(session, settlement.attempt_id).settlement_number)
 
     with session.begin_nested():
         run_once(
@@ -130,16 +124,16 @@ def _fingerprint(settlement: Settlement) -> dict[str, object]:
 
 def _settle(session: Session, actor: Actor, settlement: Settlement) -> bool:
     """Returns False when the attempt already has exactly this usage."""
-    attempt = _lock_attempt(session, settlement.attempt_id)
-    linked_now = _link(session, attempt, settlement.planned_run_id)
-    current = _active_lines(session, attempt.attempt_id)
+    attempt = lock_attempt(session, settlement.attempt_id)
+    linked_now = link(session, attempt, settlement.planned_run_id)
+    current = active_lines(session, attempt.attempt_id)
     kept = _unchanged_lines(current, settlement.lines)
     is_first = attempt.settlement_number == 0
 
     if not is_first and len(kept) == len(current) == len(settlement.lines):
         # The same usage, but the owner now also said which planned run it was.
         if linked_now:
-            _close_run(session, attempt, record_event=True)
+            close_run(session, attempt, record_event=True)
 
         return False
 
@@ -156,9 +150,10 @@ def _settle(session: Session, actor: Actor, settlement: Settlement) -> bool:
     kept_keys = {(line.spool_id, line.channel) for line in current if line.id in kept}
     added = [line for line in settlement.lines if (line.spool_id, line.channel) not in kept_keys]
 
-    touched = {line.spool_id for line in [*replaced, *added] if line.spool_id is not None}
+    named_spools = {line.spool_id for line in replaced} | {line.spool_id for line in added}
+    touched = {spool_id for spool_id in named_spools if spool_id is not None}
     run_id = attempt.planned_run_id
-    run_spools = set() if run_id is None else reservations.spools_of_run(session, run_id)
+    run_spools = set() if run_id is None else run_outcomes.spools_of_run(session, run_id)
     spools = lock_spools(session, touched | run_spools)
 
     attempt.settlement_number += 1
@@ -171,7 +166,7 @@ def _settle(session: Session, actor: Actor, settlement: Settlement) -> bool:
 
     if not attempt.simulated:
         mark_stock_changed(session, touched)
-        _close_run(session, attempt, record_event=False)
+        close_run(session, attempt, record_event=False)
 
     _record_settlement(session, actor, attempt, spools)
 
@@ -231,7 +226,7 @@ def _replace_lines(
     for line in replaced:
         line.superseded_by_id = correction.id
 
-        for entry in _entries_of(session, [line.id]):
+        for entry in entries_of(session, [line.id]):
             session.add(
                 LedgerEntry(
                     spool_id=entry.spool_id,
@@ -297,36 +292,13 @@ def _measured_at(reading: WeighIn | None) -> datetime | None:
     return None if reading is None else reading.measured_at
 
 
-def _close_run(session: Session, attempt: AttemptUsage, *, record_event: bool) -> None:
-    """Brings the reservations of the linked run in line with the confirmed usage."""
-    if attempt.planned_run_id is None or attempt.settlement_number == 0 or attempt.simulated:
-        return
-
-    lock_spools(session, reservations.spools_of_run(session, attempt.planned_run_id))
-    changed = reservations.close_reservations(
-        session,
-        attempt.planned_run_id,
-        reservations.ConfirmedUsage(
-            attempt_id=attempt.attempt_id,
-            times=AttemptTimes(attempt.started_at, attempt.ended_after, attempt.effective_at),
-            lines=_active_lines(session, attempt.attempt_id),
-        ),
-    )
-
-    if changed:
-        mark_stock_changed(session, changed)
-
-        if record_event:
-            reservations.record_run_closed(session, attempt.planned_run_id)
-
-
 def _record_settlement(
     session: Session, actor: Actor, attempt: AttemptUsage, spools: dict[UUID, Spool]
 ) -> None:
     """One event per settlement, whatever the number of spools."""
     parts = []
 
-    for line in _active_lines(session, attempt.attempt_id):
+    for line in active_lines(session, attempt.attempt_id):
         source = "an unknown spool" if line.spool_id is None else _label(session, line.spool_id)
         amount = "an unknown amount" if line.grams is None else grams_text(line.grams)
         parts.append(f"{amount} from {source}")
@@ -368,132 +340,15 @@ def _label(session: Session, spool_id: UUID) -> str:
     return session.get_one(Spool, spool_id).label
 
 
-# --- Linking to a planned run -------------------------------------------------------------------
-
-
-def link_run(session: Session, attempt_id: UUID, planned_run_id: UUID) -> None:
-    """The attempt turned out to be this planned run. Repeating it changes nothing.
-
-    When the attempt is already settled, the run's reservation is closed in the same transaction.
-    """
-    with session.begin_nested():
-        attempt = _lock_attempt(session, attempt_id)
-
-        if _link(session, attempt, planned_run_id):
-            _close_run(session, attempt, record_event=True)
-
-
-def unlink_run(session: Session, attempt_id: UUID, planned_run_id: UUID) -> None:
-    """The link was wrong: restore the run's reservation and keep the attempt's settlement.
-
-    Does nothing when the two are not linked. Raises ConflictError (``not_enough_filament``) when
-    the filament has been promised elsewhere.
-    """
-    with session.begin_nested():
-        attempt = _lock_attempt(session, attempt_id)
-
-        if attempt.planned_run_id != planned_run_id:
-            return
-
-        attempt.planned_run_id = None
-
-        # A simulated print never touched the reservation, so there is nothing to restore.
-        if attempt.simulated:
-            return
-
-        reservations.lock_runs(session, [planned_run_id])
-        lock_spools(session, reservations.spools_of_run(session, planned_run_id))
-        restored = reservations.restore_reservations(session, planned_run_id, attempt_id)
-
-        if restored:
-            mark_stock_changed(session, restored)
-            reservations.record_run_restored(session, planned_run_id)
-
-
-def _link(session: Session, attempt: AttemptUsage, planned_run_id: UUID | None) -> bool:
-    """Returns True when the link is new. Holds the lock on the linked run afterwards."""
-    if planned_run_id is None or attempt.planned_run_id == planned_run_id:
-        if attempt.planned_run_id is not None:
-            reservations.lock_runs(session, [attempt.planned_run_id])
-        return False
-
-    if attempt.planned_run_id is not None:
-        raise ConflictError(
-            "This print is already matched to another planned print. Undo that match first.",
-            code="attempt_already_linked",
-        )
-
-    reservations.lock_runs(session, [planned_run_id])
-    other = session.scalar(
-        select(AttemptUsage.attempt_id).where(AttemptUsage.planned_run_id == planned_run_id)
-    )
-
-    if other is not None:
-        raise ConflictError(
-            "Another print is already matched to this planned print.",
-            code="run_already_linked",
-            context={"attempt_id": str(other)},
-        )
-
-    attempt.planned_run_id = planned_run_id
-    session.flush()
-
-    return True
-
-
-# --- Rows ---------------------------------------------------------------------------------------
-
-
-def _lock_attempt(session: Session, attempt_id: UUID) -> AttemptUsage:
-    """The attempt's row, created when this module first hears of it. Always the first lock."""
-    now = utc_now()
-    session.execute(
-        insert(AttemptUsage)
-        .values(
-            attempt_id=attempt_id,
-            simulated=False,
-            settlement_number=0,
-            created_at=now,
-            updated_at=now,
-        )
-        .on_conflict_do_nothing(index_elements=[AttemptUsage.attempt_id])
-    )
-
-    return session.scalars(
-        select(AttemptUsage)
-        .where(AttemptUsage.attempt_id == attempt_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    ).one()
-
-
-def _active_lines(session: Session, attempt_id: UUID) -> Sequence[SettlementLine]:
-    return session.scalars(
-        select(SettlementLine)
-        .where(SettlementLine.attempt_id == attempt_id, SettlementLine.superseded_by_id.is_(None))
-        .order_by(SettlementLine.channel, SettlementLine.id)
-        .execution_options(populate_existing=True)
-    ).all()
-
-
-def _entries_of(session: Session, line_ids: Iterable[UUID]) -> Sequence[LedgerEntry]:
-    """The entries that deducted these lines, without the ones that compensate."""
-    return session.scalars(
-        select(LedgerEntry)
-        .where(LedgerEntry.settlement_line_id.in_(set(line_ids)), LedgerEntry.reverses_id.is_(None))
-        .order_by(LedgerEntry.id)
-    ).all()
-
-
 # --- Result -------------------------------------------------------------------------------------
 
 
 def _describe(session: Session, attempt_id: UUID, changed: bool) -> SettlementResult:
     attempt = session.get_one(AttemptUsage, attempt_id)
-    lines = _active_lines(session, attempt_id)
+    lines = active_lines(session, attempt_id)
     spool_ids = {line.spool_id for line in lines if line.spool_id is not None}
     books = load_books(session, spool_ids)
-    entries = _entries_of(session, {line.id for line in lines})
+    entries = entries_of(session, {line.id for line in lines})
     described = []
 
     for line in lines:
@@ -538,7 +393,3 @@ def _effect(
         return LineEffect.ALREADY_WEIGHED
 
     return LineEffect.DEDUCTED
-
-
-def is_complete(lines: Iterable[SettlementLine]) -> bool:
-    return all(line.grams is not None and line.spool_id is not None for line in lines)
