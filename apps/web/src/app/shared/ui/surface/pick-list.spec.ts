@@ -34,6 +34,9 @@ function options(...names: string[]): PickOption<string>[] {
 
 interface ListSetUp {
   chosen?: string;
+  startAt?: string;
+  searchable?: boolean;
+  typeInstead?: (typed: string) => void;
   create?: PickListCreate;
   retry?: () => void;
   phone?: boolean;
@@ -173,6 +176,27 @@ describe('a pick list', () => {
 
     expect(openPanes()).toHaveLength(1);
     expect(activeText()).toBe('PETG');
+  });
+});
+
+describe('a pick list of a field to type in', () => {
+  it('opens at a given place, has no search and hands over what is typed', async () => {
+    const typeInstead = vi.fn();
+    const { ref } = await open(ready(COLLECTIONS), {
+      startAt: 'Lab',
+      searchable: false,
+      typeInstead,
+    });
+
+    expect(document.querySelector('[role="combobox"]')).toBeNull();
+    expect(activeText()).toBe('Lab');
+
+    press('G');
+    press('Backspace');
+    expect(typeInstead.mock.calls).toEqual([['G'], ['']]);
+
+    press(' ');
+    await expect(ref.closed).resolves.toEqual({ picked: 'Lab' });
   });
 });
 

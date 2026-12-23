@@ -1,5 +1,5 @@
-/** A save without an answer counts as failed (docs/design/D0.md, "Forms"). */
-const NO_ANSWER_AFTER_MS = 15_000;
+/** A save without an answer counts as failed after this (docs/design/D0.md, "Forms"). */
+export const ANSWER_LIMIT_MS = 15_000;
 
 export class NoAnswer extends Error {}
 
@@ -8,7 +8,7 @@ export async function answerInTime(request: Promise<unknown>): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new NoAnswer()), NO_ANSWER_AFTER_MS);
+    timer = setTimeout(() => reject(new NoAnswer()), ANSWER_LIMIT_MS);
   });
 
   try {

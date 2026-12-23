@@ -1,5 +1,6 @@
 import { Component, computed, signal } from '@angular/core';
 
+import { Button } from '../button/button';
 import { NoAnswer, answerInTime } from './answer-in-time';
 import { injectSurface } from './open-surface';
 import { SurfaceFrame, SurfaceMain, SurfaceOther, SurfaceProblem } from './surface-frame';
@@ -39,7 +40,7 @@ export interface DeleteOptions {
 
 @Component({
   selector: 'app-confirm-delete',
-  imports: [SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [Button, SurfaceFrame, SurfaceMain, SurfaceOther],
   template: `
     <app-surface-frame [problem]="problem()">
       @if (names.length) {
@@ -57,38 +58,24 @@ export interface DeleteOptions {
       <p class="m">{{ surface.data.consequence }}</p>
 
       <button
+        appButton
         surfaceOther
-        type="button"
-        class="btn"
         data-surface-focus
-        [attr.aria-disabled]="surface.saving() || null"
+        [unavailable]="surface.saving()"
         (click)="surface.requestClose()"
       >
         {{ surface.data.keep }}
       </button>
 
       <button
+        appButton
         surfaceMain
-        type="button"
-        class="btn danger"
-        [class]="surface.saving() ? 'is-busy cursor-default border-bad bg-bad text-surface' : ''"
-        [attr.aria-disabled]="surface.saving() || null"
-        [attr.aria-busy]="surface.saving() || null"
+        kind="danger"
+        busyText="Deleting"
+        [saving]="surface.saving()"
         (click)="delete()"
       >
-        <!-- Both texts share one cell, so that the button keeps its width. -->
-        <span class="grid place-items-center">
-          <span class="col-start-1 row-start-1" [class.invisible]="surface.saving()">
-            {{ surface.data.delete }}
-          </span>
-
-          @if (surface.saving()) {
-            <span class="row g8 col-start-1 row-start-1">
-              <span class="spin" aria-hidden="true"></span>
-              Deleting
-            </span>
-          }
-        </span>
+        {{ surface.data.delete }}
       </button>
     </app-surface-frame>
   `,

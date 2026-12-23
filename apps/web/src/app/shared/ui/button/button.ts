@@ -27,27 +27,33 @@ const SHOW_BUSY_AFTER_MS = 300;
     '[class]': 'kindClass()',
     '[class.sm]': 'small()',
     '[class.icon]': 'icon()',
-    '[class.is-busy]': 'showsBusy()',
     '[attr.type]': 'type()',
     '[attr.aria-disabled]': 'unavailable() || showsBusy() || null',
     '[attr.aria-busy]': 'showsBusy() || null',
     '[attr.aria-describedby]': 'unavailable() ? reasonId() : null',
   },
   template: `
+    <!-- The words and the busy words lie on top of each other: the wider one sets the width. -->
     <span class="grid place-items-center">
-      <span class="stacked flex items-center gap-2" [class.invisible]="showsBusy()">
+      <span
+        class="col-start-1 row-start-1 flex items-center gap-2"
+        [class.invisible]="showsBusy() && busyText() !== null"
+        [class.opacity-0]="showsBusy() && busyText() === null"
+      >
         <ng-content />
       </span>
 
       @if (showsBusy()) {
-        <span class="stacked flex items-center gap-2">
+        <span class="col-start-1 row-start-1 flex items-center gap-2">
           <span class="spin" aria-hidden="true"></span>
-          <span [class.sr]="icon()">{{ busyText() }}</span>
+
+          @if (busyText() !== null) {
+            <span [class.sr]="icon()">{{ busyText() }}</span>
+          }
         </span>
       }
     </span>
   `,
-  styleUrl: './button.css',
 })
 export class Button {
   readonly kind = input<ButtonKind>('normal');
@@ -63,8 +69,8 @@ export class Button {
 
   readonly saving = input(false);
 
-  /** What it is doing: "Saving", "Opening". */
-  readonly busyText = input('Saving');
+  /** What it is doing: "Saving", "Opening". With `null` only the ring shows; the name stays. */
+  readonly busyText = input<string | null>('Saving');
 
   readonly unavailable = input(false);
 

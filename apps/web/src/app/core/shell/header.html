@@ -19,11 +19,11 @@
     </nav>
 
     @if (compact()) {
-      <app-search-field class="flex-1" [short]="true" />
+      <app-shell-search-field class="flex-1" [short]="true" />
     } @else {
       <div class="grow"></div>
 
-      <app-search-field [class]="searching() ? 'w-[480px]' : 'w-[360px]'" />
+      <app-shell-search-field [class]="searching() ? 'w-[480px]' : 'w-[360px]'" />
     }
 
     <a

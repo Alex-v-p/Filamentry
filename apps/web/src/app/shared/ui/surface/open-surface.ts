@@ -1,5 +1,6 @@
 import { Signal, computed, inject, signal } from '@angular/core';
 
+import { ANSWER_LIMIT_MS } from './answer-in-time';
 import {
   CloseGuard,
   CloseReason,
@@ -8,9 +9,6 @@ import {
   SurfaceOptions,
   SurfaceRef,
 } from './surface-types';
-
-/** After this long without an answer a save counts as failed and the surface can close again. */
-export const SAVING_BLOCKS_FOR_MS = 15_000;
 
 /**
  * One surface that is open. The content component injects it (see `injectSurface`) for its data,
@@ -27,6 +25,8 @@ export class OpenSurface<Data = unknown, Result = unknown> implements SurfaceRef
   readonly origin: HTMLElement | null;
 
   readonly closed: Promise<Result | undefined>;
+
+  readonly isOpen: Signal<boolean>;
 
   readonly saving: Signal<boolean>;
 
@@ -47,7 +47,7 @@ export class OpenSurface<Data = unknown, Result = unknown> implements SurfaceRef
 
   private savingTimer: ReturnType<typeof setTimeout> | undefined;
 
-  private isClosed = false;
+  private readonly openState = signal(true);
 
   private settle!: (result: Result | undefined) => void;
 
@@ -61,6 +61,7 @@ export class OpenSurface<Data = unknown, Result = unknown> implements SurfaceRef
     this.title = options.title;
     this.data = options.data as Data;
     this.origin = options.origin ?? null;
+    this.isOpen = this.openState.asReadonly();
     this.saving = this.savingState.asReadonly();
 
     this.closed = new Promise((resolve) => {
@@ -73,17 +74,18 @@ export class OpenSurface<Data = unknown, Result = unknown> implements SurfaceRef
     this.savingState.set(saving);
 
     if (saving) {
-      this.savingTimer = setTimeout(() => this.savingState.set(false), SAVING_BLOCKS_FOR_MS);
+      // The save counts as failed by then, and the surface can close again.
+      this.savingTimer = setTimeout(() => this.savingState.set(false), ANSWER_LIMIT_MS);
     }
   }
 
   /** Closes at once, for example after saving. Escape, X and the like go through `requestClose`. */
   close(result?: Result): void {
-    if (this.isClosed) {
+    if (!this.isOpen()) {
       return;
     }
 
-    this.isClosed = true;
+    this.openState.set(false);
     clearTimeout(this.savingTimer);
 
     void this.remove(this).then(() => this.settle(result));

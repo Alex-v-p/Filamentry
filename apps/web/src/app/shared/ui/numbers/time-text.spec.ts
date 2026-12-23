@@ -39,18 +39,25 @@ describe('TimeText', () => {
       target.dispatchEvent(event);
     };
 
-    fire('pointerdown', 'touch');
+    vi.useFakeTimers();
+    document.body.append(element);
+
     fire('pointerenter', 'touch');
-    fire('focus');
+    vi.advanceTimersByTime(1_000);
     expect(tip()).toBeNull();
 
-    fire('blur');
-    fire('focus');
-    fire('pointerleave', 'mouse');
-    expect(tip()).not.toBeNull();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    target.focus();
+    expect(tip()?.textContent).toContain(target.querySelector('[hidden]')!.textContent);
     expect(element.contains(tip())).toBe(false);
 
-    fire('blur');
+    // Whoever has the focus keeps reading.
+    fire('pointerleave', 'mouse');
+    vi.advanceTimersByTime(1_000);
+    expect(tip()).not.toBeNull();
+
+    target.blur();
     expect(tip()).toBeNull();
+    element.remove();
   });
 });

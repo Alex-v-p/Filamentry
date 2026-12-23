@@ -20,8 +20,14 @@ export interface PickListOptions<Value> {
 
   sameValue?: (a: Value, b: Value) => boolean;
 
-  /** Shows the search for fewer than 8 options too, for lists to compare. */
+  /** Where it opens when nothing is chosen, or the choice isn't one of the options. */
+  startAt?: Value;
+
+  /** Without it there is a search from 8 options on. See `PickList.searchable`. */
   searchable?: boolean;
+
+  /** For a field to type in: it takes over a character, or empty text after erasing. */
+  typeInstead?: (typed: string) => void;
 
   create?: PickListCreate;
 
@@ -42,7 +48,9 @@ export type PickResult<Value> = { picked: Value } | { created: string };
         [state]="surface.data.state()"
         [chosen]="chosen"
         [sameValue]="surface.data.sameValue ?? sameByDefault"
-        [searchable]="surface.data.searchable ?? false"
+        [searchable]="surface.data.searchable"
+        [startAt]="surface.data.startAt"
+        [typeInstead]="surface.data.typeInstead"
         [create]="surface.data.create ?? null"
         (picked)="surface.close({ picked: $event })"
         (created)="surface.close({ created: $event })"

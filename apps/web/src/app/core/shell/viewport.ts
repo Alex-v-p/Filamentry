@@ -1,6 +1,8 @@
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, Signal, inject, signal } from '@angular/core';
 
+import { PhoneForm } from '../../shared/ui/surface';
+
 /** The three widths of docs/design/D0.md, "Shell", and whether the device is touched. */
 @Injectable({ providedIn: 'root' })
 export class Viewport {
@@ -9,7 +11,7 @@ export class Viewport {
   private readonly destroyRef = inject(DestroyRef);
 
   /** Below 900 px: the phone form. */
-  readonly isPhone = this.matches('(max-width: 899.98px)');
+  readonly isPhone = inject(PhoneForm).isPhone;
 
   /** 900 to 1099 px: the narrowest desktop form. */
   readonly isCompact = this.matches('(min-width: 900px) and (max-width: 1099.98px)');

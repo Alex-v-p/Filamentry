@@ -1,9 +1,9 @@
 import { _IdGenerator } from '@angular/cdk/a11y';
 import {
   Component,
-  DestroyRef,
   ElementRef,
   Injector,
+  Signal,
   afterNextRender,
   booleanAttribute,
   computed,
@@ -16,9 +16,10 @@ import {
   untracked,
 } from '@angular/core';
 
+import { ResourceStatus } from '../../../core/data/resource';
+import { createLoadPhase } from '../feedback/load-phase';
 import { Icon } from '../icon/icon';
 import { nextIndex, plainText } from './list-keys';
-import { LoadingTime } from './loading-time';
 import { PickListCreate, PickListState, PickOption } from './pick-list-types';
 import { PickPictureView } from './pick-picture';
 
@@ -52,8 +53,17 @@ export class PickList<Value> {
 
   readonly multiple = input(false, { transform: booleanAttribute });
 
-  /** From 8 options there is always a search; `true` shows it for fewer, to compare. */
-  readonly searchable = input(false, { transform: booleanAttribute });
+  /**
+   * There is a search from 8 options on. `true` shows it for fewer too, to compare; `false` never
+   * shows it, for a list in a fixed order such as the times of a day.
+   */
+  readonly searchable = input(undefined, { transform: optionalBoolean });
+
+  /** Where the list opens when nothing is chosen, or the choice isn't one of the options. */
+  readonly startAt = input<Value | undefined>(undefined);
+
+  /** The field it belongs to takes over what is typed: a character, or empty after erasing. */
+  readonly typeInstead = input<((typed: string) => void) | undefined>(undefined);
 
   readonly create = input<PickListCreate | null>(null);
 
@@ -71,28 +81,35 @@ export class PickList<Value> {
 
   protected readonly typed = signal('');
 
-  protected readonly showsSkeleton = computed(() =>
-    ['skeleton', 'slow'].includes(this.loadingTime.phase()),
-  );
+  protected readonly showsSkeleton = computed(() => this.loadPhase.view() === 'skeleton');
 
-  protected readonly isSlow = computed(() => this.loadingTime.phase() === 'slow');
+  protected readonly isSlow = computed(() => this.loadPhase.slow());
 
   /** What is in view. That runs behind an answer that comes just after the skeleton. */
   protected readonly view = computed<PickListState<Value>>(() => {
     const state = this.state();
-    const phase = this.loadingTime.phase();
+    const lastFailure = this.lastFailure();
 
-    if (phase === 'overdue' && state.status === 'loading') {
-      return { status: 'failed', text: state.overdue ?? `${this.title()} didn’t load` };
+    if (state.status !== 'loading') {
+      return this.showsSkeleton() ? { status: 'loading' } : state;
     }
 
-    return phase === 'done' || phase === 'overdue' ? state : { status: 'loading' };
+    return this.loadPhase.view() === 'failed'
+      ? { status: 'failed', text: state.overdue ?? lastFailure ?? `${this.title()} didn’t load` }
+      : state;
+  });
+
+  /** Stays in view for the first moment after "Try again". */
+  private readonly lastFailure = linkedSignal<PickListState<Value>, string | null>({
+    source: () => this.state(),
+    computation: (state, previous) =>
+      state.status === 'failed' ? state.text : (previous?.value ?? null),
   });
 
   protected readonly hasSearch = computed(
     () =>
       this.view().status === 'ready' &&
-      (this.searchable() || this.options().length >= SEARCH_FROM_OPTIONS),
+      (this.searchable() ?? this.options().length >= SEARCH_FROM_OPTIONS),
   );
 
   protected readonly rows = computed<readonly Row<Value>[]>(() => {
@@ -140,12 +157,7 @@ export class PickList<Value> {
       return 0;
     }
 
-    return untracked(() =>
-      Math.max(
-        0,
-        this.rows().findIndex((row) => this.isChosen(row)),
-      ),
-    );
+    return untracked(() => this.openingRow());
   });
 
   private readonly options = computed(() => {
@@ -158,27 +170,26 @@ export class PickList<Value> {
 
   private readonly injector = inject(Injector);
 
-  private readonly loadingTime = new LoadingTime();
+  private readonly loadSource: { status: Signal<ResourceStatus>; problem: Signal<unknown> } = {
+    status: computed(() => this.state().status),
+    // Every failure is a new object.
+    problem: this.state,
+  };
+
+  private readonly loadPhase = createLoadPhase(() => this.loadSource);
 
   constructor() {
-    const isLoading = computed(() => this.state().status === 'loading');
     const status = computed(() => this.view().status);
-
-    effect(() => {
-      if (isLoading()) {
-        untracked(() => this.loadingTime.start());
-      } else {
-        untracked(() => this.loadingTime.finish());
-      }
-    });
 
     effect(() => {
       if (status() !== 'loading') {
         untracked(() => this.focusWhenWaiting());
       }
-    });
 
-    inject(DestroyRef).onDestroy(() => this.loadingTime.stop());
+      if (status() === 'ready') {
+        afterNextRender(() => this.centreActive(), { injector: this.injector });
+      }
+    });
   }
 
   /** The row that Enter chooses. With tick boxes and no search the row itself has the focus. */
@@ -227,6 +238,16 @@ export class PickList<Value> {
       return;
     }
 
+    const typeInstead = this.typeInstead();
+    const isErasing = event.key === 'Backspace' || event.key === 'Delete';
+    const isShortcut = event.ctrlKey || event.metaKey || event.altKey;
+
+    if (typeInstead && !isTyping && !isShortcut && (isLetter || isErasing)) {
+      event.preventDefault();
+      typeInstead(isErasing ? '' : event.key);
+      return;
+    }
+
     const labels = rows.map((row) => row.option?.text ?? '');
     const next = nextIndex(event, this.active(), labels);
 
@@ -248,14 +269,46 @@ export class PickList<Value> {
   protected retry(): void {
     this.waitOnSurface();
     // The list may still count as loading, when the first try had no answer.
-    this.loadingTime.start();
+    this.loadPhase.restart();
     this.retried.emit();
+  }
+
+  /** The current value, else where the caller wants to start, else the first row. */
+  private openingRow(): number {
+    const rows = this.rows();
+    const startAt = this.startAt();
+    const chosen = rows.findIndex((row) => this.isChosen(row));
+
+    if (chosen >= 0 || startAt === undefined) {
+      return Math.max(0, chosen);
+    }
+
+    return Math.max(
+      0,
+      rows.findIndex((row) => row.option && this.sameValue()(startAt, row.option.value)),
+    );
+  }
+
+  private activeRow(): HTMLElement | null {
+    return this.element.querySelector<HTMLElement>(`#${this.id}-${this.active()}`);
+  }
+
+  /** Shows what comes before and after it too. Scrolls only the list, not the page behind it. */
+  private centreActive(): void {
+    const row = this.activeRow();
+    const list = row?.parentElement;
+
+    if (row && list) {
+      const rowTop = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+
+      list.scrollTop += rowTop - (list.clientHeight - row.offsetHeight) / 2;
+    }
   }
 
   private showActive(takesFocus: boolean): void {
     afterNextRender(
       () => {
-        const row = this.element.querySelector<HTMLElement>(`#${this.id}-${this.active()}`);
+        const row = this.activeRow();
 
         row?.scrollIntoView?.({ block: 'nearest' });
 
@@ -292,4 +345,8 @@ export class PickList<Value> {
       { injector: this.injector },
     );
   }
+}
+
+function optionalBoolean(value: unknown): boolean | undefined {
+  return value === undefined ? undefined : booleanAttribute(value);
 }

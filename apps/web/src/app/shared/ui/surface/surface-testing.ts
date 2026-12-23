@@ -1,10 +1,11 @@
 import { InteractivityChecker } from '@angular/cdk/a11y';
 import { BreakpointObserver, BreakpointState } from '@angular/cdk/layout';
-import { Component, computed, signal } from '@angular/core';
+import { Component, Provider, Signal, computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Routes, provideRouter } from '@angular/router';
+import { Routes, provideRouter, withRouterConfig } from '@angular/router';
 import { BehaviorSubject, Observable } from 'rxjs';
 
+import { SessionState, SessionStore } from '../../../core/auth/session-store';
 import { injectSurface } from './open-surface';
 import { SurfaceFrame, SurfaceMain, SurfaceOther } from './surface-frame';
 
@@ -54,15 +55,28 @@ export class TestForm {
 })
 export class TestText {}
 
-export async function setUpSurfaces(options: { phone?: boolean; routes?: Routes } = {}) {
+interface SetUpOptions {
+  phone?: boolean;
+  routes?: Routes;
+  session?: Signal<SessionState>;
+  providers?: Provider[];
+}
+
+export async function setUpSurfaces(options: SetUpOptions = {}) {
   const width = new FakeWindowWidth();
 
   width.state.next({ matches: options.phone ?? false, breakpoints: {} });
 
   TestBed.configureTestingModule({
     providers: [
-      provideRouter(options.routes ?? []),
+      // As in app.config.ts.
+      provideRouter(
+        options.routes ?? [],
+        withRouterConfig({ canceledNavigationResolution: 'computed' }),
+      ),
+      { provide: SessionStore, useValue: { state: options.session ?? signal('signed_in') } },
       { provide: BreakpointObserver, useValue: width },
+      ...(options.providers ?? []),
     ],
   });
 

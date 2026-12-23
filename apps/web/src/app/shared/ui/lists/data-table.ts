@@ -18,7 +18,7 @@ import {
 import { RouterLink } from '@angular/router';
 
 import { Icon } from '../icon/icon';
-import { phoneViewport } from './phone-viewport';
+import { PhoneForm } from '../surface';
 import { Selection } from './selection';
 import { SortKind, SortState, nextSort, sortAnnouncement } from './sorting';
 import { RowPicture, TableCell } from './table-slots';
@@ -48,7 +48,6 @@ export interface RowAction<Row> {
   selector: 'app-data-table',
   imports: [Icon, NgTemplateOutlet, RouterLink],
   templateUrl: './data-table.html',
-  styleUrl: './data-table.css',
   host: { class: 'block' },
 })
 export class DataTable<Row> {
@@ -92,7 +91,7 @@ export class DataTable<Row> {
 
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
 
-  private readonly isNarrow = phoneViewport();
+  private readonly isNarrow = inject(PhoneForm).isPhone;
 
   private readonly injector = inject(Injector);
 

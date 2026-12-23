@@ -3,6 +3,7 @@ import {
   ElementRef,
   afterNextRender,
   computed,
+  inject,
   input,
   output,
   signal,
@@ -10,6 +11,7 @@ import {
 } from '@angular/core';
 
 import { Button } from '../../button/button';
+import { Clipboard } from '../../feedback/clipboard';
 import { Icon } from '../../icon/icon';
 import { injectLocalNow } from '../fields/local-now';
 import { changedAtText, changedText, notChosenText } from './conflict-text';
@@ -144,7 +146,7 @@ export class ConflictChoice {
   template: `
     @if (form().changedElsewhere(); as change) {
       <div class="note warn">
-        <app-icon class="mt-0.5 text-warn" name="info" />
+        <app-icon name="info" />
 
         <div class="grow">
           <p class="b">{{ titleText() }}</p>
@@ -190,7 +192,7 @@ export class ChangedElsewhereNote {
   template: `
     <div class="flex flex-col gap-3">
       <div class="note bad" role="alert">
-        <app-icon class="mt-0.5 text-bad" name="warn" />
+        <app-icon name="warn" />
 
         <div class="grow">
           <p class="b">{{ title() }}</p>
@@ -220,18 +222,16 @@ export class RecordGone {
 
   readonly closed = output<void>();
 
+  private readonly clipboard = inject(Clipboard);
+
   protected readonly copied = signal(false);
 
   protected readonly copyFailed = signal(false);
 
   protected async copy(): Promise<void> {
-    try {
-      // Missing without https.
-      await navigator.clipboard.writeText(this.typedText());
-      this.copied.set(true);
-      this.copyFailed.set(false);
-    } catch {
-      this.copyFailed.set(true);
-    }
+    const isCopied = await this.clipboard.write(this.typedText());
+
+    this.copied.set(isCopied);
+    this.copyFailed.set(!isCopied);
   }
 }

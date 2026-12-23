@@ -1,5 +1,0 @@
-/* The half-ticked "select all". components.css styles only ticked and unticked boxes. */
-.check input:indeterminate {
-  background: linear-gradient(var(--ink), var(--ink)) center / 12px 2.5px no-repeat var(--surface);
-  border-color: var(--ink);
-}

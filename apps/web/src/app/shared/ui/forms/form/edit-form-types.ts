@@ -41,6 +41,9 @@ export interface EditFormOptions<Model extends object, Saved> {
   /** What the form is about, for "You changed the name of Black E.". */
   subject?: string;
 
+  /** For the question before leaving: "New plans keep using the old time." */
+  whatStays?: string;
+
   record: LoadedRecord<Model>;
   fields: FieldDescriptions<Model>;
   rules?: SchemaFn<Model>;

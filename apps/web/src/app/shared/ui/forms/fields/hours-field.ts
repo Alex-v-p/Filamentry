@@ -15,8 +15,7 @@ import { FormValueControl, transformedValue } from '@angular/forms/signals';
 import { Button } from '../../button/button';
 import { Icon } from '../../icon/icon';
 import { createPicker } from '../pickers/form-surfaces';
-import { PickList } from '../pickers/pick-list';
-import { timeListData } from '../pickers/time-list';
+import { openTimeList } from '../pickers/time-list';
 import {
   HoursMistake,
   HoursPart,
@@ -25,12 +24,10 @@ import {
   endsNextDay,
   readHours,
 } from '../values/hours';
-import { LocalTime } from '../values/local-time';
 import { parseTime } from '../values/time-text';
 import { FieldBase, typedMistake } from './field-base';
 import { ErrorText } from './field-frame';
 import { injectLocalNow } from './local-now';
-import { LEAST_LIST_WIDTH } from './select-field';
 
 type RevealedKeys = ReadonlySet<string>;
 
@@ -189,7 +186,7 @@ export class HoursField extends FieldBase implements FormValueControl<readonly H
     );
   }
 
-  protected open(row: number, part: HoursPart, event?: Event): void {
+  protected async open(row: number, part: HoursPart, event?: Event): Promise<void> {
     event?.preventDefault();
 
     if (this.isLocked() || this.picker.isOpen()) {
@@ -199,35 +196,24 @@ export class HoursField extends FieldBase implements FormValueControl<readonly H
     this.openedFrom.set({ row, part });
 
     const input = this.inputs()[this.inputIndex(row, part)].nativeElement;
-    const box = input.parentElement!;
-    const label = part === 'from' ? 'From' : 'To';
-
-    this.picker.open(PickList<LocalTime>, {
-      kind: 'list',
-      title: label,
-      origin: box,
-      width: Math.max(box.offsetWidth, LEAST_LIST_WIDTH),
-      data: timeListData({
-        label,
+    const result = await this.picker.open((surfaces) =>
+      openTimeList(surfaces, {
+        label: part === 'from' ? 'From' : 'To',
+        origin: input.parentElement!,
         selected: parseTime(input.value, { isEnd: part === 'to' }).value,
         now: this.now().time,
         isEnd: part === 'to',
-        choose: (time) => {
-          this.type(row, part, time);
-          void this.picker.close();
-        },
-        typeInstead: (key) => {
-          void this.picker.close().then(() => {
-            input.focus();
-            this.type(row, part, key);
-          });
-        },
-        leave: () => {
+        typeInstead: (typed) => {
+          this.picker.close();
           input.focus();
-          void this.picker.close();
+          this.type(row, part, typed);
         },
       }),
-    });
+    );
+
+    if (result && 'picked' in result) {
+      this.type(row, part, result.picked);
+    }
   }
 
   private inputIndex(row: number, part: HoursPart): number {

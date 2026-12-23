@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject } from '@angular/core';
+import { Component, computed, effect, inject, untracked } from '@angular/core';
 
 import { ApiClient } from '../api/api-client';
 import { createResource } from '../data/resource';
@@ -23,17 +23,28 @@ export class DemoStrip {
   private readonly connection = inject(Connection);
 
   private readonly info = createResource({
-    // Read again when the server is back: it may have restarted with other data.
-    params: () => this.connection.restored(),
+    params: () => ({}),
     load: () => this.api.get('/api/v1/system/info'),
-    keepPrevious: true,
   });
 
   protected readonly isDemo = computed(() => this.info.data()?.demo === true);
 
   constructor() {
+    let restoredBefore = this.connection.restored();
+
+    effect(() => {
+      const restored = this.connection.restored();
+
+      // The server may have restarted with other data. A refresh of the same question keeps its
+      // answer when it fails, so the strip stays as long as the simulated data does.
+      if (restored !== restoredBefore) {
+        restoredBefore = restored;
+        untracked(() => this.info.reload());
+      }
+    });
+
     effect((onCleanup) => {
-      if (this.info.status() !== 'failed') {
+      if (this.info.problem() === null) {
         return;
       }
 

@@ -1,6 +1,7 @@
 import {
   Component,
   ElementRef,
+  computed,
   input,
   linkedSignal,
   model,
@@ -9,14 +10,13 @@ import {
 } from '@angular/core';
 import { FormValueControl } from '@angular/forms/signals';
 
-import { FilamentDot } from '../../filament/filament-dot';
 import { Icon } from '../../icon/icon';
+import { PickListState, PickOption, PickPictureView, openPickList } from '../../surface';
 import { createPicker } from '../pickers/form-surfaces';
-import { PickList, PickListData, PickListStatus, PickOption } from '../pickers/pick-list';
 import { FieldBase } from './field-base';
 import { FieldFrame } from './field-frame';
 
-export const LEAST_LIST_WIDTH = 240;
+const DIDNT_LOAD = 'The list didn’t load';
 
 interface ChosenSource<Value> {
   value: Value | null;
@@ -27,7 +27,7 @@ interface ChosenSource<Value> {
 /** Opens a list to choose from (P1, P2.6 to P2.9). `null` is not chosen yet. */
 @Component({
   selector: 'app-select-field',
-  imports: [FieldFrame, FilamentDot, Icon],
+  imports: [FieldFrame, Icon, PickPictureView],
   template: `
     <app-field-frame
       [fieldId]="id"
@@ -56,8 +56,9 @@ interface ChosenSource<Value> {
       >
         <span class="flex min-w-0 items-center gap-2" [id]="id + '-value'">
           @if (chosen(); as option) {
-            @if (option.dot !== undefined) {
-              <app-filament-dot [colour]="option.dot" />
+            <!-- A spool drawing is too large for the field. -->
+            @if (option.picture?.kind === 'dot') {
+              <app-pick-picture [picture]="option.picture!" />
             }
 
             <span class="wrap-anywhere">{{ option.text }}</span>
@@ -80,19 +81,21 @@ export class SelectField<Value> extends FieldBase implements FormValueControl<Va
 
   readonly options = input.required<readonly PickOption<Value>[]>();
 
-  readonly status = input<PickListStatus>('ready');
+  readonly status = input<PickListState<Value>['status']>('ready');
 
   readonly placeholder = input('Choose');
 
   /** The current value in words, for as long as the options that say it aren't there. */
   readonly valueText = input<string | null>(null);
 
-  readonly emptyText = input<((query: string) => string) | undefined>(undefined);
-
-  readonly failedText = input<string | undefined>(undefined);
+  /** "The spools didn’t load" */
+  readonly failedText = input(DIDNT_LOAD);
 
   /** Offers `Create “garden”` when nothing is found; `created` then says the name. */
   readonly canCreate = input(false);
+
+  /** With `canCreate`: "No collection called “garden”". */
+  readonly emptyText = input((typed: string) => `Nothing called “${typed}”`);
 
   readonly created = output<string>();
 
@@ -123,47 +126,52 @@ export class SelectField<Value> extends FieldBase implements FormValueControl<Va
     },
   });
 
+  private readonly listState = computed<PickListState<Value>>(() => {
+    switch (this.status()) {
+      case 'loading':
+        return { status: 'loading', overdue: this.failedText() };
+      case 'failed':
+        return { status: 'failed', text: this.failedText() };
+      case 'ready':
+        return { status: 'ready', options: this.options() };
+    }
+  });
+
   private readonly control = viewChild.required<ElementRef<HTMLButtonElement>>('control');
 
   focus(options?: FocusOptions): void {
     this.control().nativeElement.focus(options);
   }
 
-  protected open(event?: Event): void {
+  protected async open(event?: Event): Promise<void> {
     event?.preventDefault();
 
     if (this.isLocked()) {
       return;
     }
 
-    const origin = this.control().nativeElement;
-    const data: PickListData<Value> = {
-      label: this.label(),
-      options: this.options,
-      status: this.status,
-      selected: this.value(),
-      emptyText: this.emptyText(),
-      failedText: this.failedText(),
-      retry: () => this.retry.emit(),
-      create: this.canCreate() ? (name) => this.create(name) : undefined,
-      choose: (value) => {
-        this.value.set(value);
-        void this.close();
-      },
-      leave: () => {
-        // The browser moves on from the field, not from the list that is about to go.
-        origin.focus();
-        void this.close();
-      },
-    };
+    const result = await this.picker.open((surfaces) =>
+      openPickList(surfaces, {
+        title: this.label(),
+        origin: this.control().nativeElement,
+        state: this.listState,
+        chosen: this.value() ?? undefined,
+        create: this.canCreate()
+          ? { nothingFound: this.emptyText(), label: (typed) => `Create “${typed}”` }
+          : undefined,
+        retry: () => this.retry.emit(),
+      }),
+    );
 
-    this.picker.open(PickList<Value>, {
-      kind: 'list',
-      title: this.label(),
-      origin,
-      width: Math.max(origin.offsetWidth, LEAST_LIST_WIDTH),
-      data,
-    });
+    if (!result) {
+      return;
+    }
+
+    if ('picked' in result) {
+      this.value.set(result.picked);
+    } else {
+      this.created.emit(result.created);
+    }
   }
 
   protected onBlur(): void {
@@ -171,14 +179,5 @@ export class SelectField<Value> extends FieldBase implements FormValueControl<Va
     if (!this.picker.isOpen()) {
       this.leave();
     }
-  }
-
-  private create(name: string): void {
-    this.created.emit(name);
-    void this.close();
-  }
-
-  private close(): Promise<void> {
-    return this.picker.close();
   }
 }

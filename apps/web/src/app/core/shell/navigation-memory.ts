@@ -39,6 +39,9 @@ export class NavigationMemory {
 
   private stopRestoring: () => void = () => {};
 
+  /** The place that is still being restored, as long as the owner leaves the page alone. */
+  private restoring: Place | null = null;
+
   private started = false;
 
   start(): void {
@@ -76,8 +79,8 @@ export class NavigationMemory {
 
   private follow(event: Event): void {
     if (event instanceof NavigationStart) {
-      this.stopRestoring();
       this.remember();
+      this.stopRestoring();
       this.returningTo =
         event.navigationTrigger === 'popstate' ? stepOf(event.restoredState) : null;
     }
@@ -105,10 +108,13 @@ export class NavigationMemory {
   }
 
   private remember(): void {
-    this.places.set(this.step, {
+    const onScreen = {
       scrollY: this.document.defaultView!.scrollY,
       item: describeFocus(this.document),
-    });
+    };
+
+    // A page that is still loading shows less than what the owner left.
+    this.places.set(this.step, this.restoring ?? onScreen);
   }
 
   /** The key of the current history entry, which gets one if it has none yet. */
@@ -135,6 +141,8 @@ export class NavigationMemory {
     const window = this.document.defaultView!;
     const stopOn = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
     let isFocusDue = restoresFocus;
+
+    this.restoring = place;
 
     const attempt = () => {
       window.scrollTo(0, place.scrollY);
@@ -164,6 +172,7 @@ export class NavigationMemory {
     }, RESTORE_PATIENCE_MS);
 
     this.stopRestoring = () => {
+      this.restoring = null;
       resizes?.disconnect();
       changes.disconnect();
       clearTimeout(firstAttempt);

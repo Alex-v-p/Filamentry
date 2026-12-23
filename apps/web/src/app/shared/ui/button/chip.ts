@@ -8,7 +8,6 @@ import { blockClicksWhile } from './block-clicks';
   host: {
     type: 'button',
     class: 'chip',
-    '[class]': 'stateClasses()',
     '[attr.aria-pressed]': 'on()',
     '[attr.aria-disabled]': 'unavailable() || null',
     '[attr.aria-describedby]': 'unavailable() ? reasonId() : null',
@@ -25,22 +24,12 @@ export class Chip {
   constructor() {
     blockClicksWhile(() => this.unavailable());
   }
-
-  protected stateClasses(): string {
-    if (this.unavailable()) {
-      return 'cursor-not-allowed border-line bg-hover text-ink-2';
-    }
-
-    return this.on()
-      ? 'active:translate-y-px'
-      : 'hover:bg-hover active:translate-y-px active:bg-selected';
-  }
 }
 
 /** A tag opens a search for that tag. */
 @Directive({
   selector: 'a[appTag]',
-  host: { class: 'tag hover:bg-selected active:translate-y-px' },
+  host: { class: 'tag' },
 })
 export class Tag {}
 
@@ -49,7 +38,7 @@ export class Tag {}
   selector: 'button[appSuggestedTag]',
   host: {
     type: 'button',
-    class: 'tag sug hover:bg-hover active:translate-y-px active:bg-selected',
+    class: 'tag sug',
     '[attr.aria-busy]': 'busy() || null',
     '[attr.aria-disabled]': 'busy() || null',
   },

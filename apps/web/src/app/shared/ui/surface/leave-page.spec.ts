@@ -4,10 +4,22 @@ import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
-import { leavePageGuard, protectChanges } from './leave-page';
-import { cleanUpPage, find, openPanes, press, setUpSurfaces, settle } from './surface-testing';
+import { SessionState } from '../../../core/auth/session-store';
+import { UnsavedChanges, leavePageGuard, protectChanges } from './leave-page';
+import {
+  TestText,
+  cleanUpPage,
+  find,
+  openPanes,
+  press,
+  setUpSurfaces,
+  settle,
+} from './surface-testing';
+import { Surfaces } from './surfaces';
 
 const minutes = signal('10');
+
+const session = signal<SessionState>('signed_in');
 
 @Component({ selector: 'app-test-settings', template: `<input class="minutes" />` })
 class SettingsPage {
@@ -22,16 +34,20 @@ class LibraryPage {}
 async function onSettings(phone = false) {
   await setUpSurfaces({
     phone,
+    session: session.asReadonly(),
     routes: [
+      { path: '', pathMatch: 'full', component: LibraryPage },
       { path: 'library', component: LibraryPage },
       { path: 'settings', component: SettingsPage, canDeactivate: [leavePageGuard] },
     ],
   });
   minutes.set('10');
+  session.set('signed_in');
 
   const harness = await RouterTestingHarness.create();
 
   TestBed.inject(Router).initialNavigation();
+  await settle();
   await harness.navigateByUrl('/library');
   await harness.navigateByUrl('/settings');
 
@@ -116,8 +132,71 @@ describe('leaving a page with changes', () => {
       await settle();
       expect(openPanes()).toHaveLength(0);
       expect(path()).toBe('/settings');
+
+      // Refusing Back must not write this page over the one before it.
+      minutes.set('10');
+      location.back();
+      await settle();
+      expect(path()).toBe('/library');
     },
   );
+
+  it('comes back to the right page when Back is refused after a link inside a sheet', async () => {
+    const { path } = await onSettings(true);
+    const location = TestBed.inject(Location);
+
+    await TestBed.inject(Router).navigateByUrl('/library');
+    TestBed.inject(Surfaces).open(TestText, { kind: 'menu', title: 'More' });
+    await settle();
+    await TestBed.inject(Router).navigateByUrl('/settings');
+    await settle();
+
+    minutes.set('15');
+    location.back();
+    await settle();
+    press('Escape');
+    await settle();
+    expect(path()).toBe('/settings');
+
+    minutes.set('10');
+    location.back();
+    await settle();
+    expect(path()).toBe('/library');
+  });
+
+  it('lets the page go without asking once the session has ended', async () => {
+    const { leave, path } = await onSettings();
+
+    minutes.set('15');
+    session.set('signed_out');
+    void leave();
+    await settle();
+
+    expect(openPanes()).toHaveLength(0);
+    expect(path()).toBe('/library');
+  });
+
+  it('asks once when a page and the page inside it both have the guard', async () => {
+    const { leave, path } = await onSettings();
+
+    minutes.set('15');
+
+    const guards = TestBed.inject(UnsavedChanges);
+    const navigation = 1_000;
+    const answers = [guards.confirmLeaving(navigation), guards.confirmLeaving(navigation)];
+
+    await settle();
+    expect(openPanes()).toHaveLength(1);
+    discard().click();
+    await settle();
+    expect(await Promise.all(answers)).toEqual([true, true]);
+    expect(await guards.confirmLeaving(navigation)).toBe(true);
+
+    minutes.set('10');
+    void leave();
+    await settle();
+    expect(path()).toBe('/library');
+  });
 
   it('lets the browser ask when the tab closes, only with changes', async () => {
     await onSettings();

@@ -2,6 +2,8 @@ import { Component, computed, input, output } from '@angular/core';
 
 import { formatAge } from '../format/age';
 import { formatTime } from '../format/instant';
+import { Button } from '../../shared/ui/button/button';
+import { PageBanner } from '../../shared/ui/feedback/page-banner';
 import { Icon } from '../../shared/ui/icon/icon';
 import { ConnectionState, OFFLINE_REASON_ID } from './connection';
 import type { PageLine } from './page-info';
@@ -9,10 +11,10 @@ import type { PageLine } from './page-info';
 /** Relative times move every 30 s: docs/design/D0.md, "Numbers and dates". */
 const AGE_STEP_MS = 30_000;
 
-export type BannerKind = 'unreachable' | 'back-online' | 'not-private' | null;
+export type ShellBannerKind = 'unreachable' | 'back-online' | 'not-private' | null;
 
 /** Only the first of "not reachable" and "not private" is shown. */
-export function bannerFor(connection: ConnectionState, isNotPrivate: boolean): BannerKind {
+export function bannerFor(connection: ConnectionState, isNotPrivate: boolean): ShellBannerKind {
   if (connection === 'offline') {
     return 'unreachable';
   }
@@ -26,12 +28,12 @@ export function bannerFor(connection: ConnectionState, isNotPrivate: boolean): B
 
 /** The lines under the header: the app's own banner, then the page's line. */
 @Component({
-  selector: 'app-page-banner',
-  imports: [Icon],
-  templateUrl: './page-banner.html',
+  selector: 'app-shell-banner',
+  imports: [Button, Icon, PageBanner],
+  templateUrl: './shell-banner.html',
   host: { class: 'block' },
 })
-export class PageBanner {
+export class ShellBanner {
   readonly connection = input.required<ConnectionState>();
 
   readonly notPrivate = input(false);
@@ -67,10 +69,4 @@ export class PageBanner {
   protected readonly lineUnavailable = computed(
     () => this.connection() === 'offline' && !!this.line()?.action?.needsConnection,
   );
-
-  protected runLine(): void {
-    if (!this.lineUnavailable()) {
-      this.line()?.action?.run();
-    }
-  }
 }

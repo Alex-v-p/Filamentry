@@ -6,7 +6,15 @@ import { Router } from '@angular/router';
 import { Toasts } from '../toast/toasts';
 import { openMenu } from './menu-surface';
 import { MenuEntry, MenuTickStep } from './menu-types';
-import { cleanUpPage, find, openPanes, press, setUpSurfaces, settle } from './surface-testing';
+import {
+  TestText,
+  cleanUpPage,
+  find,
+  openPanes,
+  press,
+  setUpSurfaces,
+  settle,
+} from './surface-testing';
 import { injectSurface } from './open-surface';
 import { openPickList } from './pick-list-surface';
 import { Surfaces } from './surfaces';
@@ -151,7 +159,7 @@ it('groups the choices under their title, up to the next title or separator', as
 });
 
 describe('a step inside a menu', () => {
-  function collections(save: MenuTickStep['save']) {
+  function collections(save: MenuTickStep['save'], actions?: MenuTickStep['actions']) {
     const ticks = signal([
       { id: 'workshop', text: 'Workshop', checked: true },
       { id: 'apartment', text: 'Apartment', checked: false },
@@ -160,6 +168,7 @@ describe('a step inside a menu', () => {
       title: 'Add to a collection',
       ticks,
       save,
+      actions,
       failed: (tick) => `${tick.text} isn’t changed.`,
     };
 
@@ -304,6 +313,28 @@ describe('a step inside a menu', () => {
       ['workshop', false],
       ['apartment', true],
     ]);
+    expect(error).toHaveBeenCalledOnce();
+  });
+
+  it('reports a tick that fails after an action of the step opened another step', async () => {
+    const newCollection = { title: 'New collection', content: TestText };
+
+    await open(
+      collections(
+        () => Promise.reject(new Error('no answer')),
+        [{ text: 'New collection', step: newCollection }],
+      ),
+    );
+    press('ArrowDown');
+    (document.activeElement as HTMLElement).click();
+    await settle();
+
+    const error = vi.spyOn(TestBed.inject(Toasts), 'error');
+
+    box('Apartment').click();
+    find('[data-menu-stop="New collection"]').click();
+    await settle();
+
     expect(error).toHaveBeenCalledOnce();
   });
 

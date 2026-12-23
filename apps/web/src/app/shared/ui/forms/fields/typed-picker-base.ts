@@ -22,7 +22,7 @@ export abstract class TypedPickerBase extends FieldBase {
     this.control().nativeElement.focus(options);
   }
 
-  protected abstract showPicker(): void;
+  protected abstract showPicker(): Promise<void>;
 
   /** Writes the value in its normal form. */
   protected abstract tidy(): void;
@@ -31,7 +31,7 @@ export abstract class TypedPickerBase extends FieldBase {
     event?.preventDefault();
 
     if (!this.isLocked()) {
-      this.showPicker();
+      void this.showPicker();
     }
   }
 
@@ -45,16 +45,9 @@ export abstract class TypedPickerBase extends FieldBase {
     this.leave();
   }
 
-  protected async typeInstead(key: string): Promise<void> {
-    await this.picker.close();
-
+  protected typeInstead(typed: string): void {
+    this.picker.close();
     this.focus();
-    this.typed.set(key);
-  }
-
-  protected leavePicker(): void {
-    // The browser moves on from the field, not from the list that is about to go.
-    this.focus();
-    void this.picker.close();
+    this.typed.set(typed);
   }
 }

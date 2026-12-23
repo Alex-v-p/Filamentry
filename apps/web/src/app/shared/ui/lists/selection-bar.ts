@@ -12,8 +12,7 @@ import {
 } from '@angular/core';
 
 import { Icon } from '../icon/icon';
-import { BackStep } from './back-step';
-import { phoneViewport } from './phone-viewport';
+import { PhoneForm, SurfaceHistory } from '../surface';
 import { Selection } from './selection';
 
 // A surface that is open takes Escape itself; only then it clears the selection.
@@ -51,9 +50,9 @@ export class SelectionBar {
 
   private readonly region = viewChild.required<ElementRef<HTMLElement>>('region');
 
-  private readonly backStep = inject(BackStep);
+  private readonly history = inject(SurfaceHistory);
 
-  private readonly isNarrow = phoneViewport();
+  private readonly isNarrow = inject(PhoneForm).isPhone;
 
   protected readonly isPhone = computed(() =>
     this.form() === 'auto' ? this.isNarrow() : this.form() === 'phone',
@@ -67,7 +66,7 @@ export class SelectionBar {
         return;
       }
 
-      const release = untracked(() => this.backStep.hold(() => this.selection().end()));
+      const release = untracked(() => this.history.hold(() => this.selection().end()));
 
       onCleanup(release);
     });

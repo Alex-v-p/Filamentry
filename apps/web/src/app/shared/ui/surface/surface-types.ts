@@ -27,6 +27,12 @@ export interface SurfaceOptions<Data> {
   address?: Readonly<Record<string, string>>;
 
   /**
+   * A calendar that belongs to a field: it lies on top of the surface that holds the field, as a
+   * pick list does.
+   */
+  belongsToField?: boolean;
+
+  /**
    * Leaves the drawer, popover or dialog below it open, with everything typed in it. Only for a
    * dialog that has to come in between, such as signing in again over a half-filled form.
    */
@@ -48,6 +54,9 @@ export interface SurfaceRef<Result> {
    * never opened, because the surface that was open is saving or has unsaved changes to ask about.
    */
   readonly closed: Promise<Result | undefined>;
+
+  /** False as soon as it is off the screen; `closed` settles a moment later. */
+  readonly isOpen: Signal<boolean>;
 
   readonly isPhone: Signal<boolean>;
 
@@ -74,7 +83,7 @@ export type CloseReason = 'escape' | 'outside' | 'back' | 'cancel' | 'replaced';
 /** Return false to keep the surface open. */
 export type CloseGuard = (reason: CloseReason) => boolean;
 
-/** Implemented by the `Surfaces` service in this folder (slice D0-surfaces). */
+/** Implemented by the `Surfaces` service in this folder. */
 export interface SurfaceOpener {
   open<Component, Data = undefined, Result = void>(
     component: Type<Component>,

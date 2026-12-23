@@ -8,6 +8,12 @@ export interface MenuItem {
   /** Second line, such as "You can undo this". */
   hint?: string;
 
+  /** At the end of the line, such as how many there are. */
+  aside?: string;
+
+  /** The key that does the same, at the end of the line. */
+  key?: string;
+
   icon?: IconName;
 
   /** For deleting. */

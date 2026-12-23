@@ -151,6 +151,14 @@
     }
   </span>
 
+  @if (row.item.aside) {
+    <span class="hint">{{ row.item.aside }}</span>
+  }
+
+  @if (row.item.key) {
+    <kbd>{{ row.item.key }}</kbd>
+  }
+
   @if (row.item.chosen) {
     <app-icon name="check" />
   }

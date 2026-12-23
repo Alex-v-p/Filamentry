@@ -1,6 +1,5 @@
 import {
   ApplicationRef,
-  ComponentRef,
   EnvironmentInjector,
   Injectable,
   Injector,
@@ -10,10 +9,9 @@ import {
   signal,
 } from '@angular/core';
 
-import { SurfaceOpener, SurfaceOptions, SurfaceRef } from '../surface/surface-types';
-import { FORM_SURFACE_DATA } from './pickers/form-surfaces';
+import { OpenSurface, SurfaceOpener, SurfaceOptions, SurfaceRef } from '../surface';
 
-/** For specs only: shows the content in the page and gives the focus back, without a frame. */
+/** For specs only: shows the content in the page, without an overlay, a veil or the history. */
 @Injectable({ providedIn: 'root' })
 export class FakeSurfaces implements SurfaceOpener {
   private readonly application = inject(ApplicationRef);
@@ -32,37 +30,28 @@ export class FakeSurfaces implements SurfaceOpener {
     options: SurfaceOptions<Data>,
   ): SurfaceRef<Result> {
     const element = document.body.appendChild(document.createElement('div'));
-    const content: ComponentRef<Content> = createComponent(component, {
+
+    const surface = new OpenSurface<Data, Result>(options, signal(false), () => {
+      this.current = null;
+      content.destroy();
+      element.remove();
+      options.origin?.focus();
+
+      return Promise.resolve();
+    });
+    const content = createComponent(component, {
       environmentInjector: this.environmentInjector,
       elementInjector: Injector.create({
-        providers: [{ provide: FORM_SURFACE_DATA, useValue: options.data }],
+        providers: [{ provide: OpenSurface, useValue: surface }],
       }),
       hostElement: element,
     });
-    const saving = signal(false);
-    let settle: (result: Result | undefined) => void = () => undefined;
 
-    const ref: SurfaceRef<Result> = {
-      closed: new Promise((resolve) => (settle = resolve)),
-      isPhone: signal(false),
-      saving,
-      setSaving: (isSaving) => saving.set(isSaving),
-      close: (result) => {
-        if (this.current?.ref !== ref) {
-          return;
-        }
-
-        this.current = null;
-        content.destroy();
-        element.remove();
-        options.origin?.focus();
-        settle(result);
-      },
-    };
-
-    this.current = { element, options, ref };
+    this.current = { element, options, ref: surface as SurfaceRef<unknown> };
     this.application.attachView(content.hostView);
+    content.changeDetectorRef.detectChanges();
+    element.querySelector<HTMLElement>('[data-surface-focus]')?.focus();
 
-    return ref;
+    return surface;
   }
 }

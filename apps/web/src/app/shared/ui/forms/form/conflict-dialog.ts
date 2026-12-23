@@ -1,8 +1,8 @@
 import { Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 
 import { Button } from '../../button/button';
-import { SurfaceRef } from '../../surface/surface-types';
-import { FORM_SURFACES, injectSurfaceData } from '../pickers/form-surfaces';
+import { SurfaceFrame, SurfaceMain, SurfaceOther, SurfaceRef, injectSurface } from '../../surface';
+import { FORM_SURFACES } from '../pickers/form-surfaces';
 import { ConflictValues } from './conflict-views';
 import { AnyEditForm } from './edit-form-types';
 import { SaveProblem } from './form-messages';
@@ -15,51 +15,64 @@ export interface ConflictDialogOptions {
   what: string;
 }
 
-export interface ConflictDialogData extends ConflictDialogOptions {
+export interface ConflictDialogData {
+  what: string;
   form: AnyEditForm;
-  cancel: () => void;
 }
 
 /** Both sides changed the same fields, on a page (P10.13). Content of a `dialog` surface. */
 @Component({
   selector: 'app-conflict-dialog',
-  imports: [Button, ConflictValues, SaveProblem],
+  imports: [Button, ConflictValues, SaveProblem, SurfaceFrame, SurfaceMain, SurfaceOther],
   template: `
-    <div class="flex flex-col gap-4.5">
+    <app-surface-frame>
       <app-conflict-values [form]="data.form" [inDialog]="true" />
 
-      <app-save-problem class="empty:hidden" [form]="data.form" [what]="data.what" />
+      <app-save-problem
+        surfaceNote
+        class="w-full empty:hidden"
+        [form]="data.form"
+        [what]="data.what"
+      />
 
-      <div class="flex flex-wrap justify-end gap-3 pt-1.5">
-        <button appButton kind="quiet" [unavailable]="data.form.saving()" (click)="data.cancel()">
-          Cancel
-        </button>
+      <button
+        appButton
+        surfaceOther
+        kind="quiet"
+        [unavailable]="data.form.saving()"
+        (click)="surface.requestClose()"
+      >
+        Cancel
+      </button>
 
-        <button
-          appButton
-          [saving]="data.form.saving() && chosen() === 'other'"
-          [unavailable]="data.form.saving() && chosen() !== 'other'"
-          (click)="choose('other')"
-        >
-          Use the other
-        </button>
+      <button
+        appButton
+        surfaceOther
+        [saving]="data.form.saving() && chosen() === 'other'"
+        [unavailable]="data.form.saving() && chosen() !== 'other'"
+        (click)="choose('other')"
+      >
+        Use the other
+      </button>
 
-        <button
-          appButton
-          data-surface-focus
-          kind="primary"
-          [saving]="data.form.saving() && chosen() === 'mine'"
-          [unavailable]="data.form.saving() && chosen() !== 'mine'"
-          (click)="choose('mine')"
-        >
-          Use mine
-        </button>
-      </div>
-    </div>
+      <button
+        appButton
+        surfaceMain
+        data-surface-focus
+        kind="primary"
+        [saving]="data.form.saving() && chosen() === 'mine'"
+        [unavailable]="data.form.saving() && chosen() !== 'mine'"
+        (click)="choose('mine')"
+      >
+        Use mine
+      </button>
+    </app-surface-frame>
   `,
 })
 export class ConflictDialog {
-  protected readonly data = injectSurfaceData<ConflictDialogData>();
+  protected readonly surface = injectSurface<ConflictDialogData, void>();
+
+  protected readonly data = this.surface.data;
 
   protected readonly chosen = signal<'mine' | 'other' | null>(null);
 
@@ -83,15 +96,18 @@ export function askConflictsInDialog(form: AnyEditForm, options: ConflictDialogO
       {
         kind: 'dialog',
         title: options.title,
-        data: { ...options, form, cancel: () => ref.close() },
+        data: { what: options.what, form },
       },
     );
 
     dialog = ref;
 
     void ref.closed.then(() => {
-      dialog = null;
-      form.dismissQuestion();
+      // Not when a newer question has its own dialog by now.
+      if (dialog === ref) {
+        dialog = null;
+        form.dismissQuestion();
+      }
     });
   };
 
@@ -106,7 +122,7 @@ export function askConflictsInDialog(form: AnyEditForm, options: ConflictDialogO
     untracked(() => {
       if (!hasQuestion) {
         close();
-      } else if (!dialog) {
+      } else if (!dialog?.isOpen()) {
         open();
       }
     });

@@ -1,40 +1,35 @@
-import { Component, afterNextRender, viewChild } from '@angular/core';
+import { Component } from '@angular/core';
 
+import { SurfaceFrame, injectSurface } from '../../surface';
 import { DateRules } from '../values/date-text';
 import { LocalDay } from '../values/local-time';
 import { Calendar } from './calendar';
-import { injectSurfaceData } from './form-surfaces';
 
 export interface DateCalendarData {
   rules: DateRules;
   selected: LocalDay | null;
-  choose: (day: LocalDay) => void;
 
   /** The field takes over what is typed while its calendar is open. */
   typeInstead: (key: string) => void;
 }
 
-/** The calendar under a date field (P6.1). Content of a `popover` surface. */
+/** The calendar under a date field (P6.1). Content of a `popover` surface; closes with the day. */
 @Component({
   selector: 'app-date-calendar',
-  imports: [Calendar],
+  imports: [Calendar, SurfaceFrame],
   template: `
-    <app-calendar
-      [rules]="data.rules"
-      [selected]="data.selected"
-      (picked)="data.choose($event)"
-      (keydown)="onKey($event)"
-    />
+    <app-surface-frame hidesTitle>
+      <app-calendar
+        [rules]="surface.data.rules"
+        [selected]="surface.data.selected"
+        (picked)="surface.close($event)"
+        (keydown)="onKey($event)"
+      />
+    </app-surface-frame>
   `,
 })
 export class DateCalendar {
-  protected readonly data = injectSurfaceData<DateCalendarData>();
-
-  private readonly calendar = viewChild.required(Calendar);
-
-  constructor() {
-    afterNextRender(() => this.calendar().focusCurrent());
-  }
+  protected readonly surface = injectSurface<DateCalendarData, LocalDay>();
 
   protected onKey(event: KeyboardEvent): void {
     const isErasing = event.key === 'Backspace' || event.key === 'Delete';
@@ -46,6 +41,6 @@ export class DateCalendar {
     }
 
     event.preventDefault();
-    this.data.typeInstead(isErasing ? '' : event.key);
+    this.surface.data.typeInstead(isErasing ? '' : event.key);
   }
 }

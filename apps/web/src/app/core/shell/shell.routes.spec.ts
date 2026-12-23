@@ -4,11 +4,32 @@ import { Title } from '@angular/platform-browser';
 import { RouterOutlet, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
+import { leavePageGuard } from '../../shared/ui/surface';
+import { guardPages } from './guard-pages';
 import { PageChrome } from './page-chrome';
 import { shellRoutes } from './shell.routes';
 
 @Component({ selector: 'app-host', imports: [RouterOutlet], template: '<router-outlet />' })
 class Host {}
+
+describe('guardPages', () => {
+  it('puts the guard on every page, also on pages inside, and keeps their own guards', () => {
+    const own = () => true;
+    const [list, plain] = guardPages([
+      {
+        path: '',
+        component: Host,
+        canDeactivate: [own],
+        children: [{ path: ':id', component: Host }],
+      },
+      { path: 'old', redirectTo: '' },
+    ]);
+
+    expect(list.canDeactivate).toEqual([own, leavePageGuard]);
+    expect(list.children?.[0].canDeactivate).toEqual([leavePageGuard]);
+    expect(plain.canDeactivate).toBeUndefined();
+  });
+});
 
 describe('shell routes', () => {
   async function open(url: string) {

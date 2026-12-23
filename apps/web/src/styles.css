@@ -15,6 +15,12 @@
     color: var(--ink);
   }
 
+  /* index.html uses the whole screen of a phone: keep clear of a notch when it is on its side. */
+  body {
+    padding-right: env(safe-area-inset-right);
+    padding-left: env(safe-area-inset-left);
+  }
+
   /* Spacing utilities use rem: keep the 4 px scale although the text size is 15 px. */
   :root {
     --spacing: 4px;
@@ -39,6 +45,16 @@
     text-underline-offset: 3px;
     text-decoration-thickness: 1px;
     font-weight: 500;
+  }
+
+  @media (hover: hover) {
+    .link:hover {
+      text-decoration-thickness: 2px;
+    }
+  }
+
+  .link:active {
+    color: var(--ink);
   }
 
   :focus-visible {

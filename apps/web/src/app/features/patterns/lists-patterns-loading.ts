@@ -3,6 +3,7 @@ import { Component, signal } from '@angular/core';
 import { NEVER, Observable, of, timer, map } from 'rxjs';
 
 import { createResource } from '../../core/data/resource';
+import { Button } from '../../shared/ui/button/button';
 import { LoadContent, LoadSkeleton } from '../../shared/ui/feedback/load-slots';
 import { LoadState } from '../../shared/ui/feedback/load-state';
 import { Note } from '../../shared/ui/feedback/note';
@@ -20,6 +21,7 @@ const DELAY_MS: Record<Exclude<Delay, 'never'>, number> = { quick: 100, slow: 50
 @Component({
   selector: 'app-lists-patterns-loading',
   imports: [
+    Button,
     LoadContent,
     LoadSkeleton,
     LoadState,

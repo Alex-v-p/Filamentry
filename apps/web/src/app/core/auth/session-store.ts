@@ -1,10 +1,16 @@
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
 
+import { ApiClient } from '../api/api-client';
 import { CsrfToken } from '../api/csrf-token';
+import type { components } from '../api/generated/api';
 import { ApiProblem } from '../api/problem';
 import { SessionCache } from '../data/session-cache';
-import { AuthApi, SessionInfo, SessionState } from './auth-api';
+
+/** What every sign-in endpoint answers. */
+export type SessionInfo = components['schemas']['SessionState'];
+
+export type SessionState = components['schemas']['SessionStatus'];
 
 export const SESSION_CHANNEL = 'filamentry-session';
 
@@ -18,7 +24,7 @@ const MAX_RETRY_MS = 30_000;
  */
 @Injectable({ providedIn: 'root' })
 export class SessionStore {
-  private readonly api = inject(AuthApi);
+  private readonly api = inject(ApiClient);
 
   private readonly csrf = inject(CsrfToken);
 
@@ -76,7 +82,7 @@ export class SessionStore {
   load(): Promise<void> {
     const revision = ++this.revision;
 
-    const loading: Promise<void> = firstValueFrom(this.api.session()).then(
+    const loading: Promise<void> = firstValueFrom(this.api.get('/api/v1/auth/session')).then(
       (info) => {
         // While a change is under way, this answer may describe the session before it.
         if (this.changing > 0) {
@@ -104,21 +110,23 @@ export class SessionStore {
   }
 
   setup(setupToken: string, password: string): Promise<void> {
-    return this.change(this.api.setup({ setup_token: setupToken, password }));
+    return this.change(
+      this.api.post('/api/v1/auth/setup', { body: { setup_token: setupToken, password } }),
+    );
   }
 
   signIn(password: string): Promise<void> {
-    return this.change(this.api.signIn({ password }));
+    return this.change(this.api.post('/api/v1/auth/sign-in', { body: { password } }));
   }
 
   signOut(): Promise<void> {
-    return this.change(this.api.signOut());
+    return this.change(this.api.post('/api/v1/auth/sign-out'));
   }
 
   changePassword(currentPassword: string, newPassword: string): Promise<void> {
     const body = { current_password: currentPassword, new_password: newPassword };
 
-    return this.change(this.api.changePassword(body));
+    return this.change(this.api.post('/api/v1/auth/change-password', { body }));
   }
 
   /**
@@ -186,7 +194,7 @@ export class SessionStore {
 
     clearTimeout(this.retryTimer);
     this.retryMs = FIRST_RETRY_MS;
-    this.csrf.value = info.csrf_token;
+    this.csrf.value = info.csrf_token ?? null;
     this.problem.set(null);
     this.info.set(info);
 

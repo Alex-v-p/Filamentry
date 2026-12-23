@@ -2,14 +2,12 @@ import { Component, booleanAttribute, input, model } from '@angular/core';
 import { FormValueControl, transformedValue } from '@angular/forms/signals';
 
 import { Icon } from '../../icon/icon';
-import { PickList } from '../pickers/pick-list';
-import { timeListData } from '../pickers/time-list';
+import { openTimeList } from '../pickers/time-list';
 import { LocalTime } from '../values/local-time';
 import { parseTime } from '../values/time-text';
 import { typedMistake } from './field-base';
 import { FieldFrame } from './field-frame';
 import { injectLocalNow } from './local-now';
-import { LEAST_LIST_WIDTH } from './select-field';
 import { TypedPickerBase } from './typed-picker-base';
 
 /** A local time as `HH:MM`: typed per minute, listed per 15 (P6.3). */
@@ -77,27 +75,21 @@ export class TimeField extends TypedPickerBase implements FormValueControl<Local
     return this.typed.parseErrors();
   }
 
-  protected showPicker(): void {
-    const origin = this.box().nativeElement;
-
-    this.picker.open(PickList<LocalTime>, {
-      kind: 'list',
-      title: this.label(),
-      origin,
-      width: Math.max(origin.offsetWidth, LEAST_LIST_WIDTH),
-      data: timeListData({
+  protected async showPicker(): Promise<void> {
+    const result = await this.picker.open((surfaces) =>
+      openTimeList(surfaces, {
         label: this.label(),
+        origin: this.box().nativeElement,
         selected: this.value(),
         now: this.now().time,
         isEnd: this.isEnd(),
-        choose: (time) => {
-          this.typed.set(time);
-          void this.picker.close();
-        },
-        typeInstead: (key) => void this.typeInstead(key),
-        leave: () => this.leavePicker(),
+        typeInstead: (typed) => this.typeInstead(typed),
       }),
-    });
+    );
+
+    if (result && 'picked' in result) {
+      this.typed.set(result.picked);
+    }
   }
 
   protected tidy(): void {

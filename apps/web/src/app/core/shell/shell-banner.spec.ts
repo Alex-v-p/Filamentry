@@ -1,12 +1,12 @@
 import { TestBed } from '@angular/core/testing';
 
-import { PageBanner } from './page-banner';
+import { ShellBanner } from './shell-banner';
 
-describe('PageBanner offline', () => {
+describe('ShellBanner offline', () => {
   const LOADED_AT = Date.parse('2026-01-15T18:16:00+01:00');
 
   function render() {
-    const fixture = TestBed.createComponent(PageBanner);
+    const fixture = TestBed.createComponent(ShellBanner);
     const element = fixture.nativeElement as HTMLElement;
 
     fixture.componentRef.setInput('connection', 'offline');

@@ -6,7 +6,7 @@ import { AlertsBell } from './alerts-bell';
 import { BrandMark } from './brand-mark';
 import type { Destination } from './page-info';
 import type { PrinterStatus } from './printer-status';
-import { SearchField } from './search-field';
+import { ShellSearchField } from './shell-search-field';
 
 const NAVIGATION: readonly { destination: Destination; label: string; path: string }[] = [
   { destination: 'library', label: 'Library', path: '/' },
@@ -18,7 +18,7 @@ const NAVIGATION: readonly { destination: Destination; label: string; path: stri
 /** The desktop header, from 900 px. It scrolls away with the page. */
 @Component({
   selector: 'app-header',
-  imports: [AlertsBell, BrandMark, Icon, RouterLink, SearchField],
+  imports: [AlertsBell, BrandMark, Icon, RouterLink, ShellSearchField],
   templateUrl: './header.html',
   host: { class: 'block' },
 })

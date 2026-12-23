@@ -33,7 +33,6 @@ import { ErrorText } from './field-frame';
       <span class="s m mt-1.5 block" [id]="textId">{{ text() }}</span>
     }
   `,
-  styleUrl: './choice-fields.css',
 })
 export class CheckboxField extends FieldBase implements FormCheckboxControl {
   readonly checked = model(false);

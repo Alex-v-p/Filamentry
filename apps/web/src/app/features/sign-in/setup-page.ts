@@ -8,9 +8,11 @@ import { Router } from '@angular/router';
 
 import { ApiProblem } from '../../core/api/problem';
 import { SessionStore } from '../../core/auth/session-store';
+import { Button } from '../../shared/ui/button/button';
 
 @Component({
   selector: 'app-setup-page',
+  imports: [Button],
   templateUrl: './setup-page.html',
   host: { class: 'mx-auto block max-w-md px-4 py-16' },
 })

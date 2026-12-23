@@ -99,24 +99,25 @@ export class DateField extends TypedPickerBase implements FormValueControl<Local
     return this.typed.parseErrors();
   }
 
-  protected showPicker(): void {
-    const data: DateCalendarData = {
-      rules: this.rules(),
-      selected: this.value(),
-      choose: (day) => {
-        this.value.set(day);
-        this.typed.set(this.write(day));
-        void this.picker.close();
-      },
-      typeInstead: (key) => void this.typeInstead(key),
-    };
+  protected async showPicker(): Promise<void> {
+    const day = await this.picker.open((surfaces) =>
+      surfaces.open<DateCalendar, DateCalendarData, LocalDay>(DateCalendar, {
+        kind: 'popover',
+        belongsToField: true,
+        title: this.label(),
+        origin: this.box().nativeElement,
+        data: {
+          rules: this.rules(),
+          selected: this.value(),
+          typeInstead: (typed) => this.typeInstead(typed),
+        },
+      }),
+    );
 
-    this.picker.open(DateCalendar, {
-      kind: 'popover',
-      title: this.label(),
-      origin: this.box().nativeElement,
-      data,
-    });
+    if (day !== undefined) {
+      this.value.set(day);
+      this.typed.set(this.write(day));
+    }
   }
 
   protected tidy(): void {

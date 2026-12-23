@@ -12,7 +12,7 @@
     >
       <div class="flex max-w-80 flex-col gap-1.5">
         <app-date-field label="Ready by" earliest="2026-01-15" [(value)]="deadline" />
-        <app-patterns-surface [content]="calendar" [data]="calendarData" />
+        <app-surface-preview class="w-80 max-w-full" [preview]="calendar" />
       </div>
     </app-patterns-block>
 
@@ -28,7 +28,7 @@
           [count]="count"
           [(range)]="range"
         />
-        <app-patterns-surface [content]="rangePanel" [data]="rangeData" />
+        <app-surface-preview class="w-80 max-w-full" [preview]="rangePanel" />
       </div>
     </app-patterns-block>
 
@@ -38,7 +38,7 @@
     >
       <div class="five-rows flex w-60 flex-col gap-1.5">
         <app-time-field class="show-focus" label="From" [(value)]="from" />
-        <app-patterns-surface isList [content]="timeList" [data]="timeData" [width]="240" />
+        <app-surface-preview class="w-60" [preview]="timeList" />
       </div>
     </app-patterns-block>
 
@@ -128,8 +128,8 @@
       rule="The spool drawing shows the colour before you save, on light and on dark. A pale or dark colour always keeps its ring."
     >
       <div class="flex items-center gap-4 max-sm:flex-wrap">
-        @for (preview of previews; track $index) {
-          <span class="panel flex-none p-3" [style]="preview">
+        @for (theme of themes; track theme) {
+          <span class="panel flex-none bg-ground p-3" [attr.data-theme]="theme">
             <app-spool-glyph
               [size]="84"
               [colour]="colour()?.hex ?? null"

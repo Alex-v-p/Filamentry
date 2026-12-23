@@ -21,7 +21,9 @@
   }
 
   <div [class]="bodyClass()" (focusin)="rememberField($event)">
-    @if (isDialog() && form() !== 'page') {
+    @if (isTitleHidden()) {
+      <h2 class="sr" [id]="titleId">{{ surface.title }}</h2>
+    } @else if (isDialog() && form() !== 'page') {
       <div class="row sp">
         <h2 tabindex="-1" data-surface-title [class]="titleClass()" [id]="titleId">
           {{ surface.title }}
@@ -56,7 +58,7 @@
             </p>
           } @else {
             <div class="note bad">
-              <app-icon name="warn" class="mt-0.5 text-bad" />
+              <app-icon name="warn" />
 
               <div class="grow">
                 <p class="b">{{ problem.title }}</p>

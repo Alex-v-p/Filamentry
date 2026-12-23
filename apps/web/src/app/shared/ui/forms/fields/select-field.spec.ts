@@ -1,11 +1,17 @@
 import { TestBed } from '@angular/core/testing';
 
+import { FakeSurfaces } from '../fake-surfaces';
+import { FORM_SURFACES } from '../pickers/form-surfaces';
 import { SelectField } from './select-field';
 
 const PETG = { value: 'petg', text: 'PETG' };
 const PLA = { value: 'pla', text: 'PLA' };
 
 function setup(inputs: Record<string, unknown>) {
+  TestBed.configureTestingModule({
+    providers: [{ provide: FORM_SURFACES, useExisting: FakeSurfaces }],
+  });
+
   const fixture = TestBed.createComponent(SelectField<string>);
   const set = (values: Record<string, unknown>) => {
     Object.entries(values).forEach(([name, value]) => fixture.componentRef.setInput(name, value));

@@ -10,8 +10,9 @@ const HOVER_DELAY_MS = 500;
 const LEAVE_DELAY_MS = 100;
 
 /**
- * Shows the name of an icon button after 500 ms on hover and at once on keyboard focus, not on
- * touch. It is never the only place for information: the button keeps its own `aria-label`.
+ * Shows the name of an icon button, or a time in full, after 500 ms on hover and at once on
+ * keyboard focus; not on touch. It is never the only place for information: a button keeps its own
+ * `aria-label`.
  */
 @Directive({
   selector: '[appTooltip]',
@@ -28,6 +29,9 @@ export class Tooltip {
 
   private readonly tooltips = inject(Tooltips);
 
+  /** Whoever got here with the keyboard keeps reading, wherever the pointer goes. */
+  private hasKeyboardFocus = false;
+
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
@@ -37,6 +41,8 @@ export class Tooltip {
       .monitor(this.element)
       .pipe(takeUntilDestroyed())
       .subscribe((source) => {
+        this.hasKeyboardFocus = source === 'keyboard';
+
         if (source === 'keyboard') {
           this.open();
         } else if (source === null) {
@@ -62,7 +68,7 @@ export class Tooltip {
   protected pointerLeft(): void {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
-      if (!this.tooltips.isPointedAt()) {
+      if (!this.hasKeyboardFocus && !this.tooltips.isPointedAt()) {
         this.close();
       }
     }, LEAVE_DELAY_MS);

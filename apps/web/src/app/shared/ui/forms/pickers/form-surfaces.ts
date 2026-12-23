@@ -1,53 +1,39 @@
-import { InjectionToken, Type, inject, signal } from '@angular/core';
+import { InjectionToken, computed, inject, signal } from '@angular/core';
 
-import { SurfaceOpener, SurfaceOptions, SurfaceRef } from '../../surface/surface-types';
+import { SurfaceOpener, SurfaceRef } from '../../surface';
 
 /**
- * Opens the lists, calendars and dialogs of the forms. The app provides the `Surfaces` service
- * here; tests provide a fake.
+ * Opens the lists, calendars and dialogs of the forms: the `Surfaces` service in the app, a fake in
+ * tests. Their contents read their data with `injectSurface()`.
  */
 export const FORM_SURFACES = new InjectionToken<SurfaceOpener>('FORM_SURFACES');
 
-/** `SurfaceOptions.data`, as the content component of a surface receives it. */
-export const FORM_SURFACE_DATA = new InjectionToken<unknown>('FORM_SURFACE_DATA');
-
-/** The only place where the contents read their data, so a different way needs one change. */
-export function injectSurfaceData<Data>(): Data {
-  return inject(FORM_SURFACE_DATA) as Data;
-}
-
 /** The one list or calendar that belongs to a field. Create in an injection context. */
 export function createPicker() {
-  const surfaces = inject(FORM_SURFACES, { optional: true });
-  const isOpen = signal(false);
-  let current: SurfaceRef<void> | null = null;
+  const surfaces = inject(FORM_SURFACES);
+  const current = signal<SurfaceRef<unknown> | null>(null);
+  const isOpen = computed(() => current()?.isOpen() ?? false);
 
   return {
-    isOpen: isOpen.asReadonly(),
+    isOpen,
 
-    open<Component, Data>(component: Type<Component>, options: SurfaceOptions<Data>): void {
-      if (current || !surfaces) {
-        return;
+    /** Resolves with what was chosen; undefined when the old value stays. */
+    async open<Result>(
+      show: (surfaces: SurfaceOpener) => SurfaceRef<Result>,
+    ): Promise<Result | undefined> {
+      if (isOpen()) {
+        return undefined;
       }
 
-      const ref = surfaces.open<Component, Data>(component, options);
+      const surface = show(surfaces);
 
-      current = ref;
-      isOpen.set(true);
+      current.set(surface);
 
-      void ref.closed.then(() => {
-        current = null;
-        isOpen.set(false);
-      });
+      return surface.closed;
     },
 
-    /** Settles after the surface is gone and gave the focus back. */
-    async close(): Promise<void> {
-      const closing = current;
-
-      closing?.close();
-      await closing?.closed;
-    },
+    /** At once: the field has the focus again when this returns. */
+    close: () => current()?.close(),
   };
 }
 

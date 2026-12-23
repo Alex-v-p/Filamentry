@@ -2,13 +2,13 @@ import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Observable, of, throwError } from 'rxjs';
 
+import { PickOption } from '../../surface';
 import { DateRangeFilter } from '../fields/date-range-filter';
 import { SearchField } from '../fields/search-field';
 import { SelectField } from '../fields/select-field';
 import { FakeSurfaces } from '../fake-surfaces';
 import { DayRange } from '../values/date-text';
 import { FORM_SURFACES } from './form-surfaces';
-import { PickOption } from './pick-list';
 
 const MATERIALS: PickOption<string>[] = [
   { value: 'petg', text: 'PETG' },
@@ -91,12 +91,11 @@ function setup() {
       await settle();
     },
     active: () => {
-      const id = document.activeElement!.getAttribute('aria-activedescendant');
+      const focused = document.activeElement!;
+      const pointedAt = focused.getAttribute('aria-activedescendant');
+      const row = pointedAt ? document.getElementById(pointedAt) : focused;
 
-      return document
-        .getElementById(id ?? '')
-        ?.querySelector('.font-medium')
-        ?.textContent?.trim();
+      return row?.querySelector('.font-medium')?.textContent?.trim();
     },
   };
 }

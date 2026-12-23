@@ -95,7 +95,6 @@ abstract class ChoiceBase<Value> extends FieldBase {
       </div>
     </app-field-frame>
   `,
-  styleUrl: './choice-fields.css',
 })
 export class RadioField<Value> extends ChoiceBase<Value> implements FormValueControl<Value | null> {
   readonly value = model<Value | null>(null);
@@ -166,7 +165,6 @@ export class RadioField<Value> extends ChoiceBase<Value> implements FormValueCon
       </div>
     </app-field-frame>
   `,
-  styleUrl: './choice-fields.css',
 })
 export class CheckGroupField<Value>
   extends ChoiceBase<Value>

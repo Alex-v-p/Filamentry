@@ -7,7 +7,7 @@ import { InjectionToken, Signal, signal } from '@angular/core';
 import type { SurfaceOpener } from '../../shared/ui/surface/surface-types';
 import type { PrinterSnapshot } from './printer-status';
 
-/** Implemented by the `Surfaces` service. Without a provider nothing floats. */
+/** Opens the shell's menu and dialogs: the `Surfaces` service in the app, a fake in tests. */
 export const SURFACE_OPENER = new InjectionToken<SurfaceOpener>('SURFACE_OPENER');
 
 export interface PrinterStatusSource {

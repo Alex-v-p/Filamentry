@@ -10,12 +10,12 @@ import { Router } from '@angular/router';
 import { ApiProblem } from '../../core/api/problem';
 import { safeReturnUrl } from '../../core/auth/return-url';
 import { SessionStore } from '../../core/auth/session-store';
-import { PageProblem } from '../../core/shell/page-problem';
-import { transportOf } from '../../core/shell/privacy';
+import { Button } from '../../shared/ui/button/button';
+import { ProblemBlock } from '../../shared/ui/feedback/problem-block';
 
 @Component({
   selector: 'app-sign-in-page',
-  imports: [PageProblem],
+  imports: [Button, ProblemBlock],
   templateUrl: './sign-in-page.html',
   host: { class: 'mx-auto block max-w-md px-4 py-16' },
 })
@@ -33,9 +33,7 @@ export class SignInPage {
 
   protected readonly busy = signal(false);
 
-  protected readonly cannotWorkHere = computed(
-    () => !!transportOf(this.session.session()).insecure_transport,
-  );
+  protected readonly cannotWorkHere = computed(() => !!this.session.session()?.insecure_transport);
 
   constructor() {
     inject(Title).setTitle('Sign in, Filamentry');

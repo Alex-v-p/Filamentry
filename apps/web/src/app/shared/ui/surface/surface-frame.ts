@@ -101,6 +101,9 @@ export class SurfaceFrame {
   /** On a phone the focus starts on the title, so that filters don't open the keyboard. */
   readonly titleFirst = input(false, { transform: booleanAttribute });
 
+  /** The content says by itself what it is, such as a calendar. A sheet still shows the title. */
+  readonly hidesTitle = input(false, { transform: booleanAttribute });
+
   readonly discarded = output<void>();
 
   protected readonly surface = inject(OpenSurface);
@@ -136,6 +139,8 @@ export class SurfaceFrame {
 
   /** Menus and pick lists are named by their own list. */
   protected readonly isDialog = computed(() => !['menu', 'list'].includes(this.form()));
+
+  protected readonly isTitleHidden = computed(() => this.hidesTitle() && this.form() === 'popover');
 
   protected readonly hasCloseButton = computed(() => ['drawer', 'sheet'].includes(this.form()));
 

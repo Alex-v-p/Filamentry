@@ -5,12 +5,12 @@ import { EMPTY, NEVER, Observable, of, throwError } from 'rxjs';
 
 import { ApiProblem } from '../../../../core/api/problem';
 import { SessionStore } from '../../../../core/auth/session-store';
+import { UnsavedChanges } from '../../surface';
 import { typedMistake } from '../fields/field-base';
 import { sameGrams } from '../values/grams-text';
 import { nameRule } from '../values/text-rules';
 import { createEditForm } from './edit-form';
 import { CurrentRecord, EditFormOptions, SaveRequest } from './edit-form-types';
-import { UnsavedChanges } from './unsaved-changes';
 
 interface Values {
   name: string;
@@ -135,19 +135,18 @@ describe('createEditForm', () => {
       const unsaved = TestBed.inject(UnsavedChanges);
 
       type({ name: 'Sleeve', weight: '356.00' });
-      expect(unsaved.any()).toBe(true);
       expect(unsaved.sentence()).toBe('You changed the name and the weight of Black E.');
 
       type({ name: 'Split Ethernet sleeve', weight: '359.00' });
       expect(form.changed()).toBe(false);
-      expect(unsaved.any()).toBe(false);
+      expect(unsaved.sentence()).toBeNull();
     });
 
     it('is over after discarding', () => {
       const { form, type } = setup();
 
       type({ name: 'Sleeve' });
-      TestBed.inject(UnsavedChanges).discardAll();
+      form.discard();
 
       expect(form.values().name).toBe('Split Ethernet sleeve');
       expect(form.changed()).toBe(false);

@@ -1,63 +1,70 @@
 import { Component, computed, inject } from '@angular/core';
-import { RouterLink } from '@angular/router';
 
-import { Icon } from '../../shared/ui/icon/icon';
+import { Menu, MenuEntry, SurfaceFrame, injectSurface } from '../../shared/ui/surface';
 import { jobLine } from './job-line';
 import { KeyboardShortcuts } from './keyboard-shortcuts';
 import { MENU_ENTRIES } from './menu-entries';
 import { ARCHIVED_COUNT, BACKGROUND_JOBS } from './shell-sources';
 import { SignOut } from './sign-out';
-import { SurfaceHost } from './surface-host';
 
-/** The content of the header menu (boards P15.5 and P9.10). */
+/** The header menu (boards P15.5 and P9.10). Content of a `menu` surface. */
 @Component({
   selector: 'app-header-menu',
-  imports: [Icon, RouterLink],
-  templateUrl: './header-menu.html',
-  host: { class: 'block' },
+  imports: [Menu, SurfaceFrame],
+  template: `
+    <app-surface-frame>
+      <app-menu [title]="surface.title" [entries]="entries()" />
+    </app-surface-frame>
+  `,
 })
 export class HeaderMenu {
+  protected readonly surface = injectSurface();
+
   private readonly jobs = inject(BACKGROUND_JOBS);
 
   private readonly shortcuts = inject(KeyboardShortcuts);
 
-  protected readonly signingOut = inject(SignOut);
+  private readonly signingOut = inject(SignOut);
 
-  protected readonly surfaces = inject(SurfaceHost);
+  private readonly archived = inject(ARCHIVED_COUNT).count;
 
-  protected readonly archived = inject(ARCHIVED_COUNT).count;
+  /** Reads signals: the progress of a job goes on while the menu is open. */
+  protected readonly entries = computed<readonly MenuEntry[]>(() => [
+    ...this.jobEntries(),
+    ...this.pageEntries(),
+    {
+      text: 'Keyboard shortcuts',
+      icon: 'info',
+      key: '?',
+      // The focus returns to the button that opened this menu.
+      run: () => this.shortcuts.openList(this.surface.origin ?? undefined),
+    },
+    ...this.signOutEntries(),
+  ]);
 
-  protected readonly entries = MENU_ENTRIES;
+  private jobEntries(): MenuEntry[] {
+    const job = jobLine(this.jobs.running());
 
-  protected readonly job = computed(() => jobLine(this.jobs.running()));
-
-  protected openShortcuts(): void {
-    // The focus returns to the menu button, which opened this menu.
-    this.shortcuts.openList(this.surfaces.origin() ?? undefined);
+    return job
+      ? [{ text: job.title, hint: job.hint, icon: 'clock', link: job.path }, 'separator']
+      : [];
   }
 
-  protected signOut(): void {
-    this.surfaces.close();
-    void this.signingOut.run();
+  private pageEntries(): MenuEntry[] {
+    const archived = this.archived();
+
+    return MENU_ENTRIES.map(({ label, icon, path, showsArchivedCount }) => ({
+      text: label,
+      icon,
+      link: path,
+      aside: showsArchivedCount && archived !== null ? String(archived) : undefined,
+    }));
   }
 
-  /** Arrows, Home and End move between the items. */
-  protected move(event: KeyboardEvent): void {
-    const menu = event.currentTarget as HTMLElement;
-    const items = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]'));
-    const at = items.indexOf(event.target as HTMLElement);
-    const targets: Record<string, number> = {
-      ArrowDown: (at + 1) % items.length,
-      ArrowUp: (at <= 0 ? items.length : at) - 1,
-      Home: 0,
-      End: items.length - 1,
-    };
-
-    const next = targets[event.key];
-
-    if (next !== undefined) {
-      event.preventDefault();
-      items[next].focus();
-    }
+  /** With sign-in turned off there is nothing to sign out of. */
+  private signOutEntries(): MenuEntry[] {
+    return this.signingOut.isOffered()
+      ? ['separator', { text: 'Sign out', icon: 'right', run: () => void this.signingOut.run() }]
+      : [];
   }
 }

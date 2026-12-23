@@ -22,7 +22,7 @@
   @for (entry of entries; track entry.path) {
     <li [class]="$first ? '' : 'border-t border-line'">
       <a class="row g16 min-h-16 py-2.5" [routerLink]="entry.path">
-        <app-icon [name]="entry.icon" />
+        <app-icon [name]="entry.pageIcon ?? entry.icon" />
 
         <span class="grow b">{{ entry.label }}</span>
 
@@ -52,9 +52,7 @@
 
 @if (signingOut.isOffered()) {
   <button type="button" class="btn" (click)="signingOut.run()">
-    <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M14 4h5v16h-5M4 12h11M11 8l4 4-4 4" />
-    </svg>
+    <app-icon name="signout" />
 
     Sign out
   </button>

@@ -1,6 +1,8 @@
 <main>
   @if (cannotWorkHere()) {
-    <app-page-problem
+    <app-problem-block
+      class="panel p-6"
+      [level]="1"
       icon="lock"
       heading="Use the secure address"
       text="You opened Filamentry with http. Your sign-in can’t be kept safely this way, so signing in is off."
@@ -10,7 +12,7 @@
       </button>
 
       <!-- "How to set this up" joins when there is a setup help page. -->
-    </app-page-problem>
+    </app-problem-block>
   } @else {
     <form class="panel col g16 p-6" (submit)="signIn($event, password.value)">
       <h1 class="t2">Sign in</h1>
@@ -32,7 +34,9 @@
         <p class="err-t" role="alert">{{ message }}</p>
       }
 
-      <button type="submit" class="btn pri" [attr.aria-busy]="busy() || null">Sign in</button>
+      <button appButton type="submit" kind="primary" [busy]="busy()" [busyText]="null">
+        Sign in
+      </button>
     </form>
   }
 </main>

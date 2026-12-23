@@ -2,6 +2,7 @@ import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { Router, RouterOutlet } from '@angular/router';
 
+import type { SurfaceRef } from '../../shared/ui/surface';
 import { SessionStore } from '../auth/session-store';
 import { Clock } from '../format/clock';
 import { BottomTabs } from './bottom-tabs';
@@ -12,21 +13,18 @@ import { Header } from './header';
 import { HeaderMenu } from './header-menu';
 import { KeyboardShortcuts, isTypingTarget } from './keyboard-shortcuts';
 import { NavigationMemory } from './navigation-memory';
-import { PageBanner } from './page-banner';
 import { PageChrome } from './page-chrome';
 import { focusPageTitle } from './page-title-focus';
 import { PhoneTopBar } from './phone-top-bar';
-import { transportOf } from './privacy';
-import { ALERT_COUNT } from './shell-sources';
+import { ALERT_COUNT, SURFACE_OPENER } from './shell-sources';
+import { ShellBanner } from './shell-banner';
 import { ShellSearch } from './shell-search';
-import { SignOut } from './sign-out';
-import { SurfaceHost } from './surface-host';
 import { Viewport } from './viewport';
 
 /** Everything around the signed-in pages: docs/design/D0.md, "Shell". */
 @Component({
   selector: 'app-shell',
-  imports: [BottomTabs, DemoStrip, Header, PageBanner, PhoneTopBar, RouterOutlet],
+  imports: [BottomTabs, DemoStrip, Header, PhoneTopBar, RouterOutlet, ShellBanner],
   templateUrl: './shell.html',
   host: {
     class: 'block',
@@ -41,15 +39,15 @@ export class Shell {
 
   private readonly router = inject(Router);
 
-  private readonly surfaces = inject(SurfaceHost);
+  private readonly surfaces = inject(SURFACE_OPENER);
+
+  private readonly menu = signal<SurfaceRef<void> | null>(null);
 
   protected readonly viewport = inject(Viewport);
 
   protected readonly connection = inject(Connection);
 
   protected readonly search = inject(ShellSearch);
-
-  protected readonly signingOut = inject(SignOut);
 
   protected readonly page = inject(PageChrome).page;
 
@@ -64,11 +62,9 @@ export class Shell {
   /** The tabs make room for the on-screen keyboard. */
   protected readonly showsTabs = computed(() => !(this.viewport.isTouch() && this.typing()));
 
-  protected readonly notPrivate = computed(
-    () => !!transportOf(this.session.session()).insecure_cookie,
-  );
+  protected readonly notPrivate = computed(() => !!this.session.session()?.insecure_cookie);
 
-  protected readonly menuOpen = computed(() => this.surfaces.content() === HeaderMenu);
+  protected readonly menuOpen = computed(() => this.menu()?.isOpen() ?? false);
 
   constructor() {
     const stopWatching = this.connection.watch();
@@ -78,12 +74,11 @@ export class Shell {
     inject(DestroyRef).onDestroy(() => {
       stopWatching();
       stopListening();
-      this.surfaces.close();
     });
   }
 
   protected openMenu(origin: HTMLElement): void {
-    this.surfaces.open(HeaderMenu, { kind: 'menu', title: 'More', width: 260, origin });
+    this.menu.set(this.surfaces.open(HeaderMenu, { kind: 'menu', title: 'More', origin }));
   }
 
   protected skipToContent(event: Event): void {

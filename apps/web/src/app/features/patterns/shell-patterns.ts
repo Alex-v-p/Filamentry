@@ -5,13 +5,13 @@ import { BottomTabs } from '../../core/shell/bottom-tabs';
 import { Header } from '../../core/shell/header';
 import { HeaderMenu } from '../../core/shell/header-menu';
 import { MissingPage } from '../../core/shell/missing-page';
-import { PageBanner } from '../../core/shell/page-banner';
-import { PageProblem } from '../../core/shell/page-problem';
 import { PhoneTopBar } from '../../core/shell/phone-top-bar';
 import { PlanOutdated } from '../../core/shell/plan-outdated';
 import { printerStatus } from '../../core/shell/printer-status';
+import { ShellBanner } from '../../core/shell/shell-banner';
 import { BACKGROUND_JOBS } from '../../core/shell/shell-sources';
 import { ShortcutsDialog } from '../../core/shell/shortcuts-dialog';
+import { ProblemBlock } from '../../shared/ui/feedback/problem-block';
 import { Icon } from '../../shared/ui/icon/icon';
 import {
   LIBRARY_BAR,
@@ -21,6 +21,7 @@ import {
   PRINTING_STATUS,
   STATUS_EXAMPLES,
 } from './shell-patterns-data';
+import { SurfacePreview, previewOf } from './surface-preview';
 
 /** Every state of the shared shell pieces, to compare with the design boards. Development only. */
 @Component({
@@ -29,14 +30,13 @@ import {
     AlertsBell,
     BottomTabs,
     Header,
-    HeaderMenu,
     Icon,
     MissingPage,
-    PageBanner,
-    PageProblem,
     PhoneTopBar,
     PlanOutdated,
-    ShortcutsDialog,
+    ProblemBlock,
+    ShellBanner,
+    SurfacePreview,
   ],
   templateUrl: './shell-patterns.html',
   providers: [
@@ -52,6 +52,14 @@ import {
   ],
 })
 export class ShellPatterns {
+  protected readonly headerMenu = previewOf((surfaces) =>
+    surfaces.open(HeaderMenu, { kind: 'menu', title: 'More' }),
+  );
+
+  protected readonly shortcuts = previewOf((surfaces) =>
+    surfaces.open(ShortcutsDialog, { kind: 'dialog', title: 'Keyboard shortcuts' }),
+  );
+
   protected readonly printing = PRINTING_STATUS;
 
   protected readonly statuses = STATUS_EXAMPLES.map((example) => ({

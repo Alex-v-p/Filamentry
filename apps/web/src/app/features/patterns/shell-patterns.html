@@ -61,7 +61,7 @@
   <section class="col g16">
     <h2 class="t2">P15.5 and P9.10. Header menu while a job runs</h2>
 
-    <app-header-menu class="w-[260px]" />
+    <app-surface-preview class="w-[260px]" [preview]="headerMenu" />
   </section>
 
   <section class="col g16">
@@ -83,23 +83,25 @@
   <section class="col g16">
     <h2 class="t2">P10 and P11. Page-level problems</h2>
 
-    <app-page-banner connection="offline" [loadedAt]="loadedAt" [nowMs]="now" />
+    <app-shell-banner connection="offline" [loadedAt]="loadedAt" [nowMs]="now" />
 
-    <app-page-banner connection="back" [nowMs]="now" />
+    <app-shell-banner connection="back" [nowMs]="now" />
 
-    <app-page-banner connection="online" [notPrivate]="true" [nowMs]="now" />
+    <app-shell-banner connection="online" [notPrivate]="true" [nowMs]="now" />
 
-    <app-page-problem
+    <app-problem-block
+      class="panel p-6"
       icon="nolink"
       heading="Can’t reach Filamentry"
       text="Check that the computer it runs on is switched on, and that you’re on your home network."
     >
       <button type="button" class="btn pri">Try again</button>
-    </app-page-problem>
+    </app-problem-block>
 
     <app-missing-page />
 
-    <app-page-problem
+    <app-problem-block
+      class="panel p-6"
       icon="lock"
       heading="Use the secure address"
       text="You opened Filamentry with http. Your sign-in can’t be kept safely this way, so signing in is off."
@@ -107,7 +109,7 @@
       <button type="button" class="btn pri">Open the https address</button>
 
       <button type="button" class="btn quiet">How to set this up</button>
-    </app-page-problem>
+    </app-problem-block>
 
     <app-plan-outdated change="Black B has 155 g now." />
   </section>
@@ -115,10 +117,6 @@
   <section class="col g16">
     <h2 class="t2">P14. Keyboard shortcuts</h2>
 
-    <div class="dialog !w-[680px]">
-      <h2 class="t2">Keyboard shortcuts</h2>
-
-      <app-shortcuts-dialog />
-    </div>
+    <app-surface-preview class="max-w-[680px]" [preview]="shortcuts" />
   </section>
 </main>

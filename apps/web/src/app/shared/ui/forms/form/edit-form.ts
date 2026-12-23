@@ -3,6 +3,7 @@ import { form } from '@angular/forms/signals';
 
 import { ApiProblem } from '../../../../core/api/problem';
 import { ServerClock } from '../../../../core/format/server-clock';
+import { UnsavedChanges } from '../../surface';
 import {
   ConflictQuestion,
   CurrentRecord,
@@ -16,12 +17,12 @@ import {
   isNewerVersion,
   isSame,
   isSameRecord,
+  joinNouns,
   keysOf,
   pickConflicting,
   trimmedValues,
 } from './merge';
 import { SaveAttempt, SaveRun } from './save-run';
-import { UnsavedChanges } from './unsaved-changes';
 
 interface OpenQuestion<Model> extends ConflictQuestion<Model> {
   /** What was in the fields: typing again takes the question back. */
@@ -43,7 +44,7 @@ const SLOW_AFTER_MS = 10_000;
 export function createEditForm<Model extends object, Saved = unknown>(
   options: EditFormOptions<Model, Saved>,
 ) {
-  const { id, subject = '' } = options;
+  const { id, subject = '', whatStays } = options;
   const keys = keysOf(options.fields);
   const drafts = inject(FormDrafts);
   const serverClock = inject(ServerClock);
@@ -80,6 +81,20 @@ export function createEditForm<Model extends object, Saved = unknown>(
   const trimmed = computed(() => trimmedValues(options.fields, model()));
 
   const changed = computed(() => changedKeys().length > 0);
+
+  const changedNouns = computed(() => changedKeys().map((key) => options.fields[key].noun));
+
+  /** "You changed the name and the weight of Black E." */
+  const unsavedSentence = computed(() => {
+    if (!changed()) {
+      return null;
+    }
+
+    const about = subject ? ` of ${subject}` : '';
+    const sentence = `You changed ${joinNouns(changedNouns())}${about}.`;
+
+    return whatStays ? `${sentence} ${whatStays}` : sentence;
+  });
 
   const changedElsewhere = computed<ConflictQuestion<Model> | null>(() => {
     const current = newer();
@@ -285,7 +300,7 @@ export function createEditForm<Model extends object, Saved = unknown>(
 
     /** Different from what was loaded; putting the old value back means nothing changed. */
     changed,
-    changedNouns: computed(() => changedKeys().map((key) => options.fields[key].noun)),
+    changedNouns,
 
     attempts: attempts.asReadonly(),
     mistakes: formMistakes(fields, options.fields),
@@ -369,7 +384,13 @@ export function createEditForm<Model extends object, Saved = unknown>(
     focusLastField: () => lastField?.focus(),
   };
 
-  inject(DestroyRef).onDestroy(inject(UnsavedChanges).register(editForm));
+  const unregister = inject(UnsavedChanges).register({
+    sentence: unsavedSentence,
+    lastField: () => lastField,
+    discard: editForm.discard,
+  });
+
+  inject(DestroyRef).onDestroy(unregister);
 
   return editForm;
 }

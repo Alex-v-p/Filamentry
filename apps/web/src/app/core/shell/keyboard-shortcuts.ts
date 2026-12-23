@@ -2,10 +2,10 @@ import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, inject } from '@angular/core';
 import { Router } from '@angular/router';
 
+import { SURFACE_OPENER } from './shell-sources';
 import { ShellSearch } from './shell-search';
 import { ShortcutsDialog } from './shortcuts-dialog';
 import { ShortcutsSetting } from './shortcuts-setting';
-import { SurfaceHost } from './surface-host';
 
 const SECOND_KEY_MS = 1000;
 
@@ -32,7 +32,7 @@ export class KeyboardShortcuts {
 
   private readonly setting = inject(ShortcutsSetting);
 
-  private readonly surfaces = inject(SurfaceHost);
+  private readonly surfaces = inject(SURFACE_OPENER);
 
   private secondKeyTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -57,7 +57,7 @@ export class KeyboardShortcuts {
       kind: 'dialog',
       title: 'Keyboard shortcuts',
       width: 680,
-      origin: origin ?? (this.document.activeElement as HTMLElement | null) ?? undefined,
+      origin,
     });
   }
 

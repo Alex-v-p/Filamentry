@@ -1,4 +1,4 @@
-import { Component, input } from '@angular/core';
+import { Component, booleanAttribute, computed, input } from '@angular/core';
 
 import { Icon } from '../icon/icon';
 import { IconName } from '../icon/icons';
@@ -16,9 +16,9 @@ export type BannerKind = 'warn' | 'bad' | 'none';
   host: { class: 'block' },
   template: `
     <div
-      class="banner px-4 sm:px-6 lg:px-10"
+      class="banner px-4 sm:px-6 lg:px-[max(40px,calc((100%-1360px)/2))]"
       [class]="kind()"
-      [attr.role]="kind() === 'bad' ? 'alert' : 'status'"
+      [attr.role]="role()"
     >
       <app-icon [name]="icon()" />
 
@@ -34,4 +34,15 @@ export class PageBanner {
   readonly kind = input.required<BannerKind>();
 
   readonly icon = input.required<IconName>();
+
+  /** The content has its own live region, because a part of it keeps changing. */
+  readonly announcesItself = input(false, { transform: booleanAttribute });
+
+  protected readonly role = computed(() => {
+    if (this.announcesItself()) {
+      return null;
+    }
+
+    return this.kind() === 'bad' ? 'alert' : 'status';
+  });
 }

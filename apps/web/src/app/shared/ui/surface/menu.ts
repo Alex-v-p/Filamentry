@@ -182,6 +182,9 @@ export class Menu {
   private enterStep(step: MenuStep, from: number): void {
     const isContent = 'content' in step;
 
+    // An action of a tick step can open another step: its failures are reported in a toast then.
+    this.openStep()?.ticks?.leave();
+
     this.openStep.set({
       title: step.title,
       ticks: isContent ? null : enterTicks(step, (failure) => this.reportLateFailure(failure)),

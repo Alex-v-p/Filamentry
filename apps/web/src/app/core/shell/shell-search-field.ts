@@ -14,7 +14,7 @@ import { Viewport } from './viewport';
 
 /** "Search or ask". Its text and what Enter does come from `ShellSearch`. */
 @Component({
-  selector: 'app-search-field',
+  selector: 'app-shell-search-field',
   imports: [Icon],
   template: `
     <label class="search">
@@ -50,7 +50,7 @@ import { Viewport } from './viewport';
   `,
   host: { class: 'block min-w-0' },
 })
-export class SearchField {
+export class ShellSearchField {
   /** The narrowest desktop header has no room for the long placeholder. */
   readonly short = input(false);
 

@@ -14,35 +14,19 @@ import {
   FilamentColour,
   HoursField,
   HoursRow,
-  PickList,
   StepperField,
   TimeField,
   dayAndTimeRules,
 } from '../../shared/ui/forms';
 import { DateCalendar, DateCalendarData } from '../../shared/ui/forms/pickers/date-calendar';
 import { DateRangePanel, DateRangePanelData } from '../../shared/ui/forms/pickers/date-range-panel';
-import { timeListData } from '../../shared/ui/forms/pickers/time-list';
-import { PatternsBlock, PatternsSurface, PatternsTyped } from './forms-patterns-block';
+import { openTimeList } from '../../shared/ui/forms/pickers/time-list';
+import { PatternsBlock, PatternsTyped } from './forms-patterns-block';
+import { SurfacePreview, previewOf } from './surface-preview';
 
 const TODAY = '2026-01-15';
 
 const nothing = () => undefined;
-
-/** The preview shows both themes at once, so these repeat the theme tokens as values. */
-const LIGHT_PREVIEW = {
-  background: '#F3F4F2',
-  '--surface': '#FFFFFF',
-  '--ground': '#F3F4F2',
-  '--line-strong': '#767D78',
-  '--fil-ring': '#767D78',
-};
-const DARK_PREVIEW = {
-  background: '#161917',
-  '--surface': '#1F2321',
-  '--ground': '#161917',
-  '--line-strong': '#7B847E',
-  '--fil-ring': '#A9B1AB',
-};
 
 /** Board P6: date, date range, time, hours, duration, colour. */
 @Component({
@@ -55,16 +39,16 @@ const DARK_PREVIEW = {
     DurationField,
     HoursField,
     PatternsBlock,
-    PatternsSurface,
     PatternsTyped,
     SpoolGlyph,
     StepperField,
+    SurfacePreview,
     TimeField,
   ],
   templateUrl: './forms-patterns-pickers.html',
 })
 export class FormsPatternsPickers {
-  protected readonly previews = [LIGHT_PREVIEW, DARK_PREVIEW];
+  protected readonly themes = ['light', 'dark'];
 
   protected readonly deadline = signal<string | null>('2026-01-19');
 
@@ -94,34 +78,39 @@ export class FormsPatternsPickers {
 
   protected readonly count = () => of(4);
 
-  protected readonly calendar = DateCalendar;
+  protected readonly calendar = previewOf((surfaces) =>
+    surfaces.open<DateCalendar, DateCalendarData>(DateCalendar, {
+      kind: 'popover',
+      title: 'Ready by',
+      data: {
+        rules: { today: TODAY, earliest: TODAY },
+        selected: '2026-01-19',
+        typeInstead: nothing,
+      },
+    }),
+  );
 
-  protected readonly calendarData: DateCalendarData = {
-    rules: { today: TODAY, earliest: TODAY },
-    selected: '2026-01-19',
-    choose: nothing,
-    typeInstead: nothing,
-  };
+  protected readonly rangePanel = previewOf((surfaces) =>
+    surfaces.open<DateRangePanel, DateRangePanelData>(DateRangePanel, {
+      kind: 'popover',
+      title: 'Printed between',
+      data: {
+        rules: { today: TODAY, earliest: '2021-01-15' },
+        range: { from: '2026-01-05', to: '2026-01-14' },
+        noun: ['print', 'prints'],
+        count: this.count,
+      },
+    }),
+  );
 
-  protected readonly rangePanel = DateRangePanel;
-
-  protected readonly rangeData: DateRangePanelData = {
-    rules: { today: TODAY, earliest: '2021-01-15' },
-    range: { from: '2026-01-05', to: '2026-01-14' },
-    noun: ['print', 'prints'],
-    count: this.count,
-    apply: nothing,
-  };
-
-  protected readonly timeList = PickList;
-
-  protected readonly timeData = timeListData({
-    label: 'From',
-    selected: '18:15',
-    now: '18:16',
-    isEnd: false,
-    choose: nothing,
-    typeInstead: nothing,
-    leave: nothing,
-  });
+  protected readonly timeList = previewOf((surfaces) =>
+    openTimeList(surfaces, {
+      label: 'From',
+      origin: null as unknown as HTMLElement,
+      selected: '18:15',
+      now: '18:16',
+      isEnd: false,
+      typeInstead: nothing,
+    }),
+  );
 }

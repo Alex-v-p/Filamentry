@@ -342,7 +342,10 @@ export class Surfaces implements SurfaceOpener {
   private markOrigin(entry: Entry, isOpen: boolean): void {
     const { origin, surface } = entry;
 
-    if (origin && ['menu', 'popover', 'list'].includes(surface.kind)) {
+    // The box around a field is no control: the input inside it says whether its list is open.
+    const isControl = !!origin?.matches('button, a, input, [role]');
+
+    if (origin && isControl && ['menu', 'popover', 'list'].includes(surface.kind)) {
       origin.setAttribute('aria-expanded', String(isOpen));
     }
   }
@@ -371,9 +374,8 @@ function canLieOn(
     return isForm;
   }
 
+  const belongsToField = options.kind === 'list' || !!options.belongsToField;
   const holdsOrigin = !!origin && below.overlayRef.overlayElement.contains(origin);
 
-  return (
-    options.kind === 'list' && holdsOrigin && (isForm || !!origin.closest(`[${HOLDS_FIELDS}]`))
-  );
+  return belongsToField && holdsOrigin && (isForm || !!origin.closest(`[${HOLDS_FIELDS}]`));
 }

@@ -1,6 +1,7 @@
 /** One lazy route file per destination; later slices fill them. */
 import type { Route, Routes } from '@angular/router';
 
+import { guardPages } from './guard-pages';
 import type { PageInfo } from './page-info';
 
 const missingPage = () => import('./missing-page').then((module) => module.MissingPage);
@@ -22,7 +23,7 @@ function destination(
       const routes = await load();
 
       return routes.length > 0
-        ? routes
+        ? guardPages(routes)
         : [{ ...standIn, data: { built: false }, loadComponent: missingPage }];
     },
   };

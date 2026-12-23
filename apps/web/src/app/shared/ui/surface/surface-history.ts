@@ -1,6 +1,7 @@
 import { Location } from '@angular/common';
 import { Injectable, inject } from '@angular/core';
 import {
+  GuardsCheckEnd,
   NavigationCancel,
   NavigationEnd,
   NavigationError,
@@ -9,8 +10,14 @@ import {
   Router,
 } from '@angular/router';
 
-/** Which entry of the browser history belongs to an open surface; 1 is the lowest. */
+/** Which entry of the browser history belongs to an open surface or a held step; 1 is the lowest. */
 const DEPTH_KEY = 'surfaceDepth';
+
+/**
+ * Angular's number of the page in the history, which it uses to return after a refused Back
+ * (`canceledNavigationResolution: 'computed'`). Our entries copy the number of their page.
+ */
+const PAGE_NUMBER_KEY = 'ɵrouterPageId';
 
 /** A browser that never reports the step back must not keep a surface from settling. */
 const STEP_BACK_LIMIT_MS = 1_000;
@@ -20,11 +27,16 @@ export interface HistoryEntry {
   address: Readonly<Record<string, string>> | null;
 }
 
+const NO_ADDRESS: HistoryEntry = { address: null };
+
 /**
  * Gives open surfaces an entry in the browser history, so that Back closes the surface instead of
- * leaving the page. The entries follow the surfaces: `follow` says which ones are wanted, and the
- * browser history is brought in line a moment later. That moment lets one surface take over the
- * entry of another, and a link inside a surface replace the entry instead of racing with it.
+ * leaving the page. Something in the page itself can `hold` an entry too, such as selecting on a
+ * phone; it lies under the surfaces.
+ *
+ * The entries follow the surfaces: `follow` says which ones are wanted, and the browser history is
+ * brought in line a moment later. That moment lets one surface take over the entry of another, and
+ * a link inside a surface replace the entry instead of racing with it.
  */
 @Injectable({ providedIn: 'root' })
 export class SurfaceHistory {
@@ -32,7 +44,10 @@ export class SurfaceHistory {
 
   private readonly router = inject(Router);
 
-  private wanted: readonly HistoryEntry[] = [];
+  /** What Back ends in the page itself, the latest last. */
+  private held: readonly (() => void)[] = [];
+
+  private surfaces: readonly HistoryEntry[] = [];
 
   /** How many entries the browser has for surfaces now. */
   private present = 0;
@@ -51,7 +66,7 @@ export class SurfaceHistory {
 
   private waiting: (() => void)[] = [];
 
-  private onBack: () => void = () => undefined;
+  private closeTopSurface: () => void = () => undefined;
 
   constructor() {
     this.location.subscribe(() => this.browserMoved());
@@ -59,6 +74,8 @@ export class SurfaceHistory {
     this.router.events.subscribe((event) => {
       if (event instanceof NavigationStart) {
         this.letNavigationReplaceEntry(event);
+      } else if (event instanceof GuardsCheckEnd && event.shouldActivate) {
+        this.numberReplacedEntry();
       } else if (event instanceof NavigationEnd) {
         this.takenByNavigation = 0;
         this.alignSoon();
@@ -76,12 +93,23 @@ export class SurfaceHistory {
 
   /** Called when the person goes back while a surface is open. */
   whenBack(callback: () => void): void {
-    this.onBack = callback;
+    this.closeTopSurface = callback;
   }
 
   follow(entries: readonly HistoryEntry[]): void {
-    this.wanted = entries;
+    this.surfaces = entries;
     this.alignSoon();
+  }
+
+  /**
+   * Lets Back call `onBack` once instead of leaving the page. The returned function gives the entry
+   * up, for when it ended in another way.
+   */
+  hold(onBack: () => void): () => void {
+    this.held = [...this.held, onBack];
+    this.alignSoon();
+
+    return () => this.release(onBack);
   }
 
   /** Resolves when the history matches the open surfaces, so that navigating is safe. */
@@ -91,6 +119,27 @@ export class SurfaceHistory {
     }
 
     return new Promise((resolve) => this.waiting.push(resolve));
+  }
+
+  private get wanted(): readonly HistoryEntry[] {
+    return [...this.held.map(() => NO_ADDRESS), ...this.surfaces];
+  }
+
+  private release(onBack: () => void): void {
+    this.held = this.held.filter((other) => other !== onBack);
+    this.alignSoon();
+  }
+
+  private goBack(): void {
+    const onBack = this.held.at(-1);
+
+    if (this.surfaces.length || !onBack) {
+      this.closeTopSurface();
+      return;
+    }
+
+    this.release(onBack);
+    onBack();
   }
 
   private isAligned(): boolean {
@@ -198,7 +247,7 @@ export class SurfaceHistory {
     this.present = isSamePage ? depth : 0;
 
     if (isSamePage) {
-      this.onBack();
+      this.goBack();
       this.alignSoon();
     }
   }
@@ -216,6 +265,22 @@ export class SurfaceHistory {
     this.present = 0;
   }
 
+  /**
+   * The new page takes the place of our entry, which has the number of the page below it. With the
+   * same number twice the router could not tell the two apart when Back is refused.
+   */
+  private numberReplacedEntry(): void {
+    const state = this.location.getState() as Record<string, unknown> | null;
+    const number = state?.[PAGE_NUMBER_KEY];
+
+    if (this.takenByNavigation > 0 && typeof number === 'number') {
+      this.location.replaceState(this.location.path(true), '', {
+        ...state,
+        [PAGE_NUMBER_KEY]: number + this.takenByNavigation,
+      });
+    }
+  }
+
   private depthInBrowser(): number {
     const state = this.location.getState() as Record<string, unknown> | null;
     const depth = state?.[DEPTH_KEY];
@@ -230,7 +295,7 @@ export class SurfaceHistory {
   private urlOf(entry: HistoryEntry): string {
     if (!entry.address) {
       // A pick list on top of a drawer keeps the drawer's address.
-      const lower = this.wanted.slice(0, this.wanted.indexOf(entry));
+      const lower = this.surfaces.slice(0, Math.max(0, this.surfaces.indexOf(entry)));
       const below = lower.filter((other) => other.address).at(-1);
 
       return below ? this.urlOf(below) : this.pageUrl;

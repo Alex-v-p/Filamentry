@@ -12,7 +12,8 @@ import {
 import { ConflictDialog, ConflictDialogData } from '../../shared/ui/forms/form/conflict-dialog';
 import { ConflictQuestion } from '../../shared/ui/forms/form/edit-form-types';
 import { Icon } from '../../shared/ui/icon/icon';
-import { PatternsBlock, PatternsSurface } from './forms-patterns-block';
+import { PatternsBlock } from './forms-patterns-block';
+import { SurfacePreview, previewOf } from './surface-preview';
 
 const CHANGED_AT = '2026-01-15T17:14:00Z';
 
@@ -79,8 +80,8 @@ function frozenForm(question: ConflictQuestion<never>): AnyEditForm {
     ConflictValues,
     Icon,
     PatternsBlock,
-    PatternsSurface,
     RecordGone,
+    SurfacePreview,
     TextField,
   ],
   templateUrl: './forms-patterns-conflicts.html',
@@ -88,12 +89,11 @@ function frozenForm(question: ConflictQuestion<never>): AnyEditForm {
 export class FormsPatternsConflicts {
   protected readonly nameForm = frozenForm(NAME_QUESTION);
 
-  protected readonly dialog = ConflictDialog;
-
-  protected readonly dialogData: ConflictDialogData = {
-    title: 'These hours changed on another device',
-    what: 'The hours',
-    form: frozenForm(HOURS_QUESTION),
-    cancel: () => undefined,
-  };
+  protected readonly dialog = previewOf((surfaces) =>
+    surfaces.open<ConflictDialog, ConflictDialogData>(ConflictDialog, {
+      kind: 'dialog',
+      title: 'These hours changed on another device',
+      data: { what: 'The hours', form: frozenForm(HOURS_QUESTION) },
+    }),
+  );
 }

@@ -38,7 +38,7 @@ import {
   modelMenu,
 } from './surfaces-patterns-data';
 import { WHEN_MENU } from './surfaces-patterns-dates';
-import { SurfacePreview, previewOf } from './surfaces-patterns-preview';
+import { SurfacePreview, previewOf } from './surface-preview';
 import { SurfacesPatternsToasts } from './surfaces-patterns-toasts';
 
 const NOWHERE = null as unknown as HTMLElement;

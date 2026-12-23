@@ -1,16 +1,17 @@
 import { Component, computed, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
+import { ProblemBlock } from '../../shared/ui/feedback/problem-block';
 import { PageChrome } from './page-chrome';
-import { PageProblem } from './page-problem';
 import { Viewport } from './viewport';
 
 /** Board P10.8. Also stands in, with other words, for destinations that are not built yet. */
 @Component({
   selector: 'app-missing-page',
-  imports: [PageProblem, RouterLink],
+  imports: [ProblemBlock, RouterLink],
   template: `
-    <app-page-problem
+    <app-problem-block
+      class="panel p-6"
       icon="q"
       [heading]="isNotBuilt() ? 'This page isn’t built yet.' : 'We can’t find this page'"
       [text]="isNotBuilt() ? undefined : 'It may have been deleted, or the link is wrong.'"
@@ -19,7 +20,7 @@ import { Viewport } from './viewport';
       <a class="btn pri" routerLink="/">Go to Library</a>
 
       <a class="btn" routerLink="/activity">Open Activity</a>
-    </app-page-problem>
+    </app-problem-block>
   `,
   host: { class: 'block' },
 })

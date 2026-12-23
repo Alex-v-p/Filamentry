@@ -13,7 +13,7 @@ import { ALREADY_ADDED } from './save-run';
   host: { class: 'block' },
   template: `
     <div #note class="note bad" tabindex="-1" role="alert">
-      <app-icon class="mt-0.5 text-bad" name="warn" />
+      <app-icon name="warn" />
 
       <div>
         <p class="b">{{ title() }}</p>
@@ -75,7 +75,7 @@ export class MistakeSummary {
   template: `
     @if (form().problem(); as problem) {
       <div class="note bad">
-        <app-icon class="mt-0.5 text-bad" name="warn" />
+        <app-icon name="warn" />
 
         <div class="grow">
           <p class="b">{{ what() }} {{ wasAdded() ? 'was already added' : 'isn’t saved' }}</p>

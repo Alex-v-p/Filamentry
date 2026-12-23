@@ -5,8 +5,8 @@ import { FieldBase } from './field-base';
 import { ErrorText } from './field-frame';
 
 /**
- * On or off (P1, P7.11). On a phone the switch can be tapped in 44 px, without looking bigger. With `saveStatus` it is a switch that saves at once: see
- * `createImmediateSave`.
+ * On or off (P1, P7.11). On a phone the switch can be tapped in 44 px, without looking bigger. With
+ * `saveStatus` it is a switch that saves at once: see `createImmediateSave`.
  */
 @Component({
   selector: 'app-switch-field',
@@ -27,14 +27,6 @@ import { ErrorText } from './field-frame';
           class="switch max-md:before:absolute max-md:before:-inset-x-px max-md:before:-inset-y-2.5"
           role="switch"
           [id]="id"
-          [class]="
-            isLocked()
-              ? 'cursor-not-allowed border-line bg-hover'
-              : checked()
-                ? ''
-                : 'hover:border-ink hover:bg-hover active:translate-y-px active:bg-selected'
-          "
-          [class.opacity-70]="saveStatus() === 'saving'"
           [attr.aria-checked]="checked()"
           [attr.aria-labelledby]="id + '-label'"
           [attr.aria-busy]="saveStatus() === 'saving' || null"

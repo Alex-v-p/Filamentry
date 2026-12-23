@@ -1,9 +1,11 @@
 import { TestBed } from '@angular/core/testing';
 
+import { UnsavedChanges } from '../../shared/ui/surface';
+import { Toasts } from '../../shared/ui/toast';
 import { SessionStore } from '../auth/session-store';
 import { alertBadge } from './alerts-bell';
 import { jobLine } from './job-line';
-import { bannerFor } from './page-banner';
+import { bannerFor } from './shell-banner';
 import { SignOut } from './sign-out';
 
 describe('alertBadge', () => {
@@ -34,27 +36,36 @@ describe('jobLine', () => {
 
 describe('SignOut', () => {
   const session = { signOut: vi.fn() };
+  const toasts = { error: vi.fn() };
+  const unsaved = { confirmLeaving: vi.fn() };
 
   beforeEach(() => {
     session.signOut.mockReset();
-    TestBed.configureTestingModule({ providers: [{ provide: SessionStore, useValue: session }] });
+    toasts.error.mockReset();
+    unsaved.confirmLeaving.mockResolvedValue(true);
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: SessionStore, useValue: session },
+        { provide: Toasts, useValue: toasts },
+        { provide: UnsavedChanges, useValue: unsaved },
+      ],
+    });
   });
 
   it('stays signed in when a page with changes says so', async () => {
-    const signOut = TestBed.inject(SignOut);
-
-    signOut.askFirst(() => Promise.resolve(false));
-    await signOut.run();
+    unsaved.confirmLeaving.mockResolvedValue(false);
+    await TestBed.inject(SignOut).run();
 
     expect(session.signOut).not.toHaveBeenCalled();
   });
 
-  it('reports a sign-out without an answer', async () => {
-    const signOut = TestBed.inject(SignOut);
-
+  it('reports a sign-out without an answer, and tries again from the toast', async () => {
     session.signOut.mockRejectedValue(new Error('unreachable'));
-    await signOut.run();
+    await TestBed.inject(SignOut).run();
 
-    expect(signOut.failed()).toBe(true);
+    expect(toasts.error).toHaveBeenCalledOnce();
+
+    toasts.error.mock.calls[0][1].action.run();
+    await vi.waitFor(() => expect(session.signOut).toHaveBeenCalledTimes(2));
   });
 });

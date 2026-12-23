@@ -25,6 +25,8 @@
       <p class="err-t" role="alert">{{ message }}</p>
     }
 
-    <button type="submit" class="btn pri" [attr.aria-busy]="busy() || null">Finish setup</button>
+    <button appButton type="submit" kind="primary" [busy]="busy()" [busyText]="null">
+      Finish setup
+    </button>
   </form>
 </main>

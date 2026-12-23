@@ -1,5 +1,7 @@
 import { Component, ElementRef, computed, inject, input, output, signal } from '@angular/core';
 
+import { SuggestedTag } from '../button/chip';
+
 export interface ListedTag {
   name: string;
   /** Proposed by AI or a rule and not accepted yet. */
@@ -15,16 +17,16 @@ export interface SuggestedTagChoice {
 /** Tags that wrap; after 8 comes "4 more", which opens them in place. */
 @Component({
   selector: 'app-tag-list',
+  imports: [SuggestedTag],
   host: { class: 'row g6 wrap', tabindex: '-1' },
   template: `
     @for (tag of shown(); track tag.name) {
       @if (tag.isSuggested) {
         <button
-          #trigger
-          type="button"
-          class="tag sug h-auto min-h-7 max-w-full py-0.5 wrap-anywhere whitespace-normal max-md:min-h-11"
+          appSuggestedTag
+          class="h-auto min-h-7 max-w-full py-0.5 wrap-anywhere whitespace-normal max-md:min-h-11"
           aria-haspopup="dialog"
-          (click)="suggestion.emit({ tag: tag.name, origin: trigger })"
+          (click)="suggestion.emit({ tag: tag.name, origin: $any($event.currentTarget) })"
         >
           {{ tag.name }}
 

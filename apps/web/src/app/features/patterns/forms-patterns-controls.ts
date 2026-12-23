@@ -9,7 +9,6 @@ import {
   Choice,
   ErrorText,
   GramsField,
-  PickOption,
   RadioField,
   SearchField,
   SegmentedField,
@@ -19,6 +18,7 @@ import {
   TextAreaField,
   TextField,
 } from '../../shared/ui/forms';
+import { PickOption } from '../../shared/ui/surface';
 import { Icon } from '../../shared/ui/icon/icon';
 
 /** Board P1: 20 controls in every state. */

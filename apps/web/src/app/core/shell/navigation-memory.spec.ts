@@ -76,6 +76,23 @@ describe('NavigationMemory', () => {
     expect(scrollY).toBe(700);
   });
 
+  it('keeps the place of a page that was left again before it had loaded', async () => {
+    scrollY = 640;
+    await router.navigateByUrl('/planner');
+    // The page is still short, so scrolling back to its place doesn't work yet.
+    vi.mocked(window.scrollTo).mockImplementation(() => undefined);
+    scrollY = 0;
+    await travel((location) => location.back());
+    await travel((location) => location.forward());
+
+    vi.mocked(window.scrollTo).mockImplementation(((_: number, top: number) => {
+      scrollY = top;
+    }) as typeof window.scrollTo);
+    await travel((location) => location.back());
+
+    expect(scrollY).toBe(640);
+  });
+
   it('puts the focus back on the item you came from, or else on the title', async () => {
     const page = document.body.appendChild(document.createElement('main'));
 

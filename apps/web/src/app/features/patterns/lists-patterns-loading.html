@@ -61,11 +61,8 @@
     explains="From the first moment for saving, after 300 ms for the rest. The button keeps its width."
   >
     <div class="row g12">
-      <button type="button" class="btn pri is-busy" aria-busy="true" aria-disabled="true">
-        <span class="spin" aria-hidden="true"></span>
-        Saving
-      </button>
-      <button type="button" class="btn" disabled>Cancel</button>
+      <button appButton kind="primary" [saving]="true">Save</button>
+      <button appButton [unavailable]="true">Cancel</button>
     </div>
   </app-pattern-cell>
 
