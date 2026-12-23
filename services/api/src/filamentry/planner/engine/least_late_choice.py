@@ -56,6 +56,7 @@ def least_late_choice(
             choice, schedule = _schedule_choice(
                 prepared, planned, choice, frozenset(optional), together, meter
             )
+            choice, schedule = _unless_later_than_alone(prepared, planned, choice, schedule, meter)
 
             if schedule is not None:
                 settle(selection, optional, short_before, choice)
@@ -121,6 +122,33 @@ def _schedule_choice(
         return choice, None
 
     return OptionalRuns(choice.run_ids, late, proven=False), schedule
+
+
+def _unless_later_than_alone(
+    prepared: Prepared,
+    planned: set[str],
+    choice: OptionalRuns,
+    schedule: Schedule | None,
+    meter: Meter,
+) -> tuple[OptionalRuns, Schedule | None]:
+    """The needed runs alone instead, when a full search for those is less late.
+
+    On a large plan the short searches only give a rough figure per choice, so a choice with
+    optional runs can win while it makes the needed ones later. The search here has a budget of
+    its own, also when no optional run was chosen: the others may have left too little to it.
+    """
+    late = None if schedule is None else _lateness(schedule).seconds
+
+    if choice.proven or not late or place_blockers(prepared, planned):
+        return choice, schedule
+
+    alone = attempt(prepared, planned, meter.aside(meter.max_steps))
+    late_alone = _lateness(alone).seconds
+
+    if late_alone is None or late_alone >= late:
+        return choice, schedule
+
+    return OptionalRuns(frozenset(), late_alone, proven=False), alone
 
 
 def _with_choice_levels(schedule: Schedule, selection: Selection, choice: OptionalRuns) -> Schedule:
