@@ -3,6 +3,7 @@ import { Injectable, inject, signal, untracked } from '@angular/core';
 import { ApiProblem } from '../../../core/api/problem';
 import { PendingSaves, UnsavedThing } from '../../../core/saves/pending-saves';
 import { ItemRef, itemKey } from '../../../core/saves/typed-text';
+import { SurfaceRef } from '../surface/surface-types';
 import { Surfaces } from '../surface/surfaces';
 import { GoneItemData, GoneItemDialog } from './gone-item-dialog';
 
@@ -29,8 +30,8 @@ export class GoneItems {
 
   private readonly deleted = new Set<string>();
 
-  /** Asked for and not closed yet: it can wait for the surface in its way. */
-  private readonly asked = new Set<string>();
+  /** The dialog asked for per record: it can still be waiting for the surface in its way. */
+  private readonly dialogs = new Map<string, SurfaceRef<void>>();
 
   private readonly shown = signal<ReadonlySet<string>>(new Set());
 
@@ -87,15 +88,15 @@ export class GoneItems {
       return false;
     }
 
-    if (!this.asked.has(key)) {
-      this.asked.add(key);
-      void this.open(item, key).then(() => this.asked.delete(key));
+    // One that just closed may still be on its way out, and doesn't count.
+    if (!this.dialogs.get(key)?.isOpen()) {
+      this.dialogs.set(key, this.open(item, key));
     }
 
     return true;
   }
 
-  private async open(item: ItemRef, key: string): Promise<void> {
+  private open(item: ItemRef, key: string): SurfaceRef<void> {
     const showing = (isShowing: boolean) =>
       this.shown.update((keys) => {
         const next = new Set(keys);
@@ -109,10 +110,10 @@ export class GoneItems {
         return next;
       });
 
-    await this.surfaces.open<GoneItemDialog, GoneItemData>(GoneItemDialog, {
+    return this.surfaces.open<GoneItemDialog, GoneItemData>(GoneItemDialog, {
       kind: 'dialog',
       title: `This ${item.noun} isn’t here any more`,
       data: { item, showing },
-    }).closed;
+    });
   }
 }
