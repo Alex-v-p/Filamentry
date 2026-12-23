@@ -21,7 +21,6 @@ logger = logging.getLogger(__name__)
 IDLE_WAIT_S = 1.0
 # A job may take long between two rounds of its lane, for example a large file.
 LANE_MAX_SILENCE_S = 1800
-LOOP_MIN_SILENCE_S = 120
 WATCH_INTERVAL_S = 15
 
 
@@ -35,17 +34,19 @@ def _run_jobs(
     while not stopping.is_set():
         try:
             found_work = run_next_job(factory, registry, lane, stopping.is_set)
-            heartbeat.beat(f"jobs-{lane}", LANE_MAX_SILENCE_S)
         except Exception:
             logger.exception("The job queue is not reachable")
             found_work = False
+
+        # Also after a failure: a beat means "still turning", only a hang stays silent.
+        heartbeat.beat(f"jobs-{lane}", LANE_MAX_SILENCE_S)
 
         if not found_work:
             stopping.wait(IDLE_WAIT_S)
 
 
 def _max_silence_s(task: LoopTask) -> float:
-    return max(LOOP_MIN_SILENCE_S, task.interval_s * 5)
+    return task.interval_s * 2 + task.max_run_s
 
 
 def _run_loop(factory: sessionmaker[Session], task: LoopTask, stopping: threading.Event) -> None:
@@ -62,10 +63,10 @@ def _run_loop(factory: sessionmaker[Session], task: LoopTask, stopping: threadin
                         _repeat_while_locked(factory, task, stopping, connection)
                     finally:
                         connection.execute(text("SELECT pg_advisory_unlock(:key)"), key)
-                else:
-                    heartbeat.beat(f"loop-{task.name}", _max_silence_s(task))
         except Exception:
             logger.exception("Loop %s lost the database", task.name)
+
+        heartbeat.beat(f"loop-{task.name}", _max_silence_s(task))
 
         stopping.wait(max(task.interval_s, 5))
 
@@ -83,9 +84,11 @@ def _repeat_while_locked(
         try:
             with correlation():
                 task.run(factory)
-            heartbeat.beat(f"loop-{task.name}", _max_silence_s(task))
         except Exception:
             logger.exception("Loop %s failed; it runs again", task.name)
+
+        # Also after a failure, for example while the printer is switched off.
+        heartbeat.beat(f"loop-{task.name}", _max_silence_s(task))
 
         stopping.wait(task.interval_s)
 

@@ -124,11 +124,16 @@ type JobHandler = Callable[[JobContext, dict[str, Any]], None]
 
 @dataclass(frozen=True)
 class LoopTask:
-    """Frequent housekeeping, such as reading the printer. One worker at a time runs it."""
+    """Frequent housekeeping, such as reading the printer. One worker at a time runs it.
+
+    A round that takes longer than ``max_run_s`` counts as hung and restarts the worker, so give
+    outside calls a shorter timeout and slow rounds, such as a folder scan, a higher limit.
+    """
 
     name: str
     interval_s: float
     run: Callable[[sessionmaker[Session]], None]
+    max_run_s: float = 120
 
 
 @dataclass

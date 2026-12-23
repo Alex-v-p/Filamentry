@@ -53,9 +53,8 @@ class PlateRequirement:
     unassigned_objects: tuple[str, ...]
     # False for a hand-made plate or a file without objects: "contents not set", never "empty".
     contents_known: bool
-    # Contains a revision that is no longer in use. Not plannable unless the owner allows it.
+    # Contains a revision that is no longer in use. A project can still allow it (planner).
     holds_older_version: bool
-    older_version_allowed: bool
     slicer_plate_id: str  # as the slicer wrote it, leading zeros included
     name: str
     channels: tuple[ChannelRequirement, ...]
