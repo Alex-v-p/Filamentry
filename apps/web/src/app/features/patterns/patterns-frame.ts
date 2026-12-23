@@ -22,6 +22,10 @@ export class PatternsFrame {
   constructor() {
     inject(NavigationMemory).start();
     leaveAfterSignOut();
+
+    // No guard reads the session here, and a tab opened by its address must still know that it is
+    // signed in to notice a later sign-out.
+    void inject(SessionStore).ensureLoaded();
   }
 }
 

@@ -24,7 +24,7 @@ export interface SuggestedTagChoice {
       @if (tag.isSuggested) {
         <button
           appSuggestedTag
-          class="h-auto min-h-7 max-w-full py-0.5 wrap-anywhere hyphens-auto whitespace-normal max-[900px]:min-h-11"
+          class="h-auto min-h-7 max-w-full py-0.5 wrap-anywhere hyphens-auto whitespace-normal max-md:min-h-11"
           aria-haspopup="dialog"
           (click)="suggestion.emit({ tag: tag.name, origin: $any($event.currentTarget) })"
         >
@@ -39,7 +39,7 @@ export interface SuggestedTagChoice {
     }
 
     @if (hidden() > 0) {
-      <button type="button" class="tag border-0 max-[900px]:h-11" (click)="showAll()">
+      <button type="button" class="tag border-0 max-md:h-11" (click)="showAll()">
         {{ hidden() }} more
       </button>
     }

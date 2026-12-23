@@ -1,6 +1,7 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { DOCUMENT, DestroyRef, Injectable, effect, inject, signal, untracked } from '@angular/core';
 
+import { PageHold } from '../../../core/auth/page-hold';
 import { SessionStore } from '../../../core/auth/session-store';
 import { Toast } from './toast-types';
 
@@ -32,6 +33,8 @@ export class ToastQueue {
 
   private readonly session = inject(SessionStore);
 
+  private readonly pageHold = inject(PageHold);
+
   /** The newest success that came while an error or "No answer" was in view. */
   private waiting: WaitingToast | null = null;
 
@@ -53,7 +56,7 @@ export class ToastQueue {
     const followVisibility = () => this.updateTimer();
 
     this.document.addEventListener('visibilitychange', followVisibility);
-    this.forgetAnnouncedWhenSignedOut();
+    this.forgetWhenSignedOut();
 
     inject(DestroyRef).onDestroy(() => {
       this.document.removeEventListener('visibilitychange', followVisibility);
@@ -105,17 +108,28 @@ export class ToastQueue {
   }
 
   /**
-   * What was read out stays in the hidden live region, names of typed things included
+   * Toasts name typed things, and after a sign-out nothing of those may show or be read out
    * (docs/design/D0.md, criterion 50). The session state follows a sign-out in another tab too.
    */
-  private forgetAnnouncedWhenSignedOut(): void {
+  private forgetWhenSignedOut(): void {
     effect(() => {
       const state = this.session.state();
+      // A held page keeps its toasts for the sign-in over it. "Leave without saving" releases it.
+      const isHeld = this.pageHold.isHeld();
 
-      if (state === 'signed_out' || state === 'setup_required') {
-        // An empty announcement, not `clear()`: that leaves one on its way, which is written later.
-        untracked(() => void this.announcer.announce(''));
+      if (state !== 'signed_out' && state !== 'setup_required') {
+        return;
       }
+
+      untracked(() => {
+        if (!isHeld) {
+          this.waiting = null;
+          this.close();
+        }
+
+        // An empty announcement, not `clear()`: that leaves one on its way, which is written later.
+        void this.announcer.announce('');
+      });
     });
   }
 

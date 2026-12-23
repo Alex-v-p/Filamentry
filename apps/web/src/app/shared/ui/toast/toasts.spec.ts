@@ -3,6 +3,7 @@ import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
+import { PageHold } from '../../../core/auth/page-hold';
 import type { SessionState } from '../../../core/auth/session-store';
 import { rememberPlace } from '../surface/focus-return';
 import { TestText, cleanUpPage, openPanes, press, setUpSurfaces } from '../surface/surface-testing';
@@ -354,5 +355,43 @@ describe('after a sign-out', () => {
     vi.advanceTimersByTime(200);
 
     expect(announced()).toBe('');
+  });
+
+  async function setUpSignedIn() {
+    const session = signal<SessionState>('signed_in');
+
+    await setUpSurfaces({ session });
+    vi.useFakeTimers();
+
+    return { session, toasts: TestBed.inject(Toasts) };
+  }
+
+  it('neither the toast in view nor the success behind it shows again', async () => {
+    const { session, toasts } = await setUpSignedIn();
+
+    toasts.noAnswer('No answer about Black E.');
+    toasts.success('Black E added');
+
+    session.set('signed_out');
+
+    expect(shown()).toBe('');
+    vi.advanceTimersByTime(60_000);
+    expect(shown()).toBe('');
+    expect(announced()).toBe('');
+  });
+
+  it('a held page keeps its toasts until what was typed is let go', async () => {
+    const { session, toasts } = await setUpSignedIn();
+    const hold = TestBed.inject(PageHold);
+
+    hold.keepWhen(() => true);
+    hold.holdIfNeeded();
+    toasts.error('Black E isn’t saved.');
+
+    session.set('signed_out');
+    expect(shown()).toBe('Black E isn’t saved.');
+
+    hold.release();
+    expect(shown()).toBe('');
   });
 });
