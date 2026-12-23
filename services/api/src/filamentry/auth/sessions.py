@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from filamentry.auth.contracts import SignedIn
@@ -65,11 +65,21 @@ def use(session: Session, token: str) -> ActiveSession | None:
     if found is None:
         return None
 
-    if now - found.last_seen_at >= min(RENEWAL_STEP, _idle_lifetime() / 10):
-        found.last_seen_at = now
-        found.expires_at = _expiry(found.created_at, now)
+    if now - found.last_seen_at < min(RENEWAL_STEP, _idle_lifetime() / 10):
+        return ActiveSession(id=found.id, expires_at=found.expires_at)
 
-    return ActiveSession(id=found.id, expires_at=found.expires_at)
+    # One conditional statement: another device may have ended this session since it was read.
+    renewed_expiry = session.execute(
+        update(SignInSession)
+        .where(SignInSession.id == found.id, SignInSession.expires_at > now)
+        .values(last_seen_at=now, expires_at=_expiry(found.created_at, now))
+        .returning(SignInSession.expires_at)
+    ).scalar_one_or_none()
+
+    if renewed_expiry is None:
+        return None
+
+    return ActiveSession(id=found.id, expires_at=renewed_expiry)
 
 
 def end(session: Session, token: str) -> bool:

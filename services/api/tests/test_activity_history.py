@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.activity import service
+from filamentry.activity import routes, service
 from filamentry.activity.contracts import APP, OWNER, ActivityEvent, ActivityOutcome
 from filamentry.core.clock import utc_now
 from filamentry.core.correlation import correlation
@@ -109,6 +109,32 @@ def test_one_event_comes_with_its_task(client: TestClient, history: dict[str, An
     assert detail["event"]["id"] == str(history["warned"])
     assert [item["id"] for item in detail["related"]] == [str(history["weighed"])]
     assert client.get(f"/api/v1/activity/{new_id()}").status_code == 404
+
+
+def test_a_cut_off_task_says_how_much_there_is(
+    client: TestClient, history: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(routes, "RELATED_LIMIT", 0)
+
+    detail = client.get(f"/api/v1/activity/{history['warned']}").json()
+
+    assert detail["related"] == []
+    assert detail["related_total"] == 1
+
+
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {"q": "a\x00b"},
+        {"action": "a\x00b"},
+        {"target_type": "x" * 101},
+        {"since": "0001-01-01T00:00:00+14:00"},
+        {"until": "9999-12-31T23:59:59-14:00"},
+        {"offset": str(2**63)},
+    ],
+)
+def test_impossible_filter_values_are_refused(client: TestClient, filters: dict[str, str]) -> None:
+    assert client.get("/api/v1/activity", params=filters).status_code == 422
 
 
 @pytest.mark.parametrize("method", ["post", "put", "patch", "delete"])

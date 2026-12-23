@@ -2,8 +2,9 @@
 
 from datetime import datetime
 from enum import StrEnum
+from typing import Annotated
 
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import AfterValidator, BaseModel, Field, SecretStr
 
 from filamentry.auth.contracts import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH
 
@@ -25,6 +26,20 @@ class SessionState(BaseModel):
     insecure_cookie: bool = False
 
 
+def _require_utf8(value: SecretStr) -> SecretStr:
+    """JSON can carry half a surrogate pair, which cannot be hashed."""
+    try:
+        value.get_secret_value().encode()
+    except UnicodeEncodeError:
+        # "from None": the original error quotes the secret.
+        raise ValueError("Contains a character that is not valid text") from None
+
+    return value
+
+
+Secret = Annotated[SecretStr, AfterValidator(_require_utf8)]
+
+
 def _new_password() -> SecretStr:
     field: SecretStr = Field(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
 
@@ -32,14 +47,14 @@ def _new_password() -> SecretStr:
 
 
 class SetupRequest(BaseModel):
-    setup_token: SecretStr = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
-    password: SecretStr = _new_password()
+    setup_token: Secret = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
+    password: Secret = _new_password()
 
 
 class SignInRequest(BaseModel):
-    password: SecretStr = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
+    password: Secret = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
 
 
 class ChangePasswordRequest(BaseModel):
-    current_password: SecretStr = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
-    new_password: SecretStr = _new_password()
+    current_password: Secret = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
+    new_password: Secret = _new_password()

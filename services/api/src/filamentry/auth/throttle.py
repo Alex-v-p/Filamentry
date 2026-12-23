@@ -107,5 +107,14 @@ def delete_old(session: Session) -> None:
     session.execute(delete(Throttle).where(Throttle.last_failure_at < utc_now() - FORGET_AFTER))
 
 
-def delete_all(session: Session) -> None:
-    session.execute(delete(Throttle))
+def reset_all(session: Session) -> None:
+    """Forgets every failure.
+
+    Takes the global row first, like ``lock``, and so must be called before the credential is
+    locked. That row is emptied rather than deleted: an attempt may be waiting for it.
+    """
+    everyone = _lock_row(session, EVERYONE)
+    everyone.failures = 0
+    everyone.blocked_until = utc_now()
+
+    session.execute(delete(Throttle).where(Throttle.address != EVERYONE))

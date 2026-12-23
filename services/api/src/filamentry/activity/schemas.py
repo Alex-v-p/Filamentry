@@ -33,3 +33,6 @@ class ActivityEventDetail(BaseModel):
     event: ActivityEventOut
     # The other events of the same task, oldest first.
     related: list[ActivityEventOut]
+    # Larger than the length of ``related`` when the list was cut off; the rest is found by
+    # filtering the list on the correlation ID.
+    related_total: int

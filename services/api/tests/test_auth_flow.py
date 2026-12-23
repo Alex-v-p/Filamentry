@@ -1,5 +1,6 @@
 """Setup, sign-in, sessions and revocation over HTTP (A27, A28, A29, T12)."""
 
+import json
 import threading
 from collections.abc import Iterator
 from datetime import timedelta
@@ -12,7 +13,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.models import ActivityRecord
-from filamentry.auth import jobs, reset, secrets_hashing, service
+from filamentry.auth import jobs, reset, secrets_hashing, service, sessions
 from filamentry.auth.dependencies import SESSION_COOKIE
 from filamentry.auth.models import Credential, SignInSession, Throttle
 from filamentry.core.clock import utc_now
@@ -177,12 +178,19 @@ def test_without_a_session_data_is_refused(device: TestClient) -> None:
         ({"Origin": "null"}, "cross_origin"),
         ({"X-CSRF-Token": "wrong"}, "csrf_failed"),
         ({"X-CSRF-Token": ""}, "csrf_failed"),
+        # An empty Origin here means: send the request without that header.
+        ({"Origin": ""}, "cross_origin"),
+        ({"Origin": "", "Sec-Fetch-Site": "cross-site"}, "cross_origin"),
     ],
 )
 def test_a_change_needs_the_own_origin_and_csrf_token(
     device: TestClient, headers: dict[str, str], code: str
 ) -> None:
     _set_up(device)
+
+    if headers.get("Origin") == "":
+        del device.headers["Origin"]
+        headers = {name: value for name, value in headers.items() if name != "Origin"}
 
     answer = device.post("/api/v1/auth/sign-out-everywhere", headers=headers)
 
@@ -398,6 +406,58 @@ def test_use_renews_an_idle_session(device: TestClient, session_factory: Factory
 
     with session_factory() as session:
         assert session.scalars(select(SignInSession.expires_at)).one() > soon
+
+
+def test_renewal_stops_at_the_maximum_age(device: TestClient, session_factory: Factory) -> None:
+    _set_up(device)
+    created_at = utc_now() - sessions.MAX_SESSION_AGE + timedelta(days=1)
+
+    with unit_of_work(session_factory) as session:
+        session.execute(
+            update(SignInSession).values(
+                created_at=created_at, last_seen_at=utc_now() - timedelta(days=1)
+            )
+        )
+
+    assert device.get("/api/v1/activity").status_code == 200
+
+    with session_factory() as session:
+        expires_at = session.scalars(select(SignInSession.expires_at)).one()
+
+    assert expires_at == created_at + sessions.MAX_SESSION_AGE
+
+
+def test_a_cookie_without_secure_is_pointed_out(
+    device: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert device.get("/api/v1/auth/session").json()["insecure_cookie"] is False
+
+    monkeypatch.setenv("FILAMENTRY_SESSION_COOKIE_SECURE", "false")
+    get_settings.cache_clear()
+
+    assert device.get("/api/v1/auth/session").json()["insecure_cookie"] is True
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("sign-in", {"password": "\ud800abcdefghij"}),
+        ("setup", {"setup_token": "\ud800", "password": PASSWORD}),
+        ("setup", {"setup_token": SETUP_CODE, "password": "\ud800abcdefghij"}),
+    ],
+)
+def test_text_that_cannot_be_encoded_is_refused(
+    device: TestClient, path: str, body: dict[str, str]
+) -> None:
+    # json.dumps writes the lone surrogate as an escape, as a hostile client would.
+    answer = device.post(
+        f"/api/v1/auth/{path}",
+        content=json.dumps(body),
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert answer.status_code == 422
+    assert "abcdefghij" not in answer.text
 
 
 def test_the_reset_command_ends_everything(

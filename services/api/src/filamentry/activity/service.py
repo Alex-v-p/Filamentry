@@ -138,6 +138,22 @@ def get_event(session: Session, event_id: UUID) -> ActivityEntry:
     return _entry(row)
 
 
+def _related_conditions(entry: ActivityEntry) -> list[ColumnElement[bool]]:
+    return [
+        ActivityRecord.correlation_id == entry.correlation_id,
+        ActivityRecord.id != entry.id,
+    ]
+
+
+def count_related_events(session: Session, entry: ActivityEntry) -> int:
+    if entry.correlation_id is None:
+        return 0
+
+    return session.execute(
+        select(func.count()).select_from(ActivityRecord).where(*_related_conditions(entry))
+    ).scalar_one()
+
+
 def related_events(session: Session, entry: ActivityEntry, *, limit: int) -> list[ActivityEntry]:
     """The other events of the same logical task, oldest first."""
     if entry.correlation_id is None:
@@ -145,10 +161,7 @@ def related_events(session: Session, entry: ActivityEntry, *, limit: int) -> lis
 
     rows = session.scalars(
         select(ActivityRecord)
-        .where(
-            ActivityRecord.correlation_id == entry.correlation_id,
-            ActivityRecord.id != entry.id,
-        )
+        .where(*_related_conditions(entry))
         .order_by(ActivityRecord.occurred_at, ActivityRecord.id)
         .limit(limit)
     )

@@ -257,13 +257,15 @@ def reset_password(session: Session) -> str | None:
 
     Returns the new setup code, or None when FILAMENTRY_AUTH_SETUP_TOKEN fixes it.
     """
+    # Throttle before credential, the order of every attempt; the other way round deadlocks.
+    throttle.reset_all(session)
+
     credential = _lock_credential(session)
     credential.password_hash = None
     credential.password_set_at = None
     credential.setup_code_hash = None
 
     sessions.end_all(session)
-    throttle.delete_all(session)
     _record(
         session,
         "auth.password_reset",
