@@ -26,6 +26,7 @@ from filamentry.core.jobs import (
     enqueue,
     run_next_job,
 )
+from filamentry.core.outages import CommitUnansweredError
 
 pytestmark = pytest.mark.postgres
 
@@ -152,6 +153,81 @@ def test_a_worker_that_lost_its_job_cannot_disturb_the_new_run(session_factory: 
 
     assert woken_up_too_late == [True]
     assert _load(session_factory, job_id).status == JobStatus.SUCCEEDED
+
+
+def test_a_job_that_was_taken_over_stops_at_its_next_progress(
+    session_factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The handler only reports progress, as during a long read, and never asks the database."""
+    monkeypatch.setattr(jobs, "LEASE_DURATION", timedelta(seconds=1))
+    job_id = _add(session_factory)
+    stopped: list[bool] = []
+
+    def lose_the_lease_and_go_on(context: JobContext, _: dict[str, Any]) -> None:
+        # No renewal can come between: another worker has the job at once.
+        with unit_of_work(session_factory) as session:
+            session.execute(update(Job).values(lease_token=UUID(int=1)))
+
+        deadline = time.monotonic() + PATIENCE_S
+
+        try:
+            while time.monotonic() < deadline:
+                context.report_progress()
+                time.sleep(0.02)
+        except JobCancelled:
+            stopped.append(True)
+            raise
+
+    run_next_job(session_factory, _registry(lose_the_lease_and_go_on))
+
+    assert stopped == [True]
+    # The run of the other worker is left alone.
+    assert _load(session_factory, job_id).status == JobStatus.RUNNING
+
+
+def _lose_the_database(*_: Any, **__: Any) -> None:
+    raise CommitUnansweredError
+
+
+def test_a_short_outage_puts_the_job_back_at_no_cost(session_factory: Factory) -> None:
+    job_id = _add(session_factory)
+    run_next_job(session_factory, _registry(_lose_the_database))
+    job = _load(session_factory, job_id)
+
+    assert (job.status, job.attempts, job.lost_runs) == (JobStatus.QUEUED, 0, 1)
+    assert job.lease_token is None
+    assert job.run_after < utc_now() + jobs.LEASE_DURATION
+
+
+def test_a_longer_outage_leaves_the_job_to_its_lease(
+    session_factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job_id = _add(session_factory)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs, "_requeue", _lose_the_database)
+        run_next_job(session_factory, _registry(_lose_the_database))
+
+    assert _load(session_factory, job_id).status == JobStatus.RUNNING
+
+    _end_lease(session_factory)
+    run_next_job(session_factory, _registry(lambda *_: None))
+    job = _load(session_factory, job_id)
+
+    assert (job.status, job.attempts, job.lost_runs) == (JobStatus.SUCCEEDED, 1, 1)
+
+
+def test_a_job_that_meets_an_outage_every_time_ends(session_factory: Factory) -> None:
+    job_id = _add(session_factory)
+
+    for _ in range(MAX_LOST_RUNS):
+        assert run_next_job(session_factory, _registry(_lose_the_database)) is True
+
+        with unit_of_work(session_factory) as session:
+            session.execute(update(Job).values(run_after=utc_now()))
+
+    assert run_next_job(session_factory, _registry(_lose_the_database)) is False
+    assert _load(session_factory, job_id).ended_by_worker_stops
 
 
 def test_progress_is_reported_and_stops_the_job_without_a_database(

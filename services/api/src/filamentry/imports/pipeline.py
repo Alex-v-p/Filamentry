@@ -36,10 +36,11 @@ PARSE_JOB = "imports.parse"
 MAX_ATTEMPTS = 2
 UNREADABLE = "Couldn't read this file. It is stored unchanged."
 
-# The reason code for a read that never got to its end; nothing is known to be wrong with the file.
+# The reason code for a read that never got to its end, because the worker stopped or the database
+# went away each time; nothing is known to be wrong with the file.
 WORKER_STOPPED = "worker_stopped"
 WORKER_STOPPED_MESSAGE = (
-    "The app stopped each time while it was reading this file. It is stored unchanged. Try again."
+    "The app was interrupted each time it read this file. It is stored unchanged. Try again."
 )
 
 
