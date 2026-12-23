@@ -243,6 +243,28 @@ describe('the look-up', () => {
     expect(lookUps.asked).toHaveLength(2);
   });
 
+  it('is all that is left without the values: one press asks once, and not before 429 allows it', async () => {
+    const { start, lookUps, keys } = setup();
+    const save = start(NO_CONNECTION);
+
+    await save.send();
+    save.dropRequest();
+    expect(await save.send()).toBeNull();
+    expect(lookUps.asked).toHaveLength(2);
+
+    lookUps.answer = apiProblem('too_many_requests', 429, { context: { retry_after_s: 25 } });
+    await save.send();
+    expect(lookUps.asked).toHaveLength(3);
+
+    lookUps.answer = { state: 'done' };
+    expect(await save.send()).toBeNull();
+    expect(lookUps.asked).toHaveLength(3);
+
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(await save.send()).toEqual({ kind: 'done', saved: 'read afresh' });
+    expect(keys).toHaveLength(1);
+  });
+
   it('takes at most 15 s, and goes on after that', async () => {
     const { pending, start, lookUps } = setup();
     const save = start(NO_CONNECTION);

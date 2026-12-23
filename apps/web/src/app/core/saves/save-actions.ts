@@ -6,6 +6,7 @@ import { ToastAction } from '../../shared/ui/toast/toast-types';
 import { Toasts } from '../../shared/ui/toast/toasts';
 import { ApiProblem } from '../api/problem';
 import { PendingSaves } from './pending-saves';
+import { SaveOutcome } from './save-outcomes';
 import { SaveEnd } from './tracked-save';
 
 /** What the toast says once it worked. */
@@ -28,8 +29,16 @@ export interface SaveAction<Result> {
   send: (idempotencyKey: string) => Observable<Result>;
 
   /**
+   * Turns the stored answer that a look-up found into a result for `done`. Needed when `done` uses
+   * the result: for an action on several items (`of(result)`, for `readItemAnswers`), or for an ID
+   * or version that Undo needs. The stored answer can be empty or only an ID: read the rest afresh.
+   */
+  readStored?: (result: SaveOutcome['result']) => Observable<Result | null>;
+
+  /**
    * It worked: refresh what is on screen and say what the toast says, or nothing when the new state
-   * shows it. The result is null when only the look-up knows that it worked.
+   * shows it. The result is null when only the look-up knows that it worked and `readStored` is
+   * missing or found nothing.
    */
   done: (result: Result | null) => ActionDone | void;
 
@@ -58,7 +67,10 @@ export class SaveActions {
   private readonly toasts = inject(Toasts);
 
   async run<Result>(action: SaveAction<Result>): Promise<ActionOutcome> {
-    const save = this.pending.start<Result>({ send: action.send });
+    const save = this.pending.start<Result | null>({
+      send: action.send,
+      readSaved: action.readStored,
+    });
     const end = await save.send();
 
     if (end) {
@@ -82,7 +94,7 @@ export class SaveActions {
   /** `toastId` is the "No answer" that this result takes the place of. */
   private report<Result>(
     action: SaveAction<Result>,
-    end: SaveEnd<Result>,
+    end: SaveEnd<Result | null>,
     toastId: number | null,
   ): ActionOutcome {
     const { about } = action;

@@ -96,6 +96,7 @@ export class PendingSaves {
   private readonly watcher: SaveWatcher = {
     unanswered: (save) => this.follow(save),
     ended: (save) => this.stopFollowing(save),
+    lookUp: (save) => this.lookUp(save),
     // Not before it is needed, for the same reason as above.
     readOutcome: (key): Observable<SaveOutcome> => this.injector.get(SaveOutcomes).read(key),
   };

@@ -255,6 +255,9 @@
 
         <p class="s m">Refused without a known reason, once that was looked up:</p>
         <app-save-problem class="w-full" what="The spool" [form]="unknownReason" />
+
+        <p class="s m">Refused because another device changed other fields, now combined here:</p>
+        <app-save-problem class="w-full" what="The spool" [form]="combined" />
       </div>
     </app-patterns-block>
   </div>

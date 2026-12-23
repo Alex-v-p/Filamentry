@@ -5,7 +5,7 @@ import { RequestKey } from '../../../../core/api/idempotency';
 import { ApiProblem } from '../../../../core/api/problem';
 import { withAnswerLimit } from '../../../../core/saves/answer-limit';
 import { PendingSaves } from '../../../../core/saves/pending-saves';
-import { isStale, needsSignIn } from '../../../../core/saves/save-rules';
+import { combinedWithNewest, isStale, needsSignIn } from '../../../../core/saves/save-rules';
 import { SaveEnd, TrackedSave } from '../../../../core/saves/tracked-save';
 import {
   ConflictQuestion,
@@ -91,11 +91,14 @@ export class SaveRun<Model extends object, Saved> {
   /** Somebody waits for the answer. */
   readonly saving = this.isSaving.asReadonly();
 
+  /** The person chose to lose the open save, for example by signing out. Then `release` it. */
+  readonly isForgotten = computed(() => this.current()?.save.isForgotten ?? false);
+
   /** Nobody knows whether the open save worked, also while it is sent a second time. */
   readonly noAnswer = computed(() => {
     const open = this.current();
 
-    return open !== null && (open.save.wasUnanswered || !this.isSaving());
+    return open !== null && !this.isForgotten() && (open.save.wasUnanswered || !this.isSaving());
   });
 
   constructor(
@@ -142,14 +145,14 @@ export class SaveRun<Model extends object, Saved> {
     const open = this.current();
     const unsent = this.refusedForSignIn();
 
-    if (open) {
+    if (open && !this.isForgotten()) {
       return draftSaveOf(fields, { attempt: open.attempt, key: open.save.key }, true);
     }
 
     return unsent ? draftSaveOf(fields, unsent, false) : undefined;
   }
 
-  /** The form closes: its save goes on without it. */
+  /** The form closes, and its save goes on without it; or the save was forgotten. */
   release(): OpenSave<Model, Saved> | null {
     const open = this.current();
 
@@ -186,9 +189,12 @@ export class SaveRun<Model extends object, Saved> {
       return this.settled;
     }
 
-    if (this.current() === open) {
-      this.isSaving.set(false);
+    // Closed or forgotten meanwhile.
+    if (this.current() !== open) {
+      return 'busy';
     }
+
+    this.isSaving.set(false);
 
     return 'no_answer';
   }
@@ -238,7 +244,11 @@ export class SaveRun<Model extends object, Saved> {
 
     // What was looked up is never sent again by itself: the owner may be doing something else.
     if (save.wasUnanswered || this.rounds >= MOST_ROUNDS) {
-      return this.finish({ kind: 'failed', problem, newest: { values: merged, current } });
+      return this.finish({
+        kind: 'failed',
+        problem: combinedWithNewest(problem),
+        newest: { values: merged, current },
+      });
     }
 
     return this.start({ ...attempt, values: merged, base: values, version });

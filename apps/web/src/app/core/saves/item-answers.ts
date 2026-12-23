@@ -8,7 +8,12 @@ export interface ItemFailure {
 /** What one action on several items did: what worked stays done, the rest stays selected. */
 export interface ItemAnswers {
   done: string[];
+
+  /** The server refused these. */
   failed: ItemFailure[];
+
+  /** Still being worked on, or in a state this version doesn't know: read them again. */
+  unknown: string[];
 }
 
 /**
@@ -24,7 +29,7 @@ export function readItemAnswers(result: unknown): ItemAnswers | null {
     return null;
   }
 
-  const answers: ItemAnswers = { done: [], failed: [] };
+  const answers: ItemAnswers = { done: [], failed: [], unknown: [] };
 
   for (const { id, state, problem } of items as {
     id: string;
@@ -33,8 +38,10 @@ export function readItemAnswers(result: unknown): ItemAnswers | null {
   }[]) {
     if (state === 'done') {
       answers.done.push(id);
-    } else {
+    } else if (state === 'refused') {
       answers.failed.push({ id, problem: ApiProblem.fromBody(problem) ?? ApiProblem.from(null) });
+    } else {
+      answers.unknown.push(id);
     }
   }
 

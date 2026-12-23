@@ -3,7 +3,7 @@ import { Observable, of, throwError } from 'rxjs';
 
 import { cleanUpPage, setUpSurfaces } from '../../shared/ui/surface/surface-testing';
 import { ApiProblem } from '../api/problem';
-import { readItemAnswers } from './item-answers';
+import { ItemAnswers, readItemAnswers } from './item-answers';
 import { PendingSaves } from './pending-saves';
 import { SaveAction, SaveActions } from './save-actions';
 import { SaveOutcomes } from './save-outcomes';
@@ -114,6 +114,48 @@ describe('an action without a form', () => {
   });
 });
 
+describe('an action on several items', () => {
+  const answer = {
+    items: [
+      { id: 'a', state: 'done' },
+      { id: 'b', state: 'refused', problem: { code: 'in_plan', status: 409, detail: 'Planned.' } },
+      { id: 'c', state: 'done' },
+    ],
+  };
+
+  function archiveAll(sent: Observable<unknown>) {
+    const answers: (ItemAnswers | null)[] = [];
+    const action: SaveAction<unknown> = {
+      doing: 'archiving 3 models',
+      notDone: 'The 3 models aren’t archived.',
+      send: () => sent,
+      readStored: (result) => of(result),
+      done: (result) => {
+        const read = readItemAnswers(result);
+
+        answers.push(read);
+
+        return { text: `${read?.done.length} archived` };
+      },
+    };
+
+    return { action, answers };
+  }
+
+  it('tells per item what happened, also when only the look-up knows', async () => {
+    const { actions, lookUp } = await setup();
+    const { action, answers } = archiveAll(throwError(() => NO_CONNECTION));
+
+    expect(await actions.run(action)).toBe('no_answer');
+    await lookUp({ state: 'done', result: answer });
+
+    expect(answers).toHaveLength(1);
+    expect(answers[0]?.done).toEqual(['a', 'c']);
+    expect(answers[0]?.failed.map(({ id }) => id)).toEqual(['b']);
+    expect(shown()).toBe('2 archived');
+  });
+});
+
 describe('readItemAnswers', () => {
   it('tells what happened per item', () => {
     const problem = { code: 'in_plan', status: 409, detail: 'It’s in your plan.' };
@@ -126,6 +168,17 @@ describe('readItemAnswers', () => {
 
     expect(answers?.done).toEqual(['a']);
     expect(answers?.failed).toMatchObject([{ id: 'b', problem: { code: 'in_plan' } }]);
+  });
+
+  it('does not count an item as failed while its state is open or unknown', () => {
+    const answers = readItemAnswers({
+      items: [
+        { id: 'a', state: 'working' },
+        { id: 'b', state: 'something new' },
+      ],
+    });
+
+    expect(answers).toEqual({ done: [], failed: [], unknown: ['a', 'b'] });
   });
 
   it('knows nothing from an answer without items', () => {

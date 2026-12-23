@@ -22,27 +22,37 @@ function setup(options: Partial<ImmediateSaveOptions<boolean>> = {}) {
 
   const current = signal(false);
   const sent: { state: boolean; key: string; answer: Subject<void> }[] = [];
-  const injector = createEnvironmentInjector([], TestBed.inject(EnvironmentInjector));
-  const save = runInInjectionContext(injector, () =>
-    createImmediateSave<boolean>({
-      name: 'Suggest tags',
-      current,
-      send: (state, key) => {
-        const answer = new Subject<void>();
 
-        sent.push({ state, key, answer });
-        return answer;
-      },
-      ...options,
-    }),
-  );
+  /** The page with the control opens. */
+  const open = () => {
+    const injector = createEnvironmentInjector([], TestBed.inject(EnvironmentInjector));
+    const save = runInInjectionContext(injector, () => createImmediateSave<boolean>(control));
+
+    return { save, leavePage: () => injector.destroy() };
+  };
+
+  const control: ImmediateSaveOptions<boolean> = {
+    id: 'suggest-tags',
+    name: 'Suggest tags',
+    current,
+    send: (state, key) => {
+      const answer = new Subject<void>();
+
+      sent.push({ state, key, answer });
+      return answer;
+    },
+    ...options,
+  };
+
+  const { save, leavePage } = open();
 
   return {
     save,
+    open,
     sent,
     lookUps,
     error,
-    leavePage: () => injector.destroy(),
+    leavePage,
     states: () => sent.map(({ state }) => state),
     lookUp: async () => {
       await TestBed.inject(PendingSaves).lookUpNow();
@@ -172,6 +182,63 @@ describe('createImmediateSave', () => {
     await answer(1);
     expect(save.state()).toBe(false);
     expect(save.status()).toBe('saved');
+  });
+
+  it('goes on in a new control after coming back, and the last tap wins', async () => {
+    const { tap, answer, lookUps, lookUp, states, leavePage, open } = setup();
+
+    await tap(true);
+    await answer(0, NO_CONNECTION);
+    await tap(false);
+    leavePage();
+
+    const again = open().save;
+
+    expect(again.status()).toBe('checking');
+    expect(again.state()).toBe(false);
+
+    again.set(true);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(states()).toEqual([true]);
+
+    lookUps.answer = { state: 'closed' };
+    await lookUp();
+    expect(states()).toEqual([true, true]);
+
+    await answer(1);
+    expect(again.state()).toBe(true);
+    expect(again.status()).toBe('saved');
+  });
+
+  it('starts afresh in a new control once nothing is open any more', async () => {
+    const { tap, answer, leavePage, open } = setup();
+
+    await tap(true);
+    await answer(0);
+    leavePage();
+
+    const again = open().save;
+
+    expect(again.status()).toBe('idle');
+    expect(again.state()).toBe(false);
+  });
+
+  it('does not wait in a new control for what was discarded', async () => {
+    const { tap, answer, leavePage, open, states } = setup();
+
+    await tap(true);
+    await answer(0, NO_CONNECTION);
+    leavePage();
+    TestBed.inject(PendingSaves).discardAll();
+
+    const again = open().save;
+
+    expect(again.status()).toBe('idle');
+    expect(again.state()).toBe(false);
+
+    again.set(true);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(states()).toEqual([true, true]);
   });
 
   it('offers the newest value when it changed on another device', async () => {

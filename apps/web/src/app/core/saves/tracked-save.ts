@@ -43,6 +43,9 @@ export interface SaveWatcher {
   /** A try got no answer. */
   unanswered(save: TrackedSave<unknown>): void;
   ended(save: TrackedSave<unknown>): void;
+
+  /** Looks it up now, unless the server asked to wait. */
+  lookUp(save: TrackedSave<unknown>): Promise<void>;
   readOutcome(key: string): Observable<SaveOutcome>;
 }
 
@@ -106,6 +109,10 @@ export class TrackedSave<Saved> {
 
   /** The first try, or the same request again. Null: no answer, and the look-up goes on. */
   send(): Promise<SaveEnd<Saved> | null> {
+    if (!this.sending && !this.request) {
+      return this.lookUpOnly();
+    }
+
     this.sending ??= this.tryOnce().finally(() => (this.sending = null));
 
     return this.sending;
@@ -128,22 +135,27 @@ export class TrackedSave<Saved> {
     this.forgotten.set(true);
   }
 
+  /** Its values are gone, so pressing Save can only ask what became of the earlier try. */
+  private async lookUpOnly(): Promise<SaveEnd<Saved> | null> {
+    if (!this.end()) {
+      await this.watcher.lookUp(this as TrackedSave<unknown>);
+    }
+
+    return this.end();
+  }
+
   private async tryOnce(): Promise<SaveEnd<Saved> | null> {
     const send = this.request;
 
-    if (this.end()) {
+    if (this.end() || !send) {
       return this.end();
     }
 
-    if (!send) {
-      await this.lookUp();
-    } else {
-      // A look-up can find the result while a second try is still on its way.
-      const end = await Promise.race([this.answerOf(send), this.ended]);
+    // A look-up can find the result while a second try is still on its way.
+    const end = await Promise.race([this.answerOf(send), this.ended]);
 
-      if (end) {
-        this.finish(end);
-      }
+    if (end) {
+      this.finish(end);
     }
 
     if (!this.end()) {

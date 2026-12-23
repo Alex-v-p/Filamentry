@@ -1,6 +1,8 @@
 import {
   DestroyRef,
+  Injectable,
   Signal,
+  WritableSignal,
   computed,
   inject,
   linkedSignal,
@@ -13,7 +15,7 @@ import { ApiProblem } from '../../../../core/api/problem';
 import { withAnswerLimit } from '../../../../core/saves/answer-limit';
 import { PendingSaves } from '../../../../core/saves/pending-saves';
 import { isStale } from '../../../../core/saves/save-rules';
-import { SaveEnd } from '../../../../core/saves/tracked-save';
+import { SaveEnd, TrackedSave } from '../../../../core/saves/tracked-save';
 import { Toasts } from '../../toast/toasts';
 
 const SEND_AFTER_MS = 300;
@@ -22,6 +24,9 @@ const SEND_AFTER_MS = 300;
 export type ImmediateSaveStatus = 'idle' | 'saving' | 'checking' | 'saved' | 'failed';
 
 export interface ImmediateSaveOptions<State> {
+  /** Unique per item and setting, such as `star-model-12`: its controls share what isn't saved yet. */
+  id: string;
+
   /** What it is, for a message after the page was left: "Suggest tags". */
   name: string;
 
@@ -52,164 +57,268 @@ export interface ImmediateSave<State> {
  * quick taps in a row only the last state is sent, 300 ms after it.
  *
  * The server says no: the control goes back. No answer: it stays as it was set until the look-up
- * knows; what is tapped meanwhile is sent after that. Call in an injection context.
+ * knows; what is tapped meanwhile is sent after that. A new control for the same item, for example
+ * after coming back to the page, goes on with all of that. Call in an injection context.
  */
 export function createImmediateSave<State>(
   options: ImmediateSaveOptions<State>,
 ): ImmediateSave<State> {
-  const same = options.same ?? Object.is;
-  const toasts = inject(Toasts);
-  const pending = inject(PendingSaves);
-  const confirmed = linkedSignal(options.current);
-  const wanted = signal<{ state: State } | null>(null);
-  const status = signal<ImmediateSaveStatus>('idle');
-  const problem = signal<ApiProblem | null>(null);
+  const item = inject(ImmediateSaves).itemFor(options);
 
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let isSending = false;
-  let isLeft = false;
+  item.enter(options);
+  inject(DestroyRef).onDestroy(() => item.leave(options));
 
-  const finish = (result: ImmediateSaveStatus) => {
-    wanted.set(null);
-    status.set(result);
-  };
+  return item;
+}
 
-  const readNewest = async () => {
-    if (!options.readNewest) {
+/** The items that are on the screen or not saved yet. */
+@Injectable({ providedIn: 'root' })
+class ImmediateSaves {
+  private readonly pending = inject(PendingSaves);
+
+  private readonly toasts = inject(Toasts);
+
+  private readonly items = new Map<string, ImmediateSaveItem<unknown>>();
+
+  itemFor<State>(options: ImmediateSaveOptions<State>): ImmediateSaveItem<State> {
+    const known = this.items.get(options.id) as ImmediateSaveItem<State> | undefined;
+
+    // The owner chose to lose what a forgotten one was waiting for.
+    if (known && !known.isForgotten) {
+      return known;
+    }
+
+    const item = new ImmediateSaveItem(options, this, this.pending, this.toasts);
+
+    this.items.set(options.id, item as unknown as ImmediateSaveItem<unknown>);
+
+    return item;
+  }
+
+  remove<State>(id: string, item: ImmediateSaveItem<State>): void {
+    if (this.items.get(id) === (item as unknown)) {
+      this.items.delete(id);
+    }
+  }
+}
+
+/** The state of one item, shared by its controls. It lives on without them until it is saved. */
+class ImmediateSaveItem<State> implements ImmediateSave<State> {
+  /** The newest control; after the last one left, that one. */
+  private readonly options: WritableSignal<ImmediateSaveOptions<State>>;
+
+  /** The controls on the screen. */
+  private controls: ImmediateSaveOptions<State>[] = [];
+
+  private readonly confirmed = linkedSignal(() => this.options().current());
+
+  private readonly wanted = signal<{ state: State } | null>(null);
+
+  private readonly currentStatus = signal<ImmediateSaveStatus>('idle');
+
+  private readonly refusal = signal<ApiProblem | null>(null);
+
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  /** The request whose result isn't known; one at a time, so that a slow older one can't win. */
+  private sending: TrackedSave<unknown> | null = null;
+
+  readonly state = computed(() => {
+    const target = this.wanted();
+
+    return target ? target.state : this.confirmed();
+  });
+
+  readonly status = this.currentStatus.asReadonly();
+
+  readonly problem = this.refusal.asReadonly();
+
+  constructor(
+    options: ImmediateSaveOptions<State>,
+    private readonly items: ImmediateSaves,
+    private readonly pending: PendingSaves,
+    private readonly toasts: Toasts,
+  ) {
+    this.options = signal(options);
+  }
+
+  get isForgotten(): boolean {
+    return this.sending?.isForgotten ?? false;
+  }
+
+  enter(control: ImmediateSaveOptions<State>): void {
+    this.controls.push(control);
+    this.options.set(control);
+  }
+
+  leave(control: ImmediateSaveOptions<State>): void {
+    this.controls = this.controls.filter((other) => other !== control);
+
+    const newest = this.controls.at(-1);
+
+    if (newest) {
+      this.options.set(newest);
       return;
     }
 
-    try {
-      confirmed.set(await firstValueFrom(withAnswerLimit(defer(options.readNewest))));
-    } catch {
-      // What the save itself told is still right.
+    // Leaving the page within the 300 ms must not lose the change.
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer);
+      void this.sendWanted();
     }
-  };
 
-  const showNewest = async () => {
-    await readNewest();
+    this.removeWhenOver();
+  }
 
-    if (!isSending && timer === undefined) {
-      finish('idle');
-      problem.set(null);
+  set(state: State): void {
+    const isChecking = this.sending !== null && untracked(this.status) === 'checking';
+
+    this.wanted.set({ state });
+    this.refusal.set(null);
+    this.currentStatus.set(isChecking ? 'checking' : 'saving');
+    clearTimeout(this.timer);
+
+    if (this.isLeft) {
+      void this.sendWanted();
+    } else {
+      this.timer = setTimeout(() => void this.sendWanted(), SEND_AFTER_MS);
     }
-  };
+  }
 
-  /** Nothing was saved, so the control goes back and says why. */
-  const takeBack = (target: { state: State }, refusal: ApiProblem) => {
-    // The control follows the server again.
-    finish('failed');
+  private get isLeft(): boolean {
+    return this.controls.length === 0;
+  }
 
-    if (isStale(refusal) && options.readNewest) {
-      status.set('idle');
-      toasts.error('Changed on another device', {
-        action: { label: 'Show newest', run: showNewest },
-      });
+  private async sendWanted(): Promise<void> {
+    this.timer = undefined;
+
+    const target = untracked(this.wanted);
+
+    if (!target || this.sending) {
       return;
     }
 
-    problem.set(refusal);
+    const { same = Object.is, send } = untracked(this.options);
 
-    if (isLeft) {
-      // There is no control any more to say it.
-      toasts.error(`${options.name} isn’t saved. ${refusal.detail}`, {
-        action: { label: 'Try again', run: () => set(target.state) },
-      });
+    if (same(target.state, untracked(this.confirmed))) {
+      this.finish('idle');
+      return;
     }
-  };
 
-  const settle = async (
+    const save = this.pending.start({ send: (key) => send(target.state, key) });
+
+    this.sending = save;
+
+    const end = await save.send();
+
+    if (end) {
+      await this.settle(target, end, false);
+      return;
+    }
+
+    this.currentStatus.set('checking');
+    await this.settle(target, await save.ended, true);
+  }
+
+  private async settle(
     target: { state: State },
     end: SaveEnd<unknown>,
     wasUnanswered: boolean,
-  ) => {
+  ): Promise<void> {
     const isSaved = end.kind === 'done' || end.kind === 'removed';
 
     if (isSaved) {
-      confirmed.set(target.state);
+      this.confirmed.set(target.state);
     }
 
     // So that the next change isn't refused because of this one.
     if (wasUnanswered) {
-      await readNewest();
+      await this.readNewest();
     }
 
-    isSending = false;
+    this.sending = null;
 
-    if (untracked(wanted) !== target) {
+    if (untracked(this.wanted) !== target) {
       // Tapped again meanwhile: that is the state that counts.
-      status.set('saving');
+      this.currentStatus.set('saving');
 
-      if (timer === undefined) {
-        void sendWanted();
+      if (this.timer === undefined) {
+        void this.sendWanted();
       }
     } else if (isSaved) {
-      finish('saved');
+      this.finish('saved');
     } else {
-      takeBack(target, end.problem);
-    }
-  };
-
-  async function sendWanted(): Promise<void> {
-    timer = undefined;
-
-    const target = untracked(wanted);
-
-    // One request at a time, so that a slow older answer can't win.
-    if (!target || isSending) {
-      return;
-    }
-
-    if (same(target.state, untracked(confirmed))) {
-      finish('idle');
-      return;
-    }
-
-    isSending = true;
-
-    const save = pending.start({ send: (key) => options.send(target.state, key) });
-    const end = await save.send();
-
-    if (end) {
-      await settle(target, end, false);
-      return;
-    }
-
-    status.set('checking');
-    await settle(target, await save.ended, true);
-  }
-
-  function set(state: State): void {
-    wanted.set({ state });
-    problem.set(null);
-    status.update((current) => (isSending && current === 'checking' ? current : 'saving'));
-    clearTimeout(timer);
-
-    if (isLeft) {
-      void sendWanted();
-    } else {
-      timer = setTimeout(() => void sendWanted(), SEND_AFTER_MS);
+      this.takeBack(target, end.problem);
     }
   }
 
-  inject(DestroyRef).onDestroy(() => {
-    isLeft = true;
+  /** Nothing was saved, so the control goes back and says why. */
+  private takeBack(target: { state: State }, refusal: ApiProblem): void {
+    const { name, readNewest } = untracked(this.options);
 
-    // Leaving the page within the 300 ms must not lose the change.
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      void sendWanted();
+    // The control follows the server again.
+    this.finish('failed');
+
+    if (isStale(refusal) && readNewest) {
+      this.currentStatus.set('idle');
+      this.toasts.error('Changed on another device', {
+        action: { label: 'Show newest', run: () => this.showNewest() },
+      });
+      return;
     }
-  });
 
-  return {
-    state: computed(() => {
-      const target = wanted();
+    this.refusal.set(refusal);
 
-      return target ? target.state : confirmed();
-    }),
-    status: status.asReadonly(),
-    problem: problem.asReadonly(),
-    set,
-  };
+    if (this.isLeft) {
+      // There is no control any more to say it.
+      this.toasts.error(`${name} isn’t saved. ${refusal.detail}`, {
+        action: { label: 'Try again', run: () => this.inUse().set(target.state) },
+      });
+    }
+  }
+
+  private async showNewest(): Promise<void> {
+    const item = this.inUse();
+
+    await item.readNewest();
+
+    if (!item.sending && item.timer === undefined) {
+      item.finish('idle');
+      item.refusal.set(null);
+    }
+  }
+
+  private async readNewest(): Promise<void> {
+    const { readNewest } = untracked(this.options);
+
+    if (!readNewest) {
+      return;
+    }
+
+    try {
+      this.confirmed.set(await firstValueFrom(withAnswerLimit(defer(readNewest))));
+    } catch {
+      // What the save itself told is still right.
+    }
+  }
+
+  /** For a toast that outlives this item: the page may have been opened again since then. */
+  private inUse(): ImmediateSaveItem<State> {
+    return this.items.itemFor(untracked(this.options));
+  }
+
+  private finish(result: ImmediateSaveStatus): void {
+    this.wanted.set(null);
+    this.currentStatus.set(result);
+    this.removeWhenOver();
+  }
+
+  /** A control that comes later starts with what the server says. */
+  private removeWhenOver(): void {
+    const isOver = !this.sending && this.timer === undefined;
+
+    if (this.isLeft && (isOver || this.isForgotten)) {
+      this.items.remove(untracked(this.options).id, this);
+    }
+  }
 }

@@ -319,6 +319,16 @@ export function createEditForm<Model extends object, Saved = unknown>(
     return haveMistakes(fields, ownKeys) ? showMistakes() : saveRun.run(attempt);
   }
 
+  // Before the drafts: what the owner chose to lose may not come back after signing in.
+  effect(() => {
+    if (saveRun.isForgotten()) {
+      untracked(() => {
+        saveRun.release();
+        startFrom(base());
+      });
+    }
+  });
+
   effect(() => {
     if (drafts.needsSignIn() && changed()) {
       drafts.keep(id, draftOf(options.fields, model(), base(), saveRun.draft()));

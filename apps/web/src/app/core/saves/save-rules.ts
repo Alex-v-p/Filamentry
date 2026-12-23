@@ -36,6 +36,22 @@ export function isStale(problem: ApiProblem): boolean {
   return problem.status === 409 && problem.code === 'changed_elsewhere';
 }
 
+/**
+ * Another device changed other fields first. The form already holds both changes and starts from the
+ * newest version, so the server's own advice, to reload, would only lose what was typed.
+ *
+ * ASSUMPTION(combined-save-text): D0.md has no words for this yet.
+ */
+export function combinedWithNewest({ status, code, correlationId }: ApiProblem): ApiProblem {
+  return new ApiProblem({
+    kind: 'problem',
+    status,
+    code,
+    detail: 'Something else in it changed on another device. Save again to keep both changes.',
+    correlationId,
+  });
+}
+
 export function neverArrived(): ApiProblem {
   return new ApiProblem({
     kind: 'problem',

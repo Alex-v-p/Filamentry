@@ -4,7 +4,7 @@ import {
   runInInjectionContext,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Observable, defer, of, throwError } from 'rxjs';
+import { NEVER, Observable, defer, of, throwError } from 'rxjs';
 
 import { ApiProblem } from '../../../../core/api/problem';
 import { PendingSaves } from '../../../../core/saves/pending-saves';
@@ -28,8 +28,8 @@ interface Spool {
 
 const EMPTY: Values = { name: '', notes: '', password: '' };
 
-/** `lost`: stored, but the answer never comes. */
-type Next = 'works' | 'lost' | 'never arrives' | ApiProblem;
+/** `lost`: stored, but the answer never comes. `silent`: still on its way. */
+type Next = 'works' | 'lost' | 'never arrives' | 'silent' | ApiProblem;
 
 /** Spools with keys and a look-up, as the API handles them. */
 function createServer() {
@@ -55,6 +55,10 @@ function createServer() {
 
         if (next === 'never arrives') {
           return throwError(() => NO_CONNECTION);
+        }
+
+        if (next === 'silent') {
+          return NEVER;
         }
 
         const answer = server.store(request);
@@ -383,6 +387,48 @@ describe('an edit form without an answer', () => {
     });
   });
 
+  describe('and the owner discards everything', () => {
+    it('keeps nothing of it for after the sign-out', async () => {
+      const { server, session, open, type } = setup();
+      const { form } = open();
+
+      type(form, { name: 'Black E' });
+      server.next = ['never arrives'];
+      await form.save();
+
+      // As "Sign out anyway" does: the session is over before the forms are told.
+      session.set('signed_out');
+      TestBed.inject(PendingSaves).discardAll();
+      TestBed.tick();
+
+      expect(sessionStorage).toHaveLength(0);
+
+      session.set('signed_in');
+      expect(open().form.values().name).toBe('');
+    });
+
+    it('works again when the page stays, also during a second try', async () => {
+      const { server, open, type } = setup();
+      const { form } = open();
+
+      type(form, { name: 'Black E' });
+      server.next = ['never arrives', 'silent'];
+      await form.save();
+
+      const secondTry = form.save();
+
+      TestBed.inject(PendingSaves).discardAll();
+      TestBed.tick();
+      expect(form.noAnswer()).toBe(false);
+      expect(form.saving()).toBe(false);
+      expect(form.changed()).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(await secondTry).toBe('busy');
+      expect(form.saving()).toBe(false);
+    });
+  });
+
   describe('and the session ends', () => {
     it('keeps the key with the draft when a first try needs the sign-in', async () => {
       const { server, session, open, type } = setup();
@@ -449,7 +495,7 @@ describe('an edit form without an answer', () => {
     const record = { values: { ...EMPTY, name: 'Black E' }, version: 1 };
     const refusal: SaveOutcome = {
       state: 'refused',
-      problem: { code: 'changed_elsewhere', status: 409, detail: 'Changed.' },
+      problem: { code: 'changed_elsewhere', status: 409, detail: 'Reload and try again.' },
     };
 
     function onServer(values: Partial<Values>) {
@@ -511,6 +557,8 @@ describe('an edit form without an answer', () => {
       expect(server.requests).toHaveLength(1);
       expect(form.values()).toMatchObject({ name: 'Mine', notes: 'Theirs' });
       expect(form.problem()?.code).toBe('changed_elsewhere');
+      // The form already starts from the newest version.
+      expect(form.problem()?.detail).not.toContain('Reload');
 
       await form.save();
       expect(server.requests[1]).toMatchObject({ version: 2, changes: { name: 'Mine' } });
