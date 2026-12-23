@@ -1,11 +1,12 @@
 """The camera relay: allowed pictures only, never a frozen or old one shown as live (H49)."""
 
 from datetime import timedelta
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.core.settings import get_settings
 from filamentry.printer import service
@@ -28,8 +29,10 @@ __all__ = ["bench", "others", "printer_settings"]
 SVG = "image/svg+xml"
 
 
-def _printer(client: TestClient) -> dict:
-    return client.get("/api/v1/printer/printers").json()["items"][0]
+def _printer(client: TestClient) -> dict[str, Any]:
+    printer: dict[str, Any] = client.get("/api/v1/printer/printers").json()["items"][0]
+
+    return printer
 
 
 def _frame_url(client: TestClient) -> str:
@@ -49,7 +52,7 @@ def _svg(seconds: int) -> CameraFrame:
     )
 
 
-def _kept(factory: sessionmaker) -> list[CameraFrame]:
+def _kept(factory: sessionmaker[Session]) -> list[CameraFrame]:
     with factory() as session:
         printer_id = session.scalars(select(Printer.id)).one()
 
@@ -114,7 +117,9 @@ def test_an_old_picture_turns_stale_then_unavailable(
 
     for silence_s in (20, 60):
         with bench.factory.begin() as session:
-            session.scalars(select(Printer)).one().clock_wall_at -= timedelta(seconds=silence_s)
+            printer = session.scalars(select(Printer)).one()
+            assert printer.clock_wall_at is not None
+            printer.clock_wall_at -= timedelta(seconds=silence_s)
 
         states.append(_printer(client)["camera"]["state"])
 

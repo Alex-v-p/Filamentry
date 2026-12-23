@@ -1,6 +1,7 @@
 """Observed jobs and attempts: identity, gaps, outages and failures (H45, H46, H50)."""
 
 import logging
+from typing import Any
 
 import httpx
 import pytest
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.alerts.contracts import AlertCategory
 from filamentry.printer import registry
-from filamentry.printer.contracts import AttemptState, PrinterStatus
+from filamentry.printer.contracts import AttemptState, PrinterObserver, PrinterStatus
 from filamentry.printer.models import Printer
 from tests.test_printer_support import (
     Bench,
@@ -146,7 +147,7 @@ def test_a_provider_that_cannot_connect_is_reported_without_its_text(
     others: Others,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def refuse(state: dict) -> None:
+    def refuse(state: dict[str, Any]) -> PrinterObserver:
         raise httpx.InvalidURL("http://10.0.0.7:bad")
 
     spec = registry.PrinterSpec("broken", bench.printer.describe(), refuse)

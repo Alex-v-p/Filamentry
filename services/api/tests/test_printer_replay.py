@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 from threading import Thread
+from typing import Any
 
 import httpx
 import pytest
@@ -30,10 +31,12 @@ pytestmark = pytest.mark.postgres
 __all__ = ["others", "printer_settings", "replay_requests"]
 
 
-def _bench(client: TestClient) -> dict:
+def _bench(client: TestClient) -> dict[str, Any]:
     printers = client.get("/api/v1/printer/printers").json()["items"]
 
-    return next(item for item in printers if item["provider"] == "replay")
+    bench: dict[str, Any] = next(item for item in printers if item["provider"] == "replay")
+
+    return bench
 
 
 def _watch(factory: sessionmaker[Session], rounds: int, loop: Observation | None = None) -> None:
@@ -175,6 +178,7 @@ def test_a_quiet_feed_turns_stale_then_unavailable(
     for silence_s in (0, 45, 200):
         with session_factory.begin() as session:
             for printer in session.scalars(select(Printer).where(Printer.key == "replay-bench")):
+                assert printer.clock_wall_at is not None
                 printer.clock_wall_at -= timedelta(seconds=silence_s)
 
         states.append(_bench(client)["status"]["state"])

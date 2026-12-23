@@ -2,6 +2,7 @@
 
 import logging
 import re
+from collections.abc import Callable
 from uuid import uuid4
 
 import httpx
@@ -49,7 +50,7 @@ def _route_table() -> set[tuple[str, str]]:
         for router in (routes.router, attempt_routes.router)
         for route in router.routes
         if isinstance(route, APIRoute)
-        for method in route.methods
+        for method in route.methods or ()
     }
 
 
@@ -63,7 +64,9 @@ def _schema_operations() -> set[tuple[str, str]]:
 
 
 @pytest.mark.parametrize("operations", [_route_table, _schema_operations])
-def test_no_route_can_tell_a_printer_to_do_anything(operations) -> None:
+def test_no_route_can_tell_a_printer_to_do_anything(
+    operations: Callable[[], set[tuple[str, str]]],
+) -> None:
     found = operations()
 
     assert {(method, path) for method, path in found if method != "GET"} == _CHANGES

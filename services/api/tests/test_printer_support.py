@@ -19,7 +19,12 @@ from filamentry.alerts.models import Finding, Incident
 from filamentry.core.settings import get_settings
 from filamentry.core.signals import Provenance, Reading, SignalState
 from filamentry.imports import service as imports
-from filamentry.imports.contracts import ChannelRequirement, PlateContent, PlateRequirement
+from filamentry.imports.contracts import (
+    ChannelRequirement,
+    PlateContent,
+    PlateReadiness,
+    PlateRequirement,
+)
 from filamentry.library import service as library
 from filamentry.printer import registry, replay
 from filamentry.printer.config import get_printer_settings
@@ -254,7 +259,7 @@ class Others:
             estimate_provenance=Provenance.SLICER,
             estimate_stale=False,
             grams_include_waste=None,
-            readiness="estimated",
+            readiness=PlateReadiness.ESTIMATED,
             slice_id=None,
             printer_model=None,
             nozzle_mm=None,

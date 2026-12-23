@@ -35,7 +35,9 @@ def _log(client: TestClient, **body: Any) -> dict[str, Any]:
     response = client.post(ATTEMPTS, json={"status": "finished", **body}, headers=_key())
     assert response.status_code == 201, response.text
 
-    return response.json()
+    attempt: dict[str, Any] = response.json()
+
+    return attempt
 
 
 def _confirm(
