@@ -10,11 +10,11 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import APP, Actor
+from filamentry.activity.contracts import APP, ActivityOutcome, Actor, LinkedItem
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import NotFoundError
 from filamentry.core.ids import new_id
-from filamentry.library import storage
+from filamentry.library import history_text, storage
 from filamentry.library.contracts import (
     DerivativeKind,
     FileRole,
@@ -25,10 +25,14 @@ from filamentry.library.contracts import (
 from filamentry.library.indexing import reindex
 from filamentry.library.models import Derivative, FileFacts, FileHold, ModelFile, StoredFile
 from filamentry.library.records import (
+    file_item,
     get_model,
     get_model_file,
     get_revision,
     log,
+    model_item,
+    part_item,
+    revision_item,
     revision_owner,
 )
 from filamentry.library.text import clean_label
@@ -119,12 +123,16 @@ def attach_file(session: Session, actor: Actor, new: NewModelFile) -> UUID:
     """
     model = get_model(session, new.model_id, lock=True)
     get_stored_file(session, new.stored_file_id)
+    belongs_to: list[LinkedItem] = []
 
     if new.revision_id is not None:
-        owner, _ = revision_owner(session, get_revision(session, new.revision_id))
+        revision = get_revision(session, new.revision_id)
+        owner, part = revision_owner(session, revision)
 
         if owner.id != model.id:
             raise NotFoundError("This revision does not belong to the model.")
+
+        belongs_to = [revision_item(model, part, revision), part_item(model, part)]
 
     name = clean_label(new.display_name, "A file name")
     existing = session.scalar(
@@ -150,14 +158,18 @@ def attach_file(session: Session, actor: Actor, new: NewModelFile) -> UUID:
     )
     session.add(reference)
     session.flush()
+    item = model_item(model)
+    words = history_text.file_added(item, name)
     log(
         session,
         actor,
         "file.attached",
-        "revision" if new.revision_id else "model",
-        new.revision_id or model.id,
-        f"Attached “{name}”",
-        label=name,
+        item,
+        words.sentence,
+        words.detail,
+        models=[item],
+        items=[file_item(reference), *belongs_to],
+        can_undo=False,
     )
     reindex(session, model.id)
 
@@ -172,14 +184,20 @@ def mark_file_missing(session: Session, model_file_id: UUID, missing: bool) -> N
         return
 
     reference.missing_since = utc_now() if missing else None
+    item = model_item(get_model(session, reference.model_id))
+    name = reference.display_name
+    words = history_text.file_missing(name) if missing else history_text.file_returned(name)
     log(
         session,
         APP,
         "file.missing" if missing else "file.returned",
-        "model",
-        reference.model_id,
-        f"“{reference.display_name}” {'is missing' if missing else 'is back'}",
-        label=reference.display_name,
+        item,
+        words.sentence,
+        words.detail,
+        models=[item],
+        items=[file_item(reference)],
+        can_undo=False,
+        outcome=ActivityOutcome.FAILED if missing else ActivityOutcome.SUCCEEDED,
     )
 
 

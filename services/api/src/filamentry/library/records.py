@@ -1,5 +1,10 @@
 """Small helpers shared by the library's own files: looking records up and writing history."""
 
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import replace
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -7,36 +12,190 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.activity.contracts import (
+    CHANGED_SINCE,
+    NO_UNDO,
+    ActivityEvent,
+    ActivityOutcome,
+    Actor,
+    ActorType,
+    LinkedItem,
+    LinkPart,
+    Sentence,
+    SentencePart,
+    TextPart,
+    UndoRule,
+    Wording,
+)
+from filamentry.activity.sentences import SENTENCE_LIMIT, write
 from filamentry.core.errors import NotFoundError
-from filamentry.library.models import Model, ModelFile, Part, Revision
+from filamentry.library.history_text import Words
+from filamentry.library.models import Collection, Model, ModelFile, Part, Revision
+
+# --- Writing history ----------------------------------------------------------------------------
+
+# The moment on the recording's clock while demo data is loaded, else nothing.
+_demo_moment: ContextVar[datetime | None] = ContextVar("library_demo_moment", default=None)
+
+SAMPLE_ENTRY = UndoRule(possible=False, reason="sample_entry")
+
+_WHO = {
+    ActorType.OWNER: "You",
+    ActorType.AI: "AI",
+    ActorType.APP: "Filamentry",
+    ActorType.CONNECTOR: "The printer",
+}
+
+# "Added a note to Cable comb" reads "You added a note" in the history of Cable comb.
+_LEFT_OUT_WITH_THE_NAME = (" of ", " to ", " from ", " for ", " in ")
+
+
+@contextmanager
+def recorded_as_demo(moment: datetime) -> Iterator[None]:
+    """Everything the library records in this block came with the demo data, at that moment."""
+    token = _demo_moment.set(moment)
+
+    try:
+        yield
+    finally:
+        _demo_moment.reset(token)
 
 
 def log(
     session: Session,
     actor: Actor,
     action: str,
-    target_type: str,
-    target_id: UUID | None,
-    summary: str,
+    target: LinkedItem | None,
+    sentence: Wording,
+    detail: Wording | None,
     *,
-    label: str | None = None,
+    in_model: Mapping[UUID, Words] | None = None,
+    models: Sequence[LinkedItem],
+    items: Sequence[LinkedItem] = (),
     changes: dict[str, Any] | None = None,
+    facts: dict[str, Any] | None = None,
+    changed_values: Sequence[str] = (),
+    can_undo: bool = True,
+    undo_also_needs: Sequence[str] = (),
+    ends_undo: Mapping[str, str] | None = None,
+    outcome: ActivityOutcome = ActivityOutcome.SUCCEEDED,
     ai: dict[str, Any] | None = None,
+    sample: bool = False,
 ) -> None:
+    """Writes one entry, found from every model in ``models`` and from the other ``items``.
+
+    The text comes from ``history_text.py``; ``in_model`` is only there for ``Words`` that have it.
+    ``target`` is None for a change of several models. ``changed_values`` are names from
+    ``undo_values.py``: the entry can be undone while they stay as it left them, and it ends the
+    undo of older entries about them. ``undo_also_needs`` are values it did not change itself;
+    ``ends_undo`` adds values with a reason of their own.
+    """
+    demo_moment = _demo_moment.get()
+    is_sample = sample or demo_moment is not None
+    undo = NO_UNDO
+
+    if can_undo and is_sample:
+        undo = SAMPLE_ENTRY
+    elif can_undo:
+        undo = UndoRule(possible=True, depends_on=(*changed_values, *undo_also_needs))
+
+    same_words = Words(sentence=sentence, detail=detail)
+    own_models = [
+        _with_own_words(actor, model, (in_model or {}).get(model.id, same_words))
+        for model in models
+    ]
     activity.record(
         session,
         ActivityEvent(
             actor=actor,
             action=action,
-            target_type=target_type,
-            target_id=target_id,
-            target_label=label,
-            summary=summary,
+            target_type=target.kind if target else "library",
+            target_id=target.id if target else None,
+            target_label=target.name if target else None,
+            sentence=sentence,
+            detail=detail,
+            items=(*own_models, *items),
             changes=changes or {},
+            facts=facts or {},
+            undo=undo,
+            ends_undo={**dict.fromkeys(changed_values, CHANGED_SINCE), **(ends_undo or {})},
+            outcome=outcome,
             ai=ai,
+            occurred_at=demo_moment,
+            sample=is_sample,
         ),
     )
+
+
+def _with_own_words(actor: Actor, model: LinkedItem, words: Words) -> LinkedItem:
+    sentence = _in_own_history(actor, model.id, words.sentence)
+
+    return replace(model, sentence=sentence, detail=words.detail)
+
+
+def _in_own_history(actor: Actor, model_id: UUID, sentence: Wording) -> Sentence:
+    """The sentence for the history of the model itself: "You archived it", "You added a note"."""
+    first, *others = write(sentence, SENTENCE_LIMIT).parts
+    assert isinstance(first, TextPart)  # noqa: S101 - every sentence starts with its verb
+    parts: list[SentencePart] = [
+        TextPart(f"{_WHO[actor.type]} {first.text[:1].lower()}{first.text[1:]}")
+    ]
+
+    for part in others:
+        if not (isinstance(part, LinkPart) and part.id == model_id):
+            parts.append(part)
+            continue
+
+        before = parts[-1]
+        word = _word_before_name(before)
+
+        if isinstance(before, TextPart) and word:
+            parts[-1] = TextPart(before.text.removesuffix(word))
+        else:
+            parts.append(TextPart("it"))
+
+    return Sentence(tuple(parts))
+
+
+def _word_before_name(part: SentencePart) -> str | None:
+    if not isinstance(part, TextPart):
+        return None
+
+    return next((word for word in _LEFT_OUT_WITH_THE_NAME if part.text.endswith(word)), None)
+
+
+# --- What an entry links to ---------------------------------------------------------------------
+
+
+def model_item(model: Model) -> LinkedItem:
+    return LinkedItem("model", model.id, model.name)
+
+
+def part_item(model: Model, part: Part) -> LinkedItem:
+    # The only part of a simple model goes by the name of the model.
+    return LinkedItem("part", part.id, part.name or model.name)
+
+
+def named_part(model: Model, part: Part) -> LinkedItem | None:
+    """The part as a sentence may mention it: not at all in a simple model."""
+    return part_item(model, part) if part.name else None
+
+
+def revision_item(model: Model, part: Part, revision: Revision) -> LinkedItem:
+    owner = f"{part.name} in {model.name}" if part.name else model.name
+
+    return LinkedItem("revision", revision.id, f"{owner}, revision {revision.label}")
+
+
+def collection_item(collection: Collection) -> LinkedItem:
+    return LinkedItem("collection", collection.id, collection.name)
+
+
+def file_item(reference: ModelFile) -> LinkedItem:
+    return LinkedItem("file", reference.id, reference.display_name)
+
+
+# --- Looking up ---------------------------------------------------------------------------------
 
 
 def get_model(session: Session, model_id: UUID, *, lock: bool = False) -> Model:
@@ -108,11 +267,6 @@ def active_parts(session: Session, model_id: UUID) -> list[Part]:
             .order_by(Part.position, Part.id)
         )
     )
-
-
-def owner_name(model: Model, part: Part) -> str:
-    """How history names a part; a simple model never mentions its part."""
-    return f"{model.name} · {part.name}" if part.name else model.name
 
 
 def revision_owner(session: Session, revision: Revision) -> tuple[Model, Part]:

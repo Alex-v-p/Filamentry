@@ -1,24 +1,33 @@
 """Models themselves: creating, editing, collections, favourites and archiving."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import delete, select, update
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
+from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
-from filamentry.core.errors import ConflictError, InvalidInputError
-from filamentry.core.ids import new_id
+from filamentry.core.errors import ConflictError
+from filamentry.library import history_text
 from filamentry.library.contracts import CreatedModel, NewModel, PartKind
+from filamentry.library.history_text import FieldChange
 from filamentry.library.indexing import reindex
-from filamentry.library.models import Alias, Collection, CollectionMember, Model, Part
-from filamentry.library.records import get_model, log
-from filamentry.library.sources import add_source
-from filamentry.library.tags import add_tag, change_tags
+from filamentry.library.memberships import (
+    collections_of,
+    join_collection,
+    leave_collection,
+    not_in,
+)
+from filamentry.library.models import Alias, Model, Part
+from filamentry.library.records import collection_item, get_model, log, model_item
+from filamentry.library.sources import save_link
+from filamentry.library.tags import apply_tags
 from filamentry.library.text import clean_label, fold
+from filamentry.library.undo_values import collection_value, model_value
 
 
 @dataclass(frozen=True)
@@ -34,68 +43,27 @@ class ModelDetails:
     notes: str | None
 
 
-def _collection_id(session: Session, name: str) -> UUID:
-    name = clean_label(name, "A collection name")
-    session.execute(
-        insert(Collection)
-        .values(id=new_id(), name=name, key=fold(name), created_at=utc_now())
-        .on_conflict_do_nothing(index_elements=[Collection.key])
-    )
-
-    return session.scalars(select(Collection.id).where(Collection.key == fold(name))).one()
-
-
-def _join_collection(session: Session, model_id: UUID, name: str) -> bool:
-    joined = session.execute(
-        insert(CollectionMember)
-        .values(collection_id=_collection_id(session, name), model_id=model_id)
-        .on_conflict_do_nothing()
-        .returning(CollectionMember.model_id)
-    ).scalar_one_or_none()
-
-    return joined is not None
-
-
-def _leave_collection(session: Session, model_id: UUID, name: str) -> bool:
-    collection = select(Collection.id).where(Collection.key == fold(name)).scalar_subquery()
-    left = session.execute(
-        delete(CollectionMember)
-        .where(CollectionMember.model_id == model_id, CollectionMember.collection_id == collection)
-        .returning(CollectionMember.model_id)
-    ).scalar_one_or_none()
-
-    return left is not None
-
-
-def collection_names(session: Session, model_id: UUID) -> list[str]:
-    return list(
-        session.scalars(
-            select(Collection.name)
-            .join(CollectionMember, CollectionMember.collection_id == Collection.id)
-            .where(CollectionMember.model_id == model_id)
-            .order_by(Collection.key)
-        )
-    )
-
-
-def list_collection_names(session: Session) -> list[str]:
-    return list(session.scalars(select(Collection.name).order_by(Collection.key)))
-
-
 def alias_labels(session: Session, model_id: UUID) -> list[str]:
     return list(
         session.scalars(select(Alias.label).where(Alias.model_id == model_id).order_by(Alias.key))
     )
 
 
-def _replace_aliases(session: Session, model_id: UUID, labels: Sequence[str]) -> None:
-    wanted = {fold(label): clean_label(label, "An alias") for label in labels}
+def _clean_aliases(labels: Sequence[str]) -> dict[str, str]:
+    """Each name once, however it is written, by its key."""
+    return {fold(label): clean_label(label, "An alias") for label in labels}
+
+
+def _replace_aliases(session: Session, model_id: UUID, wanted: Mapping[str, str]) -> None:
     session.execute(delete(Alias).where(Alias.model_id == model_id))
     session.add_all(Alias(model_id=model_id, key=key, label=label) for key, label in wanted.items())
 
 
 def create_model(session: Session, actor: Actor, new: NewModel) -> CreatedModel:
-    """Adds a model with its first part, so a simple model needs no further step."""
+    """Adds a model with its first part, so a simple model needs no further step.
+
+    Its link, tags and collections belong to the same save, so to the same history entry.
+    """
     model = Model(
         name=clean_label(new.name, "A model name"),
         description=new.description,
@@ -110,30 +78,78 @@ def create_model(session: Session, actor: Actor, new: NewModel) -> CreatedModel:
     part = Part(model_id=model.id, name=None, quantity=1, kind=PartKind.NEEDED, position=0)
     session.add(part)
     session.flush()
-    _replace_aliases(session, model.id, new.aliases)
+    _replace_aliases(session, model.id, _clean_aliases(new.aliases))
 
     for name in new.collections:
-        _join_collection(session, model.id, name)
+        join_collection(session, model.id, name)
 
+    if new.source_url:
+        save_link(session, model.id, new.source_url, None)
+
+    tags = apply_tags(session, model, new.tags, remove=[])
+    collections = collections_of(session, model.id)
+    item = model_item(model)
+    words = history_text.model_added(
+        item, file_name=new.file_name, has_link=new.source_url is not None
+    )
     log(
         session,
         actor,
         "model.added",
-        "model",
-        model.id,
-        f"Added model “{model.name}”",
-        label=model.name,
+        item,
+        words.sentence,
+        words.detail,
+        models=[item],
+        items=[collection_item(collection) for collection in collections],
+        facts={
+            "tags": list(tags.new_labels) if tags else [],
+            "collections": [collection.name for collection in collections],
+            "url": new.source_url,
+        },
+        can_undo=False,
     )
-
-    if new.source_url:
-        add_source(session, actor, model.id, new.source_url)
-
-    for label in new.tags:
-        add_tag(session, actor, model.id, label)
-
     reindex(session, model.id)
 
     return CreatedModel(model_id=model.id, part_id=part.id)
+
+
+# What each field is called in the history, and how it reads when there is nothing in it.
+_FIELD_WORDS = {
+    "name": ("name", "none"),
+    "description": ("description", "none"),
+    "creator": ("maker", "unknown"),
+    "origin": ("source", "unknown"),
+    "licence": ("licence", "unknown"),
+    "attribution": ("credit line", "none"),
+    "notes": ("note", "none"),
+    "aliases": ("other names", "none"),
+    "collections": ("collections", "none"),
+}
+
+
+def _text_or_none(value: str | None) -> str | None:
+    """An emptied field has no value; only blanks is empty too."""
+    return value if value and value.strip() else None
+
+
+def _in_words(field: str, values: Mapping[str, Any]) -> FieldChange:
+    def text(value: str | list[str] | None) -> str | None:
+        return (", ".join(value) if isinstance(value, list) else value) or None
+
+    name, absent = _FIELD_WORDS[field]
+
+    return FieldChange(name, text(values["from"]), text(values["to"]), absent)
+
+
+def _change_collections(session: Session, model_id: UUID, names: Sequence[str]) -> None:
+    wanted = {fold(name) for name in names}
+
+    for collection in collections_of(session, model_id):
+        if collection.key not in wanted:
+            leave_collection(session, model_id, collection.name)
+
+    for name in names:
+        join_collection(session, model_id, name)
 
 
 def update_model(
@@ -148,50 +164,70 @@ def update_model(
 ) -> None:
     model = get_model(session, model_id, lock=True)
     model.check_version(version)
-    changes: dict[str, dict[str, object]] = {}
-    values = asdict(details)
+    changes: dict[str, dict[str, Any]] = {}
+    values = {field: _text_or_none(value) for field, value in asdict(details).items()}
     values["name"] = clean_label(details.name, "A model name")
 
     for field, value in values.items():
         before = getattr(model, field)
 
         if value != before:
-            changes[field] = {"from": before, "to": value}
+            changes[field] = change(before, value)
             setattr(model, field, value)
 
-    before_aliases = alias_labels(session, model.id)
-    before_collections = collection_names(session, model.id)
+    old_aliases = alias_labels(session, model.id)
+    wanted_aliases = _clean_aliases(aliases)
 
-    if {fold(label) for label in aliases} != {fold(label) for label in before_aliases}:
-        changes["aliases"] = {"from": before_aliases, "to": list(aliases)}
-        _replace_aliases(session, model.id, aliases)
+    if sorted(wanted_aliases.values()) != sorted(old_aliases):
+        _replace_aliases(session, model.id, wanted_aliases)
+        changes["aliases"] = change(old_aliases, alias_labels(session, model.id))
 
-    wanted = {fold(name) for name in collections}
+    old_collections = collections_of(session, model.id)
+    _change_collections(session, model.id, collections)
+    new_collections = collections_of(session, model.id)
+    joined = not_in(new_collections, old_collections)
+    left = not_in(old_collections, new_collections)
 
-    if wanted != {fold(name) for name in before_collections}:
-        changes["collections"] = {"from": before_collections, "to": list(collections)}
-
-        for name in before_collections:
-            if fold(name) not in wanted:
-                _leave_collection(session, model.id, name)
-
-        for name in collections:
-            _join_collection(session, model.id, name)
+    if joined or left:
+        changes["collections"] = change(
+            [collection.name for collection in old_collections],
+            [collection.name for collection in new_collections],
+        )
 
     if not changes:
         return
 
     # Aliases and collections live in other tables; the model's version still has to move.
     model.updated_at = utc_now()
+    item = model_item(model)
+    joined_items = [collection_item(collection) for collection in joined]
+    left_items = [collection_item(collection) for collection in left]
+    in_words = [_in_words(field, values) for field, values in changes.items()]
+
+    if len(changes) > 1:
+        words = history_text.model_details_changed(item, in_words)
+    elif "name" in changes:
+        words = history_text.model_renamed(item, changes["name"]["from"])
+    elif "collections" in changes:
+        words = history_text.collections_changed(item, joined_items, left_items, in_words[0])
+    else:
+        words = history_text.model_field_changed(item, in_words[0])
+
     log(
         session,
         actor,
         "model.updated",
-        "model",
-        model.id,
-        f"Changed “{model.name}”",
-        label=model.name,
+        item,
+        words.sentence,
+        words.detail,
+        in_model=words.in_model,
+        models=[item],
+        items=[*joined_items, *left_items],
         changes=changes,
+        changed_values=[
+            *[model_value(model.id, field) for field in changes if field != "collections"],
+            *[collection_value(model.id, collection.id) for collection in (*joined, *left)],
+        ],
     )
     reindex(session, model.id)
 
@@ -199,30 +235,22 @@ def update_model(
 def set_description(
     session: Session, actor: Actor, model_id: UUID, description: str, *, based_on: str | None
 ) -> None:
-    """Writes an accepted suggestion, unless the description it was based on has changed."""
-    model = get_model(session, model_id, lock=True)
-    before = model.description
+    """Writes an accepted suggestion, unless the description it was based on has changed.
 
-    if before == description:
+    Accepting it is one entry in the history, which the AI module writes: it knows the run.
+    """
+    model = get_model(session, model_id, lock=True)
+
+    if model.description == description:
         return
 
-    if before != based_on:
+    if model.description != based_on:
         raise ConflictError(
             "This changed after the suggestion was made. Look at the current value and ask again.",
             code="changed_since_suggested",
         )
 
     model.description = description
-    log(
-        session,
-        actor,
-        "model.updated",
-        "model",
-        model.id,
-        f"Changed “{model.name}”",
-        label=model.name,
-        changes={"description": {"from": before, "to": description}},
-    )
     reindex(session, model.id)
 
 
@@ -240,16 +268,19 @@ def set_favourite(session: Session, actor: Actor, model_id: UUID, favourite: boo
     if favourite == (model.favourited_at is not None):
         return
 
-    name = model.name
+    item = model_item(model)
     _set_quietly(session, model, favourited_at=utc_now() if favourite else None)
+    words = history_text.model_favourited(item, favourite)
     log(
         session,
         actor,
         "model.favourited" if favourite else "model.unfavourited",
-        "model",
-        model_id,
-        f"Added “{name}” to favourites" if favourite else f"Removed “{name}” from favourites",
-        label=name,
+        item,
+        words.sentence,
+        words.detail,
+        models=[item],
+        changes={"favourite": change(not favourite, favourite)},
+        changed_values=[model_value(model_id, "favourite")],
     )
 
 
@@ -266,84 +297,17 @@ def set_archived(session: Session, actor: Actor, model_id: UUID, archived: bool)
         return
 
     model.archived_at = utc_now() if archived else None
+    item = model_item(model)
+    words = history_text.model_archived(item, archived)
     log(
         session,
         actor,
         "model.archived" if archived else "model.restored",
-        "model",
-        model.id,
-        f"{'Archived' if archived else 'Restored'} “{model.name}”",
-        label=model.name,
+        item,
+        words.sentence,
+        words.detail,
+        in_model=words.in_model,
+        models=[item],
+        changes={"archived": change(not archived, archived)},
+        changed_values=[model_value(model.id, "archived")],
     )
-
-
-def _bulk_models(session: Session, model_ids: Sequence[UUID]) -> list[Model]:
-    if not model_ids:
-        raise InvalidInputError("Pick at least one model.")
-
-    # A fixed order, so two bulk changes cannot wait for each other.
-    return [get_model(session, model_id, lock=True) for model_id in sorted(set(model_ids))]
-
-
-def bulk_tags(
-    session: Session,
-    actor: Actor,
-    model_ids: Sequence[UUID],
-    add: Sequence[str],
-    remove: Sequence[str],
-) -> int:
-    """Adds and removes tags on several models. Returns how many models were addressed."""
-    models = _bulk_models(session, model_ids)
-
-    for model in models:
-        change_tags(session, actor, model.id, add, remove)
-
-    log(
-        session,
-        actor,
-        "models.tagged",
-        "library",
-        None,
-        f"Changed the tags of {len(models)} models",
-        changes={
-            "tags": {"added": list(add), "removed": list(remove)},
-            "models": {"ids": [str(model.id) for model in models]},
-        },
-    )
-
-    return len(models)
-
-
-def bulk_collections(
-    session: Session,
-    actor: Actor,
-    model_ids: Sequence[UUID],
-    add: Sequence[str],
-    remove: Sequence[str],
-) -> int:
-    models = _bulk_models(session, model_ids)
-    changed = []
-
-    for model in models:
-        joined = [_join_collection(session, model.id, name) for name in add]
-        left = [_leave_collection(session, model.id, name) for name in remove]
-
-        if any(joined) or any(left):
-            # An edit form that was open before this would otherwise undo it.
-            model.updated_at = utc_now()
-            changed.append(str(model.id))
-
-    log(
-        session,
-        actor,
-        "models.collected",
-        "library",
-        None,
-        f"Changed the collections of {len(changed)} models",
-        changes={
-            "collections": {"added": list(add), "removed": list(remove)},
-            "models": {"ids": changed},
-        },
-    )
-
-    return len(models)

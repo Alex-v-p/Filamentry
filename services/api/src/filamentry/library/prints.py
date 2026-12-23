@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import APP
 from filamentry.core.errors import InvalidInputError
 from filamentry.core.signals import Provenance
+from filamentry.library import history_text
 from filamentry.library.contracts import (
     ImportedPrint,
     PrintFact,
@@ -18,7 +19,17 @@ from filamentry.library.contracts import (
 )
 from filamentry.library.indexing import reindex
 from filamentry.library.models import PrintRecord
-from filamentry.library.records import get_model, get_revision, log, owner_name, revision_owner
+from filamentry.library.records import (
+    get_model,
+    get_revision,
+    log,
+    model_item,
+    named_part,
+    part_item,
+    revision_item,
+    revision_owner,
+)
+from filamentry.library.undo_values import revision_unused
 
 
 def print_fact(record: PrintRecord) -> PrintFact:
@@ -82,32 +93,29 @@ def unknown_contents_print(record: PrintRecord) -> UnknownContentsPrint:
     )
 
 
-def _log_print(session: Session, revision_id: UUID, summary: str) -> None:
-    """History for one affected revision."""
+def _log_imported(session: Session, revision_id: UUID, imported: ImportedPrint) -> None:
     revision = get_revision(session, revision_id)
     model, part = revision_owner(session, revision)
-    name = owner_name(model, part)
-    log(
-        session,
-        APP,
-        "print.recorded",
-        "revision",
-        revision.id,
-        f"{summary} of revision “{revision.label}” of “{name}”",
-        label=f"{name} · {revision.label}",
+    item = revision_item(model, part, revision)
+    words = history_text.print_logged(
+        history_text.piece(model_item(model), named_part(model, part)),
+        revision.label,
+        PrintOutcome(imported.outcome),
+        grams=imported.grams,
+        filament=" ".join(filter(None, [imported.colour_name, imported.material])),
     )
-
-
-def _log_unknown_print(session: Session, model_id: UUID, summary: str) -> None:
-    model = get_model(session, model_id)
     log(
         session,
         APP,
         "print.recorded",
-        "model",
-        model.id,
-        f"{summary} of “{model.name}”; not everything on the plate is known",
-        label=model.name,
+        item,
+        words.sentence,
+        words.detail,
+        models=[model_item(model)],
+        items=[item, part_item(model, part)],
+        can_undo=False,
+        ends_undo={revision_unused(revision.id): "printed"},
+        sample=imported.simulated,
     )
 
 
@@ -154,6 +162,8 @@ def record_prints(
     Called again when a match is moved or undone, or when a copy turns out bad later. Give
     ``unknown_contents`` when not everything on the plate is known: an empty list alone would
     read as "never printed".
+
+    No history here: the printer module writes the one entry about what happened to the print.
     """
     named_attempts = {fact.attempt_id for fact in facts}
 
@@ -189,16 +199,6 @@ def record_prints(
     )
     changed = [key for key in known.keys() | wanted.keys() if known.get(key) != wanted.get(key)]
 
-    for key in sorted(changed, key=str):
-        model_id, revision_id = key
-        report = wanted.get(key)
-        summary = f"Noted a print ({report.outcome})" if report else "Took back a print"
-
-        if revision_id is None:
-            _log_unknown_print(session, model_id, summary)
-        else:
-            _log_print(session, revision_id, summary)
-
     # A fixed order, so two reports cannot wait for each other's model locks.
     for model_id in sorted({model_id for model_id, _ in changed}):
         reindex(session, model_id)
@@ -225,5 +225,5 @@ def record_imported_print(session: Session, imported: ImportedPrint) -> None:
             grams_provenance=None if imported.grams is None else Provenance.HISTORICAL,
         )
     )
-    _log_print(session, revision.id, f"Imported a print ({imported.outcome})")
+    _log_imported(session, revision.id, imported)
     reindex(session, model.id)
