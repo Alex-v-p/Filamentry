@@ -478,6 +478,159 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Alerts */
+        get: operations["alerts_list_alerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/{alert_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Alert */
+        get: operations["alerts_get_alert"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/{alert_id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer Alert */
+        post: operations["alerts_answer_alert"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/{alert_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve Alert */
+        post: operations["alerts_resolve_alert"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/{alert_id}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Alert Seen */
+        put: operations["alerts_set_alert_seen"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/kinds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Alert Kinds */
+        get: operations["alerts_list_alert_kinds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/kinds/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Alert Kind */
+        put: operations["alerts_set_alert_kind"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark All Alerts Seen */
+        post: operations["alerts_mark_all_alerts_seen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Alert Summary */
+        get: operations["alerts_get_alert_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/change-password": {
         parameters: {
             query?: never;
@@ -2230,6 +2383,206 @@ export interface components {
          */
         AiState: "ready" | "unknown" | "unreachable" | "refused" | "not_configured" | "switched_off";
         /**
+         * AlertAnswer
+         * @enum {string}
+         */
+        AlertAnswer: "confirmed" | "dismissed";
+        /**
+         * AlertCategory
+         * @enum {string}
+         */
+        AlertCategory: "visual_failure" | "printer_failure" | "needs_attention" | "camera_interrupted" | "telemetry_interrupted" | "temperature" | "finish_shifted" | "low_stock" | "print_finished" | "print_ended_unknown" | "print_cancelled" | "visit_moved";
+        /** AlertDetail */
+        AlertDetail: {
+            answer: components["schemas"]["AlertAnswer"] | null;
+            /** Attempt Id */
+            attempt_id: string | null;
+            /** Back Since */
+            back_since: string | null;
+            category: components["schemas"]["AlertCategory"];
+            closed_by: components["schemas"]["ClosedBy"] | null;
+            /** Detail */
+            detail: string;
+            /** Evidence */
+            evidence: {
+                [key: string]: unknown;
+            };
+            /** Finding Count */
+            finding_count: number;
+            /** Findings */
+            findings: components["schemas"]["AlertFinding"][];
+            /**
+             * First Observed At
+             * Format: date-time
+             */
+            first_observed_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Muted */
+            is_muted: boolean;
+            /** Is New */
+            is_new: boolean;
+            kind: components["schemas"]["AlertKind"];
+            /**
+             * Last Observed At
+             * Format: date-time
+             */
+            last_observed_at: string;
+            /** Period Count */
+            period_count: number;
+            /** Periods */
+            periods: components["schemas"]["AlertPeriod"][];
+            /** Printer Id */
+            printer_id: string | null;
+            /** Resolved At */
+            resolved_at: string | null;
+            severity: components["schemas"]["Severity"];
+            /** Simulated */
+            simulated: boolean;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            state: components["schemas"]["AlertState"];
+            /** Title */
+            title: string;
+        };
+        /** AlertFinding */
+        AlertFinding: {
+            /** Detail */
+            detail: string;
+            /** Evidence */
+            evidence: {
+                [key: string]: unknown;
+            };
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+        };
+        /**
+         * AlertKind
+         * @description What the owner filters and mutes. Several categories can share a kind.
+         * @enum {string}
+         */
+        AlertKind: "possible_problem" | "printer_failure" | "needs_attention" | "temperature" | "camera" | "status" | "hours" | "filament" | "ended";
+        /** AlertList */
+        AlertList: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["AlertView"][];
+            /** Kind Counts */
+            kind_counts: components["schemas"]["KindCount"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** AlertPeriod */
+        AlertPeriod: {
+            /** Ended At */
+            ended_at: string | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+        };
+        /**
+         * AlertState
+         * @enum {string}
+         */
+        AlertState: "open" | "back" | "closed";
+        /** AlertSummary */
+        AlertSummary: {
+            /** Failures While Muted */
+            failures_while_muted: number;
+            /** New Count */
+            new_count: number;
+        };
+        /** AlertView */
+        AlertView: {
+            answer: components["schemas"]["AlertAnswer"] | null;
+            /** Attempt Id */
+            attempt_id: string | null;
+            /** Back Since */
+            back_since: string | null;
+            category: components["schemas"]["AlertCategory"];
+            closed_by: components["schemas"]["ClosedBy"] | null;
+            /** Detail */
+            detail: string;
+            /** Evidence */
+            evidence: {
+                [key: string]: unknown;
+            };
+            /**
+             * First Observed At
+             * Format: date-time
+             */
+            first_observed_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Muted */
+            is_muted: boolean;
+            /** Is New */
+            is_new: boolean;
+            kind: components["schemas"]["AlertKind"];
+            /**
+             * Last Observed At
+             * Format: date-time
+             */
+            last_observed_at: string;
+            /** Period Count */
+            period_count: number;
+            /** Printer Id */
+            printer_id: string | null;
+            /** Resolved At */
+            resolved_at: string | null;
+            severity: components["schemas"]["Severity"];
+            /** Simulated */
+            simulated: boolean;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            state: components["schemas"]["AlertState"];
+            /** Title */
+            title: string;
+        };
+        /** AllSeenRequest */
+        AllSeenRequest: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+        };
+        /** AllSeenResult */
+        AllSeenResult: {
+            /** Changed */
+            changed: number;
+        };
+        /**
          * AmountState
          * @description How the remaining amount is known. ``unknown`` spools stay out of plans and are named.
          * @enum {string}
@@ -2298,6 +2651,10 @@ export interface components {
              * @default []
              */
             suggest_for: components["schemas"]["ModelChoice"][];
+        };
+        /** AnswerRequest */
+        AnswerRequest: {
+            answer: components["schemas"]["AlertAnswer"] | null;
         };
         /** ArchivedPart */
         ArchivedPart: {
@@ -2634,6 +2991,11 @@ export interface components {
             /** Material */
             material: string | null;
         };
+        /**
+         * ClosedBy
+         * @enum {string}
+         */
+        ClosedBy: "problem" | "owner" | "monitoring_paused";
         /** ComparedSide */
         ComparedSide: {
             fit: components["schemas"]["FitResult"];
@@ -3226,6 +3588,35 @@ export interface components {
          * @enum {string}
          */
         ImportTargetKind: "new_model" | "model" | "revision";
+        /** KindChoiceRequest */
+        KindChoiceRequest: {
+            /** Attempt Id */
+            attempt_id?: string | null;
+            /** Muted */
+            muted: boolean;
+            /** Until */
+            until?: string | null;
+            /** Version */
+            version: number;
+        };
+        /** KindChoiceView */
+        KindChoiceView: {
+            kind: components["schemas"]["AlertKind"];
+            /** Muted */
+            muted: boolean;
+            /** Muted Until */
+            muted_until: string | null;
+            /** Until Attempt Id */
+            until_attempt_id: string | null;
+            /** Version */
+            version: number;
+        };
+        /** KindCount */
+        KindCount: {
+            /** Count */
+            count: number;
+            kind: components["schemas"]["AlertKind"];
+        };
         /**
          * LastKnown
          * @description What was true when the printer last said something.
@@ -3707,6 +4098,17 @@ export interface components {
         Page_ImportOut_: {
             /** Items */
             items: components["schemas"]["ImportOut"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** Page[KindChoiceView] */
+        Page_KindChoiceView_: {
+            /** Items */
+            items: components["schemas"]["KindChoiceView"][];
             /** Limit */
             limit: number;
             /** Offset */
@@ -4789,6 +5191,11 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** SeenRequest */
+        SeenRequest: {
+            /** Seen */
+            seen: boolean;
+        };
         /**
          * Sensitivity
          * @enum {string}
@@ -4851,6 +5258,11 @@ export interface components {
              */
             setup_token: string;
         };
+        /**
+         * Severity
+         * @enum {string}
+         */
+        Severity: "info" | "warning" | "critical";
         /** Shortfall */
         Shortfall: {
             /** After Other Plates */
@@ -6466,6 +6878,310 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrialOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    alerts_list_alerts: {
+        parameters: {
+            query?: {
+                attempt_id?: string | null;
+                kind?: components["schemas"]["AlertKind"][] | null;
+                limit?: number;
+                new_only?: boolean;
+                offset?: number;
+                q?: string;
+                since?: string | null;
+                to_look_at?: boolean;
+                today?: boolean;
+                until?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertList"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    alerts_get_alert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertDetail"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    alerts_answer_alert: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                alert_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertDetail"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    alerts_resolve_alert: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                alert_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertDetail"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    alerts_set_alert_seen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeenRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertDetail"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    alerts_list_alert_kinds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_KindChoiceView_"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    alerts_set_alert_kind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["schemas"]["AlertKind"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KindChoiceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_KindChoiceView_"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    alerts_mark_all_alerts_seen: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AllSeenRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AllSeenResult"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    alerts_get_alert_summary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertSummary"];
                 };
             };
             /** @description Any failure */
