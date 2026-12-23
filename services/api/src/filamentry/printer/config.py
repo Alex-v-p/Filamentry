@@ -43,6 +43,8 @@ class PrinterSettings(BaseSettings):
     recovery_s: int = Field(default=60, ge=0)
 
     # Example rules, not hardware alarm limits.
+    # ASSUMPTION(cc2-nozzle-drop): a colour or material change does not cool the nozzle this much
+    # within a minute. If it does on the real printer, this is the value to change.
     temperature_drop_c: float = Field(default=25, gt=0)
     finish_shift_s: int = Field(default=600, gt=0)
 

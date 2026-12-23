@@ -20,6 +20,7 @@ from tests.test_printer_support import (
     Bench,
     Others,
     bench,
+    findings_of,
     incidents_of,
     look,
     others,
@@ -203,7 +204,92 @@ def test_another_print_is_not_compared_with_the_one_before(bench: Bench) -> None
     assert incidents_of(bench.factory, TEMPERATURE) == []
 
 
-# ── The nozzle is only compared with the status right before it (I410) ──────────────────────────
+# ── The nozzle against the highest reading of the minute before it (I410) ──────────────────────
+
+
+def _nozzles(bench: Bench, *readings: tuple[int, float]) -> None:
+    for seconds, nozzle in readings:
+        bench.see(look(seconds, nozzle=nozzle))
+
+
+def test_a_nozzle_that_drops_in_small_steps_within_a_minute_alerts(bench: Bench) -> None:
+    _nozzles(bench, (0, 230), (10, 224), (20, 218), (30, 212), (40, 206))
+    assert incidents_of(bench.factory, TEMPERATURE) == []
+
+    _nozzles(bench, (50, 205))
+
+    (dropped,) = incidents_of(bench.factory, TEMPERATURE)
+    assert dropped.evidence == {"nozzle_c": 205, "before_c": 230}
+
+
+def test_a_nozzle_that_cools_slower_than_the_limit_per_minute_does_not_alert(
+    bench: Bench,
+) -> None:
+    _nozzles(bench, *((10 * step, 260 - 4 * step) for step in range(15)))
+
+    assert incidents_of(bench.factory, TEMPERATURE) == []
+
+
+def test_without_a_status_in_the_last_minute_the_one_right_before_counts(bench: Bench) -> None:
+    _nozzles(bench, (0, 230), (90, 200))
+
+    assert len(incidents_of(bench.factory, TEMPERATURE)) == 1
+
+
+def test_a_paused_print_starts_the_minute_again(bench: Bench) -> None:
+    _nozzles(bench, (0, 230))
+    bench.see(look(10, PrinterStatus.PAUSED, nozzle=230))
+    _nozzles(bench, (20, 200))
+    assert incidents_of(bench.factory, TEMPERATURE) == []
+
+    _nozzles(bench, (30, 175))
+
+    (dropped,) = incidents_of(bench.factory, TEMPERATURE)
+    assert dropped.evidence["before_c"] == 200
+
+
+def test_heating_up_before_the_print_is_not_compared(bench: Bench) -> None:
+    bench.see(look(0, PrinterStatus.PREPARING, nozzle=260))
+    _nozzles(bench, (10, 220))
+
+    assert incidents_of(bench.factory, TEMPERATURE) == []
+
+
+def test_a_status_without_a_value_starts_the_minute_again(bench: Bench) -> None:
+    _nozzles(bench, (0, 230))
+    bench.see(look(10, None))
+    _nozzles(bench, (20, 200))
+    assert incidents_of(bench.factory, TEMPERATURE) == []
+
+    _nozzles(bench, (30, 175))
+    assert len(incidents_of(bench.factory, TEMPERATURE)) == 1
+
+
+def test_an_open_temperature_alert_keeps_the_lowest_reading(bench: Bench) -> None:
+    _nozzles(bench, (0, 230), (10, 200), (20, 195), (30, 203), (40, 203))
+
+    (dropped,) = incidents_of(bench.factory, TEMPERATURE)
+    assert dropped.evidence == {"nozzle_c": 195, "before_c": 230}
+    assert len(_periods(bench, dropped.id)) == 1
+    assert findings_of(bench.factory, dropped.id) == 2
+
+
+def test_a_new_drop_while_the_alert_waits_to_close_is_a_second_period(bench: Bench) -> None:
+    _nozzles(bench, (0, 230), (10, 200), (20, 228), (30, 202))
+
+    (dropped,) = incidents_of(bench.factory, TEMPERATURE)
+    assert dropped.resolved_at is None
+    assert len(_periods(bench, dropped.id)) == 2
+
+
+def test_a_short_stop_of_filamentry_starts_the_minute_again(bench: Bench) -> None:
+    _nozzles(bench, (0, 230))
+    _time_passes(bench, 45)
+    _nozzles(bench, (45, 200))
+    assert incidents_of(bench.factory, TEMPERATURE) == []
+
+    _nozzles(bench, (55, 175))
+    assert len(incidents_of(bench.factory, TEMPERATURE)) == 1
 
 
 def test_a_nozzle_from_before_failed_looks_is_not_compared(bench: Bench) -> None:
@@ -228,8 +314,10 @@ def test_a_nozzle_from_before_the_monitoring_was_paused_is_not_compared(bench: B
     _set_monitoring(bench, paused=True)
     _set_monitoring(bench, paused=False)
     bench.see(look(20, nozzle=190))
-
     assert incidents_of(bench.factory, TEMPERATURE) == []
+
+    bench.see(look(30, nozzle=165))
+    assert len(incidents_of(bench.factory, TEMPERATURE)) == 1
 
 
 def test_a_gap_starts_the_wait_for_a_normal_temperature_again(bench: Bench) -> None:
@@ -363,12 +451,26 @@ def test_the_growing_wait_between_failing_looks_is_not_a_stop(
 
 
 def test_a_provider_that_waits_after_a_refusal_is_still_watched(bench: Bench) -> None:
-    """In between it repeats its answer, which is not a new look."""
+    """In between it repeats its answer, and the loop still runs."""
     bench.see(look(0))
 
     for seconds in (10, 70, 130):
-        _time_passes(bench, 60 if seconds > 10 else 10)
-        bench.see(look(seconds, None))
+        for _ in range(6):
+            _time_passes(bench, 10)
+            bench.see(look(seconds, None))
 
     (outage,) = incidents_of(bench.factory, STATUS)
     assert outage.started_at == START
+
+
+def test_a_stop_right_after_a_refusal_is_not_part_of_an_outage(bench: Bench) -> None:
+    bench.see(look(0), picture(0, "a"))
+
+    # The printer refuses the status while its camera still works.
+    for _ in range(2):
+        bench.see(look(2, None), picture(2, "b"))
+
+    _time_passes(bench, 75)
+    bench.see(NO_ANSWER)
+
+    assert incidents_of(bench.factory, CAMERA) == []
