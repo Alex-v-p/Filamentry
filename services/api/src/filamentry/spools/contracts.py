@@ -9,9 +9,23 @@ from uuid import UUID
 from filamentry.core.signals import Provenance
 
 
+class AmountState(StrEnum):
+    """How the remaining amount is known. ``unknown`` spools stay out of plans and are named."""
+
+    UNKNOWN = "unknown"
+    ROUGH = "rough"  # typed in by the owner
+    MEASURED = "measured"  # weighed; later prints are deducted from this anchor
+
+
 @dataclass(frozen=True)
 class SpoolStock:
-    """One physical spool. ``available_g = net_g - reserved_g``; None while net is unknown."""
+    """One physical spool.
+
+    ``net_g`` is the book balance: the latest weigh-in plus every entry that took effect after it.
+    It can be slightly negative after estimates ("probably empty, weigh this spool") and is then
+    never clamped. ``available_g`` is what a plan may use: ``net_g - reserved_g``, at least 0, or
+    None while the amount is unknown.
+    """
 
     spool_id: UUID
     label: str
@@ -20,27 +34,37 @@ class SpoolStock:
     colour_hex: str | None
     brand: str | None
     finish: str | None
+    amount_state: AmountState
     net_g: Decimal | None
     reserved_g: Decimal
     available_g: Decimal | None
-    net_provenance: Provenance | None
     measured_at: datetime | None
+    # Grams deducted from estimates since the last weigh-in: the uncertain part of the balance.
+    estimated_since_g: Decimal
 
 
-class HolderType(StrEnum):
-    """What a reservation is for. A what-if plan never holds stock."""
+class ReservationState(StrEnum):
+    """``held -> awaiting_settlement -> consumed | released``, or ``held -> released``.
 
-    PLAN_ITEM = "plan_item"
-    ATTEMPT = "attempt"
+    A run that ended keeps its full reservation until the owner confirms the usage, so filament
+    that may be gone is never shown as free. What-if plans hold nothing.
+    """
+
+    HELD = "held"
+    AWAITING_SETTLEMENT = "awaiting_settlement"
+    CONSUMED = "consumed"
+    RELEASED = "released"
 
 
 @dataclass(frozen=True)
-class ReservationRequest:
-    holder_type: HolderType
-    holder_id: UUID
+class ReservationLine:
+    """One planned run, one spool, one channel. ``grams`` already includes the safety margin."""
+
+    planned_run_id: UUID
     spool_id: UUID
     channel: int | None
     grams: Decimal
+    label: str  # what the owner sees, for example "Plate 06 · Front hood and grille"
 
 
 class SlotKind(StrEnum):
@@ -65,23 +89,64 @@ class SlotAssignment:
 
 
 @dataclass(frozen=True)
-class Usage:
-    """Filament spent by one attempt from one spool.
+class AttemptTimes:
+    """When an attempt ran. After a telemetry gap the end is a range, never a guess."""
 
-    ``event_key`` identifies the report: the same key twice changes nothing. A later report with
-    a new key for the same attempt, spool and channel replaces the earlier amount by a recorded
-    correction instead of adding to it.
+    started_at: datetime | None
+    ended_after: datetime | None
+    ended_by: datetime | None
+
+
+@dataclass(frozen=True)
+class UsageLine:
+    """Filament one attempt took from one spool. ``grams`` None: unknown, its hold stays."""
+
+    spool_id: UUID
+    channel: int | None
+    grams: Decimal | None
+    provenance: Provenance
+    # Only when a weigh-in fell during the print: how much was used after that weigh-in.
+    after_weigh_in_g: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class Settlement:
+    """The complete usage of one attempt, as confirmed by the owner.
+
+    Settlements are numbered per attempt and the latest one counts. The same ``request_key``, or
+    the same lines again, changes nothing. Different lines need ``corrects`` (the number being
+    corrected), otherwise it is a conflict. A correction keeps the original effective time.
     """
 
     attempt_id: UUID
+    planned_run_id: UUID | None
+    times: AttemptTimes
+    lines: tuple[UsageLine, ...]
+    request_key: str
+    corrects: int | None = None
+    simulated: bool = False  # kept as history only: a simulated print never changes a spool
+
+
+class LineEffect(StrEnum):
+    DEDUCTED = "deducted"
+    # The attempt ended before the latest weigh-in, which already contains this usage.
+    ALREADY_WEIGHED = "already_weighed"
+    UNKNOWN_GRAMS = "unknown_grams"
+    HISTORY_ONLY = "history_only"
+
+
+@dataclass(frozen=True)
+class SettledLine:
     spool_id: UUID
     channel: int | None
-    grams: Decimal
-    provenance: Provenance
-    event_key: str
+    grams: Decimal | None
+    effect: LineEffect
+    net_g: Decimal | None
 
 
 @dataclass(frozen=True)
 class SettlementResult:
-    applied: bool  # False when this exact report was already processed
-    net_g: Decimal | None
+    number: int
+    changed: bool  # False when this was a repeat
+    complete: bool  # False while a line has unknown grams
+    lines: tuple[SettledLine, ...]

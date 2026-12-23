@@ -8,17 +8,16 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
 from filamentry.spools.contracts import (
-    HolderType,
-    ReservationRequest,
+    ReservationLine,
+    Settlement,
     SettlementResult,
     SlotAssignment,
     SpoolStock,
-    Usage,
 )
 
 
 def list_stock(session: Session, spool_ids: Sequence[UUID] | None = None) -> list[SpoolStock]:
-    """Current balances of the spools in use (not archived), or of the given spools."""
+    """Current balances of the spools in use (not retired), or of the given spools."""
     raise NotImplementedError("B5")
 
 
@@ -26,21 +25,28 @@ def replace_reservations(
     session: Session,
     actor: Actor,
     *,
-    release_holders: Sequence[tuple[HolderType, UUID]],
-    reserve: Sequence[ReservationRequest],
+    release_runs: Sequence[UUID],
+    reserve: Sequence[ReservationLine],
 ) -> None:
     """Releases and reserves in one step: everything succeeds, or nothing changes.
 
     Raises ConflictError (code ``not_enough_filament``) naming the spool and the shortfall when a
-    spool would be over-allocated.
+    spool would be over-allocated. Only ``held`` reservations can be released here.
     """
     raise NotImplementedError("B5")
 
 
-def settle_usage(
-    session: Session, actor: Actor, attempt_id: UUID, usages: Sequence[Usage]
-) -> dict[UUID, SettlementResult]:
-    """Releases the attempt's reservations and deducts what was really used, once per report."""
+def await_settlement(session: Session, planned_run_id: UUID) -> None:
+    """The run ended in any way: keep its reservation in full until the usage is confirmed."""
+    raise NotImplementedError("B5")
+
+
+def settle_attempt(session: Session, actor: Actor, settlement: Settlement) -> SettlementResult:
+    """Records the usage, updates balances and closes the run's reservation, in one step.
+
+    Raises ConflictError with code ``already_settled`` (different lines without ``corrects``) or
+    ``weigh_in_during_print`` (the order of a weigh-in and the usage is unclear: ask the owner).
+    """
     raise NotImplementedError("B5")
 
 

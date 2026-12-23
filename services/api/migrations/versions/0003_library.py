@@ -31,6 +31,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("version", sa.Integer(), nullable=False),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_library_models")),
     )
     op.create_table(
@@ -74,6 +75,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["model_id"], ["library_models.id"], name=op.f("fk_library_revisions_model_id")
         ),
+        sa.Column("version", sa.Integer(), nullable=False),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_library_revisions")),
         sa.UniqueConstraint("model_id", "label", name=op.f("uq_library_revisions_model_id_label")),
     )

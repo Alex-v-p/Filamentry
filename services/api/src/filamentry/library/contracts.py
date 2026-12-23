@@ -11,7 +11,7 @@ from filamentry.core.signals import Provenance
 
 
 class FitResult(StrEnum):
-    """The owner's verdict on a revision. A confirmed fit can outrank a newer revision."""
+    """The owner's latest verdict on a revision. A confirmed fit can outrank a newer revision."""
 
     UNTESTED = "untested"
     FIT_CONFIRMED = "fit_confirmed"
@@ -71,7 +71,10 @@ class NewRevision:
 
 @dataclass(frozen=True)
 class NewModelFile:
-    """A named reference from a revision to stored bytes. Many references can share the bytes."""
+    """A named reference from a revision to stored bytes. Many references can share the bytes.
+
+    Plates and manual estimates belong to the reference, never to the shared bytes.
+    """
 
     revision_id: UUID
     stored_file_id: UUID

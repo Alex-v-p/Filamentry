@@ -75,7 +75,7 @@ def create_model(session: Session, actor: Actor, new: NewModel) -> UUID:
         session,
         ActivityEvent(
             actor=actor,
-            action="library.model_created",
+            action="model.added",
             target_type="model",
             target_id=model.id,
             target_label=model.name,
@@ -99,7 +99,7 @@ def add_revision(session: Session, actor: Actor, new: NewRevision) -> UUID:
         session,
         ActivityEvent(
             actor=actor,
-            action="library.revision_added",
+            action="revision.added",
             target_type="revision",
             target_id=revision.id,
             target_label=f"{model.name} · {revision.label}",
@@ -125,7 +125,7 @@ def attach_file(session: Session, actor: Actor, new: NewModelFile) -> UUID:
         session,
         ActivityEvent(
             actor=actor,
-            action="library.file_attached",
+            action="file.attached",
             target_type="revision",
             target_id=new.revision_id,
             target_label=new.display_name,

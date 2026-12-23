@@ -96,6 +96,16 @@ class JobContext:
             raise JobCancelled
 
 
+class Lane(StrEnum):
+    """Independent queues, so slow work in one never delays another. One job at a time per lane."""
+
+    DEFAULT = "default"
+    PARSING = "parsing"  # untrusted files
+    ASK = "ask"  # the owner is waiting for an answer
+    DETECTION = "detection"  # only the newest frame matters
+    BACKGROUND = "background"  # may wait, for example tag suggestions
+
+
 type JobHandler = Callable[[JobContext, dict[str, Any]], None]
 
 
@@ -111,12 +121,17 @@ class LoopTask:
 @dataclass
 class JobRegistry:
     handlers: dict[str, JobHandler] = field(default_factory=dict)
+    lanes: dict[str, Lane] = field(default_factory=dict)
     loops: list[LoopTask] = field(default_factory=list)
 
-    def handler(self, kind: str, function: JobHandler) -> None:
+    def handler(self, kind: str, function: JobHandler, lane: Lane = Lane.DEFAULT) -> None:
         if kind in self.handlers:
             raise ValueError(f"Duplicate job kind {kind}")
         self.handlers[kind] = function
+        self.lanes[kind] = lane
+
+    def kinds(self, lane: Lane | None = None) -> list[str]:
+        return sorted(kind for kind, of in self.lanes.items() if lane is None or of is lane)
 
     def loop(self, task: LoopTask) -> None:
         self.loops.append(task)
@@ -291,9 +306,11 @@ def _describe(error: Exception) -> str:
     return f"{type(error).__name__}: {error}"[:2000]
 
 
-def run_next_job(factory: sessionmaker[Session], registry: JobRegistry) -> bool:
+def run_next_job(
+    factory: sessionmaker[Session], registry: JobRegistry, lane: Lane | None = None
+) -> bool:
     """Runs one due job to its end. Returns False when nothing was due."""
-    claimed = _claim(factory, sorted(registry.handlers))
+    claimed = _claim(factory, registry.kinds(lane))
 
     if claimed is None:
         return False

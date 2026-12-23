@@ -11,10 +11,18 @@ from uuid import UUID
 from fastapi import Depends
 from sqlalchemy import DateTime, Dialect, Engine, MetaData, Numeric, create_engine
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy.orm import (
+    DeclarativeBase,
+    Mapped,
+    Session,
+    declared_attr,
+    mapped_column,
+    sessionmaker,
+)
 from sqlalchemy.types import TypeDecorator
 
 from filamentry.core.clock import utc_now
+from filamentry.core.errors import ConflictError
 from filamentry.core.ids import new_id
 from filamentry.core.quantities import GRAM_DIGITS, GRAM_PLACES
 from filamentry.core.settings import get_settings
@@ -69,6 +77,24 @@ class CreatedMixin:
 
 class TimestampMixin(CreatedMixin):
     updated_at: Mapped[datetime] = mapped_column(default=utc_now, onupdate=utc_now)
+
+
+class VersionMixin:
+    """Edits from two devices: the client sends back the version it read (``check_version``)."""
+
+    version: Mapped[int] = mapped_column(default=1)
+
+    @declared_attr.directive
+    def __mapper_args__(cls) -> dict[str, Any]:
+        return {"version_id_col": cls.version}
+
+    def check_version(self, version_read: int) -> None:
+        if version_read != self.version:
+            raise ConflictError(
+                "This was changed on another device in the meantime. Reload and try again.",
+                code="changed_elsewhere",
+                context={"current_version": self.version},
+            )
 
 
 @lru_cache

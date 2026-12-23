@@ -7,7 +7,7 @@ from uuid import UUID
 from sqlalchemy import BigInteger, ForeignKey, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from filamentry.core.database import Base, CreatedMixin, IdMixin, TimestampMixin
+from filamentry.core.database import Base, CreatedMixin, IdMixin, TimestampMixin, VersionMixin
 
 
 class StoredFile(IdMixin, CreatedMixin, Base):
@@ -19,7 +19,7 @@ class StoredFile(IdMixin, CreatedMixin, Base):
     size_bytes: Mapped[int] = mapped_column(BigInteger)
 
 
-class Model(IdMixin, TimestampMixin, Base):
+class Model(IdMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "library_models"
 
     name: Mapped[str]
@@ -32,7 +32,7 @@ class Model(IdMixin, TimestampMixin, Base):
     archived_at: Mapped[datetime | None]
 
 
-class Revision(IdMixin, TimestampMixin, Base):
+class Revision(IdMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "library_revisions"
     __table_args__ = (UniqueConstraint("model_id", "label"),)
 

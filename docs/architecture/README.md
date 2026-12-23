@@ -78,10 +78,28 @@ The library learns about prints because `printer` reports them (`library.service
 | Transactions | One per request (`SessionDep`), committed before the response is sent. Services never commit | `core/database.py` |
 | Repeated requests | Consequential requests carry `Idempotency-Key`; `run_once` returns the first result. The same key for a different request is a 409 | `core/idempotency.py` |
 | Repeated events | A natural key with a unique constraint (`finding_key`, `event_key`, `observation_key`), inserted with `ON CONFLICT DO NOTHING` | |
-| History | `activity.service.record(session, ActivityEvent(...))` in the same transaction. Actions are named `<module>.<past tense verb>`; `changes` is `{field: {from, to}}` | `activity/contracts.py` |
+| History | `activity.service.record(session, ActivityEvent(...))` in the same transaction. Actions are named `<thing>.<past tense>` (`spool.weighed`); `changes` is `{field: {from, to}}` | `activity/contracts.py` |
 | Correlation | One UUID per logical task, in `X-Correlation-Id`, jobs, history and logs | `core/correlation.py` |
-| Jobs | At least once, with a lease, retries and cancellation. A handler is safe to run twice, uses short transactions and calls `checkpoint()` in long work | `core/jobs.py` |
+| Two devices | Editable records use `VersionMixin`; an edit sends the `version` it read, and `check_version` answers 409 `changed_elsewhere` | `core/database.py` |
+| Jobs | At least once, with a lease, retries, cancellation and independent lanes (default, parsing, ask, detection, background). A handler is safe to run twice, uses short transactions and calls `checkpoint()` in long work | `core/jobs.py` |
 | Lists | `Page`: items, total, limit, offset | `core/pagination.py` |
+
+## Plans, prints and filament
+
+These records stay apart, because each can exist without the others:
+
+| Record | Owner | Meaning |
+| --- | --- | --- |
+| Plate estimate | `imports` | Grams per channel and seconds, from a slicer, by hand or from history. Needs no slice |
+| Planned run | `planner` | One plate, one copy, once: what the owner intends. Owns the reservations. A retry is a new run |
+| Observed job | `printer` | What the printer reported. Its external ID can be missing or reused |
+| Attempt | `printer` | One real try: observed, logged by hand or imported. May link to a planned run, and the link can be undone |
+| Settlement | `spools` | The usage the owner confirmed for an attempt. Numbered; the latest counts |
+
+- **Reserving.** `ceil(grams × factor + fixed)` per plate and per colour channel (default 1.08 and 3 g). The factor, fixed grams and scope are stored on the schedule revision. The margin is never consumption. Accepting a plan reserves; what-if plans write nothing.
+- **Deducting.** Only when the owner confirms. Until then the reservation waits in full (`awaiting_settlement`).
+- **Weigh-ins are anchors.** Balance = the latest weigh-in + entries that took effect after it. Usage that ended before the weigh-in is history and does not change the balance. When the order is unclear, ask.
+- **Simulated prints** never change a real spool.
 
 ## Changing the database or the API in parallel
 
@@ -92,4 +110,4 @@ The library learns about prints because `printer` reports them (`library.service
 
 - **Session.** `GET /api/v1/auth/session` returns `{state: "setup_required" | "signed_out" | "signed_in", auth_enabled, expires_at, csrf_token}` and never fails when signed out. `POST /auth/setup {setup_token, password}`, `POST /auth/sign-in {password}`, `POST /auth/sign-out`, `POST /auth/change-password {current_password, new_password}` return the same shape. The session is an `HttpOnly`, `SameSite=Strict` cookie; every request that changes something also sends `X-CSRF-Token`.
 - **Preview mesh.** Binary glTF (GLB) made by `imports`: one named node per component, coordinates in the file's own units with Z up, and `asset.extras = {"unit": "mm" | null, "up": "z", "simplified": bool}`. Served by the library at `/api/v1/library/files/{stored_file_id}/preview` and `/thumbnail` with an `ETag`; 404 with code `preview_not_ready`, `preview_failed` or `not_found`.
-- **Live data.** The browser polls the API's stored observations; it never talks to a printer and never multiplies printer sessions. Camera pictures come from `/api/v1/printer/printers/{id}/camera/frame`, with the capture time in `X-Captured-At`; 503 with code `camera_unavailable`, 404 with code `camera_unsupported`.
+- **Live data.** The browser polls the API's stored observations; it never talks to a printer and never multiplies printer sessions. Camera pictures come from `/api/v1/printer/printers/{id}/camera/frame`, with the server's receipt time in `X-Received-At`; 503 with code `camera_unavailable`, 404 with code `camera_unsupported`.

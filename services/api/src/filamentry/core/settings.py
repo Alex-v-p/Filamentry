@@ -25,12 +25,13 @@ class Settings(BaseSettings):
     derived_dir: Path = Path("/data/derived")
     cache_dir: Path = Path("/data/cache")
     watched_dir: Path = Path("/data/watched")
-    max_upload_bytes: int = Field(default=512 * 1024 * 1024, gt=0)
+    max_upload_bytes: int = Field(default=1024 * 1024 * 1024, gt=0)
 
     # Sign-in
     auth_enabled: bool = True
     auth_setup_token: SecretStr | None = Field(
-        default=None, description="Needed once, to choose the first password."
+        default=None,
+        description="Fixes the one-time setup code. Without it, a new code is printed in the log.",
     )
     session_cookie_secure: bool = True
     session_lifetime_s: int = Field(default=30 * 24 * 3600, gt=0)

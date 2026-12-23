@@ -11,14 +11,13 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.core.correlation import correlation
 from filamentry.core.database import get_engine, get_session_factory
-from filamentry.core.jobs import JobRegistry, LoopTask, run_next_job
+from filamentry.core.jobs import JobRegistry, Lane, LoopTask, run_next_job
 from filamentry.core.logs import configure_logging
 from filamentry.modules import build_job_registry
 
 logger = logging.getLogger(__name__)
 
 IDLE_WAIT_S = 1.0
-JOB_THREADS = 2
 HEARTBEAT_FILE = Path("/tmp/filamentry-worker-heartbeat")  # noqa: S108 - container-local health file
 
 
@@ -27,12 +26,12 @@ def _advisory_key(name: str) -> int:
 
 
 def _run_jobs(
-    factory: sessionmaker[Session], registry: JobRegistry, stopping: threading.Event
+    factory: sessionmaker[Session], registry: JobRegistry, lane: Lane, stopping: threading.Event
 ) -> None:
     while not stopping.is_set():
         try:
             HEARTBEAT_FILE.touch()
-            found_work = run_next_job(factory, registry)
+            found_work = run_next_job(factory, registry, lane)
         except Exception:
             logger.exception("The job queue is not reachable")
             found_work = False
@@ -91,8 +90,11 @@ def main() -> None:
     factory = get_session_factory()
     registry = build_job_registry()
     threads = [
-        threading.Thread(target=_run_jobs, args=(factory, registry, stopping), name=f"jobs-{index}")
-        for index in range(JOB_THREADS)
+        threading.Thread(
+            target=_run_jobs, args=(factory, registry, lane, stopping), name=f"jobs-{lane}"
+        )
+        for lane in Lane
+        if registry.kinds(lane) or lane is Lane.DEFAULT
     ]
     threads += [
         threading.Thread(target=_run_loop, args=(factory, task, stopping), name=f"loop-{task.name}")

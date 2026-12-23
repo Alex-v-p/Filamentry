@@ -45,6 +45,22 @@ class PrinterStatus(StrEnum):
     UNKNOWN = "unknown"
 
 
+class AttemptOrigin(StrEnum):
+    OBSERVED = "observed"
+    MANUAL = "manual"  # logged by the owner
+    IMPORTED = "imported"  # history from before the app; never touches a spool
+
+
+class AttemptState(StrEnum):
+    """One real try. ``ended_unknown``: it ended in a gap, and nobody has said how."""
+
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    ENDED_UNKNOWN = "ended_unknown"
+
+
 class ProviderDescription(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -86,6 +102,8 @@ class PrinterObservation(BaseModel):
     observation_key: str
     observed_at: UtcInstant
     status: Reading[PrinterStatus]
+    # The printer's own state code, kept for diagnosis. An unknown code is never read as idle.
+    raw_status: str | None = None
     job: ObservedJob | None
     progress_pct: Reading[float]
     remaining_s: Reading[int]
@@ -97,8 +115,9 @@ class PrinterObservation(BaseModel):
 
 @dataclass(frozen=True)
 class CameraFrame:
-    captured_at: datetime
+    # Server receipt. A device time, when there is one, is information only.
     received_at: datetime
+    device_time: datetime | None
     media_type: str
     data: bytes
     # Same key, same picture: a frozen feed repeats it and must not count as a new frame.
@@ -129,5 +148,24 @@ class ActiveAttempt:
     label: str | None
     plate_id: UUID | None
     revision_id: UUID | None
+    planned_run_id: UUID | None
+    simulated: bool
     started_at: datetime | None
     expected_finish_at: datetime | None
+
+
+@dataclass(frozen=True)
+class AttemptSummary:
+    """What planning needs to know about a try. Usage is confirmed separately, by the owner."""
+
+    attempt_id: UUID
+    planned_run_id: UUID | None
+    plate_id: UUID | None
+    revision_id: UUID | None
+    origin: AttemptOrigin
+    state: AttemptState
+    simulated: bool
+    started_at: datetime | None
+    ended_after: datetime | None
+    ended_by: datetime | None
+    usage_confirmed: bool

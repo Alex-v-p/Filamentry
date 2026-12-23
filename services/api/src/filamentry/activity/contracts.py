@@ -40,7 +40,7 @@ class ActivityEvent:
     """
 
     actor: Actor
-    action: str  # "<module>.<verb>", for example "spools.weighed"
+    action: str  # "<thing>.<past tense>", for example "spool.weighed"
     target_type: str
     target_id: UUID | None
     summary: str

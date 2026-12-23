@@ -12,8 +12,9 @@ class PlateReadiness(StrEnum):
     """Different states on purpose: a saved model, a usable estimate and a real slice."""
 
     NO_ESTIMATE = "no_estimate"
-    ESTIMATED = "estimated"  # grams and time known; no toolpath stored
-    SLICED = "sliced"  # contains a real printable payload, prepared for desktop Orca
+    PARTIAL = "partial"  # some grams or the time are missing
+    ESTIMATED = "estimated"  # grams and time known, from the slicer or entered by hand
+    SLICED = "sliced"  # estimated, and a slice prepared for desktop Orca is stored
 
 
 @dataclass(frozen=True)
@@ -32,7 +33,9 @@ class PlateRequirement:
     """Everything planning and matching need to know about one plate."""
 
     plate_id: UUID
-    slicer_project_id: UUID
+    slicer_project_id: UUID | None
+    model_file_id: UUID | None  # None for plates entered by hand
+    estimate_id: UUID | None
     revision_id: UUID
     slicer_plate_id: str  # as the slicer wrote it, leading zeros included
     name: str
