@@ -12,7 +12,7 @@ from filamentry.imports.contracts import ImportStatus, PlateReadiness
 from filamentry.imports.decisions import RevisionAction
 from filamentry.imports.grouping import Confidence, PartChange, ReasonCode
 from filamentry.imports.manual import MAX_DURATION_S
-from filamentry.imports.watched import FolderState
+from filamentry.imports.watched_disk import FolderState
 from filamentry.library.contracts import PartKind
 
 Name = Annotated[str, Field(min_length=1, max_length=200)]
@@ -284,7 +284,11 @@ class AcceptPreviewOut(BaseModel):
 
 
 class WatchedOut(BaseModel):
+    """``other_disk`` waits for the owner's answer (``trust-root``); "try again" is a new scan."""
+
+    name: str  # of the folder itself, never where it is on the server
     state: FolderState
+    state_since: UtcInstant | None  # how long it has been out of reach, or on another disk
     last_scan_at: UtcInstant | None
     last_successful_scan_at: UtcInstant | None
     preview_accepted_at: UtcInstant | None
@@ -292,3 +296,23 @@ class WatchedOut(BaseModel):
     missing_files: list[str]
     duplicate_files: list[str]
     skipped: list[str]
+
+
+class WatchedPlaceOut(FromAttributes):
+    id: UUID
+    path: str
+
+
+class MissingFileOut(BaseModel):
+    id: UUID
+    path: str
+    file_name: str
+    model_id: UUID | None
+    missing_since: UtcInstant
+    # Files in the folder with the same bytes that nothing else uses. One: "Use new place".
+    # Several: the owner chooses, so they come first when looking for the file.
+    places: list[WatchedPlaceOut]
+
+
+class NewPlaceIn(BaseModel):
+    place_id: UUID

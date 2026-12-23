@@ -46,6 +46,13 @@ class Folder:
 
         return path
 
+    def change_disk(self) -> None:
+        """As if the last good check was on a disk with another device number."""
+        with self.importer.session_factory() as session, session.begin():
+            folder = session.get_one(WatchedFolder, 1)
+            device, rest = str(folder.root_identity).split(":", maxsplit=1)
+            folder.root_identity = f"{int(device) + 1}:{rest}"
+
     def scan(self) -> ScanSummary:
         self.now += timedelta(minutes=1)
         summary = watched.scan(self.importer.session_factory, self.now)
@@ -215,23 +222,6 @@ def test_a_file_that_cannot_be_stored_is_listed_and_not_copied_again(
 
     assert skipped.startswith("big.3mf (")
     assert copies == []
-
-
-def test_another_disk_changes_nothing_until_the_owner_trusts_it(
-    folder: Folder, session_factory: sessionmaker[Session], client: TestClient
-) -> None:
-    folder.write("a.3mf", b"a")
-    folder.settle()
-    folder.accept_all()
-
-    with session_factory() as session, session.begin():
-        session.get_one(WatchedFolder, 1).root_identity = "0:0"
-
-    assert not folder.scan().available
-    assert client.get("/api/v1/imports/watched").json()["state"] == "unavailable"
-
-    assert client.post("/api/v1/imports/watched/trust-root").status_code == 200
-    assert folder.scan().available
 
 
 def test_the_preview_is_adjusted_and_accepted_over_http(

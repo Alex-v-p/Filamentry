@@ -187,8 +187,13 @@ class WatchedFolder(Base):
     __tablename__ = "imports_watched_folder"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
-    root_identity: Mapped[str | None]
+    root_identity: Mapped[str | None]  # of the last good check, or the one the owner confirmed
+    # The other disk that waits for the owner's answer, see ``watched_disk.py``.
+    other_identity: Mapped[str | None]
     state: Mapped[str]
+    state_since: Mapped[datetime | None]
+    # The history says that it is out of reach, and not yet that it is back.
+    loss_recorded: Mapped[bool] = mapped_column(default=False)
     last_scan_at: Mapped[datetime | None]
     last_successful_scan_at: Mapped[datetime | None]
     preview_accepted_at: Mapped[datetime | None]
