@@ -28,7 +28,7 @@ from filamentry.library import history_text
 from filamentry.library.contracts import FitNote, FitResult, NewRevision, RevisionRef
 from filamentry.library.history_text import FieldChange, Words
 from filamentry.library.indexing import reindex
-from filamentry.library.models import FitRecord, Model, Part, Revision
+from filamentry.library.models import FitRecord, Model, Part, PrintRecord, Revision
 from filamentry.library.records import (
     get_part,
     get_revision,
@@ -81,6 +81,9 @@ def add_older_revision(session: Session, actor: Actor, new: NewRevision) -> UUID
     The app pins the revision in use for that. The pin ends with the owner's next say: a verdict,
     a choice or another revision.
     """
+    # Locked before reading: a choice or a verdict saved meanwhile must count as what is in use.
+    lock_part(session, new.part_id)
+    _reload_revisions(session, new.part_id)
     in_use = _best_revision_id(session, new.part_id)
     revision_id = _add_revision(session, actor, new)
 
@@ -88,6 +91,17 @@ def add_older_revision(session: Session, actor: Actor, new: NewRevision) -> UUID
         set_preferred(session, APP, in_use, True)
 
     return revision_id
+
+
+def _reload_revisions(session: Session, part_id: UUID) -> None:
+    """Replaces what the session read of the part's revisions and prints before it had the lock."""
+    revision_ids = select(Revision.id).where(Revision.part_id == part_id)
+
+    for query in (
+        select(Revision).where(Revision.part_id == part_id),
+        select(PrintRecord).where(PrintRecord.revision_id.in_(revision_ids)),
+    ):
+        session.scalars(query.execution_options(populate_existing=True)).all()
 
 
 def _best_revision_id(session: Session, part_id: UUID) -> UUID | None:
