@@ -38,6 +38,7 @@ from .test_planner_engine_support import (
     enclosure,
     local,
     local_text,
+    outcome_of,
     planned_ids,
     simple_run,
     small,
@@ -186,7 +187,7 @@ def test_a_deadline_no_printer_can_meet_is_named() -> None:
     assert planned_ids(result) == {"b"}
 
     [move] = [item for item in result.proposals if item.kind is ProposalKind.MOVE_DEADLINE]
-    assert move.outcome.unplaced_run_ids == ()
+    assert outcome_of(move).unplaced_run_ids == ()
 
 
 def test_a_start_before_every_printer_is_free_is_named() -> None:

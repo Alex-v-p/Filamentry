@@ -19,9 +19,14 @@ class ViolationKind(StrEnum):
     SPOOL_OVERBOOKED = "spool_overbooked"
     SPOOL_IN_TWO_PLACES = "spool_in_two_places"
     WRONG_SLOT = "wrong_slot"
+    TOO_MUCH_ON_A_SPOOL_IN_USE = "too_much_on_a_spool_in_use"
     PIN_IGNORED = "pin_ignored"
+    PROJECT_NOT_FIRST = "project_not_first"
+    SLICE_IS_MISSING = "slice_is_missing"  # it is the next print, though another run could go
+    TIME_WITHOUT_A_DATE = "time_without_a_date"
     MISSING_TIME = "missing_time"
     WRONG_LENGTH = "wrong_length"
+    SPLIT_SWAP = "split_swap"  # taking off and the next start have to be one piece of work
     STARTS_TOO_EARLY = "starts_too_early"
     PRINTER_BUSY = "printer_busy"
     OPERATOR_BUSY = "operator_busy"

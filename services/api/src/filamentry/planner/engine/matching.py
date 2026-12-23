@@ -34,6 +34,9 @@ def is_accepted(spool: Spool, need: ChannelNeed, pin: SpoolPin | None = None) ->
     if pin is not None and pin.spool_id != spool.id:
         return False
 
+    if need.only is not None and not matches(spool, need.only):
+        return False
+
     if need.material is None or need.colour is None:
         if pin is not None:
             return True

@@ -11,11 +11,9 @@ from filamentry.planner.engine.types import (
     Dependency,
     FilamentMatch,
     OrderPin,
-    PlannedRun,
     PlanningProblem,
     Run,
     Spool,
-    SpoolPin,
 )
 
 _MILLIGRAM = Decimal("0.001")
@@ -54,7 +52,18 @@ def with_accepted_filament(
 
 
 def with_new_spool(problem: PlanningProblem, need: ChannelNeed, grams: Decimal) -> PlanningProblem:
-    spool = Spool(NEW_SPOOL_ID, NEW_SPOOL_ID, need.material, need.colour, grams)
+    # A new spool is one the plate accepts, also when the owner allows only some brand or finish.
+    wanted = need.only or FilamentMatch()
+    spool = Spool(
+        NEW_SPOOL_ID,
+        NEW_SPOOL_ID,
+        need.material,
+        need.colour,
+        grams,
+        brand=wanted.brand,
+        finish=wanted.finish,
+        family=wanted.family,
+    )
 
     return replace(problem, spools=(*problem.spools, spool))
 
@@ -92,40 +101,31 @@ def with_deadline_at(problem: PlanningProblem, deadline_id: str, at: datetime) -
     return replace(problem, deadlines=deadlines)
 
 
-def after_weighing(
-    problem: PlanningProblem,
-    planned: tuple[PlannedRun, ...],
-    *,
-    spool_id: str,
-    released_g: Decimal,
-    after: tuple[str, ...],
-    run_id: str,
-) -> PlanningProblem:
-    """The spool turns out to hold the margin that ``after`` did not use.
+def without_place_pin(problem: PlanningProblem, run_id: str) -> PlanningProblem:
+    pins = tuple(pin for pin in problem.place_pins if pin.run_id != run_id)
 
-    The other runs keep the spool they have in the plan, so that nothing but ``run_id`` counts on
-    filament that is only certain after the weigh-in.
+    return replace(problem, place_pins=pins)
+
+
+def after_weighing(
+    problem: PlanningProblem, spool_id: str, enough_g: Decimal | None
+) -> PlanningProblem:
+    """The scale shows just enough, and the spool is no longer held for a print outside the plan.
+
+    None: what is on it now was enough already.
     """
-    pinned = {(pin.run_id, pin.channel) for pin in problem.spool_pins}
-    pins = [
-        SpoolPin(item.run_id, channel.channel, channel.uses[0].spool_id)
-        for item in planned
-        for channel in item.channels
-        if len(channel.uses) == 1 and (item.run_id, channel.channel) not in pinned
-    ]
     spools = tuple(
-        replace(spool, available_g=(spool.available_g or Decimal(0)) + released_g)
+        replace(
+            spool,
+            available_g=spool.available_g if enough_g is None else enough_g,
+            new_g=None,
+        )
         if spool.id == spool_id
         else spool
         for spool in problem.spools
     )
 
-    return replace(
-        problem,
-        spools=spools,
-        spool_pins=(*problem.spool_pins, *pins),
-        dependencies=(*problem.dependencies, *(Dependency(run, run_id) for run in after)),
-    )
+    return replace(problem, spools=spools)
 
 
 def with_split_run(problem: PlanningProblem, run: Run, parts: int) -> PlanningProblem:
@@ -184,6 +184,13 @@ def _with_runs_for(
         ),
         order_pins=tuple(OrderPin(named(pin.run_ids)) for pin in problem.order_pins),
         start_pins=tuple(pin for pin in problem.start_pins if pin.run_id != run_id),
+        # Of the new plates the first one takes the place.
+        place_pins=tuple(
+            replace(pin, run_id=new_id)
+            for pin in problem.place_pins
+            for new_id in named((pin.run_id,))[:1]
+        ),
+        first_run_ids=named(problem.first_run_ids),
         deadlines=tuple(
             replace(deadline, run_ids=named(deadline.run_ids)) for deadline in problem.deadlines
         ),

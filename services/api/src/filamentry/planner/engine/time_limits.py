@@ -1,6 +1,6 @@
 """What makes a set of runs impossible in time on one printer.
 
-First the moments the owner fixed: hard deadlines and start times. When the runs do not even fit
+First what the owner fixed: hard deadlines, start times and places. When the runs do not even fit
 without those, the fewest runs that have to stay out.
 """
 
@@ -13,20 +13,32 @@ from filamentry.planner.engine.one_printer import OnePrinter
 from filamentry.planner.engine.prepare import Prepared
 from filamentry.planner.engine.selection import least_to_leave_out
 from filamentry.planner.engine.time_screening import most_loading_s
-from filamentry.planner.engine.types import Blocker, BlockerKind, Deadline, Printer, StartPin
+from filamentry.planner.engine.types import (
+    Blocker,
+    BlockerKind,
+    Deadline,
+    PlacePin,
+    Printer,
+    StartPin,
+)
 
 _LEAST_STEPS = 2_000
 
 
+type _Wish = Deadline | StartPin | PlacePin
+
+
 @dataclass(frozen=True)
 class _Fixed:
-    deadlines: tuple[Deadline, ...]
-    pins: tuple[StartPin, ...]
+    deadlines: tuple[Deadline, ...] = ()
+    pins: tuple[StartPin, ...] = ()
+    places: tuple[PlacePin, ...] = ()
 
-    def without(self, item: Deadline | StartPin) -> _Fixed:
+    def without(self, item: _Wish) -> _Fixed:
         return _Fixed(
             tuple(deadline for deadline in self.deadlines if deadline != item),
             tuple(pin for pin in self.pins if pin != item),
+            tuple(pin for pin in self.places if pin != item),
         )
 
 
@@ -41,8 +53,9 @@ def time_blockers(
     fixed = _Fixed(
         tuple(d for d in prepared.problem.deadlines if d.hard and concerned & set(d.run_ids)),
         tuple(pin for pin in prepared.problem.start_pins if pin.run_id in planned),
+        tuple(pin for pin in prepared.problem.place_pins if pin.run_id in planned),
     )
-    blamed: list[Deadline | StartPin] = []
+    blamed: list[_Wish] = []
 
     def fits(moments: _Fixed) -> bool:
         late, _ = _least_late(prepared, moments, printer, planned, meter)
@@ -50,9 +63,10 @@ def time_blockers(
         return late is not None
 
     while not fits(fixed):
-        items: list[Deadline | StartPin] = [
+        items: list[_Wish] = [
             *sorted(fixed.deadlines, key=lambda item: item.id),
             *sorted(fixed.pins, key=lambda item: item.run_id),
+            *sorted(fixed.places, key=lambda item: item.run_id),
         ]
 
         if not items:
@@ -79,9 +93,7 @@ def _hours_blockers(
         if not run_ids and not prepared.problem.active:
             return True
 
-        late, _ = _least_late(
-            prepared, _Fixed((), ()), printer, sorted(run_ids), meter.aside(steps)
-        )
+        late, _ = _least_late(prepared, _Fixed(), printer, sorted(run_ids), meter.aside(steps))
 
         return late is not None
 
@@ -117,11 +129,14 @@ def _blocker(
     printer: Printer,
     planned: list[str],
     fixed: _Fixed,
-    item: Deadline | StartPin,
+    item: _Wish,
     meter: Meter,
 ) -> Blocker:
     if isinstance(item, StartPin):
         return Blocker(BlockerKind.START_PIN, (item.run_id,))
+
+    if isinstance(item, PlacePin):
+        return Blocker(BlockerKind.PLACE_PIN, (item.run_id,), place=item.place)
 
     # As the only soft deadline it ranks first, so the plan is late by as little as possible.
     softened = replace(fixed, deadlines=(*fixed.deadlines, replace(item, hard=False)))
@@ -142,7 +157,9 @@ def _least_late(
 ) -> tuple[int | None, bool]:
     """Seconds late with only these fixed moments, and whether no plan can be earlier. None: the
     runs do not fit in time."""
-    problem = replace(prepared.problem, deadlines=fixed.deadlines, start_pins=fixed.pins)
+    problem = replace(
+        prepared.problem, deadlines=fixed.deadlines, start_pins=fixed.pins, place_pins=fixed.places
+    )
     variant = Prepared(problem, prepared.calendar)
 
     return OnePrinter(variant, printer, planned, meter.aside(meter.max_steps)).least_late()

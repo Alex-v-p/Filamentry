@@ -6,59 +6,31 @@ finding a plan is no proof that there is none.
 """
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
 
-from filamentry.planner.engine.build_timing import release_after_reviews
+from filamentry.planner.engine.build_timing import released_at
 from filamentry.planner.engine.calendar import AttendedHours, Block, to_seconds
+from filamentry.planner.engine.draft_builder import Portions, portions_of, undated_runs_of
 from filamentry.planner.engine.drafts import (
     Candidate,
     Draft,
     Placement,
-    SlotBoard,
     Takeoff,
     pick,
     score_draft,
     spool_key,
 )
-from filamentry.planner.engine.material import Allocation, AllocationSearch, Portion
+from filamentry.planner.engine.floor import Floor, Option
+from filamentry.planner.engine.material import Allocation, AllocationSearch
 from filamentry.planner.engine.meter import Meter
 from filamentry.planner.engine.one_printer import OnePrinter, Schedule
 from filamentry.planner.engine.prepare import Prepared
 from filamentry.planner.engine.run_rules import can_print, order_pairs
+from filamentry.planner.engine.slot_board import SlotBoard
 from filamentry.planner.engine.types import GateState, Printer, UnplacedReason
 
 _MOST_ALLOCATIONS = 12
 
-type _Portions = tuple[tuple[int, tuple[Portion, ...]], ...]
-type _Rule = Callable[["_Option"], tuple[int, ...]]
-
-
-@dataclass(frozen=True)
-class _Option:
-    """One run on one printer, as early as it can go now."""
-
-    run_id: str
-    printer: Printer
-    loading_start: int
-    start: int
-    finish: int
-    removal: Block
-    work_behind: int  # printing in the longest chain that waits for this run, itself included
-
-
-@dataclass
-class _Floor:
-    """Everything that is settled so far."""
-
-    boards: dict[str, SlotBoard]
-    free_at: dict[str, int]
-    attended: list[tuple[int, int]] = field(default_factory=list)
-    spool_use: list[tuple[int, str, int, int]] = field(default_factory=list)
-    removed_at: dict[str, int] = field(default_factory=dict)
-    started_at: dict[str, int] = field(default_factory=dict)
-    placements: list[Placement] = field(default_factory=list)
-    takeoffs: list[Takeoff] = field(default_factory=list)
-    clock: int = 0  # work is added in order of time, so that slots stay true
+type _Rule = Callable[[Option], tuple[int, ...]]
 
 
 _RULES: tuple[_Rule, ...] = (
@@ -78,7 +50,9 @@ class SeveralPrinters:
         is_valid: Callable[[Draft], bool],
     ) -> None:
         self._prepared = prepared
-        self._run_ids = sorted(run_ids)
+        self._run_ids = sorted(run_ids, key=lambda run_id: prepared.by_rank[run_id])
+        self._dated = [run_id for run_id in self._run_ids if run_id not in prepared.undated]
+        self._places = prepared.places(self._run_ids)
         self._meter = meter
         self._is_valid = is_valid
         self._needs = prepared.needs(self._run_ids)
@@ -130,6 +104,10 @@ class SeveralPrinters:
         )
         found: list[Candidate] = []
 
+        if self._prepared.problem.allowances.swap_before_every_start:
+            # These rules take a print off as soon as they can, never as part of the next start.
+            return found
+
         for allocation in search.solutions(_MOST_ALLOCATIONS):
             for rule in _RULES:
                 draft = self._build(allocation, rule)
@@ -148,25 +126,18 @@ class SeveralPrinters:
         if floor is None:
             return None
 
-        portions: dict[str, _Portions] = {
-            run_id: tuple(
-                (channel, items)
-                for (owner, channel), items in allocation.items()
-                if owner == run_id
-            )
-            for run_id in self._run_ids
-        }
-        waiting = set(self._run_ids)
+        portions = {run_id: portions_of(allocation, run_id) for run_id in self._dated}
+        waiting = set(self._dated)
 
         while waiting:
             options = [
                 option
-                for run_id in sorted(waiting)
+                for run_id in self._for_this_place(floor, waiting)
                 if self._may_go(run_id, waiting)
                 for printer in self._prepared.printers_for(self._prepared.runs[run_id])
                 if (option := self._option(floor, run_id, printer, portions[run_id])) is not None
             ]
-            options = self._respect_pins(options, waiting)
+            options = self._respect_turns(self._respect_pins(options, waiting), floor)
             self._meter.spend(1 + len(options))
 
             if not options or self._meter.exhausted:
@@ -178,14 +149,17 @@ class SeveralPrinters:
 
         placements = sorted(floor.placements, key=lambda p: (p.start, p.printer_id, p.run_id))
 
-        return Draft(tuple(placements), tuple(floor.takeoffs))
+        undated = undated_runs_of(self._prepared, self._run_ids, allocation)
 
-    def _empty_floor(self) -> _Floor | None:
+        return Draft(tuple(placements), tuple(floor.takeoffs), undated)
+
+    def _empty_floor(self) -> Floor | None:
         prepared = self._prepared
-        floor = _Floor(
+        floor = Floor(
             boards={printer.id: SlotBoard(printer) for printer in prepared.printers},
             free_at={printer.id: prepared.start for printer in prepared.printers},
             clock=prepared.start,
+            needs_swap={printer.id for printer in prepared.printers if printer.swap_before_first},
         )
 
         for active in sorted(prepared.problem.active, key=lambda run: run.printer_id):
@@ -196,6 +170,7 @@ class SeveralPrinters:
             if block is None:
                 return None
 
+            floor.needs_swap.discard(active.printer_id)
             floor.takeoffs.append(Takeoff(active.run_id, active.printer_id, block))
             floor.attended.append((block.begin, block.end))
             floor.free_at[active.printer_id] = block.end
@@ -215,8 +190,8 @@ class SeveralPrinters:
         return not any(later == run_id and earlier in waiting for earlier, later in self._earlier)
 
     def _option(
-        self, floor: _Floor, run_id: str, printer: Printer, portions: _Portions
-    ) -> _Option | None:
+        self, floor: Floor, run_id: str, printer: Printer, portions: Portions
+    ) -> Option | None:
         prepared = self._prepared
         run = prepared.runs[run_id]
         duration = run.duration_s or 0
@@ -226,7 +201,10 @@ class SeveralPrinters:
             return None
 
         missing = floor.boards[printer.id].missing(prepared.spools[index].id for index in spools)
-        lead = len(missing) * prepared.problem.allowances.loading_s
+        allowances = prepared.problem.allowances
+        swap = allowances.handling_s if printer.id in floor.needs_swap else 0
+        loading = len(missing) * allowances.loading_s
+        lead = swap + loading
         hours = prepared.calendar.attended_hours(
             no_overnight_swaps=prepared.no_swaps_at_night(run_id)
         )
@@ -246,13 +224,14 @@ class SeveralPrinters:
                     if removal is None or (pin is not None and start != pin):
                         return None
 
-                    return _Option(
+                    return Option(
                         run_id=run_id,
                         printer=printer,
-                        loading_start=start - lead,
+                        loading_start=start - loading,
                         start=start,
                         finish=start + duration,
                         removal=removal,
+                        swap=swap,
                         work_behind=self._work_behind[run_id],
                     )
 
@@ -262,7 +241,7 @@ class SeveralPrinters:
 
     def _pushed_to(
         self,
-        floor: _Floor,
+        floor: Floor,
         run_id: str,
         printer_id: str,
         spools: list[int],
@@ -298,11 +277,11 @@ class SeveralPrinters:
 
         return None
 
-    def _released_at(self, floor: _Floor, run_id: str) -> int:
+    def _released_at(self, floor: Floor, run_id: str) -> int:
         """When its tests are reviewed and everything it waits for is off the bed."""
         prepared = self._prepared
         before = prepared.waits_for[run_id]
-        released = [release_after_reviews(prepared, run_id)]
+        released = [released_at(prepared, run_id)]
         released += [floor.removed_at[other] for other in before if other in floor.removed_at]
         released += [
             floor.started_at[earlier]
@@ -323,7 +302,7 @@ class SeveralPrinters:
         return max(released)
 
     def _removal(
-        self, floor: _Floor, run_id: str, finish: int, also_busy: tuple[int, int] = (0, 0)
+        self, floor: Floor, run_id: str, finish: int, also_busy: tuple[int, int] = (0, 0)
     ) -> Block | None:
         hours: AttendedHours = self._prepared.calendar.attended_hours(
             no_overnight_swaps=self._prepared.no_swaps_at_night(run_id)
@@ -347,11 +326,11 @@ class SeveralPrinters:
 
             ready = clash
 
-    def _respect_pins(self, options: list[_Option], waiting: set[str]) -> list[_Option]:
+    def _respect_pins(self, options: list[Option], waiting: set[str]) -> list[Option]:
         """Do not run past a start time the owner fixed for a run that is still to come."""
         pins = {run_id: at for run_id, at in self._prepared.start_pins.items() if run_id in waiting}
 
-        def is_in_the_way(option: _Option) -> bool:
+        def is_in_the_way(option: Option) -> bool:
             for run_id, pinned_at in pins.items():
                 if run_id == option.run_id:
                     continue
@@ -366,7 +345,38 @@ class SeveralPrinters:
 
         return [option for option in options if not is_in_the_way(option)]
 
-    def _settle(self, floor: _Floor, option: _Option, portions: _Portions) -> None:
+    def _for_this_place(self, floor: Floor, waiting: set[str]) -> list[str]:
+        """The run pinned to the next place, or else every run that isn't pinned to a later one."""
+        place = len(floor.placements) + 1
+        pinned = [run_id for run_id in waiting if self._places.get(run_id) == place]
+
+        return pinned or sorted(waiting - set(self._places))
+
+    def _respect_turns(self, options: list[Option], floor: Floor) -> list[Option]:
+        """The project that goes first, and plates that can't be next without their new slice."""
+        is_next = not floor.placements
+        runs = self._prepared.runs
+        first_ones = set(self._prepared.problem.first_run_ids)
+
+        def must_wait(option: Option) -> bool:
+            for other in options:
+                if other.printer.id != option.printer.id or other.start > option.start:
+                    continue
+
+                other_waits = is_next and runs[other.run_id].waits_for_slice
+                is_ahead = other.run_id in first_ones and option.run_id not in first_ones
+
+                if is_ahead and not other_waits:
+                    return True
+
+                if is_next and runs[option.run_id].waits_for_slice and not other_waits:
+                    return True
+
+            return False
+
+        return [option for option in options if not must_wait(option)]
+
+    def _settle(self, floor: Floor, option: Option, portions: Portions) -> None:
         prepared = self._prepared
         printer_id = option.printer.id
         board = floor.boards[printer_id]
@@ -391,10 +401,12 @@ class SeveralPrinters:
                 start=option.start,
                 finish=option.finish,
                 removal=option.removal,
+                swap=option.swap,
             )
         )
+        floor.needs_swap.discard(printer_id)
         floor.attended += [
-            (option.loading_start, option.start),
+            (option.loading_start - option.swap, option.start),
             (option.removal.begin, option.removal.end),
         ]
         floor.spool_use += [
@@ -403,7 +415,7 @@ class SeveralPrinters:
         floor.free_at[printer_id] = option.removal.end
         floor.removed_at[option.run_id] = option.removal.end
         floor.started_at[option.run_id] = option.start
-        floor.clock = option.loading_start
+        floor.clock = option.loading_start - option.swap
 
     def _chains(self) -> dict[str, int]:
         chains: dict[str, int] = {}

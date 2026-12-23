@@ -5,6 +5,7 @@ plain plan that prints everything one by one, and well beyond it: enough to see 
 window a few times more.
 """
 
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -21,6 +22,12 @@ _DAY_S = 86_400
 # Three weeks without a moment for a run, outside the owner's exceptions: there never is one.
 _WHOLE_PATTERN_DAYS = 21
 _LONGEST_HORIZON_DAYS = 1_100
+
+
+@dataclass(frozen=True)
+class _Way:
+    lead: int  # attended seconds right before the start
+    by_day: bool  # the print also ends outside the sleep hours
 
 
 def build_calendar(problem: PlanningProblem) -> Calendar:
@@ -52,14 +59,24 @@ def reaches_far_enough(problem: PlanningProblem, calendar: Calendar) -> bool:
     # The checker also gets problems that contradict themselves; any order will do for those.
     in_order, in_a_circle = in_waiting_order(problem)
     waiting += [runs[run_id] for run_id in [*in_order, *in_a_circle]]
+    # Any run can turn out to be the first one, and that one also needs a swap before it starts.
+    swap_first = problem.allowances.swap_before_every_start or (
+        not problem.active and any(item.swap_before_first for item in problem.printers)
+    )
+    lead = problem.allowances.handling_s if swap_first else 0
 
     for run in waiting:
-        off_the_bed = _off_the_bed(problem, calendar, run, ready)
+        for way in _ways_to_start(problem, run, lead):
+            off_the_bed = _off_the_bed(problem, calendar, run, ready, way)
 
-        if off_the_bed is not None:
-            ready = off_the_bed
-        elif not _saw_the_whole_pattern(problem, calendar, ready):
-            return False
+            if off_the_bed is not None:
+                ready = off_the_bed
+                break
+
+            # Later there may be a window that is long enough. Only a calendar that has shown the
+            # whole pattern proves that this way never works, and that the next one counts.
+            if not _saw_the_whole_pattern(problem, calendar, ready):
+                return False
 
     return calendar.horizon_end >= ready + _WHOLE_PATTERN_DAYS * _DAY_S
 
@@ -68,6 +85,7 @@ def _last_fixed_moment(problem: PlanningProblem) -> int:
     moments = [problem.as_of]
     moments += [pin.start_at for pin in problem.start_pins]
     moments += [run.finish_at for run in problem.active if run.finish_at is not None]
+    moments += [run.not_before for run in problem.runs if run.not_before is not None]
     moments += [deadline.at for deadline in problem.deadlines if deadline.hard]
 
     return max(to_seconds(moment) for moment in moments)
@@ -83,8 +101,29 @@ def _saw_the_whole_pattern(problem: PlanningProblem, calendar: Calendar, ready: 
     return calendar.horizon_end >= regular_from + _WHOLE_PATTERN_DAYS * _DAY_S
 
 
+def _ways_to_start(problem: PlanningProblem, run: Run | None, swap: int) -> list[_Way]:
+    """What the start of a run may ask of a window, the most demanding first.
+
+    With every spool still to load and by day if wanted; otherwise as soon as it can go, with all
+    it needs left in the slots by another run.
+    """
+    if run is None:
+        return [_Way(0, by_day=False)]
+
+    slots = max((printer.channel_count for printer in problem.printers), default=1)
+    switches = run.allow_spool_switch or any(need.allow_spool_switch for need in run.channels)
+    most_loads = slots if switches else used_channels(run)
+    lead = swap + most_loads * problem.allowances.loading_s
+    ways = [_Way(lead, by_day=False), _Way(0, by_day=False)]
+
+    if problem.rules.prefer_daytime_finish:
+        ways.insert(0, _Way(lead, by_day=True))
+
+    return ways
+
+
 def _off_the_bed(
-    problem: PlanningProblem, calendar: Calendar, run: Run | None, ready: int
+    problem: PlanningProblem, calendar: Calendar, run: Run | None, ready: int, way: _Way
 ) -> int | None:
     """When this run is removed if it is the next one after ``ready``. None is the active run."""
     allowances = problem.allowances
@@ -105,7 +144,14 @@ def _off_the_bed(
 
             ready = review.end
 
-        start = _start(problem, calendar, run, ready)
+        start = calendar.first_start(
+            hours,
+            ready=ready,
+            lead=way.lead,
+            duration=run.duration_s or 0,
+            awake=no_running_at_night(problem, run),
+            by_day=way.by_day,
+        )
 
         if start is None:
             return None
@@ -115,28 +161,3 @@ def _off_the_bed(
     removal = hours.fit(finish + allowances.cooling_s, allowances.handling_s)
 
     return None if removal is None else removal.end
-
-
-def _start(problem: PlanningProblem, calendar: Calendar, run: Run, ready: int) -> int | None:
-    """With every spool still to load and by day if wanted; otherwise as soon as it can go."""
-    hours = calendar.attended_hours(no_overnight_swaps=no_swaps_at_night(problem, run))
-    slots = max((printer.channel_count for printer in problem.printers), default=1)
-    switches = run.allow_spool_switch or any(need.allow_spool_switch for need in run.channels)
-    most_loads = slots if switches else used_channels(run)
-    lead = most_loads * problem.allowances.loading_s
-    by_day = problem.rules.prefer_daytime_finish
-
-    for loading, daytime in ((lead, by_day), (lead, False), (0, False)):
-        start = calendar.first_start(
-            hours,
-            ready=ready,
-            lead=loading,
-            duration=run.duration_s or 0,
-            awake=no_running_at_night(problem, run),
-            by_day=daytime,
-        )
-
-        if start is not None:
-            return start
-
-    return None

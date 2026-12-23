@@ -188,15 +188,21 @@ class Calendar:
 
         return None
 
-    def longest_awake_print(self, hours: AttendedHours) -> int:
-        """The longest print that can start in these hours and end before the next sleep."""
+    def longest_awake_print(self, hours: AttendedHours, lead: int) -> int:
+        """The longest print that can start in these hours, after ``lead`` seconds of work in the
+        same stretch, and end before the next sleep."""
         longest = 0
 
         for segment in hours.segments:
-            first = bisect_left(self._sleep_ends, segment.begin)
+            earliest = segment.begin + lead
+
+            if earliest > segment.end:
+                continue
+
+            first = bisect_left(self._sleep_ends, earliest)
             last = bisect_right(self._sleep_ends, segment.end)
 
-            for start in [segment.begin, *self._sleep_ends[first:last]]:
+            for start in [earliest, *self._sleep_ends[first:last]]:
                 following = bisect_right(self._sleep_ends, start)
 
                 # Negative when the start itself falls in that sleep.

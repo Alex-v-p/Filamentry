@@ -11,6 +11,8 @@ from zoneinfo import ZoneInfo
 
 from filamentry.planner.engine.reserve import channel_need
 from filamentry.planner.engine.types import (
+    ActiveRun,
+    Allowances,
     Budget,
     FitGate,
     OperatorHours,
@@ -18,6 +20,9 @@ from filamentry.planner.engine.types import (
     PlanningProblem,
     PlanResult,
     Printer,
+    Proposal,
+    ProposalOutcome,
+    Rules,
     Run,
     SleepHours,
     Spool,
@@ -152,6 +157,12 @@ def local_text(instant: datetime | None) -> str | None:
     return None if instant is None else instant.astimezone(BRUSSELS).strftime("%a %d %b %H:%M:%S")
 
 
+def outcome_of(proposal: Proposal) -> ProposalOutcome:
+    assert proposal.outcome is not None
+
+    return proposal.outcome
+
+
 def finish_text(result: PlanResult) -> str | None:
     return local_text(result.totals.last_print_finish_at)
 
@@ -166,3 +177,53 @@ def run_of(result: PlanResult, run_id: str) -> PlannedRun:
 
 def spool_of(result: PlanResult, run_id: str) -> str:
     return run_of(result, run_id).channels[0].uses[0].spool_id
+
+
+# --- The planner's page --------------------------------------------------------------------------
+
+LABEL_ENDS = local("2026-01-15 19:01")
+
+
+def thursday(plates: Iterable[str] = MAIN_PLATES, **changes: object) -> PlanningProblem:
+    """The boards of the planner: Thursday 18:16, while the Two-tone label prints until 19:01.
+
+    Every start comes at the end of a whole swap, lower plate numbers go first, and the two
+    wishes about spools are off.
+    """
+    problem = enclosure(plates)
+    runs = tuple(replace(run, rank=int(run.id)) for run in problem.runs)
+    problem = replace(
+        problem,
+        as_of=local("2026-01-15 18:16"),
+        runs=runs,
+        active=(ActiveRun("label", "cc2", LABEL_ENDS),),
+        allowances=Allowances(swap_before_every_start=True),
+        rules=Rules(fewer_loads=False, avoid_leftovers=False),
+        budget=Budget(most_proposals=3),
+    )
+
+    return replace(problem, **changes)  # type: ignore[arg-type]
+
+
+def changed_run(problem: PlanningProblem, run_id: str, **changes: object) -> PlanningProblem:
+    runs = tuple(
+        replace(run, **changes) if run.id == run_id else run  # type: ignore[arg-type]
+        for run in problem.runs
+    )
+
+    return replace(problem, runs=runs)
+
+
+def changed_spool(problem: PlanningProblem, spool_id: str, **changes: object) -> PlanningProblem:
+    spools = tuple(
+        replace(item, **changes) if item.id == spool_id else item  # type: ignore[arg-type]
+        for item in problem.spools
+    )
+
+    return replace(problem, spools=spools)
+
+
+def times_of(result: PlanResult, run_id: str) -> tuple[str | None, str | None]:
+    run = run_of(result, run_id)
+
+    return local_text(run.start_at), local_text(run.finish_at)

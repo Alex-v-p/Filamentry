@@ -1,7 +1,8 @@
 """What the owner could change when not everything fits. Every proposal is solved again.
 
 Nothing here is applied: a proposal carries what it would change and the plan's difference. Only
-proposals that place more runs than the plan as it stands are kept.
+proposals that place more runs than the plan as it stands are kept. Two kinds are not solved:
+printing the rest first is the plan as it stands, and another colour has no figures yet.
 """
 
 from collections.abc import Callable
@@ -21,11 +22,8 @@ from filamentry.planner.engine.types import (
 
 type Solve = Callable[[Prepared, Meter], PlanResult]
 
-_MOST_PROPOSALS = 12
-
 # These ask the owner to give up a rule. The others add filament, a plate or a choice.
 _GIVES_UP_A_RULE = {
-    ProposalKind.OTHER_COLOUR,
     ProposalKind.ALLOW_OVERNIGHT,
     ProposalKind.MOVE_DEADLINE,
     ProposalKind.RELEASE_PIN,
@@ -41,10 +39,19 @@ def find_proposals(
     found: dict[str, Proposal] = {}
 
     for idea in ideas.all():
-        if len(found) == _MOST_PROPOSALS or budget.exhausted:
+        if len(found) == prepared.problem.budget.most_proposals or budget.exhausted:
             break
 
         if idea.group in found:
+            continue
+
+        if idea.proposal.kind is ProposalKind.PRINT_REST_FIRST:
+            found[idea.group] = replace(idea.proposal, outcome=_outcome(result, result))
+            continue
+
+        if idea.needs_figures:
+            is_locked = idea.proposal.relaxes in prepared.problem.rules.locked
+            found[idea.group] = replace(idea.proposal, relaxes_locked=is_locked)
             continue
 
         variant = prepared.changed_to(idea.problem)

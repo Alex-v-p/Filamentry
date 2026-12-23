@@ -7,7 +7,7 @@ from typing import NamedTuple
 from filamentry.planner.engine.calendar import Block, Calendar, to_seconds
 from filamentry.planner.engine.material import Allocation, Need, Portion, to_mg_up
 from filamentry.planner.engine.prepare import Prepared
-from filamentry.planner.engine.types import Printer, SlotLoad
+from filamentry.planner.engine.types import SlotLoad
 
 
 @dataclass(frozen=True)
@@ -21,6 +21,16 @@ class Placement:
     start: int
     finish: int
     removal: Block
+    swap: int = 0  # seconds of swapping right before the loading, only for a first print
+
+
+@dataclass(frozen=True)
+class Undated:
+    """A run without times: it waits for a slice nobody has a date or figures for."""
+
+    run_id: str
+    printer_id: str
+    portions: tuple[tuple[int, tuple[Portion, ...]], ...]
 
 
 @dataclass(frozen=True)
@@ -36,25 +46,46 @@ class Takeoff:
 class Draft:
     placements: tuple[Placement, ...]  # by start
     takeoffs: tuple[Takeoff, ...] = ()
+    undated: tuple[Undated, ...] = ()  # after the others, in the order in which they can go
+
+
+type _Details = tuple[int, int, int, int, tuple[int, ...]]
 
 
 class Score(NamedTuple):
-    """The ranking below the hard constraints. ``pick`` applies the finish tolerance."""
+    """The ranking below the hard constraints. ``pick`` applies the finish tolerance.
+
+    A wish that is switched off stays 0 here.
+    """
 
     late: int
     nights: int
     finish: int
     visits: int
     loads: int
-    unusable_mg: int
+    leftovers: int
+    moved_places: int
+    moved_spools: int
+    order: tuple[int, ...]  # the numbers of the runs, when their order means something
 
     @property
     def quality(self) -> tuple[int, int]:
         return (self.late, self.nights)
 
     @property
-    def rest(self) -> tuple[int, int, int, int]:
-        return (self.visits, self.finish, self.loads, self.unusable_mg)
+    def rest(self) -> tuple[int, int, _Details]:
+        return (self.visits, self.finish, self.details)
+
+    @property
+    def details(self) -> _Details:
+        """What still counts between plans that end at the same moment with as many visits."""
+        return (
+            self.loads,
+            self.leftovers,
+            self.moved_places,
+            self.moved_spools,
+            self.order,
+        )
 
 
 @dataclass(frozen=True)
@@ -91,9 +122,12 @@ def estimates_of(portions: Sequence[Portion], estimate_mg: int) -> tuple[int, ..
     return tuple(shares)
 
 
-def unusable_leftover(prepared: Prepared, needs: Iterable[Need], allocation: Allocation) -> int:
-    """Remainders too small to print with, over all spools, once everything is printed."""
-    left = list(prepared.capacities)
+def small_leftovers(prepared: Prepared, needs: Iterable[Need], allocation: Allocation) -> int:
+    """Spools with too little left to print with, but not empty, once everything is printed."""
+    if not prepared.problem.rules.avoid_leftovers:
+        return 0
+
+    left = list(prepared.capacities.left)
 
     for need in needs:
         portions = allocation[need.key]
@@ -103,19 +137,55 @@ def unusable_leftover(prepared: Prepared, needs: Iterable[Need], allocation: All
 
     limit = to_mg_up(prepared.problem.rules.unusable_below_g)
 
-    return sum(amount for amount in left if 0 < amount < limit)
+    return sum(1 for amount in left if 0 < amount < limit)
+
+
+def moved_spools(prepared: Prepared, allocation: Allocation) -> int:
+    """Runs that print from another spool than in the accepted plan."""
+    moved = 0
+
+    for accepted in prepared.problem.accepted:
+        spools = {
+            channel: {prepared.spools[portion.spool].id for portion in portions}
+            for (run_id, channel), portions in allocation.items()
+            if run_id == accepted.run_id
+        }
+        before = dict(accepted.spools)
+        moved += any(
+            before.get(channel) is not None and used != {before[channel]}
+            for channel, used in spools.items()
+        )
+
+    return moved
+
+
+def moved_places(prepared: Prepared, draft: Draft) -> int:
+    """Runs with times that start at another place than in the accepted plan."""
+    accepted = {item.run_id: item.place for item in prepared.problem.accepted}
+
+    return sum(
+        1
+        for place, placement in enumerate(draft.placements, start=1)
+        if accepted.get(placement.run_id, place) != place
+    )
 
 
 def score_draft(
     prepared: Prepared, draft: Draft, needs: Iterable[Need], allocation: Allocation
 ) -> Score:
+    loads = sum(len(placement.loads) for placement in draft.placements)
+    order = tuple(prepared.by_rank[placement.run_id] for placement in draft.placements)
+
     return Score(
         late=_seconds_late(prepared, draft),
         nights=night_finishes(prepared, draft),
         finish=last_finish(prepared, draft),
         visits=len(visited_windows(prepared.calendar, draft)),
-        loads=sum(len(placement.loads) for placement in draft.placements),
-        unusable_mg=unusable_leftover(prepared, needs, allocation),
+        loads=loads if prepared.problem.rules.fewer_loads else 0,
+        leftovers=small_leftovers(prepared, needs, allocation),
+        moved_places=moved_places(prepared, draft),
+        moved_spools=moved_spools(prepared, allocation),
+        order=order if prepared.has_ranks else (),
     )
 
 
@@ -156,63 +226,19 @@ def night_finishes(prepared: Prepared, draft: Draft) -> int:
 def _seconds_late(prepared: Prepared, draft: Draft) -> int:
     removed = {placement.run_id: placement.removal.end for placement in draft.placements}
     removed |= {takeoff.run_id: takeoff.block.end for takeoff in draft.takeoffs}
+    finished = {placement.run_id: placement.finish for placement in draft.placements}
+    finished |= {
+        run.run_id: to_seconds(run.finish_at)
+        for run in prepared.problem.active
+        if run.finish_at is not None
+    }
     late = 0
 
     for deadline in prepared.problem.deadlines:
-        ends = [removed[run_id] for run_id in deadline.run_ids if run_id in removed]
+        moments = finished if deadline.at_finish else removed
+        ends = [moments[run_id] for run_id in deadline.run_ids if run_id in moments]
 
         if ends and not deadline.hard:
             late += max(0, max(ends) - to_seconds(deadline.at))
 
     return late
-
-
-class SlotBoard:
-    """What is in the slots of one printer, and which spool makes room for the next."""
-
-    def __init__(self, printer: Printer) -> None:
-        self.count = printer.channel_count
-        self.content = {
-            item.slot: item.spool_id
-            for item in printer.loaded
-            if item.slot <= printer.channel_count
-        }
-
-    def missing(self, spool_ids: Iterable[str]) -> list[str]:
-        present = set(self.content.values())
-
-        return [spool_id for spool_id in spool_ids if spool_id not in present]
-
-    def take_out(self, spool_id: str) -> None:
-        self.content = {slot: held for slot, held in self.content.items() if held != spool_id}
-
-    def load(
-        self, spool_ids: Sequence[str], keep: frozenset[str], next_use: dict[str, int]
-    ) -> tuple[SlotLoad, ...]:
-        """Empty slots first, then the spool that is needed again last or never."""
-        loads: list[SlotLoad] = []
-
-        for spool_id in self.missing(spool_ids):
-            slot = self._free_slot(spool_ids, keep, next_use)
-            loads.append(SlotLoad(slot, spool_id, self.content.get(slot)))
-            self.content[slot] = spool_id
-
-        return tuple(loads)
-
-    def slot_of(self, spool_id: str) -> int:
-        return next(slot for slot in sorted(self.content) if self.content[slot] == spool_id)
-
-    def _free_slot(
-        self, needed_now: Sequence[str], keep: frozenset[str], next_use: dict[str, int]
-    ) -> int:
-        never = len(next_use) + 1_000_000
-
-        def rank(slot: int) -> tuple[bool, bool, int, int]:
-            held = self.content.get(slot)
-
-            if held is None:
-                return (False, False, -never - 1, slot)
-
-            return (held in needed_now, held in keep, -next_use.get(held, never), slot)
-
-        return min(range(1, self.count + 1), key=rank)

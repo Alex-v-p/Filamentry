@@ -16,6 +16,54 @@ class Moves:
         self._work_left: dict[int, int] = {}
         self._still_needed: dict[int, frozenset[int]] = {}
 
+    def swap_before(self, step: Step) -> int:
+        """Seconds of swapping that belong to the next start."""
+        is_first = step.job is None and self._timing.on_bed is None
+        is_needed = self._timing.one_swap or (is_first and self._timing.swap_first)
+
+        return self._timing.handling if is_needed else 0
+
+    def hours_to_start(self, step: Step, job: Job) -> AttendedHours:
+        """When the job may start. As part of one swap, the print on the bed has a say too."""
+        hours = self._calendar.attended_hours(no_overnight_swaps=job.no_overnight_swaps)
+
+        if self._timing.one_swap and step.last and not job.no_overnight_swaps:
+            return self.hours_on_bed(step)
+
+        return hours
+
+    def earliest_start(self, step: Step, job: Job) -> int | None:
+        """The first moment this run could start after the step, with its spools in the slots."""
+        removal: Block | None = None
+        ready = step.finish
+
+        if step.last and self._timing.one_swap:
+            ready += self._timing.cooling
+        elif step.last:
+            removal = self.hours_on_bed(step).fit(
+                step.finish + self._timing.cooling, self._timing.handling
+            )
+
+            if removal is None:
+                return None
+
+            ready = removal.end
+
+        reviewed = self.reviews_after(step, removal)
+        start = self._calendar.first_start(
+            self.hours_to_start(step, job),
+            ready=ready,
+            lead=self.swap_before(step),
+            duration=job.duration,
+            not_before=max(job.release, *self.review_ends(job, reviewed), 0),
+            awake=job.no_overnight_running,
+        )
+
+        if start is None or job.pinned_start is None:
+            return start
+
+        return max(start, job.pinned_start)
+
     def work_after(self, done: int) -> int:
         """Printing and removing that is certainly still to come."""
         known = self._work_left.get(done)
@@ -31,9 +79,10 @@ class Moves:
         """Ways to take the last print off: (block, seconds late, window, visits so far).
 
         As early as possible is best for everything but the number of visits. To save one, the
-        print can wait on the bed until the window in which the next one starts.
+        print can wait on the bed until the window in which the next one starts. When taking off is
+        part of the swap before the next start, there is no block yet: see ``part_of_the_swap``.
         """
-        if not step.last:
+        if not step.last or self._timing.one_swap:
             yield None, step.late, step.window, step.visits
             return
 
@@ -55,6 +104,17 @@ class Moves:
             if late is not None:
                 yield block, late, block.window, step.visits + (block.window != step.window)
 
+    def part_of_the_swap(
+        self, step: Step, start: int, lead: int, window: int
+    ) -> tuple[Block, int] | None:
+        """Taking the last print off at the beginning of the swap, and the seconds late with it.
+        None when that is too late for a hard deadline."""
+        begin = start - lead
+        block = Block(begin, begin + self._timing.handling, window)
+        late = self.late_after(step, block.end)
+
+        return None if late is None else (block, late)
+
     def _later_removals(
         self, step: Step, hours: AttendedHours, ready: int, after: int
     ) -> Iterator[Block]:
@@ -74,12 +134,24 @@ class Moves:
                 yield block
 
     def starts(
-        self, step: Step, job: Job, ready: int, not_before: int, lead: int
+        self,
+        step: Step,
+        job: Job,
+        ready: int,
+        not_before: int,
+        lead: int,
+        *,
+        before: int | None = None,
+        every_window: bool = False,
     ) -> Iterator[tuple[int, int, int]]:
         """Useful starts: (instant, operator window, 1 for a night finish)."""
-        hours = self._calendar.attended_hours(no_overnight_swaps=job.no_overnight_swaps)
+        hours = self.hours_to_start(step, job)
         latest = self._latest_start(step, job)
-        every_window = self._aim is not Aim.FASTEST
+        every_window = every_window or self._aim is not Aim.FASTEST
+
+        if before is not None:
+            latest = min(latest, before - 1)
+
         found_any = False
 
         for index in range(hours.index_at(max(ready, not_before)), len(hours.segments)):
@@ -170,13 +242,15 @@ class Moves:
         on_bed = self._bit_on_bed(step)
 
         for due in self._timing.dues:
-            if not on_bed & due.jobs or due.jobs & ~step.done or removed_at <= due.at:
+            ended_at = step.finish if due.at_finish else removed_at
+
+            if not on_bed & due.jobs or due.jobs & ~step.done or ended_at <= due.at:
                 continue
 
             if due.hard:
                 return None
 
-            late += removed_at - due.at
+            late += ended_at - due.at
 
         return late
 

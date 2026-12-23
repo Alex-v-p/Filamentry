@@ -9,6 +9,11 @@ from decimal import Decimal
 
 from filamentry.planner.engine.calendar import Calendar
 from filamentry.planner.engine.checker_times import TimeCheck
+from filamentry.planner.engine.checker_turns import (
+    TurnCheck,
+    place_violations,
+    runs_without_times,
+)
 from filamentry.planner.engine.horizon import build_calendar
 from filamentry.planner.engine.matching import is_accepted
 from filamentry.planner.engine.types import (
@@ -22,6 +27,7 @@ from filamentry.planner.engine.types import (
     Removal,
     Run,
     SlotLoad,
+    SpoolUse,
 )
 from filamentry.planner.engine.violations import Violation, ViolationKind, waiting_pairs
 
@@ -63,13 +69,25 @@ def check_schedule(
     check.slots()
     check.order()
 
+    without_times = runs_without_times(problem)
+    dated = [item for item in check.known if item.run_id not in without_times]
+    dated.sort(key=_by_start)
+    found = [*check.violations, *place_violations(problem, dated)]
+    found += [
+        Violation(ViolationKind.TIME_WITHOUT_A_DATE, item.run_id)
+        for item in check.known
+        if item.run_id in without_times and (item.start_at or item.finish_at or item.loads)
+    ]
+
     if not has_clock_times:
-        return tuple(check.violations)
+        return tuple(found)
 
-    times = TimeCheck(problem, check.known, removals, calendar or build_calendar(problem))
+    calendar = calendar or build_calendar(problem)
+    times = TimeCheck(problem, dated, removals, calendar)
     times.check()
+    turns = TurnCheck(problem, dated, removals, calendar)
 
-    return (*check.violations, *times.violations)
+    return (*found, *times.violations, *turns.violations())
 
 
 class _Check:
@@ -92,6 +110,7 @@ class _Check:
     def runs_and_filament(self) -> None:
         seen: set[str] = set()
         booked: dict[str, Decimal] = {}
+        new: dict[str, Decimal] = {}
 
         for item in self.known:
             run = self._runs[item.run_id]
@@ -108,6 +127,9 @@ class _Check:
                 for use in channel.uses:
                     booked[use.spool_id] = booked.get(use.spool_id, Decimal(0)) + use.reserved_g
 
+                    if not self._had_it_already(run.id, channel.channel, use):
+                        new[use.spool_id] = new.get(use.spool_id, Decimal(0)) + use.reserved_g
+
         available = {spool.id: spool.available_g for spool in self._problem.spools}
 
         for spool_id, grams in sorted(booked.items()):
@@ -115,6 +137,19 @@ class _Check:
 
             if on_spool is None or grams > on_spool:
                 self._report(ViolationKind.SPOOL_OVERBOOKED, spool_id)
+
+        for spool in self._problem.spools:
+            if spool.new_g is not None and new.get(spool.id, Decimal(0)) > spool.new_g:
+                self._report(ViolationKind.TOO_MUCH_ON_A_SPOOL_IN_USE, spool.id)
+
+    def _had_it_already(self, run_id: str, channel: int, use: SpoolUse) -> bool:
+        """The same line on the same spool, for no more grams than the accepted plan holds."""
+        return any(
+            (line.run_id, line.channel) == (run_id, channel) and use.reserved_g <= line.grams
+            for spool in self._problem.spools
+            if spool.id == use.spool_id
+            for line in spool.held
+        )
 
     def _check_ready(self, run: Run) -> None:
         failed = any(
@@ -124,7 +159,10 @@ class _Check:
         unknown = run.duration_s is None or any(need.grams is None for need in run.channels)
         outdated = run.holds_older_version and not run.older_version_allowed
 
-        if failed or unknown or outdated or not run.channels:
+        # The repeat of a plate may wait in the plan for the slice that will tell.
+        unknown = (unknown or not run.channels) and not run.waits_for_slice
+
+        if failed or unknown or outdated:
             self._report(ViolationKind.RUN_NOT_READY, run.id)
 
     def _check_printer(self, run: Run, printer_id: str) -> None:
@@ -150,7 +188,9 @@ class _Check:
             channel = planned.get(need.channel, PlannedChannel(need.channel, ()))
             reserved = sum((use.reserved_g for use in channel.uses), Decimal(0))
 
-            if reserved != need.reserve_g or any(use.reserved_g <= 0 for use in channel.uses):
+            expected = Decimal(0) if need.reserve_g is None else need.reserve_g
+
+            if reserved != expected or any(use.reserved_g <= 0 for use in channel.uses):
                 self._report(ViolationKind.WRONG_GRAMS, run.id)
 
             self._check_spools(run, need, channel)
@@ -184,19 +224,23 @@ class _Check:
             for printer in self._problem.printers
         }
 
+        without_times = runs_without_times(self._problem)
+
         for item in sorted(self.known, key=_order_of_loading):
             printer = self._printers.get(item.printer_id)
 
-            if printer is None:
+            if printer is None or item.run_id in without_times:
                 continue
 
             for load in item.loads:
                 self._put(content, printer, load, item.run_id)
 
-            uses = {(use.spool_id, use.slot) for channel in item.channels for use in channel.uses}
+            uses = {use.spool_id: use.slot for channel in item.channels for use in channel.uses}
 
-            for spool_id, slot in sorted(uses):
-                if content[printer.id].get(slot) != spool_id or slot > printer.channel_count:
+            for spool_id, slot in sorted(uses.items()):
+                holds_it = slot is not None and content[printer.id].get(slot) == spool_id
+
+                if slot is None or not holds_it or slot > printer.channel_count:
                     self._report(ViolationKind.WRONG_SLOT, item.run_id)
 
     def _put(
@@ -235,6 +279,11 @@ class _Check:
 
             if same_printer and place[before][1] >= place[after][1]:
                 self._report(kind, after)
+
+
+def _by_start(item: PlannedRun) -> float:
+    """Without clock times the plan's own order stays as it is."""
+    return 0.0 if item.start_at is None else item.start_at.timestamp()
 
 
 def _order_of_loading(item: PlannedRun) -> float:

@@ -23,19 +23,35 @@ from filamentry.planner.engine.timing import (
     kinds,
     twins,
 )
+from filamentry.planner.engine.turns import Turns
 
 # Even without budget this many partial plans go on, so that a plan is usually found.
 _NARROWEST_SEARCH = 24
 
 
 class TimelineSearch:
-    def __init__(self, timing: Timing, aim: Aim, meter: Meter, limits: Limits | None = None):
+    """``to_beat`` is (seconds late, night finishes, finish) of a plan that was found already.
+
+    With it the search also tries later windows than the first possible one, when a project goes
+    first: finishing later can leave more room to the runs that don't.
+    """
+
+    def __init__(
+        self,
+        timing: Timing,
+        aim: Aim,
+        meter: Meter,
+        limits: Limits | None = None,
+        to_beat: tuple[int, int, int] | None = None,
+    ) -> None:
         self._timing = timing
         self._aim = aim
         self._meter = meter
         self._limits = limits
+        self._to_beat = to_beat
         self._moves = Moves(timing, aim, limits)
-        self._all = sum(job.bit for job in timing.jobs)
+        self._turns = Turns(timing, self._moves)
+        self._count_order = timing.count_order and aim is Aim.DETAILS
         self._twin_before = twins(timing)
         self._kind = kinds(timing)
 
@@ -83,7 +99,7 @@ class TimelineSearch:
         if self._aim is Aim.VISITS:
             return (step.visits, expected, step.late, step.nights, step.done)
 
-        return (step.loads, step.visits, expected, step.done)
+        return (step.loads, step.moved, step.visits, expected, step.done)
 
     # --- One more run ----------------------------------------------------------------------------
 
@@ -91,7 +107,7 @@ class TimelineSearch:
         on_bed = self._timing.on_bed
         done = on_bed.bit if on_bed else 0
 
-        return Step(
+        root = Step(
             parent=None,
             job=None,
             removal=None,
@@ -108,31 +124,56 @@ class TimelineSearch:
             loads=0,
         )
 
+        if self._turns.is_strict:
+            root.others_from = self._turns.others_from(root)
+
+        return root
+
     def _extend(
         self, step: Step, following: dict[tuple[int, int, frozenset[int]], list[Step]]
     ) -> None:
         jobs = [
-            job
-            for job in self._timing.jobs
-            if not job.bit & step.done
-            and not job.waits_for & ~step.done
-            and not self._twin_before[job.bit] & ~step.done
+            (job, self._turns.start_before(step, job))
+            for job in self._turns.candidates(step)
+            if not self._twin_before[job.bit] & ~step.done
         ]
+        swap = self._moves.swap_before(step)
 
         for removal, late, window, visits in self._moves.removals(step):
             reviewed = self._moves.reviews_after(step, removal)
             ready = removal.end if removal else step.finish
+            takes_off_later = self._timing.one_swap and bool(step.last)
 
-            for job in jobs:
+            if takes_off_later:
+                ready += self._timing.cooling
+
+            for job, before in jobs:
                 not_before = max(job.release, *self._moves.review_ends(job, reviewed), 0)
 
                 for loaded, loads in self._moves.loadings(step, job):
-                    lead = loads * self._timing.loading
+                    lead = swap + loads * self._timing.loading
 
                     for start, start_window, night in self._moves.starts(
-                        step, job, ready, not_before, lead
+                        step,
+                        job,
+                        ready,
+                        not_before,
+                        lead,
+                        before=before,
+                        every_window=self._to_beat is not None,
                     ):
                         self._meter.spend()
+
+                        if takes_off_later:
+                            taken_off = self._moves.part_of_the_swap(
+                                step, start, lead, start_window
+                            )
+
+                            if taken_off is None:
+                                continue
+
+                            removal, late = taken_off
+
                         self._offer(
                             following,
                             step,
@@ -145,7 +186,7 @@ class TimelineSearch:
                             window=start_window,
                             reviewed=reviewed,
                             loaded=loaded,
-                            loads=step.loads + loads,
+                            loads=step.loads + (loads if self._timing.count_loads else 0),
                         )
 
     # --- Keeping only what can still win ---------------------------------------------------------
@@ -191,7 +232,12 @@ class TimelineSearch:
             reviewed=reviewed,
             loaded=loaded,
             loads=loads,
+            moved=parent.moved + self._is_moved(parent, job),
+            order=(*parent.order, job.order) if self._count_order else (),
         )
+
+        if self._turns.is_strict:
+            candidate.others_from = self._turns.others_from(candidate)
 
         if any(self._beats(rival, candidate) for rival in rivals):
             return
@@ -199,11 +245,23 @@ class TimelineSearch:
         rivals[:] = [rival for rival in rivals if not self._beats(candidate, rival)]
         rivals.append(candidate)
 
+    def _is_moved(self, parent: Step, job: Job) -> bool:
+        if job.accepted_place is None:
+            return False
+
+        on_bed = self._timing.on_bed.bit if self._timing.on_bed else 0
+
+        return (parent.done & ~on_bed).bit_count() + 1 != job.accepted_place
+
     def _is_hopeless(self, late: int, nights: int, visits: int, finish: int, done: int) -> bool:
         if self._timing.dues and self._moves.misses_hard_deadline(finish, done):
             return True
 
         limits = self._limits
+        earliest_end = finish + self._moves.work_after(done)
+
+        if self._to_beat is not None and (late, nights, earliest_end) > self._to_beat:
+            return True
 
         if limits is None:
             return False
@@ -215,7 +273,7 @@ class TimelineSearch:
         if limits.visits is not None and visits > limits.visits:
             return True
 
-        return finish + self._moves.work_after(done) > limits.finish
+        return earliest_end > limits.finish
 
     def _beats(self, one: Step, other: Step) -> bool:
         """Whether ``one`` is at least as good as ``other``, whatever comes next."""
@@ -225,6 +283,9 @@ class TimelineSearch:
         if any(mine > theirs for mine, theirs in zip(one.reviewed, other.reviewed, strict=True)):
             return False
 
+        if self._turns.is_strict and not _leaves_as_much_room(one, other):
+            return False
+
         if self._aim is Aim.FASTEST:
             return True
 
@@ -232,7 +293,7 @@ class TimelineSearch:
         if one.visits + (one.window != other.window) > other.visits:
             return False
 
-        return self._aim is Aim.VISITS or one.loads <= other.loads
+        return self._aim is Aim.VISITS or one.details <= other.details
 
     # --- The end ---------------------------------------------------------------------------------
 
@@ -266,5 +327,14 @@ class TimelineSearch:
             nights=step.nights,
             visits=visits,
             finish=step.finish,
-            loads=step.loads,
+            moved=step.moved,
+            order=step.order,
         )
+
+
+def _leaves_as_much_room(one: Step, other: Step) -> bool:
+    """Runs that don't go first may start as late after ``one`` as after ``other``."""
+    if one.others_from is None:
+        return True
+
+    return other.others_from is not None and one.others_from >= other.others_from
