@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.imports import service as imports
@@ -20,12 +20,29 @@ def contents_of(session: Session, attempt_id: UUID) -> list[AttemptContentRow]:
     )
 
 
-def replace_contents(session: Session, attempt_id: UUID, copies: dict[UUID, int]) -> None:
-    session.execute(delete(AttemptContentRow).where(AttemptContentRow.attempt_id == attempt_id))
-    session.add_all(
-        AttemptContentRow(attempt_id=attempt_id, revision_id=revision_id, copies=count)
-        for revision_id, count in copies.items()
-    )
+def replace_contents(
+    session: Session, attempt_id: UUID, copies: dict[UUID, int], *, keep_results: bool = False
+) -> None:
+    """``keep_results`` keeps what the owner said about a part, as far as it still fits."""
+    previous = {row.revision_id: row for row in contents_of(session, attempt_id)}
+    rows = []
+
+    for revision_id, count in copies.items():
+        row = AttemptContentRow(attempt_id=attempt_id, revision_id=revision_id, copies=count)
+        old = previous.get(revision_id) if keep_results else None
+
+        if old is not None and (old.good or 0) + (old.failed or 0) <= count:
+            row.good = old.good
+            row.failed = old.failed
+            row.fit = old.fit
+
+        rows.append(row)
+
+    for old in previous.values():
+        session.delete(old)
+
+    session.flush()
+    session.add_all(rows)
     session.flush()
 
 

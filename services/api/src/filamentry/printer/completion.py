@@ -156,8 +156,10 @@ def _apply_contents(session: Session, attempt: Attempt, results: tuple[ContentRe
 
         row.good = result.good
         row.failed = result.failed
+
         # The library has no way yet to set a verdict from outside, so it is kept here.
-        row.fit = result.fit
+        if result.fit is not None:
+            row.fit = result.fit
 
     session.flush()
 

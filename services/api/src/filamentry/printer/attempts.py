@@ -164,7 +164,7 @@ def edit_contents(
     if before == copies:
         return attempt
 
-    replace_contents(session, attempt.id, copies)
+    replace_contents(session, attempt.id, copies, keep_results=True)
     attempt.updated_at = utc_now()
     facts.report_again(session, attempt)
     activity.record(
@@ -264,6 +264,9 @@ def merge(
     match = matching.active_match(session, absorbed.id)
     contents = {row.revision_id: row.copies for row in contents_of(session, absorbed.id)}
 
+    observed_running = observed.state == AttemptState.RUNNING
+    observed_times = (observed.ended_after, observed.ended_by, observed.elapsed_s)
+
     matching.unlink_run(session, absorbed)
     absorbed.merged_into_id = survivor.id
     absorbed.observed_job_id = None
@@ -279,6 +282,12 @@ def merge(
 
     if ended_unseen and manual.state != AttemptState.RUNNING:
         survivor.state = manual.state
+
+    if not observed_running:
+        survivor.ended_after, survivor.ended_by, survivor.elapsed_s = observed_times
+    elif survivor.state != AttemptState.RUNNING:
+        # The owner already said how it ended: the printer still showing it adds no second print.
+        survivor.closed_by_owner = True
 
     if survivor.plate_id is None and match is not None and match.plate_id is not None:
         matching.apply_match(

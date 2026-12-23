@@ -67,6 +67,12 @@ def store(session: Session, printer: Printer, frame: CameraFrame) -> None:
 
     if latest is not None and latest.frame_key == frame.frame_key:
         latest.received_at = frame.received_at
+        kept = _folder(printer.id) / latest.file_name
+
+        # The cache volume may have been cleared since.
+        if not kept.exists():
+            _write_atomically(kept, frame.data)
+
         return
 
     file_name = str(new_id())

@@ -204,8 +204,11 @@ class Bench:
 @pytest.fixture
 def bench(session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> Bench:
     printer = ScriptedPrinter()
-    spec = registry.PrinterSpec("scripted", printer.describe(), lambda state: printer)
-    monkeypatch.setattr(registry, "PROVIDERS", (lambda *_: [spec],))
+
+    def configured(*_: Any) -> list[registry.PrinterSpec]:
+        return [registry.PrinterSpec("scripted", printer.describe(), lambda state: printer)]
+
+    monkeypatch.setattr(registry, "PROVIDERS", (configured,))
 
     return Bench(session_factory, printer)
 

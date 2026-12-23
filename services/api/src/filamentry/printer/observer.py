@@ -142,6 +142,20 @@ class Observation:
         if connection is not None:
             connection.close()
 
+    def _ask(self, spec: registry.PrinterSpec, state: dict[str, object]) -> ingest.Look:
+        connection = self._connections.get(spec.key)
+
+        if connection is None:
+            try:
+                connection = spec.connect(state)
+            except Exception as failure:
+                # Its text can name the address, so it must not reach the worker's log.
+                return ingest.Look(observation=None, error=_safe_message(failure))
+
+            self._connections[spec.key] = connection
+
+        return _look(connection)
+
     def _observe(self, factory: sessionmaker[Session], spec: registry.PrinterSpec) -> None:
         with unit_of_work(factory) as session:
             printer = session.scalars(select(Printer).where(Printer.key == spec.key)).one()
@@ -160,9 +174,7 @@ class Observation:
             return
 
         try:
-            connection = self._connections.get(spec.key) or spec.connect(state)
-            self._connections[spec.key] = connection
-            look = _look(connection)
+            look = self._ask(spec, state)
 
             with unit_of_work(factory) as session:
                 locked = session.get_one(Printer, printer_id, with_for_update=True)

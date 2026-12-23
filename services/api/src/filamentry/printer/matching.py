@@ -124,10 +124,19 @@ def apply_match(
 ) -> None:
     """``plate_id`` None says that the job is not in the library, which is a valid answer."""
     current = active_match(session, attempt.id)
+    previous_plate_id = None if current is None else current.plate_id
 
-    if current is not None and (current.plate_id, current.method) == (plate_id, method):
+    # Confirming the same answer again keeps the contents, the counted results and the run link.
+    is_same_answer = (
+        current is not None
+        and current.plate_id == plate_id
+        and (plate_id is not None or current.method == method)
+    )
+
+    if current is not None and is_same_answer:
         if planned_run_id is not None:
             link_run(session, attempt, planned_run_id)
+            current.planned_run_id = planned_run_id
         return
 
     plate = None if plate_id is None else plate_of(session, plate_id)
@@ -143,11 +152,13 @@ def apply_match(
         )
     )
     attempt.plate_id = plate_id
-    replace_contents(
-        session,
-        attempt.id,
-        {} if plate is None else {item.revision_id: item.copies for item in plate.contents},
-    )
+    # Unknown contents stay unknown: a partial list would read as the whole plate.
+    copies = {}
+
+    if plate is not None and plate.contents_known:
+        copies = {item.revision_id: item.copies for item in plate.contents}
+
+    replace_contents(session, attempt.id, copies)
 
     if planned_run_id is not None:
         link_run(session, attempt, planned_run_id)
@@ -164,7 +175,12 @@ def apply_match(
             summary="Marked a print as not in the library."
             if plate is None
             else f"Matched a print to plate {plate.name}.",
-            changes={"plate_id": {"from": None, "to": str(plate_id) if plate_id else None}},
+            changes={
+                "plate_id": {
+                    "from": str(previous_plate_id) if previous_plate_id else None,
+                    "to": str(plate_id) if plate_id else None,
+                }
+            },
         ),
     )
 
@@ -187,7 +203,9 @@ def undo_match(session: Session, actor: Actor, attempt: Attempt) -> None:
             target_id=attempt.id,
             target_label=attempt.label,
             summary="Undid the match of a print.",
-            changes={"plate_id": {"from": str(match.plate_id), "to": None}},
+            changes={
+                "plate_id": {"from": str(match.plate_id) if match.plate_id else None, "to": None}
+            },
         ),
     )
 

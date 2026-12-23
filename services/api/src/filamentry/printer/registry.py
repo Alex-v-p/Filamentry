@@ -36,8 +36,8 @@ def replay_printers(settings: Settings, printer_settings: PrinterSettings) -> li
         return replay.ReplayBasic(replay._client(url, printer_settings))
 
     return [
-        PrinterSpec("replay-bench", bench({}).describe(), bench),
-        PrinterSpec("replay-basic", basic({}).describe(), basic),
+        PrinterSpec("replay-bench", replay.BENCH_DESCRIPTION, bench),
+        PrinterSpec("replay-basic", replay.BASIC_DESCRIPTION, basic),
     ]
 
 

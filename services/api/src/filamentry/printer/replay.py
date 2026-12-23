@@ -33,11 +33,23 @@ BENCH_RECORDING = "bench"
 # httpx logs every request URL at INFO; a printer address does not belong in a log.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
-_BENCH_CAPABILITIES = {
-    Capability.DEVICE_ALERTS: CapabilitySupport.UNSUPPORTED,
-}
+BENCH_DESCRIPTION = ProviderDescription(
+    provider="replay",
+    display_name="Demo printer (replay)",
+    verified_hardware=False,
+    simulated=True,
+    capabilities=dict.fromkeys(Capability, CapabilitySupport.SUPPORTED)
+    | {Capability.DEVICE_ALERTS: CapabilitySupport.UNSUPPORTED},
+)
 
-_BASIC_SUPPORTED = (Capability.TELEMETRY, Capability.TEMPERATURES)
+BASIC_DESCRIPTION = ProviderDescription(
+    provider="replay-basic",
+    display_name="Demo basic printer (replay)",
+    verified_hardware=False,
+    simulated=True,
+    capabilities=dict.fromkeys(Capability, CapabilitySupport.UNSUPPORTED)
+    | dict.fromkeys((Capability.TELEMETRY, Capability.TEMPERATURES), CapabilitySupport.SUPPORTED),
+)
 
 
 class ProviderDataError(Exception):
@@ -94,15 +106,7 @@ class ReplayBench:
         )
 
     def describe(self) -> ProviderDescription:
-        capabilities = dict.fromkeys(Capability, CapabilitySupport.SUPPORTED)
-
-        return ProviderDescription(
-            provider="replay",
-            display_name="Demo printer (replay)",
-            verified_hardware=False,
-            simulated=True,
-            capabilities=capabilities | _BENCH_CAPABILITIES,
-        )
+        return BENCH_DESCRIPTION
 
     def resume_state(self) -> dict[str, str | int]:
         if self._step is None or self._entered_at is None:
@@ -232,16 +236,7 @@ class ReplayBasic:
         self._client = client
 
     def describe(self) -> ProviderDescription:
-        capabilities = dict.fromkeys(Capability, CapabilitySupport.UNSUPPORTED)
-
-        return ProviderDescription(
-            provider="replay-basic",
-            display_name="Demo basic printer (replay)",
-            verified_hardware=False,
-            simulated=True,
-            capabilities=capabilities
-            | dict.fromkeys(_BASIC_SUPPORTED, CapabilitySupport.SUPPORTED),
-        )
+        return BASIC_DESCRIPTION
 
     def observe(self) -> PrinterObservation:
         answer = _get_json(self._client, "/v1/basic")
