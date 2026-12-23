@@ -1,6 +1,13 @@
 import { inject } from '@angular/core';
-import { CanActivateFn, Router, UrlTree } from '@angular/router';
+import {
+  CanActivateChildFn,
+  CanActivateFn,
+  CanDeactivateFn,
+  Router,
+  UrlTree,
+} from '@angular/router';
 
+import { PageHold } from './page-hold';
 import { RETURN_URL_PARAM, SETUP_PATH, SIGN_IN_PATH, safeReturnUrl } from './return-url';
 import { SessionState, SessionStore } from './session-store';
 
@@ -55,4 +62,15 @@ export const requireSignedIn: CanActivateFn = requireState('signed_in');
 
 export const requireSignedOut: CanActivateFn = requireState('signed_out');
 
-export const requireSetup: CanActivateFn = requireState('setup_required');
+/**
+ * For the setup page, which opens in every state: with a password set it says that setup was done.
+ */
+export const loadSession: CanActivateFn = async () => {
+  await inject(SessionStore).ensureLoaded();
+
+  return true;
+};
+
+/** While "Sign in again" lies over a page, nothing leads away from it, also not Back. */
+export const stayWhileSigningIn: CanDeactivateFn<unknown> & CanActivateChildFn = () =>
+  !inject(PageHold).isHeld();

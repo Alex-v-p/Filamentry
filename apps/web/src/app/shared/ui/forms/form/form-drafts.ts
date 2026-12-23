@@ -1,5 +1,6 @@
-import { Injectable, effect, inject } from '@angular/core';
+import { Injectable, effect, inject, untracked } from '@angular/core';
 
+import { PageHold } from '../../../../core/auth/page-hold';
 import { SessionStore } from '../../../../core/auth/session-store';
 import { TabStorage } from '../../../../core/saves/tab-storage';
 import { FormDraft } from './kept-values';
@@ -19,6 +20,8 @@ export class FormDrafts {
   private readonly session = inject(SessionStore);
 
   private readonly storage = inject(TabStorage);
+
+  private readonly hold = inject(PageHold);
 
   constructor() {
     this.storage.followSession();
@@ -40,6 +43,48 @@ export class FormDrafts {
 
   needsSignIn(): boolean {
     return this.session.state() === 'signed_out';
+  }
+
+  /**
+   * For one form, in an injection context. The returned check is true when what was just forgotten
+   * is only the sign-out, made in another tab, that ended the session of this held page. The copies
+   * in the browser are dropped then, but the form stays as it was (docs/design/D9.md, "Session
+   * ended"). It is true once at most: what is forgotten later is dropped from the form too.
+   */
+  followHeldPage(): () => boolean {
+    let signOutsWhenHeld: number | null = null;
+
+    effect(() => {
+      const isHeld = this.hold.isHeld();
+
+      untracked(() => {
+        if (isHeld) {
+          signOutsWhenHeld = this.storage.signedOutElsewhere();
+          return;
+        }
+
+        if (this.isSignedIn()) {
+          this.storage.compareMarks();
+
+          // Nobody signed out elsewhere: there is nothing to make an exception for.
+          if (this.storage.signedOutElsewhere() !== signOutsWhenHeld) {
+            return;
+          }
+        }
+
+        signOutsWhenHeld = null;
+      });
+    });
+
+    return () => {
+      const isHeldSignOut =
+        signOutsWhenHeld !== null &&
+        untracked(this.storage.signedOutElsewhere) === signOutsWhenHeld + 1;
+
+      signOutsWhenHeld = null;
+
+      return isHeldSignOut;
+    };
   }
 
   keep<Model>(id: string, draft: FormDraft<Model>): void {

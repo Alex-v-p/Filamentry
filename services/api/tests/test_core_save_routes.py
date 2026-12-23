@@ -15,10 +15,8 @@ UNSAFE_METHODS = {"post", "put", "patch", "delete"}
 # Adding a route here needs a reason: without a key, a page that gets no answer cannot find out
 # whether its change was saved.
 WITHOUT_A_KEY = {
-    # Sign-in, setup and passwords: nothing about them may be stored, and the session tells.
-    "auth_set_up": "secrets",
+    # The session tells whether it worked.
     "auth_sign_in": "secrets",
-    "auth_change_password": "secrets",
     "auth_sign_out": "a state set; the session tells",
     "auth_sign_out_everywhere": "a state set; the session tells",
     # These only calculate or read; the body is too large or too structured for an address.
@@ -31,6 +29,7 @@ WITHOUT_A_KEY = {
     # Each sets one state; the page reads it again, and setting it twice is the same.
     "alerts_set_alert_seen": "a state set",
     "alerts_set_alert_kind": "a state set, guarded by its version",
+    "auth_look_up_setup": "is the look-up itself",
     "system_look_up_save_outcome": "is the look-up itself",
 }
 

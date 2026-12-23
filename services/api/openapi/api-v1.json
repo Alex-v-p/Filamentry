@@ -2377,16 +2377,12 @@
         "properties": {
           "current_password": {
             "format": "password",
-            "maxLength": 200,
-            "minLength": 1,
             "title": "Current Password",
             "type": "string",
             "writeOnly": true
           },
           "new_password": {
             "format": "password",
-            "maxLength": 200,
-            "minLength": 10,
             "title": "New Password",
             "type": "string",
             "writeOnly": true
@@ -7039,6 +7035,133 @@
         "title": "PartsAnswerIn",
         "type": "object"
       },
+      "PasswordChanged": {
+        "properties": {
+          "auth_enabled": {
+            "title": "Auth Enabled",
+            "type": "boolean"
+          },
+          "csrf_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Csrf Token"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "https_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Https Address"
+          },
+          "insecure_cookie": {
+            "default": false,
+            "title": "Insecure Cookie",
+            "type": "boolean"
+          },
+          "insecure_transport": {
+            "default": false,
+            "title": "Insecure Transport",
+            "type": "boolean"
+          },
+          "other_sessions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Sessions"
+          },
+          "restored_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restored From"
+          },
+          "sessions_ended": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sessions Ended"
+          },
+          "setup_code_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SetupCodeKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "setup_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SetupReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signed_in_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signed In Since"
+          },
+          "state": {
+            "$ref": "#/components/schemas/SessionStatus"
+          }
+        },
+        "required": [
+          "state",
+          "auth_enabled"
+        ],
+        "title": "PasswordChanged",
+        "type": "object"
+      },
       "PlateAnswer": {
         "properties": {
           "copies": {
@@ -9769,6 +9892,17 @@
             ],
             "title": "Expires At"
           },
+          "https_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Https Address"
+          },
           "insecure_cookie": {
             "default": false,
             "title": "Insecure Cookie",
@@ -9778,6 +9912,61 @@
             "default": false,
             "title": "Insecure Transport",
             "type": "boolean"
+          },
+          "other_sessions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Sessions"
+          },
+          "restored_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restored From"
+          },
+          "setup_code_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SetupCodeKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "setup_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SetupReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signed_in_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signed In Since"
           },
           "state": {
             "$ref": "#/components/schemas/SessionStatus"
@@ -9876,20 +10065,58 @@
         "title": "SettledUsageLineView",
         "type": "object"
       },
+      "SetupCodeKind": {
+        "description": "Where the owner finds the setup code.",
+        "enum": [
+          "log",
+          "reset",
+          "fixed"
+        ],
+        "title": "SetupCodeKind",
+        "type": "string"
+      },
+      "SetupOutcome": {
+        "description": "What happened to one try to finish setup. ``problem`` belongs to refused.",
+        "properties": {
+          "problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Problem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/SaveState"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "SetupOutcome",
+        "type": "object"
+      },
+      "SetupReason": {
+        "description": "Why a password has to be chosen.",
+        "enum": [
+          "first",
+          "reset"
+        ],
+        "title": "SetupReason",
+        "type": "string"
+      },
       "SetupRequest": {
         "properties": {
           "password": {
             "format": "password",
-            "maxLength": 200,
-            "minLength": 10,
             "title": "Password",
             "type": "string",
             "writeOnly": true
           },
           "setup_token": {
             "format": "password",
-            "maxLength": 200,
-            "minLength": 1,
             "title": "Setup Token",
             "type": "string",
             "writeOnly": true
@@ -10010,8 +10237,6 @@
         "properties": {
           "password": {
             "format": "password",
-            "maxLength": 200,
-            "minLength": 1,
             "title": "Password",
             "type": "string",
             "writeOnly": true
@@ -14679,7 +14904,22 @@
     },
     "/api/v1/auth/change-password": {
       "post": {
+        "description": "Ends every session and starts a new one for this device.\n\nThe outcome stays with the key after the session that asked has ended, for the look-up of\n``/system/saves``.",
         "operationId": "auth_change_password",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -14695,7 +14935,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SessionState"
+                  "$ref": "#/components/schemas/PasswordChanged"
                 }
               }
             },
@@ -14751,7 +14991,22 @@
     },
     "/api/v1/auth/setup": {
       "post": {
+        "description": "Saves the first password, or the one after a reset, and signs in.\n\nA repeat of a finished setup is answered with the state of this browser: signed out, unless it\ngot the first answer.",
         "operationId": "auth_set_up",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -14785,6 +15040,52 @@
           }
         },
         "summary": "Set Up",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/setup/{key}/outcome": {
+      "post": {
+        "description": "For a setup that got no answer. Needs no session, and never gives one.",
+        "operationId": "auth_look_up_setup",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupOutcome"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Look Up Setup",
         "tags": [
           "auth"
         ]

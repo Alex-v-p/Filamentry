@@ -38,6 +38,10 @@ class Settings(BaseSettings):
         default=None,
         description="Fixes the one-time setup code. Without it, a new code is printed in the log.",
     )
+    https_address: str | None = Field(
+        default=None,
+        description="Where the app can be opened over https, told to whoever opened it over http.",
+    )
     session_cookie_secure: bool = True
     session_lifetime_s: int = Field(default=30 * 24 * 3600, gt=0)
 

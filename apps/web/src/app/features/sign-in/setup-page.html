@@ -1,32 +1,161 @@
-<main>
-  <form class="panel col g16 p-6" (submit)="setUp($event, code.value, password.value)">
-    <h1 class="t2">Set up Filamentry</h1>
+<app-entrance [width]="480">
+  @if (block(); as kind) {
+    <app-server-block [kind]="kind" />
+  } @else if (phase() === 'already') {
+    <div class="panel col g16 p-6">
+      <h1 class="t3">Filamentry is already set up</h1>
 
-    <div class="field">
-      <label for="code">Setup code</label>
+      <p class="s m">Sign in with your password. Forgot it? Run the reset command on the server.</p>
 
-      <input #code id="code" class="input" type="text" autocomplete="off" required />
+      <div class="col g8">
+        @if (isAway()) {
+          <p class="s" role="status">Filamentry isn’t answering. Try again.</p>
+        }
+
+        <div>
+          <button type="button" class="btn pri" (click)="goToSignIn()">Go to sign-in</button>
+        </div>
+      </div>
     </div>
+  } @else if (phase() === 'saved') {
+    <div class="panel col g16 p-6">
+      <app-note kind="ok" heading="Your password was already saved" body="Sign in with it." />
 
-    <div class="field">
-      <label for="password">Choose a password</label>
+      <div class="col g8">
+        @if (isAway()) {
+          <p class="s" role="status">Filamentry isn’t answering. Try again.</p>
+        }
 
-      <input
-        #password
-        id="password"
-        class="input"
-        type="password"
-        autocomplete="new-password"
-        required
-      />
+        <div>
+          <button type="button" class="btn pri" (click)="goToSignIn()">Go to sign-in</button>
+        </div>
+      </div>
     </div>
+  } @else {
+    <form class="col g32" novalidate (submit)="submit($event)">
+      <div class="col g8">
+        @if (isReset()) {
+          <h1 class="t1">Choose a new password</h1>
 
-    @if (error(); as message) {
-      <p class="err-t" role="alert">{{ message }}</p>
-    }
+          <p class="m">
+            Your library, settings and history stay the same. Every device was signed out.
+          </p>
+        } @else {
+          <h1 class="t1">Set up Filamentry</h1>
 
-    <button appButton type="submit" kind="primary" [busy]="busy()" [busyText]="null">
-      Finish setup
-    </button>
-  </form>
-</main>
+          <p class="m">You do this once. There is one account, yours.</p>
+        }
+      </div>
+
+      <div class="col g8">
+        <app-text-field
+          label="Setup code"
+          autocomplete="one-time-code"
+          [hint]="codeHint()"
+          [mistake]="setup.codeMistake()"
+          [formField]="setup.fields.code"
+        />
+
+        @if (!isReset()) {
+          <p class="s">
+            <app-guide-link section="sign-in">How do I find it?</app-guide-link>
+          </p>
+        }
+      </div>
+
+      <div class="col g16">
+        <app-password-field
+          autocomplete="new-password"
+          [label]="isReset() ? 'New password' : 'Choose a password'"
+          [hint]="
+            isReset()
+              ? 'At least 10 characters.'
+              : 'At least 10 characters. A short sentence works well.'
+          "
+          [formField]="setup.fields.password"
+        />
+
+        <app-password-field
+          label="Type it again"
+          autocomplete="new-password"
+          [formField]="setup.fields.repeat"
+        />
+
+        @if (setup.areBothTheSame()) {
+          <p class="st ok" role="status">
+            <app-icon name="check" />
+
+            Both are the same
+          </p>
+        }
+      </div>
+
+      <div class="col g12">
+        @if (wait.isWaiting()) {
+          <app-note
+            kind="warn"
+            icon="clock"
+            [heading]="'Wait ' + inSeconds(wait.secondsLeft())"
+            [quiet]="true"
+            body="Too many wrong codes. What you typed stays."
+          />
+        }
+
+        @if (problem(); as reason) {
+          <app-note kind="bad" [heading]="reason" />
+        }
+
+        @if (attempt.hasNoAnswer()) {
+          <app-note
+            kind="warn"
+            icon="nolink"
+            heading="No answer from the server"
+            body="It may have worked. What you typed is still here."
+          />
+
+          <button
+            appButton
+            type="button"
+            kind="primary"
+            [busy]="isChecking()"
+            busyText="Checking"
+            (click)="checkAgain()"
+          >
+            <app-icon name="reset" />
+
+            Check again
+          </button>
+        } @else {
+          <button
+            #button
+            appButton
+            type="submit"
+            kind="primary"
+            [busy]="attempt.isPending()"
+            busyText="Setting up"
+            [unavailable]="wait.isWaiting()"
+          >
+            @if (wait.isWaiting()) {
+              <!-- A name that changes every second would be read out every second. -->
+              <span aria-hidden="true">Finish setup in {{ wait.secondsLeft() }} s</span>
+              <span class="sr-only">{{ isReset() ? 'Save new password' : 'Finish setup' }}</span>
+            } @else {
+              {{ isReset() ? 'Save new password' : 'Finish setup' }}
+            }
+          </button>
+        }
+
+        @if (!isReset()) {
+          <p class="s m">
+            You don’t need a printer, a network folder or AI to start.
+
+            @if (canRestore) {
+              Moving from another server?
+              <app-guide-link section="new-server">Restore your backup</app-guide-link> instead.
+            }
+          </p>
+        }
+      </div>
+    </form>
+  }
+</app-entrance>

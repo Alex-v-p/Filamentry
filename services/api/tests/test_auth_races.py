@@ -6,12 +6,12 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.auth import service, sessions, throttle
 from filamentry.auth.contracts import SignedIn
-from filamentry.auth.models import SignInSession
+from filamentry.auth.models import SignInSession, Throttle
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.settings import get_settings
@@ -22,6 +22,7 @@ Factory = sessionmaker[Session]
 
 PASSWORD = "synthetic-password"
 ADDRESS = "10.0.0.1"
+OTHER_ADDRESS = "10.0.0.2"
 
 
 @pytest.fixture
@@ -68,6 +69,31 @@ def test_a_reset_waits_for_a_running_attempt(session_factory: Factory, signed_in
 
     with session_factory() as session:
         assert not service.has_password(session)
+
+
+def test_the_clean_up_waits_for_a_running_attempt(
+    session_factory: Factory, signed_in: SignedIn
+) -> None:
+    """The attempt needs the row of its address, which the clean-up is about to delete."""
+    with unit_of_work(session_factory) as session:
+        service.sign_in(session, "wrong-password", ADDRESS)
+        long_ago = utc_now() - throttle.FORGET_AFTER * 2
+        session.execute(update(Throttle).values(last_failure_at=long_ago))
+
+    with unit_of_work(session_factory) as attempt:
+        throttle.lock(attempt, OTHER_ADDRESS)
+        clean_up, results = _start_blocked(session_factory, service.end_quiet_series)
+
+        # A new series starts, so only the old one is written down and nothing is deleted.
+        service.sign_in(attempt, "wrong-password", ADDRESS)
+
+    clean_up.join(timeout=10)
+
+    assert results == [None]
+
+    with session_factory() as session:
+        failures = select(Throttle.failures).where(Throttle.address == ADDRESS)
+        assert session.scalars(failures).one() == 1
 
 
 def test_a_session_ended_during_its_renewal_is_not_signed_in(

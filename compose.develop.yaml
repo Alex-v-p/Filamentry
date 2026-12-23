@@ -17,6 +17,8 @@ services:
     volumes:
       - ./apps/web/src:/app/apps/web/src
       - ./apps/web/public:/app/apps/web/public
+      # The folder, not the file: an editor that replaces the file would leave a stale mount.
+      - ./docs:/app/docs:ro
 
   api:
     <<: *api-develop

@@ -15,6 +15,8 @@ First version in progress. No finished screens yet; the parts below work through
 - **Centauri Carbon 2:** a read-only provider, off by default. It is unverified and has never been tested on a real printer.
 - **AI:** optional, with an OpenAI-compatible or a sample provider: questions, suggestions to review and visual detection.
 - **Web app:** the frame around every page: navigation for desktop and phone, printer status, offline notice, keyboard shortcuts, light and dark. The destinations themselves still say that they aren't built yet.
+- **Sign-in pages:** the web app has its own sign-in and setup pages. When a session ends while something is typed, "Sign in again" opens over the page and nothing typed is lost or saved by itself.
+- **Setup guide:** how to set up and run Filamentry, at `/guide`, also before signing in.
 - **Forms and lists:** shared fields, pickers, menus, dialogs and tables. Unsaved changes are asked about before a page closes, also with Back, and Back undoes a filter or closes what is open.
 - **Operations:** API, worker, database, web app and printer replay in Docker Compose.
 - Objects with one shape but different names are asked about instead of being merged into one part, and a part you split stays split after a later import.
@@ -48,3 +50,6 @@ First version in progress. No finished screens yet; the parts below work through
 - The dialog for a deleted item has one button, "Close", when nothing you typed can be shown.
 - The time between two looks of the camera detection is always 30 seconds and no longer a setting.
 - An alert can't be closed as an action of its own any more: it closes by itself or with "Looks fine".
+- When the answer to a first setup or a new password gets lost, the API can look up whether it was saved, also before anybody is signed in. The API now tells a first password from one after a reset, and where to find the code.
+- A new password says how many other devices it signed out, and the history counts wrong passwords in one entry per series.
+- With `FILAMENTRY_HTTPS_ADDRESS` set, the server tells a page opened over http where the app can be opened safely.

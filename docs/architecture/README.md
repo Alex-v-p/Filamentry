@@ -66,6 +66,7 @@ Calls go one way, so there are no import cycles (`core` and `activity` are avail
 imports → library          printer → library, imports, spools, alerts
 planner → imports, spools, library, printer, alerts
 ai      → every module's service functions          alerts → (nobody)
+auth    → library (only whether it is empty)
 ```
 
 The library learns about prints because `printer` reports them (`library.service.record_prints`, which replaces everything about one attempt); it never asks the printer. When not everything on the plate is known it is told that too (`unknown_contents`, for the plate's own model and for every other model with a known part on it), so such a print never reads as "never printed". A fit verdict given with a print goes the same way (`record_fit`); one from a simulated print stays on the attempt.
@@ -167,7 +168,16 @@ An entry is never rewritten, so it stores its finished text, and nothing that ca
 
 ## Contracts between the API and the web app
 
-- **Session.** `GET /api/v1/auth/session` returns `{state: "setup_required" | "signed_out" | "signed_in", auth_enabled, expires_at, csrf_token}` and never fails when signed out. `POST /auth/setup {setup_token, password}`, `POST /auth/sign-in {password}`, `POST /auth/sign-out`, `POST /auth/change-password {current_password, new_password}` return the same shape, as does `POST /auth/sign-out-everywhere`. The answer also has `insecure_transport` and `insecure_cookie`, so the UI can explain a sign-in that cannot work over plain http. Failed attempts are delayed per client address (up to 30 s) and over all addresses together (after 20 failures, up to 5 s); there is no lockout and signed-in devices are not affected. The session is an `HttpOnly`, `SameSite=Strict` cookie; every request that changes something also sends `X-CSRF-Token`.
+- **Session.** `GET /api/v1/auth/session` returns `{state: "setup_required" | "signed_out" | "signed_in", auth_enabled, expires_at, csrf_token, …}` (the other fields are below) and never fails when signed out. `POST /auth/setup {setup_token, password}`, `POST /auth/sign-in {password}`, `POST /auth/sign-out`, `POST /auth/change-password {current_password, new_password}` return the same shape, as does `POST /auth/sign-out-everywhere`. Failed attempts are delayed per client address (up to 30 s) and over all addresses together (after 20 failures, up to 5 s); there is no lockout and signed-in devices are not affected. The session is an `HttpOnly`, `SameSite=Strict` cookie; every request that changes something also sends `X-CSRF-Token`.
+  - Always: `insecure_transport` and `insecure_cookie`, so the UI can explain a sign-in that cannot work over plain http, and `https_address` (`FILAMENTRY_HTTPS_ADDRESS`; null when it isn't set or isn't an https address).
+  - While setup is required: `setup_reason` (`first`, or `reset` after the reset command took a password away) and `setup_code_kind`, where the code is found: `log`, `reset` (printed by the reset command) or `fixed` (`FILAMENTRY_AUTH_SETUP_TOKEN`).
+  - While signed out: `restored_from`, the time of the backup that was put back, until somebody signs in.
+  - While signed in: `signed_in_since`, and `other_sessions`, how many other devices are signed in.
+  - `POST /auth/change-password` adds `sessions_ended`, how many other devices it signed out; null in the answer to a repeat, which changed nothing.
+- **Setup and a new password without an answer.** `POST /auth/setup` and `POST /auth/change-password` require an `Idempotency-Key`. A repeat of one that finished answers 200 with the state of this browser, changes nothing and never signs anybody in, whatever password it holds: nothing typed, nor a hash of it, is stored with the key.
+  - A password change is looked up like every save (below), after signing in again when its session has ended.
+  - Setup is looked up with `POST /auth/setup/{key}/outcome`, without a session: `{state, problem}`, with the states of "Outcome of a save". It knows only the keys of setup; every other key reads `closed`. Once a password exists it stores nothing.
+  - Anybody on the network can ask it, so at most 1000 keys of setup that saved nothing are kept, for a day at most; the oldest make room for new ones. A finished setup and one that still runs are not among them and stay known. What remains: a stranger who asks about 1000 other keys makes the server forget an earlier refusal or `closed`. The look-up then says `closed` without the reason, and a first request that was still under way with that key and the right code could finish setup after all; the look-up then says `done`.
 - **Outcome of a save.** `POST /api/v1/system/saves/{key}/outcome` (signed in, with the CSRF token) says what happened to the request with that `Idempotency-Key`: `{state, result, problem}`. The page never works it out from the thing itself.
   - `done`: saved; `result` is the stored answer. It can be empty or only an ID, so read the thing afresh.
   - `refused`: `problem` is the refusal, as in an error answer.
@@ -176,7 +186,7 @@ An entry is never rewritten, so it stores its finished text, and nothing that ca
   - A refusal ends the key at once, and so does `closed`: the key can never save anything after that. A late request gets 409 `request_closed`, and trying again needs a new key. The look-up still gives the reason.
   - A mistake in a field (422) is kept too, with field names and messages but never the typed values, and never for the routes under `/auth`.
   - Asking is not reading, it closes keys. During an upload, count the waiting time from the moment the last byte was sent; the server only knows about a request once it has all of it.
-  - Results and refusals are stored, so they hold no secrets. The sign-in, setup and password routes take no key and store neither.
+  - Results and refusals are stored, so they hold no secrets. Signing in and out take no key and store neither; the session tells. Setup and a password change store that they finished, with an empty result, or why they were refused.
 - **Error answers and the key.** `about_key` in every error answer says whether it settles the key of that request.
   - `true`: nothing was saved under the key and nothing will be. For a refusal of the change itself (that is now kept with the key) and `request_closed`.
   - `false`: the answer proves nothing about an earlier try, so keep the key and look it up. For 401, 403 without a valid CSRF token, 429, every 5xx, `idempotency_key_reused`, a refusal that could not be kept, and requests without a key.

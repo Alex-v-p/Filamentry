@@ -14,7 +14,10 @@ def main() -> None:
     sys.stdout.write("The password is cleared and every device is signed out.\n")
 
     if code is None:
-        sys.stdout.write("Set a new password with the code in FILAMENTRY_AUTH_SETUP_TOKEN.\n")
+        sys.stdout.write(
+            "Set a new password with the setup code from your installation settings "
+            "(FILAMENTRY_AUTH_SETUP_TOKEN).\n"
+        )
     else:
         sys.stdout.write(f"Set a new password with this one-time setup code: {code}\n")
 
