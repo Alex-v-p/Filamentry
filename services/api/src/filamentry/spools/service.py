@@ -1,84 +1,57 @@
-"""Public functions of the spools module. Other modules call these, never the tables."""
+"""Public functions of the spools module. Other modules call these, never the tables.
 
-from collections.abc import Sequence
-from datetime import datetime
-from uuid import UUID
+The functions live in one file per subject; this is the only place other modules import from.
+"""
 
-from sqlalchemy.orm import Session
-
-from filamentry.activity.contracts import Actor
-from filamentry.spools.contracts import (
-    AttemptTimes,
-    Reservation,
-    ReservationLine,
-    Settlement,
-    SettlementResult,
-    SlotAssignment,
-    SpoolStock,
+from filamentry.spools.catalogue import (
+    add_spool,
+    find_spools,
+    get_preferences,
+    get_spool,
+    list_stock,
+    low_stock,
+    restore_spool,
+    retire_spool,
+    update_preferences,
+    update_spool,
 )
+from filamentry.spools.ledger import adjust_spool, explain_balance, spool_ledger
+from filamentry.spools.reservations import replace_reservations, reservations_for_runs
+from filamentry.spools.run_links import link_run, unlink_run
+from filamentry.spools.run_outcomes import await_settlement
+from filamentry.spools.settlements import settle_attempt
+from filamentry.spools.slots import assign_slot, clear_slot, slots_at
+from filamentry.spools.tares import correct_tare, preview_tare_correction
+from filamentry.spools.usage_report import attempt_costs, attempt_usage
+from filamentry.spools.weighing import preview_reading, record_reading
 
-
-def list_stock(session: Session, spool_ids: Sequence[UUID] | None = None) -> list[SpoolStock]:
-    """Current balances of the spools in use (not retired), or of the given spools."""
-    raise NotImplementedError("B5")
-
-
-def replace_reservations(
-    session: Session,
-    actor: Actor,
-    *,
-    release_runs: Sequence[UUID],
-    reserve: Sequence[ReservationLine],
-) -> None:
-    """Releases and reserves in one step: everything succeeds, or nothing changes.
-
-    Raises ConflictError (code ``not_enough_filament``) naming the spool and the shortfall when a
-    spool would be over-allocated. Only ``held`` reservations can be released here.
-    """
-    raise NotImplementedError("B5")
-
-
-def reservations_for_runs(
-    session: Session, planned_run_ids: Sequence[UUID]
-) -> dict[UUID, list[Reservation]]:
-    """Every reservation of these runs, with its state and the estimate without margin."""
-    raise NotImplementedError("B5")
-
-
-def await_settlement(session: Session, planned_run_id: UUID, times: AttemptTimes) -> None:
-    """The run ended in any way: keep its reservation in full until the usage is confirmed.
-
-    A hold whose print certainly ended before the spool's latest weigh-in no longer lowers the
-    available grams: the scale has already seen that usage. The hold itself stays.
-    """
-    raise NotImplementedError("B5")
-
-
-def link_run(session: Session, attempt_id: UUID, planned_run_id: UUID) -> None:
-    """The attempt turned out to be this planned run. Repeating it changes nothing.
-
-    When the attempt is already settled, the run's reservation is closed in the same transaction.
-    """
-    raise NotImplementedError("B5")
-
-
-def unlink_run(session: Session, attempt_id: UUID, planned_run_id: UUID) -> None:
-    """The link was wrong: restore the run's reservation and keep the attempt's settlement.
-
-    Raises ConflictError (``not_enough_filament``) when the filament has been promised elsewhere.
-    """
-    raise NotImplementedError("B5")
-
-
-def settle_attempt(session: Session, actor: Actor, settlement: Settlement) -> SettlementResult:
-    """Records the usage, updates balances and closes the run's reservation, in one step.
-
-    Raises ConflictError with code ``already_settled`` (different lines without ``corrects``) or
-    ``weigh_in_during_print`` (the order of a weigh-in and the usage is unclear: ask the owner).
-    """
-    raise NotImplementedError("B5")
-
-
-def slots_at(session: Session, printer_id: UUID, at: datetime) -> list[SlotAssignment]:
-    """The manual slot mapping that was valid at an instant."""
-    raise NotImplementedError("B5")
+__all__ = [
+    "add_spool",
+    "adjust_spool",
+    "assign_slot",
+    "attempt_costs",
+    "attempt_usage",
+    "await_settlement",
+    "clear_slot",
+    "correct_tare",
+    "explain_balance",
+    "find_spools",
+    "get_preferences",
+    "get_spool",
+    "link_run",
+    "list_stock",
+    "low_stock",
+    "preview_reading",
+    "preview_tare_correction",
+    "record_reading",
+    "replace_reservations",
+    "reservations_for_runs",
+    "restore_spool",
+    "retire_spool",
+    "settle_attempt",
+    "slots_at",
+    "spool_ledger",
+    "unlink_run",
+    "update_preferences",
+    "update_spool",
+]
