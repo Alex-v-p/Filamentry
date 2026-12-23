@@ -63,7 +63,14 @@ export interface SurfaceRef<Result> {
   /** While true nothing closes the surface: an answer from the server is on its way. */
   readonly saving: Signal<boolean>;
 
+  /** Lets go by itself after 15 s without an answer. */
   setSaving(saving: boolean): void;
+
+  /**
+   * For a save that has a limit of its own, such as an upload: the surface is saving for as long as
+   * this says so. Returns the function that ends it.
+   */
+  followSaving(saving: Signal<boolean>): () => void;
 
   close(result?: Result): void;
 }

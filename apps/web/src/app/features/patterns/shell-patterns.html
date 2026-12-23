@@ -22,6 +22,14 @@
   </section>
 
   <section class="col g16">
+    <h2 class="t2">P15.10. The demo strip</h2>
+
+    @for (text of demoTexts; track text) {
+      <p class="demo">{{ text }}</p>
+    }
+  </section>
+
+  <section class="col g16">
     <h2 class="t2">P15.3. Phone top bar and tabs</h2>
 
     <!-- The transform keeps the fixed tabs inside this frame. -->
@@ -68,7 +76,11 @@
     <h2 class="t2">P15.8 and 9. Alerts, and Back on a phone</h2>
 
     <div class="row g16">
+      <app-alerts-bell [count]="null" />
+
       <app-alerts-bell [count]="0" />
+
+      <app-alerts-bell [count]="0" [mutedFailures]="1" />
 
       <app-alerts-bell [count]="1" />
 
@@ -86,6 +98,8 @@
     <app-shell-banner connection="offline" [loadedAt]="loadedAt" [nowMs]="now" />
 
     <app-shell-banner connection="back" [nowMs]="now" />
+
+    <app-shell-banner connection="back" [hasUnsaved]="true" [nowMs]="now" />
 
     <app-shell-banner connection="online" [notPrivate]="true" [nowMs]="now" />
 
@@ -105,11 +119,7 @@
       icon="lock"
       heading="Use the secure address"
       text="You opened Filamentry with http. Your sign-in can’t be kept safely this way, so signing in is off."
-    >
-      <button type="button" class="btn pri">Open the https address</button>
-
-      <button type="button" class="btn quiet">How to set this up</button>
-    </app-problem-block>
+    />
 
     <app-plan-outdated change="Black B has 155 g now." />
   </section>

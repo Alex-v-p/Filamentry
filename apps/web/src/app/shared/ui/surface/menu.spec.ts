@@ -3,6 +3,9 @@ import { Component, inject, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
+import { PendingSaves } from '../../../core/saves/pending-saves';
+import { SaveOutcomes } from '../../../core/saves/save-outcomes';
+import { FakeLookUps, NO_CONNECTION, apiProblem } from '../../../core/saves/save-testing';
 import { Toasts } from '../toast/toasts';
 import { openMenu } from './menu-surface';
 import { MenuEntry, MenuTickStep } from './menu-types';
@@ -22,9 +25,14 @@ import { Surfaces } from './surfaces';
 @Component({ selector: 'app-test-page', template: '' })
 class TestPage {}
 
+let lookUps: FakeLookUps;
+
 async function open(entries: readonly MenuEntry[], setUp: { phone?: boolean } = {}) {
+  lookUps = new FakeLookUps();
+
   const page = await setUpSurfaces({
     ...setUp,
+    providers: [{ provide: SaveOutcomes, useValue: lookUps }],
     routes: [{ path: 'activity', component: TestPage }],
   });
 
@@ -33,6 +41,15 @@ async function open(entries: readonly MenuEntry[], setUp: { phone?: boolean } = 
 
   return page;
 }
+
+async function lookUp(answer: FakeLookUps['answer']): Promise<void> {
+  lookUps.answer = answer;
+  await TestBed.inject(PendingSaves).lookUpNow();
+  await settle();
+}
+
+/** The row and its new state. */
+const withoutKey = ([id, checked]: readonly unknown[]) => [id, checked];
 
 const focused = () => (document.activeElement as HTMLElement | null)?.dataset['menuStop'];
 
@@ -224,7 +241,7 @@ describe('a step inside a menu', () => {
   });
 
   it('saves only the last of quick ticks, after 300 ms', async () => {
-    const save = vi.fn(async () => undefined);
+    const save = vi.fn(async (_id: string, _checked: boolean, _key: string) => undefined);
 
     await openStep(save);
     vi.useFakeTimers();
@@ -236,11 +253,11 @@ describe('a step inside a menu', () => {
     expect(save).not.toHaveBeenCalled();
 
     vi.advanceTimersByTime(1);
-    expect(save.mock.calls).toEqual([['apartment', true]]);
+    expect(save.mock.calls.map(withoutKey)).toEqual([['apartment', true]]);
   });
 
   it('sends nothing when the tick is back where it was', async () => {
-    const save = vi.fn(async () => undefined);
+    const save = vi.fn(async (_id: string, _checked: boolean, _key: string) => undefined);
 
     await openStep(save);
     vi.useFakeTimers();
@@ -253,18 +270,18 @@ describe('a step inside a menu', () => {
   });
 
   it('saves a tick that was still waiting when the menu closes', async () => {
-    const save = vi.fn(async () => undefined);
+    const save = vi.fn(async (_id: string, _checked: boolean, _key: string) => undefined);
 
     await openStep(save);
     box('Apartment').click();
     document.body.click();
 
-    expect(save.mock.calls).toEqual([['apartment', true]]);
+    expect(save.mock.calls.map(withoutKey)).toEqual([['apartment', true]]);
   });
 
   it('puts a tick back that didn’t save, says so and keeps the others', async () => {
     const save = vi.fn((id: string) =>
-      id === 'apartment' ? Promise.reject(new Error('no answer')) : Promise.resolve(),
+      id === 'apartment' ? Promise.reject(apiProblem('disk_full', 507)) : Promise.resolve(),
     );
 
     await openStep(save);
@@ -282,7 +299,7 @@ describe('a step inside a menu', () => {
 
   it('reports ticks that fail after the menu closed in one toast, and tries them again', async () => {
     const save = vi.fn((_id: string, _checked: boolean): Promise<unknown> => {
-      return Promise.reject(new Error('no answer'));
+      return Promise.reject(apiProblem('disk_full', 507));
     });
 
     await openStep(save);
@@ -309,7 +326,7 @@ describe('a step inside a menu', () => {
     options?.action?.run();
     await settle();
 
-    expect(save.mock.calls).toEqual([
+    expect(save.mock.calls.map(withoutKey)).toEqual([
       ['workshop', false],
       ['apartment', true],
     ]);
@@ -321,7 +338,7 @@ describe('a step inside a menu', () => {
 
     await open(
       collections(
-        () => Promise.reject(new Error('no answer')),
+        () => Promise.reject(apiProblem('disk_full', 507)),
         [{ text: 'New collection', step: newCollection }],
       ),
     );
@@ -338,18 +355,54 @@ describe('a step inside a menu', () => {
     expect(error).toHaveBeenCalledOnce();
   });
 
-  it('counts a save without an answer in 15 s as failed', async () => {
-    await openStep(() => new Promise(() => undefined));
+  it('leaves a tick as it is without an answer, and takes it back when it never arrived', async () => {
+    const save = vi.fn(() => Promise.reject(NO_CONNECTION));
+
+    await openStep(save);
+    box('Apartment').click();
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+    await settle();
+
+    expect(box('Apartment').checked).toBe(true);
+    expect(find('p[role="status"]').textContent).toContain('No answer. Checking what is saved.');
+
+    await lookUp({ state: 'closed' });
+    expect(box('Apartment').checked).toBe(false);
+    expect(find('[role="alert"]').textContent).toContain('Something went wrong.');
+  });
+
+  it('sends a tick that was tapped meanwhile after the look-up', async () => {
+    const save = vi
+      .fn((_id: string, _checked: boolean, _key: string): Promise<unknown> => Promise.resolve())
+      .mockRejectedValueOnce(NO_CONNECTION);
+
+    await openStep(save);
+    box('Apartment').click();
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+    await settle();
+    box('Apartment').click();
+    document.body.click();
+    await settle();
+    expect(save).toHaveBeenCalledOnce();
+
+    await lookUp({ state: 'done' });
+    expect(save.mock.calls.map(withoutKey)).toEqual([
+      ['apartment', true],
+      ['apartment', false],
+    ]);
+  });
+
+  it('reports a tick in a toast when it turns out to be refused after the menu closed', async () => {
+    await openStep(() => Promise.reject(NO_CONNECTION));
 
     const error = vi.spyOn(TestBed.inject(Toasts), 'error');
 
-    vi.useFakeTimers();
     box('Apartment').click();
     document.body.click();
-    await vi.advanceTimersByTimeAsync(14_999);
+    await settle();
     expect(error).not.toHaveBeenCalled();
 
-    await vi.advanceTimersByTimeAsync(1);
+    await lookUp({ state: 'closed' });
     expect(error).toHaveBeenCalledOnce();
   });
 
@@ -367,7 +420,7 @@ describe('a step inside a menu', () => {
     await settle();
     expect(box('Apartment').checked).toBe(true);
 
-    refuse(new Error('no answer'));
+    refuse(apiProblem('disk_full', 507));
     await settle();
     expect(box('Apartment').checked).toBe(false);
     expect(find('[role="alert"]').textContent).toContain('Apartment');

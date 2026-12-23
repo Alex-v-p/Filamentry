@@ -1,6 +1,16 @@
-import { Component, ElementRef, booleanAttribute, input, model, viewChild } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  booleanAttribute,
+  computed,
+  input,
+  model,
+  viewChild,
+} from '@angular/core';
 import { FormCheckboxControl } from '@angular/forms/signals';
 
+import { ApiProblem } from '../../../../core/api/problem';
+import { Icon } from '../../icon/icon';
 import { FieldBase } from './field-base';
 import { ErrorText } from './field-frame';
 
@@ -10,7 +20,7 @@ import { ErrorText } from './field-frame';
  */
 @Component({
   selector: 'app-switch-field',
-  imports: [ErrorText],
+  imports: [ErrorText, Icon],
   host: { class: 'block' },
   template: `
     <div class="flex items-center justify-between gap-3">
@@ -40,6 +50,17 @@ import { ErrorText } from './field-frame';
 
     @if (shownError()) {
       <app-error-text class="mt-1.5" [id]="textId">{{ shownError() }}</app-error-text>
+    } @else if (refusalText()) {
+      <app-error-text class="mt-1.5" role="alert" [id]="textId">{{ refusalText() }}</app-error-text>
+    } @else if (saveStatus() === 'checking') {
+      <span
+        class="s mt-1.5 flex items-start gap-1.5 font-medium text-warn"
+        role="status"
+        [id]="textId"
+      >
+        <app-icon class="mt-0.5" name="nolink" [size]="16" />
+        No answer. Checking what is saved.
+      </span>
     } @else if (text()) {
       <span class="s m mt-1.5 block" [id]="textId">{{ text() }}</span>
     }
@@ -48,10 +69,28 @@ import { ErrorText } from './field-frame';
 export class SwitchField extends FieldBase implements FormCheckboxControl {
   readonly checked = model(false);
 
-  readonly saveStatus = input<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  readonly saveStatus = input<'idle' | 'saving' | 'checking' | 'saved' | 'failed'>('idle');
+
+  /** Why the last change isn't saved: `problem()` of `createImmediateSave`. */
+  readonly saveProblem = input<ApiProblem | null>(null);
 
   /** Hides "Saving" and "Saved" where the change is visible by itself. */
   readonly quiet = input(false, { transform: booleanAttribute });
+
+  /** The switch went back by itself, so this says so. */
+  protected readonly refusalText = computed(() => {
+    const problem = this.saveStatus() === 'failed' ? this.saveProblem() : null;
+
+    return (
+      problem && `Not saved, so it’s ${this.checked() ? 'on' : 'off'} again. ${problem.detail}`
+    );
+  });
+
+  protected override readonly describedBy = computed(() => {
+    const hasText = !!this.text() || !!this.refusalText() || this.saveStatus() === 'checking';
+
+    return hasText ? this.textId : null;
+  });
 
   private readonly control = viewChild.required<ElementRef<HTMLButtonElement>>('control');
 
@@ -71,6 +110,8 @@ export class SwitchField extends FieldBase implements FormCheckboxControl {
       return '';
     }
 
-    return { idle: '', saving: 'Saving', saved: 'Saved', failed: '' }[this.saveStatus()];
+    return { idle: '', saving: 'Saving', checking: '', saved: 'Saved', failed: '' }[
+      this.saveStatus()
+    ];
   }
 }

@@ -1,8 +1,9 @@
 /** The other amounts of board P12. `null` means unknown; the caller writes "Unknown". */
 import { fromThousandths, toThousandths } from '../../../core/format/decimal';
+import { shownMinutes } from '../../../core/format/duration';
 import { CountWords, groupThousands } from './amounts';
 
-/** `"45 s"`, `"45 min"`, `"1 h 15 min"`, `"76 h 38 min"`. Minutes are rounded up. */
+/** `"45 s"`, `"45 min"`, `"1 h 15 min"`, `"76 h 38 min"`. Rounded as `shownMinutes` says. */
 export function formatPrintTime(seconds: number | null | undefined): string | null {
   if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) {
     return null;
@@ -12,7 +13,7 @@ export function formatPrintTime(seconds: number | null | undefined): string | nu
     return `${Math.floor(seconds)} s`;
   }
 
-  const totalMinutes = Math.ceil(seconds / 60);
+  const totalMinutes = shownMinutes(seconds);
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
 

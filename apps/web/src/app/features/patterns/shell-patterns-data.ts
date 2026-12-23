@@ -46,18 +46,24 @@ const IDLE: PrinterSnapshot = {
 };
 
 function input(snapshot: PrinterSnapshot | null | undefined): PrinterStatusInput {
-  return { serverReachable: true, serverSeenAtMs: null, snapshot, nowMs: NOW };
-}
-
-/** The time of day on the boards' Thursday. */
-function at(time: string): number {
-  return Date.parse(`2026-01-15T${time}:00+01:00`);
+  return { serverReachable: true, snapshot, nowMs: NOW };
 }
 
 export const STATUS_EXAMPLES: readonly { when: string; input: PrinterStatusInput }[] = [
   {
     when: 'Filamentry can’t be reached',
-    input: { ...input(IDLE), serverReachable: false, serverSeenAtMs: at('18:16') },
+    input: {
+      ...input({ ...IDLE, lastStatusAt: '2026-01-15T18:16:00+01:00' }),
+      serverReachable: false,
+    },
+  },
+  {
+    when: 'Can’t be reached, and the printer was never heard',
+    input: { ...input(undefined), serverReachable: false },
+  },
+  {
+    when: 'Last heard on another day',
+    input: input({ ...IDLE, lastStatusAt: '2026-01-14T18:16:00+01:00' }),
   },
   {
     when: 'Never set up. Opens the printer settings.',
@@ -109,6 +115,32 @@ export const STATUS_EXAMPLES: readonly { when: string; input: PrinterStatusInput
     }),
   },
   {
+    when: 'Failed while there was no contact: the moment it was found out',
+    input: input({
+      ...IDLE,
+      lastPrint: {
+        result: 'failed',
+        endedAt: '2026-01-15T18:36:00+01:00',
+        name: 'Test clip',
+        alertHandled: false,
+        endSeen: false,
+      },
+    }),
+  },
+  {
+    when: 'Finished while there was no contact',
+    input: input({
+      ...IDLE,
+      lastPrint: {
+        result: 'finished',
+        endedAt: '2026-01-15T19:10:00+01:00',
+        name: 'Test clip',
+        alertHandled: true,
+        endSeen: false,
+      },
+    }),
+  },
+  {
     when: 'For 1 hour',
     input: input({
       ...IDLE,
@@ -153,6 +185,45 @@ export const STATUS_EXAMPLES: readonly { when: string; input: PrinterStatusInput
         endedAt: '2026-01-15T00:33:00+01:00',
         name: 'Test clip',
         alertHandled: true,
+      },
+    }),
+  },
+  {
+    when: 'Nobody saw the end',
+    input: input({
+      ...IDLE,
+      lastPrint: {
+        result: 'finished',
+        endedAt: '2026-01-15T18:36:00+01:00',
+        name: 'Test clip',
+        alertHandled: true,
+        endSeen: false,
+      },
+    }),
+  },
+  {
+    when: 'An hour after a print with an unknown result: the first moment the printer was seen again',
+    input: input({
+      ...IDLE,
+      lastPrint: {
+        result: 'unknown',
+        endedAt: '2026-01-15T17:31:00+01:00',
+        name: 'Test clip',
+        alertHandled: true,
+        firstAfterAt: '2026-01-15T17:52:00+01:00',
+      },
+    }),
+  },
+  {
+    when: 'Nobody saw the end, and it can have been the day before',
+    input: input({
+      ...IDLE,
+      lastPrint: {
+        result: 'unknown',
+        endedAt: '2026-01-13T23:31:00+01:00',
+        name: 'Test clip',
+        alertHandled: true,
+        firstAfterAt: '2026-01-14T18:52:00+01:00',
       },
     }),
   },

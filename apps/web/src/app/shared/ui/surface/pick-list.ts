@@ -20,7 +20,7 @@ import { ResourceStatus } from '../../../core/data/resource';
 import { createLoadPhase } from '../feedback/load-phase';
 import { Icon } from '../icon/icon';
 import { nextIndex, plainText } from './list-keys';
-import { PickListCreate, PickListState, PickOption } from './pick-list-types';
+import { PickListClosing, PickListCreate, PickListState, PickOption } from './pick-list-types';
 import { PickPictureView } from './pick-picture';
 
 const SEARCH_FROM_OPTIONS = 8;
@@ -67,6 +67,9 @@ export class PickList<Value> {
 
   readonly create = input<PickListCreate | null>(null);
 
+  /** A row under the list, such as why something isn't offered. */
+  readonly closing = input<PickListClosing | null>(null);
+
   /** For values that are objects. */
   readonly sameValue = input<(a: Value, b: Value) => boolean>(Object.is);
 
@@ -76,6 +79,8 @@ export class PickList<Value> {
   readonly created = output<string>();
 
   readonly retried = output<void>();
+
+  readonly closingChosen = output<void>();
 
   protected readonly id = inject(_IdGenerator).getId('pick-list-');
 
@@ -145,7 +150,7 @@ export class PickList<Value> {
       return null;
     }
 
-    return this.create()?.nothingFound(typed) ?? `Nothing found for “${typed}”`;
+    return this.create()?.nothingFound(typed) ?? `Nothing called “${typed}”`;
   });
 
   /** The row the keys work on: the current value first, and the first row after typing. */
@@ -248,16 +253,60 @@ export class PickList<Value> {
       return;
     }
 
-    const labels = rows.map((row) => row.option?.text ?? '');
-    const next = nextIndex(event, this.active(), labels);
+    this.move(event);
+  }
 
-    if (next === null) {
+  /**
+   * On the button of the closing row, which comes after the last option. Enter and Space stay the
+   * button's own.
+   */
+  protected handleClosingKey(event: KeyboardEvent): void {
+    const last = this.rows().length - 1;
+    const target = { ArrowUp: last, End: last, ArrowDown: 0, Home: 0 }[event.key];
+
+    if (target === undefined || hasModifier(event)) {
       return;
     }
 
     event.preventDefault();
-    this.active.set(next);
-    this.showActive(!isTyping);
+
+    if (last >= 0) {
+      this.goTo(target);
+    } else if (event.key === 'ArrowUp' || event.key === 'Home') {
+      // Nothing matches: the way back to the search, to change it.
+      this.focusSearch();
+    }
+  }
+
+  private move(event: KeyboardEvent): void {
+    const rows = this.rows();
+    const isAtEnd = this.active() >= rows.length - 1;
+
+    // Only this key goes past the options, so that End stays with the last of them.
+    if (this.closing() && event.key === 'ArrowDown' && isAtEnd && !hasModifier(event)) {
+      event.preventDefault();
+      this.active.set(rows.length);
+      this.element.querySelector<HTMLElement>('[data-closing-action]')?.focus();
+      return;
+    }
+
+    const labels = rows.map((row) => row.option?.text ?? '');
+    const next = nextIndex(event, this.active(), labels);
+
+    if (next !== null) {
+      event.preventDefault();
+      this.goTo(next);
+    }
+  }
+
+  private goTo(index: number): void {
+    this.active.set(index);
+    this.focusSearch();
+    this.showActive(!this.hasSearch());
+  }
+
+  private focusSearch(): void {
+    this.element.querySelector<HTMLElement>('[role="combobox"]')?.focus();
   }
 
   protected keepSearchFocused(event: MouseEvent): void {
@@ -345,6 +394,10 @@ export class PickList<Value> {
       { injector: this.injector },
     );
   }
+}
+
+function hasModifier({ ctrlKey, altKey, metaKey }: KeyboardEvent): boolean {
+  return ctrlKey || altKey || metaKey;
 }
 
 function optionalBoolean(value: unknown): boolean | undefined {

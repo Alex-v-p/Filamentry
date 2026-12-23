@@ -1,7 +1,5 @@
 import { signal } from '@angular/core';
-import { of, throwError } from 'rxjs';
 
-import { runBulk } from './run-bulk';
 import { createSelection } from './selection';
 
 const PAGE = ['a', 'b', 'c', 'd'];
@@ -28,23 +26,27 @@ describe('selection', () => {
     expect(selection.count()).toBe(0);
   });
 
-  it('keeps what failed selected, and ends when nothing did', async () => {
+  it('keeps the ticks after an action, except of rows that left', () => {
     const selection = createSelection();
 
     selection.start();
     selection.setPage(PAGE, true);
 
-    const result = await runBulk(selection.ids(), (id) =>
-      id === 'b' ? throwError(() => new Error('changed')) : of(null),
-    );
-
-    selection.finishAction(result.failed.map((failure) => failure.id));
-
-    expect(result.done).toEqual(['a', 'c', 'd']);
-    expect([...selection.ids()]).toEqual(['b']);
-    expect(selection.selecting()).toBe(true);
-
     selection.finishAction([]);
-    expect(selection.selecting()).toBe(false);
+    expect(selection.count()).toBe(4);
+
+    selection.finishAction([], PAGE);
+    expect(selection.count()).toBe(0);
+    expect(selection.selecting()).toBe(true);
+  });
+
+  it('keeps only what failed selected', () => {
+    const selection = createSelection();
+
+    selection.start();
+    selection.setPage(PAGE, true);
+    selection.finishAction(['b'], ['a', 'c', 'd']);
+
+    expect([...selection.ids()]).toEqual(['b']);
   });
 });

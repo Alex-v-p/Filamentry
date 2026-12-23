@@ -31,7 +31,10 @@ export class ColourField extends FieldBase implements FormValueControl<FilamentC
 
       // Without a value, so the last good colour stays until this is fixed.
       return {
-        error: mistakes.map(({ part, message }) => ({ ...typedMistake(message), part })),
+        error: mistakes.map(({ part, message }) => ({
+          ...typedMistake(message, text.name, text.code),
+          part,
+        })),
       };
     },
     format: (value) => (value ? { name: value.name, code: value.hex } : UNKNOWN),

@@ -16,8 +16,6 @@ import { createPicker } from '../pickers/form-surfaces';
 import { FieldBase } from './field-base';
 import { FieldFrame } from './field-frame';
 
-const DIDNT_LOAD = 'The list didn’t load';
-
 interface ChosenSource<Value> {
   value: Value | null;
   options: readonly PickOption<Value>[];
@@ -88,8 +86,8 @@ export class SelectField<Value> extends FieldBase implements FormValueControl<Va
   /** The current value in words, for as long as the options that say it aren't there. */
   readonly valueText = input<string | null>(null);
 
-  /** "The spools didn’t load" */
-  readonly failedText = input(DIDNT_LOAD);
+  /** The list names itself: "The spools didn’t load". */
+  readonly failedText = input.required<string>();
 
   /** Offers `Create “garden”` when nothing is found; `created` then says the name. */
   readonly canCreate = input(false);

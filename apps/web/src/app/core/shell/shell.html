@@ -13,6 +13,7 @@
     <app-phone-top-bar
       [page]="info"
       [alerts]="alerts()"
+      [mutedFailures]="mutedFailures()"
       [offline]="connection.isOffline()"
       (searchRequested)="search.focus()"
     />
@@ -23,6 +24,7 @@
     [current]="page()?.destination"
     [status]="status()"
     [alerts]="alerts()"
+    [mutedFailures]="mutedFailures()"
     [searching]="!!search.text()"
     [menuOpen]="menuOpen()"
     (menuRequested)="openMenu($event)"
@@ -35,8 +37,9 @@
   [loadedAt]="connection.loadedAt()"
   [nowMs]="now()"
   [line]="page()?.line"
+  [hasUnsaved]="hasUnsaved()"
+  [underTitleBar]="viewport.isPhone()"
   (tryNow)="connection.tryNow()"
-  (fixPrivacy)="openPrivacyHelp()"
 />
 
 <main

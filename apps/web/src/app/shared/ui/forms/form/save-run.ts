@@ -1,27 +1,54 @@
+import { computed, signal } from '@angular/core';
 import { Observable, defer, firstValueFrom } from 'rxjs';
 
-import { UserIntent } from '../../../../core/api/idempotency';
+import { RequestKey } from '../../../../core/api/idempotency';
 import { ApiProblem } from '../../../../core/api/problem';
-import { createSaveState } from '../../../../core/data/save-state';
-import { withAnswerLimit } from './answer-limit';
+import { withAnswerLimit } from '../../../../core/saves/answer-limit';
+import { PendingSaves } from '../../../../core/saves/pending-saves';
+import { combinedWithNewest, isStale, needsSignIn } from '../../../../core/saves/save-rules';
+import { SaveEnd, TrackedSave } from '../../../../core/saves/tracked-save';
 import {
   ConflictQuestion,
   CurrentRecord,
   EditFormOptions,
   LoadedRecord,
+  SaveOutcome,
   SaveRequest,
 } from './edit-form-types';
-import { isSame, isSameRecord, keysOf, mergeChanges } from './merge';
+import { DraftSave, draftSaveOf } from './form-drafts';
+import { isSame, keysOf, mergeChanges } from './merge';
 
 export interface SaveAttempt<Model> extends LoadedRecord<Model> {
   /** The values this save starts from. */
   base: Model;
   notUsed: Partial<Model> | null;
+
+  /** "Use the other": the form ends in another way than after a normal save. */
+  keepsOther: boolean;
+}
+
+/** One attempt under way or without an answer, with the key it was sent with. */
+export interface OpenSave<Model, Saved> {
+  attempt: SaveAttempt<Model>;
+  save: TrackedSave<Saved>;
+}
+
+/** An attempt that the server refused only because the session had ended. */
+export interface UnsentSave<Model> {
+  attempt: SaveAttempt<Model>;
+  key: string;
+}
+
+/** The record as it is now, combined with what was typed: the next save starts from it. */
+export interface CombinedRecord<Model> {
+  values: Model;
+  current: CurrentRecord<Model>;
 }
 
 export type SaveResult<Model, Saved> =
   | { kind: 'saved'; saved: Saved; attempt: SaveAttempt<Model> }
-  | { kind: 'failed'; problem: ApiProblem }
+  | { kind: 'removed' }
+  | { kind: 'failed'; problem: ApiProblem; newest?: CombinedRecord<Model> }
   | {
       kind: 'asking';
       question: ConflictQuestion<Model>;
@@ -29,208 +56,304 @@ export type SaveResult<Model, Saved> =
       attempt: SaveAttempt<Model>;
     };
 
-type SaveRunOptions<Model extends object, Saved> = Pick<
-  EditFormOptions<Model, Saved>,
-  'fields' | 'send' | 'sendToAdded' | 'readCurrent' | 'readSaved'
->;
+interface SaveRunEvents<Model, Saved> {
+  /** `isLate`: it came after a look-up, while nobody was waiting for an answer. */
+  ended: (result: SaveResult<Model, Saved>, isLate: boolean) => SaveOutcome;
 
-/** A save that was done although its answer never came. */
-interface EarlierSave<Model, Saved> {
-  request: SaveRequest<Model>;
-  saved: Saved;
+  /** A newer version had changes in other fields, and is saved now with the owner's on top. */
+  combined: (newest: CombinedRecord<Model>) => void;
 }
 
-/** The new record exists already, with other values, and the page can't change it from here. */
-export const ALREADY_ADDED = 'already_added';
+type SaveRunOptions<Model extends object, Saved> = Pick<
+  EditFormOptions<Model, Saved>,
+  'fields' | 'send' | 'hasOwnLimit' | 'readStored' | 'readCurrent'
+>;
 
-/** The server knows the key from a request with other values. */
-const KEY_REUSED = 'idempotency_key_reused';
-
-/** The key belongs to the form, not to its values: they may change before the next try. */
-const THIS_FORM = 'form';
-
-/** Another device can win again between reading and saving, but not forever. */
-const MOST_ROUNDS = 6;
+/** Another device can win again between reading and saving, but not forever: then the app stops. */
+const MOST_REFUSALS = 4;
 
 /**
- * Sends the values of one form. Every try uses the same idempotency key until one succeeds, also
- * when the values changed in between, so a save without an answer is never done a second time.
+ * Sends the values of one form, one request at a time. Without an answer the same request stays
+ * open, with its key, until its result is known; only then can other values go out, with a new key.
  *
  * When the server refuses because of a newer version, it reads that version and combines what only
- * one side changed; for the rest the owner is asked. It changes nothing in the form itself.
+ * one side changed and saves again; about the rest the owner is asked. It changes nothing in the
+ * form itself.
  */
 export class SaveRun<Model extends object, Saved> {
-  private readonly intent = new UserIntent();
+  private readonly key = new RequestKey();
 
-  private readonly sender = createSaveState();
+  private readonly current = signal<OpenSave<Model, Saved> | null>(null);
 
-  /** Sent without a clear answer, the last one at the end. One of them may have been saved. */
-  private unanswered: SaveRequest<Model>[] = [];
+  private readonly isSaving = signal(false);
 
-  /** The new record of this form, when an earlier try turned out to have added it. */
-  private added: EarlierSave<Model, Saved> | null = null;
+  private readonly refusedForSignIn = signal<UnsentSave<Model> | null>(null);
 
-  constructor(private readonly options: SaveRunOptions<Model, Saved>) {}
+  /** The answer to the current save, worked out once, whoever finds it. */
+  private settled: Promise<SaveOutcome> = Promise.resolve('busy');
+
+  /** How often in a row a newer version came first. */
+  private refusals = 0;
+
+  /** The owner pressed Save and still waits for the result. */
+  private isAwaited = false;
+
+  /** To notice that everything was discarded since the open save began. */
+  private readonly discardsBefore = signal(0);
+
+  /** Somebody waits for the answer. */
+  readonly saving = this.isSaving.asReadonly();
+
+  /** The person chose to lose the open save, for example by signing out. Then `release` it. */
+  readonly isForgotten = computed(() => {
+    const open = this.current();
+
+    return open !== null && this.pending.discards() !== this.discardsBefore();
+  });
+
+  /** Nobody knows whether the open save worked, also while it is sent a second time. */
+  readonly noAnswer = computed(() => {
+    const open = this.current();
+
+    return open !== null && !this.isForgotten() && (open.save.wasUnanswered || !this.isSaving());
+  });
+
+  constructor(
+    private readonly options: SaveRunOptions<Model, Saved>,
+    private readonly pending: PendingSaves,
+    private readonly events: SaveRunEvents<Model, Saved>,
+  ) {}
+
+  run(attempt: SaveAttempt<Model>): Promise<SaveOutcome> {
+    if (this.isSaving() || this.current()) {
+      return Promise.resolve('busy');
+    }
+
+    this.refusals = 0;
+    this.isAwaited = true;
+
+    return this.start(attempt);
+  }
+
+  /** The same values with the same key. */
+  async sendAgain(): Promise<SaveOutcome> {
+    const open = this.current();
+
+    if (!open || this.isSaving()) {
+      return 'busy';
+    }
+
+    this.isAwaited = true;
+
+    return this.send(open);
+  }
+
+  /** Goes on with a save from before the form was closed. Its result may be known by now. */
+  resume(open: OpenSave<Model, Saved>): void {
+    // The refusal came while the form was closed: it opens with the reason and sends nothing.
+    const mayRepeat = !open.save.hasEnded && open.save.canRepeat;
+
+    this.current.set(open);
+    this.discardsBefore.set(this.pending.discards());
+    this.settled = open.save.ended.then((end) => this.settle(open, end, mayRepeat));
+  }
+
+  /** Goes on with a save that was kept as text, during a sign-in. */
+  restore({ attempt, key }: UnsentSave<Model>, isUnanswered: boolean, canRepeat: boolean): void {
+    if (isUnanswered) {
+      this.resume({ attempt, save: this.track(attempt, key, canRepeat, true) });
+    } else if (canRepeat) {
+      this.waitForSignIn({ attempt, key });
+    }
+  }
+
+  /** The key goes with the draft, so that a try after signing in is still the same save. */
+  draft(): DraftSave<Model> | undefined {
+    const { fields } = this.options;
+    const open = this.current();
+    const unsent = this.refusedForSignIn();
+
+    if (open && !this.isForgotten()) {
+      return draftSaveOf(fields, { attempt: open.attempt, key: open.save.key }, true);
+    }
+
+    return unsent ? draftSaveOf(fields, unsent, false) : undefined;
+  }
+
+  /** The form closes, and its save goes on without it; or the save was forgotten. */
+  release(): OpenSave<Model, Saved> | null {
+    const open = this.current();
+
+    this.current.set(null);
+    this.isSaving.set(false);
+
+    return open;
+  }
 
   /** The next save is about something else, or starts from a record that was just read. */
   startOver(): void {
-    this.intent.reset();
-    this.unanswered = [];
-    this.added = null;
-  }
-
-  async run(first: SaveAttempt<Model>): Promise<SaveResult<Model, Saved>> {
-    const isNew = first.version === null;
-    let attempt = this.added ? this.asChangeOf(this.added, first) : first;
-
-    for (let round = 0; round < MOST_ROUNDS; round++) {
-      if (this.added && isSameRecord(this.options.fields, attempt.values, attempt.base)) {
-        return { kind: 'saved', saved: this.added.saved, attempt };
-      }
-
-      if (this.added && !this.options.sendToAdded) {
-        return { kind: 'failed', problem: alreadyAdded() };
-      }
-
-      const saved = await this.send(attempt);
-
-      if (this.sender.status() === 'saved') {
-        return { kind: 'saved', saved: saved as Saved, attempt };
-      }
-
-      const problem = this.sender.problem()!;
-      const isKeyReused = problem.code === KEY_REUSED;
-
-      if (isKeyReused) {
-        const earlier = await this.findEarlierSave();
-
-        if (earlier instanceof ApiProblem) {
-          return { kind: 'failed', problem: earlier };
-        }
-
-        if (isNew) {
-          if (!earlier) {
-            return { kind: 'failed', problem: alreadyAdded() };
-          }
-
-          this.added = earlier;
-          this.unanswered = [];
-          attempt = this.asChangeOf(earlier, attempt);
-          continue;
-        }
-
-        // The version number already keeps a change of a record from being done twice.
-        this.intent.reset();
-      }
-
-      const { readCurrent } = this.options;
-      const isStale = isKeyReused || this.sender.status() === 'changed_elsewhere';
-
-      if (!isStale || !readCurrent || isNew) {
-        return { kind: 'failed', problem };
-      }
-
-      const current = await answerOf(readCurrent);
-
-      if (current instanceof ApiProblem) {
-        return { kind: 'failed', problem: current };
-      }
-
-      const { changedAt, values, version } = current;
-      const { merged, conflicts } = this.merge(attempt.base, attempt.values, values);
-
-      if (conflicts.length > 0) {
-        return { kind: 'asking', question: { conflicts, changedAt }, current, attempt };
-      }
-
-      attempt = { values: merged, base: values, version, notUsed: attempt.notUsed };
-    }
-
-    return { kind: 'failed', problem: this.sender.problem()! };
+    this.key.reset();
+    this.refusedForSignIn.set(null);
   }
 
   merge(base: Model, mine: Model, theirs: Model) {
-    const unconfirmed = this.unanswered.at(-1)?.values;
-
-    return mergeChanges(this.options.fields, { base, mine, theirs, unconfirmed });
+    return mergeChanges(this.options.fields, { base, mine, theirs });
   }
 
-  private async send({
+  private start(attempt: SaveAttempt<Model>): Promise<SaveOutcome> {
+    const key = this.key.keyFor(this.requestOf(attempt));
+    const open = { attempt, save: this.track(attempt, key, true, false) };
+
+    this.refusedForSignIn.set(null);
+    this.resume(open);
+
+    return this.send(open);
+  }
+
+  private async send(open: OpenSave<Model, Saved>): Promise<SaveOutcome> {
+    this.isSaving.set(true);
+
+    if (await open.save.send()) {
+      return this.settled;
+    }
+
+    if (this.hasLetGoOf(open)) {
+      return 'busy';
+    }
+
+    this.isSaving.set(false);
+    this.isAwaited = false;
+
+    return 'no_answer';
+  }
+
+  private async settle(
+    open: OpenSave<Model, Saved>,
+    end: SaveEnd<Saved>,
+    mayRepeat: boolean,
+  ): Promise<SaveOutcome> {
+    const { attempt, save } = open;
+
+    if (this.hasLetGoOf(open)) {
+      return 'busy';
+    }
+
+    this.key.reset();
+
+    if (end.kind === 'done') {
+      return this.finish({ kind: 'saved', saved: end.saved as Saved, attempt });
+    }
+
+    if (end.kind === 'removed') {
+      return this.finish({ kind: 'removed' });
+    }
+
+    const { problem } = end;
+
+    if (needsSignIn(problem)) {
+      this.waitForSignIn({ attempt, key: save.key });
+    }
+
+    const { readCurrent } = this.options;
+
+    if (!isStale(problem) || !readCurrent || attempt.version === null) {
+      return this.finish({ kind: 'failed', problem });
+    }
+
+    const current = await answerOf(readCurrent);
+
+    if (this.hasLetGoOf(open)) {
+      return 'busy';
+    }
+
+    // Without the newest version nothing can be combined, so nothing is saved.
+    if (current instanceof ApiProblem) {
+      return this.finish({ kind: 'failed', problem: current });
+    }
+
+    return this.saveOver(current, attempt, problem, mayRepeat);
+  }
+
+  /** Nothing was stored, because this newer version came first. */
+  private saveOver(
+    current: CurrentRecord<Model>,
+    attempt: SaveAttempt<Model>,
+    refusal: ApiProblem,
+    mayRepeat: boolean,
+  ): Promise<SaveOutcome> | SaveOutcome {
+    const { changedAt, values, version } = current;
+    const { conflicts, merged } = this.merge(attempt.base, attempt.values, values);
+
+    if (conflicts.length > 0) {
+      return this.finish({ kind: 'asking', question: { conflicts, changedAt }, current, attempt });
+    }
+
+    const newest = { values: merged, current };
+
+    this.refusals++;
+
+    if (!mayRepeat || this.refusals >= MOST_REFUSALS) {
+      return this.finish({ kind: 'failed', problem: combinedWithNewest(refusal), newest });
+    }
+
+    this.events.combined(newest);
+
+    return this.start({ ...attempt, values: merged, base: values, version });
+  }
+
+  /** The form closed, so something else follows this save now; or the owner discarded it. */
+  private hasLetGoOf(open: OpenSave<Model, Saved>): boolean {
+    return this.current() !== open || this.isForgotten();
+  }
+
+  private finish(result: SaveResult<Model, Saved>): SaveOutcome {
+    const isLate = !this.isAwaited;
+
+    this.isAwaited = false;
+    this.current.set(null);
+    this.isSaving.set(false);
+
+    return this.events.ended(result, isLate);
+  }
+
+  /** Nothing was stored. The same values keep their key; other values get a new one. */
+  private waitForSignIn(unsent: UnsentSave<Model>): void {
+    this.key.restore(unsent.key, this.requestOf(unsent.attempt));
+    this.refusedForSignIn.set(unsent);
+  }
+
+  private track(
+    attempt: SaveAttempt<Model>,
+    key: string,
+    canRepeat: boolean,
+    startsUnanswered: boolean,
+  ): TrackedSave<Saved> {
+    const { send, hasOwnLimit, readStored } = this.options;
+    const request = this.requestOf(attempt);
+
+    return this.pending.start<Saved>({
+      key,
+      send: canRepeat ? (idempotencyKey) => send({ ...request, idempotencyKey }) : null,
+      hasOwnLimit,
+      readSaved: readStored,
+      startsUnanswered,
+    });
+  }
+
+  private requestOf({
     values,
     version,
     base,
     notUsed,
-  }: SaveAttempt<Model>): Promise<Saved | undefined> {
+  }: SaveAttempt<Model>): Omit<SaveRequest<Model>, 'idempotencyKey'> {
     const { fields } = this.options;
     const changedKeys = keysOf(fields).filter((key) => !isSame(fields, key, values, base));
     const changes = Object.fromEntries(
       changedKeys.map((key) => [key, values[key]]),
     ) as Partial<Model>;
-    const idempotencyKey = this.intent.keyFor(THIS_FORM);
-    const request = { values, version, notUsed, changes, idempotencyKey };
 
-    const saved = await this.sender.save(
-      this.intent.run(THIS_FORM, () => withAnswerLimit(this.deliver(request))),
-    );
-
-    // With an answer in the API's own format it is certain that nothing was saved.
-    if (this.sender.status() === 'failed' && this.sender.problem()?.kind !== 'problem') {
-      this.unanswered.push(request);
-    }
-
-    return saved;
+    return { values, version, notUsed, changes };
   }
-
-  private deliver(request: SaveRequest<Model>): Observable<Saved> {
-    const { added } = this;
-    const { send, sendToAdded } = this.options;
-
-    return defer(() => (added && sendToAdded ? sendToAdded(added.saved, request) : send(request)));
-  }
-
-  /**
-   * Finds out which try was saved, by sending each of them again unchanged: the server gives its
-   * first answer to that one and refuses the others, so nothing is done twice.
-   */
-  private async findEarlierSave(): Promise<EarlierSave<Model, Saved> | ApiProblem | null> {
-    const key = this.intent.keyFor(THIS_FORM);
-    const candidates = this.unanswered.filter(({ idempotencyKey }) => idempotencyKey === key);
-
-    for (const request of candidates.reverse()) {
-      const saved = await answerOf(() => this.deliver(request));
-
-      if (!(saved instanceof ApiProblem)) {
-        this.intent.reset();
-        this.unanswered = [request];
-        return { request, saved };
-      }
-
-      if (saved.code !== KEY_REUSED) {
-        return saved;
-      }
-    }
-
-    return null;
-  }
-
-  /** What is left to save once the record turned out to exist. */
-  private asChangeOf(
-    { request, saved }: EarlierSave<Model, Saved>,
-    attempt: SaveAttempt<Model>,
-  ): SaveAttempt<Model> {
-    const record = this.options.readSaved?.(saved) ?? request;
-
-    return { ...attempt, base: record.values, version: record.version };
-  }
-}
-
-function alreadyAdded(): ApiProblem {
-  return new ApiProblem({
-    kind: 'problem',
-    status: 409,
-    code: ALREADY_ADDED,
-    detail: 'An earlier try worked after all, with what you typed then.',
-  });
 }
 
 async function answerOf<Result>(request: () => Observable<Result>): Promise<Result | ApiProblem> {

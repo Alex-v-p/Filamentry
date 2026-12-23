@@ -1,10 +1,9 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { validate } from '@angular/forms/signals';
-import { EMPTY, NEVER, Observable, of, throwError } from 'rxjs';
+import { NEVER, Observable, of, throwError } from 'rxjs';
 
 import { ApiProblem } from '../../../../core/api/problem';
-import { SessionStore } from '../../../../core/auth/session-store';
+import { fakeSaving } from '../../../../core/saves/save-testing';
 import { UnsavedChanges } from '../../surface';
 import { typedMistake } from '../fields/field-base';
 import { sameGrams } from '../values/grams-text';
@@ -28,22 +27,21 @@ const START: Values = {
   password: '',
 };
 
-const NO_ANSWER = new ApiProblem({
-  kind: 'unreachable',
-  status: 0,
-  code: 'unreachable',
-  detail: '',
-});
-
 function refused(
   code: string,
   status = 409,
   fieldErrors: { field: string; message: string }[] = [],
 ) {
-  return new ApiProblem({ kind: 'problem', status, code, detail: 'Not possible.', fieldErrors });
+  return new ApiProblem({
+    kind: 'problem',
+    status,
+    code,
+    detail: 'Reload and try again.',
+    fieldErrors,
+  });
 }
 
-const session = { state: signal('signed_in') };
+let session: ReturnType<typeof fakeSaving>['session'];
 
 /** A server with one record and version numbers, as every editable record has. */
 function createServer() {
@@ -98,6 +96,13 @@ function setup(overrides: Partial<EditFormOptions<Values, Server>> = {}) {
         send: (request) => server.save(request),
         readCurrent: () => of(server.record),
         readSaved: (saved) => saved,
+        readStored: () => of(server.record),
+        whenClosed: {
+          name: ({ name }) => name,
+          about: 'Model',
+          reopen: () => undefined,
+          saved: () => undefined,
+        },
         onSaved: () => events.push('saved'),
         onKeptOther: () => events.push('kept other'),
         ...overrides,
@@ -123,8 +128,11 @@ function setup(overrides: Partial<EditFormOptions<Values, Server>> = {}) {
 describe('createEditForm', () => {
   beforeEach(() => {
     sessionStorage.clear();
-    session.state.set('signed_in');
-    TestBed.configureTestingModule({ providers: [{ provide: SessionStore, useValue: session }] });
+
+    const saving = fakeSaving();
+
+    session = saving.session;
+    TestBed.configureTestingModule({ providers: saving.providers });
   });
 
   afterEach(() => vi.useRealTimers());
@@ -196,34 +204,17 @@ describe('createEditForm', () => {
       expect(sent).toBe(1);
     });
 
-    it('gives up after 15 s, keeps everything and tries again with the same key', async () => {
+    it('says after 10 s that it takes long', async () => {
       vi.useFakeTimers();
 
-      const keys: string[] = [];
-      const { form, type } = setup({
-        send: ({ idempotencyKey }) => {
-          keys.push(idempotencyKey);
-          return NEVER;
-        },
-      });
+      const { form, type } = setup({ send: () => NEVER });
 
       type({ name: 'Sleeve' });
-
-      const first = form.save();
-
+      void form.save();
       TestBed.tick();
       await vi.advanceTimersByTimeAsync(10_000);
+
       expect(form.slow()).toBe(true);
-
-      await vi.advanceTimersByTimeAsync(5000);
-      expect(await first).toBe('failed');
-      expect(form.problem()?.isConnectionProblem).toBe(true);
-      expect(form.values().name).toBe('Sleeve');
-      expect(form.changed()).toBe(true);
-
-      void form.save();
-      await vi.advanceTimersByTimeAsync(0);
-      expect(keys[1]).toBe(keys[0]);
     });
 
     it('shows a refusal at its field until that value changes', async () => {
@@ -265,6 +256,45 @@ describe('createEditForm', () => {
         notes: 'Tight fit',
       });
       expect(form.values().notes).toBe('Tight fit');
+    });
+
+    it('does not save when the newest version can’t be read, and says why', async () => {
+      const { form, server, type } = setup({
+        readCurrent: () => throwError(() => refused('database_not_ready', 503)),
+      });
+
+      type({ name: 'Mine' });
+      server.changeElsewhere({ notes: 'Theirs' });
+
+      expect(await form.save()).toBe('failed');
+      expect(form.problem()?.code).toBe('database_not_ready');
+      expect(form.values().name).toBe('Mine');
+      expect(server.requests).toHaveLength(1);
+    });
+
+    it('stops after a few newer versions in a row, and the next save goes on from there', async () => {
+      let isBusy = true;
+      const { form, server, type } = setup({
+        send: (request) => {
+          if (isBusy) {
+            server.changeElsewhere({ notes: `Theirs ${server.record.version}` });
+          }
+
+          return server.save(request);
+        },
+      });
+
+      type({ name: 'Mine' });
+
+      expect(await form.save()).toBe('failed');
+      expect(server.requests).toHaveLength(4);
+      expect(form.problem()?.code).toBe('changed_elsewhere');
+      expect(form.problem()?.detail).not.toContain('Reload');
+      expect(form.changed()).toBe(true);
+
+      isBusy = false;
+      expect(await form.save()).toBe('saved');
+      expect(server.record.values).toMatchObject({ name: 'Mine', notes: 'Theirs 4' });
     });
 
     it('asks about the same field, and "Use mine" saves over the newer version', async () => {
@@ -320,16 +350,17 @@ describe('createEditForm', () => {
       expect(events).toEqual(['kept other']);
     });
 
-    it('sends nothing for "Use the other" when nothing else changed', async () => {
+    it('sends the value that was not used too when nothing else changed', async () => {
       const { form, server, type } = setup();
 
       type({ name: 'Mine' });
       server.changeElsewhere({ name: 'Theirs' });
       await form.save();
-      await form.useOther();
 
-      expect(server.requests).toHaveLength(1);
+      expect(await form.useOther()).toBe('kept_other');
+      expect(server.requests.at(-1)).toMatchObject({ changes: {}, notUsed: { name: 'Mine' } });
       expect(form.changed()).toBe(false);
+      expect(form.savedAt()).not.toBeNull();
     });
 
     it('takes the question back when typing goes on', async () => {
@@ -343,32 +374,6 @@ describe('createEditForm', () => {
       expect(form.question()).toBeNull();
       expect(form.values().name).toBe('Mine 2');
       expect(await form.save()).toBe('asking');
-    });
-
-    it('does not take its own save without an answer for one of another device', async () => {
-      let losesAnswer = true;
-      const server = createServer();
-      const { form, type } = setup({
-        send: (request) => {
-          const answer = server.save(request);
-
-          if (losesAnswer) {
-            losesAnswer = false;
-            answer.subscribe();
-            return throwError(() => NO_ANSWER);
-          }
-
-          return answer;
-        },
-        readCurrent: () => of(server.record),
-      });
-
-      type({ name: 'First' });
-      expect(await form.save()).toBe('failed');
-      type({ name: 'Second' });
-
-      expect(await form.save()).toBe('saved');
-      expect(server.record.values.name).toBe('Second');
     });
 
     it('checks the form before "Use mine", like saving does', async () => {
@@ -394,7 +399,9 @@ describe('createEditForm', () => {
       // What a grams field reports for "abc": no value, and a mistake in the typed text.
       const { form, server, type } = setup({
         rules: (path) =>
-          validate(path.weight, ({ value }) => (value() === null ? typedMistake('abc') : null)),
+          validate(path.weight, ({ value }) =>
+            value() === null ? typedMistake('Use a number.', 'abc') : null,
+          ),
       });
 
       type({ name: 'Mine', weight: null as never });
@@ -402,12 +409,30 @@ describe('createEditForm', () => {
       form.refresh(server.record);
 
       form.showChangedElsewhere();
+      expect(form.question()?.conflicts.map(({ mine }) => mine)).not.toContain('Unknown');
       expect(await form.useMine()).toBe('invalid');
 
       form.showChangedElsewhere();
       expect(await form.useOther()).toBe('invalid');
       expect(server.requests).toHaveLength(0);
       expect(form.values().name).toBe('Mine');
+    });
+
+    it('quotes the text that can’t be read in the question about it', () => {
+      const { form, server, type } = setup({
+        rules: (path) =>
+          validate(path.weight, ({ value }) =>
+            value() === null ? typedMistake('Use a number.', '12,5,5') : null,
+          ),
+      });
+
+      type({ weight: null as never });
+      server.changeElsewhere({ weight: '300.000' });
+      form.refresh(server.record);
+      form.showChangedElsewhere();
+
+      expect(form.question()?.conflicts[0].mine).toBe('“12,5,5”');
+      expect(form.typedText()).toBe('Weight: “12,5,5”');
     });
 
     it('accepts "Use the other" when the mistake is in the value it replaces', async () => {
@@ -505,12 +530,12 @@ describe('createEditForm', () => {
       type({ name: 'Sleeve', password: 'typed by the owner' });
       expect(sessionStorage).toHaveLength(0);
 
-      session.state.set('signed_out');
+      session.set('signed_out');
       TestBed.tick();
       expect(sessionStorage).toHaveLength(1);
       expect(JSON.stringify({ ...sessionStorage })).not.toContain('typed by the owner');
 
-      session.state.set('signed_in');
+      session.set('signed_in');
 
       const reopened = open();
 
@@ -521,7 +546,7 @@ describe('createEditForm', () => {
 
     it('keeps nothing of a form without changes', () => {
       setup();
-      session.state.set('signed_out');
+      session.set('signed_out');
       TestBed.tick();
 
       expect(sessionStorage).toHaveLength(0);
@@ -531,24 +556,15 @@ describe('createEditForm', () => {
       const { server, type, open } = setup();
 
       type({ name: 'Mine' });
-      session.state.set('signed_out');
+      session.set('signed_out');
       TestBed.tick();
       server.changeElsewhere({ name: 'Theirs' });
-      session.state.set('signed_in');
+      session.set('signed_in');
 
       expect(open().changedElsewhere()?.conflicts[0]).toMatchObject({
         mine: 'Mine',
         theirs: 'Theirs',
       });
     });
-  });
-
-  it('treats an answer without content as a failure to read, not as saved', async () => {
-    const { form, type } = setup({ send: () => EMPTY });
-
-    type({ name: 'Sleeve' });
-
-    expect(await form.save()).toBe('failed');
-    expect(form.values().name).toBe('Sleeve');
   });
 });

@@ -7,11 +7,14 @@ import { sumGrams } from '../../../core/format/grams';
 
 /**
  * - `onSpool`, `estimate`: whole grams, to the nearest.
+ * - `used`: as entered, without zeros at the end.
  * - `reserved`: up. `free`: down, and below zero written as a shortage.
  * - `short`: a shortage, up.
  * - `exact`: two decimals, on the item itself.
+ *
+ * What is on a spool (`onSpool`, `exact`) is "Probably empty" when its sum ends below zero.
  */
-export type GramsKind = 'onSpool' | 'estimate' | 'reserved' | 'free' | 'short' | 'exact';
+export type GramsKind = 'onSpool' | 'estimate' | 'used' | 'reserved' | 'free' | 'short' | 'exact';
 
 type Rounding = 'nearest' | 'up' | 'down';
 
@@ -65,7 +68,13 @@ export function formatGramsAmount(
     return null;
   }
 
+  if (thousandths < 0n && (kind === 'onSpool' || kind === 'exact')) {
+    return 'Probably empty';
+  }
+
   switch (kind) {
+    case 'used':
+      return `${groupThousands(fromThousandths(thousandths, 3).replace(/\.?0+$/, ''))} g`;
     case 'exact':
       return `${groupThousands(fromThousandths(thousandths, 2))} g`;
     case 'reserved':

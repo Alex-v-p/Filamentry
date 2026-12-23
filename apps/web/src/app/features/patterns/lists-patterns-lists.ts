@@ -66,6 +66,8 @@ export class ListsPatternsLists {
 
   protected readonly phoneSelection = createSelection();
 
+  protected readonly emptySelection = createSelection();
+
   protected readonly id = (model: PrintedModel) => model.id;
 
   protected readonly name = (model: PrintedModel) => model.name;
@@ -81,6 +83,7 @@ export class ListsPatternsLists {
   ];
 
   constructor() {
+    this.emptySelection.start();
     this.phoneSelection.start();
     this.phoneSelection.toggle('comb', ['comb']);
   }

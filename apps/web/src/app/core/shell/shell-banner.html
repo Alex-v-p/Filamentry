@@ -1,38 +1,42 @@
 @switch (banner()) {
   @case ('unreachable') {
-    <app-page-banner announcesItself kind="warn" icon="nolink">
-      <span [id]="reasonId">
-        <!-- Only this sentence is announced; the age beside it keeps changing. -->
-        <span role="status"><b>Can’t reach Filamentry.</b></span>
+    <!-- Stays at the top while scrolling; on a phone under the title bar, which is 60 px. -->
+    <div class="sticky z-20" [class]="underTitleBar() ? 'top-[60px]' : 'top-0'">
+      <app-page-banner announcesItself kind="warn" icon="nolink">
+        <span [id]="reasonId">
+          <!-- Only this sentence is announced; the age beside it keeps changing. -->
+          <span role="status"><b>Can’t reach Filamentry.</b></span>
 
-        @if (loaded(); as age) {
-          You see what was loaded at {{ age }}.
-        }
+          @if (loaded(); as age) {
+            You see what was loaded at {{ age }}.
+          }
 
-        You can look around, but changes can’t be saved. Trying again every 10 s.
-      </span>
+          You can look around, but changes can’t be saved. Trying again every 10 s.
+        </span>
 
-      <button bannerAction type="button" class="btn sm" (click)="tryNow.emit()">
-        <app-icon name="reset" />
+        <button bannerAction type="button" class="btn sm" (click)="tryNow.emit()">
+          <app-icon name="reset" />
 
-        Try now
-      </button>
-    </app-page-banner>
+          Try now
+        </button>
+      </app-page-banner>
+    </div>
   }
 
   @case ('back-online') {
     <app-page-banner kind="none" icon="check">
-      <b>Back online.</b> Everything is up to date.
+      <b>Back online.</b>
+
+      @if (!hasUnsaved()) {
+        Everything is up to date.
+      }
     </app-page-banner>
   }
 
   @case ('not-private') {
     <app-page-banner kind="warn" icon="lock">
       <b>This connection isn’t private.</b> Others on your network could read what you send.
-
-      <button bannerAction type="button" class="btn sm" (click)="fixPrivacy.emit()">
-        How to fix this
-      </button>
+      <!-- "How to fix this" joins once the guide exists. -->
     </app-page-banner>
   }
 }

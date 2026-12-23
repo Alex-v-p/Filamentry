@@ -13,6 +13,7 @@ import { CdkTrapFocus, _IdGenerator } from '@angular/cdk/a11y';
 import { NgComponentOutlet, NgTemplateOutlet } from '@angular/common';
 import { Router } from '@angular/router';
 
+import { PendingSaves } from '../../../core/saves/pending-saves';
 import { Icon } from '../icon/icon';
 import { Toasts } from '../toast/toasts';
 import { nextIndex } from './list-keys';
@@ -65,6 +66,8 @@ export class Menu {
   private readonly router = inject(Router);
 
   private readonly toasts = inject(Toasts);
+
+  private readonly pending = inject(PendingSaves);
 
   constructor() {
     const stopGuarding = this.surface.guardClose((reason) => {
@@ -187,7 +190,9 @@ export class Menu {
 
     this.openStep.set({
       title: step.title,
-      ticks: isContent ? null : enterTicks(step, (failure) => this.reportLateFailure(failure)),
+      ticks: isContent
+        ? null
+        : enterTicks(step, this.pending, (failure) => this.reportLateFailure(failure)),
       content: isContent ? step : null,
       from,
     });

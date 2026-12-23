@@ -19,11 +19,13 @@ describe('parseTime', () => {
     ['12:05 am', '00:05'],
     ['12 pm', '12:00'],
     ['0:00', '00:00'],
+    ['18', '18:00'],
+    ['7', '07:00'],
   ])('reads %s as %s', (text, time) => {
     expect(parseTime(text).value).toBe(time);
   });
 
-  it.each(['25:00', '18:60', '24:00', '13:00 pm', '18', 'noon'])('refuses %s', (text) => {
+  it.each(['25:00', '18:60', '24:00', '13:00 pm', '18:', 'noon'])('refuses %s', (text) => {
     expect(parseTime(text)).toEqual({ value: null, problem: expect.any(String) });
   });
 

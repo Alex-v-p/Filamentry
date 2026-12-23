@@ -1,14 +1,28 @@
 import { Injectable, effect, inject } from '@angular/core';
 
+import { survivesJson } from '../../../../core/api/idempotency';
 import { SessionStore } from '../../../../core/auth/session-store';
 import { LoadedRecord } from './edit-form-types';
 import { FieldDescriptions, isNewerVersion, keysOf } from './merge';
+import type { SaveAttempt, UnsentSave } from './save-run';
 
 /** What has to survive the sign-in page: the typed values and what they were based on. */
 export interface FormDraft<Model> {
   values: Partial<Model>;
   base: Partial<Model>;
   version: number | null;
+
+  /** The save that got no answer, or that needs the sign-in first. */
+  save?: DraftSave<Model>;
+}
+
+/** A save with its key: a second try after signing in is still the same save. */
+export interface DraftSave<Model> extends UnsentSave<Model> {
+  /** It may have worked, so it is looked up before anything else. */
+  isUnanswered: boolean;
+
+  /** False when a password or a file is missing here: then it can only be looked up. */
+  canRepeat: boolean;
 }
 
 const PREFIX = 'filamentry.draft.';
@@ -90,7 +104,8 @@ export function withDraft<Model>(record: LoadedRecord<Model>, draft: FormDraft<M
     return { values: record.values, base: record, newer: null };
   }
 
-  const isNewer = isNewerVersion(record.version, draft.version);
+  // The newer version can be the draft's own save, as long as nobody knows whether it worked.
+  const isNewer = isNewerVersion(record.version, draft.version) && !draft.save?.isUnanswered;
 
   return {
     values: { ...record.values, ...draft.values },
@@ -104,10 +119,47 @@ export function draftOf<Model>(
   fields: FieldDescriptions<Model>,
   values: Model,
   base: LoadedRecord<Model>,
+  save?: DraftSave<Model>,
 ): FormDraft<Model> {
-  const keys = keysOf(fields).filter((key) => !fields[key].secret);
-  const pickKept = (model: Model) =>
-    Object.fromEntries(keys.map((key) => [key, model[key]])) as Partial<Model>;
+  return {
+    values: withoutSecrets(fields, values),
+    base: withoutSecrets(fields, base.values),
+    version: base.version,
+    save,
+  };
+}
 
-  return { values: pickKept(values), base: pickKept(base.values), version: base.version };
+/** A save as it can be kept outside the form. */
+export function draftSaveOf<Model>(
+  fields: FieldDescriptions<Model>,
+  { attempt, key }: UnsentSave<Model>,
+  isUnanswered: boolean,
+): DraftSave<Model> {
+  const canRepeat = !hasSecrets(fields, attempt.values) && survivesJson(attempt);
+
+  return { attempt: keptAttempt(fields, attempt), key, isUnanswered, canRepeat };
+}
+
+/** Whether a password was typed: then the same values can't be sent once the form is gone. */
+export function hasSecrets<Model>(fields: FieldDescriptions<Model>, values: Model): boolean {
+  return keysOf(fields).some((key) => !!fields[key].secret && !!values[key]);
+}
+
+export function keptAttempt<Model>(
+  fields: FieldDescriptions<Model>,
+  attempt: SaveAttempt<Model>,
+): SaveAttempt<Model> {
+  return {
+    ...attempt,
+    // Without its secrets it is only ever compared and shown, never sent.
+    values: withoutSecrets(fields, attempt.values) as Model,
+    base: withoutSecrets(fields, attempt.base) as Model,
+    notUsed: attempt.notUsed && withoutSecrets(fields, attempt.notUsed as Model),
+  };
+}
+
+function withoutSecrets<Model>(fields: FieldDescriptions<Model>, values: Model): Partial<Model> {
+  const keys = keysOf(fields).filter((key) => !fields[key].secret && key in (values as object));
+
+  return Object.fromEntries(keys.map((key) => [key, values[key]])) as Partial<Model>;
 }

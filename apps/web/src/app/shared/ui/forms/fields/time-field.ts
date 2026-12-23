@@ -37,6 +37,7 @@ import { TypedPickerBase } from './typed-picker-base';
           role="combobox"
           aria-haspopup="listbox"
           autocomplete="off"
+          [attr.inputmode]="isPhone() ? 'none' : null"
           [id]="id"
           [value]="typed()"
           [readOnly]="isLocked()"
@@ -66,7 +67,7 @@ export class TimeField extends TypedPickerBase implements FormValueControl<Local
     parse: (text) => {
       const { value, problem } = parseTime(text, { isEnd: this.isEnd() });
 
-      return problem === null ? { value } : { value: null, error: typedMistake(problem) };
+      return problem === null ? { value } : { value: null, error: typedMistake(problem, text) };
     },
     format: (value) => value ?? '',
   });
@@ -83,6 +84,7 @@ export class TimeField extends TypedPickerBase implements FormValueControl<Local
         selected: this.value(),
         now: this.now().time,
         isEnd: this.isEnd(),
+        fieldText: this.typed,
         typeInstead: (typed) => this.typeInstead(typed),
       }),
     );

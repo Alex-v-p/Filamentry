@@ -8,7 +8,7 @@ import {
 } from '@angular/forms/signals';
 
 import { ApiProblem } from '../../../../core/api/problem';
-import { FieldMistake } from '../fields/field-base';
+import { FieldMistake, TypedMistake } from '../fields/field-base';
 import { FieldRefusals, FormMistake } from './edit-form-types';
 import { FieldDescriptions, isSame, keysOf } from './merge';
 
@@ -61,9 +61,20 @@ export function createRefusals<Model>(fields: FieldDescriptions<Model>, values: 
 
 /** Typed text without a usable value: the value looks unchanged, but there is work to lose. */
 export function hasUnreadableText<Model>(tree: FieldTree<Model>, key: string): boolean {
+  return typedMistakeOf(tree, key) !== undefined;
+}
+
+/** What is in the field when it can't be read as a value, in quotes: “12,5,5”. Null when it can. */
+export function unreadableText<Model>(tree: FieldTree<Model>, key: string): string | null {
+  const mistake = typedMistakeOf(tree, key);
+
+  return mistake ? `“${mistake.typed}”` : null;
+}
+
+function typedMistakeOf<Model>(tree: FieldTree<Model>, key: string): TypedMistake | undefined {
   return stateOf(tree, key)
     .errorSummary()
-    .some((error) => 'typed' in error);
+    .find((error): error is typeof error & TypedMistake => 'typed' in error);
 }
 
 /** Whether one of these fields has a mistake. */

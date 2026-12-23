@@ -1,4 +1,5 @@
 import { Type } from '@angular/core';
+import { Observable } from 'rxjs';
 
 import { IconName } from '../icon/icons';
 
@@ -44,8 +45,8 @@ export type MenuEntry = MenuItem | { group: string } | 'separator';
 export type MenuStep = MenuTickStep | MenuContentStep;
 
 /**
- * A list of tick boxes inside a menu. Every tick is saved at once. A save that fails after the step
- * was left is reported in a toast with Try again.
+ * A list of tick boxes inside a menu. Every tick is saved at once. A save that is refused after the
+ * step was left is reported in a toast with Try again.
  *
  * Keep the same object between openings: a save that is still under way then shows when the step is
  * opened again.
@@ -56,10 +57,20 @@ export interface MenuTickStep {
   /** Reads signals, so that a new item appears while the step is open. */
   ticks: () => readonly MenuTick[];
 
-  /** Rejects when it didn't work: the tick goes back. */
-  save: (id: string, checked: boolean) => Promise<unknown>;
+  /**
+   * Fails with the `ApiProblem` of the request. When the server said no the tick goes back; without
+   * an answer it stays until the key is looked up.
+   */
+  save: (
+    id: string,
+    checked: boolean,
+    idempotencyKey: string,
+  ) => Promise<unknown> | Observable<unknown>;
 
-  /** The words under a row that didn't save, and in the toast once the step was left. */
+  /**
+   * What didn't happen, such as "Workshop isn’t changed.". The reason follows it, under the row and
+   * in the toast once the step was left.
+   */
   failed: (tick: MenuTick, checked: boolean) => string;
 
   /** Under the line, such as "New collection". */

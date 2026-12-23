@@ -1,0 +1,55 @@
+import { Provider, signal } from '@angular/core';
+import { NEVER, Observable, of, throwError } from 'rxjs';
+
+import { ApiProblem } from '../api/problem';
+import { SessionStore } from '../auth/session-store';
+import { SaveOutcome, SaveOutcomes } from './save-outcomes';
+
+/* Set-up for the tests of everything that saves. */
+
+export function apiProblem(
+  code: string,
+  status = 409,
+  details: Partial<Pick<ApiProblem, 'fieldErrors' | 'context' | 'isAboutKey'>> = {},
+): ApiProblem {
+  return new ApiProblem({ kind: 'problem', status, code, detail: `Why: ${code}.`, ...details });
+}
+
+export const NO_CONNECTION = new ApiProblem({
+  kind: 'unreachable',
+  status: 0,
+  code: 'unreachable',
+  detail: '',
+});
+
+export type LookUpAnswer = SaveOutcome | ApiProblem | 'silent';
+
+/** What the server says about a key. It can't be reached until a test says something else. */
+export class FakeLookUps {
+  readonly asked: string[] = [];
+
+  answer: LookUpAnswer = NO_CONNECTION;
+
+  read(key: string): Observable<SaveOutcome> {
+    const { answer } = this;
+
+    this.asked.push(key);
+
+    if (answer === 'silent') {
+      return NEVER;
+    }
+
+    return answer instanceof ApiProblem ? throwError(() => answer) : of(answer);
+  }
+}
+
+export function fakeSaving() {
+  const lookUps = new FakeLookUps();
+  const session = signal<'signed_in' | 'signed_out'>('signed_in');
+  const providers: Provider[] = [
+    { provide: SaveOutcomes, useValue: lookUps },
+    { provide: SessionStore, useValue: { state: session } },
+  ];
+
+  return { lookUps, session, providers };
+}

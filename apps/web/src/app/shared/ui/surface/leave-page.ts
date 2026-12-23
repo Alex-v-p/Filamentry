@@ -1,21 +1,58 @@
-import { DOCUMENT, Component, DestroyRef, ElementRef, Injectable, inject } from '@angular/core';
+import {
+  DOCUMENT,
+  Component,
+  DestroyRef,
+  ElementRef,
+  Injectable,
+  inject,
+  signal,
+} from '@angular/core';
 import { CanDeactivateFn, Router } from '@angular/router';
 
 import { SessionStore } from '../../../core/auth/session-store';
+import { Button } from '../button/button';
 import { isField } from './first-focus';
 import { injectSurface } from './open-surface';
 import { SurfaceFrame, SurfaceMain, SurfaceOther } from './surface-frame';
 import { Surfaces } from './surfaces';
-import { LeaveQuestion, UnsavedWork, UnsavedWorks, sentenceOf } from './unsaved-works';
+import {
+  ExtraChoice,
+  LeaveQuestion,
+  UnsavedWork,
+  UnsavedWorks,
+  runExtraChoice,
+  sentenceOf,
+} from './unsaved-works';
+
+interface LeaveData {
+  sentence: string;
+
+  extraChoice: ExtraChoice | undefined;
+}
+
+/** `saved` is the third button, after which nothing is put back. */
+type LeaveResult = 'discard' | 'saved';
 
 @Component({
   selector: 'app-leave-page',
-  imports: [SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [Button, SurfaceFrame, SurfaceMain, SurfaceOther],
   template: `
     <app-surface-frame>
-      <p>{{ surface.data }}</p>
+      <p>{{ surface.data.sentence }}</p>
 
-      <button surfaceOther type="button" class="btn" (click)="surface.close(true)">
+      @if (surface.data.extraChoice; as choice) {
+        <button surfaceOther appButton [saving]="isRunning()" (click)="choose(choice)">
+          {{ choice.label }}
+        </button>
+      }
+
+      <button
+        surfaceOther
+        type="button"
+        class="btn"
+        [attr.aria-disabled]="surface.saving() || null"
+        (click)="discard()"
+      >
         Discard changes
       </button>
 
@@ -24,6 +61,7 @@ import { LeaveQuestion, UnsavedWork, UnsavedWorks, sentenceOf } from './unsaved-
         type="button"
         class="btn pri"
         data-surface-focus
+        [attr.aria-disabled]="surface.saving() || null"
         (click)="surface.requestClose()"
       >
         Keep editing
@@ -32,7 +70,31 @@ import { LeaveQuestion, UnsavedWork, UnsavedWorks, sentenceOf } from './unsaved-
   `,
 })
 class LeavePage {
-  protected readonly surface = injectSurface<string, true>();
+  protected readonly surface = injectSurface<LeaveData, LeaveResult>();
+
+  protected readonly isRunning = signal(false);
+
+  protected discard(): void {
+    if (!this.surface.saving()) {
+      this.surface.close('discard');
+    }
+  }
+
+  protected async choose(choice: ExtraChoice): Promise<void> {
+    if (this.isRunning()) {
+      return;
+    }
+
+    this.isRunning.set(true);
+    this.surface.setSaving(true);
+
+    const mayLeave = await runExtraChoice(choice);
+
+    this.isRunning.set(false);
+    this.surface.setSaving(false);
+    // Does nothing when the question was closed meanwhile.
+    this.surface.close(mayLeave ? 'saved' : undefined);
+  }
 }
 
 interface Leaving {
@@ -63,6 +125,11 @@ export class UnsavedChanges {
   /** "You changed the name of Black E.", for everything that changed; null without changes. */
   sentence(): string | null {
     return sentenceOf(this.works.changed());
+  }
+
+  /** For signing out: lets every change go, so that no form keeps a draft of it. */
+  discardAll(): void {
+    this.works.discardAll();
   }
 
   /**
@@ -114,13 +181,7 @@ export class UnsavedChanges {
 
     this.question = this.askInDialog(onPage);
 
-    const hasDiscarded = await this.question.answer;
-
-    if (hasDiscarded) {
-      onPage.forEach((work) => work.discard?.());
-    }
-
-    return hasDiscarded;
+    return this.question.answer;
   }
 
   private askInDialog(works: readonly UnsavedWork[]): LeaveQuestion {
@@ -128,18 +189,32 @@ export class UnsavedChanges {
       .map((work) => work.lastField())
       .filter((field) => field?.isConnected)
       .at(-1);
-    const dialog = this.surfaces.open<LeavePage, string, true>(LeavePage, {
+    const dialog = this.surfaces.open<LeavePage, LeaveData, LeaveResult>(LeavePage, {
       kind: 'dialog',
       title: 'Leave without saving?',
-      data: sentenceOf(works) ?? '',
+      data: {
+        sentence: sentenceOf(works) ?? '',
+        extraChoice: works.find((work) => work.extraChoice)?.extraChoice,
+      },
       origin: lastField ?? undefined,
       ignoreOutsideClick: true,
     });
 
     return {
-      answer: dialog.closed.then((hasDiscarded) => hasDiscarded === true),
+      answer: dialog.closed.then((result) => {
+        if (result === 'discard') {
+          works.forEach((work) => work.discard?.());
+        }
+
+        return result !== undefined;
+      }),
       isOpen: dialog.isOpen,
-      keepEditing: () => dialog.close(),
+      keepEditing: () => {
+        // The third button's work decides first.
+        if (!dialog.saving()) {
+          dialog.close();
+        }
+      },
     };
   }
 }

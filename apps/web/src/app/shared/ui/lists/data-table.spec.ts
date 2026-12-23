@@ -158,4 +158,21 @@ describe('DataTable', () => {
 
     fixture.nativeElement.remove();
   });
+
+  it('ticks a row of the phone list on a tap anywhere while selecting', async () => {
+    const fixture = TestBed.createComponent(Host);
+    const { phoneSelection } = fixture.componentInstance;
+
+    phoneSelection.start();
+    await fixture.whenStable();
+
+    const row = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>('li')!;
+
+    row.querySelector<HTMLElement>('[data-row-name]')!.click();
+    expect([...phoneSelection.ids()]).toEqual(['Comb']);
+
+    // The tick box itself must not tick twice.
+    row.querySelector('input')!.click();
+    expect(phoneSelection.count()).toBe(0);
+  });
 });

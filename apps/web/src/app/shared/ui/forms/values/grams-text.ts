@@ -9,7 +9,7 @@ import { Parsed, parsedProblem, parsedValue } from './parsed';
 export const MAX_GRAMS = '99999.00';
 
 const RANGE_PROBLEM = 'Use 0 to 99,999 g.';
-const NUMBER_PROBLEM = 'Use a number, like 12.5.';
+const NUMBER_PROBLEM = 'Enter a number, like 359 or 12.5.';
 const DECIMALS_PROBLEM = 'Use at most two decimals, like 12.75.';
 
 const UNIT = /\s*(g|gram|grams)\.?$/i;

@@ -3,14 +3,14 @@ import { SchemaPath, validate } from '@angular/forms/signals';
 import { countText } from './whole-number-text';
 
 export const MAX_NAME_LENGTH = 120;
-export const MAX_NOTES_LENGTH = 5000;
+export const MAX_NOTES_LENGTH = 4000;
 
 /** Characters as the server counts them: an emoji is one, not two. */
 export function textLength(text: string): number {
   return [...text].length;
 }
 
-/** "5,012 of 5,000 characters. Remove 12." */
+/** "4,012 of 4,000 characters. Remove 12." */
 export function lengthProblem(text: string, most: number): string | null {
   const length = textLength(text);
 

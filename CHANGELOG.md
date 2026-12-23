@@ -23,4 +23,6 @@ First version in progress. No finished screens yet; the parts below work through
 - A print with unknown plate contents is shown as unknown, not as 0 prints.
 - Long camera trials no longer interrupt printer watching.
 - A tag you typed or refused yourself no longer leaves a suggestion stuck.
+- A save without an answer is looked up: nothing is stored twice and nothing you typed is lost.
+- Closing a form, drawer or dialog with something typed in it asks first, whichever way you close it.
 

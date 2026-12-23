@@ -40,6 +40,7 @@ import { TypedPickerBase } from './typed-picker-base';
           role="combobox"
           aria-haspopup="dialog"
           autocomplete="off"
+          [attr.inputmode]="isPhone() ? 'none' : null"
           [id]="id"
           [value]="typed()"
           [readOnly]="isLocked()"
@@ -85,12 +86,12 @@ export class DateField extends TypedPickerBase implements FormValueControl<Local
       const { value, problem } = isOwnText ? parsedValue(current) : parseDay(text, this.rules());
 
       if (problem !== null) {
-        return { value: null, error: typedMistake(problem) };
+        return { value: null, error: typedMistake(problem, text) };
       }
 
       const notAllowed = value === null ? null : dayProblem(value, this.rules());
 
-      return notAllowed === null ? { value } : { value, error: typedMistake(notAllowed) };
+      return notAllowed === null ? { value } : { value, error: typedMistake(notAllowed, text) };
     },
     format: (value) => this.write(value),
   });
@@ -109,6 +110,7 @@ export class DateField extends TypedPickerBase implements FormValueControl<Local
         data: {
           rules: this.rules(),
           selected: this.value(),
+          fieldText: this.typed,
           typeInstead: (typed) => this.typeInstead(typed),
         },
       }),

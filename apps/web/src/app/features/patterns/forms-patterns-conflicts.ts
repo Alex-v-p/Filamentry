@@ -55,6 +55,8 @@ function frozenForm(question: ConflictQuestion<never>): AnyEditForm {
     mistakes: signal([]),
     saving: signal(false),
     slow: signal(false),
+    noAnswer: signal(false),
+    lateMistakes: signal(0),
     problem: signal(null),
     savedAt: signal(null),
     question: signal(question),

@@ -30,7 +30,7 @@ const COLLECTION_STEP: MenuStep = {
 
     return Promise.resolve();
   },
-  failed: (tick) => `${tick.text} isn’t changed. Filamentry didn’t answer.`,
+  failed: (tick) => `${tick.text} isn’t changed.`,
   actions: [{ text: 'New collection', icon: 'plus' }],
 };
 
@@ -80,7 +80,6 @@ export function archivedMenu(onDelete: () => void): readonly MenuEntry[] {
 export const VERSIONS_MENU: readonly MenuEntry[] = [
   { text: 'Compare versions', icon: 'compare', unavailable: 'There is only one version' },
   { text: 'Download original', icon: 'upload' },
-  { text: 'Suggest tags', icon: 'ai', unavailable: 'AI is off. Turn it on in Settings.' },
 ];
 
 export const OFFLINE_MENU: readonly MenuEntry[] = [

@@ -1,10 +1,20 @@
-import { Component, ElementRef, computed, effect, inject, input, viewChild } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  booleanAttribute,
+  computed,
+  effect,
+  inject,
+  input,
+  viewChild,
+} from '@angular/core';
 
 import { LocalTimePipe } from '../../../../core/format/pipes';
+import { NEVER_ARRIVED, hasKnownReason } from '../../../../core/saves/save-rules';
+import { TechnicalDetails, TechnicalFacts, technicalFacts } from '../../feedback/technical-details';
 import { Icon } from '../../icon/icon';
 import { EditFormDirective } from './edit-form-directive';
 import { AnyEditForm, FormMistake } from './edit-form-types';
-import { ALREADY_ADDED } from './save-run';
 
 /** The list on top of a long form with mistakes (P7.5). Put it first inside the form. */
 @Component({
@@ -67,35 +77,72 @@ export class MistakeSummary {
   }
 }
 
-/** Above the buttons when a save failed: what happened and that nothing is lost (P7.9). */
+/**
+ * Above the buttons when a save didn't end well: the server said no, with why (P7.9, P7.15), or
+ * nobody knows yet (P7.13). Give Cancel the name "Close" while `form.noAnswer()` is true.
+ */
 @Component({
   selector: 'app-save-problem',
-  imports: [Icon],
+  imports: [Icon, TechnicalDetails],
   host: { role: 'alert' },
   template: `
-    @if (form().problem(); as problem) {
+    @if (form().noAnswer()) {
+      <div class="note warn">
+        <app-icon name="nolink" />
+
+        <div class="grow">
+          <p class="b">No answer. It may have worked.</p>
+
+          <p class="s">
+            Filamentry looks it up as soon as the server answers. Trying again can’t
+            {{ adds() ? 'add' : 'save' }} it twice.
+          </p>
+        </div>
+      </div>
+    } @else if (form().problem(); as problem) {
       <div class="note bad">
         <app-icon name="warn" />
 
         <div class="grow">
-          <p class="b">{{ what() }} {{ wasAdded() ? 'was already added' : 'isn’t saved' }}</p>
+          <p class="b">{{ what() }} isn’t saved</p>
+          <p class="s">{{ whyText() }}</p>
 
-          <p class="s">
-            {{ problem.isConnectionProblem ? 'Filamentry didn’t answer.' : problem.detail }}
-            What you typed is still here.
-          </p>
+          @if (facts(); as facts) {
+            <details class="s mt-2">
+              <summary class="link w-fit cursor-pointer">Technical details</summary>
+              <app-technical-details class="mt-2" [facts]="facts" />
+            </details>
+          }
         </div>
       </div>
     }
   `,
 })
 export class SaveProblem {
-  readonly form = input.required<Pick<AnyEditForm, 'problem'>>();
+  readonly form = input.required<Pick<AnyEditForm, 'problem' | 'noAnswer'>>();
 
   /** "The spool" */
   readonly what = input.required<string>();
 
-  protected readonly wasAdded = computed(() => this.form().problem()?.code === ALREADY_ADDED);
+  /** The form adds something new: "Trying again can’t add it twice." */
+  readonly adds = input(false, { transform: booleanAttribute });
+
+  protected readonly whyText = computed(() => {
+    const problem = this.form().problem();
+
+    return problem?.code === NEVER_ARRIVED
+      ? 'Something went wrong. Try again, what you typed is still here.'
+      : `${problem?.detail} What you typed is still here.`;
+  });
+
+  /** Only without a known reason: the message then says nothing the owner can act on. */
+  protected readonly facts = computed<TechnicalFacts | null>(() => {
+    const problem = this.form().problem();
+
+    return problem && !hasKnownReason(problem)
+      ? technicalFacts(problem, `Saving: ${this.what()}`, Date.now())
+      : null;
+  });
 }
 
 /** Next to the button: "Saved at 18:16" on pages that stay open, or that it takes long (P7.8). */

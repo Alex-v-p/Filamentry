@@ -123,8 +123,8 @@
     </app-patterns-block>
 
     <app-patterns-block
-      title="9. Couldn’t save"
-      rule="Everything you typed stays and the button keeps its name. Trying again can’t add it twice."
+      title="9. The server said no"
+      rule="Says what isn’t saved and why. Everything you typed stays and the button keeps its name."
     >
       <div class="flex flex-col gap-4">
         <app-text-field label="Name" hint="A name you can write on the spool" value="Black E" />
@@ -133,7 +133,7 @@
           hint="Spool and filament together"
           value="1214"
         />
-        <app-save-problem what="The spool" [form]="failed" />
+        <app-save-problem what="The spool" [form]="refused" />
 
         <div class="flex items-center gap-3">
           <button appButton kind="primary">Add spool</button>
@@ -143,8 +143,8 @@
     </app-patterns-block>
 
     <app-patterns-block
-      title="10. Leaving a page with changes"
-      rule="Pages only. A drawer asks in place of its buttons, see P3. Full size: P19. Closing the browser tab shows the browser’s own question."
+      title="10. Leaving with changes"
+      rule="A page asks in a dialog. How a drawer, dialog, popover and phone sheet ask: P19. Closing the browser tab shows the browser’s own question."
     >
       <div class="dialog w-full" role="group" aria-label="Leave without saving?">
         <h2 class="t2">Leave without saving?</h2>
@@ -159,7 +159,7 @@
 
     <app-patterns-block
       title="11. A change that saves at once"
-      rule="Switches, favourites, tags, stars. No Save button. Shown right away, put back if it fails."
+      rule="Switches, favourites, tags, stars. No Save button. Shown right away, put back if the server says no. No answer: it stays as you set it until Filamentry knows."
     >
       <div class="flex flex-col gap-3">
         <app-switch-field
@@ -173,11 +173,17 @@
 
         <app-switch-field
           label="Suggest descriptions"
-          mistake="Not saved, so it’s off again. Try once more."
           [checked]="suggestDescriptions.state()"
-          [saveStatus]="suggestDescriptions.status()"
+          [saveStatus]="
+            suggestDescriptions.status() === 'idle' ? 'failed' : suggestDescriptions.status()
+          "
+          [saveProblem]="suggestDescriptions.problem() ?? diskFull"
           (checkedChange)="suggestDescriptions.set($event)"
         />
+
+        <hr class="rule" />
+
+        <app-switch-field label="Watch the camera" saveStatus="checking" [checked]="true" />
       </div>
     </app-patterns-block>
 
@@ -199,6 +205,61 @@
           <button appButton kind="primary">Save weight</button>
           <button appButton>Cancel</button>
         </div>
+      </div>
+    </app-patterns-block>
+
+    <app-patterns-block
+      title="13. No answer to a save"
+      rule="After 15 s, or when the connection drops. Nobody knows yet if it worked, so it never says “isn’t saved”. Filamentry asks the server about this one save, every 10 s. Still working on it, or any other error, also after Add spool again: this stays."
+    >
+      <div class="flex flex-col gap-4" appPatternsSaving>
+        <app-text-field label="Name" hint="A name you can write on the spool" value="Black E" />
+        <app-grams-field
+          label="Weight on the scale"
+          hint="Spool and filament together"
+          value="1214"
+        />
+        <app-save-problem adds what="The spool" [form]="noAnswer" />
+
+        <div class="flex items-center gap-3">
+          <button appButton kind="primary">Add spool</button>
+          <button appButton>Close</button>
+        </div>
+      </div>
+    </app-patterns-block>
+
+    <app-patterns-block
+      title="14. Then: it did work"
+      rule="The same as a normal save. The form closes, or you land on the new item. Also when you had closed the form."
+    >
+      <div class="toast">
+        <app-icon name="check" />
+        <span>Black E added</span>
+        <button type="button">Undo</button>
+      </div>
+    </app-patterns-block>
+
+    <app-patterns-block
+      title="15. Then: it never arrived"
+      rule="Only when the server is sure. The fields work again, with what you typed. If you had closed the form, a toast brings it back. If the server refused it after all: cell 9, with the reason."
+    >
+      <div class="flex flex-col items-start gap-3">
+        <app-save-problem class="w-full" what="The spool" [form]="neverArrived" />
+
+        <div class="toast">
+          <app-icon name="warn" />
+          <span>Black E isn’t saved.</span>
+          <button type="button">Open again</button>
+          <button type="button" class="flex" aria-label="Close"><app-icon name="x" /></button>
+        </div>
+
+        <p class="s m">Refused without a known reason, once that was looked up:</p>
+        <app-save-problem class="w-full" what="The spool" [form]="unknownReason" />
+
+        <p class="s m">
+          Another device changed other fields each time, so saving again by itself stopped:
+        </p>
+        <app-save-problem class="w-full" what="The spool" [form]="combined" />
       </div>
     </app-patterns-block>
   </div>

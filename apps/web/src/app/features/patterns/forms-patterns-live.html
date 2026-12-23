@@ -39,7 +39,9 @@
           >
             Save
           </button>
-          <button appButton [unavailable]="form.saving()" (click)="form.discard()">Cancel</button>
+          <button appButton [unavailable]="form.saving()" (click)="form.discard()">
+            {{ form.noAnswer() ? 'Close' : 'Cancel' }}
+          </button>
           <app-save-status [form]="form" />
         </div>
 

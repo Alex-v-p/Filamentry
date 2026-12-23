@@ -2,6 +2,25 @@ import { DOCUMENT, DestroyRef, Injectable, inject } from '@angular/core';
 
 import type { OpenSurface } from './open-surface';
 
+/**
+ * A third button on the question, such as "Save figures" (M70). `run` resolves to true when the
+ * window or page may now go, false to stay in it.
+ */
+export interface ExtraChoice {
+  label: string;
+
+  run: () => boolean | Promise<boolean>;
+}
+
+/** A run that fails is no reason to leave: the changes stay. */
+export async function runExtraChoice(choice: ExtraChoice): Promise<boolean> {
+  try {
+    return await choice.run();
+  } catch {
+    return false;
+  }
+}
+
 /** Something that can hold changes nobody saved yet: a form, or a page with its own fields. */
 export interface UnsavedWork {
   /** What would be lost, as a sentence; null when nothing changed. */
@@ -12,6 +31,9 @@ export interface UnsavedWork {
 
   /** After "Discard changes": puts the loaded values back. */
   discard?: () => void;
+
+  /** For a page; a surface gives it to its frame. */
+  extraChoice?: ExtraChoice;
 
   /** The surface it is in; left out for a page. */
   surface?: OpenSurface | null;
@@ -67,6 +89,11 @@ export class UnsavedWorks {
   /** What has changes now, without the forms that the frame of their surface speaks for. */
   changed(): readonly UnsavedWork[] {
     return this.works.filter((work) => !this.hasFrame(work) && work.sentence() !== null);
+  }
+
+  /** Puts the loaded values back everywhere, on the page and in surfaces. */
+  discardAll(): void {
+    this.works.filter((work) => work.sentence() !== null).forEach((work) => work.discard?.());
   }
 
   /** The changed forms inside the frame of this surface. */

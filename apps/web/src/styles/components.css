@@ -545,6 +545,10 @@
     background: var(--sunken);
     overflow: hidden;
   }
+  /* --sunken only lies behind a picture: a preview without one carries words. */
+  .tile:not(:has(img)) {
+    background: var(--hover);
+  }
   .tile img {
     display: block;
     width: 100%;

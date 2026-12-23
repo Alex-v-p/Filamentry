@@ -2,9 +2,14 @@
 
 @if (offersAllFound()) {
   <p class="s row g8 wrap mb-3">
-    All {{ rows().length }} on this page are selected
+    All {{ rows().length }} on this page are selected.
 
-    <button type="button" class="link border-0 bg-transparent p-0" (click)="takeAllFound()">
+    <button
+      type="button"
+      class="link border-0 bg-transparent p-0"
+      [class.min-h-11]="isList()"
+      (click)="takeAllFound()"
+    >
       Select all {{ total() }}
     </button>
   </p>
@@ -21,11 +26,14 @@
 
   <ul [attr.aria-label]="caption()">
     @for (row of rows(); track rowId()(row); let first = $first) {
+      <!-- A tap anywhere on the row opens it, or ticks it while selecting. -->
       <li
-        class="row g12 py-3"
+        class="row g12 relative py-3"
         [class]="isSelected(row) ? '-mx-3 rounded-m bg-selected px-3' : ''"
+        [class.cursor-pointer]="isSelecting()"
         [class.border-t]="!first"
         [class.border-line]="!first"
+        (click)="tapRow(row, $event)"
       >
         @if (isSelecting()) {
           <label class="check">
@@ -47,8 +55,13 @@
           </span>
         }
 
-        @if (rowLink(); as link) {
-          <a class="grow wrap-anywhere" data-row-name [routerLink]="link(row)">
+        @if (!isSelecting() && rowLink(); as link) {
+          <!-- Stretched over the row, below the controls of the row. -->
+          <a
+            class="grow wrap-anywhere after:absolute after:inset-0"
+            data-row-name
+            [routerLink]="link(row)"
+          >
             <span class="b block">{{ rowName()(row) }}</span>
 
             <span class="s m block">{{ phoneLine()(row) }}</span>
@@ -65,7 +78,7 @@
           <button
             #trigger
             type="button"
-            class="btn quiet icon"
+            class="btn quiet icon relative"
             [attr.aria-label]="'More for ' + rowName()(row)"
             (click)="more.emit({ row, origin: trigger })"
           >

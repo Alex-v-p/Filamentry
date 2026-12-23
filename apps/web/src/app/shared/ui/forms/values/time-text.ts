@@ -11,7 +11,7 @@ export interface TimeRules {
   isEnd?: boolean;
 }
 
-/** Accepts 1815, 18.15, 18:15 and 6:15 pm. */
+/** Accepts 1815, 18.15, 18:15, 6:15 pm, 6 pm and a whole hour: 18 is 18:00, 7 is 07:00. */
 export function parseTime(text: string, rules: TimeRules = {}): Parsed<LocalTime> {
   const trimmed = text.trim().toLowerCase();
 
@@ -40,11 +40,6 @@ function readMinutes(text: string): number | null {
   }
 
   const [, hourText, minuteText, half] = match;
-
-  // A lone "18" could still become 18:15; only "6 pm" is complete without minutes.
-  if (minuteText === undefined && !half) {
-    return null;
-  }
 
   const hour = Number(hourText);
   const minute = Number(minuteText ?? 0);

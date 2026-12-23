@@ -65,7 +65,9 @@ export class DurationField extends FieldBase implements FormValueControl<number 
     parse: (text) => {
       const { value, problem } = parseDuration(text);
 
-      return problem === null ? { value } : { value: null, error: typedMistake(problem) };
+      return problem === null
+        ? { value }
+        : { value: null, error: typedMistake(problem, text.hours, text.minutes) };
     },
     format: durationText,
   });

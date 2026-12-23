@@ -297,6 +297,16 @@
         </button>
       </div>
       <app-surface-preview style="width: 480px; max-width: 100%" [preview]="previews.dialog" />
+
+      <div class="row g8">
+        <button type="button" class="btn" #stepped (click)="openCollectionStep(stepped)">
+          A step inside a dialog
+        </button>
+
+        <button type="button" class="btn" #noOwnSpool (click)="openNoOwnSpool(noOwnSpool)">
+          A list with a closing row
+        </button>
+      </div>
     </section>
     <section class="col g12 min-w-0">
       <div>

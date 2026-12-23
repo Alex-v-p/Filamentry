@@ -107,17 +107,48 @@ export class Surfaces implements SurfaceOpener {
   ): SurfaceRef<Result> {
     this.tooltips.hide();
 
-    const room = this.makeRoomFor(options, options.origin ?? this.focusedElement());
-
-    if (!room) {
-      return this.neverOpened(options);
-    }
-
-    const { origin } = room;
-
     const surface = new OpenSurface<Data, Result>(options, this.phoneForm.isPhone, (closing) =>
       this.remove(closing as unknown as OpenSurface),
     );
+
+    this.show(surface, component, options, options.origin ?? this.focusedElement());
+
+    return surface;
+  }
+
+  /** Puts the surface on the screen, at once or after the question of the one in its way. */
+  private show<Component, Data, Result>(
+    surface: OpenSurface<Data, Result>,
+    component: Type<Component>,
+    options: SurfaceOptions<Data>,
+    openedFrom: HTMLElement | null,
+  ): void {
+    // Closed by its caller while it waited.
+    if (!surface.isOpen()) {
+      return;
+    }
+
+    const room = this.makeRoomFor(options, openedFrom);
+    const { origin, blocker } = room;
+
+    if (blocker) {
+      // "Discard changes" goes on to what was asked for, "Keep editing" drops it.
+      const isWaiting = blocker.whenAnswered((discarded) => {
+        if (discarded) {
+          void blocker.closed.then(() => this.show(surface, component, options, origin));
+        } else {
+          surface.close();
+        }
+      });
+
+      // Saving: there is no question to wait for.
+      if (!isWaiting) {
+        surface.close();
+      }
+
+      return;
+    }
+
     const overlayRef = this.overlay.create({
       hasBackdrop: true,
       backdropClass: 'veil',
@@ -158,8 +189,6 @@ export class Surfaces implements SurfaceOpener {
     this.pageLock.update(this.entries);
     this.followHistory();
     this.focusFirst(entry);
-
-    return surface;
   }
 
   /**
@@ -184,18 +213,19 @@ export class Surfaces implements SurfaceOpener {
   }
 
   /**
-   * Closes what the new surface can't lie on. Returns the control the focus goes back to, or null
-   * when a surface has to stay.
+   * Closes what the new surface can't lie on. Returns the control the focus goes back to, and the
+   * surface that has to stay, if one does.
    */
   private makeRoomFor(
     options: SurfaceOptions<unknown>,
     openedFrom: HTMLElement | null,
-  ): { origin: HTMLElement | null } | null {
+  ): { origin: HTMLElement | null; blocker: OpenSurface | null } {
     let origin = openedFrom;
     let closed: Entry | null = null;
 
     while (this.top && !canLieOn(this.top, options, origin)) {
       const below = this.top;
+      const isInside = !!origin && below.overlayRef.overlayElement.contains(origin);
 
       if (!below.surface.mayClose('replaced')) {
         this.pageLock.update(this.entries);
@@ -204,10 +234,11 @@ export class Surfaces implements SurfaceOpener {
           closed?.place?.restore();
         }
 
-        return null;
+        // By the time it can open, the control may have gone with the surface.
+        return { origin: isInside ? below.origin : origin, blocker: below.surface };
       }
 
-      if (origin && below.overlayRef.overlayElement.contains(origin)) {
+      if (isInside) {
         // The control disappears with its surface.
         origin = below.origin;
       }
@@ -217,17 +248,7 @@ export class Surfaces implements SurfaceOpener {
       closed = below;
     }
 
-    return { origin };
-  }
-
-  private neverOpened<Data, Result>(options: SurfaceOptions<Data>): SurfaceRef<Result> {
-    const surface = new OpenSurface<Data, Result>(options, this.phoneForm.isPhone, () =>
-      Promise.resolve(),
-    );
-
-    surface.close();
-
-    return surface;
+    return { origin, blocker: null };
   }
 
   private async remove(surface: OpenSurface): Promise<void> {

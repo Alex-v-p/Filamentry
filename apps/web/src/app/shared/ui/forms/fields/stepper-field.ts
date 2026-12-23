@@ -54,13 +54,13 @@ export class StepperField extends FieldBase implements FormValueControl<number |
       const { value, problem } = parseWholeNumber(text, this.unit());
 
       if (problem !== null) {
-        return { value: null, error: typedMistake(problem) };
+        return { value: null, error: typedMistake(problem, text) };
       }
 
       // A number out of range stays as typed, with the reason under it.
       const rangeProblem = value === null ? null : this.rangeProblem(value);
 
-      return rangeProblem === null ? { value } : { value, error: typedMistake(rangeProblem) };
+      return rangeProblem === null ? { value } : { value, error: typedMistake(rangeProblem, text) };
     },
     format: (value) => this.write(value),
   });

@@ -2,6 +2,7 @@ import { Location } from '@angular/common';
 import { Injectable, inject } from '@angular/core';
 import {
   ChildActivationEnd,
+  Event,
   Navigation,
   NavigationCancel,
   NavigationCancellationCode,
@@ -68,6 +69,9 @@ export class SurfaceHistory {
   private waitingNavigation: Navigation | null = null;
 
   private waiting: (() => void)[] = [];
+
+  /** How many changes need the entry of the page itself now, without surfaces on top. */
+  private pageChanges = 0;
 
   private closeTopSurface: () => void = () => undefined;
 
@@ -137,7 +141,55 @@ export class SurfaceHistory {
     return new Promise((resolve) => this.waiting.push(resolve));
   }
 
+  /**
+   * For a change of the address that belongs to the page itself, such as a filter chosen in a
+   * sheet. The entries of open surfaces make way until `change` has settled, so that it is a step
+   * of its own; the surfaces themselves stay on the screen.
+   */
+  async onPageEntry<Result>(change: () => Promise<Result>): Promise<Result> {
+    this.pageChanges += 1;
+
+    try {
+      if (this.present > 0) {
+        this.alignSoon();
+        await this.settled();
+        await untilRouterAnswered();
+      }
+
+      return await change();
+    } finally {
+      this.pageChanges -= 1;
+      this.alignSoon();
+    }
+  }
+
+  /** Moves this many pages through the history. Settles once the page there is shown. */
+  moveBy(steps: number): Promise<void> {
+    return this.onPageEntry(
+      () =>
+        new Promise((resolve) => {
+          const events = this.router.events.subscribe((event) => {
+            if (isEndOfNavigation(event)) {
+              finish();
+            }
+          });
+          const timer = setTimeout(() => finish(), STEP_BACK_LIMIT_MS);
+          const finish = () => {
+            clearTimeout(timer);
+            events.unsubscribe();
+            resolve();
+          };
+
+          this.location.historyGo(steps);
+        }),
+    );
+  }
+
   private get wanted(): readonly HistoryEntry[] {
+    if (this.pageChanges > 0) {
+      return [];
+    }
+
     return [...this.held.map(() => NO_ADDRESS), ...this.surfaces];
   }
 
@@ -328,18 +380,15 @@ export class SurfaceHistory {
   }
 
   private resumeNavigation(): void {
-    // The router answers the step back in a timer of its own, which would cancel an earlier start.
-    setTimeout(() =>
-      setTimeout(() => {
-        const navigation = this.waitingNavigation;
+    void untilRouterAnswered().then(() => {
+      const navigation = this.waitingNavigation;
 
-        this.waitingNavigation = null;
+      this.waitingNavigation = null;
 
-        if (navigation) {
-          void this.router.navigateByUrl(navigation.initialUrl, navigation.extras);
-        }
-      }),
-    );
+      if (navigation) {
+        void this.router.navigateByUrl(navigation.initialUrl, navigation.extras);
+      }
+    });
   }
 
   private depthInBrowser(): number {
@@ -383,6 +432,20 @@ export class SurfaceHistory {
 
     return this.router.serializeUrl(tree);
   }
+}
+
+/** The router answers a step back in a timer of its own, which would cancel an earlier start. */
+function untilRouterAnswered(): Promise<void> {
+  return new Promise((resolve) => setTimeout(() => setTimeout(resolve)));
+}
+
+function isEndOfNavigation(event: Event): boolean {
+  return (
+    event instanceof NavigationEnd ||
+    event instanceof NavigationCancel ||
+    event instanceof NavigationError ||
+    event instanceof NavigationSkipped
+  );
 }
 
 export function pathOf(url: string): string {

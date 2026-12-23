@@ -1,6 +1,7 @@
-import { Signal, computed, inject, signal } from '@angular/core';
+import { Signal, computed, inject, signal, untracked } from '@angular/core';
 
 import { ANSWER_LIMIT_MS } from './answer-in-time';
+import type { SurfaceStepState } from './surface-step';
 import {
   CloseGuard,
   CloseReason,
@@ -41,9 +42,20 @@ export class OpenSurface<Data = unknown, Result = unknown> implements SurfaceRef
   /** The page behind it can't be used. A full page leaves the phone tabs usable. */
   readonly isModal = computed(() => ['drawer', 'dialog', 'sheet', 'page'].includes(this.form()));
 
+  /** True while the question whether to discard shows; the frame sets it. */
+  readonly asking = signal(false);
+
+  /** The step that is open inside it, set by `createSurfaceStep`. */
+  readonly step = signal<SurfaceStepState | null>(null);
+
   private readonly guards: CloseGuard[] = [];
 
+  private afterAnswer: ((discarded: boolean) => void) | null = null;
+
   private readonly savingState = signal(false);
+
+  /** Forms that say by themselves how long they are saving. */
+  private readonly followed = signal<readonly Signal<boolean>[]>([]);
 
   private savingTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -62,7 +74,9 @@ export class OpenSurface<Data = unknown, Result = unknown> implements SurfaceRef
     this.data = options.data as Data;
     this.origin = options.origin ?? null;
     this.isOpen = this.openState.asReadonly();
-    this.saving = this.savingState.asReadonly();
+    this.saving = computed(
+      () => this.savingState() || this.followed().some((isSaving) => isSaving()),
+    );
 
     this.closed = new Promise((resolve) => {
       this.settle = resolve;
@@ -77,6 +91,13 @@ export class OpenSurface<Data = unknown, Result = unknown> implements SurfaceRef
       // The save counts as failed by then, and the surface can close again.
       this.savingTimer = setTimeout(() => this.savingState.set(false), ANSWER_LIMIT_MS);
     }
+  }
+
+  followSaving(saving: Signal<boolean>): () => void {
+    // Forms are made while the content is drawn, where nothing may depend on this.
+    untracked(() => this.followed.update((all) => [...all, saving]));
+
+    return () => untracked(() => this.followed.update((all) => all.filter((s) => s !== saving)));
   }
 
   /** Closes at once, for example after saving. Escape, X and the like go through `requestClose`. */
@@ -113,6 +134,29 @@ export class OpenSurface<Data = unknown, Result = unknown> implements SurfaceRef
       [...this.guards].reverse().every((guard) => guard(reason)) &&
       (this.options.canClose?.() ?? true)
     );
+  }
+
+  /**
+   * Calls back once the question is answered, with whether the changes were let go. False when
+   * nothing is being asked. A second caller takes the place of the first, which counts as kept.
+   */
+  whenAnswered(callback: (discarded: boolean) => void): boolean {
+    if (!this.asking()) {
+      return false;
+    }
+
+    this.answered(false);
+    this.afterAnswer = callback;
+
+    return true;
+  }
+
+  /** For the frame: the question was answered, or the surface went away without one. */
+  answered(discarded: boolean): void {
+    const callback = this.afterAnswer;
+
+    this.afterAnswer = null;
+    callback?.(discarded);
   }
 
   /** Adds a question before closing. Returns the function that takes it away. */

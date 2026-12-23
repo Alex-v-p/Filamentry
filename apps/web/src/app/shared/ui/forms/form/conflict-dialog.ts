@@ -1,4 +1,14 @@
-import { Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 
 import { Button } from '../../button/button';
 import { SurfaceFrame, SurfaceMain, SurfaceOther, SurfaceRef, injectSurface } from '../../surface';
@@ -38,18 +48,17 @@ export interface ConflictDialogData {
       <button
         appButton
         surfaceOther
-        kind="quiet"
         [unavailable]="data.form.saving()"
         (click)="surface.requestClose()"
       >
-        Cancel
+        {{ data.form.noAnswer() ? 'Close' : 'Cancel' }}
       </button>
 
       <button
         appButton
         surfaceOther
         [saving]="data.form.saving() && chosen() === 'other'"
-        [unavailable]="data.form.saving() && chosen() !== 'other'"
+        [unavailable]="isBusy() && chosen() !== 'other'"
         (click)="choose('other')"
       >
         Use the other
@@ -58,10 +67,9 @@ export interface ConflictDialogData {
       <button
         appButton
         surfaceMain
-        data-surface-focus
         kind="primary"
         [saving]="data.form.saving() && chosen() === 'mine'"
-        [unavailable]="data.form.saving() && chosen() !== 'mine'"
+        [unavailable]="isBusy() && chosen() !== 'mine'"
         (click)="choose('mine')"
       >
         Use mine
@@ -75,6 +83,18 @@ export class ConflictDialog {
   protected readonly data = this.surface.data;
 
   protected readonly chosen = signal<'mine' | 'other' | null>(null);
+
+  /** Without an answer only the same choice can be sent again. */
+  protected readonly isBusy = computed(() => this.data.form.saving() || this.data.form.noAnswer());
+
+  constructor() {
+    const surface = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
+    // On the title, so that a second Enter chooses nothing. After the surface has set its own focus.
+    afterNextRender(() =>
+      setTimeout(() => surface.querySelector<HTMLElement>('[data-surface-title]')?.focus()),
+    );
+  }
 
   protected choose(choice: 'mine' | 'other'): void {
     this.chosen.set(choice);
@@ -101,6 +121,7 @@ export function askConflictsInDialog(form: AnyEditForm, options: ConflictDialogO
     );
 
     dialog = ref;
+    ref.followSaving(form.saving);
 
     void ref.closed.then(() => {
       // Not when a newer question has its own dialog by now.
@@ -112,7 +133,6 @@ export function askConflictsInDialog(form: AnyEditForm, options: ConflictDialogO
   };
 
   const close = () => {
-    dialog?.setSaving(false);
     dialog?.close();
   };
 
@@ -126,12 +146,6 @@ export function askConflictsInDialog(form: AnyEditForm, options: ConflictDialogO
         open();
       }
     });
-  });
-
-  effect(() => {
-    const isSaving = form.saving();
-
-    untracked(() => dialog?.setSaving(isSaving));
   });
 
   inject(DestroyRef).onDestroy(close);

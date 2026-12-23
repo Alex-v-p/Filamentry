@@ -1,34 +1,94 @@
-import { signal } from '@angular/core';
+import {
+  EnvironmentInjector,
+  createEnvironmentInjector,
+  runInInjectionContext,
+  signal,
+} from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Subject } from 'rxjs';
+import { Subject, of } from 'rxjs';
 
-import { createImmediateSave } from './immediate-save';
+import { PendingSaves } from '../../../../core/saves/pending-saves';
+import { NO_CONNECTION, apiProblem, fakeSaving } from '../../../../core/saves/save-testing';
+import { Toasts } from '../../toast/toasts';
+import { ImmediateSaveOptions, createImmediateSave } from './immediate-save';
 
-function setup(initial = false) {
-  const current = signal(initial);
+function setup(options: Partial<ImmediateSaveOptions<boolean>> = {}) {
+  const { lookUps, providers } = fakeSaving();
+  const error = vi.fn();
+
+  TestBed.configureTestingModule({
+    providers: [...providers, { provide: Toasts, useValue: { error } }],
+  });
+
+  const current = signal(false);
   const sent: { state: boolean; key: string; answer: Subject<void> }[] = [];
-  const save = TestBed.runInInjectionContext(() =>
-    createImmediateSave<boolean>({
-      current,
-      send: (state, key) => {
-        const answer = new Subject<void>();
 
-        sent.push({ state, key, answer });
-        return answer;
-      },
-    }),
-  );
+  /** The page with the control opens, or another place that shows the same item. */
+  const open = (others: Partial<ImmediateSaveOptions<boolean>> = {}) => {
+    const injector = createEnvironmentInjector([], TestBed.inject(EnvironmentInjector));
+    const save = runInInjectionContext(injector, () =>
+      createImmediateSave<boolean>({ ...control, ...others }),
+    );
 
-  return { save, sent, current };
+    return { save, leavePage: () => injector.destroy() };
+  };
+
+  const control: ImmediateSaveOptions<boolean> = {
+    id: 'suggest-tags',
+    name: 'Suggest tags',
+    current,
+    send: (state, key) => {
+      const answer = new Subject<void>();
+
+      sent.push({ state, key, answer });
+      return answer;
+    },
+    ...options,
+  };
+
+  const { save, leavePage } = open();
+
+  return {
+    save,
+    current,
+    open,
+    sent,
+    lookUps,
+    error,
+    leavePage,
+    states: () => sent.map(({ state }) => state),
+    lookUp: async () => {
+      await TestBed.inject(PendingSaves).lookUpNow();
+      await vi.advanceTimersByTimeAsync(0);
+    },
+    tap: async (state: boolean) => {
+      save.set(state);
+      await vi.advanceTimersByTimeAsync(300);
+    },
+    answer: async (index: number, refusal?: unknown) => {
+      const { answer } = sent[index];
+
+      if (refusal) {
+        answer.error(refusal);
+      } else {
+        answer.next();
+      }
+
+      await vi.advanceTimersByTimeAsync(0);
+    },
+  };
 }
 
 describe('createImmediateSave', () => {
   beforeEach(() => vi.useFakeTimers());
 
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    vi.useRealTimers();
+  });
 
-  it('shows the change at once and sends only the last of quick taps after 300 ms', () => {
-    const { save, sent } = setup();
+  it('shows the change at once and sends only the last of quick taps after 300 ms', async () => {
+    const { save, states, answer } = setup();
 
     save.set(true);
     vi.advanceTimersByTime(200);
@@ -36,78 +96,212 @@ describe('createImmediateSave', () => {
     vi.advanceTimersByTime(200);
     save.set(true);
     expect(save.state()).toBe(true);
-    expect(sent).toHaveLength(0);
+    expect(states()).toEqual([]);
 
     vi.advanceTimersByTime(300);
-    expect(sent.map(({ state }) => state)).toEqual([true]);
+    expect(states()).toEqual([true]);
 
-    sent[0].answer.next();
+    await answer(0);
     expect(save.status()).toBe('saved');
     expect(save.state()).toBe(true);
   });
 
-  it('sends nothing when the taps end where they began', () => {
-    const { save, sent } = setup();
+  it('sends nothing when the taps end where they began', async () => {
+    const { save, tap, states } = setup();
 
     save.set(true);
-    save.set(false);
-    vi.advanceTimersByTime(300);
+    await tap(false);
 
-    expect(sent).toHaveLength(0);
+    expect(states()).toEqual([]);
     expect(save.status()).toBe('idle');
   });
 
-  it('goes back when it fails or gets no answer within 15 s', () => {
-    const { save, sent } = setup();
+  it('goes back and says why when the server says no', async () => {
+    const { save, tap, answer, error } = setup();
 
-    save.set(true);
-    vi.advanceTimersByTime(300);
-    vi.advanceTimersByTime(15_000);
+    await tap(true);
+    await answer(0, apiProblem('disk_full', 507));
 
     expect(save.state()).toBe(false);
     expect(save.status()).toBe('failed');
-
-    // The same wish again must not be done twice.
-    save.set(true);
-    vi.advanceTimersByTime(300);
-    expect(sent[1].key).toBe(sent[0].key);
+    expect(save.problem()?.code).toBe('disk_full');
+    expect(error).not.toHaveBeenCalled();
   });
 
-  it('sends the old state too after a request that may have worked', () => {
-    const { save, sent } = setup();
+  it('stays as it was set without an answer, until the look-up knows', async () => {
+    const { save, tap, answer, lookUps, lookUp } = setup();
 
-    save.set(true);
-    vi.advanceTimersByTime(300);
-    save.set(false);
-    vi.advanceTimersByTime(15_000);
+    await tap(true);
+    await answer(0, NO_CONNECTION);
+    expect(save.state()).toBe(true);
+    expect(save.status()).toBe('checking');
 
-    expect(sent.map(({ state }) => state)).toEqual([true, false]);
+    lookUps.answer = { state: 'done' };
+    await lookUp();
+    expect(save.state()).toBe(true);
+    expect(save.status()).toBe('saved');
+
+    lookUps.answer = NO_CONNECTION;
+    await tap(false);
+    await answer(1, NO_CONNECTION);
+    lookUps.answer = { state: 'closed' };
+    await lookUp();
+    expect(save.state()).toBe(true);
+    expect(save.status()).toBe('failed');
   });
 
-  it('waits for the running request, so that the last state wins', () => {
-    const { save, sent } = setup();
+  it('sends what is tapped meanwhile after the look-up, with the version found then', async () => {
+    const readNewest = vi.fn(() => of(true));
+    const { save, tap, answer, lookUps, lookUp, states, sent } = setup({ readNewest });
 
-    save.set(true);
-    vi.advanceTimersByTime(300);
-    save.set(false);
-    vi.advanceTimersByTime(300);
-    expect(sent).toHaveLength(1);
-
-    sent[0].answer.next();
+    await tap(true);
+    await answer(0, NO_CONNECTION);
+    await tap(false);
     expect(save.state()).toBe(false);
-    expect(sent.map(({ state }) => state)).toEqual([true, false]);
+    expect(states()).toEqual([true]);
 
-    sent[1].answer.next();
+    lookUps.answer = { state: 'done' };
+    await lookUp();
+    expect(readNewest).toHaveBeenCalledOnce();
+    expect(states()).toEqual([true, false]);
+    expect(sent[1].key).not.toBe(sent[0].key);
+
+    await answer(1);
     expect(save.state()).toBe(false);
     expect(save.status()).toBe('saved');
   });
 
-  it('still sends a change when the page is left right after it', () => {
-    const { save, sent } = setup();
+  it('waits for the running request, so that the last state wins', async () => {
+    const { save, tap, answer, states } = setup();
+
+    await tap(true);
+    await tap(false);
+    expect(states()).toEqual([true]);
+
+    await answer(0);
+    expect(save.state()).toBe(false);
+    expect(states()).toEqual([true, false]);
+
+    await answer(1);
+    expect(save.state()).toBe(false);
+    expect(save.status()).toBe('saved');
+  });
+
+  it('goes on in a new control after coming back, and the last tap wins', async () => {
+    const { tap, answer, lookUps, lookUp, states, leavePage, open } = setup();
+
+    await tap(true);
+    await answer(0, NO_CONNECTION);
+    await tap(false);
+    leavePage();
+
+    const again = open().save;
+
+    expect(again.status()).toBe('checking');
+    expect(again.state()).toBe(false);
+
+    again.set(true);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(states()).toEqual([true]);
+
+    lookUps.answer = { state: 'closed' };
+    await lookUp();
+    expect(states()).toEqual([true, true]);
+
+    await answer(1);
+    expect(again.state()).toBe(true);
+    expect(again.status()).toBe('saved');
+  });
+
+  it('starts afresh in a new control once nothing is open any more', async () => {
+    const { tap, answer, leavePage, open } = setup();
+
+    await tap(true);
+    await answer(0);
+    leavePage();
+
+    const again = open().save;
+
+    expect(again.status()).toBe('idle');
+    expect(again.state()).toBe(false);
+  });
+
+  it('keeps what is saved while other controls for the item come and go', async () => {
+    const { save, tap, answer, open } = setup();
+    const drawer = open({ current: () => false });
+
+    await tap(true);
+    await answer(0);
+    expect(drawer.save.state()).toBe(true);
+
+    drawer.leavePage();
+    expect(save.state()).toBe(true);
+
+    // It still has the row as it was loaded.
+    expect(open({ current: () => false }).save.state()).toBe(true);
+    expect(save.state()).toBe(true);
+  });
+
+  it('follows any of its controls whose own value changes', async () => {
+    const { save, tap, answer, open, current } = setup();
+
+    open({ current: () => false });
+    expect(save.state()).toBe(false);
+    current.set(true);
+    expect(save.state()).toBe(true);
+
+    await tap(false);
+    await answer(0);
+    expect(save.state()).toBe(false);
+
+    current.set(false);
+    expect(save.state()).toBe(false);
+    current.set(true);
+    expect(save.state()).toBe(true);
+  });
+
+  it('does not wait in a new control for what was discarded', async () => {
+    const { tap, answer, leavePage, open, states } = setup();
+
+    await tap(true);
+    await answer(0, NO_CONNECTION);
+    leavePage();
+    TestBed.inject(PendingSaves).discardAll();
+
+    const again = open().save;
+
+    expect(again.status()).toBe('idle');
+    expect(again.state()).toBe(false);
+
+    again.set(true);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(states()).toEqual([true, true]);
+  });
+
+  it('offers the newest value when it changed on another device', async () => {
+    const { save, tap, answer, error } = setup({ readNewest: () => of(true) });
+
+    await tap(true);
+    await answer(0, apiProblem('changed_elsewhere'));
+    expect(save.state()).toBe(false);
+    expect(error.mock.calls[0][0]).toBe('Changed on another device');
+
+    await error.mock.calls[0][1].action.run();
+    expect(save.state()).toBe(true);
+    expect(save.status()).toBe('idle');
+  });
+
+  it('still sends a change when the page is left right after it, and tells when it is refused', async () => {
+    const { save, leavePage, states, answer, error } = setup();
 
     save.set(true);
-    TestBed.resetTestingModule();
+    leavePage();
+    expect(states()).toEqual([true]);
 
-    expect(sent.map(({ state }) => state)).toEqual([true]);
+    await answer(0, apiProblem('disk_full', 507));
+    expect(error).toHaveBeenCalledOnce();
+
+    error.mock.calls[0][1].action.run();
+    expect(states()).toEqual([true, true]);
   });
 });

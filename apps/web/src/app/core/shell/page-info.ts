@@ -28,8 +28,14 @@ export interface PageInfo {
 
   destination?: Destination;
 
-  /** Where the back arrow of a page inside goes. */
+  /** Where the back arrow of a page inside goes when it was opened directly. */
   up?: string;
+
+  /**
+   * Other pages above this one: the arrow goes back to the one you came from. `any` is for a page
+   * that is opened from anywhere, such as Alerts.
+   */
+  alsoUp?: readonly string[] | 'any';
 
   actions?: readonly PageAction[];
 

@@ -5,13 +5,22 @@ import {
   afterNextRender,
   effect,
   inject,
+  signal,
   untracked,
 } from '@angular/core';
 
 import { Icon } from '../icon/icon';
+import { IconName } from '../icon/icons';
 import { RememberedPlace, focusHeading } from '../surface/focus-return';
 import { ToastQueue } from './toast-queue';
-import { Toast } from './toast-types';
+import { Toast, ToastTone } from './toast-types';
+
+const ICONS: Record<ToastTone, IconName> = {
+  success: 'check',
+  error: 'warn',
+  'no-answer': 'nolink',
+  unsaved: 'warn',
+};
 
 @Component({
   selector: 'app-toast',
@@ -19,21 +28,23 @@ import { Toast } from './toast-types';
   template: `
     @if (toasts.current(); as toast) {
       <div class="toast" (keydown.escape)="escape($event, toast)">
-        <app-icon [name]="toast.tone === 'error' ? 'warn' : 'check'" />
+        <app-icon [name]="icons[toast.tone]" />
 
         <span class="min-w-0 break-words">{{ toast.text }}</span>
 
         @if (toast.action; as action) {
           <button
             type="button"
-            class="max-md:-my-3 max-md:min-h-11 max-md:min-w-11"
+            class="aria-busy:opacity-60 max-md:-my-3 max-md:min-h-11 max-md:min-w-11"
+            [attr.aria-busy]="busyId() === toast.id || null"
+            [attr.aria-disabled]="busyId() === toast.id || null"
             (click)="act(toast)"
           >
             {{ action.label }}
           </button>
         }
 
-        @if (toast.tone === 'error') {
+        @if (toast.tone !== 'success') {
           <button
             type="button"
             class="flex items-center justify-center max-md:-my-3 max-md:-mr-3 max-md:min-h-11 max-md:min-w-11"
@@ -55,6 +66,11 @@ import { Toast } from './toast-types';
 })
 export class ToastView {
   protected readonly toasts = inject(ToastQueue);
+
+  protected readonly icons = ICONS;
+
+  /** The toast whose action is under way. */
+  protected readonly busyId = signal<number | null>(null);
 
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
@@ -90,8 +106,13 @@ export class ToastView {
   }
 
   protected act(toast: Toast): void {
-    this.close(toast);
-    toast.action?.run();
+    if (toast.action?.staysOpen) {
+      void this.actInPlace(toast);
+      return;
+    }
+
+    this.takeAway(toast);
+    void toast.action?.run();
   }
 
   protected escape(event: Event, toast: Toast): void {
@@ -101,6 +122,28 @@ export class ToastView {
   }
 
   protected close(toast: Toast): void {
+    if (toast.askToClose) {
+      toast.askToClose();
+    } else {
+      this.takeAway(toast);
+    }
+  }
+
+  private async actInPlace(toast: Toast): Promise<void> {
+    if (this.busyId() === toast.id) {
+      return;
+    }
+
+    this.busyId.set(toast.id);
+
+    try {
+      await toast.action?.run();
+    } finally {
+      this.busyId.update((id) => (id === toast.id ? null : id));
+    }
+  }
+
+  private takeAway(toast: Toast): void {
     const hadFocus = this.holdsFocus();
 
     this.hasFocus = false;

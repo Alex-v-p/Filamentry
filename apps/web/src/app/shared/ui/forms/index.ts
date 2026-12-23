@@ -53,7 +53,7 @@ export { FORM_SURFACES } from './pickers/form-surfaces';
 export type { FilamentColour } from './values/colour';
 export { dayRangeText, dayText, type DayRange } from './values/date-text';
 export { gramsText, parseGrams, sameGrams } from './values/grams-text';
-export { WHOLE_DAY, hoursOnDay, type HoursRow } from './values/hours';
+export { EVERY_DAY, WHOLE_DAY, hoursOnDay, type HoursGroup, type HoursRow } from './values/hours';
 export {
   localMoment,
   resolveLocalTime,

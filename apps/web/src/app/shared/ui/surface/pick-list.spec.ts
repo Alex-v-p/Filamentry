@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { PickList } from './pick-list';
 import { openPickList } from './pick-list-surface';
-import { PickListCreate, PickListState, PickOption } from './pick-list-types';
+import { PickListClosing, PickListCreate, PickListState, PickOption } from './pick-list-types';
 import {
   activeText,
   cleanUpPage,
@@ -39,6 +39,7 @@ interface ListSetUp {
   typeInstead?: (typed: string) => void;
   create?: PickListCreate;
   retry?: () => void;
+  closing?: PickListClosing;
   phone?: boolean;
 }
 
@@ -176,6 +177,22 @@ describe('a pick list', () => {
 
     expect(openPanes()).toHaveLength(1);
     expect(activeText()).toBe('PETG');
+  });
+});
+
+describe('a pick list with a closing row', () => {
+  it('closes before it runs the action of that row', async () => {
+    const run = vi.fn(() => expect(openPanes()).toHaveLength(0));
+
+    await open(ready(MATERIALS), {
+      closing: { text: 'None fits.', detail: 'Samples aren’t offered.', actionLabel: 'Add', run },
+    });
+    [...document.querySelectorAll<HTMLElement>('app-pick-list button')]
+      .find((button) => button.textContent?.includes('Add'))!
+      .click();
+    await settle();
+
+    expect(run).toHaveBeenCalledOnce();
   });
 });
 
@@ -322,5 +339,94 @@ describe('a pick list that loads', () => {
     shown.set(ready(MATERIALS));
     await pass(0);
     expect(activeText()).toBe('PETG');
+  });
+});
+
+describe('the closing row with the keyboard', () => {
+  const closing = (run: () => void): PickListClosing => ({
+    text: 'None fits.',
+    detail: 'Samples aren’t offered.',
+    actionLabel: 'Add',
+    run,
+  });
+
+  const button = () => find('[data-closing-action]');
+
+  it('comes after the last option with Arrow Down only', async () => {
+    await open(ready(MATERIALS), { closing: closing(vi.fn()) });
+
+    press('End');
+    await settle();
+    expect(activeText()).toBe('ABS');
+
+    press('ArrowDown');
+    await settle();
+    expect(document.activeElement).toBe(button());
+
+    press('ArrowUp');
+    await settle();
+    expect(activeText()).toBe('ABS');
+
+    press('Home');
+    await settle();
+    expect(activeText()).toBe('PETG');
+
+    press('ArrowUp');
+    await settle();
+    expect(activeText()).toBe('ABS');
+  });
+
+  it.each([
+    ['ArrowDown', 'PETG'],
+    ['Home', 'PETG'],
+    ['End', 'ABS'],
+  ])('leads back to the options with %s', async (key, option) => {
+    await open(ready(MATERIALS), { closing: closing(vi.fn()) });
+    press('End');
+    press('ArrowDown');
+    await settle();
+    expect(document.activeElement).toBe(button());
+
+    press(key);
+    await settle();
+    expect(activeText()).toBe(option);
+  });
+
+  it('is reached from the search, and leads back into it', async () => {
+    await open(ready(COLLECTIONS), { closing: closing(vi.fn()) });
+
+    press('End');
+    await settle();
+    expect(activeText()).toBe('Zoo');
+
+    press('ArrowDown');
+    await settle();
+    expect(document.activeElement).toBe(button());
+
+    press('ArrowUp');
+    await settle();
+    expect(document.activeElement).toBe(find('[role="combobox"]'));
+    expect(activeText()).toBe('Zoo');
+  });
+
+  it.each(['ArrowUp', 'Home'])('leads back to a search without matches with %s', async (key) => {
+    await open(ready(COLLECTIONS), { closing: closing(vi.fn()) });
+    await type('Balcony');
+
+    press('ArrowDown');
+    await settle();
+    expect(document.activeElement).toBe(button());
+
+    press(key);
+    await settle();
+    expect(document.activeElement).toBe(find('[role="combobox"]'));
+  });
+
+  it('has the focus at once when there is nothing to choose', async () => {
+    await open(ready([]), { closing: closing(vi.fn()) });
+
+    expect(document.activeElement).toBe(button());
+    // The browser turns this into a click, so the list must leave it alone.
+    expect(press('Enter').defaultPrevented).toBe(false);
   });
 });

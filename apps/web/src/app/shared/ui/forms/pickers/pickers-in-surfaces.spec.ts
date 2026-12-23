@@ -21,7 +21,12 @@ const MATERIALS = ['PETG', 'PLA'].map((text) => ({ value: text, text }));
   imports: [DateField, SelectField, SurfaceFrame, SurfaceMain, TimeField],
   template: `
     <app-surface-frame>
-      <app-select-field label="Material" [options]="materials" [(value)]="material" />
+      <app-select-field
+        label="Material"
+        failedText="The materials didn’t load"
+        [options]="materials"
+        [(value)]="material"
+      />
       <app-date-field label="Ready by" [(value)]="day" />
       <app-time-field label="From" [(value)]="time" />
 

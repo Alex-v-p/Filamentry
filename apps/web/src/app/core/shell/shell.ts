@@ -1,10 +1,12 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
-import { Router, RouterOutlet } from '@angular/router';
+import { RouterOutlet } from '@angular/router';
 
 import type { SurfaceRef } from '../../shared/ui/surface';
 import { SessionStore } from '../auth/session-store';
 import { Clock } from '../format/clock';
+import { PendingSaves } from '../saves/pending-saves';
+import { BackTrail } from './back-trail';
 import { BottomTabs } from './bottom-tabs';
 import { Connection } from './connection';
 import { currentPrinterStatus } from './current-printer-status';
@@ -37,8 +39,6 @@ export class Shell {
 
   private readonly session = inject(SessionStore);
 
-  private readonly router = inject(Router);
-
   private readonly surfaces = inject(SURFACE_OPENER);
 
   private readonly menu = signal<SurfaceRef<void> | null>(null);
@@ -53,7 +53,15 @@ export class Shell {
 
   protected readonly now = inject(Clock).now;
 
-  protected readonly alerts = inject(ALERT_COUNT).count;
+  private readonly alertSummary = inject(ALERT_COUNT);
+
+  protected readonly alerts = this.alertSummary.count;
+
+  protected readonly mutedFailures = this.alertSummary.failuresWhileMuted;
+
+  private readonly pendingSaves = inject(PendingSaves);
+
+  protected readonly hasUnsaved = computed(() => this.pendingSaves.unsaved().length > 0);
 
   protected readonly status = currentPrinterStatus();
 
@@ -70,7 +78,10 @@ export class Shell {
     const stopWatching = this.connection.watch();
     const stopListening = inject(KeyboardShortcuts).listen();
 
+    this.alertSummary.watch();
     inject(NavigationMemory).start();
+    // Before the first page is left, so that its back arrow knows where it came from.
+    inject(BackTrail);
     inject(DestroyRef).onDestroy(() => {
       stopWatching();
       stopListening();
@@ -88,10 +99,5 @@ export class Shell {
 
   protected followFocus(target: EventTarget | null): void {
     this.typing.set(isTypingTarget(target));
-  }
-
-  protected openPrivacyHelp(): void {
-    // No page explains this yet; the settings are the nearest place.
-    void this.router.navigateByUrl('/settings');
   }
 }

@@ -34,7 +34,7 @@
 
     <app-patterns-block
       title="3. Time"
-      rule="Type 1815, 18.15 or 18:15, all become 18:15. The list goes per 15 minutes and opens at the current value."
+      rule="Type 1815, 18.15 or 18:15, all become 18:15; 18 is 18:00. The list goes per 15 minutes and opens at the current value."
     >
       <div class="five-rows flex w-60 flex-col gap-1.5">
         <app-time-field class="show-focus" label="From" [(value)]="from" />
@@ -64,6 +64,19 @@
         label="Weekdays"
         [appPatternsTyped]="['07:00', '08:00', '07:30', '09:00']"
         [(value)]="overlappingHours"
+      />
+    </app-patterns-block>
+
+    <app-patterns-block
+      title="6b. A night that runs into the next day"
+      rule="Friday 22:00 to 01:00 ends on Saturday, so Saturday can’t start at 00:30."
+    >
+      <app-hours-field
+        label="Saturday"
+        [days]="[5]"
+        [others]="fridayNight"
+        [appPatternsTyped]="['00:30', '09:00']"
+        [(value)]="saturdayHours"
       />
     </app-patterns-block>
 

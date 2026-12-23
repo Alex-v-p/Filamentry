@@ -1,6 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 
+import { ApiProblem } from '../../core/api/problem';
 import { Icon } from '../../shared/ui/icon/icon';
 import {
   PickListState,
@@ -18,6 +19,7 @@ import {
   ChoicesData,
   ChoicesDemo,
   CollectionDemo,
+  CollectionStepDemo,
   FiltersDemo,
   SuggestionDemo,
   WeighData,
@@ -44,6 +46,13 @@ import { SurfacesPatternsToasts } from './surfaces-patterns-toasts';
 const NOWHERE = null as unknown as HTMLElement;
 
 const NOTHING = () => undefined;
+
+const FILES_IN_USE = new ApiProblem({
+  kind: 'problem',
+  status: 409,
+  code: 'files_in_use',
+  detail: 'Fan guard is printing now.',
+});
 
 /** Every state of the shared surfaces pieces, to compare with the design boards. Development only. */
 @Component({
@@ -229,7 +238,30 @@ export class SurfacesPatterns {
     surfaces.open(CollectionDemo, { kind: 'dialog', title: 'New collection', origin });
   }
 
-  /** The first try fails. */
+  protected openCollectionStep(origin: HTMLElement): void {
+    this.surfaces.open(CollectionStepDemo, {
+      kind: 'dialog',
+      title: 'Add to a collection',
+      origin,
+    });
+  }
+
+  /** A closing row under the options (P12.29). */
+  protected openNoOwnSpool(origin: HTMLElement): void {
+    openPickList(this.surfaces, {
+      title: 'Spool',
+      origin,
+      state: signal(SPOOLS),
+      closing: {
+        text: 'No spool of your own fits.',
+        detail: 'The sample spools aren’t offered.',
+        actionLabel: 'Add spool',
+        run: () => this.toasts.success('Add spool chosen'),
+      },
+    });
+  }
+
+  /** The first try is refused. */
   protected openDelete(origin: HTMLElement, surfaces: SurfaceOpener = this.surfaces): void {
     let tries = 0;
 
@@ -239,7 +271,7 @@ export class SurfacesPatterns {
       run: () =>
         new Promise((resolve, reject) => {
           tries += 1;
-          setTimeout(tries === 1 ? reject : resolve, 1_000);
+          setTimeout(() => (tries === 1 ? reject(FILES_IN_USE) : resolve(undefined)), 1_000);
         }),
     });
   }

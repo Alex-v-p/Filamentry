@@ -48,6 +48,8 @@ export class Tag {}
     }
 
     <ng-content />
+
+    <span class="sr">, suggested</span>
   `,
 })
 export class SuggestedTag {

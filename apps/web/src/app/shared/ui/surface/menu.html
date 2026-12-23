@@ -25,7 +25,9 @@
           <input
             type="checkbox"
             [attr.data-menu-stop]="tick.text"
-            [attr.aria-describedby]="ticks.errorOf(tick) ? id + '-error-' + index : null"
+            [attr.aria-describedby]="
+              ticks.errorOf(tick) || ticks.isChecking(tick) ? id + '-error-' + index : null
+            "
             [checked]="ticks.isChecked(tick)"
             (change)="saveTick(ticks, tick, $event)"
           />
@@ -41,6 +43,15 @@
 
         @if (ticks.errorOf(tick); as error) {
           <p class="err-t px-3 pb-2" role="alert" [id]="id + '-error-' + index">{{ error }}</p>
+        } @else if (ticks.isChecking(tick)) {
+          <p
+            class="s flex items-start gap-1.5 px-3 pb-2 font-medium text-warn"
+            role="status"
+            [id]="id + '-error-' + index"
+          >
+            <app-icon class="mt-0.5" name="nolink" [size]="16" />
+            No answer. Checking what is saved.
+          </p>
         }
       }
 

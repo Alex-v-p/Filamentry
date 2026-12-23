@@ -3,6 +3,7 @@ import { Component, signal } from '@angular/core';
 import { AlertsBell } from '../../core/shell/alerts-bell';
 import { BottomTabs } from '../../core/shell/bottom-tabs';
 import { Header } from '../../core/shell/header';
+import { DEMO_STRIP_TEXTS } from '../../core/shell/demo-strip';
 import { HeaderMenu } from '../../core/shell/header-menu';
 import { MissingPage } from '../../core/shell/missing-page';
 import { PhoneTopBar } from '../../core/shell/phone-top-bar';
@@ -66,6 +67,8 @@ export class ShellPatterns {
     ...example,
     status: printerStatus(example.input),
   }));
+
+  protected readonly demoTexts = Object.values(DEMO_STRIP_TEXTS);
 
   protected readonly libraryBar = LIBRARY_BAR;
 

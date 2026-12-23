@@ -1,5 +1,6 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { FormField, form } from '@angular/forms/signals';
 import { Observable, of, throwError } from 'rxjs';
 
 import { PickOption } from '../../surface';
@@ -8,6 +9,10 @@ import { SearchField } from '../fields/search-field';
 import { SelectField } from '../fields/select-field';
 import { FakeSurfaces } from '../fake-surfaces';
 import { DayRange } from '../values/date-text';
+import { PhoneForm } from '../../surface';
+import { HoursField } from '../fields/hours-field';
+import { TimeField } from '../fields/time-field';
+import { HoursGroup, HoursRow } from '../values/hours';
 import { FORM_SURFACES } from './form-surfaces';
 
 const MATERIALS: PickOption<string>[] = [
@@ -32,6 +37,7 @@ const COLLECTIONS: PickOption<string>[] = [
   imports: [DateRangeFilter, SearchField, SelectField],
   template: `
     <app-select-field
+      failedText="The materials didn’t load"
       label="Material"
       [canCreate]="true"
       [options]="options()"
@@ -252,5 +258,160 @@ describe('pickers', () => {
       await press('Escape');
       expect(document.activeElement).not.toBe(input);
     });
+  });
+});
+
+describe('time and date on a phone', () => {
+  @Component({
+    imports: [HoursField, TimeField],
+    template: `
+      <app-time-field label="From" [(value)]="time" />
+      <app-hours-field label="Weekdays" [(value)]="hours" />
+    `,
+  })
+  class PhoneHost {
+    readonly time = signal<string | null>('18:15');
+
+    readonly hours = signal<readonly HoursRow[]>([{ from: '07:00', to: '08:00' }]);
+  }
+
+  async function setupPhone() {
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: FORM_SURFACES, useExisting: FakeSurfaces },
+        { provide: PhoneForm, useValue: { isPhone: signal(true) } },
+      ],
+    });
+
+    const surfaces = TestBed.inject(FakeSurfaces);
+
+    surfaces.isPhone.set(true);
+
+    const fixture = TestBed.createComponent(PhoneHost);
+    const page = fixture.nativeElement as HTMLElement;
+
+    document.body.append(page);
+    await fixture.whenStable();
+
+    return { host: fixture.componentInstance, page, surfaces, fixture };
+  }
+
+  afterEach(() => document.body.replaceChildren());
+
+  it('opens a sheet with the field on top, without focusing that field', async () => {
+    const { host, page, surfaces, fixture } = await setupPhone();
+
+    page.querySelector<HTMLInputElement>('app-time-field input')!.click();
+    await fixture.whenStable();
+
+    const sheetField = surfaces.current!.element.querySelector<HTMLInputElement>('input')!;
+
+    expect(document.activeElement).not.toBe(sheetField);
+
+    sheetField.value = '1807';
+    sheetField.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    expect(host.time()).toBe('18:07');
+  });
+
+  it('types hours on the field itself, with the number keyboard and no list', async () => {
+    const { host, page, surfaces, fixture } = await setupPhone();
+    const from = page.querySelector<HTMLInputElement>('app-hours-field input')!;
+
+    from.click();
+    from.value = '1815';
+    from.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    expect(surfaces.current).toBeNull();
+    expect(from.inputMode || from.getAttribute('inputmode')).toBe('numeric');
+    expect(host.hours()).toEqual([{ from: '18:15', to: '08:00' }]);
+  });
+});
+
+describe('hours beside another group', () => {
+  @Component({
+    imports: [FormField, HoursField],
+    template: `<app-hours-field
+      label="Saturday"
+      [formField]="fields"
+      [days]="[5]"
+      [others]="others()"
+    />`,
+  })
+  class SaturdayHost {
+    readonly others = signal<HoursGroup[]>([]);
+
+    readonly fields = form(signal<readonly HoursRow[]>([{ from: '00:30', to: '09:00' }]));
+  }
+
+  it('makes the form invalid when Friday night comes to overlap it', async () => {
+    TestBed.configureTestingModule({
+      providers: [{ provide: FORM_SURFACES, useExisting: FakeSurfaces }],
+    });
+
+    const fixture = TestBed.createComponent(SaturdayHost);
+    const host = fixture.componentInstance;
+
+    await fixture.whenStable();
+    expect(host.fields().valid()).toBe(true);
+
+    host.others.set([{ days: [4], rows: [{ from: '22:00', to: '01:00' }] }]);
+    await fixture.whenStable();
+    expect(host.fields().valid()).toBe(false);
+  });
+});
+
+describe('hours of two groups that name each other', () => {
+  @Component({
+    imports: [FormField, HoursField],
+    template: `
+      <app-hours-field
+        label="Friday"
+        [formField]="fields.friday"
+        [days]="[4]"
+        [others]="[{ days: [5], rows: hours().saturday }]"
+      />
+
+      <app-hours-field
+        label="Saturday"
+        [formField]="fields.saturday"
+        [days]="[5]"
+        [others]="[{ days: [4], rows: hours().friday }]"
+      />
+    `,
+  })
+  class WeekendHost {
+    readonly hours = signal<{ friday: readonly HoursRow[]; saturday: readonly HoursRow[] }>({
+      friday: [{ from: '18:00', to: '20:00' }],
+      saturday: [{ from: '00:30', to: '09:00' }],
+    });
+
+    readonly fields = form(this.hours);
+  }
+
+  afterEach(() => document.body.replaceChildren());
+
+  it('settles after an edit, and says both overlap', async () => {
+    TestBed.configureTestingModule({
+      providers: [{ provide: FORM_SURFACES, useExisting: FakeSurfaces }],
+    });
+
+    const fixture = TestBed.createComponent(WeekendHost);
+    const host = fixture.componentInstance;
+    const page = fixture.nativeElement as HTMLElement;
+
+    document.body.append(page);
+    await fixture.whenStable();
+
+    const fridayEnd = page.querySelectorAll<HTMLInputElement>('app-hours-field input')[1];
+
+    fridayEnd.value = '01:00';
+    fridayEnd.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    expect(host.fields.friday().valid()).toBe(false);
+    expect(host.fields.saturday().valid()).toBe(false);
   });
 });
