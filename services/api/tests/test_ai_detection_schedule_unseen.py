@@ -1,6 +1,7 @@
 """The checked percentage ends at the last printer status when the end was not seen (D7, I414)."""
 
 from datetime import datetime, timedelta
+from typing import Any
 
 import httpx
 import pytest
@@ -8,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.ai import (
+    detection,
     detection_schedule,
     detection_status,
     detection_unseen,
@@ -16,6 +18,7 @@ from filamentry.ai import (
 )
 from filamentry.ai.contracts import SampleStatus
 from filamentry.ai.models import DetectionSample
+from filamentry.ai.providers.base import TimedOut
 from filamentry.core.database import unit_of_work
 from filamentry.core.jobs import Lane
 from filamentry.printer.contracts import PrinterStatus
@@ -180,6 +183,32 @@ def test_a_check_that_was_dropped_while_it_ran_never_counts_as_checked(watched: 
 
     assert (coverage.checked, coverage.expected) == (0, 1)
     assert coverage.missed_reasons == {"skipped": 1}
+
+
+def test_a_model_that_fails_after_the_look_was_left_out_changes_nothing(
+    watched: Watched, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    watched.go_to(0)
+
+    def fails_after_the_end(*_: Any, **__: Any) -> dict[str, float]:
+        """The print turns out to have ended while the model has the picture."""
+        with unit_of_work(watched.bench.factory) as session:
+            pending = session.scalars(
+                select(DetectionSample).where(DetectionSample.status == SampleStatus.PENDING)
+            ).one()
+            detection_unseen.stop_counting_after(
+                session, pending.attempt_id, START + timedelta(seconds=10), STEP_S
+            )
+
+        raise TimedOut("too late")
+
+    monkeypatch.setattr(detection, "look", fails_after_the_end)
+    watched.go_to(300)
+
+    coverage = watched.coverage()
+
+    assert (coverage.checked, coverage.expected) == (1, 1)
+    assert coverage.missed_reasons == {}
 
 
 def test_a_stretch_without_checking_is_cut_at_the_last_status(watched: Watched) -> None:

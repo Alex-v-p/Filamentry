@@ -72,8 +72,10 @@ def test_the_pictures_of_the_recording_are_checked(
 
     assert first.checked > 2 and second.checked == 2
 
-    # Twice the camera was gone during the first print; its last picture is then really old.
-    assert first.missed_reasons["stale_frame"] == 2
+    # Twice the camera was gone during the first print; its last picture is then really old. Only
+    # the first time counts: the second is after the last status, and nobody saw the print end
+    # (D7, criterion 22).
+    assert first.missed_reasons["stale_frame"] == 1
     assert "stale_frame" not in second.missed_reasons
 
     # Looks are counted over the recorded half hour, not over the months since the recording.
