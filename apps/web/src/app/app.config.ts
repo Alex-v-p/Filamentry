@@ -16,6 +16,7 @@ import {
 } from './core/api/interceptors';
 import { redirectWhenSessionEnds } from './core/auth/session-redirect';
 import { ThemeService } from './core/preferences/theme';
+import { connectionInterceptor } from './core/shell/connection-interceptor';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -27,6 +28,7 @@ export const appConfig: ApplicationConfig = {
         csrfInterceptor,
         serverTimeInterceptor,
         sessionInterceptor,
+        connectionInterceptor,
       ]),
     ),
     provideRouter(routes, withComponentInputBinding()),

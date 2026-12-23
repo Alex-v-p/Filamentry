@@ -1,0 +1,58 @@
+<div class="grid gap-x-12 gap-y-5 sm:grid-cols-2">
+  @for (group of groups; track group.title) {
+    <section>
+      <h3 class="t3 mb-1">{{ group.title }}</h3>
+
+      <dl>
+        @for (row of group.rows; track row.label) {
+          <div class="row sp min-h-10">
+            <dt>{{ row.label }}</dt>
+
+            <dd class="row g4">
+              @for (key of row.keys; track key) {
+                @if (row.inOrder && !$first) {
+                  <span class="s m">then</span>
+                }
+
+                <kbd class="min-w-7 border-line-strong text-center leading-[26px] text-ink">
+                  {{ key }}
+                </kbd>
+              }
+            </dd>
+          </div>
+        }
+      </dl>
+    </section>
+  }
+</div>
+
+<hr class="rule" />
+
+<div class="row sp">
+  <div>
+    <p class="b">Use single-key shortcuts</p>
+
+    <p class="s m">Turn off if you use speech input. Saved in this browser.</p>
+  </div>
+
+  <button
+    type="button"
+    class="switch"
+    role="switch"
+    aria-label="Use single-key shortcuts"
+    [attr.aria-checked]="setting.enabled()"
+    (click)="setting.set(!setting.enabled())"
+  ></button>
+</div>
+
+<p class="s m" role="status">
+  @if (setting.enabled()) {
+    Shortcuts do nothing while you type in a field. After g you have 1 second for the next key.
+  } @else {
+    Single-key shortcuts are off.
+  }
+</p>
+
+<div class="ft flex justify-end pt-1.5">
+  <button type="button" class="btn pri" cdkFocusInitial (click)="surfaces.close()">Close</button>
+</div>

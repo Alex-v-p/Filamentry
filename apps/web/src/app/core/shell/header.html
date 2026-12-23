@@ -1,0 +1,72 @@
+<header class="bar">
+  <div [class]="compact() ? '!gap-4 !px-6' : ''">
+    <a class="mark" routerLink="/">
+      <app-brand-mark />
+
+      <span [class.sr]="compact()">Filamentry</span>
+    </a>
+
+    <nav class="nav" aria-label="Main">
+      @for (item of navigation; track item.path) {
+        <a
+          [routerLink]="item.path"
+          [attr.aria-current]="current() === item.destination ? 'page' : null"
+          (click)="toTop(item.destination)"
+        >
+          {{ item.label }}
+        </a>
+      }
+    </nav>
+
+    @if (compact()) {
+      <app-search-field class="flex-1" [short]="true" />
+    } @else {
+      <div class="grow"></div>
+
+      <app-search-field [class]="searching() ? 'w-[480px]' : 'w-[360px]'" />
+    }
+
+    <a
+      [routerLink]="status().link"
+      class="row g8 min-w-0"
+      [class]="compact() ? 'max-w-40' : 'max-w-[190px]'"
+      [attr.aria-label]="status().kind === 'loading' ? 'Printer' : null"
+    >
+      <app-icon [name]="status().icon" [class.text-warn]="status().kind === 'unknown'" />
+
+      @if (status().kind === 'loading') {
+        <span class="col g6">
+          <span class="skel h-[14px] w-[110px]"></span>
+
+          <span class="skel h-[13px] w-[84px]"></span>
+        </span>
+      } @else {
+        <span class="col min-w-0 leading-tight">
+          <span class="s b truncate" [class.text-warn]="status().kind === 'unknown'">
+            {{ status().title }}
+          </span>
+
+          @if (status().detail; as detail) {
+            <span class="s m truncate">{{ detail }}</span>
+          }
+        </span>
+      }
+    </a>
+
+    <div class="row g4">
+      <app-alerts-bell [count]="alerts()" />
+
+      <button
+        #menuButton
+        type="button"
+        class="btn quiet icon"
+        aria-label="Activity, settings and sign out"
+        aria-haspopup="menu"
+        [attr.aria-expanded]="menuOpen()"
+        (click)="openMenu()"
+      >
+        <app-icon name="menu" />
+      </button>
+    </div>
+  </div>
+</header>
