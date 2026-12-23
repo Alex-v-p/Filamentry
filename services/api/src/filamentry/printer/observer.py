@@ -168,8 +168,12 @@ class Observation:
                 logger.error("Printer %s: observing failed (%s)", spec.key, type(failure).__name__)
 
     def close(self) -> None:
+        """Hangs up on every printer. One that fails must not keep the others connected."""
         for key in list(self._connections):
-            self._disconnect(key)
+            try:
+                self._disconnect(key)
+            except Exception as failure:
+                logger.error("Printer %s: hanging up failed (%s)", key, type(failure).__name__)
 
     def _disconnect(self, key: str) -> None:
         connection = self._connections.pop(key, None)

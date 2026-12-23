@@ -149,8 +149,11 @@ class AttemptView(BaseModel):
     plate_id: UUID | None
     planned_run_id: UUID | None
     started_at: UtcInstant | None
+    # Last seen printing, only for an end that nobody saw: it lies between these two moments.
     ended_after: UtcInstant | None
+    # The end when it was seen (``end_seen``), otherwise the first report after it.
     ended_by: UtcInstant | None
+    end_seen: bool
     elapsed_s: Seconds | None
     # First seen part way: the times and elapsed are a minimum.
     joined_late: bool
@@ -211,6 +214,9 @@ class ContentCopies(BaseModel):
 
 class ContentsRequest(VersionRequest):
     contents: Annotated[list[ContentCopies], Field(max_length=MAX_CONTENTS)]
+    # The owner says that nothing else was on the plate. Without it, a plate that was only partly
+    # known stays that way.
+    is_everything: bool = False
 
 
 class UsageLineRequest(BaseModel):

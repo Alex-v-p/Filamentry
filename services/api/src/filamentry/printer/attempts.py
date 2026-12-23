@@ -16,7 +16,7 @@ from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundErr
 from filamentry.library import service as library
 from filamentry.printer import facts, matching, service
 from filamentry.printer.config import get_printer_settings
-from filamentry.printer.contents import contents_of, replace_contents
+from filamentry.printer.contents import contents_of, known_plate, replace_contents
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
 from filamentry.printer.models import Attempt
 from filamentry.printer.schemas import MAX_ELAPSED_S
@@ -159,24 +159,51 @@ def log(session: Session, actor: Actor, new: NewAttempt) -> Attempt:
     return attempt
 
 
-def edit_contents(
-    session: Session, actor: Actor, attempt_id: UUID, version: int, copies: dict[UUID, int]
-) -> Attempt:
-    attempt = for_edit(session, attempt_id, version)
-    known = library.revision_refs(session, list(copies))
+def _is_complete(
+    session: Session, attempt: Attempt, before: dict[UUID, int], copies: dict[UUID, int]
+) -> bool:
+    """Whether these copies are all that was on the plate, when the owner did not say so."""
+    if not copies:
+        # Nothing on the plate is "not set", except for a print that has nothing of the library.
+        match = matching.active_match(session, attempt.id)
 
-    if set(known) != set(copies):
+        return match is not None and match.method == matching.NOT_IN_LIBRARY
+
+    if attempt.contents_known:
+        return True
+
+    # Another number for a known part says nothing about the parts that are not known.
+    if before:
+        return False
+
+    plate = known_plate(session, attempt.plate_id)
+
+    return plate is None or not plate.unassigned_objects
+
+
+def edit_contents(
+    session: Session,
+    actor: Actor,
+    attempt_id: UUID,
+    version: int,
+    copies: dict[UUID, int],
+    *,
+    is_everything: bool = False,
+) -> Attempt:
+    """``is_everything``: the owner says that nothing else was on the plate."""
+    attempt = for_edit(session, attempt_id, version)
+    existing = library.revision_refs(session, list(copies))
+
+    if set(existing) != set(copies):
         raise InvalidInputError("One of these part versions does not exist.")
 
     before = {row.revision_id: row.copies for row in contents_of(session, attempt.id)}
+    known = (is_everything and bool(copies)) or _is_complete(session, attempt, before, copies)
 
-    # Nothing on the plate is not an answer: it is "not set", and stays unknown.
-    is_answer = bool(copies)
-
-    if before == copies and attempt.contents_known == is_answer:
+    if before == copies and attempt.contents_known == known:
         return attempt
 
-    replace_contents(session, attempt, copies, known=is_answer, keep_results=True)
+    replace_contents(session, attempt, copies, known=known, keep_results=True)
     attempt.updated_at = utc_now()
     facts.report_again(session, attempt)
     activity.record(

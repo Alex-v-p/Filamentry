@@ -57,7 +57,8 @@ def test_pause_and_gap_keep_one_attempt_until_the_printer_reports_the_end(
         look(10).observed_at,
         look(400).observed_at,
     )
-    assert attempt.elapsed_s == 400
+    # Nobody saw the end, so how long it took is not known.
+    assert attempt.elapsed_s is None
 
 
 def test_a_duration_is_not_made_up_after_a_long_gap(bench: Bench, others: Others) -> None:
@@ -116,12 +117,16 @@ def test_one_printer_in_trouble_does_not_stop_the_others(
     track = tracking.track
 
     def fail_for_broken(
-        session: Session, printer: Printer, observation: PrinterObservation
+        session: Session,
+        printer: Printer,
+        observation: PrinterObservation,
+        *,
+        had_contact: bool,
     ) -> Attempt | None:
         if printer.key == "broken":
             raise RuntimeError("synthetic")
 
-        return track(session, printer, observation)
+        return track(session, printer, observation, had_contact=had_contact)
 
     monkeypatch.setattr(tracking, "track", fail_for_broken)
     bench.loop.run(bench.factory)

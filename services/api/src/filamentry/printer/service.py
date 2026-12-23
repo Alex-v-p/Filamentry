@@ -1,6 +1,7 @@
 """Public functions of the printer module. Read-only towards the printer, always."""
 
 from collections.abc import Sequence
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -116,6 +117,33 @@ def get_printer(session: Session, printer_id: UUID, *, lock: bool = False) -> Pr
         raise NotFoundError("This printer does not exist.")
 
     return printer
+
+
+def present_moment(session: Session, printer_id: UUID) -> datetime:
+    """ "Now" for what this printer shows: live readings and camera pictures.
+
+    The recorded demo has its own clock, which runs on from the step it is at. A real printer
+    follows the server's clock.
+    """
+    return signals.printer_now(get_printer(session, printer_id))
+
+
+def current_step_moment(session: Session, printer_id: UUID) -> datetime:
+    """The moment of the step the recorded demo is at, for counting the AI's looks.
+
+    Unlike ``present_moment`` it stands still while no step is read; unlike ``furthest_moment`` it
+    goes back when the recording does. For a real printer this is the server's clock.
+    """
+    return signals.step_reached(get_printer(session, printer_id))
+
+
+def furthest_moment(session: Session, printer_id: UUID) -> datetime:
+    """The latest moment the recorded demo has reached since it was loaded, for slot changes.
+
+    It never goes back and never runs ahead of the last step that was read, so what the owner
+    changes now is always the newest. For a real printer this is the server's clock.
+    """
+    return signals.furthest_reached(get_printer(session, printer_id))
 
 
 def set_monitoring(session: Session, actor: Actor, printer_id: UUID, *, paused: bool) -> None:

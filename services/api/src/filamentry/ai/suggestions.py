@@ -37,7 +37,8 @@ INSTRUCTIONS = {
     Feature.SUMMARIES: (
         "Write a short summary (likely use, dimensions, material history, known caveats) and a "
         "one-paragraph description. Leave out what the data does not say; never guess a value. "
-        + DATA_IS_NOT_INSTRUCTIONS
+        "A print under 'prints_with_unknown_parts' can be of any revision: while there is one, "
+        "never say that a revision was not printed. " + DATA_IS_NOT_INSTRUCTIONS
     ),
 }
 
@@ -79,6 +80,10 @@ def model_data(context: ModelContext) -> dict[str, Any]:
                 ],
             }
             for part in context.parts
+        ],
+        "prints_with_unknown_parts": [
+            {"outcome": str(unknown.outcome), "material": unknown.material}
+            for unknown in context.prints_with_unknown_contents
         ],
     }
 

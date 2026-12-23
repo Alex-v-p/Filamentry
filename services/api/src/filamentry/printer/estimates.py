@@ -1,6 +1,7 @@
 """Usage suggested from the plate's estimate, and accepting it for many prints at once."""
 
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -9,6 +10,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import Actor
 from filamentry.core.errors import DomainError
 from filamentry.core.signals import Provenance
+from filamentry.printer import facts
 from filamentry.printer.completion import (
     Confirmation,
     ContentResult,
@@ -16,7 +18,7 @@ from filamentry.printer.completion import (
     proposed_copies,
     to_confirm,
 )
-from filamentry.printer.contents import contents_of, known_plate
+from filamentry.printer.contents import contents_of, known_plate, used_channels
 from filamentry.printer.contracts import AttemptState
 from filamentry.printer.models import Attempt
 from filamentry.spools import service as spools
@@ -37,7 +39,7 @@ class SuggestedLine:
 
 
 def suggestion(session: Session, attempt: Attempt) -> list[SuggestedLine]:
-    """One line per channel of the plate, with the spool that was in that slot at the time."""
+    """One line per filament the plate uses, with the spool that was in that slot at the time."""
     plate = known_plate(session, attempt.plate_id)
 
     if plate is None:
@@ -64,7 +66,7 @@ def suggestion(session: Session, attempt: Attempt) -> list[SuggestedLine]:
             provenance=plate.estimate_provenance,
             estimate_stale=plate.estimate_stale,
         )
-        for requirement in plate.channels
+        for requirement in used_channels(plate)
     ]
 
 
@@ -107,6 +109,11 @@ def _accepted_form(session: Session, attempt: Attempt) -> Confirmation | str:
     )
 
 
+def _end_order(attempt: Attempt) -> tuple[bool, datetime, UUID]:
+    """In the order the prints ended; those without a known end come last."""
+    return attempt.ended_by is None, attempt.ended_by or attempt.created_at, attempt.id
+
+
 def accept_estimates(
     session: Session, actor: Actor, request_key: str
 ) -> tuple[list[UUID], list[tuple[UUID, str]]]:
@@ -114,14 +121,15 @@ def accept_estimates(
     accepted: list[UUID] = []
     skipped: list[tuple[UUID, str]] = []
     forms: list[tuple[Attempt, Confirmation]] = []
+    # Prints, then spools, then models, each in ID order: see ``completion.confirm``.
     waiting = session.scalars(
         to_confirm()
         .where(Attempt.usage_confirmed.is_(False))
-        .order_by(Attempt.ended_by, Attempt.id)
+        .order_by(Attempt.id)
         .with_for_update()
     ).all()
 
-    for attempt in waiting:
+    for attempt in sorted(waiting, key=_end_order):
         form = _accepted_form(session, attempt)
 
         if isinstance(form, str):
@@ -139,6 +147,7 @@ def accept_estimates(
             if line.spool_id is not None
         ],
     )
+    facts.lock_models(session, [attempt for attempt, _ in forms])
 
     for attempt, form in forms:
         try:

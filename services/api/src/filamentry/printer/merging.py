@@ -11,7 +11,7 @@ from filamentry.activity.contracts import ActivityEvent, Actor
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError
 from filamentry.library import service as library
-from filamentry.printer import facts, matching
+from filamentry.printer import alerting, facts, matching
 from filamentry.printer.attempts import PHOTO_HOLDER, for_edit, get_attempt
 from filamentry.printer.contents import contents_of, replace_contents
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
@@ -163,8 +163,12 @@ def merge(
     session: Session, actor: Actor, attempt_id: UUID, other_id: UUID, version: int
 ) -> Attempt:
     """Makes one attempt of a hand-logged and an observed one. The confirmed one survives."""
+    # Prints, then spools, then models, each in ID order: see ``completion.confirm``.
+    for print_id in sorted({attempt_id, other_id}):
+        get_attempt(session, print_id, lock=True)
+
     attempt = for_edit(session, attempt_id, version)
-    other = get_attempt(session, other_id, lock=True)
+    other = get_attempt(session, other_id)
 
     if not _may_be_one_print(attempt, other):
         raise ConflictError("These two cannot be the same print.", code="cannot_merge")
@@ -213,6 +217,15 @@ def merge(
     if survivor.state != AttemptState.RUNNING:
         survivor.elapsed_s = elapsed_s
 
+    if run_id is not None and survivor.planned_run_id is None:
+        matching.link_run(session, survivor, run_id)
+
+    holds_filament = survivor.state != AttemptState.RUNNING and not survivor.usage_confirmed
+
+    if survivor.planned_run_id is not None and holds_filament:
+        spools.await_settlement(session, survivor.planned_run_id, matching.times_of(survivor))
+
+    facts.lock_models(session, [survivor, absorbed])
     unanswered = matching.active_match(session, survivor.id) is None
 
     if unanswered and match is not None and match.plate_id is not None:
@@ -229,20 +242,16 @@ def merge(
 
     _carry_contents(session, survivor, absorbed)
 
-    if run_id is not None and survivor.planned_run_id is None:
-        matching.link_run(session, survivor, run_id)
-
     survivor.updated_at = utc_now()
-
-    holds_filament = survivor.state != AttemptState.RUNNING and not survivor.usage_confirmed
-
-    if survivor.planned_run_id is not None and holds_filament:
-        spools.await_settlement(session, survivor.planned_run_id, matching.times_of(survivor))
-
     facts.take_back(session, absorbed)
 
     if reported or survivor.reported_to_library:
         facts.report(session, survivor)
+
+        # The owner already said how it ended, so the alerts of both records are answered.
+        if survivor.state != AttemptState.RUNNING:
+            alerting.print_result_noted(session, actor, survivor)
+            alerting.print_result_noted(session, actor, absorbed)
 
     activity.record(
         session,

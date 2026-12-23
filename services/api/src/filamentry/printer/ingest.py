@@ -110,7 +110,8 @@ def _apply_observation(
     printer.last_observed_at = observation.observed_at
     printer.clock_at = observation.observed_at
     printer.clock_wall_at = utc_now()
-    attempt = tracking.track(session, printer, observation)
+    had_contact = previous.get("status", {}).get("reported") == SignalState.FRESH
+    attempt = tracking.track(session, printer, observation, had_contact=had_contact)
 
     if attempt is not None:
         alerting.check_readings(session, printer, previous, observation, attempt, settings)
@@ -181,6 +182,10 @@ def _record_connection(printer: Printer, look: Look, settings: PrinterSettings) 
         return
 
     if look.error is None:
+        # "Not set up" or "code refused" is an answer of the provider, not a connection.
+        if look.observation is None or look.observation.status.state is not SignalState.FRESH:
+            return
+
         if printer.consecutive_failures:
             printer.reconnect_count += 1
 
