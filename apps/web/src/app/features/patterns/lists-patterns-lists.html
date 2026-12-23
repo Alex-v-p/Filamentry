@@ -1,0 +1,132 @@
+<h2 class="t2">P13: Lists and tables</h2>
+
+<app-pattern-cell
+  heading="1 to 3, 7. Table, sorting, selecting"
+  explains="The whole row lights up, only the name is the link. Below 900 px the table is a list. “Select” shows the tick boxes."
+>
+  <div class="col g12">
+    <app-list-toolbar label="Selected models" [selection]="selection">
+      <button bulkActions type="button" class="btn sm">Add to collection</button>
+      <button bulkActions type="button" class="btn sm">Add tag</button>
+      <button bulkActions type="button" class="btn sm">Archive</button>
+    </app-list-toolbar>
+
+    <app-data-table
+      caption="Models"
+      [columns]="columns"
+      [rows]="rows()"
+      [rowId]="id"
+      [rowName]="name"
+      [phoneLine]="phoneLine"
+      [sort]="sort()"
+      [selection]="selection"
+      [total]="212"
+      (sortChange)="sort.set($event)"
+      (selectAllFound)="selectAllFound()"
+    >
+      <ng-template appRowPicture let-model>
+        <span class="tile grid size-full place-items-center rounded-s">
+          <app-filament-dot [size]="28" [colour]="model.colour" />
+        </span>
+      </ng-template>
+    </app-data-table>
+  </div>
+</app-pattern-cell>
+
+<div class="grid items-start gap-x-8 gap-y-10 md:grid-cols-3">
+  <app-pattern-cell
+    heading="4. After an action on several"
+    explains="One toast for all. If some failed, they stay selected."
+  >
+    <app-note
+      kind="warn"
+      heading="5 of 6 models archived"
+      body="Fan guard was changed just now. It’s still selected."
+    >
+      <button noteAction type="button" class="btn sm">Try again</button>
+    </app-note>
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="5. Pages or “Show more”"
+    explains="Prints, activity and files: pages of 24. Library: “Show 24 more”."
+  >
+    <div class="col g24">
+      <app-pager noun="prints" [page]="2" [total]="212" />
+      <app-show-more noun="models" [shown]="24" [total]="61" />
+    </div>
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="6. Long names"
+    explains="Always wrap, never cut off with dots. After 8 tags comes “4 more”."
+  >
+    <div class="panel col g12 w-65 max-w-full px-5 py-4">
+      <p class="b" lang="nl">Kabeldoorvoerbeschermingshuls voor netwerkkabels</p>
+      <p class="s break-all">kabeldoorvoer_beschermingshuls_revisie_b_definitief.3mf</p>
+      <app-tag-list [tags]="manyTags" />
+    </div>
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="7. On a phone: rows become a list"
+    explains="Name first, then two values in words."
+  >
+    <div class="max-w-[343px]">
+      <app-data-table
+        caption="Models on a phone"
+        form="list"
+        [columns]="columns"
+        [rows]="rows()"
+        [rowId]="id"
+        [rowName]="name"
+        [phoneLine]="phoneLine"
+      >
+        <ng-template appRowPicture let-model>
+          <span class="tile grid size-full place-items-center rounded-s">
+            <app-filament-dot [size]="28" [colour]="model.colour" />
+          </span>
+        </ng-template>
+      </app-data-table>
+    </div>
+  </app-pattern-cell>
+
+  <app-pattern-cell heading="8. On a phone: selecting" explains="The bar sits above the tabs.">
+    <div class="col g12 max-w-[343px]">
+      <app-data-table
+        caption="Selecting on a phone"
+        form="list"
+        [columns]="columns"
+        [rows]="rows().slice(0, 3)"
+        [rowId]="id"
+        [rowName]="name"
+        [phoneLine]="phoneLine"
+        [selection]="phoneSelection"
+      />
+
+      @if (phoneSelection.selecting()) {
+        <app-selection-bar
+          label="Selected models on a phone"
+          form="phone"
+          [docked]="false"
+          [selection]="phoneSelection"
+        />
+      } @else {
+        <button type="button" class="btn sm" (click)="phoneSelection.start()">Select</button>
+      }
+    </div>
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="9. Sort and filter on a phone"
+    explains="Two buttons above the list. The number says how many filters are on."
+  >
+    <app-phone-list-tools
+      sortTitle="Last printed"
+      noun="models"
+      [filterCount]="2"
+      [found]="3"
+      [all]="13"
+    />
+  </app-pattern-cell>
+</div>
