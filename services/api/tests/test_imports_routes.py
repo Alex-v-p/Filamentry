@@ -17,15 +17,15 @@ from filamentry.imports.parsing.types import ParseRefused
 from tests.test_imports_support import (
     Importer,
     described,
-    fake_library,
     fake_reader,
     importer,
     into_model,
+    library_notes,
     plate,
     project,
 )
 
-__all__ = ["fake_library", "fake_reader", "importer"]
+__all__ = ["fake_reader", "importer", "library_notes"]
 
 pytestmark = pytest.mark.postgres
 
@@ -81,7 +81,7 @@ def test_parts_are_confirmed_and_corrected_over_http(
     plates = client.get(f"/api/v1/imports/models/{record.model_id}/plates").json()["plates"]
 
     assert answered.json()["question"] is None
-    assert linked.status_code == 200, linked.text
+    assert linked.status_code == 204, linked.text
     assert [p["unassigned_objects"] for p in plates] == [[], []]
     assert [p["contents"][0]["copies"] for p in plates] == [1, 2]
 

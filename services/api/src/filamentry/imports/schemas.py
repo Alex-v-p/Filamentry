@@ -157,8 +157,9 @@ class RevisionAnswerIn(VersionedAnswer):
 
 class PartChoiceIn(BaseModel):
     name: Name
-    quantity: Copies = 1
-    kind: PartKind = PartKind.NEEDED
+    # Left out: an existing part stays as it is, a new one is one needed copy.
+    quantity: Copies | None = None
+    kind: PartKind | None = None
     object_keys: list[str]
     existing_part_id: UUID | None = None
 
@@ -170,10 +171,6 @@ class PartsAnswerIn(VersionedAnswer):
 
 class ProjectPartsIn(BaseModel):
     parts: Annotated[list[PartChoiceIn], Field(min_length=1)]
-
-
-class LinkedOut(BaseModel):
-    notes: list[str]
 
 
 class ChannelIn(BaseModel):

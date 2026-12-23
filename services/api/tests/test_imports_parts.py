@@ -23,15 +23,15 @@ from tests.test_imports_support import (
     Importer,
     described,
     export,
-    fake_library,
     fake_reader,
     importer,
     into_model,
+    library_notes,
     plate,
     project,
 )
 
-__all__ = ["fake_library", "fake_reader", "importer"]
+__all__ = ["fake_reader", "importer", "library_notes"]
 
 pytestmark = pytest.mark.postgres
 
@@ -41,6 +41,10 @@ RAIL = ("rail", "shape-rail")
 
 def rails(prefix: str) -> dict[str, tuple[str, str | None]]:
     return {f"{prefix}*2": RAIL}
+
+
+CLIP = ("clip", "shape-clip")
+GAUGE = ("gauge", "shape-gauge")
 
 
 def kit(importer: Importer) -> Any:
@@ -82,6 +86,58 @@ def test_identical_objects_are_one_part_with_reasons_as_codes(importer: Importer
         {"code": "same_name", "count": 8},
     ]
     assert proposal["frame"]["quantity"] == 1
+
+
+def test_the_first_part_gets_the_confirmed_quantity_and_kind(
+    importer: Importer, session_factory: sessionmaker[Session], session: Session
+) -> None:
+    record = importer.one("clips.3mf", b"clips", described({"clip*4": CLIP, "gauge": GAUGE}))
+    choices = [
+        linking.PartChoice("Clip", 4, PartKind.NEEDED, ("clip",)),
+        linking.PartChoice("Gauge", 1, PartKind.TEST, ("gauge",)),
+    ]
+
+    with session_factory() as writer, writer.begin():
+        decisions.confirm_parts(writer, OWNER, record.id, record.version, choices)
+
+    found = parts_by_name(session, record.model_id)
+    assert {(p.name, p.quantity, p.kind) for p in found.values()} == {
+        ("Clip", 4, PartKind.NEEDED),
+        ("Gauge", 1, PartKind.TEST),
+    }
+
+
+def test_a_file_with_fewer_copies_leaves_the_quantity_of_a_part(
+    importer: Importer, session_factory: sessionmaker[Session], session: Session
+) -> None:
+    first = kit(importer)
+    confirm(session_factory, first)
+    later = importer.one(
+        "more.3mf",
+        b"more",
+        described({"rail*2": ("rail", "shape-rail"), "clip": CLIP}, shape="more"),
+        into_model(first.model_id),
+    )
+    proposal = {p["name"]: p for p in later.question["parts"]}
+
+    assert (proposal["rail"]["quantity"], proposal["clip"]["quantity"]) == (8, 1)
+
+    choices = [
+        linking.PartChoice(
+            "rail", None, None, ("rail",), UUID(proposal["rail"]["existing_part_id"])
+        ),
+        linking.PartChoice("clip", 2, None, ("clip",)),
+    ]
+
+    with session_factory() as writer, writer.begin():
+        decisions.confirm_parts(writer, OWNER, later.id, later.version, choices)
+
+    found = parts_by_name(session, first.model_id)
+    assert {name: part.quantity for name, part in found.items()} == {
+        "frame": 1,
+        "rail": 8,
+        "clip": 2,
+    }
 
 
 def test_one_name_with_two_shapes_is_two_parts_and_unsure(importer: Importer) -> None:

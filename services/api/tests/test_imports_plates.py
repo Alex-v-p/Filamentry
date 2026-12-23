@@ -23,17 +23,17 @@ from filamentry.imports.contracts import (
 from filamentry.library import service as library
 from filamentry.library.contracts import NewModel, NewPart, NewRevision, PartKind
 from tests.test_imports_support import (
-    FakeLibrary,
     Importer,
+    LibraryNotes,
     export,
-    fake_library,
     fake_reader,
     importer,
+    library_notes,
     plate,
     project,
 )
 
-__all__ = ["fake_library", "fake_reader", "importer"]
+__all__ = ["fake_reader", "importer", "library_notes"]
 
 pytestmark = pytest.mark.postgres
 
@@ -101,7 +101,7 @@ def enclosure(session: Session, fixtures: Path) -> tuple[UUID, dict[str, UUID]]:
 
 
 def test_the_enclosure_rail_is_on_four_plates_with_two_copies_each(
-    session: Session, handover_fixtures: Path, fake_library: FakeLibrary
+    session: Session, handover_fixtures: Path, library_notes: LibraryNotes
 ) -> None:
     model_id, revisions = enclosure(session, handover_fixtures)
 
@@ -115,7 +115,7 @@ def test_the_enclosure_rail_is_on_four_plates_with_two_copies_each(
 
 
 def test_creating_a_plate_again_with_the_same_source_key_changes_nothing(
-    session: Session, handover_fixtures: Path, fake_library: FakeLibrary
+    session: Session, handover_fixtures: Path, library_notes: LibraryNotes
 ) -> None:
     model_id, _revisions = enclosure(session, handover_fixtures)
     new = NewPlate(model_id, "Other", (), source_key="demo:enclosure:01")

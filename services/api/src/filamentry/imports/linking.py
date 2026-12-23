@@ -123,18 +123,19 @@ class PartChoice:
     """One part as the owner confirmed it."""
 
     name: str
-    quantity: int
-    kind: PartKind
+    # None leaves an existing part as it is; a new part then gets the usual one, needed copy.
+    quantity: int | None
+    kind: PartKind | None
     object_keys: tuple[str, ...]
     existing_part_id: UUID | None = None
 
 
 def apply_choices(
     session: Session, actor: Actor, project: SlicerProject, choices: Sequence[PartChoice]
-) -> list[str]:
+) -> None:
     """Creates or reuses the confirmed parts and links the project's objects to them.
 
-    Parts are only added or reused, never removed. Returns notes about what could not be stored.
+    Parts are only added, reused or given another quantity and kind, never removed.
     """
     existing = library.parts_of(session, project.model_id)
     by_id = {part.part_id: part for part in existing}
@@ -144,7 +145,6 @@ def apply_choices(
     recorded = _recorded_revisions(session, project, rows)
     added: dict[str, UUID] = {}
     linked: set[str] = set()
-    notes: list[str] = []
 
     if any(key not in rows for choice in choices for key in choice.object_keys):
         raise InvalidInputError("One of these objects is not in this project.")
@@ -158,10 +158,8 @@ def apply_choices(
         by_name[name.casefold()] = unnamed
         unnamed = None
 
-    # The unnamed first part can only stand for one needed copy, so such a choice takes it.
-    ordered = sorted(
-        choices, key=lambda choice: (choice.quantity != 1, choice.kind is not PartKind.NEEDED)
-    )
+    # A choice that points at the unnamed first part comes before new parts, which may take it.
+    ordered = sorted(choices, key=lambda choice: choice.existing_part_id is None)
 
     for choice in ordered:
         name = choice.name.casefold()
@@ -177,20 +175,31 @@ def apply_choices(
         elif name in added:
             revision_id = added[name]
         elif unnamed is not None:
-            library.rename_part(session, actor, unnamed.part_id, choice.name)
-            part = by_name[name] = unnamed
-
-            if choice.quantity != 1 or choice.kind is not PartKind.NEEDED:
-                notes.append(
-                    f"Set how many “{choice.name}” a model needs on the model's page; "
-                    "it could not be stored here."
-                )
-
-            unnamed = None
+            part = unnamed
         else:
-            new = NewPart(project.model_id, choice.name, choice.quantity, choice.kind)
+            new = NewPart(
+                project.model_id,
+                choice.name,
+                1 if choice.quantity is None else choice.quantity,
+                choice.kind or PartKind.NEEDED,
+            )
             part_id = library.add_part(session, actor, new)
             revision_id = added[name] = add_first_revision(session, actor, part_id)
+
+        if part is not None:
+            takes_unnamed = unnamed is not None and part.part_id == unnamed.part_id
+            library.update_part(
+                session,
+                actor,
+                part.part_id,
+                name=choice.name if takes_unnamed else None,
+                quantity=choice.quantity,
+                kind=choice.kind,
+            )
+
+            if takes_unnamed:
+                by_name[name] = part
+                unnamed = None
 
         for key in choice.object_keys:
             if part is not None:
@@ -202,8 +211,6 @@ def apply_choices(
             linked.add(key)
 
     _refresh_plates(session, project.id, linked)
-
-    return notes
 
 
 def _recorded_revisions(
@@ -281,9 +288,9 @@ def _refresh_plates(session: Session, project_id: UUID, changed_keys: set[str]) 
 
 def link_project(
     session: Session, actor: Actor, project: SlicerProject, choices: Sequence[PartChoice]
-) -> list[str]:
+) -> None:
     """Linking objects later, for what a first confirmation left unassigned."""
-    notes = apply_choices(session, actor, project, choices)
+    apply_choices(session, actor, project, choices)
     activity.record(
         session,
         ActivityEvent(
@@ -295,5 +302,3 @@ def link_project(
             summary=f"Linked objects of “{project.display_name}” to parts",
         ),
     )
-
-    return notes

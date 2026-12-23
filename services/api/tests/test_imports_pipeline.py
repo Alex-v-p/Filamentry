@@ -19,20 +19,20 @@ from filamentry.imports.models import ImportRecord, Slice, SlicerProject
 from filamentry.imports.parsing.types import ImportKind, ParsedFile, ParseRefused
 from filamentry.library import models as library_models
 from tests.test_imports_support import (
-    FakeLibrary,
     FakeReader,
     Importer,
+    LibraryNotes,
     channel,
     export,
-    fake_library,
     fake_reader,
     importer,
     into_model,
+    library_notes,
     plate,
     project,
 )
 
-__all__ = ["fake_library", "fake_reader", "importer"]
+__all__ = ["fake_reader", "importer", "library_notes"]
 
 pytestmark = pytest.mark.postgres
 
@@ -100,7 +100,7 @@ def test_a_total_that_disagrees_with_its_materials_is_kept_for_review(
 
 
 def test_an_unreadable_file_keeps_its_record_and_others_continue(
-    importer: Importer, fake_library: FakeLibrary, session: Session
+    importer: Importer, library_notes: LibraryNotes, session: Session
 ) -> None:
     broken, fine = importer.add(
         {
@@ -113,7 +113,7 @@ def test_an_unreadable_file_keeps_its_record_and_others_continue(
     assert importer.record(broken).reason == "This is not a 3MF file."
     assert importer.record(broken).model_id is not None
     assert importer.record(fine).status == ImportStatus.DONE
-    assert fake_library.problems == ["This is not a 3MF file."]
+    assert library_notes.problems == ["This is not a 3MF file."]
 
 
 def test_a_reader_that_crashes_is_given_up_after_two_tries(
@@ -339,14 +339,14 @@ def test_an_upload_target_must_exist(importer: Importer) -> None:
 
 
 def test_tags_are_suggested_by_rule_with_a_stable_proposal(
-    importer: Importer, fake_library: FakeLibrary
+    importer: Importer, library_notes: LibraryNotes
 ) -> None:
     two_colours = [channel("1"), channel("1", colour="#EEEEEE", number=2)]
     record = importer.one(
         "a.3mf", b"a", project(plate("1", grams="2", channels=two_colours), plate("2"))
     )
     importer.one("b.3mf", b"b", project(plate("1")), into_model(record.model_id))
-    first_run = {(s.tag, s.proposal_id) for s in fake_library.tags[:4]}
+    first_run = {(s.tag, s.proposal_id) for s in library_notes.tags[:4]}
 
     assert {tag for tag, _ in first_run} == {"small", "petg", "multi-colour", "multi-plate"}
-    assert first_run <= {(s.tag, s.proposal_id) for s in fake_library.tags[4:]}
+    assert first_run <= {(s.tag, s.proposal_id) for s in library_notes.tags[4:]}

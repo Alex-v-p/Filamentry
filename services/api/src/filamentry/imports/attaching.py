@@ -102,7 +102,7 @@ def attach(
         record.question = {
             "kind": QuestionKind.PARTS,
             "model_id": str(model_id),
-            "parts": parts.proposal(groups),
+            "parts": parts.proposal(session, model_id, groups),
         }
 
     _note_parts_not_in_file(session, record, parsed, model_id, groups)

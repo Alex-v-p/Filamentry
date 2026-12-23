@@ -34,7 +34,6 @@ from filamentry.imports.schemas import (
     EstimateOut,
     GroupModel,
     ImportOut,
-    LinkedOut,
     ModelPlatesOut,
     PartChoiceIn,
     PartsAnswerIn,
@@ -241,15 +240,15 @@ def _part_choices(parts: list[PartChoiceIn]) -> list[PartChoice]:
     ]
 
 
-@router.put("/projects/{project_id}/parts")
-def link_project_parts(session: SessionDep, project_id: UUID, change: ProjectPartsIn) -> LinkedOut:
+@router.put("/projects/{project_id}/parts", status_code=204)
+def link_project_parts(session: SessionDep, project_id: UUID, change: ProjectPartsIn) -> None:
     """Links objects to parts after the import, for what is still unassigned."""
     project = session.get(SlicerProject, project_id)
 
     if project is None:
         raise NotFoundError("This project does not exist.")
 
-    return LinkedOut(notes=link_project(session, OWNER, project, _part_choices(change.parts)))
+    link_project(session, OWNER, project, _part_choices(change.parts))
 
 
 def _channels(channels: list[ChannelIn]) -> tuple[ChannelRequirement, ...]:

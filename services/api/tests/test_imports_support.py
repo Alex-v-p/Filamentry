@@ -1,4 +1,4 @@
-"""Shared helpers for the imports tests: a fake reader and stand-ins for unfinished library calls.
+"""Shared helpers for the imports tests: a fake reader in front of the real library.
 
 Files are told apart by their bytes, so a test declares what the reader "finds" in each content.
 """
@@ -12,7 +12,6 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
@@ -31,18 +30,8 @@ from filamentry.imports.parsing.types import (
     ParsedPlateObject,
     ParseRefused,
 )
-from filamentry.library import models as library_models
 from filamentry.library import service as library
-from filamentry.library.contracts import (
-    FitResult,
-    ModelContext,
-    PartContext,
-    PartInfo,
-    PartKind,
-    RevisionContext,
-    RevisionRef,
-    TagSuggestion,
-)
+from filamentry.library.contracts import TagSuggestion
 
 
 def channel(
@@ -148,89 +137,36 @@ class FakeReader:
 
 
 @dataclass
-class FakeLibrary:
+class LibraryNotes:
     tags: list[TagSuggestion] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
     missing: dict[UUID, bool] = field(default_factory=dict)
 
 
-def _ref(session: Session, revision: library_models.Revision) -> RevisionRef:
-    return library.revision_refs(session, [revision.id])[revision.id]
-
-
-def _revisions(session: Session, part_id: UUID) -> list[library_models.Revision]:
-    return list(
-        session.scalars(
-            select(library_models.Revision)
-            .where(library_models.Revision.part_id == part_id)
-            .order_by(library_models.Revision.id)
-        )
-    )
-
-
-def _parts_of(session: Session, model_id: UUID) -> list[PartInfo]:
-    parts = session.scalars(
-        select(library_models.Part)
-        .where(library_models.Part.model_id == model_id)
-        .order_by(library_models.Part.position)
-    )
-    result = []
-
-    for part in parts:
-        revisions = _revisions(session, part.id)
-        # As in the library: a confirmed fit outranks a newer revision.
-        fitting = [r for r in revisions if r.fit == FitResult.FIT_CONFIRMED]
-        best = _ref(session, (fitting or revisions)[-1]) if revisions else None
-        result.append(
-            PartInfo(part.id, model_id, part.name, part.quantity, PartKind(part.kind), best)
-        )
-
-    return result
-
-
-def _model_context(session: Session, model_id: UUID) -> ModelContext:
-    model = session.get_one(library_models.Model, model_id)
-    parts = tuple(
-        PartContext(
-            part.part_id,
-            part.name,
-            part.quantity,
-            part.kind,
-            tuple(
-                RevisionContext(_ref(session, revision), None, (), (), ())
-                for revision in _revisions(session, part.part_id)
-            ),
-        )
-        for part in _parts_of(session, model_id)
-    )
-
-    return ModelContext(model_id, model.name, None, None, None, None, None, None, (), (), (), parts)
-
-
-def _rename_part(session: Session, actor: Any, part_id: UUID, name: str) -> None:
-    session.get_one(library_models.Part, part_id).name = name
-    session.flush()
-
-
 @pytest.fixture
-def fake_library(monkeypatch: pytest.MonkeyPatch) -> FakeLibrary:
-    fake = FakeLibrary()
-    replacements = {
-        "parts_of": _parts_of,
-        "model_context": _model_context,
-        "rename_part": _rename_part,
-        "record_geometry": lambda session, stored_file_id, facts: None,
-        "record_parse_problem": lambda session, stored_file_id, message: fake.problems.append(
-            message
-        ),
-        "suggest_tag": lambda session, suggestion: fake.tags.append(suggestion),
-        "mark_file_missing": lambda session, model_file_id, missing: fake.missing.update(
-            {model_file_id: missing}
-        ),
-    }
+def library_notes(monkeypatch: pytest.MonkeyPatch) -> LibraryNotes:
+    """The real library, which also notes what the imports module told it."""
+    fake = LibraryNotes()
+    suggest_tag = library.suggest_tag
+    record_parse_problem = library.record_parse_problem
+    mark_file_missing = library.mark_file_missing
 
-    for name, replacement in replacements.items():
-        monkeypatch.setattr(library, name, replacement)
+    def noted_tag(session: Session, suggestion: TagSuggestion) -> bool:
+        fake.tags.append(suggestion)
+
+        return suggest_tag(session, suggestion)
+
+    def noted_problem(session: Session, stored_file_id: UUID, message: str) -> None:
+        fake.problems.append(message)
+        record_parse_problem(session, stored_file_id, message)
+
+    def noted_missing(session: Session, model_file_id: UUID, missing: bool) -> None:
+        fake.missing[model_file_id] = missing
+        mark_file_missing(session, model_file_id, missing)
+
+    monkeypatch.setattr(library, "suggest_tag", noted_tag)
+    monkeypatch.setattr(library, "record_parse_problem", noted_problem)
+    monkeypatch.setattr(library, "mark_file_missing", noted_missing)
 
     return fake
 
@@ -299,7 +235,7 @@ class Importer:
 
 @pytest.fixture
 def importer(
-    session_factory: sessionmaker[Session], fake_reader: FakeReader, fake_library: FakeLibrary
+    session_factory: sessionmaker[Session], fake_reader: FakeReader, library_notes: LibraryNotes
 ) -> Importer:
     return Importer(session_factory, fake_reader)
 

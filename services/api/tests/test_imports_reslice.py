@@ -27,15 +27,15 @@ from tests.test_imports_support import (
     Importer,
     described,
     export,
-    fake_library,
     fake_reader,
     importer,
     into_model,
+    library_notes,
     plate,
     project,
 )
 
-__all__ = ["fake_library", "fake_reader", "importer"]
+__all__ = ["fake_reader", "importer", "library_notes"]
 
 pytestmark = pytest.mark.postgres
 

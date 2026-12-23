@@ -277,7 +277,6 @@ def confirm_parts(
         return record
 
     project = session.get_one(SlicerProject, record.project_id)
-    notes: list[str] = []
 
     if one_part:
         revision_id = parts.single_part_revision(session, actor, project.model_id)
@@ -290,10 +289,10 @@ def confirm_parts(
         if not choices:
             raise InvalidInputError("Name at least one part.")
 
-        notes = apply_choices(session, actor, project, choices)
+        apply_choices(session, actor, project, choices)
 
     record.question = None
-    record.reason = " ".join(notes) or None
+    record.reason = None
     _close(session, actor, record)
 
     return record

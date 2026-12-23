@@ -18,7 +18,7 @@ from filamentry.imports.models import ProjectObject, SlicerProject
 from filamentry.imports.objects import SeenObject
 from filamentry.imports.values import normalised_name, object_stem
 from filamentry.library import service as library
-from filamentry.library.contracts import NewRevision, PartInfo
+from filamentry.library.contracts import NewRevision, PartInfo, PartKind
 
 
 class Confidence(StrEnum):
@@ -251,13 +251,23 @@ def _matched(
     )
 
 
-def proposal(groups: Sequence[ObjectGroup]) -> list[dict[str, Any]]:
-    """The proposal as it is stored with the question."""
+def proposal(
+    session: Session, model_id: UUID, groups: Sequence[ObjectGroup]
+) -> list[dict[str, Any]]:
+    """The proposal as it is stored with the question.
+
+    A part the model already has keeps its quantity and kind: a file can hold only a few of them.
+    """
+    existing = {part.part_id: part for part in library.parts_of(session, model_id) if part.name}
+    known = [
+        existing.get(group.existing_part_id) if group.existing_part_id else None for group in groups
+    ]
+
     return [
         {
             "name": group.name,
-            "quantity": group.copies,
-            "kind": "needed",
+            "quantity": part.quantity if part else group.copies,
+            "kind": part.kind if part else PartKind.NEEDED,
             "object_keys": list(group.object_keys),
             "object_names": list(group.object_names),
             "existing_part_id": str(group.existing_part_id) if group.existing_part_id else None,
@@ -265,7 +275,7 @@ def proposal(groups: Sequence[ObjectGroup]) -> list[dict[str, Any]]:
             "confidence": group.confidence,
             "reasons": [{"code": reason.code, "count": reason.count} for reason in group.reasons],
         }
-        for group in groups
+        for group, part in zip(groups, known, strict=True)
     ]
 
 

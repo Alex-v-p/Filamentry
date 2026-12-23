@@ -15,16 +15,16 @@ from filamentry.imports.watched_files import ScanSummary
 from filamentry.library import models as library_models
 from filamentry.library import service as library
 from tests.test_imports_support import (
-    FakeLibrary,
     Importer,
-    fake_library,
+    LibraryNotes,
     fake_reader,
     importer,
+    library_notes,
     plate,
     project,
 )
 
-__all__ = ["fake_library", "fake_reader", "importer"]
+__all__ = ["fake_reader", "importer", "library_notes"]
 
 pytestmark = pytest.mark.postgres
 
@@ -118,7 +118,7 @@ def test_a_file_still_being_copied_is_imported_once_when_complete(
 
 @pytest.mark.parametrize("how", ["emptied", "gone"])
 def test_a_folder_that_looks_gone_changes_nothing(
-    folder: Folder, fake_library: FakeLibrary, how: str
+    folder: Folder, library_notes: LibraryNotes, how: str
 ) -> None:
     path = folder.write("a.3mf", b"a")
     folder.settle()
@@ -133,11 +133,11 @@ def test_a_folder_that_looks_gone_changes_nothing(
         summary = folder.scan()
 
     assert not summary.available
-    assert fake_library.missing == {}
+    assert library_notes.missing == {}
 
 
 def test_a_renamed_file_stays_the_same_model_and_a_changed_one_keeps_the_old_bytes(
-    folder: Folder, fake_library: FakeLibrary, session_factory: sessionmaker[Session]
+    folder: Folder, library_notes: LibraryNotes, session_factory: sessionmaker[Session]
 ) -> None:
     path = folder.write("a.3mf", b"a")
     folder.write("keep.3mf", b"keep", shape="keep")
@@ -150,7 +150,7 @@ def test_a_renamed_file_stays_the_same_model_and_a_changed_one_keeps_the_old_byt
 
     assert count(session_factory, library_models.Model) == 2
     assert count(session_factory, ImportRecord) == 2
-    assert not any(fake_library.missing.values())
+    assert not any(library_notes.missing.values())
 
     folder.write("renamed.3mf", b"changed", shape="shape-9")
     folder.settle()
@@ -165,7 +165,7 @@ def test_a_renamed_file_stays_the_same_model_and_a_changed_one_keeps_the_old_byt
 
 
 def test_a_deleted_file_is_marked_missing_and_keeps_its_plates(
-    folder: Folder, fake_library: FakeLibrary, session_factory: sessionmaker[Session]
+    folder: Folder, library_notes: LibraryNotes, session_factory: sessionmaker[Session]
 ) -> None:
     path = folder.write("a.3mf", b"a")
     folder.write("keep.3mf", b"keep", shape="keep")
@@ -175,7 +175,7 @@ def test_a_deleted_file_is_marked_missing_and_keeps_its_plates(
     path.unlink()
     folder.settle()
 
-    assert list(fake_library.missing.values()) == [True]
+    assert list(library_notes.missing.values()) == [True]
 
     with session_factory() as session:
         gone = session.scalars(select(WatchedFile).where(WatchedFile.path == "a.3mf")).one()
