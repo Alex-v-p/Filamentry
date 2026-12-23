@@ -1,5 +1,7 @@
 import { effect, inject, untracked } from '@angular/core';
-import { ActivatedRouteSnapshot, Router } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRouteSnapshot, NavigationEnd, Router } from '@angular/router';
+import { filter } from 'rxjs';
 
 import { requireSignedIn, signInUrl } from './guards';
 import { SETUP_PATH } from './return-url';
@@ -14,24 +16,37 @@ export function redirectWhenSessionEnds(): void {
   const store = inject(SessionStore);
   const router = inject(Router);
 
-  effect(() => {
+  const leaveIfSessionEnded = () => {
     const state = store.state();
 
     if (state !== 'signed_out' && state !== 'setup_required') {
       return;
     }
 
-    untracked(() => {
-      // Before and during a first navigation no page is open yet, and the guard decides.
-      if (!isProtected(router.routerState.snapshot.root)) {
-        return;
-      }
+    // Before and during a first navigation no page is open yet, and the guard decides.
+    if (!isProtected(router.routerState.snapshot.root)) {
+      return;
+    }
 
-      const target = state === 'signed_out' ? signInUrl(router, router.url) : SETUP_PATH;
+    const target = state === 'signed_out' ? signInUrl(router, router.url) : SETUP_PATH;
 
-      void router.navigateByUrl(target);
-    });
+    void router.navigateByUrl(target);
+  };
+
+  effect(() => {
+    // Only the session state should run this again, not what the check itself reads.
+    store.state();
+    untracked(leaveIfSessionEnded);
   });
+
+  // The answer can arrive after the guard let a page through and before that page is open, for
+  // example while its lazy component is still loading.
+  router.events
+    .pipe(
+      filter((event) => event instanceof NavigationEnd),
+      takeUntilDestroyed(),
+    )
+    .subscribe(leaveIfSessionEnded);
 }
 
 function isProtected(route: ActivatedRouteSnapshot): boolean {

@@ -25,7 +25,14 @@ function sessionInfo(state: SessionState): SessionInfo {
   };
 }
 
+/** A lazy page that opens only when the test says so. */
+let openSlowPage: () => void;
+
 function setup() {
+  const slowPage = new Promise<typeof Empty>((resolve) => {
+    openSlowPage = () => resolve(Empty);
+  });
+
   TestBed.configureTestingModule({
     providers: [
       provideHttpClient(withInterceptors([sessionInterceptor])),
@@ -33,6 +40,7 @@ function setup() {
       provideRouter([
         { path: '', component: Empty, canActivate: [requireSignedIn] },
         { path: 'models/:id', component: Empty, canActivate: [requireSignedIn] },
+        { path: 'slow', loadComponent: () => slowPage, canActivate: [requireSignedIn] },
         { path: 'sign-in', component: Empty, canActivate: [requireSignedOut] },
         { path: 'setup', component: Empty, canActivate: [requireSetup] },
       ]),
@@ -207,6 +215,28 @@ describe('SessionStore', () => {
     http.expectOne('/api/v1/auth/session').flush(sessionInfo('signed_out'));
 
     await vi.waitFor(() => expect(router.url).toBe('/sign-in?returnTo=%2Fmodels%2F7'));
+  });
+
+  it('leaves a lazy page that opens after the server said signed out', async () => {
+    const { store, http, router } = setup();
+
+    TestBed.runInInjectionContext(redirectWhenSessionEnds);
+
+    const navigation = router.navigateByUrl('/slow');
+
+    await vi.waitFor(() =>
+      http.expectOne('/api/v1/auth/session').error(new ProgressEvent('error')),
+    );
+
+    const retry = store.load();
+
+    http.expectOne('/api/v1/auth/session').flush(sessionInfo('signed_out'));
+    await retry;
+    TestBed.tick();
+    openSlowPage();
+    await navigation;
+
+    await vi.waitFor(() => expect(router.url).toBe('/sign-in?returnTo=%2Fslow'));
   });
 
   it('keeps the old session and reports why when signing in fails', async () => {

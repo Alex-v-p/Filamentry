@@ -42,11 +42,12 @@ export const serverTimeInterceptor: HttpInterceptorFn = (request, next) => {
   }
 
   const clock = inject(ServerClock);
+  const sentAtMs = Date.now();
 
   return next(request).pipe(
     tap((event) => {
       if (event instanceof HttpResponse) {
-        clock.observe(event.headers.get('Date'));
+        clock.observe(event.headers.get('Date'), sentAtMs);
       }
     }),
   );
