@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 
 from filamentry.core.signals import Provenance
 from filamentry.spools.contracts import ReservationLine
-from filamentry.spools.models import ReservationRow
+from filamentry.spools.history_text import HeldFilament
+from filamentry.spools.models import ReservationRow, Spool
 
 
 def lock_runs(session: Session, planned_run_ids: Iterable[UUID]) -> None:
@@ -42,3 +43,23 @@ def to_line(row: ReservationRow) -> ReservationLine:
         estimate_provenance=Provenance(row.estimate_provenance),
         label=row.label,
     )
+
+
+def held_filament(session: Session, rows: Iterable[ReservationRow]) -> list[HeldFilament]:
+    """The reservations as the history names them."""
+    found = list(rows)
+    spool_ids = {row.spool_id for row in found}
+    spools = {
+        spool.id: spool for spool in session.scalars(select(Spool).where(Spool.id.in_(spool_ids)))
+    }
+
+    return [
+        HeldFilament(
+            planned_run_id=row.planned_run_id,
+            label=row.label,
+            spool=spools[row.spool_id],
+            channel=row.channel,
+            grams=row.reserved_g,
+        )
+        for row in found
+    ]

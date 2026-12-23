@@ -94,9 +94,11 @@ def end(session: Session, token: str) -> bool:
 
 
 def end_all(session: Session) -> int:
-    ended = session.execute(delete(SignInSession).returning(SignInSession.id)).all()
+    """Returns how many were still live. Expired ones stay stored until the clean-up job ran."""
+    now = utc_now()
+    expiries = session.scalars(delete(SignInSession).returning(SignInSession.expires_at)).all()
 
-    return len(ended)
+    return sum(expires_at > now for expires_at in expiries)
 
 
 def delete_expired(session: Session) -> None:

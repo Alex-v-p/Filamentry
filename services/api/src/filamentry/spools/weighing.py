@@ -9,9 +9,10 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.activity.contracts import ActivityEvent, Actor, UndoRule
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
+from filamentry.spools import history, history_text
 from filamentry.spools.administration import NewReading, ReadingResult
 from filamentry.spools.balance import ZERO, Balance, calculate_balance
 from filamentry.spools.inputs import grams_change, grams_text, not_negative_grams, past_instant
@@ -68,18 +69,41 @@ def record_reading(
     spool = lock_spool(session, spool_id)
     refuse_retired(spool)
     before = load_book(session, spool_id)
+    tare_before = current_tares(session, [spool_id]).get(spool_id)
     reading = save_reading(session, spool, new)
     result = _result(session, before, reading, weigh_in_id=reading.id)
 
-    measured = reading.gross_g is not None
-    how = "Weighed" if measured else "Estimated"
-    difference = ""
+    _record_event(session, actor, spool, reading, result, tare_before)
 
-    if not result.is_latest:
-        difference = " A newer reading exists, so the balance stays the same."
-    elif result.delta_g is not None and result.delta_g != 0:
-        direction = "more" if result.delta_g > 0 else "less"
-        difference = f" That is {grams_text(abs(result.delta_g))} {direction} than expected."
+    return result
+
+
+def _record_event(
+    session: Session,
+    actor: Actor,
+    spool: Spool,
+    reading: WeighIn,
+    result: ReadingResult,
+    tare_before: Tare | None,
+) -> None:
+    measured = reading.gross_g is not None
+
+    if measured:
+        words = history_text.spool_weighed(actor, spool, reading, result)
+    else:
+        words = history_text.amount_estimated(actor, spool, reading, result)
+
+    changes = {"net_g": grams_change(result.previous_net_g, result.net_g)}
+    anchor = history.anchor(spool.id)
+    ends_undo: dict[str, str] = {}
+
+    if result.is_latest:
+        ends_undo[anchor] = history.NEWER_AMOUNT
+
+    if reading.tare is not None and reading.tare is not tare_before:
+        previous_tare_g = None if tare_before is None else tare_before.tare_g
+        changes["tare_g"] = grams_change(previous_tare_g, reading.tare.tare_g)
+        ends_undo |= history.changed(history.empty_weight(spool.id))
 
     activity.record(
         session,
@@ -89,12 +113,17 @@ def record_reading(
             target_type="spool",
             target_id=spool.id,
             target_label=spool.label,
-            summary=f"{how} {spool.label}: {grams_text(result.reading_net_g)} left.{difference}",
-            changes={"net_g": grams_change(result.previous_net_g, result.net_g)},
+            sentence=words.sentence,
+            detail=words.detail,
+            items=words.items,
+            changes=changes,
+            facts={"weigh_in_id": str(reading.id), "measured_at": reading.measured_at.isoformat()},
+            undo=history.while_unchanged(anchor)
+            if result.is_latest
+            else UndoRule(possible=False, reason=history.NEWER_AMOUNT),
+            ends_undo=ends_undo,
         ),
     )
-
-    return result
 
 
 def save_reading(session: Session, spool: Spool, new: NewReading) -> WeighIn:

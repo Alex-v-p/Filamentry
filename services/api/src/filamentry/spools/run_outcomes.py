@@ -9,12 +9,13 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import APP, ActivityEvent
+from filamentry.activity.contracts import APP, ActivityEvent, LinkedItem, Wording
 from filamentry.core.clock import utc_now
+from filamentry.spools import history_text
 from filamentry.spools.balance import ACTIVE_STATES, is_already_weighed
 from filamentry.spools.contracts import AttemptTimes, ReservationState
 from filamentry.spools.models import ReservationRow, SettlementLine, WeighIn
-from filamentry.spools.reservation_rows import lock_runs, rows_of_runs
+from filamentry.spools.reservation_rows import held_filament, lock_runs, rows_of_runs
 from filamentry.spools.stock import (
     SpoolBook,
     load_books,
@@ -48,7 +49,7 @@ def await_settlement(session: Session, planned_run_id: UUID, times: AttemptTimes
     if not outdated:
         return
 
-    newly_ended = any(row.state == ReservationState.HELD for row in outdated)
+    newly_ended = [row for row in outdated if row.state == ReservationState.HELD]
     lock_spools(session, {row.spool_id for row in outdated})
 
     for row in outdated:
@@ -56,11 +57,14 @@ def await_settlement(session: Session, planned_run_id: UUID, times: AttemptTimes
     mark_stock_changed(session, {row.spool_id for row in outdated})
 
     if newly_ended:
+        words = history_text.filament_kept(APP, held_filament(session, newly_ended))
         _record_run_event(
             session,
             "reservation.awaiting_usage",
-            planned_run_id,
-            f"{rows[0].label} ended. Its filament stays reserved until the usage is confirmed.",
+            newly_ended,
+            sentence=words.sentence,
+            detail=words.detail,
+            items=words.items,
         )
 
 
@@ -78,13 +82,20 @@ def spools_of_run(session: Session, planned_run_id: UUID) -> set[UUID]:
     return {row.spool_id for row in rows_of_runs(session, [planned_run_id])}
 
 
-def close_reservations(session: Session, planned_run_id: UUID, usage: ConfirmedUsage) -> set[UUID]:
-    """Brings the run's reservations in line with the confirmed usage; returns changed spools.
+def open_reservations(session: Session, planned_run_id: UUID) -> list[ReservationRow]:
+    """Those that still keep filament. After a settlement: because what it used is unknown."""
+    return [row for row in rows_of_runs(session, [planned_run_id]) if row.state in ACTIVE_STATES]
+
+
+def close_reservations(
+    session: Session, planned_run_id: UUID, usage: ConfirmedUsage
+) -> list[ReservationRow]:
+    """Brings the run's reservations in line with the confirmed usage; returns the changed ones.
 
     Requires the locks on the run and its spools. Also used for a correction, which can reopen a
     reservation when an amount turns out to be unknown after all.
     """
-    changed: set[UUID] = set()
+    changed: list[ReservationRow] = []
     reopened: set[UUID] = set()
 
     for row in rows_of_runs(session, [planned_run_id]):
@@ -108,7 +119,7 @@ def close_reservations(session: Session, planned_run_id: UUID, usage: ConfirmedU
             row.closed_by_attempt_id = usage.attempt_id
             # A correction can change how it was closed, not since when.
             row.closed_at = row.closed_at or utc_now()
-        changed.add(row.spool_id)
+        changed.append(row)
 
     session.flush()
     reopened_books = load_books(session, reopened)
@@ -139,7 +150,9 @@ def _state_after(row: ReservationRow, lines: Sequence[SettlementLine]) -> Reserv
     return ReservationState.RELEASED
 
 
-def restore_reservations(session: Session, planned_run_id: UUID, attempt_id: UUID) -> set[UUID]:
+def restore_reservations(
+    session: Session, planned_run_id: UUID, attempt_id: UUID
+) -> list[ReservationRow]:
     """The attempt was not this run after all, so the run still has to be printed.
 
     Requires the locks on the run, its attempt and its spools. Raises ConflictError
@@ -149,7 +162,7 @@ def restore_reservations(session: Session, planned_run_id: UUID, attempt_id: UUI
     """
     books_before = load_books(session, spools_of_run(session, planned_run_id))
     freed_at = _freed_at(session, rows_of_runs(session, [planned_run_id]))
-    restored: set[UUID] = set()
+    restored: list[ReservationRow] = []
 
     for row in rows_of_runs(session, [planned_run_id]):
         is_waiting = row.state == ReservationState.AWAITING_SETTLEMENT
@@ -161,12 +174,12 @@ def restore_reservations(session: Session, planned_run_id: UUID, attempt_id: UUI
             row.ended_by = None
             row.closed_by_attempt_id = None
             row.closed_at = None
-            restored.add(row.spool_id)
+            restored.append(row)
 
     session.flush()
     more_reserved = {
         spool_id: book
-        for spool_id, book in load_books(session, restored).items()
+        for spool_id, book in load_books(session, {row.spool_id for row in restored}).items()
         if book.balance.reserved_g > books_before[spool_id].balance.reserved_g
     }
 
@@ -221,33 +234,58 @@ def _is_promised_since(book: SpoolBook, planned_run_id: UUID, freed_at: datetime
     )
 
 
-def record_run_closed(session: Session, planned_run_id: UUID) -> None:
+def record_run_closed(
+    session: Session, changed: Sequence[ReservationRow], attempt_id: UUID
+) -> None:
+    ended = [row for row in changed if row.state not in ACTIVE_STATES]
+    kept = [row for row in changed if row.state in ACTIVE_STATES]
+    words = history_text.reservation_closed(
+        APP, held_filament(session, ended), held_filament(session, kept), attempt_id
+    )
     _record_run_event(
         session,
         "reservation.closed",
-        planned_run_id,
-        "Matched a confirmed print to this planned print and closed its reservation.",
+        changed,
+        sentence=words.sentence,
+        detail=words.detail,
+        items=words.items,
     )
 
 
-def record_run_restored(session: Session, planned_run_id: UUID) -> None:
+def record_run_restored(
+    session: Session, restored: Sequence[ReservationRow], attempt_id: UUID
+) -> None:
+    words = history_text.reservation_restored(APP, held_filament(session, restored), attempt_id)
     _record_run_event(
         session,
         "reservation.restored",
-        planned_run_id,
-        "Undid the match with a print and reserved the filament of this planned print again.",
+        restored,
+        sentence=words.sentence,
+        detail=words.detail,
+        items=words.items,
     )
 
 
-def _record_run_event(session: Session, action: str, planned_run_id: UUID, summary: str) -> None:
+def _record_run_event(
+    session: Session,
+    action: str,
+    rows: Sequence[ReservationRow],
+    *,
+    sentence: Wording,
+    detail: Wording | None,
+    items: tuple[LinkedItem, ...],
+) -> None:
     activity.record(
         session,
         ActivityEvent(
             actor=APP,
             action=action,
             target_type="planned_run",
-            target_id=planned_run_id,
-            summary=summary,
+            target_id=rows[0].planned_run_id,
+            target_label=rows[0].label,
+            sentence=sentence,
+            detail=detail,
+            items=items,
         ),
     )
 

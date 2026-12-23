@@ -1,6 +1,5 @@
 """Promising filament to planned runs, and taking it back while nothing has been printed."""
 
-from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from decimal import Decimal
 from uuid import UUID
@@ -8,13 +7,15 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.activity.contracts import ActivityEvent, Actor, LinkedItem
 from filamentry.core.errors import ConflictError, InvalidInputError
+from filamentry.spools import history_text
 from filamentry.spools.balance import ZERO
 from filamentry.spools.contracts import Reservation, ReservationLine, ReservationState
-from filamentry.spools.inputs import grams_change, grams_text, not_negative_grams
+from filamentry.spools.history_text import HeldFilament
+from filamentry.spools.inputs import grams_change, not_negative_grams
 from filamentry.spools.models import ReservationRow, Spool
-from filamentry.spools.reservation_rows import lock_runs, rows_of_runs, to_line
+from filamentry.spools.reservation_rows import held_filament, lock_runs, rows_of_runs, to_line
 from filamentry.spools.stock import (
     load_books,
     lock_spools,
@@ -50,6 +51,7 @@ def replace_reservations(
     release_runs: Sequence[UUID],
     reserve: Sequence[ReservationLine],
     expected_revisions: Mapping[UUID, int] | None = None,
+    models: Sequence[LinkedItem] = (),
 ) -> None:
     """Releases and reserves in one step: everything succeeds, or nothing changes.
 
@@ -62,11 +64,13 @@ def replace_reservations(
     spool would be over-allocated. Only ``held`` reservations can be released here. A line that is
     already held exactly like this stays as it is, so repeating the call without revisions changes
     nothing.
+
+    ``models`` are what the plates belong to, for the history: "six plates of NAS enclosure".
     """
     _check_lines(reserve)
 
     with session.begin_nested():
-        _replace(session, actor, release_runs, reserve, expected_revisions or {})
+        _replace(session, actor, release_runs, reserve, expected_revisions or {}, models)
 
 
 def _replace(
@@ -75,6 +79,7 @@ def _replace(
     release_runs: Sequence[UUID],
     reserve: Sequence[ReservationLine],
     expected_revisions: Mapping[UUID, int],
+    models: Sequence[LinkedItem],
 ) -> None:
     reserved_runs = {line.planned_run_id for line in reserve}
     lock_runs(session, {*release_runs, *reserved_runs})
@@ -115,28 +120,23 @@ def _replace(
     for line in reserve:
         refuse_retired(spools[line.spool_id])
 
+    before = held_filament(session, [*to_release, *(held[key] for key in kept)])
+
     for row in to_release:
         row.state = ReservationState.RELEASED
     # The old lines must be out of the unique index before the new ones go in.
     session.flush()
-    session.add_all(_new_row(line) for line in to_reserve)
+    added = [_new_row(line) for line in to_reserve]
+    session.add_all(added)
     session.flush()
 
     reserved_spools = {line.spool_id for line in reserve}
     refuse_over_allocation(load_books(session, reserved_spools))
 
-    released_g = _total_per_spool((row.spool_id, row.reserved_g) for row in to_release)
-    reserved_g = _total_per_spool((line.spool_id, line.reserved_g) for line in to_reserve)
-    mark_stock_changed(session, {*released_g, *reserved_g})
+    mark_stock_changed(session, {row.spool_id for row in [*to_release, *added]})
 
-    for spool_id in sorted({*released_g, *reserved_g}, key=lambda spool_id: spools[spool_id].code):
-        _record_change(
-            session,
-            actor,
-            spools[spool_id],
-            released_g.get(spool_id, ZERO),
-            reserved_g.get(spool_id, ZERO),
-        )
+    after = held_filament(session, [*added, *(held[key] for key in kept)])
+    _record_change(session, actor, before, after, models)
 
 
 def _check_lines(lines: Sequence[ReservationLine]) -> None:
@@ -184,42 +184,40 @@ def _refuse_changed_stock(spools: Mapping[UUID, Spool], expected: Mapping[UUID, 
         )
 
 
-def _total_per_spool(amounts: Iterable[tuple[UUID, Decimal]]) -> dict[UUID, Decimal]:
-    totals: dict[UUID, Decimal] = defaultdict(Decimal)
-
-    for spool_id, grams in amounts:
-        totals[spool_id] += grams
-
-    return dict(totals)
-
-
 def _record_change(
-    session: Session, actor: Actor, spool: Spool, released_g: Decimal, reserved_g: Decimal
+    session: Session,
+    actor: Actor,
+    before: Sequence[HeldFilament],
+    after: Sequence[HeldFilament],
+    models: Sequence[LinkedItem],
 ) -> None:
-    """One event per spool and direction, so a spool's history shows both."""
-    for action, verb, grams in (
-        ("reservation.released", "Released", released_g),
-        ("reservation.created", "Reserved", reserved_g),
-    ):
-        if grams == 0:
-            continue
+    """One entry for the whole step; each spool shows its own part of it."""
+    if not after:
+        action = "reservation.released"
+    elif not before:
+        action = "reservation.created"
+    else:
+        action = "reservation.changed"
 
-        activity.record(
-            session,
-            ActivityEvent(
-                actor=actor,
-                action=action,
-                target_type="spool",
-                target_id=spool.id,
-                target_label=spool.label,
-                summary=f"{verb} {grams_text(grams)} on {spool.label}.",
-                changes={
-                    "reserved_g": grams_change(grams, None)
-                    if action == "reservation.released"
-                    else grams_change(None, grams)
-                },
-            ),
-        )
+    words = history_text.reservations_changed(actor, before, after, models)
+    activity.record(
+        session,
+        ActivityEvent(
+            actor=actor,
+            action=action,
+            target_type="reservation",
+            target_id=None,
+            sentence=words.sentence,
+            detail=words.detail,
+            items=words.items,
+            changes={"reserved_g": grams_change(_total(before), _total(after))},
+        ),
+    )
+
+
+def _total(held: Sequence[HeldFilament]) -> Decimal | None:
+    """None: these planned prints had, or have, no reservation."""
+    return sum((one.grams for one in held), ZERO) if held else None
 
 
 type _Key = tuple[UUID, UUID, int | None]

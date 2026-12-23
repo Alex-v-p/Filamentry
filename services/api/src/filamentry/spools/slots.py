@@ -1,6 +1,6 @@
 """Which spool is in which slot, as the owner says it. Never derived from a printer report."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from uuid import UUID
 
@@ -8,9 +8,11 @@ from sqlalchemy import ColumnElement, and_, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.activity.contracts import ActivityEvent, Actor, LinkedItem, Wording
+from filamentry.activity.sentences import change as value_change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
+from filamentry.spools import history, history_text
 from filamentry.spools.contracts import (
     AttemptToReview,
     SlotAssignment,
@@ -18,6 +20,8 @@ from filamentry.spools.contracts import (
     SlotChangeResult,
     SlotKind,
 )
+from filamentry.spools.history_format import slot_name, spool_item
+from filamentry.spools.history_text import SlotContent, SlotMove
 from filamentry.spools.inputs import past_instant
 from filamentry.spools.models import AttemptUsage, SettlementLine, SlotInterval, Spool
 from filamentry.spools.stock import lock_spool, refuse_retired
@@ -92,6 +96,8 @@ def assign_slot(session: Session, actor: Actor, change: SlotChange) -> SlotChang
     wrong_intervals = [row for row in later_here if row.spool_id != change.spool_id] + elsewhere
     attempts_to_review = _charged_during(session, wrong_intervals, since, change.channel)
 
+    open_elsewhere = {row.id for row in elsewhere if row.loaded_until is None}
+
     _end_intervals([*later_here, *elsewhere], since, now)
     session.flush()
 
@@ -105,8 +111,36 @@ def assign_slot(session: Session, actor: Actor, change: SlotChange) -> SlotChang
     session.add(interval)
     session.flush()
 
-    content = "empty" if spool is None else spool.label
-    _record_change(session, actor, "slot.assigned", change, spool, current, content, since)
+    called = _spools_in(session, [*later_here, *elsewhere, interval])
+    before = _content(current, called)
+    move = SlotMove(
+        kind=change.slot_kind,
+        channel=change.channel,
+        before=before,
+        after=_content(interval, called),
+        since=since,
+        left_slots=[
+            (SlotKind(row.slot_kind), row.channel) for row in elsewhere if row.id in open_elsewhere
+        ],
+    )
+
+    if before.known and before.spool is move.after.spool:
+        words = history_text.slot_start_changed(actor, move)
+    else:
+        words = history_text.slot_changed(actor, move)
+
+    _record_change(
+        session,
+        actor,
+        "slot.assigned",
+        change,
+        move,
+        sentence=words.sentence,
+        detail=words.detail,
+        items=_with_others(words.items, called),
+        moved=[one for one in (before.spool, spool) if one is not None],
+        left=elsewhere,
+    )
 
     return SlotChangeResult(
         changed=True,
@@ -133,17 +167,45 @@ def clear_slot(session: Session, actor: Actor, change: SlotChange) -> bool:
     if not rows:
         return False
 
+    called = _spools_in(session, rows)
+    before = _content(rows[-1], called)
+
+    # A spool that had left this slot already may be in another one now.
+    was_in_it = rows[-1].loaded_until is None
+    move = SlotMove(
+        kind=change.slot_kind,
+        channel=change.channel,
+        before=before,
+        after=SlotContent(known=False),
+        since=since,
+    )
+
     _end_intervals(rows, since, now)
     session.flush()
-    _record_change(session, actor, "slot.cleared", change, None, rows[-1], "unknown", since)
+
+    words = history_text.slot_changed(actor, move)
+    _record_change(
+        session,
+        actor,
+        "slot.cleared",
+        change,
+        move,
+        sentence=words.sentence,
+        detail=words.detail,
+        items=_with_others(words.items, called),
+        moved=[before.spool] if before.spool is not None and was_in_it else [],
+    )
 
     return True
 
 
-def unload_spool(session: Session, spool_id: UUID, at: datetime) -> None:
-    """The spool leaves the printer. Requires ``lock_slots``."""
-    _end_intervals(_spool_intervals_from(session, spool_id, at), at, at)
+def unload_spool(session: Session, spool_id: UUID, at: datetime) -> Sequence[SlotInterval]:
+    """The spool leaves the printer. Requires ``lock_slots``. Returns where it was."""
+    rows = _spool_intervals_from(session, spool_id, at)
+    _end_intervals(rows, at, at)
     session.flush()
+
+    return rows
 
 
 def _check_slot(kind: SlotKind, channel: int | None) -> None:
@@ -262,7 +324,7 @@ def _charged_on_slot(interval: SlotInterval, new_channel: int | None) -> ColumnE
 
 
 def _in_other_slot(spool: Spool, interval: SlotInterval) -> ConflictError:
-    place = _slot_name(SlotKind(interval.slot_kind), interval.channel)
+    place = slot_name(SlotKind(interval.slot_kind), interval.channel)
 
     return ConflictError(
         f"{spool.label} is already in {place}. Move it, or choose another spool.",
@@ -275,14 +337,31 @@ def _in_other_slot(spool: Spool, interval: SlotInterval) -> ConflictError:
     )
 
 
-def _slot_name(kind: SlotKind, channel: int | None) -> str:
-    names = {
-        SlotKind.FEEDER: f"slot {channel}",
-        SlotKind.EXTERNAL: "the external holder",
-        SlotKind.UNKNOWN: "an unknown slot",
-    }
+# --- History --------------------------------------------------------------------------------------
 
-    return names[kind]
+
+def _spools_in(session: Session, rows: Sequence[SlotInterval]) -> dict[UUID, Spool]:
+    wanted = {row.spool_id for row in rows if row.spool_id is not None}
+
+    return {spool.id: spool for spool in session.scalars(select(Spool).where(Spool.id.in_(wanted)))}
+
+
+def _content(row: SlotInterval | None, spools: Mapping[UUID, Spool]) -> SlotContent:
+    if row is None:
+        return SlotContent(known=False)
+
+    spool = None if row.spool_id is None else spools[row.spool_id]
+
+    return SlotContent(known=True, spool=spool, since=row.loaded_from)
+
+
+def _with_others(
+    items: tuple[LinkedItem, ...], spools: Mapping[UUID, Spool]
+) -> tuple[LinkedItem, ...]:
+    """Also the spools that were recorded here for a time that now belongs to another one."""
+    named = {item.id for item in items}
+
+    return (*items, *(spool_item(spool) for spool in spools.values() if spool.id not in named))
 
 
 def _record_change(
@@ -290,13 +369,28 @@ def _record_change(
     actor: Actor,
     action: str,
     change: SlotChange,
-    spool: Spool | None,
-    previous: SlotInterval | None,
-    content: str,
-    since: datetime,
+    move: SlotMove,
+    *,
+    sentence: Wording,
+    detail: Wording | None,
+    items: tuple[LinkedItem, ...],
+    moved: Sequence[Spool],
+    left: Sequence[SlotInterval] = (),
 ) -> None:
-    previous_id = None if previous is None or previous.spool_id is None else previous.spool_id
-    place = _slot_name(change.slot_kind, change.channel)
+    """``moved``: the spools that are in another place now. ``left``: what was recorded for the
+    spool in other slots."""
+    before, after = move.before.spool, move.after.spool
+    slot = history.slot_content(change.printer_id, change.slot_kind, change.channel)
+    left_slots = [
+        history.slot_content(row.printer_id, SlotKind(row.slot_kind), row.channel) for row in left
+    ]
+    places = [history.place(spool.id) for spool in moved]
+
+    # Several spools can be in an unknown slot, so only the place of the spool itself counts there.
+    values = [*left_slots, *places]
+    if change.slot_kind is not SlotKind.UNKNOWN:
+        values.append(slot)
+
     activity.record(
         session,
         ActivityEvent(
@@ -304,14 +398,18 @@ def _record_change(
             action=action,
             target_type="printer",
             target_id=change.printer_id,
-            summary=f"Set {place} to {content}.",
+            sentence=sentence,
+            detail=detail,
+            items=items,
             changes={
-                "spool_id": {
-                    "from": None if previous_id is None else str(previous_id),
-                    "to": None if spool is None else str(spool.id),
-                },
-                "since": {"from": None, "to": since.isoformat()},
+                "spool_id": value_change(before and str(before.id), after and str(after.id)),
+                "since": value_change(
+                    move.before.since and move.before.since.isoformat(), move.since.isoformat()
+                ),
             },
+            facts={"slot_kind": change.slot_kind.value, "channel": change.channel},
+            undo=history.while_unchanged(*values),
+            ends_undo=history.changed(*values),
         ),
     )
 
