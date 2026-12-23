@@ -2,6 +2,7 @@ import { HttpErrorResponse, HttpInterceptorFn, HttpResponse } from '@angular/com
 import { Injector, inject } from '@angular/core';
 import { catchError, tap, throwError } from 'rxjs';
 
+import { PageHold } from '../auth/page-hold';
 import { SessionStore } from '../auth/session-store';
 import { ServerClock } from '../format/server-clock';
 import { CsrfToken } from './csrf-token';
@@ -59,6 +60,22 @@ export const serverTimeInterceptor: HttpInterceptorFn = (request, next) => {
  */
 export const sessionInterceptor: HttpInterceptorFn = (request, next) => {
   const injector = inject(Injector);
+  const hold = inject(PageHold);
+  const isChange =
+    isOwnApi(request.url) &&
+    !SAFE_METHODS.has(request.method) &&
+    !request.url.startsWith('/api/v1/auth/');
+
+  // Nothing is sent while the page waits for a sign-in. The caller gets what the server would say.
+  if (isChange && hold.isHeld()) {
+    hold.refuseSave();
+    // Should this tab have missed a sign-in elsewhere, it notices now.
+    void injector.get(SessionStore).load();
+
+    const body = { code: 'not_signed_in', detail: 'Your session ended. Sign in to save.' };
+
+    return throwError(() => new HttpErrorResponse({ status: 401, error: body, url: request.url }));
+  }
 
   return next(request).pipe(
     catchError((error: unknown) => {

@@ -99,7 +99,10 @@ export class SessionStore {
   load(): Promise<void> {
     const revision = ++this.revision;
 
-    const loading: Promise<void> = firstValueFrom(this.api.get('/api/v1/auth/session')).then(
+    // A server that hangs would otherwise end the tries: the next one is planned after a failure.
+    const read = withAnswerLimit(this.api.get('/api/v1/auth/session'));
+
+    const loading: Promise<void> = firstValueFrom(read).then(
       (info) => {
         // While a change is under way, this answer may describe the session before it.
         if (this.changing > 0) {

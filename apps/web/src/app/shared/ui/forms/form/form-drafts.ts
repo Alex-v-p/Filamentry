@@ -49,20 +49,42 @@ export class FormDrafts {
    * For one form, in an injection context. The returned check is true when what was just forgotten
    * is only the sign-out, made in another tab, that ended the session of this held page. The copies
    * in the browser are dropped then, but the form stays as it was (docs/design/D9.md, "Session
-   * ended").
+   * ended"). It is true once at most: what is forgotten later is dropped from the form too.
    */
   followHeldPage(): () => boolean {
     let signOutsWhenHeld: number | null = null;
 
     effect(() => {
-      if (this.hold.isHeld()) {
-        signOutsWhenHeld = untracked(this.storage.signedOutElsewhere);
-      }
+      const isHeld = this.hold.isHeld();
+
+      untracked(() => {
+        if (isHeld) {
+          signOutsWhenHeld = this.storage.signedOutElsewhere();
+          return;
+        }
+
+        if (this.isSignedIn()) {
+          this.storage.compareMarks();
+
+          // Nobody signed out elsewhere: there is nothing to make an exception for.
+          if (this.storage.signedOutElsewhere() !== signOutsWhenHeld) {
+            return;
+          }
+        }
+
+        signOutsWhenHeld = null;
+      });
     });
 
-    return () =>
-      signOutsWhenHeld !== null &&
-      untracked(this.storage.signedOutElsewhere) === signOutsWhenHeld + 1;
+    return () => {
+      const isHeldSignOut =
+        signOutsWhenHeld !== null &&
+        untracked(this.storage.signedOutElsewhere) === signOutsWhenHeld + 1;
+
+      signOutsWhenHeld = null;
+
+      return isHeldSignOut;
+    };
   }
 
   keep<Model>(id: string, draft: FormDraft<Model>): void {

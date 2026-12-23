@@ -33,6 +33,8 @@ interface Message {
 
   heading: string;
 
+  isCountingDown?: boolean;
+
   body: string;
 }
 
@@ -73,7 +75,8 @@ export class SignInPage {
       return {
         kind: 'warn',
         icon: 'clock',
-        heading: `Wait ${inSeconds(this.login.wait.seconds())}`,
+        heading: `Wait ${inSeconds(this.login.wait.secondsLeft())}`,
+        isCountingDown: true,
         body: 'Too many wrong passwords. Devices that are already signed in stay signed in.',
       };
     }

@@ -95,7 +95,8 @@
           <app-note
             kind="warn"
             icon="clock"
-            [heading]="'Wait ' + inSeconds(wait.seconds())"
+            [heading]="'Wait ' + inSeconds(wait.secondsLeft())"
+            [quiet]="true"
             body="Too many wrong codes. What you typed stays."
           />
         }
@@ -135,7 +136,9 @@
             [unavailable]="wait.isWaiting()"
           >
             @if (wait.isWaiting()) {
-              Finish setup in {{ wait.secondsLeft() }} s
+              <!-- A name that changes every second would be read out every second. -->
+              <span aria-hidden="true">Finish setup in {{ wait.secondsLeft() }} s</span>
+              <span class="sr-only">{{ isReset() ? 'Save new password' : 'Finish setup' }}</span>
             } @else {
               {{ isReset() ? 'Save new password' : 'Finish setup' }}
             }

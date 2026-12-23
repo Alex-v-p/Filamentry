@@ -12,6 +12,15 @@ export class PageHold {
 
   readonly isHeld = this.held.asReadonly();
 
+  private readonly refusals = signal(0);
+
+  /** Rises with every change that was not sent because the page is held. */
+  readonly refusedSaves = this.refusals.asReadonly();
+
+  refuseSave(): void {
+    this.refusals.update((count) => count + 1);
+  }
+
   keepWhen(check: () => boolean): void {
     this.hasSomethingToKeep = check;
   }

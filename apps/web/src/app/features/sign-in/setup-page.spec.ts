@@ -227,6 +227,19 @@ describe('setup page', () => {
     expect(toast).toHaveBeenCalledOnce();
   });
 
+  it('counts a wait in seconds on the note and the button', async () => {
+    const { refuse, page } = await openSetup();
+
+    await refuse('too_many_attempts', 429, { retry_after_s: 1 });
+
+    await vi.waitFor(() =>
+      expect(page().querySelector('app-note')?.textContent).toContain('Wait 1 second'),
+    );
+    expect(page().querySelector('button[type="submit"]')!.textContent).toContain(
+      'Finish setup in 1 s',
+    );
+  });
+
   it('sends nothing during a wait and keeps what was typed', async () => {
     const { http, refuse, finish, inputs } = await openSetup();
 

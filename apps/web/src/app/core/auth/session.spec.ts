@@ -223,6 +223,23 @@ describe('SessionStore', () => {
     vi.useRealTimers();
   });
 
+  it('keeps asking when a read of the session never gets an answer', async () => {
+    vi.useFakeTimers();
+    const { store, http } = setup();
+
+    void store.load();
+    const hanging = http.expectOne('/api/v1/auth/session');
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.advanceTimersByTimeAsync(10_000);
+    http.expectOne('/api/v1/auth/session').flush(sessionInfo('signed_out'));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(hanging.cancelled).toBe(true);
+    expect(store.state()).toBe('signed_out');
+    vi.useRealTimers();
+  });
+
   it('leaves a page opened while unreachable once the server says signed out', async () => {
     const { store, http, router } = setup();
 

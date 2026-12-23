@@ -9,12 +9,15 @@ import { PasswordField } from './password-field';
 import { createPasswordSignIn } from './password-sign-in';
 import { SETUP_PATH } from './return-url';
 import { SessionStore } from './session-store';
-import { SignInAgain } from './sign-in-again';
+import type { SignInAgain } from './sign-in-again';
 import { inSeconds } from './wait-countdown';
 
 export interface SignInAgainData {
   /** What stays on the page behind it. */
   kept: string;
+
+  /** Handed over, because that file imports this one. */
+  signInAgain: SignInAgain;
 }
 
 /** Wrong tries after a lost password change, before the guide is offered: the new and the old one. */
@@ -52,7 +55,8 @@ const TRIES_WITH_BOTH = 2;
             <app-note
               kind="warn"
               icon="clock"
-              [heading]="'Wait ' + inSeconds(login.wait.seconds())"
+              [heading]="'Wait ' + inSeconds(login.wait.secondsLeft())"
+              [quiet]="true"
               body="Too many wrong passwords. Devices that are already signed in stay signed in."
             />
           }
@@ -83,9 +87,13 @@ const TRIES_WITH_BOTH = 2;
           busyText="Signing in"
           [unavailable]="login.wait.isWaiting()"
         >
-          {{
-            login.wait.isWaiting() ? 'Try again in ' + login.wait.secondsLeft() + ' s' : 'Sign in'
-          }}
+          @if (login.wait.isWaiting()) {
+            <!-- A name that changes every second would be read out every second. -->
+            <span aria-hidden="true">Try again in {{ login.wait.secondsLeft() }} s</span>
+            <span class="sr-only">Sign in</span>
+          } @else {
+            Sign in
+          }
         </button>
 
         <button surfaceOther type="button" class="btn quiet" (click)="leave()">
@@ -98,7 +106,7 @@ const TRIES_WITH_BOTH = 2;
 export class SignInAgainDialog {
   protected readonly surface = injectSurface<SignInAgainData>();
 
-  protected readonly signInAgain = inject(SignInAgain);
+  protected readonly signInAgain = this.surface.data.signInAgain;
 
   protected readonly triesWithBoth = TRIES_WITH_BOTH;
 

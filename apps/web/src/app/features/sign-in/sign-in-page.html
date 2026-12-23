@@ -11,6 +11,7 @@
           [icon]="shown.icon"
           [heading]="shown.heading"
           [body]="shown.body"
+          [quiet]="!!shown.isCountingDown"
         />
       }
 
@@ -31,7 +32,13 @@
         busyText="Signing in"
         [unavailable]="login.wait.isWaiting()"
       >
-        {{ login.wait.isWaiting() ? 'Try again in ' + login.wait.secondsLeft() + ' s' : 'Sign in' }}
+        @if (login.wait.isWaiting()) {
+          <!-- A name that changes every second would be read out every second. -->
+          <span aria-hidden="true">Try again in {{ login.wait.secondsLeft() }} s</span>
+          <span class="sr-only">Sign in</span>
+        } @else {
+          Sign in
+        }
       </button>
 
       <p class="s m">

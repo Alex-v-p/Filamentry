@@ -1,4 +1,5 @@
-import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { LiveAnnouncer } from '@angular/cdk/a11y';
+import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, EnvironmentInjector, runInInjectionContext } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -7,6 +8,7 @@ import { of } from 'rxjs';
 
 import { createEditForm } from '../../shared/ui/forms/form/edit-form';
 import { sessionInterceptor } from '../api/interceptors';
+import { PendingSaves } from '../saves/pending-saves';
 import { redirectWhenSessionEnds } from './session-redirect';
 import { SessionInfo, SessionState, SessionStore } from './session-store';
 import { SIGN_IN_DIALOG_CODE, SignInAgain } from './sign-in-again';
@@ -111,6 +113,34 @@ describe('a form under "Sign in again"', () => {
     expect(sent).not.toHaveBeenCalled();
   });
 
+  it('is emptied by a later sign-out elsewhere that did not hold the page', async () => {
+    const { form, endSession, signIn } = await openForm();
+
+    await endSession();
+    await signIn();
+
+    // The tab slept while another one signed out and in again.
+    localStorage.setItem(MARK, 'signed-out-while-asleep');
+    document.dispatchEvent(new Event('visibilitychange'));
+    TestBed.tick();
+    TestBed.tick();
+
+    expect(form.values().weight).toBe('359');
+  });
+
+  it('is emptied by a sign-out in this tab after it was kept once', async () => {
+    const { form, endSession, signIn } = await openForm();
+
+    localStorage.setItem(MARK, 'signed-out-in-another-tab');
+    await endSession();
+    await signIn();
+
+    TestBed.inject(PendingSaves).discardAll();
+    TestBed.tick();
+
+    expect(form.values().weight).toBe('359');
+  });
+
   it('is emptied by "Leave without saving", which signs no other tab out', async () => {
     const { form, endSession } = await openForm();
 
@@ -133,4 +163,60 @@ describe('a form under "Sign in again"', () => {
     expect(load.mock.calls.length).toBeGreaterThan(1);
     expect(form.values().weight).toBe('356');
   });
+
+  it('sends nothing on Save while the dialog is missing, and shows the message again', async () => {
+    const load = () => Promise.reject(new Error('synthetic'));
+    const { http, endSession } = await openForm([{ provide: SIGN_IN_DIALOG_CODE, useValue: load }]);
+    const announced = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
+    const refused = vi.fn();
+
+    await endSession();
+    await vi.waitFor(() => expect(announced).toHaveBeenCalledTimes(1));
+    TestBed.inject(HttpClient).post('/api/v1/spools', {}).subscribe({ error: refused });
+    TestBed.tick();
+
+    http.expectNone('/api/v1/spools');
+    expect(refused).toHaveBeenCalledOnce();
+    expect(announced).toHaveBeenCalledTimes(2);
+    expect(document.activeElement?.closest('.toast')).not.toBeNull();
+    // Nothing on it closes it.
+    expect(document.querySelectorAll('.toast button')).toHaveLength(1);
+  });
+
+  it('does not speak of typed values when the password may have changed', async () => {
+    const load = () => Promise.reject(new Error('synthetic'));
+    const { endSession } = await openForm([{ provide: SIGN_IN_DIALOG_CODE, useValue: load }]);
+
+    TestBed.inject(SignInAgain).expectPasswordChange();
+    await endSession();
+
+    await vi.waitFor(() => expect(document.querySelector('.toast')).not.toBeNull());
+    expect(document.querySelector('.toast')!.textContent).toContain('password may have been');
+    expect(document.querySelector('.toast')!.textContent).not.toContain('still here');
+  });
+
+  it.each(['the dialog opens', 'the browser is signed in again'])(
+    'takes the message about the dialog away when %s',
+    async (ending) => {
+      let isThere = false;
+      const load = () =>
+        isThere ? import('./sign-in-again-dialog') : Promise.reject(new Error('synthetic'));
+      const { endSession, signIn } = await openForm([
+        { provide: SIGN_IN_DIALOG_CODE, useValue: load },
+      ]);
+      const message = () => document.querySelector('.toast');
+
+      await endSession();
+      await vi.waitFor(() => expect(message()).not.toBeNull());
+
+      if (ending === 'the dialog opens') {
+        isThere = true;
+        message()!.querySelector('button')!.click();
+      } else {
+        await signIn();
+      }
+
+      await vi.waitFor(() => expect(message()).toBeNull());
+    },
+  );
 });

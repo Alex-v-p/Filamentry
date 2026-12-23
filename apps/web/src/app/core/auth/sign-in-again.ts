@@ -12,7 +12,6 @@ import { Router } from '@angular/router';
 import { PendingSaves } from '../saves/pending-saves';
 import { TabStorage } from '../saves/tab-storage';
 import { SessionCache } from '../data/session-cache';
-import { Toasts } from '../../shared/ui/toast';
 import { UnsavedChanges } from '../../shared/ui/surface/leave-page';
 import type { SurfaceRef } from '../../shared/ui/surface/surface-types';
 import { Surfaces } from '../../shared/ui/surface/surfaces';
@@ -20,19 +19,29 @@ import { UnsavedWorks, sentenceOf } from '../../shared/ui/surface/unsaved-works'
 import { PageHold } from './page-hold';
 import { SIGN_IN_PATH } from './return-url';
 import { SessionStore } from './session-store';
-import type { SignInAgainData, SignInAgainDialog } from './sign-in-again-dialog';
+import { SignInAgainData, SignInAgainDialog } from './sign-in-again-dialog';
+import { ShownMessage, SignInBlocked } from './sign-in-blocked';
 
-/** Loads the dialog, which isn't part of the first download. */
+/**
+ * The dialog's code comes with the app's own, so that nothing has to be fetched when a session ends:
+ * a browser can remember a failed `import()` and fail every later try. Only a spec replaces this.
+ */
 export const SIGN_IN_DIALOG_CODE = new InjectionToken('SIGN_IN_DIALOG_CODE', {
   providedIn: 'root',
-  factory: () => () => import('./sign-in-again-dialog'),
+  factory: () => () => Promise.resolve({ SignInAgainDialog }),
 });
 
 /** `TabStorage` keeps it under this name, in local storage. */
 const SIGN_OUT_MARK = 'filamentry.last-sign-out';
 
-const NO_DIALOG =
-  'Couldn’t open “Sign in again”. What you typed is still here. Sign in in another tab, or try again.';
+function noDialogText(mayHaveChangedPassword: boolean): string {
+  // The fields of a password change are emptied, so nothing typed is left to speak of.
+  const about = mayHaveChangedPassword
+    ? 'Your password may have been changed just now.'
+    : 'What you typed is still here.';
+
+  return `Your session ended, but “Sign in again” couldn’t open. ${about} Try again, or use another tab to sign in.`;
+}
 
 /**
  * "Sign in again" (docs/design/D9.md, F19 and F39). When a session ends while something is typed,
@@ -66,14 +75,11 @@ export class SignInAgain {
 
   private dialog: SurfaceRef<void> | null = null;
 
-  private readonly toasts = inject(Toasts);
+  private readonly blocked = inject(SignInBlocked);
 
   private readonly loadDialog = inject(SIGN_IN_DIALOG_CODE);
 
-  /** Fetched at the start, so that it is there when a session ends. */
-  private dialogCode = this.fetchDialog();
-
-  private closeFailure: (() => void) | null = null;
+  private failure: ShownMessage | null = null;
 
   constructor() {
     this.hold.keepWhen(() => this.hasSomethingToKeep());
@@ -82,6 +88,13 @@ export class SignInAgain {
       const isHeld = this.hold.isHeld();
 
       untracked(() => (isHeld ? void this.open() : this.close()));
+    });
+
+    effect(() => {
+      // A Save that was not sent shows again why.
+      if (this.hold.refusedSaves() > 0) {
+        untracked(() => this.failure?.repeat());
+      }
     });
   }
 
@@ -130,18 +143,9 @@ export class SignInAgain {
     );
   }
 
-  private fetchDialog() {
-    // A failure is dealt with when the dialog is needed.
-    return this.loadDialog().catch(() => null);
-  }
-
   private async open(): Promise<void> {
-    let code = await this.dialogCode;
-
-    if (!code) {
-      this.dialogCode = this.fetchDialog();
-      code = await this.dialogCode;
-    }
+    const load = () => this.loadDialog().catch(() => null);
+    const code = (await load()) ?? (await load());
 
     // Signed in again, or let go, while the code was on its way.
     if (!this.hold.isHeld() || this.dialog) {
@@ -149,9 +153,14 @@ export class SignInAgain {
     }
 
     if (!code) {
-      this.sayThatTheDialogFailed();
+      this.failure ??= this.blocked.show(
+        noDialogText(this.mayHaveChangedPassword()),
+        () => void this.open(),
+      );
       return;
     }
+
+    this.closeFailure();
 
     const changed = this.works.changed();
     const dialogComponent = code.SignInAgainDialog;
@@ -159,7 +168,7 @@ export class SignInAgain {
     this.dialog = this.surfaces.open<SignInAgainDialog, SignInAgainData>(dialogComponent, {
       kind: 'dialog',
       title: 'Sign in again',
-      data: { kept: keptSentence(sentenceOf(changed)) },
+      data: { kept: keptSentence(sentenceOf(changed)), signInAgain: this },
       // The focus goes back to the field, not to the Save button that found the session ended.
       origin: changed.at(-1)?.lastField() ?? undefined,
       keepsBelow: true,
@@ -169,18 +178,13 @@ export class SignInAgain {
     });
   }
 
-  /** The page stays held and usable: a sign-in in another tab lets it go on. */
-  private sayThatTheDialogFailed(): void {
-    const toast = this.toasts.noAnswer(NO_DIALOG, {
-      action: { label: 'Try again', run: () => this.open() },
-    });
-
-    this.closeFailure = () => this.toasts.close(toast);
+  private closeFailure(): void {
+    this.failure?.close();
+    this.failure = null;
   }
 
   private close(): void {
-    this.closeFailure?.();
-    this.closeFailure = null;
+    this.closeFailure();
 
     this.dialog?.close();
     this.dialog = null;

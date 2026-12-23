@@ -1,3 +1,4 @@
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { provideHttpClient } from '@angular/common/http';
 import {
   HttpTestingController,
@@ -68,6 +69,33 @@ describe('sign-in page', () => {
 
     submit();
     http.expectOne('/api/v1/auth/sign-in');
+    vi.useRealTimers();
+  });
+
+  it('reads a wait out once while the note and the button count down together', async () => {
+    const { http, fixture, element, type, submit } = await openSignIn();
+    const announced = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
+
+    vi.useFakeTimers();
+    await type('synthetic-password');
+    submit();
+    http
+      .expectOne('/api/v1/auth/sign-in')
+      .flush(
+        { code: 'too_many_attempts', detail: 'd', context: { retry_after_s: 8 } },
+        { status: 429, statusText: 'x' },
+      );
+    await vi.advanceTimersByTimeAsync(7000);
+    fixture.detectChanges();
+
+    const note = element.querySelector('app-note')!;
+
+    expect(note.textContent).toContain('Wait 1 second');
+    expect(element.querySelector('button[type="submit"]')!.textContent).toContain(
+      'Try again in 1 s',
+    );
+    expect(note.querySelector('[role]')).toBeNull();
+    expect(announced).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
   });
 

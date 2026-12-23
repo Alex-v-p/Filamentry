@@ -1,3 +1,4 @@
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { DestroyRef, computed, inject, signal } from '@angular/core';
 
 import { ApiProblem } from '../api/problem';
@@ -19,16 +20,13 @@ export function inSeconds(seconds: number): string {
 /** Counts a wait down. Nothing is sent by itself at 0. Call in an injection context. */
 export function createWaitCountdown(over: () => void = () => undefined) {
   const secondsLeft = signal(0);
-  const asked = signal(0);
+  const announcer = inject(LiveAnnouncer);
   let timer: ReturnType<typeof setInterval> | undefined;
 
   inject(DestroyRef).onDestroy(() => clearInterval(timer));
 
   return {
     secondsLeft: secondsLeft.asReadonly(),
-
-    /** The whole wait, which doesn't count down: it is read out once. */
-    seconds: asked.asReadonly(),
 
     isWaiting: computed(() => secondsLeft() > 0),
 
@@ -37,8 +35,10 @@ export function createWaitCountdown(over: () => void = () => undefined) {
       const endsAt = Date.now() + seconds * 1000;
 
       clearInterval(timer);
-      asked.set(seconds);
       secondsLeft.set(seconds);
+
+      // Read out here, once. What counts down on screen is silent for screen readers.
+      void announcer.announce(`Wait ${inSeconds(seconds)}`, 'polite');
 
       timer = setInterval(() => {
         const left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
