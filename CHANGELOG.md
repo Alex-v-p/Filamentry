@@ -15,3 +15,8 @@ First version in progress. No finished screens yet; the parts below work through
 - **AI:** optional, with an OpenAI-compatible or a sample provider: questions, suggestions to review and visual detection.
 - **Operations:** API, worker, database, web app and printer replay in Docker Compose.
 - A sliced file that writes 0 g for a filament it uses now shows the grams and the plate total as unknown, not 0 g.
+- Confirming a print twice can no longer make the print and the filament history differ.
+- A print with unknown plate contents is shown as unknown, not as 0 prints.
+- Long camera trials no longer interrupt printer watching.
+- A tag you typed or refused yourself no longer leaves a suggestion stuck.
+
