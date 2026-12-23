@@ -1,7 +1,10 @@
-"""What the owner should hear about. Every key names the problem, so a replay adds nothing."""
+"""What the owner should hear about. Every key names the problem, so a replay adds nothing.
+
+Outages, how a print ended and ready-made findings are here; what the readings of a running print
+say is in ``reading_alerts``.
+"""
 
 from datetime import datetime, timedelta
-from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -12,21 +15,22 @@ from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import AlertCategory, AlertSignal, Severity
 from filamentry.core.clock import utc_now
 from filamentry.core.signals import SignalState
+from filamentry.printer import replay
 from filamentry.printer import signals as printer_signals
 from filamentry.printer.config import PrinterSettings
 from filamentry.printer.contracts import (
     AttemptState,
-    PrinterObservation,
-    PrinterStatus,
+    Capability,
+    CapabilitySupport,
     RaisedFinding,
 )
 from filamentry.printer.models import Attempt, Job, Printer
+from filamentry.printer.reading_alerts import check_readings as check_readings
 
 TELEMETRY = "telemetry"
 CAMERA = "camera"
 
-# How near its earlier value the nozzle has to come back before a temperature alert can close.
-_TEMPERATURE_BACK_WITHIN_C = 10
+_REFUSALS = (SignalState.PERMISSION_DENIED, SignalState.UNAVAILABLE)
 
 _WHILE_RUNNING = (
     AlertCategory.NEEDS_ATTENTION,
@@ -52,6 +56,82 @@ def outage_key(stream: str, printer_id: UUID) -> str:
     return f"{stream}:{printer_id}"
 
 
+def _has_recording(printer: Printer) -> bool:
+    """Whether its time is that of a recording. The basic demo printer lives on the real clock.
+
+    Stopgap: belongs in ``ProviderDescription``.
+    """
+    return printer.provider == replay.BENCH_DESCRIPTION.provider
+
+
+def _next_look_after_s(printer: Printer, settings: PrinterSettings) -> float:
+    """How long the loop waits before it looks at this printer again."""
+    now = utc_now()
+    status_wait_s = _wait_s(printer.retry_after, now)
+    status = printer.signals.get("status")
+
+    # After a refusal the provider repeats its answer, which is no look, and waits by itself.
+    if not status_wait_s and status is not None and status["reported"] in _REFUSALS:
+        return settings.max_retry_s
+
+    waits_s = [status_wait_s]
+
+    if printer.capabilities.get(Capability.CAMERA) != CapabilitySupport.UNSUPPORTED:
+        waits_s.append(_wait_s(printer.camera_retry_after, now))
+
+    return max(settings.poll_s, min(waits_s))
+
+
+def _wait_s(until: datetime | None, now: datetime) -> float:
+    return 0 if until is None else max((until - now).total_seconds(), 0)
+
+
+def _start_after_unwatched_time(
+    session: Session, printer: Printer, at: datetime, settings: PrinterSettings
+) -> None:
+    """Time in which Filamentry itself did not look is unknown, never part of an outage.
+
+    When this look comes later than planned, both streams count from it, as if watching begins
+    now. The margin is room for a slow round. After a good look the wait and the margin together
+    are shorter than any outage limit, so what slips through never opens an outage by itself.
+    """
+    planned_at = alerts.note_look(
+        session,
+        printer.id,
+        recorded_at=None,
+        next_look_after_s=_next_look_after_s(printer, settings),
+    )
+    margin = timedelta(seconds=settings.telemetry_stale_s)
+
+    if planned_at is None or utc_now() <= planned_at + margin:
+        return
+
+    _forget_good_readings(printer)
+    printer.watch_started_at = at
+
+
+def _follow_recording(
+    session: Session, printer: Printer, at: datetime, settings: PrinterSettings
+) -> None:
+    """A recording waits for its next step, so nothing in it goes unwatched."""
+    alerts.note_look(
+        session,
+        printer.id,
+        recorded_at=at,
+        next_look_after_s=_next_look_after_s(printer, settings),
+    )
+
+    # Watching may have begun before the first step was read, by a clock that ran ahead of it.
+    if printer.watch_started_at is not None and printer.watch_started_at > at:
+        printer.watch_started_at = at
+
+
+def _forget_good_readings(printer: Printer) -> None:
+    for stream in (TELEMETRY, CAMERA):
+        setattr(printer, f"{stream}_good_since", None)
+        setattr(printer, f"{stream}_good_at", None)
+
+
 def track_outage(
     session: Session,
     printer: Printer,
@@ -63,8 +143,19 @@ def track_outage(
 ) -> None:
     """Opens after the unavailable threshold, closes after a period of good data.
 
-    All instants are those of the observations, so a replay gives the same alerts.
+    All instants are those of the observations, so a replay gives the same alerts. The status is
+    tracked at every look, before the camera.
     """
+    # A recording that can't be read stands still: that says nothing about the printer in it.
+    if _has_recording(printer) and at != printer.clock_at:
+        return
+
+    if stream == TELEMETRY:
+        if _has_recording(printer):
+            _follow_recording(session, printer, at, settings)
+        else:
+            _start_after_unwatched_time(session, printer, at, settings)
+
     good_at_field = f"{stream}_good_at"
     since_field = f"{stream}_good_since"
     open_field = f"{stream}_outage_open"
@@ -121,14 +212,50 @@ def track_outage(
 
 
 def close_outages(session: Session, printer: Printer, at: datetime) -> None:
-    """The owner stopped monitoring: a missing signal is no longer a problem."""
-    for stream in (TELEMETRY, CAMERA):
-        alerts.stop_watching(session, outage_key(stream, printer.id), at)
-        setattr(printer, f"{stream}_outage_open", False)
-        setattr(printer, f"{stream}_good_since", None)
-        setattr(printer, f"{stream}_good_at", None)
+    """The owner stopped monitoring: nobody sees any more whether a problem goes on.
 
+    That holds for a pause and a temperature of the running print too. A moved finish stays: it
+    says what the printer expected, which is still the last thing known.
+    """
+    for stream in (TELEMETRY, CAMERA):
+        key = outage_key(stream, printer.id)
+        alerts.stop_watching(session, key, at)
+
+        # An outage the owner closed while it went on still has to be seen to end.
+        setattr(printer, f"{stream}_outage_open", alerts.is_still_there(session, key))
+
+    _forget_good_readings(printer)
     printer.watch_started_at = None
+
+    running = session.scalars(
+        select(Attempt.id).where(
+            Attempt.printer_id == printer.id,
+            Attempt.observed_job_id.is_not(None),
+            Attempt.state == AttemptState.RUNNING,
+            Attempt.merged_into_id.is_(None),
+        )
+    )
+
+    for attempt_id in running:
+        for category in (AlertCategory.NEEDS_ATTENTION, AlertCategory.TEMPERATURE):
+            alerts.stop_watching(session, f"{category}:{attempt_id}", at)
+
+
+def last_status_at(session: Session, attempt_id: UUID) -> datetime | None:
+    """The last status that showed this print running, on the printer's clock.
+
+    None for a print that no printer reported. Once the print ended, this is the last status
+    before the one that said so.
+    """
+    attempt = session.get(Attempt, attempt_id)
+
+    if attempt is None or attempt.observed_job_id is None:
+        return None
+
+    if attempt.state != AttemptState.RUNNING:
+        return attempt.ended_after
+
+    return session.get_one(Job, attempt.observed_job_id).last_seen_at
 
 
 _ENDINGS = {
@@ -201,147 +328,6 @@ def attempt_ended(session: Session, attempt: Attempt, at: datetime) -> None:
             attempt_id=attempt.id,
             simulated=attempt.simulated,
             evidence={"label": attempt.label},
-        ),
-    )
-
-
-def _running_values(signals: dict[str, Any], name: str) -> tuple[Any, datetime] | None:
-    """A value from the previous observation, only when that one still carried it."""
-    entry = signals.get(name)
-
-    if entry is None or entry["reported"] != SignalState.FRESH:
-        return None
-
-    return entry["value"], datetime.fromisoformat(entry["observed_at"])
-
-
-def _check_pause(session: Session, attempt: Attempt, observation: PrinterObservation) -> None:
-    """A paused printer waits for the owner until it prints again."""
-    status = observation.status.value
-    key = f"{AlertCategory.NEEDS_ATTENTION}:{attempt.id}"
-
-    if status == PrinterStatus.PRINTING:
-        alerts.resolve(session, key, observation.observed_at)
-    elif status == PrinterStatus.PAUSED and not alerts.is_still_there(session, key):
-        _report_reading(
-            session,
-            attempt,
-            observation,
-            AlertCategory.NEEDS_ATTENTION,
-            "The printer is paused",
-            "The printer reported that it is paused.",
-            {},
-        )
-
-
-def _check_temperature_back(
-    session: Session,
-    attempt: Attempt,
-    observation: PrinterObservation,
-    settings: PrinterSettings,
-) -> None:
-    """Closes a temperature alert once the nozzle stayed near its earlier value."""
-    key = f"{AlertCategory.TEMPERATURE}:{attempt.id}"
-    current = alerts.open_alert(session, key)
-    nozzle = observation.nozzle_c.value
-
-    if current is None or nozzle is None:
-        return
-
-    if current.evidence["before_c"] - nozzle > _TEMPERATURE_BACK_WITHIN_C:
-        alerts.recovering(session, key, None)
-        return
-
-    since = current.back_since or observation.observed_at
-
-    if observation.observed_at - since >= timedelta(seconds=settings.recovery_s):
-        alerts.resolve(session, key, observation.observed_at, recovered_at=since)
-    else:
-        alerts.recovering(session, key, since)
-
-
-def check_readings(
-    session: Session,
-    printer: Printer,
-    previous: dict[str, Any],
-    observation: PrinterObservation,
-    attempt: Attempt,
-    settings: PrinterSettings,
-) -> None:
-    """Compares two successive observations of the same running job."""
-    _check_pause(session, attempt, observation)
-    status = _running_values(previous, "status")
-    is_printing = observation.status.value == PrinterStatus.PRINTING
-    was_printing = status is not None and status[0] == PrinterStatus.PRINTING
-
-    before = _running_values(previous, "nozzle")
-    nozzle = observation.nozzle_c.value
-    drop = None
-
-    if is_printing and was_printing and before is not None and nozzle is not None:
-        drop = before[0] - nozzle
-
-    if before is not None and drop is not None and drop >= settings.temperature_drop_c:
-        # A further drop keeps the value from before the first one, or a partial recovery
-        # would pass for a full one.
-        current = alerts.open_alert(session, f"{AlertCategory.TEMPERATURE}:{attempt.id}")
-        before_c = before[0] if current is None else current.evidence["before_c"]
-        _report_reading(
-            session,
-            attempt,
-            observation,
-            AlertCategory.TEMPERATURE,
-            "Nozzle temperature dropped",
-            f"Nozzle {nozzle:g} °C, down {drop:g} °C since the previous reading.",
-            {"nozzle_c": nozzle, "before_c": before_c},
-        )
-    elif is_printing:
-        _check_temperature_back(session, attempt, observation, settings)
-
-    before = _running_values(previous, "remaining")
-    remaining_s = observation.remaining_s.value
-
-    if is_printing and was_printing and before is not None and remaining_s is not None:
-        previous_finish = before[1] + timedelta(seconds=before[0])
-        finish = observation.observed_at + timedelta(seconds=remaining_s)
-        shift_s = (finish - previous_finish).total_seconds()
-
-        if shift_s >= settings.finish_shift_s:
-            _report_reading(
-                session,
-                attempt,
-                observation,
-                AlertCategory.FINISH_SHIFTED,
-                "The expected finish moved later",
-                f"The printer now expects to finish {round(shift_s / 60)} minutes later.",
-                {"shift_s": round(shift_s), "finish_at": finish.isoformat()},
-            )
-
-
-def _report_reading(
-    session: Session,
-    attempt: Attempt,
-    observation: PrinterObservation,
-    category: AlertCategory,
-    title: str,
-    detail: str,
-    evidence: dict[str, Any],
-) -> None:
-    key = f"{category}:{attempt.id}"
-    alerts.report(
-        session,
-        AlertSignal(
-            finding_key=f"{key}:{observation.observation_key}",
-            incident_key=key,
-            category=category,
-            severity=Severity.WARNING,
-            title=title,
-            detail=detail,
-            observed_at=observation.observed_at,
-            printer_id=attempt.printer_id,
-            attempt_id=attempt.id,
-            simulated=attempt.simulated,
-            evidence=evidence,
         ),
     )
 

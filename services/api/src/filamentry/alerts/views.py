@@ -3,7 +3,7 @@
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from filamentry.alerts import mutes
+from filamentry.alerts import mutes, sources
 from filamentry.alerts.contracts import KIND_OF_CATEGORY, AlertCategory, AlertKind, Severity
 from filamentry.alerts.models import Finding, Incident, Period
 from filamentry.alerts.schemas import (
@@ -16,9 +16,9 @@ from filamentry.alerts.schemas import (
     ClosedBy,
     KindChoiceView,
 )
-from filamentry.core.clock import utc_now
 
 FINDING_LIMIT = 100
+PERIOD_LIMIT = 100
 
 
 def _periods(session: Session, incidents: list[Incident]) -> dict[object, list[Period]]:
@@ -63,6 +63,7 @@ def _view(incident: Incident, periods: list[Period], muted: set[AlertKind]) -> A
         back_since=periods[-1].ended_at if state is AlertState.BACK else None,
         closed_by=None if incident.closed_by is None else ClosedBy(incident.closed_by),
         is_new=incident.handled_at is None,
+        new_since=incident.new_since,
         answer=None if incident.answer is None else AlertAnswer(incident.answer),
         is_muted=KIND_OF_CATEGORY[category] in muted,
         period_count=len(periods),
@@ -92,7 +93,7 @@ def alert_detail(session: Session, incident: Incident) -> AlertDetail:
         **summary.model_dump(),
         periods=[
             AlertPeriod(started_at=period.started_at, ended_at=period.ended_at)
-            for period in periods
+            for period in periods[-PERIOD_LIMIT:]
         ],
         finding_count=finding_count,
         findings=[
@@ -109,12 +110,12 @@ def alert_detail(session: Session, incident: Incident) -> AlertDetail:
 
 def choice_views(session: Session) -> list[KindChoiceView]:
     stored = mutes.choices(session)
-    now = utc_now()
+    clocks = sources.clocks(session)
     views = []
 
     for kind in AlertKind:
         choice = stored.get(kind)
-        muted = mutes.is_muted(choice, now)
+        muted = mutes.is_muted(choice, clocks)
         views.append(
             KindChoiceView(
                 kind=kind,
