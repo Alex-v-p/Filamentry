@@ -132,14 +132,45 @@ def test_a_recording_that_is_no_longer_followed_gets_old(
     assert _picture_is_old(session_factory) == [True]
 
 
+def test_a_worker_that_was_down_adds_no_looks_to_a_recorded_print(
+    session_factory: sessionmaker[Session],
+    others: Others,
+    replay_requests: list[httpx.Request],
+) -> None:
+    loop = Observation()
+
+    for _ in range(3):
+        loop.run(session_factory)
+        _detect(session_factory)
+
+    (before,) = _coverages(session_factory)
+
+    # An hour later the detector is the first to run again, before the next step is read.
+    with unit_of_work(session_factory) as session:
+        for row in session.scalars(select(Printer)):
+            if row.clock_wall_at is not None:
+                row.clock_wall_at -= timedelta(hours=1)
+
+    _detect(session_factory)
+
+    assert _coverages(session_factory) == [before]
+
+    loop.run(session_factory)
+    _detect(session_factory)
+    (after,) = _coverages(session_factory)
+
+    assert after.checked == before.checked + 1
+    assert after.expected - before.expected < 60
+
+
 def _live(bench: Bench, frame_at: datetime) -> None:
     """A real printer: its observation arrives now, with a picture from ``frame_at``."""
     observation = look(0).model_copy(update={"observed_at": utc_now(), "observation_key": "live"})
     bench.see(observation, replace(picture(0, "a print"), received_at=frame_at))
 
 
-@pytest.mark.parametrize(("age_s", "is_refused"), [(600, True), (1, False)])
-def test_an_old_live_picture_is_still_refused(
+@pytest.mark.parametrize(("age_s", "is_refused"), [(600, True), (1, False), (-600, True)])
+def test_a_live_picture_from_another_time_is_refused(
     bench: Bench, others: Others, age_s: int, is_refused: bool
 ) -> None:
     _live(bench, utc_now() - timedelta(seconds=age_s))

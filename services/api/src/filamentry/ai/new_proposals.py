@@ -27,19 +27,16 @@ from filamentry.library.contracts import ModelContext
 
 
 def _already_decided(session: Session, model_id: UUID, kind: ProposalKind, key: str) -> bool:
-    return (
-        session.execute(
-            select(Proposal.id)
-            .where(
-                Proposal.model_id == model_id,
-                Proposal.kind == kind,
-                Proposal.normalised == key,
-                Proposal.status != ProposalStatus.SUPERSEDED,
-            )
-            .limit(1)
-        ).scalar_one_or_none()
-        is not None
+    query = select(Proposal.id).where(
+        Proposal.model_id == model_id, Proposal.kind == kind, Proposal.normalised == key
     )
+
+    # A text that only made way for a newer one may be suggested again. A tag that was overtaken
+    # is the owner's own: once he removes it, no other spelling of it may come back.
+    if kind is not ProposalKind.TAG:
+        query = query.where(Proposal.status != ProposalStatus.SUPERSEDED)
+
+    return session.execute(query.limit(1)).scalar_one_or_none() is not None
 
 
 def propose(

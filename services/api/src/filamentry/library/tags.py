@@ -1,6 +1,8 @@
 """Tags and their state per model. The owner's decision survives reruns and reseeding."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
+from enum import StrEnum, auto
 from uuid import UUID
 
 from sqlalchemy import and_, select
@@ -176,18 +178,47 @@ def suggest_tag(session: Session, suggestion: TagSuggestion) -> bool:
     return True
 
 
-def decided_suggestions(session: Session, proposal_ids: Sequence[UUID]) -> set[UUID]:
-    """Which of these suggestions ask nothing any more, because their tag was decided."""
-    return set(
-        session.scalars(
-            select(TagProposal.proposal_id)
-            .join(Tag, and_(Tag.model_id == TagProposal.model_id, Tag.key == TagProposal.key))
-            .where(
-                TagProposal.proposal_id.in_(proposal_ids),
-                Tag.state != TagState.SUGGESTED,
-            )
+class SuggestionOutcome(StrEnum):
+    """What the owner's decision on a tag means for one suggestion of it."""
+
+    ACCEPTED = auto()  # the tag is on the model because of this suggestion
+    REJECTED = auto()  # he refused or removed the tag
+    OVERTAKEN = auto()  # the tag is on the model, but not because of this suggestion
+
+
+@dataclass(frozen=True)
+class DecidedSuggestion:
+    outcome: SuggestionOutcome
+    label: str  # the tag as it is written on the model
+
+
+def _outcome(tag: Tag, proposal: TagProposal) -> SuggestionOutcome:
+    if tag.state == TagState.REJECTED:
+        return SuggestionOutcome.REJECTED
+
+    if proposal.accepted and tag.proposal_id == proposal.proposal_id:
+        return SuggestionOutcome.ACCEPTED
+
+    return SuggestionOutcome.OVERTAKEN
+
+
+def decided_suggestions(
+    session: Session, proposal_ids: Sequence[UUID]
+) -> dict[UUID, DecidedSuggestion]:
+    """Those of these suggestions that ask nothing any more, because their tag was decided."""
+    rows = session.execute(
+        select(TagProposal, Tag)
+        .join(Tag, and_(Tag.model_id == TagProposal.model_id, Tag.key == TagProposal.key))
+        .where(
+            TagProposal.proposal_id.in_(proposal_ids),
+            Tag.state != TagState.SUGGESTED,
         )
     )
+
+    return {
+        proposal.proposal_id: DecidedSuggestion(_outcome(tag, proposal), tag.label)
+        for proposal, tag in rows
+    }
 
 
 def _is_owners_choice(tag: Tag, proposal: TagProposal) -> bool:

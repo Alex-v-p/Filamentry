@@ -9,7 +9,9 @@ from filamentry.library import service as library
 from filamentry.library.contracts import LibraryQuery, SearchHit
 
 # Stopgap: belongs in the library's service, which is not this module's to change.
-from filamentry.library.tags import decided_suggestions
+from filamentry.library.tags import DecidedSuggestion, SuggestionOutcome, decided_suggestions
+
+__all__ = ["DecidedSuggestion", "SuggestionOutcome", "all_models", "decided_tags"]
 
 PAGE_SIZE = 200
 
@@ -29,7 +31,7 @@ def all_models(session: Session, query: LibraryQuery | None = None) -> Iterator[
             return
 
 
-def decided_tags(session: Session, proposal_ids: Sequence[UUID]) -> set[UUID]:
+def decided_tags(session: Session, proposal_ids: Sequence[UUID]) -> dict[UUID, DecidedSuggestion]:
     """The tag suggestions that the owner already settled in the library, by typing, removing or
     deciding that tag there."""
     return decided_suggestions(session, proposal_ids)

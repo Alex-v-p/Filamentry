@@ -13,6 +13,7 @@ from filamentry.ai import service
 from filamentry.ai.contracts import MissReason, SampleStatus
 from filamentry.ai.models import DetectionReport, DetectionSample, DetectionWatch
 from filamentry.core.clock import utc_now
+from filamentry.core.signals import CLOCK_TOLERANCE_S
 from filamentry.printer.contracts import CameraFrame
 
 MIN_STALE_AFTER_S = 60
@@ -25,7 +26,10 @@ def stale_after_s(session: Session) -> int:
 
 def is_stale(session: Session, frame: CameraFrame, now: datetime) -> bool:
     """``now`` is the time on the clock of the picture's printer."""
-    return (now - frame.received_at).total_seconds() > stale_after_s(session)
+    age_s = (now - frame.received_at).total_seconds()
+
+    # A time in the future is a clock problem, not a sign of freshness.
+    return age_s > stale_after_s(session) or age_s < -CLOCK_TOLERANCE_S
 
 
 @dataclass(frozen=True)

@@ -9,8 +9,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
-from filamentry.ai import suggestions
+from filamentry.ai import service, suggestions
 from filamentry.ai.contracts import Feature
+from filamentry.ai.providers import fake
 from filamentry.core.database import unit_of_work
 from filamentry.core.jobs import Lane
 from filamentry.library import service as library
@@ -110,21 +111,31 @@ def _accepted_in_the_library(client: TestClient, model_id: UUID, suggested: dict
     )
 
 
-@pytest.mark.parametrize("decide_elsewhere", [_typed, _removed, _accepted_in_the_library])
+@pytest.mark.parametrize(
+    ("decide_elsewhere", "status", "answer_to_reject"),
+    [
+        (_typed, "superseded", 200),
+        (_removed, "rejected", 200),
+        # As after accepting it here: no longer waiting, but it can be undone.
+        (_accepted_in_the_library, "accepted", 409),
+    ],
+)
 def test_a_suggestion_closes_when_the_owner_decides_that_tag(
     client: TestClient,
     model_id: UUID,
     decide_elsewhere: Callable[[TestClient, UUID, dict[str, Any]], None],
+    status: str,
+    answer_to_reject: int,
 ) -> None:
     (waiting,) = _list(client, status="pending")
     decide_elsewhere(client, model_id, waiting)
     tags = _tags(client, model_id)
 
     assert _list(client, status="pending") == []
-    assert [item["status"] for item in _list(client)] == ["superseded"]
+    assert [item["status"] for item in _list(client)] == [status]
 
     # An answer from a screen that still showed it changes no tag.
-    assert _decide(client, waiting["id"], "reject").status_code == 200
+    assert _decide(client, waiting["id"], "reject").status_code == answer_to_reject
     assert _tags(client, model_id) == tags
 
 
@@ -166,3 +177,59 @@ def test_an_edited_suggestion_is_accepted_beside_the_tag_the_owner_typed(
 
     assert accepted.json()["status"] == "accepted"
     assert _tags(client, model_id) == {TAG: "manual", "cable clip": "accepted"}
+
+
+@pytest.mark.parametrize("is_listed_first", [True, False])
+def test_a_suggestion_accepted_in_the_library_counts_as_accepted_and_can_be_undone(
+    client: TestClient, model_id: UUID, is_listed_first: bool
+) -> None:
+    (waiting,) = _list(client, status="pending")
+    _accepted_in_the_library(client, model_id, waiting)
+
+    if is_listed_first:
+        _list(client)
+
+    accepted = _decide(client, waiting["id"], "accept").json()
+    undone = _decide(client, waiting["id"], "undo")
+
+    assert (accepted["status"], accepted["accepted_value"]) == ("accepted", {"tag": TAG})
+    assert undone.json()["status"] == "undone"
+    assert _tags(client, model_id) == {}
+
+
+def _typed_then_removed(client: TestClient, model_id: UUID, suggested: dict[str, Any]) -> None:
+    _typed(client, model_id, suggested)
+    _list(client)
+    _removed(client, model_id, suggested)
+
+
+def _accepted_then_removed(client: TestClient, model_id: UUID, suggested: dict[str, Any]) -> None:
+    _accepted_in_the_library(client, model_id, suggested)
+    _list(client)
+    _removed(client, model_id, suggested)
+
+
+@pytest.mark.parametrize("refuse", [_removed, _typed_then_removed, _accepted_then_removed])
+@pytest.mark.parametrize("auto_accept", [False, True])
+def test_a_refused_tag_does_not_come_back_in_another_spelling(
+    client: TestClient,
+    session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    model_id: UUID,
+    refuse: Callable[[TestClient, UUID, dict[str, Any]], None],
+    auto_accept: bool,
+) -> None:
+    (waiting,) = _list(client, status="pending")
+    refuse(client, model_id, waiting)
+    _list(client)
+
+    monkeypatch.setattr(fake, "SAMPLE_TAGS", (("cable", "cablemanagement"),))
+
+    with unit_of_work(session_factory) as session:
+        service.controls(session).auto_accept_tags = auto_accept
+        suggestions.request_suggestions(session, model_id, Feature.TAGS)
+
+    run_jobs(session_factory, Lane.BACKGROUND)
+
+    assert [item["id"] for item in _list(client)] == [waiting["id"]]
+    assert _tags(client, model_id) == {}

@@ -46,7 +46,7 @@ def schedule_looks(factory: sessionmaker[Session]) -> None:
             watch.seen_running_at = now
 
             # Looks belong to the print, so they are counted on the clock of its printer.
-            look_at = printer_clock.now_at(session, attempt.printer_id)
+            look_at = printer_clock.look_time(session, attempt)
             slot = int(look_at.timestamp() // interval_s)
             _note_missed_looks(session, attempt, slot, interval_s)
 

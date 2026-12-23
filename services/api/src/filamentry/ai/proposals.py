@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, ActivityOutcome, Actor
-from filamentry.ai import library_port
+from filamentry.ai import library_port, tag_closing
 from filamentry.ai.answers import LibraryFilter, PlateFilter
 from filamentry.ai.contracts import ProposalKind, ProposalStatus, ProviderKind
 from filamentry.ai.models import Proposal
@@ -124,38 +124,6 @@ def get(session: Session, proposal_id: UUID, *, lock: bool = False) -> Proposal:
     return proposal
 
 
-def close_decided_tags(session: Session, model_id: UUID | None = None) -> None:
-    """Closes waiting tag suggestions once the owner decided that tag in the library.
-
-    The library never calls this module, so this looks there before suggestions are shown.
-    """
-    waiting = select(Proposal).where(
-        Proposal.kind == ProposalKind.TAG, Proposal.status == ProposalStatus.PENDING
-    )
-
-    if model_id is not None:
-        waiting = waiting.where(Proposal.model_id == model_id)
-
-    # One that is being decided right now is left to that decision.
-    by_library_id = {
-        proposal.library_proposal_id: proposal
-        for proposal in session.scalars(
-            waiting.order_by(Proposal.id).with_for_update(skip_locked=True)
-        )
-        if proposal.library_proposal_id is not None
-    }
-
-    for library_id in library_port.decided_tags(session, list(by_library_id)):
-        _supersede(by_library_id[library_id])
-
-    session.flush()
-
-
-def _supersede(proposal: Proposal) -> None:
-    proposal.status = ProposalStatus.SUPERSEDED
-    proposal.decided_at = utc_now()
-
-
 def list_proposals(
     session: Session,
     *,
@@ -165,7 +133,7 @@ def list_proposals(
     limit: int,
     offset: int,
 ) -> tuple[list[Proposal], int]:
-    close_decided_tags(session, model_id)
+    tag_closing.close_all_decided(session, model_id)
     query = select(Proposal)
 
     if status is not None:
@@ -208,6 +176,11 @@ def _reject_tag(session: Session, actor: Actor, proposal: Proposal) -> None:
         library.decide_tag(session, actor, library_id, accept=False)
 
 
+def _is_edited_tag(proposal: Proposal, value: str) -> bool:
+    """Whether the owner made another tag of it, and not just another spelling."""
+    return normalise(ProposalKind.TAG, value) != proposal.normalised
+
+
 def _is_overtaken(session: Session, actor: Actor, proposal: Proposal, value: Any) -> bool:
     """Whether the owner put the suggested tag on the model himself. Then it closes."""
     if proposal.kind != ProposalKind.TAG or proposal.model_id is None:
@@ -216,15 +189,16 @@ def _is_overtaken(session: Session, actor: Actor, proposal: Proposal, value: Any
     if proposal.status not in (ProposalStatus.PENDING, ProposalStatus.SUPERSEDED):
         return False
 
-    is_edited = normalise(ProposalKind.TAG, value) != proposal.normalised
-
-    if is_edited or not has_tag(library.model_context(session, proposal.model_id), value):
+    if _is_edited_tag(proposal, value) or not has_tag(
+        library.model_context(session, proposal.model_id), value
+    ):
         return False
 
     if proposal.status == ProposalStatus.PENDING:
         # Still open there when the library sees two tags, such as "wall mount" and "wallmount".
         _reject_tag(session, actor, proposal)
-        _supersede(proposal)
+        proposal.status = ProposalStatus.SUPERSEDED
+        proposal.decided_at = utc_now()
         session.flush()
 
     return True
@@ -315,12 +289,21 @@ def decide(
 ) -> Proposal:
     """Accepts (optionally edited) or rejects. The same decision again changes nothing.
 
-    A tag suggestion that the owner overtook himself just closes, whichever answer he gives.
+    A tag that the owner decided in the library stays as he left it there: that closes the
+    suggestion, and turning down a waiting suggestion never conflicts.
     """
     proposal = get(session, proposal_id, lock=True)
     wanted = ProposalStatus.ACCEPTED if accept else ProposalStatus.REJECTED
     kind = ProposalKind(proposal.kind)
     chosen = _chosen_value(proposal, value if accept else None)
+
+    is_waiting_tag = kind is ProposalKind.TAG and proposal.status == ProposalStatus.PENDING
+
+    if is_waiting_tag and not _is_edited_tag(proposal, chosen):
+        tag_closing.close_decided(session, [proposal])
+
+        if not accept and proposal.status != ProposalStatus.PENDING:
+            return proposal
 
     if proposal.status == wanted:
         accepted = next(iter((proposal.accepted_value or {}).values()), None)
