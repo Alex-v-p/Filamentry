@@ -1,7 +1,7 @@
 """Reading plates the way other modules need them."""
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -20,7 +20,9 @@ from filamentry.imports.contracts import (
     PlateSearchResult,
 )
 from filamentry.imports.models import Estimate, Plate, PlateContentRow, Slice, SlicerProject
+from filamentry.imports.plates import content_of
 from filamentry.imports.values import channel_from_json, total_of
+from filamentry.library import service as library
 
 
 def readiness_of(
@@ -65,7 +67,9 @@ def load_requirements(
     )
 
     for row in content_rows:
-        contents[row.plate_id].append(PlateContent(row.revision_id, row.copies))
+        contents[row.plate_id].append(content_of(row))
+
+    older = _older_revisions(session, contents.values())
 
     slices = {
         row.plate_id: row
@@ -101,6 +105,7 @@ def load_requirements(
         _requirement(
             plate,
             tuple(contents[plate.id]),
+            any(content.revision_id in older for content in contents[plate.id]),
             estimates.get(plate.id),
             slices.get(plate.id),
             projects.get(plate.project_id) if plate.project_id else None,
@@ -109,9 +114,32 @@ def load_requirements(
     ]
 
 
+def _older_revisions(session: Session, contents: Iterable[Sequence[PlateContent]]) -> set[UUID]:
+    """Revisions on these plates that are no longer the one in use for their part."""
+    revision_ids = {content.revision_id for plate in contents for content in plate}
+
+    if not revision_ids:
+        return set()
+
+    refs = library.revision_refs(session, list(revision_ids))
+    in_use = {
+        part.part_id: part.best_revision.revision_id
+        for model_id in {ref.model_id for ref in refs.values()}
+        for part in library.parts_of(session, model_id)
+        if part.best_revision is not None
+    }
+
+    return {
+        revision_id
+        for revision_id, ref in refs.items()
+        if in_use.get(ref.part_id, revision_id) != revision_id
+    }
+
+
 def _requirement(
     plate: Plate,
     contents: tuple[PlateContent, ...],
+    holds_older_version: bool,
     estimate: Estimate | None,
     current: Slice | None,
     project: SlicerProject | None,
@@ -130,6 +158,8 @@ def _requirement(
         model_id=plate.model_id,
         contents=contents,
         unassigned_objects=tuple(plate.unassigned_objects),
+        contents_known=bool(contents) or bool(plate.objects),
+        holds_older_version=holds_older_version,
         slicer_plate_id=plate.slicer_plate_id,
         name=plate.name,
         channels=channels,

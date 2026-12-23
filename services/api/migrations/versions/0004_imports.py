@@ -86,7 +86,7 @@ def upgrade() -> None:
         sa.Column("position", sa.Integer(), nullable=False),
         sa.Column("name", sa.String(), nullable=False),
         sa.Column("source_key", sa.String(), nullable=True),
-        sa.Column("object_names", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("objects", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("unassigned_objects", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("archived_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -135,6 +135,7 @@ def upgrade() -> None:
             "question", postgresql.JSONB(none_as_null=True, astext_type=sa.Text()), nullable=True
         ),
         sa.Column("watched_path", sa.Text(), nullable=True),
+        sa.Column("parts_not_in_file", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
         sa.Column("finished_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
@@ -168,6 +169,7 @@ def upgrade() -> None:
         sa.Column("plate_id", sa.Uuid(), nullable=False),
         sa.Column("revision_id", sa.Uuid(), nullable=False),
         sa.Column("copies", sa.Integer(), nullable=False),
+        sa.Column("channels", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
         sa.CheckConstraint("copies > 0", name=op.f("ck_imports_plate_contents_copies_positive")),
         sa.ForeignKeyConstraint(
             ["plate_id"], ["imports_plates.id"], name=op.f("fk_imports_plate_contents_plate_id")
@@ -179,6 +181,22 @@ def upgrade() -> None:
         "imports_plate_contents",
         ["revision_id"],
         unique=False,
+    )
+    op.create_table(
+        "imports_objects",
+        sa.Column("project_id", sa.Uuid(), nullable=False),
+        sa.Column("key", sa.String(), nullable=False),
+        sa.Column("name", sa.String(), nullable=False),
+        sa.Column("fingerprint", sa.String(), nullable=True),
+        sa.Column("revision_id", sa.Uuid(), nullable=True),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["project_id"], ["imports_projects.id"], name=op.f("fk_imports_objects_project_id")
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_imports_objects")),
+        sa.UniqueConstraint("project_id", "key", name=op.f("uq_imports_objects_project_id_key")),
     )
     op.create_table(
         "imports_slices",
@@ -257,6 +275,7 @@ def downgrade() -> None:
     )
     op.drop_index(op.f("ix_imports_slices_payload_sha256"), table_name="imports_slices")
     op.drop_table("imports_slices")
+    op.drop_table("imports_objects")
     op.drop_index(
         op.f("ix_imports_plate_contents_revision_id"), table_name="imports_plate_contents"
     )

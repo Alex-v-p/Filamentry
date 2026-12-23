@@ -1,27 +1,51 @@
-"""Parts of a model as a project's objects suggest them. The owner confirms before anything.
+"""Which parts the objects of a file are.
 
-ASSUMPTION(object-instances): ``ParsedPlate.object_names`` has one name per placed object, so
-counting names counts copies. The reader gives no fingerprint per object, so objects are grouped
-by name alone and a changed shape cannot be traced to one of them.
+Objects are grouped by shape and name, then compared with the parts the model already has.
 """
 
-from collections import Counter
+from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
-from filamentry.core.errors import InvalidInputError
-from filamentry.imports import plates
-from filamentry.imports.contracts import PlateContent
-from filamentry.imports.models import SlicerProject
-from filamentry.imports.parsing.types import ParsedFile
+from filamentry.imports.models import ProjectObject, SlicerProject
+from filamentry.imports.objects import SeenObject
 from filamentry.imports.values import normalised_name, object_stem
 from filamentry.library import service as library
-from filamentry.library.contracts import NewPart, NewRevision, PartInfo
+from filamentry.library.contracts import NewRevision, PartInfo
+
+
+class Confidence(StrEnum):
+    CERTAIN = "certain"
+    LIKELY = "likely"
+    UNSURE = "unsure"
+
+
+class ReasonCode(StrEnum):
+    SAME_SHAPE = "same_shape"
+    SAME_NAME = "same_name"
+    SHAPE_UNKNOWN = "shape_unknown"
+    DIFFERENT_NAMES = "different_names"  # one shape under several names
+    NAME_HAS_OTHER_SHAPE = "name_has_other_shape"
+    MATCHES_EXISTING_PART = "matches_existing_part"
+
+
+class PartChange(StrEnum):
+    NEW = "new"
+    SAME = "same"
+    CHANGED_SHAPE = "changed_shape"
+
+
+@dataclass(frozen=True)
+class Reason:
+    code: ReasonCode
+    count: int
 
 
 @dataclass(frozen=True)
@@ -29,35 +53,184 @@ class ObjectGroup:
     """Objects that look like copies of one part."""
 
     name: str
-    quantity: int
+    object_keys: tuple[str, ...]
     object_names: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class PartChoice:
-    """One part as the owner confirmed it."""
-
-    name: str
-    quantity: int
-    optional: bool
-    object_names: tuple[str, ...]
+    copies: int
+    fingerprint: str | None
+    confidence: Confidence
+    reasons: tuple[Reason, ...]
     existing_part_id: UUID | None = None
+    change: PartChange = PartChange.NEW
+    matched_by_shape: bool = False
 
 
-def group_objects(parsed: ParsedFile) -> list[ObjectGroup]:
-    names: dict[str, str] = {}
-    members: dict[str, list[str]] = {}
+def name_key(name: str) -> str:
+    stem = object_stem(name)
 
-    for plate in parsed.plates:
-        for object_name in plate.object_names:
-            stem = object_stem(object_name)
-            key = normalised_name(stem) or stem.casefold()
-            names.setdefault(key, stem)
-            members.setdefault(key, []).append(object_name)
+    return normalised_name(stem) or stem.casefold()
 
+
+def group_objects(seen: Sequence[SeenObject]) -> list[ObjectGroup]:
+    """One group per shape; objects without a known shape are grouped by name."""
+    clusters: defaultdict[tuple[str, str], list[SeenObject]] = defaultdict(list)
+
+    for entry in seen:
+        if entry.fingerprint:
+            clusters["shape", entry.fingerprint].append(entry)
+        else:
+            clusters["name", name_key(entry.name)].append(entry)
+
+    shapes_per_name: defaultdict[str, int] = defaultdict(int)
+
+    for members in clusters.values():
+        for key in {name_key(member.name) for member in members}:
+            shapes_per_name[key] += 1
+
+    groups = []
+    used_names: set[str] = set()
+
+    for members in clusters.values():
+        group = _group(members, shapes_per_name)
+        name = group.name
+        number = 1
+
+        # Two different shapes under one name are two parts, so they need two names.
+        while normalised_name(name) in used_names:
+            number += 1
+            name = f"{group.name} ({number})"
+
+        used_names.add(normalised_name(name))
+        groups.append(replace(group, name=name))
+
+    return groups
+
+
+def _group(members: list[SeenObject], shapes_per_name: dict[str, int]) -> ObjectGroup:
+    copies = sum(member.copies for member in members)
+    fingerprint = members[0].fingerprint
+    names = {name_key(member.name) for member in members}
+    name_is_shared = any(shapes_per_name[name] > 1 for name in names)
+    reasons = []
+
+    if fingerprint and copies > 1:
+        reasons.append(Reason(ReasonCode.SAME_SHAPE, copies))
+
+    if len(names) == 1 and copies > 1:
+        reasons.append(Reason(ReasonCode.SAME_NAME, copies))
+
+    if len(names) > 1:
+        reasons.append(Reason(ReasonCode.DIFFERENT_NAMES, len(names)))
+
+    if not fingerprint:
+        reasons.append(Reason(ReasonCode.SHAPE_UNKNOWN, copies))
+
+    if name_is_shared:
+        reasons.append(
+            Reason(ReasonCode.NAME_HAS_OTHER_SHAPE, max(shapes_per_name[n] for n in names))
+        )
+
+    if len(names) > 1 or name_is_shared:
+        confidence = Confidence.UNSURE
+    elif not fingerprint and copies > 1:
+        confidence = Confidence.LIKELY
+    else:
+        confidence = Confidence.CERTAIN
+
+    return ObjectGroup(
+        name=object_stem(members[0].name),
+        object_keys=tuple(member.key for member in members),
+        object_names=tuple(dict.fromkeys(member.name for member in members)),
+        copies=copies,
+        fingerprint=fingerprint,
+        confidence=confidence,
+        reasons=tuple(reasons),
+    )
+
+
+def match_existing(
+    session: Session, model_id: UUID, groups: Sequence[ObjectGroup]
+) -> list[ObjectGroup]:
+    """Maps each group to a part the model has: by shape first, then by name."""
+    parts = library.parts_of(session, model_id)
+    rows = session.scalars(
+        select(ProjectObject)
+        .join(SlicerProject, SlicerProject.id == ProjectObject.project_id)
+        .where(SlicerProject.model_id == model_id, ProjectObject.revision_id.is_not(None))
+        .order_by(ProjectObject.id)
+    ).all()
+    refs = library.revision_refs(session, [row.revision_id for row in rows if row.revision_id])
+
+    by_shape: dict[str, UUID] = {}
+    by_name: dict[str, UUID] = {}
+    shapes_of_part: defaultdict[UUID, set[str]] = defaultdict(set)
+
+    for row in rows:
+        ref = refs.get(row.revision_id) if row.revision_id else None
+
+        if ref is None:
+            continue
+
+        by_name[name_key(row.name)] = ref.part_id
+
+        if row.fingerprint:
+            by_shape[row.fingerprint] = ref.part_id
+            shapes_of_part[ref.part_id].add(row.fingerprint)
+
+    # The names the owner gave the parts win over object names.
+    by_name.update({name_key(part.name): part.part_id for part in parts if part.name})
+
+    return [_matched(group, by_shape, by_name, shapes_of_part) for group in groups]
+
+
+def _matched(
+    group: ObjectGroup,
+    by_shape: dict[str, UUID],
+    by_name: dict[str, UUID],
+    shapes_of_part: dict[UUID, set[str]],
+) -> ObjectGroup:
+    matches_part = (*group.reasons, Reason(ReasonCode.MATCHES_EXISTING_PART, 1))
+
+    if group.fingerprint and group.fingerprint in by_shape:
+        return replace(
+            group,
+            existing_part_id=by_shape[group.fingerprint],
+            change=PartChange.SAME,
+            matched_by_shape=True,
+            confidence=Confidence.CERTAIN,
+            reasons=matches_part,
+        )
+
+    part_id = by_name.get(name_key(group.name))
+
+    if part_id is None:
+        return group
+
+    has_other_shape = bool(group.fingerprint) and bool(shapes_of_part.get(part_id))
+
+    return replace(
+        group,
+        existing_part_id=part_id,
+        change=PartChange.CHANGED_SHAPE if has_other_shape else PartChange.SAME,
+        confidence=Confidence.UNSURE if has_other_shape else Confidence.LIKELY,
+        reasons=matches_part,
+    )
+
+
+def proposal(groups: Sequence[ObjectGroup]) -> list[dict[str, Any]]:
+    """The proposal as it is stored with the question."""
     return [
-        ObjectGroup(names[key], len(objects), tuple(sorted(set(objects))))
-        for key, objects in members.items()
+        {
+            "name": group.name,
+            "quantity": group.copies,
+            "kind": "needed",
+            "object_keys": list(group.object_keys),
+            "object_names": list(group.object_names),
+            "existing_part_id": str(group.existing_part_id) if group.existing_part_id else None,
+            "change": group.change,
+            "confidence": group.confidence,
+            "reasons": [{"code": reason.code, "count": reason.count} for reason in group.reasons],
+        }
+        for group in groups
     ]
 
 
@@ -83,7 +256,7 @@ def add_next_revision(session: Session, actor: Actor, model_id: UUID, part_id: U
 
 
 def revision_for_part(session: Session, actor: Actor, part: PartInfo) -> UUID:
-    """The part's best revision, or its first one."""
+    """The revision in use, or the part's first one."""
     if part.best_revision is not None:
         return part.best_revision.revision_id
 
@@ -98,96 +271,3 @@ def single_part_revision(session: Session, actor: Actor, model_id: UUID) -> UUID
         return None
 
     return revision_for_part(session, actor, parts[0])
-
-
-def propose_parts(
-    session: Session, model_id: UUID, groups: Sequence[ObjectGroup]
-) -> list[dict[str, Any]]:
-    """The proposal stored with the question, reusing parts the model already has by name."""
-    existing = {
-        normalised_name(part.name): part.part_id
-        for part in library.parts_of(session, model_id)
-        if part.name
-    }
-
-    return [
-        {
-            "name": group.name,
-            "quantity": group.quantity,
-            "optional": False,
-            "object_names": list(group.object_names),
-            "existing_part_id": str(part_id)
-            if (part_id := existing.get(normalised_name(group.name)))
-            else None,
-        }
-        for group in groups
-    ]
-
-
-def apply_parts(
-    session: Session, actor: Actor, project: SlicerProject, choices: Sequence[PartChoice]
-) -> list[str]:
-    """Creates or reuses the confirmed parts and links the project's objects to them.
-
-    Returns notes about anything that could not be stored.
-    """
-    existing = library.parts_of(session, project.model_id)
-    by_id = {part.part_id: part for part in existing}
-    by_name = {normalised_name(part.name): part for part in existing if part.name}
-    unnamed = existing[0] if len(existing) == 1 and existing[0].name is None else None
-    revision_of_object: dict[str, UUID] = {}
-    notes: list[str] = []
-
-    # The model's unnamed first part can only hold one required copy, so such a part goes first.
-    ordered = sorted(choices, key=lambda choice: choice.quantity != 1 or choice.optional)
-
-    for choice in ordered:
-        if choice.existing_part_id is not None:
-            if choice.existing_part_id not in by_id:
-                raise InvalidInputError("One of the chosen parts is not a part of this model.")
-
-            revision_id = revision_for_part(session, actor, by_id[choice.existing_part_id])
-        elif part := by_name.get(normalised_name(choice.name)):
-            revision_id = revision_for_part(session, actor, part)
-        elif unnamed is not None:
-            library.rename_part(session, actor, unnamed.part_id, choice.name)
-            revision_id = revision_for_part(session, actor, unnamed)
-
-            if choice.quantity != 1 or choice.optional:
-                notes.append(
-                    f"Set how many “{choice.name}” a model needs on the model's page; "
-                    "it could not be stored here."
-                )
-
-            unnamed = None
-        else:
-            part_id = library.add_part(
-                session,
-                actor,
-                NewPart(project.model_id, choice.name, choice.quantity, choice.optional),
-            )
-            revision_id = add_first_revision(session, actor, part_id)
-
-        for object_name in choice.object_names:
-            revision_of_object[object_name] = revision_id
-
-    link_objects(session, project.id, revision_of_object)
-
-    return notes
-
-
-def link_objects(session: Session, project_id: UUID, revision_of_object: dict[str, UUID]) -> None:
-    """Sets every plate's contents from its object names. What has no part stays unassigned."""
-    for plate in plates.project_plates(session, project_id):
-        copies = Counter(
-            revision_of_object[name] for name in plate.object_names if name in revision_of_object
-        )
-
-        plates.set_contents(
-            session,
-            plate.id,
-            [PlateContent(revision_id, count) for revision_id, count in copies.items()],
-        )
-        plate.unassigned_objects = [
-            name for name in plate.object_names if name not in revision_of_object
-        ]

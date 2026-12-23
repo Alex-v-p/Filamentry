@@ -11,9 +11,9 @@ from filamentry.activity import service as activity
 from filamentry.activity.contracts import APP, ActivityEvent, ActivityOutcome
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
-from filamentry.core.jobs import Job, JobContext, JobStatus, enqueue
+from filamentry.core.jobs import Job, JobCancelled, JobContext, JobReleased, JobStatus, enqueue
 from filamentry.core.settings import get_settings
-from filamentry.imports import filing
+from filamentry.imports import attaching, filing
 from filamentry.imports.contracts import ImportStatus, ImportTargetKind
 from filamentry.imports.models import ImportRecord
 from filamentry.imports.parsing import reader
@@ -44,6 +44,9 @@ def parse_job(context: JobContext, payload: dict[str, Any]) -> None:
 
     try:
         _parse_and_file(context, record_id)
+    except JobCancelled, JobReleased:
+        # The worker ends the run in the right state; this is not a failure of the file.
+        raise
     except ParseRefused as refusal:
         _fail(context.session_factory, record_id, refusal.code, refusal.message)
     except Exception:
@@ -83,7 +86,7 @@ def _parse_and_file(context: JobContext, record_id: UUID) -> None:
         _record_derivatives(session, record.stored_file_id, parsed, folder)
         filing.file_parsed(session, record, parsed)
         record.finished_at = utc_now()
-        filing.finish_record(session, record)
+        attaching.finish_record(session, record)
 
 
 def _record_derivatives(
@@ -127,15 +130,15 @@ def fail_record(session: Session, record: ImportRecord, code: str, message: str)
     record.finished_at = utc_now()
 
     if record.target_kind == ImportTargetKind.REVISION and record.target_revision_id:
-        ref = filing.revision_ref(session, record.target_revision_id)
-        filing.attach_reference(session, record, ref.model_id, record.target_revision_id)
+        ref = attaching.revision_ref(session, record.target_revision_id)
+        attaching.attach_reference(session, record, ref.model_id, record.target_revision_id)
     elif model_id := record.model_id or record.target_model_id:
-        filing.attach_reference(session, record, model_id, None)
+        attaching.attach_reference(session, record, model_id, None)
     else:
-        filing.attach_to_new_model(session, record, None)
+        attaching.attach_to_new_model(session, record, None)
 
     library.record_parse_problem(session, record.stored_file_id, message)
-    filing.attach_waiting(session, record.batch_id, record.model_id)  # type: ignore[arg-type]
+    attaching.attach_waiting(session, record.batch_id, record.model_id)  # type: ignore[arg-type]
     activity.record(
         session,
         ActivityEvent(
@@ -158,7 +161,10 @@ def fail_abandoned(factory: sessionmaker[Session]) -> None:
         stuck = session.scalars(
             select(ImportRecord)
             .join(Job, Job.id == ImportRecord.job_id)
-            .where(ImportRecord.status == ImportStatus.PARSING, Job.status.not_in(active))
+            .where(
+                ImportRecord.status.in_([ImportStatus.QUEUED, ImportStatus.PARSING]),
+                Job.status.not_in(active),
+            )
             .with_for_update(of=ImportRecord, skip_locked=True)
         )
 

@@ -1,4 +1,3 @@
-import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -9,7 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from filamentry.activity.contracts import OWNER
 from filamentry.core.settings import get_settings
 from filamentry.imports import service, watched, watched_preview
-from filamentry.imports.filing import QuestionKind
+from filamentry.imports.attaching import QuestionKind
 from filamentry.imports.models import ImportRecord, WatchedFile
 from filamentry.library import models as library_models
 from tests.test_imports_support import (
@@ -158,6 +157,7 @@ def test_a_renamed_file_stays_the_same_model_and_a_changed_one_keeps_the_old_byt
     with session_factory() as session:
         newest = session.scalars(select(ImportRecord).order_by(ImportRecord.id.desc())).first()
 
+    assert newest is not None and newest.question is not None
     assert newest.question["kind"] == QuestionKind.NEW_REVISION
 
 
@@ -176,6 +176,7 @@ def test_a_deleted_file_is_marked_missing_and_keeps_its_plates(
 
     with session_factory() as session:
         gone = session.scalars(select(WatchedFile).where(WatchedFile.path == "a.3mf")).one()
+        assert gone.model_id is not None
         plates = service.plates_for_model(session, gone.model_id)
 
     assert len(plates) == 1
@@ -184,8 +185,8 @@ def test_a_deleted_file_is_marked_missing_and_keeps_its_plates(
 def test_links_are_listed_and_never_followed(folder: Folder, tmp_path: Path) -> None:
     outside = tmp_path / "private.stl"
     outside.write_bytes(b"outside")
-    os.symlink(outside, folder.root / "link.stl")
-    os.symlink(tmp_path, folder.root / "linked-folder")
+    (folder.root / "link.stl").symlink_to(outside)
+    (folder.root / "linked-folder").symlink_to(tmp_path)
 
     summary = folder.settle()
 

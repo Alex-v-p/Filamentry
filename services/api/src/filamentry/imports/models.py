@@ -46,6 +46,8 @@ class ImportRecord(IdMixin, TimestampMixin, VersionMixin, Base):
     found: Mapped[dict[str, Any] | None]  # the reader's result, kept for later decisions
     question: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     watched_path: Mapped[str | None] = mapped_column(Text)
+    # Parts of the model that this file has no object for. Nothing is removed because of it.
+    parts_not_in_file: Mapped[list[str] | None]
     finished_at: Mapped[datetime | None]
 
 
@@ -77,8 +79,8 @@ class Plate(IdMixin, TimestampMixin, VersionMixin, Base):
     position: Mapped[int]  # display order, never identity
     name: Mapped[str]
     source_key: Mapped[str | None] = mapped_column(unique=True)
-    object_names: Mapped[list[str]]  # one entry per placed object
-    unassigned_objects: Mapped[list[str]]  # objects not linked to a part yet
+    objects: Mapped[dict[str, Any]]  # object key -> copies on this plate, as the file says
+    unassigned_objects: Mapped[list[str]]  # one name per placed object without a part
     archived_at: Mapped[datetime | None]
 
 
@@ -89,6 +91,20 @@ class PlateContentRow(Base):
     plate_id: Mapped[UUID] = mapped_column(ForeignKey("imports_plates.id"), primary_key=True)
     revision_id: Mapped[UUID] = mapped_column(primary_key=True, index=True)
     copies: Mapped[int]
+    channels: Mapped[list[Any] | None] = mapped_column(JSONB(none_as_null=True))
+
+
+class ProjectObject(IdMixin, TimestampMixin, Base):
+    """One object of a project's file and the part revision it is a copy of."""
+
+    __tablename__ = "imports_objects"
+    __table_args__ = (UniqueConstraint("project_id", "key"),)
+
+    project_id: Mapped[UUID] = mapped_column(ForeignKey("imports_projects.id"))
+    key: Mapped[str]  # stable across re-exports, see ParsedObject.key
+    name: Mapped[str]
+    fingerprint: Mapped[str | None]  # shape of this object alone
+    revision_id: Mapped[UUID | None]  # None: not linked to a part yet
 
 
 class Slice(IdMixin, CreatedMixin, Base):

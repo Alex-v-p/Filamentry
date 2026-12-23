@@ -8,13 +8,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from filamentry.activity.contracts import OWNER
 from filamentry.core.jobs import Job, JobStatus
 from filamentry.imports import decisions, intake, service
+from filamentry.imports.attaching import QuestionKind
 from filamentry.imports.contracts import (
     ImportStatus,
     ImportTarget,
     ImportTargetKind,
     PlateReadiness,
 )
-from filamentry.imports.filing import QuestionKind
 from filamentry.imports.models import ImportRecord, Slice, SlicerProject
 from filamentry.imports.parsing.types import ImportKind, ParsedFile, ParseRefused
 from filamentry.library import models as library_models
@@ -311,6 +311,7 @@ def test_a_changed_shape_waits_for_the_owner_before_a_new_revision(
     ).first()
 
     assert count(session, library_models.Revision) == 2
+    assert newest is not None
     assert [c.revision_id for c in only.contents] == [newest.id]
     assert only.total_grams == Decimal(6)
 

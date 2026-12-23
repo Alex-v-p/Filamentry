@@ -26,23 +26,27 @@ from filamentry.imports.parsing.types import (
     ParsedChannel,
     ParsedFile,
     ParsedGeometry,
+    ParsedObject,
     ParsedPlate,
+    ParsedPlateObject,
     ParseRefused,
 )
 from filamentry.library import models as library_models
 from filamentry.library import service as library
 from filamentry.library.contracts import (
-    FitResult,
     ModelContext,
     PartContext,
     PartInfo,
+    PartKind,
     RevisionContext,
     RevisionRef,
     TagSuggestion,
 )
 
 
-def channel(grams: str | None, material: str = "PETG", colour: str = "#111111", number: int = 1):
+def channel(
+    grams: str | None, material: str = "PETG", colour: str = "#111111", number: int = 1
+) -> ParsedChannel:
     return ParsedChannel(
         channel=number,
         material=material,
@@ -93,6 +97,31 @@ def project(*plates: ParsedPlate, shape: str = "shape-1", **details: Any) -> Par
     return ParsedFile(kind=ImportKind.PROJECT, geometry=geometry, plates=plates, **details)
 
 
+def described(*plates: dict[str, tuple[str, str | None]], shape: str = "shape-1") -> ParsedFile:
+    """A project whose plates hold objects, given per plate as key -> (name, shape).
+
+    A key may end in ``*N`` for N copies on that plate.
+    """
+    objects: dict[str, ParsedObject] = {}
+    parsed_plates = []
+
+    for number, contents in enumerate(plates, start=1):
+        on_plate = []
+
+        for entry, (name, fingerprint) in contents.items():
+            key, _, copies = entry.partition("*")
+            objects[key] = ParsedObject(key=key, name=name, fingerprint=fingerprint)
+            on_plate.append(ParsedPlateObject(key=key, copies=int(copies or 1)))
+
+        parsed_plates.append(
+            ParsedPlate(
+                slicer_plate_id=str(number), name=f"Plate {number}", objects=tuple(on_plate)
+            )
+        )
+
+    return project(*parsed_plates, shape=shape, objects=tuple(objects.values()))
+
+
 def export(*plates: ParsedPlate, **details: Any) -> ParsedFile:
     return ParsedFile(kind=ImportKind.SLICED_EXPORT, plates=plates, **details)
 
@@ -103,7 +132,9 @@ class FakeReader:
 
     results: dict[bytes, ParsedFile | Exception] = field(default_factory=dict)
 
-    def __call__(self, path: Path, original_name: str, output_dir: Path, limits: Any = None):
+    def __call__(
+        self, path: Path, original_name: str, output_dir: Path, limits: Any = None
+    ) -> ParsedFile:
         result = self.results.get(path.read_bytes())
 
         if result is None:
@@ -147,7 +178,9 @@ def _parts_of(session: Session, model_id: UUID) -> list[PartInfo]:
     for part in parts:
         revisions = _revisions(session, part.id)
         best = _ref(session, revisions[-1]) if revisions else None
-        result.append(PartInfo(part.id, model_id, part.name, part.quantity, part.optional, best))
+        result.append(
+            PartInfo(part.id, model_id, part.name, part.quantity, PartKind(part.kind), best)
+        )
 
     return result
 
@@ -159,7 +192,7 @@ def _model_context(session: Session, model_id: UUID) -> ModelContext:
             part.part_id,
             part.name,
             part.quantity,
-            part.optional,
+            part.kind,
             tuple(
                 RevisionContext(_ref(session, revision), None, (), (), ())
                 for revision in _revisions(session, part.part_id)
@@ -245,7 +278,8 @@ class Importer:
         content: bytes,
         parsed: ParsedFile | Exception | None,
         target: ImportTarget = ImportTarget(ImportTargetKind.NEW_MODEL),
-    ) -> ImportRecord:
+    ) -> Any:
+        """The record as ``Any``: tests read columns that may be null in general."""
         return self.record(self.add({name: (content, parsed)}, target)[0])
 
     def run(self) -> None:
@@ -255,7 +289,7 @@ class Importer:
         while run_next_job(self.session_factory, registry, Lane.PARSING):
             pass
 
-    def record(self, record_id: UUID) -> ImportRecord:
+    def record(self, record_id: UUID) -> Any:
         with self.session_factory() as session:
             return session.get_one(ImportRecord, record_id)
 
@@ -269,6 +303,3 @@ def importer(
 
 def into_model(model_id: UUID) -> ImportTarget:
     return ImportTarget(ImportTargetKind.MODEL, model_id=model_id)
-
-
-__all__ = ["FitResult"]

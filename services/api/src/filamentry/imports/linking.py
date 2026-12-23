@@ -1,0 +1,204 @@
+"""Linking the objects of a file to part revisions, automatically or as the owner says."""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from uuid import UUID
+
+from sqlalchemy.orm import Session
+
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.core.errors import InvalidInputError
+from filamentry.imports import plates
+from filamentry.imports.models import SlicerProject
+from filamentry.imports.objects import object_rows, refresh_plate
+from filamentry.imports.parts import (
+    ObjectGroup,
+    PartChange,
+    add_first_revision,
+    revision_for_part,
+)
+from filamentry.library import service as library
+from filamentry.library.contracts import NewPart, PartInfo, PartKind
+
+
+@dataclass(frozen=True)
+class LinkRules:
+    """What is already decided about where a file's objects go."""
+
+    revision_id: UUID | None = None  # the file was added to this revision: everything is it
+    new_revisions: Mapping[UUID, UUID] = field(default_factory=dict)  # part -> changed revision
+    fallback_revision_id: UUID | None = None  # for objects that match no part
+    accept_changed: bool = False  # the owner saw that shapes changed
+
+
+@dataclass(frozen=True)
+class Links:
+    revision_of_key: dict[str, UUID]
+    complete: bool  # False: the owner has to say which parts the rest are
+
+
+def link_groups(
+    session: Session,
+    actor: Actor,
+    model_id: UUID,
+    groups: Sequence[ObjectGroup],
+    rules: LinkRules,
+) -> Links:
+    """Links what is certain enough. A simple file needs no question at all."""
+    model_parts = {part.part_id: part for part in library.parts_of(session, model_id)}
+    every_key = [key for group in groups for key in group.object_keys]
+
+    if rules.revision_id is not None:
+        return Links(dict.fromkeys(every_key, rules.revision_id), complete=True)
+
+    nothing_to_choose = len(model_parts) == 1 and len(groups) <= 1
+
+    if nothing_to_choose and not rules.new_revisions and rules.fallback_revision_id is None:
+        only = revision_for_part(session, actor, next(iter(model_parts.values())))
+
+        return Links(dict.fromkeys(every_key, only), complete=True)
+
+    revision_of_key: dict[str, UUID] = {}
+    complete = True
+
+    for group in groups:
+        revision_id = _revision_of_group(session, actor, group, model_parts, rules)
+
+        if revision_id is None:
+            complete = False
+        else:
+            revision_of_key.update(dict.fromkeys(group.object_keys, revision_id))
+
+    return Links(revision_of_key, complete)
+
+
+def _revision_of_group(
+    session: Session,
+    actor: Actor,
+    group: ObjectGroup,
+    model_parts: dict[UUID, PartInfo],
+    rules: LinkRules,
+) -> UUID | None:
+    part = model_parts.get(group.existing_part_id) if group.existing_part_id else None
+
+    if part is not None:
+        if part.part_id in rules.new_revisions:
+            return rules.new_revisions[part.part_id]
+
+        if group.change is PartChange.SAME or rules.accept_changed:
+            return revision_for_part(session, actor, part)
+
+    return rules.fallback_revision_id
+
+
+@dataclass(frozen=True)
+class PartChoice:
+    """One part as the owner confirmed it."""
+
+    name: str
+    quantity: int
+    kind: PartKind
+    object_keys: tuple[str, ...]
+    existing_part_id: UUID | None = None
+
+
+def apply_choices(
+    session: Session, actor: Actor, project: SlicerProject, choices: Sequence[PartChoice]
+) -> list[str]:
+    """Creates or reuses the confirmed parts and links the project's objects to them.
+
+    Parts are only added or reused, never removed. Returns notes about what could not be stored.
+    """
+    existing = library.parts_of(session, project.model_id)
+    by_id = {part.part_id: part for part in existing}
+    by_name = {part.name.casefold(): part for part in existing if part.name}
+    unnamed = existing[0] if len(existing) == 1 and existing[0].name is None else None
+    rows = object_rows(session, project.id)
+    added: dict[str, UUID] = {}
+    linked: set[str] = set()
+    notes: list[str] = []
+
+    if any(key not in rows for choice in choices for key in choice.object_keys):
+        raise InvalidInputError("One of these objects is not in this project.")
+
+    # The unnamed first part can only stand for one needed copy, so such a choice takes it.
+    ordered = sorted(
+        choices, key=lambda choice: (choice.quantity != 1, choice.kind is not PartKind.NEEDED)
+    )
+
+    for choice in ordered:
+        name = choice.name.casefold()
+
+        if choice.existing_part_id is not None:
+            if choice.existing_part_id not in by_id:
+                raise InvalidInputError("One of the chosen parts is not a part of this model.")
+
+            revision_id = revision_for_part(session, actor, by_id[choice.existing_part_id])
+        elif name in by_name:
+            revision_id = revision_for_part(session, actor, by_name[name])
+        elif name in added:
+            revision_id = added[name]
+        elif unnamed is not None:
+            library.rename_part(session, actor, unnamed.part_id, choice.name)
+            revision_id = added[name] = revision_for_part(session, actor, unnamed)
+
+            if choice.quantity != 1 or choice.kind is not PartKind.NEEDED:
+                notes.append(
+                    f"Set how many “{choice.name}” a model needs on the model's page; "
+                    "it could not be stored here."
+                )
+
+            unnamed = None
+        else:
+            new = NewPart(project.model_id, choice.name, choice.quantity, choice.kind)
+            part_id = library.add_part(session, actor, new)
+            revision_id = added[name] = add_first_revision(session, actor, part_id)
+
+        for key in choice.object_keys:
+            rows[key].revision_id = revision_id
+            linked.add(key)
+
+    _refresh_plates(session, project.id, linked)
+
+    return notes
+
+
+def link_all_to(session: Session, project: SlicerProject, revision_id: UUID) -> None:
+    """The owner says everything in this project is one part."""
+    rows = object_rows(session, project.id)
+
+    for row in rows.values():
+        row.revision_id = revision_id
+
+    project.revision_id = revision_id
+    _refresh_plates(session, project.id, set(rows))
+
+
+def _refresh_plates(session: Session, project_id: UUID, changed_keys: set[str]) -> None:
+    """Only plates with a relinked object change; others may still hold an older version."""
+    rows = object_rows(session, project_id)
+
+    for plate in plates.project_plates(session, project_id):
+        if changed_keys & set(plate.objects):
+            refresh_plate(session, plate, rows)
+
+
+def link_project(
+    session: Session, actor: Actor, project: SlicerProject, choices: Sequence[PartChoice]
+) -> list[str]:
+    """Linking objects later, for what a first confirmation left unassigned."""
+    notes = apply_choices(session, actor, project, choices)
+    activity.record(
+        session,
+        ActivityEvent(
+            actor=actor,
+            action="parts.linked",
+            target_type="model",
+            target_id=project.model_id,
+            target_label=project.display_name,
+            summary=f"Linked objects of “{project.display_name}” to parts",
+        ),
+    )
+
+    return notes

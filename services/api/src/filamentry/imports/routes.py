@@ -10,21 +10,20 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.database import SessionDep
-from filamentry.core.errors import ConflictError, DomainError, InvalidInputError
+from filamentry.core.errors import DomainError, InvalidInputError, NotFoundError
 from filamentry.core.idempotency import IdempotencyKey, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.core.settings import get_settings
-from filamentry.imports import decisions, intake, manual, pipeline, views, watched_preview
+from filamentry.imports import decisions, intake, manual, views, watched_preview
 from filamentry.imports.contracts import (
     ChannelRequirement,
-    ImportStatus,
     ImportTarget,
     ImportTargetKind,
     NewPlate,
     PlateContent,
 )
-from filamentry.imports.models import ImportRecord
-from filamentry.imports.parts import PartChoice
+from filamentry.imports.linking import PartChoice, link_project
+from filamentry.imports.models import ImportRecord, SlicerProject
 from filamentry.imports.schemas import (
     AcceptPreviewIn,
     AcceptPreviewOut,
@@ -35,12 +34,15 @@ from filamentry.imports.schemas import (
     EstimateOut,
     GroupModel,
     ImportOut,
+    LinkedOut,
     ModelPlatesOut,
+    PartChoiceIn,
     PartsAnswerIn,
     PlateContentsIn,
     PlateIn,
     PlateOut,
     PreviewOut,
+    ProjectPartsIn,
     RejectedFileOut,
     RevisionAnswerIn,
     UploadOut,
@@ -159,17 +161,7 @@ def _act_on_record(
 
 @router.post("/records/{record_id}/retry")
 def retry_import(session: SessionDep, record_id: UUID) -> ImportOut:
-    def retry(record: ImportRecord) -> None:
-        # Already on its way again.
-        if record.status in (ImportStatus.QUEUED, ImportStatus.PARSING):
-            return
-
-        if record.status != ImportStatus.FAILED:
-            raise ConflictError("Only a file that could not be read can be tried again.")
-
-        pipeline.queue_parsing(session, record)
-
-    return _act_on_record(session, record_id, retry)
+    return _act_on_record(session, record_id, lambda record: intake.retry(session, OWNER, record))
 
 
 @router.post("/records/{record_id}/keep")
@@ -220,16 +212,7 @@ def answer_revision(session: SessionDep, record_id: UUID, answer: RevisionAnswer
 
 @router.post("/records/{record_id}/parts")
 def answer_parts(session: SessionDep, record_id: UUID, answer: PartsAnswerIn) -> ImportOut:
-    choices = [
-        PartChoice(
-            part.name,
-            part.quantity,
-            part.optional,
-            tuple(part.object_names),
-            part.existing_part_id,
-        )
-        for part in answer.parts
-    ]
+    choices = _part_choices(answer.parts)
     record = decisions.confirm_parts(
         session, OWNER, record_id, answer.version, choices, one_part=answer.one_part
     )
@@ -243,12 +226,43 @@ def list_model_plates(session: SessionDep, model_id: UUID) -> ModelPlatesOut:
     return views.model_plates(session, model_id)
 
 
+def _part_choices(parts: list[PartChoiceIn]) -> list[PartChoice]:
+    return [
+        PartChoice(
+            part.name,
+            part.quantity,
+            part.kind,
+            tuple(part.object_keys),
+            part.existing_part_id,
+        )
+        for part in parts
+    ]
+
+
+@router.put("/projects/{project_id}/parts")
+def link_project_parts(session: SessionDep, project_id: UUID, change: ProjectPartsIn) -> LinkedOut:
+    """Links objects to parts after the import, for what is still unassigned."""
+    project = session.get(SlicerProject, project_id)
+
+    if project is None:
+        raise NotFoundError("This project does not exist.")
+
+    return LinkedOut(notes=link_project(session, OWNER, project, _part_choices(change.parts)))
+
+
 def _channels(channels: list[ChannelIn]) -> tuple[ChannelRequirement, ...]:
     return tuple(ChannelRequirement(**channel.model_dump()) for channel in channels)
 
 
 def _contents(plate: PlateIn | PlateContentsIn) -> tuple[PlateContent, ...]:
-    return tuple(PlateContent(item.revision_id, item.copies) for item in plate.contents)
+    return tuple(
+        PlateContent(
+            item.revision_id,
+            item.copies,
+            None if item.channels is None else tuple(item.channels),
+        )
+        for item in plate.contents
+    )
 
 
 @router.post("/plates", status_code=201)
@@ -296,10 +310,16 @@ def replace_plate_contents(
 
 
 @router.get("/plates/{plate_id}/estimates")
-def list_estimates(session: SessionDep, plate_id: UUID) -> list[EstimateOut]:
+def list_estimates(
+    session: SessionDep, plate_id: UUID, limit: Limit = 50, offset: Offset = 0
+) -> Page[EstimateOut]:
+    """Newest first, replaced ones included."""
     manual.load_plate(session, plate_id)
+    estimates = views.estimates_of(session, plate_id)
 
-    return views.estimates_of(session, plate_id)
+    return Page(
+        items=estimates[offset : offset + limit], total=len(estimates), limit=limit, offset=offset
+    )
 
 
 @router.post("/plates/{plate_id}/estimates", status_code=201)

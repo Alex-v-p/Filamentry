@@ -6,16 +6,15 @@ followed. A root that looks gone changes nothing.
 
 import logging
 import os
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import BinaryIO
 from uuid import UUID
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity import service as activity
@@ -27,6 +26,7 @@ from filamentry.core.ids import new_id
 from filamentry.core.settings import get_settings
 from filamentry.imports import pipeline
 from filamentry.imports.contracts import ImportStatus, ImportTargetKind
+from filamentry.imports.folder_reading import Listing, open_inside, read_root
 from filamentry.imports.models import ImportRecord, WatchedFile, WatchedFolder
 from filamentry.library import service as library
 from filamentry.library.contracts import FileRole, NewModel
@@ -37,7 +37,6 @@ logger = logging.getLogger(__name__)
 STABLE_AFTER = timedelta(seconds=10)
 # Missing only after it was gone in two scans in a row, so a rename in progress is not reported.
 ABSENT_SCANS_BEFORE_MISSING = 2
-WATCHED_SUFFIXES = (".stl", ".3mf", ".gcode")
 MAX_LISTED_SKIPPED = 200
 
 
@@ -54,14 +53,6 @@ class FileState(StrEnum):
     IMPORTED = "imported"
     DUPLICATE = "duplicate"  # same content as a file the app already has
     SKIPPED = "skipped"
-
-
-@dataclass(frozen=True)
-class Listing:
-    identity: str
-    files: dict[str, tuple[int, int]]  # path -> size, modification time in ns
-    skipped: list[str]
-    unreadable_folders: list[str]
 
 
 @dataclass
@@ -88,71 +79,22 @@ class ScanSummary:
         )
 
 
-def read_root(root: Path) -> Listing | None:
-    """Every candidate file under the root, or None when the root itself cannot be read."""
-    try:
-        status = root.stat()
-        entries = list(os.scandir(root))
-    except OSError:
-        return None
-
-    listing = Listing(f"{status.st_dev}:{status.st_ino}", {}, [], [])
-    _walk(entries, "", listing)
-
-    return listing
-
-
-def _walk(entries: list[os.DirEntry[str]], prefix: str, listing: Listing) -> None:
-    for entry in sorted(entries, key=lambda item: item.name):
-        relative = f"{prefix}{entry.name}"
-
-        if entry.name.startswith("."):
-            continue
-
-        try:
-            if entry.is_symlink():
-                listing.skipped.append(f"{relative} (a link, not followed)")
-            elif entry.is_dir(follow_symlinks=False):
-                _walk(list(os.scandir(entry.path)), f"{relative}/", listing)
-            elif entry.is_file(follow_symlinks=False) and entry.name.lower().endswith(
-                WATCHED_SUFFIXES
-            ):
-                status = entry.stat(follow_symlinks=False)
-                listing.files[relative] = (status.st_size, status.st_mtime_ns)
-        except OSError:
-            listing.skipped.append(f"{relative} (cannot be read)")
-
-            if entry.is_dir(follow_symlinks=False):
-                listing.unreadable_folders.append(f"{relative}/")
-
-
-@contextmanager
-def open_inside(root: Path, relative: str) -> Iterator[BinaryIO]:
-    """Opens a file for reading only when it really lies inside the root."""
-    path = root / relative
-
-    if not path.resolve().is_relative_to(root.resolve()):
-        raise OSError("The path leads outside the watched folder.")
-
-    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-
-    with os.fdopen(descriptor, "rb") as stream:
-        yield stream
-
-
 def lock_folder(session: Session) -> WatchedFolder:
     """The single folder row; holding it keeps two scans from working at once."""
-    folder = session.get(WatchedFolder, 1, with_for_update=True)
+    session.execute(
+        insert(WatchedFolder)
+        .values(id=1, state=FolderState.NOT_SCANNED, skipped=[])
+        .on_conflict_do_nothing()
+    )
 
-    if folder is None:
-        folder = WatchedFolder(id=1, state=FolderState.NOT_SCANNED, skipped=[])
-        session.add(folder)
-        session.flush()
-
-    return folder
+    return session.get_one(WatchedFolder, 1, with_for_update=True)
 
 
-def scan(factory: sessionmaker[Session], now: datetime | None = None) -> ScanSummary:
+def scan(
+    factory: sessionmaker[Session],
+    now: datetime | None = None,
+    between_files: Callable[[], None] = lambda: None,
+) -> ScanSummary:
     """One incremental pass: observe, copy what is stable, then note what disappeared."""
     now = now or utc_now()
     root = get_settings().watched_dir
@@ -173,6 +115,8 @@ def scan(factory: sessionmaker[Session], now: datetime | None = None) -> ScanSum
         summary.skipped = listing.skipped
 
     for path in candidates:
+        between_files()
+
         try:
             with unit_of_work(factory) as session:
                 lock_folder(session)

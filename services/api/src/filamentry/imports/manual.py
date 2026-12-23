@@ -33,6 +33,12 @@ def _check_contents(session: Session, contents: Sequence[PlateContent]) -> None:
     if any(content.copies < 1 for content in contents):
         raise InvalidInputError("A plate prints at least one copy of each listed part.")
 
+    if any(
+        content.channels is not None and any(channel < 1 for channel in content.channels)
+        for content in contents
+    ):
+        raise InvalidInputError("Material channels are numbered from 1.")
+
     known = library.revision_refs(session, [content.revision_id for content in contents])
 
     if any(content.revision_id not in known for content in contents):
@@ -76,7 +82,7 @@ def create_plate(session: Session, actor: Actor, new: NewPlate) -> UUID:
             position=position,
             name=new.name,
             source_key=new.source_key,
-            object_names=[],
+            objects={},
             unassigned_objects=[],
             version=1,
             created_at=utc_now(),
@@ -123,10 +129,9 @@ def set_plate_contents(
     if plate.project_id is not None:
         raise ConflictError("This plate comes from a file, which decides what is on it.")
 
-    wanted = sorted((content.revision_id, content.copies) for content in contents)
-    current = [(c.revision_id, c.copies) for c in plates.contents_of(session, plate_id)]
+    wanted = sorted(contents, key=lambda content: content.revision_id)
 
-    if wanted == sorted(current):
+    if wanted == plates.contents_of(session, plate_id):
         return
 
     plate.check_version(version)

@@ -1,6 +1,5 @@
 """Writing plates, their contents, slices and estimates. Slices and estimates are append-only."""
 
-from collections import Counter
 from collections.abc import Sequence
 from decimal import Decimal
 from uuid import UUID
@@ -37,6 +36,15 @@ def next_position(session: Session, model_id: UUID) -> int:
     return 0 if last is None else last + 1
 
 
+def _merge_channels(
+    first: tuple[int, ...] | None, second: tuple[int, ...] | None
+) -> tuple[int, ...] | None:
+    if first is None or second is None:
+        return None
+
+    return tuple(sorted({*first, *second}))
+
+
 def contents_of(session: Session, plate_id: UUID) -> list[PlateContent]:
     rows = session.scalars(
         select(PlateContentRow)
@@ -44,42 +52,57 @@ def contents_of(session: Session, plate_id: UUID) -> list[PlateContent]:
         .order_by(PlateContentRow.revision_id)
     )
 
-    return [PlateContent(row.revision_id, row.copies) for row in rows]
+    return [content_of(row) for row in rows]
+
+
+def content_of(row: PlateContentRow) -> PlateContent:
+    channels = None if row.channels is None else tuple(row.channels)
+
+    return PlateContent(row.revision_id, row.copies, channels)
 
 
 def set_contents(session: Session, plate_id: UUID, contents: Sequence[PlateContent]) -> None:
     """Replaces what a plate prints. Repeated revisions add up their copies."""
-    copies: Counter[UUID] = Counter()
+    merged: dict[UUID, PlateContent] = {}
 
     for content in contents:
-        copies[content.revision_id] += content.copies
+        if previous := merged.get(content.revision_id):
+            content = PlateContent(
+                content.revision_id,
+                previous.copies + content.copies,
+                _merge_channels(previous.channels, content.channels),
+            )
+
+        merged[content.revision_id] = content
 
     session.execute(delete(PlateContentRow).where(PlateContentRow.plate_id == plate_id))
     session.add_all(
-        PlateContentRow(plate_id=plate_id, revision_id=revision_id, copies=count)
-        for revision_id, count in copies.items()
+        PlateContentRow(
+            plate_id=plate_id,
+            revision_id=content.revision_id,
+            copies=content.copies,
+            channels=None if content.channels is None else list(content.channels),
+        )
+        for content in merged.values()
     )
     session.flush()
 
 
-def find_or_create_plate(
-    session: Session, project: SlicerProject, parsed: ParsedPlate
-) -> tuple[Plate, bool]:
-    """The project's plate with this slicer number. The flag says whether it is new."""
+def find_or_create_plate(session: Session, project: SlicerProject, parsed: ParsedPlate) -> Plate:
+    """The project's plate with this slicer number, or a plate by hand it now backs."""
     wanted = plate_key(parsed.slicer_plate_id)
 
     for plate in project_plates(session, project.id):
         if plate_key(plate.slicer_plate_id) == wanted:
-            return plate, False
+            return plate
 
     by_hand = _plate_by_hand(session, project.model_id, parsed)
 
     if by_hand is not None:
         by_hand.project_id = project.id
-        by_hand.object_names = list(parsed.object_names)
         session.flush()
 
-        return by_hand, False
+        return by_hand
 
     plate = Plate(
         project_id=project.id,
@@ -87,13 +110,13 @@ def find_or_create_plate(
         slicer_plate_id=parsed.slicer_plate_id,
         position=next_position(session, project.model_id),
         name=parsed.name or f"Plate {parsed.slicer_plate_id}",
-        object_names=list(parsed.object_names),
-        unassigned_objects=list(parsed.object_names),
+        objects={},
+        unassigned_objects=[],
     )
     session.add(plate)
     session.flush()
 
-    return plate, True
+    return plate
 
 
 def _plate_by_hand(session: Session, model_id: UUID, parsed: ParsedPlate) -> Plate | None:
@@ -160,12 +183,8 @@ def add_slice(
         (previous.printer_model, previous.nozzle_mm)
         != (new_slice.printer_model, new_slice.nozzle_mm)
     ):
-        mark_stale(
-            session,
-            plate.id,
-            "Sliced again for another printer or nozzle.",
-            keep_source=Provenance.SLICER,
-        )
+        # The new slice's own estimate is added after this, so only older ones are flagged.
+        mark_stale(session, plate.id, "Sliced again for another printer or nozzle.")
 
     return new_slice
 
@@ -250,6 +269,19 @@ def _materials(channels: list[dict[str, str]]) -> set[str]:
     }
 
 
+def has_figures(plate: ParsedPlate) -> bool:
+    return (
+        plate.total_grams is not None
+        or plate.duration_s is not None
+        or any(channel.grams is not None for channel in plate.channels)
+    )
+
+
+def is_only_listed(plate: ParsedPlate) -> bool:
+    """A sliced export names every plate of its project, also the ones it holds nothing about."""
+    return not (plate.has_slice or plate.payload_sha256 or has_figures(plate))
+
+
 def apply_slice_data(
     session: Session,
     parsed: ParsedFile,
@@ -263,11 +295,6 @@ def apply_slice_data(
 
     A plate the file only lists (no slice, no figures) keeps everything it already had.
     """
-    has_figures = (
-        parsed_plate.total_grams is not None
-        or parsed_plate.duration_s is not None
-        or any(channel.grams is not None for channel in parsed_plate.channels)
-    )
     new_slice = None
 
     if parsed_plate.has_slice or parsed_plate.payload_sha256:
@@ -280,7 +307,7 @@ def apply_slice_data(
             stored_file_id=stored_file_id,
         )
 
-    if not has_figures:
+    if not has_figures(parsed_plate):
         return
 
     add_estimate(

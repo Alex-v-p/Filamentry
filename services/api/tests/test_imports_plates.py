@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from filamentry.activity.contracts import OWNER
 from filamentry.core.errors import ConflictError
 from filamentry.core.signals import Provenance
-from filamentry.imports import decisions, parts, service
+from filamentry.imports import decisions, linking, service
+from filamentry.imports.attaching import QuestionKind
 from filamentry.imports.contracts import (
     ChannelRequirement,
     ExternalJobHint,
@@ -19,9 +20,8 @@ from filamentry.imports.contracts import (
     PlateContent,
     PlateQuery,
 )
-from filamentry.imports.filing import QuestionKind
 from filamentry.library import service as library
-from filamentry.library.contracts import NewModel, NewPart, NewRevision
+from filamentry.library.contracts import NewModel, NewPart, NewRevision, PartKind
 from tests.test_imports_support import (
     FakeLibrary,
     Importer,
@@ -50,6 +50,13 @@ PART_OF_PLATE = {
 } | dict.fromkeys(RAIL_PLATES, "Drive rail")
 
 
+KINDS = {
+    "Clip and sleeve tests": PartKind.TEST,
+    "Four-bay gauge": PartKind.TEST,
+    "Nut holder": PartKind.OPTIONAL,
+}
+
+
 def enclosure(session: Session, fixtures: Path) -> tuple[UUID, dict[str, UUID]]:
     """The 12 plates of plates.csv, entered by hand under one model with nine parts."""
     model = library.create_model(session, OWNER, NewModel(name="NAS enclosure"))
@@ -63,7 +70,7 @@ def enclosure(session: Session, fixtures: Path) -> tuple[UUID, dict[str, UUID]]:
                 model.model_id,
                 name,
                 quantity=8 if name == "Drive rail" else 1,
-                optional=name == "Nut holder",
+                kind=KINDS.get(name, PartKind.NEEDED),
             ),
         )
         revisions[name] = library.add_revision(
@@ -110,7 +117,7 @@ def test_the_enclosure_rail_is_on_four_plates_with_two_copies_each(
 def test_creating_a_plate_again_with_the_same_source_key_changes_nothing(
     session: Session, handover_fixtures: Path, fake_library: FakeLibrary
 ) -> None:
-    model_id, revisions = enclosure(session, handover_fixtures)
+    model_id, _revisions = enclosure(session, handover_fixtures)
     new = NewPlate(model_id, "Other", (), source_key="demo:enclosure:01")
 
     first_id = service.plates_for_model(session, model_id)[0].plate_id
@@ -135,6 +142,7 @@ def test_a_manual_estimate_stands_beside_the_slicers_and_the_owner_can_go_back(
             duration_s=None,
         )
         (manual_now,) = service.plates_for_model(session, record.model_id)
+        assert before.estimate_id is not None
         service.accept_estimate(session, OWNER, before.estimate_id)
         (back,) = service.plates_for_model(session, record.model_id)
 
@@ -173,7 +181,7 @@ def test_objects_are_proposed_as_parts_and_linked_after_one_confirmation(
     assert {(p["name"], p["quantity"]) for p in proposal} == {("frame", 1), ("rail", 4)}
 
     choices = [
-        parts.PartChoice(p["name"], p["quantity"], False, tuple(p["object_names"]))
+        linking.PartChoice(p["name"], p["quantity"], PartKind.NEEDED, tuple(p["object_keys"]))
         for p in proposal
     ]
 
@@ -254,7 +262,7 @@ def test_a_slice_for_one_revision_counts_one_copy_of_it(
 ) -> None:
     first = importer.one("a.3mf", b"a", project())
 
-    revision_id = first.revision_id
+    revision_id: UUID = first.revision_id
     target = ImportTarget(ImportTargetKind.REVISION, revision_id=revision_id)
 
     importer.one("a.gcode", b"g", export(plate("1", grams="3", seconds=9)), target)

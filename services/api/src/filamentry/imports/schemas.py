@@ -7,10 +7,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from filamentry.core.quantities import Grams, Seconds, UtcInstant
 from filamentry.core.signals import Provenance
+from filamentry.imports.attaching import QuestionKind
 from filamentry.imports.contracts import ImportStatus, PlateReadiness
 from filamentry.imports.decisions import RevisionAction
-from filamentry.imports.filing import QuestionKind
+from filamentry.imports.parts import Confidence, PartChange, ReasonCode
 from filamentry.imports.watched import FolderState
+from filamentry.library.contracts import PartKind
 
 Name = Annotated[str, Field(min_length=1, max_length=200)]
 Copies = Annotated[int, Field(ge=1, le=10_000)]
@@ -46,12 +48,21 @@ class ProjectCandidateOut(FromAttributes):
     reasons: list[str]
 
 
+class ReasonOut(BaseModel):
+    code: ReasonCode
+    count: int
+
+
 class PartProposalOut(BaseModel):
     name: str
     quantity: int
-    optional: bool
+    kind: PartKind
+    object_keys: list[str]
     object_names: list[str]
     existing_part_id: UUID | None
+    change: PartChange
+    confidence: Confidence
+    reasons: list[ReasonOut]
 
 
 class QuestionOut(BaseModel):
@@ -77,6 +88,8 @@ class ImportOut(BaseModel):
     model_id: UUID | None
     revision_id: UUID | None
     duplicate_of_id: UUID | None
+    project_id: UUID | None
+    parts_not_in_file: list[UUID]
     reason_code: str | None
     reason: str | None
     found: FoundOut | None
@@ -130,14 +143,22 @@ class RevisionAnswerIn(VersionedAnswer):
 class PartChoiceIn(BaseModel):
     name: Name
     quantity: Copies = 1
-    optional: bool = False
-    object_names: list[str]
+    kind: PartKind = PartKind.NEEDED
+    object_keys: list[str]
     existing_part_id: UUID | None = None
 
 
 class PartsAnswerIn(VersionedAnswer):
     one_part: bool = False
     parts: list[PartChoiceIn] = []
+
+
+class ProjectPartsIn(BaseModel):
+    parts: Annotated[list[PartChoiceIn], Field(min_length=1)]
+
+
+class LinkedOut(BaseModel):
+    notes: list[str]
 
 
 class ChannelIn(BaseModel):
@@ -159,6 +180,7 @@ class ChannelOut(FromAttributes):
 class PlateContentModel(FromAttributes):
     revision_id: UUID
     copies: Copies
+    channels: list[int] | None = None  # None: which materials this part uses is not known
 
 
 class EstimateIn(BaseModel):
@@ -187,6 +209,8 @@ class PlateOut(FromAttributes):
     model_id: UUID
     contents: list[PlateContentModel]
     unassigned_objects: list[str]
+    contents_known: bool
+    holds_older_version: bool
     slicer_plate_id: str
     name: str
     channels: list[ChannelOut]

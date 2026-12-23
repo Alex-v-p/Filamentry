@@ -77,9 +77,8 @@ def _plates_with_payload(session: Session, payload_sha256: str | None) -> set[UU
 
 def _plate_names(session: Session, plates: Sequence[PlateRequirement]) -> dict[UUID, set[str]]:
     """Every name a job label could echo: plate, file and model."""
-    files = dict(
-        session.execute(select(SlicerProject.id, SlicerProject.display_name)).tuples().all()
-    )
+    projects = session.scalars(select(SlicerProject))
+    files = {project.id: project.display_name for project in projects}
     revision_ids = [content.revision_id for plate in plates for content in plate.contents]
     revisions = library.revision_refs(session, revision_ids)
     names: dict[UUID, set[str]] = {}

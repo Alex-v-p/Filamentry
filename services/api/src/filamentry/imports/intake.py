@@ -12,7 +12,7 @@ from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.core.ids import new_id
-from filamentry.imports import filing, pipeline
+from filamentry.imports import attaching, pipeline
 from filamentry.imports.contracts import ImportStatus, ImportTarget, ImportTargetKind
 from filamentry.imports.models import ImportRecord
 from filamentry.library import service as library
@@ -89,7 +89,7 @@ def check_target(session: Session, target: ImportTarget) -> None:
         if target.revision_id is None:
             raise NotFoundError("Choose the revision to add these files to.")
 
-        filing.revision_ref(session, target.revision_id)
+        attaching.revision_ref(session, target.revision_id)
     elif target.kind is ImportTargetKind.MODEL and (
         target.model_id is None or not library.parts_of(session, target.model_id)
     ):
@@ -199,7 +199,7 @@ def place_attachments(session: Session, actor: Actor, batch_id: UUID) -> None:
     ]
 
     if first.target_kind == ImportTargetKind.REVISION and first.target_revision_id:
-        model_id = filing.revision_ref(session, first.target_revision_id).model_id
+        model_id = attaching.revision_ref(session, first.target_revision_id).model_id
     elif model_id is None:
         model_id = next((r.model_id for r in model_files if r.model_id), None)
 
@@ -210,7 +210,30 @@ def place_attachments(session: Session, actor: Actor, batch_id: UUID) -> None:
         name = first.new_model_name or PurePosixPath(first.file_name).stem
         model_id = library.create_model(session, actor, NewModel(name=name)).model_id
 
-    filing.attach_waiting(session, batch_id, model_id, actor)
+    attaching.attach_waiting(session, batch_id, model_id, actor)
+
+
+def retry(session: Session, actor: Actor, record: ImportRecord) -> None:
+    """Reads a file again after it could not be read."""
+    # Already on its way again.
+    if record.status in (ImportStatus.QUEUED, ImportStatus.PARSING):
+        return
+
+    if record.status != ImportStatus.FAILED:
+        raise ConflictError("Only a file that could not be read can be tried again.")
+
+    pipeline.queue_parsing(session, record)
+    activity.record(
+        session,
+        ActivityEvent(
+            actor=actor,
+            action="import.retried",
+            target_type="import",
+            target_id=record.id,
+            target_label=record.file_name,
+            summary=f"Reading “{record.file_name}” again",
+        ),
+    )
 
 
 def keep_duplicate(session: Session, actor: Actor, record: ImportRecord) -> None:
@@ -240,5 +263,16 @@ def cancel_duplicate(session: Session, actor: Actor, record: ImportRecord) -> No
         raise ConflictError("Only a file that is waiting for your choice can be cancelled.")
 
     record.status = ImportStatus.CANCELLED
+    activity.record(
+        session,
+        ActivityEvent(
+            actor=actor,
+            action="import.cancelled",
+            target_type="import",
+            target_id=record.id,
+            target_label=record.file_name,
+            summary=f"Cancelled the second copy of “{record.file_name}”",
+        ),
+    )
     session.flush()
     place_attachments(session, actor, record.batch_id)

@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 from filamentry.core.quantities import format_decimal
 from filamentry.core.signals import Provenance
 from filamentry.imports import plates, queries, service, watched
+from filamentry.imports.attaching import QuestionKind
 from filamentry.imports.contracts import ImportStatus, PlateRequirement
-from filamentry.imports.filing import QuestionKind
 from filamentry.imports.matching import project_candidates
 from filamentry.imports.models import Estimate, ImportRecord, Plate, WatchedFile, WatchedFolder
 from filamentry.imports.parsing.types import ParsedFile
@@ -45,6 +45,8 @@ def import_out(session: Session, record: ImportRecord) -> ImportOut:
         model_id=record.model_id,
         revision_id=record.revision_id,
         duplicate_of_id=record.duplicate_of_id,
+        project_id=record.project_id,
+        parts_not_in_file=[UUID(part_id) for part_id in record.parts_not_in_file or []],
         reason_code=record.reason_code,
         reason=record.reason,
         found=None if parsed is None else _found(parsed),
