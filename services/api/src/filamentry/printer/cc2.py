@@ -15,6 +15,7 @@ from filamentry.core.settings import Settings
 from filamentry.core.signals import Provenance, Reading, SignalState
 from filamentry.printer import cc2_camera, cc2_status
 from filamentry.printer.cc2_link import Cc2Link, Refused, Target, is_host
+from filamentry.printer.cc2_memory import StatusMemory
 from filamentry.printer.cc2_protocol import (
     STATUS_PUSH,
     Answer,
@@ -69,8 +70,7 @@ class Cc2Observer:
         self._try_again_at = 0.0
 
         # What the printer said
-        self._latest: Snapshot | None = None
-        self._outcome: Snapshot | None = None
+        self._memory = StatusMemory()
         self._channels: tuple[ObservedChannel, ...] = ()
         self._channels_at: datetime | None = None
         self._channels_supported = True
@@ -99,13 +99,8 @@ class Cc2Observer:
 
         self._refusal = None
         self._refusals = 0
-        diagnostics = (
-            ("This printer says it is another model than the Centauri Carbon 2.",)
-            if self._other_model
-            else ()
-        )
 
-        return cc2_status.observation(snapshot, self._channel_reading(), diagnostics)
+        return cc2_status.observation(snapshot, self._channel_reading(), self._diagnostics())
 
     def fetch_frame(self) -> CameraFrame | None:
         """The newest picture. Between two fetches that is the same one, with its own time."""
@@ -125,25 +120,41 @@ class Cc2Observer:
         link = self._link or self._connect()
         link.read()
 
-        # The end of a print can be followed by "idle" within one round. Hand it out first, or
-        # nobody would know how the print ended.
-        if self._outcome is not None:
-            outcome, self._outcome = self._outcome, None
+        if not self._memory.has_outcome and self._is_status_due():
+            self._ask_status(link)
+
+            # Its answer may come later or never: a missing CANVAS must not cost the status.
+            if self._channels_supported:
+                self._asked[Cc2Request.CHANNELS] = link.ask(Cc2Request.CHANNELS)
+
+        return link.wait_for(self._next_look)
+
+    def _next_look(self) -> Snapshot | None:
+        """The end of a print goes first, or nobody would know how it ended."""
+        outcome = self._memory.take_outcome()
+
+        if outcome is not None:
             return outcome
 
-        refresh_after_s = self._settings.cc2_refresh_s
+        return None if Cc2Request.STATUS in self._asked else self._memory.latest
 
-        if self._latest is None or time.monotonic() - self._asked_status_at >= refresh_after_s:
-            return self._refresh(link)
+    def _is_status_due(self) -> bool:
+        if Cc2Request.STATUS in self._asked:
+            return False
 
-        return self._latest
+        age_s = time.monotonic() - self._asked_status_at
+
+        return self._memory.latest is None or age_s >= self._settings.cc2_refresh_s
+
+    def _ask_status(self, link: Cc2Link) -> None:
+        """Only the answer to this question counts from now on, not to an earlier one."""
+        self._asked_status_at = time.monotonic()
+        self._asked[Cc2Request.STATUS] = link.ask(Cc2Request.STATUS)
 
     def _connect(self) -> Cc2Link:
         link = Cc2Link(self._target, self._receive)
         link.open()
         self._link = link
-        # Changes count only after a full status, and an old one is not completed by new changes.
-        self._latest = None
         self._asked = {Cc2Request.ATTRIBUTES: link.ask(Cc2Request.ATTRIBUTES)}
 
         return link
@@ -154,17 +165,8 @@ class Cc2Observer:
 
         self._link = None
         self._asked = {}
-        self._outcome = None
-
-    def _refresh(self, link: Cc2Link) -> Snapshot:
-        self._asked_status_at = time.monotonic()
-        self._asked[Cc2Request.STATUS] = link.ask(Cc2Request.STATUS)
-
-        # Its answer may come later or never: a missing CANVAS must not cost the status.
-        if self._channels_supported:
-            self._asked[Cc2Request.CHANNELS] = link.ask(Cc2Request.CHANNELS)
-
-        return link.wait_for(lambda: None if Cc2Request.STATUS in self._asked else self._latest)
+        # Now and not after reconnecting: changes already arrive while the app registers.
+        self._memory.forget()
 
     def _refuse(self, refused: Refused) -> PrinterObservation:
         self._refusals += 1
@@ -208,24 +210,15 @@ class Cc2Observer:
         if answer.error_code != 0:
             raise ProviderDataError
 
-        self._keep(cc2_status.kept_fields(answer.result))
+        self._memory.replace(cc2_status.kept_fields(answer.result))
 
     def _apply_change(self, answer: Answer) -> None:
-        if self._latest is None or answer.error_code not in (0, None):
+        if self._link is None or answer.error_code not in (0, None):
             return
 
-        self._keep({**self._latest.fields, **cc2_status.kept_fields(answer.result)})
-
-    def _keep(self, fields: cc2_status.Fields) -> None:
-        before = self._latest
-        self._latest = Snapshot(received_at=utc_now(), fields=fields)
-        ended = self._latest.status in cc2_status.OUTCOMES
-
-        if ended and (before is None or before.status is not self._latest.status):
-            self._outcome = self._latest
-        elif self._outcome is not None and self._outcome.status is self._latest.status:
-            # Still showing the end: the newest look says it as well.
-            self._outcome = self._latest
+        if not self._memory.change(cc2_status.kept_fields(answer.result)):
+            # ASSUMPTION(cc2-full-status): a full status never mixes two prints.
+            self._ask_status(self._link)
 
     def _apply_channels(self, answer: Answer) -> None:
         if answer.error_code == _UNKNOWN_QUESTION:
@@ -242,6 +235,17 @@ class Cc2Observer:
             self._channels_at = None
         else:
             self._channels_at = utc_now()
+
+    def _diagnostics(self) -> tuple[str, ...]:
+        messages = []
+
+        if self._other_model:
+            messages.append("This printer says it is another model than the Centauri Carbon 2.")
+
+        if self._link is not None and self._link.has_skipped:
+            messages.append("The printer sent a message the app cannot read. It was skipped.")
+
+        return tuple(messages)
 
     def _channel_reading(self) -> Reading[tuple[ObservedChannel, ...]]:
         if not self._channels_supported:
@@ -264,10 +268,12 @@ class Cc2NotSetUp:
     """Switched on without a usable address or access code. It never opens a connection."""
 
     def __init__(self, reason: str) -> None:
+        now = utc_now()
         self._observation = cc2_status.without_status(
-            # Fixed, so that saying it again is no news.
-            "cc2:not-set-up",
-            utc_now(),
+            # Fixed, so that saying it again is no news. With the time, because the printer may
+            # have worked since an earlier run said this.
+            f"cc2:not-set-up:{now.isoformat()}",
+            now,
             SignalState.UNAVAILABLE,
             f"Not set up: {reason}",
         )

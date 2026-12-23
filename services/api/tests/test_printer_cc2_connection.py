@@ -126,6 +126,16 @@ def test_without_an_address_or_code_it_says_not_set_up(
     assert no_network == []
 
 
+def test_not_set_up_is_news_again_in_a_later_run() -> None:
+    (spec,) = configured_printers(Settings(cc2_enabled=True), PrinterSettings())
+
+    # The stored history keeps each key, and the printer may have worked between the two runs.
+    first, later = (spec.connect({}).observe() for _ in range(2))
+
+    assert later.observation_key != first.observation_key
+    assert later.observed_at > first.observed_at
+
+
 def test_it_is_labelled_unverified() -> None:
     (spec,) = configured_printers(Settings(cc2_enabled=True), PrinterSettings())
 

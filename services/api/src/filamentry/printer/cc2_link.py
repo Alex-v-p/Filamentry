@@ -136,6 +136,9 @@ class Cc2Link:
         self._inbox: list[MQTTMessage] = []
         self._last_message_id = 0
         self._last_ping: float | None = None
+        self._has_unreadable_answer = False
+        # The printer sent something unreadable since this connection was made.
+        self.has_skipped = False
 
     def open(self) -> None:
         try:
@@ -155,6 +158,9 @@ class Cc2Link:
         """Sends one listed request and returns the number its answer will carry."""
         if self._topics is None:
             raise LinkError("Not connected.")
+
+        if request is Cc2Request.STATUS:
+            self._has_unreadable_answer = False
 
         self._last_message_id += 1
         self._client.ask(request, self._topics, self._last_message_id)
@@ -185,6 +191,10 @@ class Cc2Link:
             remaining_s = deadline - time.monotonic()
 
             if remaining_s <= 0:
+                # Which question it answered cannot be read, but this one got no other answer.
+                if self._has_unreadable_answer:
+                    raise ProviderDataError
+
                 raise LinkTimeout("No answer in time.")
 
             self._step(min(remaining_s, 0.5))
@@ -288,8 +298,9 @@ class Cc2Link:
     def _receive(self, message: MQTTMessage) -> None:
         try:
             topic = message.topic
-        except UnicodeDecodeError as error:
-            raise ProviderDataError from error
+        except UnicodeDecodeError:
+            self.has_skipped = True
+            return
 
         if self._topics is None:
             serial = serial_in(topic)
@@ -303,10 +314,19 @@ class Cc2Link:
         if topic == self._topics.registered:
             self._read_registration(message.payload)
         elif topic in (self._topics.response, self._topics.status):
-            answer = decode_answer(message.payload)
+            self._read_answer(message.payload, is_reply=topic == self._topics.response)
 
-            if answer is not None:
-                self._on_answer(answer)
+    def _read_answer(self, payload: bytes | bytearray, *, is_reply: bool) -> None:
+        try:
+            answer = decode_answer(payload)
+        except ProviderDataError:
+            # One odd message must not cost the connection, or the app would keep registering.
+            self.has_skipped = True
+            self._has_unreadable_answer = self._has_unreadable_answer or is_reply
+            return
+
+        if answer is not None:
+            self._on_answer(answer)
 
     def _read_registration(self, payload: bytes | bytearray) -> None:
         response = decode_object(payload)

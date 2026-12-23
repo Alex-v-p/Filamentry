@@ -62,6 +62,16 @@ def machine(status: Any, phase: Any = 0, progress: Any = 45) -> dict[str, Any]:
     return {"status": status, "sub_status": phase, "progress": progress, "exception_status": []}
 
 
+def job(number: int) -> dict[str, Any]:
+    """The "print_status" of one of several prints. Print 0 has no name yet."""
+    return {
+        "filename": f"part-{number}.gcode" if number else "",
+        "uuid": f"00000000-0000-4000-8000-{number:012}" if number else "",
+        "total_duration": 8000,
+        "remaining_time_sec": 7900,
+    }
+
+
 def canvas(*statuses: int) -> dict[str, Any]:
     trays = [
         {
@@ -107,6 +117,9 @@ class FakePrinter:
     )
     # Said to whoever listens for any status, before a registration.
     announces: list[tuple[str, bool]] = field(default_factory=list)
+
+    # Changes sent just before the next answer to a question, or to "register".
+    pushes_before: dict[int | str, dict[str, Any]] = field(default_factory=dict)
 
     # Recorded
     published: list[Published] = field(default_factory=list)
@@ -226,6 +239,10 @@ class FakePrinter:
         published = Published(topic, payload, flags)
         self.published.append(published)
         message = published.message
+        question = "register" if topic == REGISTER_TOPIC else message.get("method")
+
+        if question in self.pushes_before:
+            self.push(self.pushes_before.pop(question))
 
         if topic == REGISTER_TOPIC and self.registration is not None:
             answer = {"client_id": CLIENT_ID, "error": self.registration}
