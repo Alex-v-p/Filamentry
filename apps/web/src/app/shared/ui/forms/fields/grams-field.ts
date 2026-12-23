@@ -50,7 +50,7 @@ export class GramsField extends FieldBase implements FormValueControl<string | n
     parse: (text) => {
       const { value, problem } = parseGrams(text);
 
-      return problem === null ? { value } : { value: null, error: typedMistake(problem) };
+      return problem === null ? { value } : { value: null, error: typedMistake(problem, text) };
     },
     format: gramsText,
   });

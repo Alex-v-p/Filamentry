@@ -183,7 +183,7 @@ describe('the delete dialog', () => {
 
       const [text, options] = error.mock.calls[0];
 
-      expect(text).toBe('The 3 files are still there. It didn’t reach the server.');
+      expect(text).toBe('The 3 files are still there. Something went wrong.');
 
       void options?.action?.run();
       await settle();

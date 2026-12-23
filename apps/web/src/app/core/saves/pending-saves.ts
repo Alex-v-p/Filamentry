@@ -72,6 +72,11 @@ export class PendingSaves {
 
   private readonly waitingSaves = signal<readonly TrackedSave<unknown>[]>([]);
 
+  /** Sent, and without a result yet; most of them get their answer at once. */
+  private readonly openSaves = new Set<TrackedSave<unknown>>();
+
+  private readonly timesDiscarded = signal(0);
+
   private readonly closedForms = signal<readonly AnyClosedForm[]>([]);
 
   private readonly timers = new Map<TrackedSave<unknown>, ReturnType<typeof setTimeout>>();
@@ -92,6 +97,9 @@ export class PendingSaves {
   readonly hasAny: Signal<boolean> = computed(
     () => this.waiting() > 0 || this.closedForms().length > 0,
   );
+
+  /** Rises with `discardAll`: a form that is saving then has to let go of its values too. */
+  readonly discards = this.timesDiscarded.asReadonly();
 
   private readonly watcher: SaveWatcher = {
     unanswered: (save) => this.follow(save),
@@ -123,7 +131,16 @@ export class PendingSaves {
 
   /** One request that is followed until its result is known. Send it with `send()`. */
   start<Saved>(options: Omit<SaveOptions<Saved>, 'key'> & { key?: string }): TrackedSave<Saved> {
-    return new TrackedSave<Saved>({ ...options, key: options.key ?? randomId() }, this.watcher);
+    const save = new TrackedSave<Saved>(
+      { ...options, key: options.key ?? randomId() },
+      this.watcher,
+    );
+    const open = save as TrackedSave<unknown>;
+
+    this.openSaves.add(open);
+    void save.ended.then(() => this.openSaves.delete(open));
+
+    return save;
   }
 
   /** Goes on for a form that closed. Its values stay until they are saved, taken or dropped. */
@@ -198,17 +215,19 @@ export class PendingSaves {
     dropped.forEach((form) => form.released());
   }
 
-  /** Forgets everything, also what is still being looked up, for signing out. */
+  /**
+   * Forgets everything, for signing out: also what is still being looked up, and a first try that
+   * is on its way, which may not come back with a message or a look-up either.
+   */
   discardAll(): void {
     const forms = this.closedForms();
 
-    this.waitingSaves().forEach((save) => {
+    this.openSaves.forEach((save) => {
       save.forget();
       this.stopFollowing(save);
     });
-
-    // A save that is still on its way may not come back with a message either.
-    forms.forEach(({ save }) => save?.forget());
+    this.openSaves.clear();
+    this.timesDiscarded.update((count) => count + 1);
     this.closedForms.set([]);
     this.askBeforeLeaving();
     forms.forEach((form) => form.released());

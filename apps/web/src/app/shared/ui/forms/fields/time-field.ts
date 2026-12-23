@@ -67,7 +67,7 @@ export class TimeField extends TypedPickerBase implements FormValueControl<Local
     parse: (text) => {
       const { value, problem } = parseTime(text, { isEnd: this.isEnd() });
 
-      return problem === null ? { value } : { value: null, error: typedMistake(problem) };
+      return problem === null ? { value } : { value: null, error: typedMistake(problem, text) };
     },
     format: (value) => value ?? '',
   });

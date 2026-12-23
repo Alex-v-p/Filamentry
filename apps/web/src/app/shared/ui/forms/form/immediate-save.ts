@@ -102,15 +102,41 @@ class ImmediateSaves {
   }
 }
 
+/** The state that one control has for the item. */
+interface Reading<State> {
+  control: ImmediateSaveOptions<State>;
+  state: State;
+}
+
 /** The state of one item, shared by its controls. It lives on without them until it is saved. */
 class ImmediateSaveItem<State> implements ImmediateSave<State> {
   /** The newest control; after the last one left, that one. */
   private readonly options: WritableSignal<ImmediateSaveOptions<State>>;
 
   /** The controls on the screen. */
-  private controls: ImmediateSaveOptions<State>[] = [];
+  private readonly controls = signal<readonly ImmediateSaveOptions<State>[]>([]);
 
-  private readonly confirmed = linkedSignal(() => this.options().current());
+  /**
+   * What is saved, as far as this browser knows. The controls can each have their own copy of the
+   * item, and an old one doesn't count: only a copy that changes says something new.
+   */
+  private readonly confirmed = linkedSignal<readonly Reading<State>[], State>({
+    source: () => this.readControls(),
+    computation: (readings, previous) => {
+      if (!previous) {
+        return readings.at(-1)!.state;
+      }
+
+      const { same = Object.is } = untracked(this.options);
+      const changedReadings = readings.filter(({ control, state }) => {
+        const before = previous.source.find((reading) => reading.control === control);
+
+        return before !== undefined && !same(before.state, state);
+      });
+
+      return changedReadings.at(-1)?.state ?? previous.value;
+    },
+  });
 
   private readonly wanted = signal<{ state: State } | null>(null);
 
@@ -147,14 +173,14 @@ class ImmediateSaveItem<State> implements ImmediateSave<State> {
   }
 
   enter(control: ImmediateSaveOptions<State>): void {
-    this.controls.push(control);
+    this.controls.update((controls) => [...controls, control]);
     this.options.set(control);
   }
 
   leave(control: ImmediateSaveOptions<State>): void {
-    this.controls = this.controls.filter((other) => other !== control);
+    this.controls.update((controls) => controls.filter((other) => other !== control));
 
-    const newest = this.controls.at(-1);
+    const newest = untracked(this.controls).at(-1);
 
     if (newest) {
       this.options.set(newest);
@@ -186,7 +212,15 @@ class ImmediateSaveItem<State> implements ImmediateSave<State> {
   }
 
   private get isLeft(): boolean {
-    return this.controls.length === 0;
+    return untracked(this.controls).length === 0;
+  }
+
+  /** After the last control left, that one still counts. */
+  private readControls(): readonly Reading<State>[] {
+    const controls = this.controls();
+    const read = controls.length ? controls : [this.options()];
+
+    return read.map((control) => ({ control, state: control.current() }));
   }
 
   private async sendWanted(): Promise<void> {

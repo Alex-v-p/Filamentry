@@ -244,7 +244,7 @@ describe('an edit form without an answer', () => {
     await reach();
 
     expect(form.noAnswer()).toBe(false);
-    expect(form.problem()?.detail).toBe('It didn’t reach the server.');
+    expect(form.problem()?.detail).toBe('Something went wrong.');
     expect(form.values().name).toBe('Black E');
 
     // The first try arrives after all, a minute later.
@@ -342,7 +342,7 @@ describe('an edit form without an answer', () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(pending.unsaved()).toHaveLength(0);
       expect(again.values()).toMatchObject({ name: 'Black E', notes: 'From the shop' });
-      expect(again.problem()?.detail).toBe('It didn’t reach the server.');
+      expect(again.problem()?.detail).toBe('Something went wrong.');
       expect(again.changed()).toBe(true);
 
       again.discard();
@@ -406,6 +406,30 @@ describe('an edit form without an answer', () => {
       session.set('signed_in');
       expect(open().form.values().name).toBe('');
     });
+
+    it.each([false, true])(
+      'keeps nothing while a newer version is being read (form closed: %s)',
+      async (isClosed) => {
+        const { server, session, open, type } = setup({ readCurrent: () => NEVER });
+        const { form, close } = open({ values: { ...EMPTY, name: 'Black E' }, version: 1 });
+
+        type(form, { name: 'Black F' });
+        server.next = [apiProblem('changed_elsewhere')];
+        void form.save();
+        await vi.advanceTimersByTimeAsync(0);
+
+        session.set('signed_out');
+        TestBed.inject(PendingSaves).discardAll();
+
+        if (isClosed) {
+          close();
+        }
+
+        TestBed.tick();
+        expect(sessionStorage).toHaveLength(0);
+        expect(TestBed.inject(PendingSaves).hasAny()).toBe(false);
+      },
+    );
 
     it('works again when the page stays, also during a second try', async () => {
       const { server, open, type } = setup();
@@ -542,8 +566,8 @@ describe('an edit form without an answer', () => {
       expect(again.question()?.conflicts).toMatchObject([{ mine: 'Mine', theirs: 'Theirs' }]);
     });
 
-    it('combines other fields, but sends nothing by itself', async () => {
-      const { server, lookUps, open, type, lookUp } = setup({
+    it('combines other fields and saves again by itself, with a new key', async () => {
+      const { server, lookUps, events, open, type, lookUp } = setup({
         readCurrent: onServer({ notes: 'Theirs' }),
       });
       const { form } = open(record);
@@ -554,14 +578,80 @@ describe('an edit form without an answer', () => {
       lookUps.answer = refusal;
       await lookUp();
 
-      expect(server.requests).toHaveLength(1);
-      expect(form.values()).toMatchObject({ name: 'Mine', notes: 'Theirs' });
-      expect(form.problem()?.code).toBe('changed_elsewhere');
-      // The form already starts from the newest version.
-      expect(form.problem()?.detail).not.toContain('Reload');
+      expect(events).toEqual(['saved']);
+      expect(form.problem()).toBeNull();
+      expect(server.requests).toHaveLength(2);
+      expect(server.requests[1]).toMatchObject({
+        version: 2,
+        values: { name: 'Mine', notes: 'Theirs' },
+        changes: { name: 'Mine' },
+      });
+      expect(server.requests[1].idempotencyKey).not.toBe(server.requests[0].idempotencyKey);
+    });
 
+    it('moves to a mistake that this second save finds, though nobody waits for it', async () => {
+      const { server, lookUps, open, type, lookUp } = setup({
+        readCurrent: onServer({ notes: 'Theirs' }),
+      });
+      const { form } = open(record);
+
+      type(form, { name: 'Mine' });
+      server.next = [
+        'never arrives',
+        apiProblem('invalid_input', 422, { fieldErrors: [{ field: 'name', message: 'Taken.' }] }),
+      ];
       await form.save();
+      lookUps.answer = refusal;
+      await lookUp();
+
+      expect(form.fields.name().errors()[0].message).toBe('Taken.');
+      expect(form.lateMistakes()).toBe(1);
+    });
+
+    it('sends nothing by itself when the refusal came while the form was closed', async () => {
+      const { server, lookUps, open, type, lookUp } = setup({
+        readCurrent: onServer({ notes: 'Theirs' }),
+      });
+      const { form, close } = open(record);
+
+      type(form, { name: 'Mine' });
+      server.next = ['never arrives'];
+      await form.save();
+      close();
+      lookUps.answer = refusal;
+      await lookUp();
+
+      const again = open(record).form;
+
+      await vi.advanceTimersByTimeAsync(0);
+      expect(server.requests).toHaveLength(1);
+      expect(again.values()).toMatchObject({ name: 'Mine', notes: 'Theirs' });
+      expect(again.problem()?.code).toBe('changed_elsewhere');
+      // The form already starts from the newest version.
+      expect(again.problem()?.detail).not.toContain('Reload');
+
+      expect(await again.save()).toBe('saved');
       expect(server.requests[1]).toMatchObject({ version: 2, changes: { name: 'Mine' } });
+    });
+
+    it('sends nothing by itself without the password that was not kept', async () => {
+      const { server, lookUps, open, type, lookUp } = setup({
+        readCurrent: onServer({ notes: 'Theirs' }),
+      });
+      const { form, close } = open(record);
+
+      type(form, { name: 'Mine', password: 'typed by the owner' });
+      server.next = ['never arrives'];
+      await form.save();
+      close();
+
+      const again = open(record).form;
+
+      lookUps.answer = refusal;
+      await lookUp();
+
+      expect(server.requests).toHaveLength(1);
+      expect(again.problem()?.code).toBe('changed_elsewhere');
     });
   });
 });

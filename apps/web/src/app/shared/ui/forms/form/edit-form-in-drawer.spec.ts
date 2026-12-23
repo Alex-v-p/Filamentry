@@ -1,6 +1,6 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { NEVER, Observable, Subject, of } from 'rxjs';
 
 import { SurfaceFrame, Surfaces, UnsavedChanges } from '../../surface';
 import { cleanUpPage, find, openPanes, setUpSurfaces, settle } from '../../surface/surface-testing';
@@ -25,7 +25,8 @@ class EditDrawer {
     subject: 'Black E',
     record: { values: NAME, version: 1 },
     fields: { name: { label: 'Name', noun: 'the name' } },
-    send: () => of(NAME),
+    send: () => answer,
+    hasOwnLimit: true,
     readStored: () => of(NAME),
     whenClosed: {
       name: ({ name }) => name,
@@ -42,6 +43,9 @@ class EditDrawer {
 }
 
 let opened: EditDrawer;
+
+/** What the server says to a save. */
+let answer: Observable<typeof NAME> = NEVER;
 
 async function onChangedDrawer() {
   await setUpSurfaces();
@@ -87,6 +91,39 @@ describe('an edit form in a drawer', () => {
 
     expect(ref.isOpen()).toBe(true);
     expect(find('[data-surface-keep]')).toBeTruthy();
+  });
+});
+
+describe('an upload in a drawer', () => {
+  beforeEach(() => sessionStorage.clear());
+
+  afterEach(() => {
+    vi.useRealTimers();
+    cleanUpPage();
+  });
+
+  it('keeps the drawer closed to X for as long as it takes', async () => {
+    const upload = new Subject<typeof NAME>();
+
+    answer = upload;
+
+    const { ref } = await onChangedDrawer();
+
+    vi.useFakeTimers();
+    void opened.form.save();
+    // As a drawer that also tells it by itself.
+    ref.setSaving(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    vi.useRealTimers();
+
+    find('[aria-label="Close"]').click();
+    await settle();
+    expect(ref.isOpen()).toBe(true);
+    expect(document.querySelector('[data-surface-keep]')).toBeNull();
+
+    upload.next(NAME);
+    await settle();
+    expect(ref.saving()).toBe(false);
   });
 });
 

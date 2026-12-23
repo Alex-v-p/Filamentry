@@ -107,6 +107,15 @@ export class TrackedSave<Saved> {
     return this.forgotten();
   }
 
+  /** False once its values are gone, such as a password: then it can only be looked up. */
+  get canRepeat(): boolean {
+    return this.request !== null;
+  }
+
+  get hasEnded(): boolean {
+    return this.end() !== null;
+  }
+
   /** The first try, or the same request again. Null: no answer, and the look-up goes on. */
   send(): Promise<SaveEnd<Saved> | null> {
     if (!this.sending && !this.request) {

@@ -5,7 +5,7 @@ import { ApiProblem } from '../api/problem';
 /** The key can't save anything any more, so its request never did. */
 export const REQUEST_CLOSED = 'request_closed';
 
-/** Nothing was stored, because the request didn't arrive. */
+/** Nothing was stored, because the request didn't arrive. A form adds what to do now. */
 export const NEVER_ARRIVED = 'never_arrived';
 
 /** The API says these when it doesn't know what happened, or not about this request. */
@@ -37,17 +37,16 @@ export function isStale(problem: ApiProblem): boolean {
 }
 
 /**
- * Another device changed other fields first. The form already holds both changes and starts from the
- * newest version, so the server's own advice, to reload, would only lose what was typed.
- *
- * ASSUMPTION(combined-save-text): D0.md has no words for this yet.
+ * Another device changed other fields, and the change isn't sent again by itself any more. The form
+ * already holds both changes and starts from the newest version, so the server's own advice, to
+ * reload, would only lose what was typed.
  */
 export function combinedWithNewest({ status, code, correlationId }: ApiProblem): ApiProblem {
   return new ApiProblem({
     kind: 'problem',
     status,
     code,
-    detail: 'Something else in it changed on another device. Save again to keep both changes.',
+    detail: 'It changed on another device. Try again.',
     correlationId,
   });
 }
@@ -57,7 +56,7 @@ export function neverArrived(): ApiProblem {
     kind: 'problem',
     status: 0,
     code: NEVER_ARRIVED,
-    detail: 'It didn’t reach the server.',
+    detail: 'Something went wrong.',
   });
 }
 
@@ -73,7 +72,7 @@ export function lookedUpRefusal(body: unknown): ApiProblem {
     kind: 'problem',
     status: problem?.status ?? 500,
     code: problem?.code ?? 'internal_error',
-    detail: 'Something went wrong on the server. Try again.',
+    detail: 'Something went wrong. Try again.',
     correlationId: problem?.correlationId,
   });
 }

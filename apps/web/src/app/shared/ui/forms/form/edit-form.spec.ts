@@ -32,7 +32,13 @@ function refused(
   status = 409,
   fieldErrors: { field: string; message: string }[] = [],
 ) {
-  return new ApiProblem({ kind: 'problem', status, code, detail: 'Not possible.', fieldErrors });
+  return new ApiProblem({
+    kind: 'problem',
+    status,
+    code,
+    detail: 'Reload and try again.',
+    fieldErrors,
+  });
 }
 
 let session: ReturnType<typeof fakeSaving>['session'];
@@ -252,6 +258,45 @@ describe('createEditForm', () => {
       expect(form.values().notes).toBe('Tight fit');
     });
 
+    it('does not save when the newest version can’t be read, and says why', async () => {
+      const { form, server, type } = setup({
+        readCurrent: () => throwError(() => refused('database_not_ready', 503)),
+      });
+
+      type({ name: 'Mine' });
+      server.changeElsewhere({ notes: 'Theirs' });
+
+      expect(await form.save()).toBe('failed');
+      expect(form.problem()?.code).toBe('database_not_ready');
+      expect(form.values().name).toBe('Mine');
+      expect(server.requests).toHaveLength(1);
+    });
+
+    it('stops after a few newer versions in a row, and the next save goes on from there', async () => {
+      let isBusy = true;
+      const { form, server, type } = setup({
+        send: (request) => {
+          if (isBusy) {
+            server.changeElsewhere({ notes: `Theirs ${server.record.version}` });
+          }
+
+          return server.save(request);
+        },
+      });
+
+      type({ name: 'Mine' });
+
+      expect(await form.save()).toBe('failed');
+      expect(server.requests).toHaveLength(4);
+      expect(form.problem()?.code).toBe('changed_elsewhere');
+      expect(form.problem()?.detail).not.toContain('Reload');
+      expect(form.changed()).toBe(true);
+
+      isBusy = false;
+      expect(await form.save()).toBe('saved');
+      expect(server.record.values).toMatchObject({ name: 'Mine', notes: 'Theirs 4' });
+    });
+
     it('asks about the same field, and "Use mine" saves over the newer version', async () => {
       const { form, server, events, type } = setup();
 
@@ -354,7 +399,9 @@ describe('createEditForm', () => {
       // What a grams field reports for "abc": no value, and a mistake in the typed text.
       const { form, server, type } = setup({
         rules: (path) =>
-          validate(path.weight, ({ value }) => (value() === null ? typedMistake('abc') : null)),
+          validate(path.weight, ({ value }) =>
+            value() === null ? typedMistake('Use a number.', 'abc') : null,
+          ),
       });
 
       type({ name: 'Mine', weight: null as never });
@@ -369,6 +416,23 @@ describe('createEditForm', () => {
       expect(await form.useOther()).toBe('invalid');
       expect(server.requests).toHaveLength(0);
       expect(form.values().name).toBe('Mine');
+    });
+
+    it('quotes the text that can’t be read in the question about it', () => {
+      const { form, server, type } = setup({
+        rules: (path) =>
+          validate(path.weight, ({ value }) =>
+            value() === null ? typedMistake('Use a number.', '12,5,5') : null,
+          ),
+      });
+
+      type({ weight: null as never });
+      server.changeElsewhere({ weight: '300.000' });
+      form.refresh(server.record);
+      form.showChangedElsewhere();
+
+      expect(form.question()?.conflicts[0].mine).toBe('“12,5,5”');
+      expect(form.typedText()).toBe('Weight: “12,5,5”');
     });
 
     it('accepts "Use the other" when the mistake is in the value it replaces', async () => {

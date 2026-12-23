@@ -10,7 +10,7 @@ import {
 } from '@angular/core';
 
 import { LocalTimePipe } from '../../../../core/format/pipes';
-import { hasKnownReason } from '../../../../core/saves/save-rules';
+import { NEVER_ARRIVED, hasKnownReason } from '../../../../core/saves/save-rules';
 import { TechnicalDetails, TechnicalFacts, technicalFacts } from '../../feedback/technical-details';
 import { Icon } from '../../icon/icon';
 import { EditFormDirective } from './edit-form-directive';
@@ -105,7 +105,7 @@ export class MistakeSummary {
 
         <div class="grow">
           <p class="b">{{ what() }} isn’t saved</p>
-          <p class="s">{{ problem.detail }} What you typed is still here.</p>
+          <p class="s">{{ whyText() }}</p>
 
           @if (facts(); as facts) {
             <details class="s mt-2">
@@ -126,6 +126,14 @@ export class SaveProblem {
 
   /** The form adds something new: "Trying again can’t add it twice." */
   readonly adds = input(false, { transform: booleanAttribute });
+
+  protected readonly whyText = computed(() => {
+    const problem = this.form().problem();
+
+    return problem?.code === NEVER_ARRIVED
+      ? 'Something went wrong. Try again, what you typed is still here.'
+      : `${problem?.detail} What you typed is still here.`;
+  });
 
   /** Only without a known reason: the message then says nothing the owner can act on. */
   protected readonly facts = computed<TechnicalFacts | null>(() => {

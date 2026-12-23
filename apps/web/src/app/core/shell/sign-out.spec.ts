@@ -6,6 +6,7 @@ import { UnsavedChanges } from '../../shared/ui/surface';
 import { createEditForm } from '../../shared/ui/forms/form/edit-form';
 import { nameRule } from '../../shared/ui/forms/values/text-rules';
 import { SessionState, SessionStore } from '../auth/session-store';
+import { PendingSaves } from '../saves/pending-saves';
 import { FakeLookUps } from '../saves/save-testing';
 import { SaveOutcomes } from '../saves/save-outcomes';
 import { SURFACE_OPENER } from './shell-sources';
@@ -59,7 +60,15 @@ function setup(send: () => Observable<unknown>) {
   return { form, signOut };
 }
 
-afterEach(() => sessionStorage.clear());
+const drafts = () =>
+  Object.keys(sessionStorage).filter((key) => key.startsWith('filamentry.draft.'));
+
+beforeEach(() => sessionStorage.clear());
+
+afterEach(() => {
+  sessionStorage.clear();
+  vi.useRealTimers();
+});
 
 describe('signing out anyway', () => {
   it('lets the changes of a form go, so that no draft of them is kept', async () => {
@@ -72,6 +81,24 @@ describe('signing out anyway', () => {
     await signOut();
 
     expect(form.values()).toEqual({ name: 'Black E' });
-    expect(Object.keys(sessionStorage)).toEqual([]);
+    expect(drafts()).toEqual([]);
+  });
+
+  it('keeps nothing of a first try that is still on its way, also when no answer comes', async () => {
+    vi.useFakeTimers();
+
+    const { form, signOut } = setup(() => NEVER);
+
+    void form.save();
+    TestBed.tick();
+    await signOut();
+
+    expect(form.values()).toEqual({ name: 'Black E' });
+    expect(drafts()).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    TestBed.tick();
+    expect(TestBed.inject(PendingSaves).hasAny()).toBe(false);
+    expect(drafts()).toEqual([]);
   });
 });

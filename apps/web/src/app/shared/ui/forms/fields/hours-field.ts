@@ -84,12 +84,13 @@ export class HoursField extends FieldBase implements FormValueControl<readonly H
     {
       parse: (rows) => {
         const { value, mistakes } = readHours(rows, this.context());
+        const typed = rows.flatMap(({ from, to }) => [from, to]);
 
         // The same hours keep their array, so that reading them again changes no value. Two
         // groups that name each other would otherwise answer each other without end.
         return {
           value: isSameRows(value, this.value()) ? this.value() : value,
-          error: mistakes.map(({ message }) => typedMistake(message)),
+          error: mistakes.map(({ message }) => typedMistake(message, ...typed)),
         };
       },
       format: (rows) => rows.map(({ from, to }) => ({ from, to })),

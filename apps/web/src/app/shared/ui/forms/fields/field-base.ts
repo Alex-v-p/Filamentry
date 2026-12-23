@@ -30,9 +30,15 @@ export interface FieldMistake extends ValidationError {
   summary?: string;
 }
 
-/** Marks text that can't be read as a value: the form has a change that its values don't show. */
-export function typedMistake(message: string): FieldMistake & { typed: true } {
-  return { kind: 'typed', message, typed: true };
+/** Text that can't be read as a value: the form has a change that its values don't show. */
+export interface TypedMistake extends FieldMistake {
+  /** What is in the field, for messages that quote it. */
+  typed: string;
+}
+
+/** `typed` can be several parts, such as hours and minutes; empty ones are left out. */
+export function typedMistake(message: string, ...typed: readonly string[]): TypedMistake {
+  return { kind: 'typed', message, typed: typed.filter((part) => part !== '').join(' ') };
 }
 
 const LOCKED_CLASSES = 'border-line bg-hover text-ink-2';

@@ -121,6 +121,7 @@ export function askConflictsInDialog(form: AnyEditForm, options: ConflictDialogO
     );
 
     dialog = ref;
+    ref.followSaving(form.saving);
 
     void ref.closed.then(() => {
       // Not when a newer question has its own dialog by now.
@@ -132,7 +133,6 @@ export function askConflictsInDialog(form: AnyEditForm, options: ConflictDialogO
   };
 
   const close = () => {
-    dialog?.setSaving(false);
     dialog?.close();
   };
 
@@ -146,12 +146,6 @@ export function askConflictsInDialog(form: AnyEditForm, options: ConflictDialogO
         open();
       }
     });
-  });
-
-  effect(() => {
-    const isSaving = form.saving();
-
-    untracked(() => dialog?.setSaving(isSaving));
   });
 
   inject(DestroyRef).onDestroy(close);

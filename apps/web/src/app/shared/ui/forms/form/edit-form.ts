@@ -32,7 +32,7 @@ import {
   keysOf,
   trimmedValues,
 } from './merge';
-import { SaveResult, SaveRun } from './save-run';
+import { CombinedRecord, SaveResult, SaveRun } from './save-run';
 
 const SLOW_AFTER_MS = 10_000;
 
@@ -73,7 +73,15 @@ export function createEditForm<Model extends object, Saved = unknown>(
   const reopened = signal(closed !== null);
 
   const refusals = createRefusals(options.fields, model);
-  const saveRun = new SaveRun<Model, Saved>(options, pending, showResult);
+  const saveRun = new SaveRun<Model, Saved>(options, pending, {
+    ended: showResult,
+    combined: (newest) => {
+      // An answered question stays until the save has worked.
+      if (!asked()) {
+        startFromCombined(newest);
+      }
+    },
+  });
   const { saving, noAnswer } = saveRun;
   let lastField: HTMLElement | null = null;
 
@@ -137,6 +145,13 @@ export function createEditForm<Model extends object, Saved = unknown>(
     asked.set(null);
     reopened.set(false);
     saveRun.startOver();
+  }
+
+  /** The newest version, with what the owner changed on top of it. */
+  function startFromCombined({ values, current }: CombinedRecord<Model>): void {
+    newer.set(null);
+    base.set({ values: current.values, version: current.version });
+    model.set(values);
   }
 
   function load(record: LoadedRecord<Model>): void {
@@ -224,12 +239,8 @@ export function createEditForm<Model extends object, Saved = unknown>(
     }
 
     if (result.newest) {
-      const { values, current } = result.newest;
-
       asked.set(null);
-      newer.set(null);
-      base.set({ values: current.values, version: current.version });
-      model.set(values);
+      startFromCombined(result.newest);
     }
 
     const outcome = fail(result.problem);
@@ -457,19 +468,25 @@ export function createEditForm<Model extends object, Saved = unknown>(
     focusLastField: () => lastField?.focus(),
   };
 
+  const surface = inject(OpenSurface, { optional: true });
+
+  // For as long as a save can still be stored, also an upload that takes minutes.
+  const stopFollowing = surface?.followSaving(saving);
+
   const unregister = inject(UnsavedChanges).register({
     sentence: unsavedSentence,
     lastField: () => lastField,
     discard: editForm.discard,
-    surface: inject(OpenSurface, { optional: true }),
+    surface,
   });
 
   /** Nothing typed is lost: a save without a result, or known not to be saved, goes on elsewhere. */
   function close(): void {
     const isKept = reopened();
+    const isForgotten = saveRun.isForgotten();
     const open = saveRun.release();
 
-    if ((open && !open.save.isForgotten) || (!open && isKept)) {
+    if ((open && !isForgotten) || (!open && isKept)) {
       pending.keep(
         closedForm(options, {
           values: model(),
@@ -484,6 +501,7 @@ export function createEditForm<Model extends object, Saved = unknown>(
 
   inject(DestroyRef).onDestroy(() => {
     unregister();
+    stopFollowing?.();
     untracked(close);
   });
 

@@ -23,10 +23,12 @@ function setup(options: Partial<ImmediateSaveOptions<boolean>> = {}) {
   const current = signal(false);
   const sent: { state: boolean; key: string; answer: Subject<void> }[] = [];
 
-  /** The page with the control opens. */
-  const open = () => {
+  /** The page with the control opens, or another place that shows the same item. */
+  const open = (others: Partial<ImmediateSaveOptions<boolean>> = {}) => {
     const injector = createEnvironmentInjector([], TestBed.inject(EnvironmentInjector));
-    const save = runInInjectionContext(injector, () => createImmediateSave<boolean>(control));
+    const save = runInInjectionContext(injector, () =>
+      createImmediateSave<boolean>({ ...control, ...others }),
+    );
 
     return { save, leavePage: () => injector.destroy() };
   };
@@ -48,6 +50,7 @@ function setup(options: Partial<ImmediateSaveOptions<boolean>> = {}) {
 
   return {
     save,
+    current,
     open,
     sent,
     lookUps,
@@ -221,6 +224,40 @@ describe('createImmediateSave', () => {
 
     expect(again.status()).toBe('idle');
     expect(again.state()).toBe(false);
+  });
+
+  it('keeps what is saved while other controls for the item come and go', async () => {
+    const { save, tap, answer, open } = setup();
+    const drawer = open({ current: () => false });
+
+    await tap(true);
+    await answer(0);
+    expect(drawer.save.state()).toBe(true);
+
+    drawer.leavePage();
+    expect(save.state()).toBe(true);
+
+    // It still has the row as it was loaded.
+    expect(open({ current: () => false }).save.state()).toBe(true);
+    expect(save.state()).toBe(true);
+  });
+
+  it('follows any of its controls whose own value changes', async () => {
+    const { save, tap, answer, open, current } = setup();
+
+    open({ current: () => false });
+    expect(save.state()).toBe(false);
+    current.set(true);
+    expect(save.state()).toBe(true);
+
+    await tap(false);
+    await answer(0);
+    expect(save.state()).toBe(false);
+
+    current.set(false);
+    expect(save.state()).toBe(false);
+    current.set(true);
+    expect(save.state()).toBe(true);
   });
 
   it('does not wait in a new control for what was discarded', async () => {

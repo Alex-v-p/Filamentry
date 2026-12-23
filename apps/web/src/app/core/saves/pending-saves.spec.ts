@@ -206,7 +206,7 @@ describe('the look-up', () => {
     };
     await unknown.send();
     expect(await endOf(unknown)).toMatchObject({
-      problem: { status: 500, detail: 'Something went wrong on the server. Try again.' },
+      problem: { status: 500, detail: 'Something went wrong. Try again.' },
     });
   });
 

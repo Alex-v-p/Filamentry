@@ -368,7 +368,7 @@ describe('a step inside a menu', () => {
 
     await lookUp({ state: 'closed' });
     expect(box('Apartment').checked).toBe(false);
-    expect(find('[role="alert"]').textContent).toContain('It didn’t reach the server.');
+    expect(find('[role="alert"]').textContent).toContain('Something went wrong.');
   });
 
   it('sends a tick that was tapped meanwhile after the look-up', async () => {

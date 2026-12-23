@@ -110,7 +110,7 @@ describe('an action without a form', () => {
     await actions.run(archive(NO_CONNECTION));
     await lookUp({ state: 'closed' });
 
-    expect(shown()).toBe('Fan guard isn’t archived. It didn’t reach the server.');
+    expect(shown()).toBe('Fan guard isn’t archived. Something went wrong.');
   });
 });
 
