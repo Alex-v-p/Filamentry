@@ -148,6 +148,9 @@ class PrintChanges:
     ones of the settlement (``settlement_number``, ``used``, ``net_g``; ``settlement_number``,
     ``complete``, ``simulated``); the same name twice is refused. ``items`` are the other things it
     belongs to: the model, the plate.
+
+    Everything the caller changed must be in ``result`` or ``changes``: with either of them the
+    history offers no undo, because spools can only take back the grams.
     """
 
     called: Wording | None = None

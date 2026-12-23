@@ -16,7 +16,7 @@ from filamentry.activity.contracts import (
     UndoAvailability,
 )
 from filamentry.activity.sentences import moment
-from filamentry.core.clock import utc_now
+from filamentry.core.clock import local_timezone, utc_now
 from filamentry.spools import history_text
 from filamentry.spools import service as spools
 from filamentry.spools.administration import (
@@ -104,13 +104,24 @@ def test_a_late_weighing_says_when_it_was_and_that_a_newer_one_counts(session: S
     )
 
     assert late.summary.splitlines()[1] == (
-        "320 g on the scale, 119 g left. No change: a newer amount counts."
+        "320 g on the scale, 119 g left. Not counted: a newer amount counts."
         f" Weighed on {moment(WEIGHED_AT)}."
     )
 
     # It is no anchor, so it can't be taken back and leaves the counted weighing alone.
     assert late.undo.reason == "newer_weighing"
     assert _again(session, first).undo.availability is UndoAvailability.POSSIBLE
+
+
+def test_a_late_rough_amount_is_not_counted_either(session: Session) -> None:
+    black = add_spool(session)
+    weigh(session, black, 300, AFTER_PRINT)
+    late = NewReading(rough_net_g=grams(120), measured_at=WEIGHED_AT)
+    spools.record_reading(session, OWNER, black, late)
+
+    assert the_entry(session, "spool.amount_estimated").summary.splitlines()[1] == (
+        f"About 120 g. Not counted: a newer amount counts. On {moment(WEIGHED_AT)}."
+    )
 
 
 def test_a_rough_amount_goes_from_unknown_to_about(session: Session) -> None:
@@ -206,7 +217,7 @@ def test_the_empty_weight_names_the_weighing_it_corrects(session: Session, white
         entry,
         reads="Corrected the empty spool weight of [White W-01]",
         under="Empty spool 220 g to 202 g. Filament left 566 g to 584 g."
-        f" Corrects the weighing of {moment(weighed.occurred_at)}.",
+        f" Corrects the weighing at {weighed.occurred_at.astimezone(local_timezone()):%H:%M}.",
         linked={white},
         own={white: ("You corrected the empty weight", "566 g to 584 g left")},
     )
@@ -217,6 +228,15 @@ def test_the_empty_weight_names_the_weighing_it_corrects(session: Session, white
     # Until something newer is saved (D4).
     spools.record_reading(session, OWNER, white, NewReading(gross_g=grams(700)))
     assert _again(session, entry).undo.reason == "newer_weighing"
+
+
+def test_the_empty_weight_names_the_day_of_an_older_weighing(session: Session) -> None:
+    black = add_spool(session)
+    spools.correct_tare(session, OWNER, black, grams(200))
+
+    assert the_entry(session, "spool.tare_corrected").summary.endswith(
+        f"Corrects the weighing of {moment(WEIGHED_AT)}."
+    )
 
 
 def test_several_weighings_are_counted(session: Session) -> None:
@@ -293,6 +313,20 @@ def test_changed_details(
         linked={white},
         own={white: (own, "")},
     )
+
+
+def test_the_old_value_keeps_its_small_letter(session: Session, white: UUID) -> None:
+    """The names are the owner's own text; only "unknown" gets a capital."""
+    for brand in ("eSUN", "Polymaker", None):
+        _describe(session, white, SpoolDescription("White", "PETG", "White", brand=brand))
+
+    entries, _ = activity.list_events(session, ActivityFilter(actions=("spool.updated",)), limit=5)
+
+    assert [entry.summary.splitlines()[1] for entry in reversed(entries)] == [
+        "Unknown to eSUN.",
+        "eSUN to Polymaker.",
+        "Polymaker to unknown.",
+    ]
 
 
 def test_only_a_change_of_the_same_detail_ends_the_undo(session: Session, white: UUID) -> None:

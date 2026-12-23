@@ -181,7 +181,7 @@ def test_matching_a_confirmed_print_and_undoing_it(session: Session, black: UUID
     check_entry(
         the_entry(session, "reservation.restored"),
         reads="Reserved filament for [Plate 06] again",
-        under="100 g [Black B B-01]. It isn't the print it was linked to.",
+        under="100 g [Black B B-01]. The print was unlinked from it.",
         linked={black, run_id, attempt_id},
         own={black: ("Filamentry reserved 100 g again", "For [Plate 06]")},
     )
@@ -198,6 +198,17 @@ def test_matching_a_print_with_unknown_grams_ends_nothing(session: Session, blac
         reads="Kept the reservation for [Plate 06]",
         under="100 g [Black B B-01] stays reserved, because what it used is unknown.",
         own={black: ("Filamentry kept 100 g reserved", "For [Plate 06]")},
+    )
+
+
+def test_several_spools_stay_reserved(session: Session, black: UUID, white: UUID) -> None:
+    run_id, attempt_id = uuid4(), uuid4()
+    reserve(session, hold(black, run_id, 100), hold(white, run_id, 9, 5, 2))
+    _settle(session, attempt_id, [used(black, None), used(white, None, 2)])
+    spools.link_run(session, attempt_id, run_id)
+
+    assert the_entry(session, "reservation.closed").summary.endswith(
+        "100 g Black B B-01 and 9 g White W-01 stay reserved, because what it used is unknown."
     )
 
 
@@ -286,6 +297,55 @@ def test_a_caller_cannot_replace_what_the_settlement_records(session: Session, b
         _settle(session, uuid4(), [used(black, 1)], also=also)
 
 
+@pytest.mark.parametrize("has_ended", [False, True])
+def test_unknown_grams_keep_the_reservation(
+    session: Session, black: UUID, white: UUID, has_ended: bool
+) -> None:
+    run_id = uuid4()
+    reserve(session, hold(black, run_id), hold(white, run_id, 9, 5, 2))
+
+    if has_ended:
+        spools.await_settlement(session, run_id, PRINT_TIMES)
+
+    _settle(session, uuid4(), [used(black, 135), used(None, 5, 2)], run_id=run_id)
+
+    check_entry(
+        the_entry(session, "ledger.consumed"),
+        reads="Saved the result of [Two-tone label]",
+        under="135 g of [Black B B-01] and 5 g of an unknown spool used."
+        " 9 g [White W-01] stays reserved, because what it used is unknown.",
+        linked={black, white},
+        own={
+            black: ("You saved the result of [Two-tone label]", "135 g used"),
+            white: ("You saved the result of [Two-tone label]", "Its 9 g stays reserved"),
+        },
+    )
+
+
+def test_a_correction_to_unknown_says_that_filament_is_reserved_again(
+    session: Session, black: UUID, white: UUID
+) -> None:
+    run_id, attempt_id = uuid4(), uuid4()
+    reserve(session, hold(black, run_id), hold(white, run_id, 9, 5, 2))
+    _settle(session, attempt_id, [used(black, 135)], run_id=run_id)
+    _settle(session, attempt_id, [used(black, None), used(None, 5, 2)], corrects=1)
+
+    check_entry(
+        the_entry(session, "ledger.corrected"),
+        reads="Corrected the print [Two-tone label]",
+        under="135 g of [Black B B-01] to an unknown amount of [Black B B-01] and 5 g of an"
+        " unknown spool. 150 g [Black B B-01] and 9 g [White W-01] are reserved again, because"
+        " what it used is unknown.",
+        own={
+            black: (
+                "You corrected the print [Two-tone label]",
+                "135 g to an unknown amount used",
+            ),
+            white: ("You corrected the print [Two-tone label]", "Its 9 g is reserved again"),
+        },
+    )
+
+
 # --- Correcting ---------------------------------------------------------------------------------
 
 
@@ -338,6 +398,36 @@ def test_a_late_swap_moves_grams_between_two_spools(session: Session, black: UUI
 
     _settle(session, attempt_id, [used(black, 5), used(other, 6)], corrects=2)
     assert activity.get_event(session, moved.id).undo.reason == "changed_since"
+
+
+@pytest.mark.parametrize(
+    ("also", "under"),
+    [
+        (PrintChanges(result="Good to failed."), "Good to failed. "),
+        (PrintChanges(changes={"good": {"from": 2, "to": 1}}), ""),
+    ],
+)
+def test_a_move_with_another_change_cannot_be_undone(
+    session: Session, black: UUID, also: PrintChanges, under: str
+) -> None:
+    """An entry is undone as a whole, and spools can't take back an outcome or a count."""
+    other = add_spool(session, "Black C", 176)
+    attempt_id = uuid4()
+    _settle(session, attempt_id, [used(black, 9)])
+    _settle(session, attempt_id, [used(black, 5), used(other, 4)], corrects=1, also=also)
+    entry = the_entry(session, "ledger.corrected")
+
+    check_entry(
+        entry,
+        reads="Corrected the print [Two-tone label]",
+        under=f"{under}9 g of [Black B B-01] to 5 g of [Black B B-01] and 4 g of [Black C B-02].",
+        linked={attempt_id, black, other},
+        own={
+            black: ("You corrected the print [Two-tone label]", "9 g to 5 g used"),
+            other: ("You corrected the print [Two-tone label]", "None to 4 g used"),
+        },
+    )
+    assert entry.undo.reason == "not_offered"
 
 
 def test_naming_the_spool_later_is_a_correction(session: Session, black: UUID) -> None:

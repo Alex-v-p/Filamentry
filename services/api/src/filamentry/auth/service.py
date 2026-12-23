@@ -280,13 +280,26 @@ def change_password(
     credential.password_hash = hash_password(new_password)
     credential.password_set_at = utc_now()
     throttle.forget_address(session, counters)
-    ended = sessions.end_all(session)
 
     # One of them is the device that asked.
-    others = "Every other device was signed out." if ended > 1 else None
-    _record(session, "auth.password_set", "Changed the password", others)
+    other_devices = sessions.end_all(session) - 1
+    _record(
+        session,
+        "auth.password_set",
+        "Changed the password",
+        _other_devices_signed_out(other_devices),
+    )
 
     return sessions.start(session)
+
+
+def _other_devices_signed_out(count: int) -> str | None:
+    if count < 1:
+        return None
+    if count == 1:
+        return "Your other device was signed out."
+
+    return f"Your {count:,} other devices were signed out."
 
 
 def reset_password(session: Session) -> str | None:

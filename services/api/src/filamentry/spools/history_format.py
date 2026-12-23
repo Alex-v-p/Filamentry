@@ -8,7 +8,7 @@ from uuid import UUID
 
 from filamentry.activity.contracts import Actor, ActorType, LinkedItem, Wording
 from filamentry.activity.sentences import moment, shortened
-from filamentry.core.clock import utc_now
+from filamentry.core.clock import local_timezone, utc_now
 from filamentry.spools.contracts import SlotKind
 from filamentry.spools.models import Spool
 
@@ -115,6 +115,17 @@ def when_earlier(words: str, at: datetime) -> str | None:
     stated = moment(at)
 
     return None if stated == moment(utc_now()) else f"{words} {stated}."
+
+
+def weighing_time(at: datetime) -> str:
+    """After "the weighing": ``at 20:05`` today, ``of 13 January, 20:05`` on another local day."""
+    zone = local_timezone()
+    local = at.astimezone(zone)
+
+    if local.date() == utc_now().astimezone(zone).date():
+        return f"at {local:%H:%M}"
+
+    return f"of {moment(at)}"
 
 
 # --- Slots ----------------------------------------------------------------------------------------

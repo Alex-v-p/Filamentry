@@ -1,5 +1,7 @@
 """What the history says about signing in, in the words of D9 and without any secret."""
 
+from datetime import timedelta
+
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -7,6 +9,8 @@ from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEntry, ActivityFilter, ActivityOutcome
 from filamentry.auth import service
 from filamentry.auth.contracts import SignedIn
+from filamentry.auth.models import SignInSession
+from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.settings import get_settings
 from tests.test_activity_sentences_support import check_entry, the_entry
@@ -30,6 +34,19 @@ def _set_up(session: Session, password: str = PASSWORD) -> SignedIn:
     assert isinstance(signed_in, SignedIn)
 
     return signed_in
+
+
+def _add_expired_session(session: Session) -> None:
+    """Stays stored until the clean-up job runs, but is no device that is signed in."""
+    now = utc_now()
+    session.add(
+        SignInSession(
+            token_hash="synthetic-expired-session",
+            created_at=now - timedelta(days=2),
+            last_seen_at=now - timedelta(days=2),
+            expires_at=now - timedelta(days=1),
+        )
+    )
 
 
 def _entries(session: Session) -> list[ActivityEntry]:
@@ -80,13 +97,21 @@ def test_signing_out_every_device(session: Session) -> None:
     check_entry(the_entry(session, "auth.signed_out"), reads="Signed out every device")
 
 
-@pytest.mark.parametrize(("devices", "under"), [(1, ""), (2, "Every other device was signed out.")])
-def test_changing_the_password_only_mentions_other_devices_when_there_are_any(
-    session: Session, devices: int, under: str
+@pytest.mark.parametrize(
+    ("other_devices", "under"),
+    [
+        (0, ""),
+        (1, "Your other device was signed out."),
+        (3, "Your 3 other devices were signed out."),
+    ],
+)
+def test_changing_the_password_counts_the_other_devices(
+    session: Session, other_devices: int, under: str
 ) -> None:
     _set_up(session)
+    _add_expired_session(session)
 
-    for _ in range(devices - 1):
+    for _ in range(other_devices):
         service.sign_in(session, PASSWORD, ADDRESS)
 
     session.flush()

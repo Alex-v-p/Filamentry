@@ -5,6 +5,7 @@ single lines with compensating entries at the time the print ended.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -168,16 +169,43 @@ def _settle(session: Session, actor: Actor, settlement: Settlement) -> bool:
     _replace_lines(session, replaced, numbered)
     _add_lines(session, attempt, numbered, added, spools)
 
-    changed_holds: Sequence[ReservationRow] = ()
+    reservations = _RunReservations()
 
     if not attempt.simulated:
         mark_stock_changed(session, touched)
-        changed_holds = close_run(session, attempt, record_event=False)
+        reservations = _close_reservations(session, attempt)
 
-    settled = _describe(session, attempt, settlement, used_before, left_before, changed_holds)
+    settled = _describe(session, attempt, settlement, used_before, left_before, reservations)
     _record_settlement(session, actor, attempt, settled)
 
     return True
+
+
+@dataclass(frozen=True)
+class _RunReservations:
+    """What the settlement meant for the reservations of the planned run."""
+
+    released: Sequence[ReservationRow] = ()
+    # Still open because it is unknown what the print used: they stayed, or were closed before.
+    kept: Sequence[ReservationRow] = ()
+    reopened: Sequence[ReservationRow] = ()
+
+
+def _close_reservations(session: Session, attempt: AttemptUsage) -> _RunReservations:
+    run_id = attempt.planned_run_id
+
+    if run_id is None:
+        return _RunReservations()
+
+    open_before = {row.id for row in run_outcomes.open_reservations(session, run_id)}
+    changed = close_run(session, attempt, record_event=False)
+    open_after = run_outcomes.open_reservations(session, run_id)
+
+    return _RunReservations(
+        released=[row for row in changed if row.state == ReservationState.RELEASED],
+        kept=[row for row in open_after if row.id in open_before],
+        reopened=[row for row in open_after if row.id not in open_before],
+    )
 
 
 def _check_correction(attempt: AttemptUsage, settlement: Settlement) -> None:
@@ -314,7 +342,7 @@ def _describe(
     settlement: Settlement,
     used_before: Sequence[UsageLine] | None,
     left_before: dict[UUID, Decimal | None],
-    changed_holds: Sequence[ReservationRow],
+    reservations: _RunReservations,
 ) -> SettledPrint:
     """Everything the history says about it. Lines that stay the same are told too."""
     lines = [*(used_before or ()), *settlement.lines]
@@ -331,7 +359,6 @@ def _describe(
 
     # The spools of lines that stayed the same were not locked, and their balance is the same.
     left_after = _left_on(session, named | left_before.keys())
-    released = [row for row in changed_holds if row.state == ReservationState.RELEASED]
 
     return SettledPrint(
         attempt_id=attempt.attempt_id,
@@ -342,7 +369,9 @@ def _describe(
         used_after=told(settlement.lines),
         left_before={**left_after, **left_before},
         left_after=left_after,
-        released=held_filament(session, released),
+        released=held_filament(session, reservations.released),
+        kept=held_filament(session, reservations.kept),
+        reopened=held_filament(session, reservations.reopened),
     )
 
 

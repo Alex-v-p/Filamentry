@@ -32,12 +32,15 @@ from filamentry.spools.history_format import (
     slot_name,
     slot_title,
     spool_item,
+    weighing_time,
     when_earlier,
     who,
 )
 from filamentry.spools.models import Spool, WeighIn
 
-_NEWER_AMOUNT_COUNTS = "No change: a newer amount counts."
+# A weighing or rough amount that is only kept, and a change that a newer amount already contains.
+_NOT_COUNTED = "Not counted: a newer amount counts."
+_NO_CHANGE = "No change: a newer amount counts."
 
 
 @dataclass(frozen=True)
@@ -79,7 +82,7 @@ def spool_weighed(actor: Actor, spool: Spool, reading: WeighIn, result: ReadingR
         detail=joined(
             [
                 f"{on_the_scale}, {left(result.reading_net_g)}",
-                None if result.is_latest else _NEWER_AMOUNT_COUNTS,
+                None if result.is_latest else _NOT_COUNTED,
                 when_earlier("Weighed on", reading.measured_at),
             ]
         ),
@@ -93,7 +96,7 @@ def amount_estimated(actor: Actor, spool: Spool, reading: WeighIn, result: Readi
     if result.is_latest:
         change = f"{sentence_case(known_amount(result.previous_net_g))} to {about}."
     else:
-        change = f"{sentence_case(about)}. {_NEWER_AMOUNT_COUNTS}"
+        change = f"{sentence_case(about)}. {_NOT_COUNTED}"
 
     return Words(
         sentence=t"Entered a rough amount for {spool_item(spool)}",
@@ -136,7 +139,7 @@ def amount_adjusted(actor: Actor, spool: Spool, adjusted: AdjustedAmount) -> Wor
         sentence=sentence,
         detail=joined(
             [
-                change if adjusted.counts else _NEWER_AMOUNT_COUNTS,
+                change if adjusted.counts else _NO_CHANGE,
                 when_earlier("On", adjusted.occurred_at),
                 quoted(adjusted.note),
             ]
@@ -157,7 +160,7 @@ def empty_weight_corrected(
     corrects = None
 
     if weighed_at is not None:
-        corrects = f"Corrects the weighing of {moment(weighed_at)}."
+        corrects = f"Corrects the weighing {weighing_time(weighed_at)}."
     elif correction.readings:
         corrects = f"Corrects {len(correction.readings):,} weighings."
 
@@ -192,6 +195,14 @@ _FIELD_NAMES = {
 }
 
 
+@dataclass(frozen=True)
+class ChangedDetail:
+    old: str
+    new: str
+    # The old value at the start of a sentence. The owner's own text keeps its small letter: eSUN.
+    old_first: str
+
+
 def spool_described(
     actor: Actor, spool: Spool, before: Mapping[str, object], after: Mapping[str, object]
 ) -> Words:
@@ -202,53 +213,61 @@ def spool_described(
         return Words(
             sentence=t"Changed {len(details)} details of {spool_item(spool)}",
             detail=" ".join(
-                f"{sentence_case(name)} {old} to {new}." for name, (old, new) in details.items()
+                f"{sentence_case(name)} {detail.old} to {detail.new}."
+                for name, detail in details.items()
             ),
             items=(spool_item(spool, f"{who(actor)} changed {len(details)} details"),),
         )
 
-    [(name, (old, new))] = details.items()
+    [(name, detail)] = details.items()
 
     if name == "name":
         return Words(
-            sentence=t"Renamed {NamePart(old)} to {spool_item(spool)}",
-            items=(spool_item(spool, t"{who(actor)} renamed it from {NamePart(old)}"),),
+            sentence=t"Renamed {NamePart(detail.old)} to {spool_item(spool)}",
+            items=(spool_item(spool, t"{who(actor)} renamed it from {NamePart(detail.old)}"),),
         )
 
     if name == "note" and before["notes"] is None:
         return Words(
             sentence=t"Added a note to {spool_item(spool)}",
-            detail=new,
+            detail=detail.new,
             items=(spool_item(spool, f"{who(actor)} added a note"),),
         )
 
     if name == "note" and after["notes"] is None:
         return Words(
             sentence=t"Removed the note of {spool_item(spool)}",
-            detail=old,
+            detail=detail.old,
             items=(spool_item(spool, f"{who(actor)} removed the note"),),
         )
 
     return Words(
         sentence=t"Changed the {name} of {spool_item(spool)}",
-        detail=f"{sentence_case(old)} to {new}.",
+        detail=f"{detail.old_first} to {detail.new}.",
         items=(spool_item(spool, f"{who(actor)} changed the {name}"),),
     )
 
 
 def _changed_details(
     before: Mapping[str, object], after: Mapping[str, object]
-) -> dict[str, tuple[str, str]]:
+) -> dict[str, ChangedDetail]:
     """Old and new per detail. A colour is one detail: its code only counts under the same name."""
     fields = [field for field in before if field != "colour_hex" or "colour_name" not in before]
 
     return {
-        _FIELD_NAMES.get(field, field): (
-            _field_text(field, before[field]),
-            _field_text(field, after[field]),
-        )
+        _FIELD_NAMES.get(field, field): _changed_detail(field, before[field], after[field])
         for field in fields
     }
+
+
+def _changed_detail(field: str, before: object, after: object) -> ChangedDetail:
+    old = _field_text(field, before)
+
+    return ChangedDetail(
+        old=old,
+        new=_field_text(field, after),
+        old_first=sentence_case(old) if before is None else old,
+    )
 
 
 def _field_text(field: str, value: object) -> str:
@@ -520,9 +539,7 @@ def reservation_closed(
     """A confirmed print turned out to be this planned one. ``kept``: its use is still unknown."""
     print_item = LinkedItem("attempt", attempt_id, None)
     run = (ended or kept)[0].run
-    still_reserved = (
-        t"{_amounts(kept)} stays reserved, because what it used is unknown." if kept else None
-    )
+    still_reserved = _reserved_while_unknown(kept)
     items = (
         *_run_event_items(actor, ended, "ended the reservation of {}"),
         *_run_event_items(actor, _not_in(kept, ended), "kept {} reserved"),
@@ -539,12 +556,27 @@ def reservation_closed(
     )
 
 
+def _reserved_while_unknown(held: Sequence[HeldFilament], *, again: bool = False) -> Wording | None:
+    """``again``: it had ended, until a correction made the grams unknown."""
+    if not held:
+        return None
+
+    is_one = len(_spools(held)) == 1
+
+    if again:
+        state = "is reserved again" if is_one else "are reserved again"
+    else:
+        state = "stays reserved" if is_one else "stay reserved"
+
+    return t"{_amounts(held)} {state}, because what it used is unknown."
+
+
 def reservation_restored(actor: Actor, held: Sequence[HeldFilament], attempt_id: UUID) -> Words:
     run = held[0].run
 
     return Words(
         sentence=t"Reserved filament for {run} again",
-        detail=t"{_amounts(held)}. It isn't the print it was linked to.",
+        detail=t"{_amounts(held)}. The print was unlinked from it.",
         items=(
             *_run_event_items(actor, held, "reserved {} again"),
             LinkedItem("attempt", attempt_id, None),
@@ -621,6 +653,9 @@ class SettledPrint:
     left_after: Mapping[UUID, Decimal | None]
     # Reservations that ended on spools the print did not use after all.
     released: Sequence[HeldFilament]
+    # Reservations that stay, or came back, because it is unknown what the print used.
+    kept: Sequence[HeldFilament]
+    reopened: Sequence[HeldFilament]
 
     @property
     def called(self) -> Wording | LinkedItem:
@@ -632,11 +667,17 @@ class SettledPrint:
 
 def print_settled(actor: Actor, settled: SettledPrint) -> Words:
     simulated = "A simulated print, so no spool changed." if settled.simulated else None
+    reserved = [
+        _reserved_while_unknown(settled.kept),
+        _reserved_while_unknown(settled.reopened, again=True),
+    ]
 
     if settled.used_before is None:
         return Words(
             sentence=t"Saved the result of {settled.called}",
-            detail=joined([settled.also.result, t"{_used(settled.used_after)} used.", simulated]),
+            detail=joined(
+                [settled.also.result, t"{_used(settled.used_after)} used.", *reserved, simulated]
+            ),
             items=_print_items(actor, settled, t"saved the result of {settled.called}"),
         )
 
@@ -650,11 +691,7 @@ def print_settled(actor: Actor, settled: SettledPrint) -> Words:
                 t" from {spool_item(moved.source)} to {spool_item(moved.target)}"
             ),
             detail=joined(
-                [
-                    settled.also.result,
-                    *(_left_change(settled) or ["What is left stays the same."]),
-                    simulated,
-                ]
+                [*(_left_change(settled) or ["What is left stays the same."]), simulated]
             ),
             items=_print_items(actor, settled, t"corrected {corrected}"),
             can_be_undone=True,
@@ -663,7 +700,12 @@ def print_settled(actor: Actor, settled: SettledPrint) -> Words:
     return Words(
         sentence=t"Corrected {corrected}",
         detail=joined(
-            [settled.also.result, *_usage_change(settled, settled.used_before), simulated]
+            [
+                settled.also.result,
+                *_usage_change(settled, settled.used_before),
+                *reserved,
+                simulated,
+            ]
         ),
         items=_print_items(actor, settled, t"corrected {corrected}"),
     )
@@ -677,7 +719,14 @@ class MovedFilament:
 
 
 def _moved_filament(settled: SettledPrint) -> MovedFilament | None:
-    """The same grams, but some of them from one other spool: a swap that was told later."""
+    """The same grams, but some of them from one other spool: a swap that was told later.
+
+    None when the caller changed more: the entry is undone as a whole, and spools can only take
+    back the grams.
+    """
+    if settled.also.result is not None or settled.also.changes:
+        return None
+
     lines = [*(settled.used_before or ()), *settled.used_after]
 
     if not settled.used_before or any(line.spool is None or line.grams is None for line in lines):
@@ -776,7 +825,10 @@ def _print_items(actor: Actor, settled: SettledPrint, own: Wording) -> tuple[Lin
     lines = [*(settled.used_before or ()), *settled.used_after]
     used = {line.spool.id: line.spool for line in lines if line.spool is not None}
     released = [held for held in settled.released if held.spool.id not in used]
-    released_g = _per_spool(released)
+    kept = [held for held in _not_in(settled.kept, released) if held.spool.id not in used]
+    reopened = [
+        held for held in _not_in(settled.reopened, [*released, *kept]) if held.spool.id not in used
+    ]
     own_sentence = t"{who(actor)} {own}"
 
     return (
@@ -785,14 +837,21 @@ def _print_items(actor: Actor, settled: SettledPrint, own: Wording) -> tuple[Lin
             spool_item(spool, own_sentence, _own_usage(settled, spool.id))
             for spool in in_code_order(used)
         ),
-        *(
-            spool_item(
-                spool, own_sentence, f"Not used. Its {amount(released_g[spool.id])} is free again"
-            )
-            for spool in _spools(released)
-        ),
+        *_unused_items(own_sentence, released, "Not used. Its {} is free again"),
+        *_unused_items(own_sentence, kept, "Its {} stays reserved"),
+        *_unused_items(own_sentence, reopened, "Its {} is reserved again"),
         *settled.also.items,
     )
+
+
+def _unused_items(sentence: Wording, held: Sequence[HeldFilament], detail: str) -> list[LinkedItem]:
+    """Spools that were only reserved. ``detail`` has {} where the grams of the spool go."""
+    grams = _per_spool(held)
+
+    return [
+        spool_item(spool, sentence, detail.format(amount(grams[spool.id])))
+        for spool in _spools(held)
+    ]
 
 
 def _own_usage(settled: SettledPrint, spool_id: UUID) -> str:

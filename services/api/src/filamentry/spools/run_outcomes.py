@@ -82,6 +82,11 @@ def spools_of_run(session: Session, planned_run_id: UUID) -> set[UUID]:
     return {row.spool_id for row in rows_of_runs(session, [planned_run_id])}
 
 
+def open_reservations(session: Session, planned_run_id: UUID) -> list[ReservationRow]:
+    """Those that still keep filament. After a settlement: because what it used is unknown."""
+    return [row for row in rows_of_runs(session, [planned_run_id]) if row.state in ACTIVE_STATES]
+
+
 def close_reservations(
     session: Session, planned_run_id: UUID, usage: ConfirmedUsage
 ) -> list[ReservationRow]:
