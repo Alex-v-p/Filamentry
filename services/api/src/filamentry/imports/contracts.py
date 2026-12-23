@@ -1,6 +1,7 @@
 """What other modules may know about slicer projects, plates and slices."""
 
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
@@ -168,3 +169,50 @@ class KnownTotals:
     @property
     def complete(self) -> bool:
         return self.plates_without_grams == 0 and self.plates_without_duration == 0
+
+
+# --- Many models at once --------------------------------------------------------------------------
+
+
+class EstimateState(StrEnum):
+    """Whether an estimate may be used for a plan. Only a current one ever counts as fitting."""
+
+    CURRENT = "current"
+    OLD = "old"  # the plate changed since it was sliced
+    NOT_CONFIRMED = "not_confirmed"  # the file has no shape to compare, and nobody confirmed it
+
+
+@dataclass(frozen=True)
+class PlateFacts:
+    """One plate of a model with its estimate, without what only its own page needs."""
+
+    plate_id: UUID
+    name: str
+    slicer_plate_id: str  # as the slicer wrote it, leading zeros included
+    contents: tuple[PlateContent, ...]
+    # False: ``contents`` lists only what is known, possibly nothing.
+    contents_known: bool
+    # The names of the colours are filled in from their codes.
+    channels: tuple[ChannelRequirement, ...]
+    total_grams: Decimal | None
+    estimate_provenance: Provenance | None
+    estimate_state: EstimateState | None  # None: there is no estimate
+    # Two or more colours from a file that probably leaves out the colour-change waste.
+    waste_missing: bool
+
+
+@dataclass(frozen=True)
+class ModelFileFacts:
+    plates: tuple[PlateFacts, ...]  # in slicer order
+    # Since when the watched folder of its files is out of reach. None: it isn't, or it has none.
+    folder_offline_since: datetime | None
+    # A file of it is still being read.
+    is_being_added: bool
+
+
+@dataclass(frozen=True)
+class ImportProgress:
+    """Files of the watched folder that are being added now."""
+
+    done: int
+    total: int

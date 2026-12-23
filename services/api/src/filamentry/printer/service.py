@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor
 from filamentry.activity.sentences import change
-from filamentry.core.errors import NotFoundError
+from filamentry.core.clock import utc_now
+from filamentry.core.errors import InvalidInputError, NotFoundError
 from filamentry.printer import alerting, frames, history_text, signals
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contents import contents_of
@@ -164,19 +165,43 @@ def furthest_moment(session: Session, printer_id: UUID) -> datetime:
     return signals.furthest_reached(get_printer(session, printer_id))
 
 
-def set_monitoring(session: Session, actor: Actor, printer_id: UUID, *, paused: bool) -> None:
-    """Stops or resumes looking. The printer and what it is doing are not touched."""
+def set_monitoring(
+    session: Session,
+    actor: Actor,
+    printer_id: UUID,
+    *,
+    paused: bool,
+    paused_until: datetime | None = None,
+) -> None:
+    """Stops or resumes looking. The printer and what it is doing are not touched.
+
+    With ``paused_until`` watching goes on by itself at that moment, on the real clock.
+    """
+    if paused_until is not None and not paused:
+        raise InvalidInputError("Only a pause can have an end.")
+
+    if paused_until is not None and paused_until <= utc_now():
+        raise InvalidInputError("Choose an end that is still to come.")
+
     printer = get_printer(session, printer_id, lock=True)
 
-    if printer.paused == paused:
+    if printer.paused == paused and (not paused or printer.paused_until == paused_until):
         return
 
+    was_paused = printer.paused
+    ended_at = printer.paused_until if printer.paused else None
     printer.paused = paused
+    printer.paused_until = paused_until
     printer.retry_after = None
     printer.camera_retry_after = None
 
     if paused:
         alerting.close_outages(session, printer, signals.printer_now(printer))
+
+    changes = {"paused": change(was_paused, paused)}
+
+    if ended_at != paused_until:
+        changes["paused_until"] = change(_moment(ended_at), _moment(paused_until))
 
     words = history_text.monitoring_changed(paused=paused)
     activity.record(
@@ -188,6 +213,10 @@ def set_monitoring(session: Session, actor: Actor, printer_id: UUID, *, paused: 
             target_id=printer.id,
             target_label=printer.display_name,
             sentence=words.sentence,
-            changes={"paused": change(not paused, paused)},
+            changes=changes,
         ),
     )
+
+
+def _moment(at: datetime | None) -> str | None:
+    return None if at is None else at.isoformat()

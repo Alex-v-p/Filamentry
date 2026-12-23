@@ -14,9 +14,10 @@ from filamentry.core.errors import DomainError, InvalidInputError, NotFoundError
 from filamentry.core.idempotency import IdempotencyKey, change_once, hold_key, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.core.settings import get_settings
-from filamentry.imports import decisions, intake, manual, views, watched_routes
+from filamentry.imports import decisions, intake, manual, service, views, watched_routes
 from filamentry.imports.contracts import (
     ChannelRequirement,
+    ImportProgress,
     ImportTarget,
     ImportTargetKind,
     NewPlate,
@@ -115,6 +116,12 @@ def _store(
             handed.append(intake.HandedFile(name, stored))
 
     return handed, rejected
+
+
+@router.get("/progress")
+def get_progress(session: SessionDep) -> ImportProgress | None:
+    """How far the files of the watched folder are that are being added. Null when none are."""
+    return service.watched_progress(session)
 
 
 @router.get("/records")

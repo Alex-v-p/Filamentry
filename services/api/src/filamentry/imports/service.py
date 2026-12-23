@@ -8,9 +8,12 @@ from sqlalchemy.orm import Session
 
 from filamentry.imports import history, manual, matching, queries, undo_values
 from filamentry.imports.contracts import (
+    EstimateState,
     ExternalJobHint,
+    ImportProgress,
     KnownTotals,
     MatchCandidate,
+    ModelFileFacts,
     PlateQuery,
     PlateRequirement,
     PlateSearchResult,
@@ -62,3 +65,17 @@ def match_candidates(session: Session, hint: ExternalJobHint) -> list[MatchCandi
 
 def find_plates(session: Session, query: PlateQuery) -> PlateSearchResult:
     return queries.search_plates(session, query)
+
+
+def model_facts(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, ModelFileFacts]:
+    raise NotImplementedError
+
+
+def estimate_states(
+    session: Session, plate_ids: Sequence[UUID]
+) -> dict[UUID, EstimateState | None]:
+    raise NotImplementedError
+
+
+def watched_progress(session: Session) -> ImportProgress | None:
+    raise NotImplementedError
