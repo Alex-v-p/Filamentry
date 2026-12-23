@@ -49,6 +49,8 @@ class AlertView(BaseModel):
     back_since: datetime | None
     closed_by: ClosedBy | None
     is_new: bool
+    # When it last became new. Send this back with "mark as seen".
+    new_since: datetime
     answer: AlertAnswer | None
     is_muted: bool
     # How often the problem was there, for "lost twice".
@@ -68,6 +70,7 @@ class AlertFinding(BaseModel):
 
 
 class AlertDetail(AlertView):
+    # The newest ones, oldest first; ``period_count`` counts all of them.
     periods: list[AlertPeriod]
     finding_count: int
     # The newest ones, oldest first.
@@ -92,6 +95,8 @@ class AlertSummary(BaseModel):
 
 class SeenRequest(BaseModel):
     seen: bool
+    # As the owner's page showed it. An alert that became new again since then stays new.
+    new_since: UtcInstant
 
 
 class AllSeenRequest(BaseModel):

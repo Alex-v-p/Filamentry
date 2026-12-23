@@ -1,6 +1,7 @@
 """Muting a kind. A muted kind is still recorded; it only leaves the inbox and the bell.
 
-A time limit is read when needed, so no job has to end a mute.
+A time limit is read when needed, so no job has to end a mute. It is a time of the printer source
+that was on when the owner chose it.
 """
 
 from datetime import datetime
@@ -11,19 +12,21 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.alerts import sources
 from filamentry.alerts.contracts import (
     KIND_OF_CATEGORY,
     PRINT_END_CATEGORIES,
     AlertKind,
 )
-from filamentry.alerts.models import Incident, KindChoice
-from filamentry.core.clock import utc_now
+from filamentry.alerts.models import Incident, KindChoice, NotedResult
 from filamentry.core.errors import ChangedElsewhereError, InvalidInputError
 
 
-def is_muted(choice: KindChoice | None, now: datetime) -> bool:
+def is_muted(choice: KindChoice | None, clocks: sources.Clocks) -> bool:
     if choice is None or not choice.muted:
         return False
+
+    now = clocks.source if choice.until_on_recording else clocks.real
 
     return choice.muted_until is None or choice.muted_until > now
 
@@ -33,17 +36,27 @@ def choices(session: Session) -> dict[AlertKind, KindChoice]:
 
 
 def muted_kinds(session: Session) -> set[AlertKind]:
-    now = utc_now()
+    clocks = sources.clocks(session)
 
-    return {kind for kind, choice in choices(session).items() if is_muted(choice, now)}
+    return {kind for kind, choice in choices(session).items() if is_muted(choice, clocks)}
 
 
 def muted_categories(kinds: set[AlertKind]) -> list[str]:
     return [category for category, kind in KIND_OF_CATEGORY.items() if kind in kinds]
 
 
+def _lock_print(session: Session, attempt_id: UUID) -> None:
+    """Muting until a print ends and that end itself run one after the other."""
+    session.execute(
+        select(func.pg_advisory_xact_lock(func.hashtextextended(f"alerts-print:{attempt_id}", 0)))
+    )
+
+
 def _has_ended(session: Session, attempt_id: UUID) -> bool:
-    """Whether the end of this print was already reported: no later event would end a mute."""
+    """Whether this print's end was reported or noted: no later event would end a mute."""
+    if session.get(NotedResult, attempt_id) is not None:
+        return True
+
     ended = select(Incident.id).where(
         Incident.attempt_id == attempt_id, Incident.category.in_(PRINT_END_CATEGORIES)
     )
@@ -62,16 +75,16 @@ def set_choice(
     version: int,
 ) -> None:
     """Mutes or unmutes a kind. Asking for what already holds changes nothing."""
-    now = utc_now()
+    clocks = sources.clocks(session)
 
-    if muted and until is not None and until <= now:
+    if muted and until is not None and until <= clocks.source:
         raise InvalidInputError("The end of the muting has to lie ahead.", code="mute_end_passed")
 
     session.execute(
         select(func.pg_advisory_xact_lock(func.hashtextextended(f"alerts-kind:{kind}", 0)))
     )
     choice = session.get(KindChoice, kind, populate_existing=True)
-    was_muted = is_muted(choice, now)
+    was_muted = is_muted(choice, clocks)
 
     if not muted:
         until = None
@@ -86,8 +99,11 @@ def set_choice(
     ):
         return
 
-    if attempt_id is not None and _has_ended(session, attempt_id):
-        raise InvalidInputError("That print has already ended.", code="print_already_ended")
+    if attempt_id is not None:
+        _lock_print(session, attempt_id)
+
+        if _has_ended(session, attempt_id):
+            raise InvalidInputError("That print has already ended.", code="print_already_ended")
 
     current_version = 0 if choice is None else choice.version
 
@@ -101,6 +117,7 @@ def set_choice(
     choice.muted = muted
     choice.muted_until = until
     choice.until_attempt_id = attempt_id
+    choice.until_on_recording = clocks.recording is not None
     session.flush()
 
     activity.record(
@@ -118,7 +135,9 @@ def set_choice(
 
 
 def end_print_mutes(session: Session, attempt_id: UUID) -> None:
-    """A mute "until this print ends" ends when the end of that print is reported."""
+    """A mute "until this print ends" ends when the end of that print is reported or noted."""
+    _lock_print(session, attempt_id)
+
     for choice in session.scalars(
         select(KindChoice).where(KindChoice.until_attempt_id == attempt_id)
     ):

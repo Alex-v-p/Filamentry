@@ -3,7 +3,7 @@
 - One open incident per key.
 - Possible problems, failures and print ends: one incident per print, also after it was closed.
 - Outages, temperature and "needs you": one per period. Coming back soon after it closed
-  reopens it.
+  reopens it. What the owner closed stays closed for as long as it was not seen to end.
 - Finish and visit: one per planned visit, however often it moves out. A new forecast reopens
   one the owner closed.
 """
@@ -151,6 +151,20 @@ def _take_newer(incident: Incident, signal: AlertSignal) -> None:
     incident.evidence = signal.evidence
 
 
+def _is_late(incident: Incident, period: Period, signal: AlertSignal) -> bool:
+    """Made before the last thing known about a closed incident, but delivered after it."""
+    known_until = [incident.last_observed_at]
+
+    if period.ended_at is not None:
+        known_until.append(period.ended_at)
+
+    # A closing by the owner is on the server's clock, so it says nothing about the finding.
+    if incident.resolved_at is not None and incident.closed_by != OWNER:
+        known_until.append(incident.resolved_at)
+
+    return signal.observed_at <= max(known_until)
+
+
 def place(session: Session, signal: AlertSignal) -> tuple[Incident, bool]:
     """The incident for a finding not seen before, and whether it is a new one.
 
@@ -171,11 +185,18 @@ def place(session: Session, signal: AlertSignal) -> tuple[Incident, bool]:
 
         return incident, False
 
-    # Delivered late: it was seen before the alert closed, so it changes nothing else.
-    if incident.closed_by != OWNER and signal.observed_at <= incident.resolved_at:
+    period = latest_period(session, incident)
+
+    if _is_late(incident, period, signal):
         return incident, False
 
     if signal.category in _ONCE_PER_PRINT and incident.attempt_id is not None:
+        _take_newer(incident, signal)
+
+        return incident, False
+
+    # Closed by the owner while it was going on, and it still is: a short return is no end.
+    if signal.category in _PER_PERIOD and incident.closed_by == OWNER and period.ended_at is None:
         _take_newer(incident, signal)
 
         return incident, False
@@ -193,7 +214,7 @@ def place(session: Session, signal: AlertSignal) -> tuple[Incident, bool]:
         incident.closed_by = None
 
         # A second period only when it fitted in between; otherwise it never stopped.
-        if latest_period(session, incident).ended_at is None:
+        if period.ended_at is None:
             _make_new(session, incident)
         else:
             _add_period(session, incident, signal)

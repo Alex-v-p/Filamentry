@@ -139,7 +139,7 @@ def get_alert(session: SessionDep, alert_id: UUID) -> AlertDetail:
 def set_alert_seen(
     session: SessionDep, actor: OwnerDep, alert_id: UUID, request: SeenRequest
 ) -> AlertDetail:
-    inbox.set_seen(session, actor, alert_id, seen=request.seen)
+    inbox.set_seen(session, actor, alert_id, seen=request.seen, shown_new_since=request.new_since)
 
     return _detail(session, alert_id)
 
