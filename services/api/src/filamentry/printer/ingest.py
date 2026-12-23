@@ -247,6 +247,13 @@ def apply(session: Session, printer: Printer, look: Look, settings: PrinterSetti
 
     # A repeat carries no news. A failed or skipped round does: the silence is getting longer.
     if stored is None and look.asked_telemetry and look.error is None:
+        # Its picture is new all the same. Only a good one counts: a printer that is not set up
+        # repeats its answer for ever, and that is no camera outage.
+        if camera_good:
+            alerting.track_outage(
+                session, printer, alerting.CAMERA, good=True, at=at, settings=settings
+            )
+
         return
 
     if stored is not None:

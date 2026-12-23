@@ -1,12 +1,11 @@
 """Alerts from the readings of a running print: a pause, the nozzle and the expected finish.
 
 A reading is only compared with one of the same print. The nozzle is compared with the highest
-reading of the minute before it, never across an outage or a pause; the finish with a reference
+reading of the minute before it, never across a longer gap or a pause; the finish with a reference
 that is kept for the print.
 """
 
 from datetime import datetime, timedelta
-from itertools import takewhile
 from typing import Any
 
 from sqlalchemy import select
@@ -20,6 +19,12 @@ from filamentry.printer.models import Attempt, Observation, Printer
 
 # How far back the nozzle's highest reading counts (D7, "A sudden temperature change").
 _TEMPERATURE_WINDOW = timedelta(seconds=60)
+
+# Longer than this without a nozzle reading is an outage, and starts that minute again (D7).
+_LONGEST_GAP = timedelta(seconds=30)
+
+# The status had no value, or none that says what the printer was doing.
+_WITHOUT_STATUS = (None, PrinterStatus.UNKNOWN)
 
 # How near its earlier value the nozzle has to come back before a temperature alert can close.
 _TEMPERATURE_BACK_WITHIN_C = 10
@@ -54,31 +59,17 @@ def _report_reading(
 
 
 def _comparable_since(printer: Printer, attempt: Attempt) -> datetime | None:
-    """From when on nothing was missed: this print runs, and the app watches without a failure."""
+    """From when on this print runs and the app watches it."""
     if attempt.started_at is None or printer.watch_started_at is None:
         return None
 
-    since = max(attempt.started_at, printer.watch_started_at)
-
-    # A recording that can't be read stands still, so nothing of it was missed.
-    if printer.last_error_at is None or printer.has_recording_clock:
-        return since
-
-    return max(since, printer.last_error_at)
+    return max(attempt.started_at, printer.watch_started_at)
 
 
 def _statuses_before(
-    session: Session,
-    printer: Printer,
-    observation: PrinterObservation,
-    attempt: Attempt,
-    settings: PrinterSettings,
+    session: Session, printer: Printer, observation: PrinterObservation, attempt: Attempt
 ) -> list[Observation]:
-    """What the nozzle is compared with, newest first: the statuses of the minute before.
-
-    Without any in that minute, it is the one right before. Only statuses of this same print, and
-    only as far back as it was seen printing without a pause or an outage in between.
-    """
+    """The statuses of the minute before, newest first. Without any, the one right before."""
     since = _comparable_since(printer, attempt)
 
     if since is None:
@@ -96,19 +87,44 @@ def _statuses_before(
     window_start = observation.observed_at - _TEMPERATURE_WINDOW
     statuses = list(session.scalars(earlier.where(Observation.observed_at >= window_start)))
 
-    if not statuses:
-        statuses = list(session.scalars(earlier.limit(1)))
-        limit = timedelta(seconds=settings.telemetry_unavailable_s)
+    return statuses or list(session.scalars(earlier.limit(1)))
 
-        # On the real clock such a silence is an outage. A recording has minutes between two steps.
-        if (
-            statuses
-            and not printer.has_recording_clock
-            and observation.observed_at - statuses[0].observed_at > limit
-        ):
-            return []
 
-    return list(takewhile(lambda status: status.status == PrinterStatus.PRINTING, statuses))
+def _readings_before(
+    session: Session, printer: Printer, observation: PrinterObservation, attempt: Attempt
+) -> list[float]:
+    """What the nozzle is compared with: its readings while this same print was printing.
+
+    Only as far back as there was no pause and no outage. A failed look leaves no status, so it
+    shows only as the time between two readings.
+    """
+    readings: list[float] = []
+    next_reading_at = observation.observed_at
+    is_value_missing = False
+
+    for status in _statuses_before(session, printer, observation, attempt):
+        if status.status in _WITHOUT_STATUS:
+            is_value_missing = True
+            continue
+
+        if status.status != PrinterStatus.PRINTING:
+            break
+
+        if status.nozzle_c is None:
+            is_value_missing = True
+            continue
+
+        # A recording has minutes between two moments, and nothing was missed in between.
+        can_be_outage = is_value_missing or not printer.has_recording_clock
+
+        if can_be_outage and next_reading_at - status.observed_at > _LONGEST_GAP:
+            break
+
+        readings.append(status.nozzle_c)
+        next_reading_at = status.observed_at
+        is_value_missing = False
+
+    return readings
 
 
 def _check_pause(session: Session, attempt: Attempt, observation: PrinterObservation) -> None:
@@ -180,12 +196,11 @@ def _check_temperature(
     observation: PrinterObservation,
     attempt: Attempt,
     settings: PrinterSettings,
-    statuses_before: list[Observation],
+    readings_before: list[float],
 ) -> None:
     """Compares the nozzle with the highest reading before it, so a drop in small steps shows."""
     nozzle = observation.nozzle_c.value
-    readings = [status.nozzle_c for status in statuses_before if status.nozzle_c is not None]
-    highest = max(readings, default=None)
+    highest = max(readings_before, default=None)
 
     if nozzle is None or highest is None or highest - nozzle < settings.temperature_drop_c:
         _check_temperature_back(
@@ -193,7 +208,7 @@ def _check_temperature(
             attempt,
             observation,
             settings,
-            follows_directly=bool(statuses_before),
+            follows_directly=bool(readings_before),
         )
         return
 
@@ -274,6 +289,6 @@ def check_readings(
     if observation.status.value != PrinterStatus.PRINTING:
         return
 
-    statuses_before = _statuses_before(session, printer, observation, attempt, settings)
-    _check_temperature(session, observation, attempt, settings, statuses_before)
+    readings_before = _readings_before(session, printer, observation, attempt)
+    _check_temperature(session, observation, attempt, settings, readings_before)
     _check_finish(session, observation, attempt, settings)

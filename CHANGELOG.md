@@ -27,6 +27,7 @@ First version in progress. No finished screens yet; the parts below work through
 - Closing a form, drawer or dialog with something typed in it asks first, whichever way you close it.
 - With an unlinked object on a plate shared by several models, every one of those models now shows its counts as unknown, not only the first.
 - A nozzle that cools down in small steps within a minute now gives an alert too, and a restart, outage or pause no longer causes a false one.
+- One failed look no longer hides a nozzle that cools down or keeps its alert open, pictures count while the printer refuses its status, and a Centauri Carbon 2 print whose name is late or missing stays one print.
 - A finish that moves a little at a time gives an alert once it moved 10 minutes in all.
 - Time in which Filamentry itself was off no longer counts as an outage of the printer or its camera.
 - Pausing the monitoring closes an open pause or temperature alert, without saying that the problem ended.
