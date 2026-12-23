@@ -92,6 +92,14 @@ def _is_counted(row: AttemptContentRow) -> bool:
     return row.good is not None or row.failed is not None or row.fit is not None
 
 
+def _says_how_it_went(session: Session, attempt: Attempt) -> bool:
+    """As when confirming: a note alone leaves an unknown result unknown."""
+    if attempt.state != AttemptState.ENDED_UNKNOWN or attempt.usage_confirmed:
+        return True
+
+    return any(map(_is_counted, contents_of(session, attempt.id)))
+
+
 def _carry_contents(session: Session, survivor: Attempt, absorbed: Attempt) -> None:
     """Keeps what the owner said about the parts, whichever of the two records holds it."""
     kept = {row.revision_id: row for row in contents_of(session, survivor.id)}
@@ -248,8 +256,8 @@ def merge(
     if reported or survivor.reported_to_library:
         facts.report(session, survivor)
 
-        # The owner already said how it ended, so the alerts of both records are answered.
-        if survivor.state != AttemptState.RUNNING:
+        # Once the owner said how it ended, the alerts of both records are answered.
+        if survivor.state != AttemptState.RUNNING and _says_how_it_went(session, survivor):
             alerting.print_result_noted(session, actor, survivor)
             alerting.print_result_noted(session, actor, absorbed)
 

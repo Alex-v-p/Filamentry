@@ -9,7 +9,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.alerts.contracts import AlertCategory
+from filamentry.printer import attempts
+from filamentry.printer.contents import contents_of, replace_contents
 from filamentry.printer.contracts import PrinterStatus
+from filamentry.printer.models import Attempt
 from filamentry.printer.observer import Observation
 from tests.test_printer_fixes_support import ATTEMPTS, confirm, log_print
 from tests.test_printer_support import (
@@ -171,6 +174,58 @@ def test_merging_with_a_confirmed_print_closes_what_the_observed_one_raised(
     [paused] = incidents_of(bench.factory, AlertCategory.NEEDS_ATTENTION)
     assert paused.attempt_id == UUID(observed["id"])
     assert paused.resolved_at is not None
+
+
+@pytest.mark.parametrize("is_counted", [False, True])
+def test_merging_a_noted_print_with_a_running_one_still_asks_how_it_went(
+    client: TestClient,
+    bench: Bench,
+    others: Others,
+    monkeypatch: pytest.MonkeyPatch,
+    is_counted: bool,
+) -> None:
+    monkeypatch.setattr(attempts, "utc_now", bench.server_now)
+    revision = uuid4()
+    plate = others.add_plate((revision, 1), grams=("41.71",))
+    bench.see(look(0))
+    bench.see(look(300, PrinterStatus.IDLE))
+    ended = _newest(client)
+    matched = client.put(
+        f"{ATTEMPTS}/{ended['id']}/match",
+        json={"version": ended["version"], "plate_id": str(plate)},
+    ).json()
+    noted = confirm(client, matched, notes="Was not at home").json()
+    started = log_print(
+        client,
+        name="Bracket",
+        status="started",
+        printer_id=ended["printer_id"],
+        started_at=look(0).observed_at.isoformat(),
+        ended_at=None,
+    )
+
+    if is_counted:
+        # Said about the record that disappears, so only the merge brings the answer along.
+        with bench.factory.begin() as session:
+            replace_contents(
+                session,
+                session.get_one(Attempt, UUID(started["id"])),
+                {revision: 1},
+                known=True,
+                keep_results=False,
+            )
+            [row] = contents_of(session, UUID(started["id"]))
+            row.good = 1
+
+    merged = client.post(
+        f"{ATTEMPTS}/{noted['id']}/merge",
+        json={"version": noted["version"], "other_attempt_id": started["id"]},
+    )
+
+    assert merged.status_code == 200, merged.text
+    assert merged.json()["state"] == "ended_unknown"
+    [asking] = incidents_of(bench.factory, AlertCategory.PRINT_ENDED_UNKNOWN)
+    assert (asking.handled_at is not None) == is_counted
 
 
 def _end(attempt: dict[str, Any]) -> tuple[bool, str | None, str | None]:
