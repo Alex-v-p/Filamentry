@@ -1,0 +1,328 @@
+import { Location } from '@angular/common';
+import { FocusTrap, FocusTrapFactory } from '@angular/cdk/a11y';
+import { Overlay, OverlayRef } from '@angular/cdk/overlay';
+import { ComponentPortal } from '@angular/cdk/portal';
+import { ViewportRuler } from '@angular/cdk/scrolling';
+import {
+  DOCUMENT,
+  EnvironmentInjector,
+  Injectable,
+  Injector,
+  Type,
+  afterNextRender,
+  effect,
+  inject,
+  untracked,
+} from '@angular/core';
+import { NavigationEnd, Router } from '@angular/router';
+
+import { firstFocus } from './first-focus';
+import { RememberedPlace, rememberPlace } from './focus-return';
+import { OpenSurface } from './open-surface';
+import { PageLock } from './page-lock';
+import { PhoneForm } from './phone-form';
+import { listenToClosing } from './surface-closing';
+import { SurfaceHistory, pathOf } from './surface-history';
+import { fitBesideControl, fitFullPage, placeSurface } from './surface-layout';
+import { SurfaceOpener, SurfaceOptions, SurfaceRef } from './surface-types';
+import { Tooltips } from './tooltips';
+
+interface Entry {
+  surface: OpenSurface;
+  options: SurfaceOptions<unknown>;
+  overlayRef: OverlayRef;
+  focusTrap: FocusTrap;
+  origin: HTMLElement | null;
+  place: RememberedPlace | null;
+  /** The page it was opened on; null while that page is still being opened. */
+  path: string | null;
+}
+
+/**
+ * Opens menus, popovers, pick lists, drawers and dialogs (docs/design/flows/D0.md): one at a time,
+ * except a pick list that belongs to a field inside another surface.
+ */
+@Injectable({ providedIn: 'root' })
+export class Surfaces implements SurfaceOpener {
+  private readonly document = inject(DOCUMENT);
+
+  private readonly environmentInjector = inject(EnvironmentInjector);
+
+  private readonly focusTraps = inject(FocusTrapFactory);
+
+  private readonly history = inject(SurfaceHistory);
+
+  private readonly location = inject(Location);
+
+  private readonly overlay = inject(Overlay);
+
+  private readonly phoneForm = inject(PhoneForm);
+
+  private readonly router = inject(Router);
+
+  private readonly tooltips = inject(Tooltips);
+
+  /** From back to front. */
+  private entries: Entry[] = [];
+
+  private readonly pageLock = new PageLock(this.document);
+
+  constructor() {
+    this.history.whenBack(() => this.top?.surface.requestClose('back'));
+
+    this.router.events.subscribe((event) => {
+      if (event instanceof NavigationEnd) {
+        this.closeOnOtherPages(pathOf(event.urlAfterRedirects));
+      }
+    });
+
+    inject(ViewportRuler)
+      .change()
+      .subscribe(() => this.entries.forEach((entry) => this.fit(entry)));
+
+    let wasPhone = this.phoneForm.isPhone();
+
+    effect(() => {
+      const isPhone = this.phoneForm.isPhone();
+
+      // The first run comes after the first surface has opened, and has nothing to change.
+      if (isPhone !== wasPhone) {
+        wasPhone = isPhone;
+        untracked(() => this.changeForm());
+      }
+    });
+  }
+
+  private get top(): Entry | undefined {
+    return this.entries.at(-1);
+  }
+
+  open<Component, Data = undefined, Result = void>(
+    component: Type<Component>,
+    options: SurfaceOptions<Data>,
+  ): SurfaceRef<Result> {
+    const origin = this.makeRoomFor(options, options.origin ?? this.focusedElement());
+
+    this.tooltips.hide();
+
+    const surface = new OpenSurface<Data, Result>(options, this.phoneForm.isPhone, (closing) =>
+      this.remove(closing as unknown as OpenSurface),
+    );
+    const overlayRef = this.overlay.create({
+      hasBackdrop: true,
+      backdropClass: 'veil',
+      disableAnimations: true,
+      // The layers of the page, the surfaces and the toast are ordered by z-index.
+      usePopover: false,
+    });
+    const injector = Injector.create({
+      parent: this.environmentInjector,
+      providers: [{ provide: OpenSurface, useValue: surface }],
+    });
+    const content = overlayRef.attach(new ComponentPortal(component, null, injector));
+
+    // The pane is a flex box: without this the content would only be as wide as its words.
+    Object.assign((content.location.nativeElement as HTMLElement).style, {
+      display: 'block',
+      width: '100%',
+    });
+    content.changeDetectorRef.detectChanges();
+
+    const entry: Entry = {
+      surface: surface as unknown as OpenSurface,
+      options,
+      overlayRef,
+      focusTrap: this.focusTraps.create(overlayRef.overlayElement),
+      origin,
+      place: origin ? rememberPlace(origin) : null,
+      path: this.router.currentNavigation() ? null : pathOf(this.location.path()),
+    };
+
+    overlayRef.overlayElement.tabIndex = -1;
+    overlayRef.overlayElement.style.outline = 'none';
+
+    this.entries.push(entry);
+    this.markOrigin(entry, true);
+    listenToClosing(entry, () => this.top === entry);
+    this.arrange(entry);
+    this.pageLock.update(this.entries);
+    this.followHistory();
+    this.focusFirst(entry);
+
+    return surface;
+  }
+
+  /** Closes what the new surface can't lie on. Returns the control the focus goes back to. */
+  private makeRoomFor(
+    options: SurfaceOptions<unknown>,
+    origin: HTMLElement | null,
+  ): HTMLElement | null {
+    let returnTo = origin;
+
+    while (this.top) {
+      const below = this.top;
+      const holdsOrigin = !!origin && below.overlayRef.overlayElement.contains(origin);
+      const isField = !['menu', 'list'].includes(below.surface.kind);
+
+      if (options.kind === 'list' && holdsOrigin && isField) {
+        break;
+      }
+
+      if (holdsOrigin) {
+        // The control disappears with its surface.
+        returnTo = below.origin;
+      }
+
+      this.takeAway(below);
+      below.surface.close();
+    }
+
+    return returnTo;
+  }
+
+  private async remove(surface: OpenSurface): Promise<void> {
+    const index = this.entries.findIndex((entry) => entry.surface === surface);
+
+    if (index >= 0) {
+      // A pick list can't stay without the surface it belongs to.
+      this.entries.slice(index + 1).forEach((above) => {
+        this.takeAway(above);
+        above.surface.close();
+      });
+
+      const entry = this.entries[index];
+      const hadFocus = this.hasFocusOrNobodyHas(entry);
+
+      this.takeAway(entry);
+      this.pageLock.update(this.entries);
+
+      if (hadFocus) {
+        entry.place?.restore();
+      }
+    }
+
+    await this.history.settled();
+  }
+
+  /** Off the screen, without moving the focus. */
+  private takeAway(entry: Entry): void {
+    this.entries = this.entries.filter((other) => other !== entry);
+    this.markOrigin(entry, false);
+
+    entry.focusTrap.destroy();
+    entry.overlayRef.dispose();
+
+    this.followHistory();
+  }
+
+  private closeOnOtherPages(path: string): void {
+    for (const entry of [...this.entries].reverse()) {
+      entry.path ??= path;
+
+      if (entry.path !== path) {
+        this.takeAway(entry);
+        entry.surface.close();
+      }
+    }
+
+    this.pageLock.update(this.entries);
+  }
+
+  /** The window went past 900 px: the same content, in its other form. */
+  private changeForm(): void {
+    if (!this.entries.length) {
+      return;
+    }
+
+    const focused = this.focusedElement();
+
+    this.entries.forEach((entry) => this.arrange(entry));
+    this.pageLock.update(this.entries);
+    this.followHistory();
+
+    afterNextRender(
+      () => {
+        this.entries.forEach((entry) => entry.overlayRef.updatePosition());
+
+        // Buttons change their order between the forms, and moving them loses the focus.
+        if (focused?.isConnected && this.document.activeElement !== focused) {
+          focused.focus();
+        }
+      },
+      { injector: this.environmentInjector },
+    );
+  }
+
+  private arrange(entry: Entry): void {
+    const { surface, overlayRef, options, origin, focusTrap } = entry;
+    const form = surface.form();
+
+    placeSurface(
+      this.overlay,
+      overlayRef,
+      { kind: surface.kind, form, origin, width: options.width },
+      this.document,
+    );
+
+    focusTrap.enabled = surface.isModal() || form === 'popover';
+  }
+
+  /** After a change of the window; the phone tabs go away for the on-screen keyboard. */
+  private fit({ surface, overlayRef, origin }: Entry): void {
+    if (surface.form() === 'page') {
+      fitFullPage(overlayRef, this.document);
+    } else if (!surface.isModal()) {
+      fitBesideControl(overlayRef, origin, this.document);
+      overlayRef.updatePosition();
+    }
+  }
+
+  /** On a wide window only a drawer has a place in the history. */
+  private followHistory(): void {
+    const isPhone = this.phoneForm.isPhone();
+
+    this.history.follow(
+      this.entries
+        .filter(({ surface }) => isPhone || surface.kind === 'drawer')
+        .map(({ surface, options }) => ({
+          address: surface.kind === 'drawer' ? (options.address ?? null) : null,
+        })),
+    );
+  }
+
+  private focusFirst(entry: Entry): void {
+    afterNextRender(
+      () => {
+        if (this.top !== entry) {
+          return;
+        }
+
+        const pane = entry.overlayRef.overlayElement;
+
+        entry.overlayRef.updatePosition();
+        (firstFocus(pane, entry.surface.kind, entry.surface.form()) ?? pane).focus();
+      },
+      { injector: this.environmentInjector },
+    );
+  }
+
+  private markOrigin(entry: Entry, isOpen: boolean): void {
+    const { origin, surface } = entry;
+
+    if (origin && ['menu', 'popover', 'list'].includes(surface.kind)) {
+      origin.setAttribute('aria-expanded', String(isOpen));
+    }
+  }
+
+  private hasFocusOrNobodyHas(entry: Entry): boolean {
+    const focused = this.focusedElement();
+
+    return !focused || entry.overlayRef.overlayElement.contains(focused);
+  }
+
+  private focusedElement(): HTMLElement | null {
+    const focused = this.document.activeElement;
+
+    return focused instanceof HTMLElement && focused !== this.document.body ? focused : null;
+  }
+}

@@ -1,0 +1,118 @@
+@switch (state().status) {
+  @case ('loading') {
+    <div class="flex min-h-[84px] flex-col gap-4 p-3" aria-busy="true">
+      <span class="sr" role="status">Loading</span>
+
+      @if (showsRows()) {
+        <span class="skel h-4 w-3/5"></span>
+        <span class="skel h-4 w-[45%]"></span>
+        <span class="skel h-4 w-[52%]"></span>
+      }
+    </div>
+  }
+
+  @case ('failed') {
+    <div class="flex flex-col items-start gap-3 p-3">
+      <span class="st bad" role="alert"><app-icon name="warn" />{{ failure() }}</span>
+
+      <button type="button" class="btn sm" data-surface-focus (click)="retry()">
+        <app-icon name="reset" />
+        Try again
+      </button>
+    </div>
+  }
+
+  @case ('ready') {
+    @if (hasSearch()) {
+      <div class="px-1.5 pt-1.5 pb-2">
+        <div class="input gap-2">
+          <app-icon name="search" />
+
+          <input
+            type="text"
+            role="combobox"
+            autocomplete="off"
+            aria-autocomplete="list"
+            aria-expanded="true"
+            placeholder="Search"
+            data-surface-focus
+            [attr.aria-label]="'Search ' + title().toLowerCase()"
+            [attr.aria-controls]="id"
+            [attr.aria-activedescendant]="rows().length ? id + '-' + active() : null"
+            [value]="typed()"
+            (input)="type($event)"
+            (keydown)="handleKey($event)"
+          />
+        </div>
+      </div>
+    }
+
+    @if (nothingFound(); as text) {
+      <p class="s m px-3 pt-2 pb-1" role="status">{{ text }}</p>
+    }
+
+    <ul
+      role="listbox"
+      class="min-h-0 overflow-y-auto"
+      [id]="id"
+      [attr.aria-label]="title()"
+      [attr.aria-multiselectable]="multiple() ? 'true' : null"
+    >
+      @for (row of rows(); track $index; let index = $index) {
+        @if (row.heading) {
+          <li role="presentation" class="s m px-3 pt-2 pb-1">{{ row.heading }}</li>
+        }
+
+        <li
+          role="option"
+          class="row g12 min-h-11 cursor-pointer rounded-m px-3 py-1.5 -outline-offset-2 hover:bg-hover focus:bg-hover"
+          [id]="id + '-' + index"
+          [attr.aria-selected]="isChosen(row)"
+          [attr.aria-disabled]="row.option?.unavailable ? 'true' : null"
+          [attr.data-surface-focus]="!hasSearch() && index === active() ? '' : null"
+          [class.bg-hover]="index === active() && !multiple()"
+          [class.cursor-not-allowed]="row.option?.unavailable"
+          [class.text-ink-2]="row.option?.unavailable"
+          [attr.tabindex]="hasSearch() ? null : index === active() ? 0 : -1"
+          (click)="choose(row, index)"
+          (mousedown)="keepSearchFocused($event)"
+          (keydown)="handleKey($event)"
+        >
+          @if (multiple() && row.option) {
+            <span class="check min-h-0">
+              <input
+                type="checkbox"
+                class="pointer-events-none"
+                tabindex="-1"
+                aria-hidden="true"
+                [checked]="isChosen(row)"
+              />
+            </span>
+          }
+
+          @if (row.create !== null) {
+            <app-icon name="plus" />
+          }
+
+          @if (row.option?.picture; as picture) {
+            <app-pick-picture [picture]="picture" />
+          }
+
+          <span class="grow">
+            <span class="font-medium">{{
+              row.option?.text ?? create()?.label(row.create ?? '')
+            }}</span>
+
+            @if (row.option?.unavailable ?? row.option?.detail; as line) {
+              <span class="s m block">{{ line }}</span>
+            }
+          </span>
+
+          @if (!multiple() && isChosen(row)) {
+            <app-icon name="check" />
+          }
+        </li>
+      }
+    </ul>
+  }
+}

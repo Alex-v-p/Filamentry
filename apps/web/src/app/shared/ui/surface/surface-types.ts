@@ -20,6 +20,12 @@ export interface SurfaceOptions<Data> {
   /** Pixels; the default follows the kind (menu 260, popover 320, drawer and dialog 480). */
   width?: number;
 
+  /**
+   * Drawers only: the query parameters that belong to the open drawer, such as `{ weigh: '12' }`.
+   * They stand in the address while it is open, so that Back, reload and a copied link work.
+   */
+  address?: Readonly<Record<string, string>>;
+
   /** Deleting and leaving: a click outside does nothing. */
   ignoreOutsideClick?: boolean;
 
@@ -43,6 +49,18 @@ export interface SurfaceRef<Result> {
 
   close(result?: Result): void;
 }
+
+/**
+ * How a surface shows itself now: its own kind on a wide window, a sheet or a full page below
+ * 900 px.
+ */
+export type SurfaceForm = SurfaceKind | 'sheet' | 'page';
+
+/** Who asks for closing. X, Cancel and dragging a sheet down are all `cancel`. */
+export type CloseReason = 'escape' | 'outside' | 'back' | 'cancel';
+
+/** Return false to keep the surface open. */
+export type CloseGuard = (reason: CloseReason) => boolean;
 
 /** Implemented by the `Surfaces` service in this folder (slice D0-surfaces). */
 export interface SurfaceOpener {
