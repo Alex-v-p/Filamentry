@@ -33,6 +33,8 @@ type Values = Record<(typeof KEYS)[number], string>;
           <app-text-field [label]="key" [formField]="$any(form.fields)[key]" />
         }
       }
+
+      <button type="submit">Save</button>
     </form>
   `,
 })
@@ -172,6 +174,30 @@ describe('EditFormDirective', () => {
     expect(form.question()).toBeNull();
     expect(document.activeElement).toBe(input);
     expect(form.fields.name().value()).toBe('Mine');
+  });
+
+  it('goes to the last field when the question from Save is closed without an answer', async () => {
+    const { fixture, form, page } = await setup(['name']);
+    const input = page.querySelector('input')!;
+    const save = page.querySelector<HTMLButtonElement>('button[type=submit]')!;
+    const surfaces = TestBed.inject(FakeSurfaces);
+
+    Host.send = () =>
+      throwError(
+        () =>
+          new ApiProblem({ kind: 'problem', status: 409, code: 'changed_elsewhere', detail: '' }),
+      );
+    input.focus();
+    form.fields.name().value.set('Mine');
+    save.focus();
+
+    await form.save();
+    await fixture.whenStable();
+
+    surfaces.current!.element.querySelector('button')!.click();
+    await fixture.whenStable();
+
+    expect(document.activeElement).toBe(input);
   });
 
   it('goes to the mistake when "Use mine" finds one', async () => {

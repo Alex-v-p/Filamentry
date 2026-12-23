@@ -39,15 +39,14 @@ const MANY_MODELS: PrintedModel[] = Array.from({ length: COPIES }, (_, copy) =>
       <div class="col g12">
         <h3 #title class="t3" tabindex="-1">Models</h3>
 
-        <div>
+        <app-list-toolbar label="Selected models" [selection]="selection">
           <app-toggle-chip
+            listFilters
             label="Black only"
             [on]="filters.values().black"
             (onChange)="filters.set({ black: $event })"
           />
-        </div>
 
-        <app-list-toolbar label="Selected models" [selection]="selection">
           <button bulkActions type="button" class="btn sm">Add to collection</button>
           <button bulkActions type="button" class="btn sm">Add tag</button>
           <button bulkActions type="button" class="btn sm">Archive</button>

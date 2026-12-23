@@ -30,7 +30,7 @@ import { filterSummary } from './filter-summary';
     @if (isApplied()) {
       <button
         type="button"
-        class="chip rounded-l-none pr-[11px] pl-[9px]"
+        class="chip rounded-l-none pr-[11px] pl-[9px] max-[900px]:min-w-11 max-[900px]:justify-center"
         [attr.aria-label]="'Remove filter: ' + summary()"
         (click)="removeAll()"
       >

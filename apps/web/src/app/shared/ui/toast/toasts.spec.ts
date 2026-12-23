@@ -1,8 +1,9 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
+import type { SessionState } from '../../../core/auth/session-store';
 import { rememberPlace } from '../surface/focus-return';
 import { TestText, cleanUpPage, openPanes, press, setUpSurfaces } from '../surface/surface-testing';
 import { Surfaces } from '../surface/surfaces';
@@ -329,5 +330,29 @@ describe('a toast and the rest of the page', () => {
       'polite',
       'assertive',
     ]);
+  });
+});
+
+describe('after a sign-out', () => {
+  const announced = () => document.querySelector('.cdk-live-announcer-element')!.textContent;
+
+  it.each([
+    ['was already read out', 200],
+    ['is still on its way', 0],
+  ])('the hidden text is emptied of what %s', async (_, afterMs) => {
+    const session = signal<SessionState>('signed_in');
+
+    await setUpSurfaces({ session });
+    vi.useFakeTimers();
+
+    TestBed.inject(Toasts).error('Black E isn’t saved.');
+    vi.advanceTimersByTime(afterMs);
+
+    // Also a sign-out in another tab: this one only sees the session state change.
+    session.set('signed_out');
+    TestBed.tick();
+    vi.advanceTimersByTime(200);
+
+    expect(announced()).toBe('');
   });
 });

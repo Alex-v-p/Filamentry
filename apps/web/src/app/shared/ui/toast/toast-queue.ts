@@ -1,6 +1,7 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
-import { DOCUMENT, DestroyRef, Injectable, inject, signal } from '@angular/core';
+import { DOCUMENT, DestroyRef, Injectable, effect, inject, signal, untracked } from '@angular/core';
 
+import { SessionStore } from '../../../core/auth/session-store';
 import { Toast } from './toast-types';
 
 const STAYS_MS = 5_000;
@@ -29,6 +30,8 @@ export class ToastQueue {
 
   private readonly document = inject(DOCUMENT);
 
+  private readonly session = inject(SessionStore);
+
   /** The newest success that came while an error or "No answer" was in view. */
   private waiting: WaitingToast | null = null;
 
@@ -50,6 +53,7 @@ export class ToastQueue {
     const followVisibility = () => this.updateTimer();
 
     this.document.addEventListener('visibilitychange', followVisibility);
+    this.forgetAnnouncedWhenSignedOut();
 
     inject(DestroyRef).onDestroy(() => {
       this.document.removeEventListener('visibilitychange', followVisibility);
@@ -98,6 +102,21 @@ export class ToastQueue {
   hold(isHeld: boolean): void {
     this.isHeld = isHeld;
     this.updateTimer();
+  }
+
+  /**
+   * What was read out stays in the hidden live region, names of typed things included
+   * (docs/design/D0.md, criterion 50). The session state follows a sign-out in another tab too.
+   */
+  private forgetAnnouncedWhenSignedOut(): void {
+    effect(() => {
+      const state = this.session.state();
+
+      if (state === 'signed_out' || state === 'setup_required') {
+        // An empty announcement, not `clear()`: that leaves one on its way, which is written later.
+        untracked(() => void this.announcer.announce(''));
+      }
+    });
   }
 
   private showNext(): void {
