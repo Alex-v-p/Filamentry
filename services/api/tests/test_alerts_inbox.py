@@ -28,7 +28,9 @@ def _key() -> dict[str, str]:
 
 
 def _list(client: TestClient, **params: Any) -> dict[str, Any]:
-    return client.get("/api/v1/alerts", params=params).json()
+    page: dict[str, Any] = client.get("/api/v1/alerts", params=params).json()
+
+    return page
 
 
 def _bell(client: TestClient) -> tuple[int, int]:
@@ -39,9 +41,7 @@ def _bell(client: TestClient) -> tuple[int, int]:
 
 def _mute(client: TestClient, kind: str, *, muted: bool, version: int, **extra: Any) -> int:
     body = {"muted": muted, "version": version, **extra}
-    answer = client.put(f"/api/v1/alerts/kinds/{kind}", json=body)
-
-    return answer.status_code
+    return int(client.put(f"/api/v1/alerts/kinds/{kind}", json=body).status_code)
 
 
 def _actions(factory: sessionmaker[Session]) -> list[str]:
