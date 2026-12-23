@@ -329,6 +329,14 @@ class PartOut(BaseModel):
     revisions: list[RevisionOut]
 
 
+class ArchivedPart(BaseModel):
+    id: UUID
+    name: str | None
+    quantity: int
+    kind: PartKind
+    version: int
+
+
 class SameFile(BaseModel):
     """Another model that holds identical bytes. Never merged by the app."""
 
@@ -357,6 +365,7 @@ class ModelDetail(BaseModel):
     proven: bool
     suggested_part_name: str | None  # for naming the unnamed part when adding a second one
     parts: list[PartOut]
+    archived_parts: list[ArchivedPart]
     files: list[FileOut]  # files of the whole model
     same_file_as: list[SameFile]
     added_at: UtcInstant

@@ -79,6 +79,10 @@ def record_prints(session: Session, attempt_id: UUID, facts: Sequence[PrintFact]
     if known == wanted:
         return
 
+    # Checked before anything is written, so an unknown revision reads as not found.
+    for revision_id in wanted:
+        get_revision(session, revision_id)
+
     for record in records:
         session.delete(record)
 

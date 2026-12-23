@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER, Actor, ActorType
 from filamentry.activity.models import ActivityRecord
+from filamentry.core.errors import NotFoundError
 from filamentry.library import service as library
 from filamentry.library.contracts import (
     FitNote,
@@ -137,3 +138,11 @@ def test_imported_history_is_added_once(session: Session, model_id: UUID) -> Non
     [recorded] = model_detail(session, model_id).parts[0].revisions[0].prints
 
     assert (recorded.attempt_id, recorded.finished_at, recorded.copies_good) == (None, None, None)
+
+
+def test_a_report_about_an_unknown_revision_is_not_found(session: Session) -> None:
+    attempt_id = uuid4()
+    fact = PrintFact(attempt_id, uuid4(), PrintOutcome.SUCCESS, 1, None, None, finished_at=None)
+
+    with pytest.raises(NotFoundError):
+        library.record_prints(session, attempt_id, [fact])

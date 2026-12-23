@@ -24,6 +24,7 @@ from filamentry.library.contracts import (
     SuggestionOrigin,
     TagSuggestion,
 )
+from filamentry.library.views import model_detail
 
 pytestmark = pytest.mark.postgres
 
@@ -232,3 +233,46 @@ def test_search_follows_an_edit_in_the_same_transaction(
     library.remove_tag(session, OWNER, catalogue["missing"], "ventilatorrooster")
 
     assert found(session, "ventilatorrooster") == []
+
+
+def test_replaying_the_seed_keeps_the_owners_decisions(
+    session: Session, catalogue: dict[str, uuid.UUID]
+) -> None:
+    def propose(model: str, tag: str) -> uuid.UUID:
+        proposal_id = uuid.uuid4()
+        library.suggest_tag(
+            session,
+            TagSuggestion(SuggestionOrigin.SAMPLE_AI, catalogue[model], tag, {}, proposal_id),
+        )
+
+        return proposal_id
+
+    library.decide_tag(session, OWNER, propose("sleeve", "cable management"), accept=True)
+    library.decide_tag(session, OWNER, propose("rail", "bracket"), accept=False)
+    rail = model_detail(session, catalogue["rail"])
+
+    propose("sleeve", "cable management")
+    propose("rail", "bracket")
+    library.record_imported_print(
+        session,
+        ImportedPrint(
+            revision_id=rail.parts[0].revisions[0].id,
+            outcome=PrintOutcome.FAILED,
+            printer_name="bench",
+            material="PETG",
+            grams=Decimal("23.1"),
+        ),
+    )
+
+    sleeve_tags = {tag.tag: tag.state for tag in model_detail(session, catalogue["sleeve"]).tags}
+
+    assert sleeve_tags["cable management"] == "accepted"
+    assert model_detail(session, catalogue["rail"]) == rail
+
+
+def test_identical_files_are_pointed_out_and_both_models_stay(
+    session: Session, catalogue: dict[str, uuid.UUID]
+) -> None:
+    [same] = model_detail(session, catalogue["demo"]).same_file_as
+
+    assert (same.model_id, same.collections) == (catalogue["other"], ["Incoming"])

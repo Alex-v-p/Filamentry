@@ -197,3 +197,42 @@ def test_a_preview_says_whether_it_can_still_appear(
 
     assert (shown.content, shown.headers["content-type"]) == (b"glTF", "model/gltf-binary")
     assert cached.status_code == 304
+
+
+def test_a_simple_model_stays_simple_through_every_parts_route(client: TestClient) -> None:
+    created = post(client, "/models", {"name": "Sleeve"}).json()
+    model_id, part_id = created["model_id"], created["part_id"]
+    post(client, f"/parts/{part_id}/revisions", {"label": "a"})
+    version = client.get(f"{BASE}/models/{model_id}").json()["parts"][0]["version"]
+
+    ordered = client.put(f"{BASE}/models/{model_id}/parts/order", json={"part_ids": [part_id]})
+    changed = client.patch(f"{BASE}/parts/{part_id}", json={"version": version, "quantity": 2})
+    merged = post(client, f"/parts/{part_id}/merge", {"into_part_id": part_id})
+    detail = client.get(f"{BASE}/models/{model_id}").json()
+    archived = client.patch(
+        f"{BASE}/parts/{part_id}",
+        json={"version": detail["parts"][0]["version"], "archived": True},
+    )
+    unnamed_second = post(client, f"/models/{model_id}/parts", {"name": "Cap"})
+    listed = client.get(f"{BASE}/models").json()["items"][0]
+
+    assert (ordered.status_code, changed.status_code) == (200, 200)
+    assert merged.status_code == 422
+    assert archived.json()["code"] == "last_part"
+    assert unnamed_second.json()["code"] == "name_first_part"
+    assert (detail["is_simple"], listed["is_simple"]) == (True, True)
+    assert [part["name"] for part in detail["parts"]] == [None]
+    assert detail["archived_parts"] == []
+    assert listed["best_revisions"][0]["part_name"] is None
+
+
+def test_a_taken_label_and_an_unknown_revision_are_told_apart(client: TestClient) -> None:
+    created = post(client, "/models", {"name": "Sleeve"}).json()
+    path = f"/parts/{created['part_id']}/revisions"
+    post(client, path, {"label": "a"})
+
+    again = post(client, path, {"label": "a"})
+    unknown = post(client, f"/revisions/{uuid.uuid4()}/fit", {"verdict": "failed"})
+
+    assert (again.status_code, again.json()["code"]) == (409, "label_taken")
+    assert unknown.status_code == 404

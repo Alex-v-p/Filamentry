@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
-from filamentry.core.errors import ConflictError
+from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.library import service as library
 from filamentry.library.contracts import (
     FitNote,
@@ -20,7 +20,7 @@ from filamentry.library.contracts import (
     PrintOutcome,
 )
 from filamentry.library.revisions import local_today
-from filamentry.library.views import model_detail
+from filamentry.library.views import comparison, model_detail
 
 pytestmark = pytest.mark.postgres
 
@@ -168,3 +168,61 @@ def test_a_model_keeps_at_least_one_part(session: Session) -> None:
 
     with pytest.raises(ConflictError):
         library.update_part(session, OWNER, model.part_id, archived=True)
+
+
+def test_a_new_part_revision_keeps_the_other_parts_as_they_were(
+    session: Session, enclosure: Enclosure
+) -> None:
+    attempt_id = uuid4()
+    library.record_prints(
+        session,
+        attempt_id,
+        [PrintFact(attempt_id, enclosure.frame_r1, PrintOutcome.SUCCESS, 1, 1, 0, None)],
+    )
+
+    def others() -> list[dict[str, object]]:
+        parts = model_detail(session, enclosure.model_id).parts
+
+        return [part.model_dump() for part in parts if part.id != enclosure.rail]
+
+    before = others()
+    library.add_revision(session, OWNER, NewRevision(enclosure.rail, "r2"))
+
+    assert others() == before
+
+
+def test_a_second_part_needs_a_free_name_also_beside_archived_parts(
+    session: Session, enclosure: Enclosure
+) -> None:
+    library.update_part(session, OWNER, enclosure.holder, archived=True)
+
+    with pytest.raises(ConflictError) as taken:
+        library.add_part(session, OWNER, NewPart(enclosure.model_id, "nut HOLDER"))
+
+    with pytest.raises(InvalidInputError):
+        library.add_part(session, OWNER, NewPart(enclosure.model_id, None))
+
+    assert taken.value.code == "name_taken"
+
+
+def test_naming_the_first_part_keeps_it_beside_the_new_one(session: Session) -> None:
+    model = library.create_model(session, OWNER, NewModel("Sleeve"))
+
+    library.add_part(session, OWNER, NewPart(model.model_id, "Cap", first_part_name="Body"))
+
+    assert [part.name for part in library.parts_of(session, model.model_id)] == ["Body", "Cap"]
+
+
+def test_an_archived_part_can_be_found_and_restored(session: Session, enclosure: Enclosure) -> None:
+    library.update_part(session, OWNER, enclosure.rail, archived=True)
+
+    with pytest.raises(ConflictError):
+        library.add_revision(session, OWNER, NewRevision(enclosure.rail, "r2"))
+
+    with pytest.raises(ConflictError):
+        comparison(session, enclosure.frame_r1, enclosure.rail_r1)
+
+    [archived] = model_detail(session, enclosure.model_id).archived_parts
+    library.update_part(session, OWNER, archived.id, archived=False, version=archived.version)
+
+    assert "Drive rail" in best_labels(session, enclosure.model_id)

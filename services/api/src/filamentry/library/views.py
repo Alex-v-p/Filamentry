@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from filamentry.core.errors import ConflictError
 from filamentry.library.catalogue import alias_labels, collection_names
 from filamentry.library.contracts import FileRole, FitResult, LibraryQuery, TagState
 from filamentry.library.files import file_facts, size_in_mm
@@ -17,6 +18,7 @@ from filamentry.library.models import (
     FileFacts,
     Model,
     ModelFile,
+    Part,
     PrintRecord,
     SourceLink,
     StoredFile,
@@ -26,6 +28,7 @@ from filamentry.library.parts import suggest_first_part_name
 from filamentry.library.records import get_model
 from filamentry.library.revisions import check_same_model
 from filamentry.library.schemas import (
+    ArchivedPart,
     BestRevision,
     ComparedSide,
     Comparison,
@@ -266,6 +269,21 @@ def _same_file_elsewhere(
     ]
 
 
+def _archived_parts(session: Session, model_id: UUID) -> list[ArchivedPart]:
+    """Parts the owner can restore. Merged parts are empty for good and are left out."""
+    parts = session.scalars(
+        select(Part)
+        .where(
+            Part.model_id == model_id,
+            Part.archived_at.is_not(None),
+            Part.merged_into_id.is_(None),
+        )
+        .order_by(Part.position, Part.id)
+    )
+
+    return [ArchivedPart.model_validate(part, from_attributes=True) for part in parts]
+
+
 def model_detail(session: Session, model_id: UUID) -> ModelDetail:
     model = get_model(session, model_id)
     parts = load_standings(session, [model.id]).get(model.id, [])
@@ -324,6 +342,7 @@ def model_detail(session: Session, model_id: UUID) -> ModelDetail:
             )
             for part in parts
         ],
+        archived_parts=_archived_parts(session, model.id),
         files=[file for file in files if file.revision_id is None],
         same_file_as=_same_file_elsewhere(session, model.id, references),
         added_at=model.created_at,
@@ -360,6 +379,9 @@ def comparison(session: Session, first_id: UUID, second_id: UUID) -> Comparison:
         for part in load_standings(session, [model.id]).get(model.id, [])
         for item in part.revisions
     }
+    if first_id not in by_revision or second_id not in by_revision:
+        raise ConflictError("Restore the part before comparing its revisions.")
+
     first = _compared_side(session, *by_revision[first_id], references)
     second = _compared_side(session, *by_revision[second_id], references)
     difference = None

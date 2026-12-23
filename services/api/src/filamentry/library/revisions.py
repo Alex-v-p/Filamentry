@@ -46,6 +46,11 @@ def add_revision(session: Session, actor: Actor, new: NewRevision) -> UUID:
     part = get_part(session, new.part_id)
     model = get_model(session, part.model_id, lock=True)
     label = clean_label(new.label, "A revision label")
+
+    # Nothing would show a revision that hangs on an archived or merged part.
+    if part.archived_at is not None:
+        raise ConflictError("Restore this part before adding a revision.", code="part_archived")
+
     _check_label_is_free(session, part.id, label, None)
     revision = Revision(part_id=part.id, label=label, notes=new.notes, fit=FitResult.UNTESTED)
     session.add(revision)

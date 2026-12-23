@@ -74,8 +74,9 @@ def _log_added(session: Session, actor: Actor, model: Model, part: Part) -> None
 def add_part(session: Session, actor: Actor, new: NewPart) -> UUID:
     """Adds a named part.
 
-    The unnamed part of a simple model has to get a name now. While it has no revisions it is
-    only a placeholder, so the new part takes its place; otherwise ``first_part_name`` names it.
+    The unnamed part of a simple model has to get a name now: ``first_part_name`` names it.
+    Without that name, a part that has no revisions yet is only a placeholder and the new part
+    takes its place; one with revisions is never taken over.
     """
     model = get_model(session, new.model_id, lock=True)
 
@@ -87,7 +88,13 @@ def add_part(session: Session, actor: Actor, new: NewPart) -> UUID:
     parts = active_parts(session, model.id)
     unnamed = next((part for part in parts if part.name is None), None)
 
-    if unnamed is not None and not _has_history(session, unnamed.id):
+    is_placeholder = (
+        unnamed is not None
+        and new.first_part_name is None
+        and not _has_history(session, unnamed.id)
+    )
+
+    if unnamed is not None and is_placeholder:
         _check_name_is_free(session, model.id, name, unnamed.id)
         unnamed.name = name
         unnamed.quantity = new.quantity
@@ -190,7 +197,8 @@ def update_part(
         "part.updated",
         "part",
         part.id,
-        f"Changed a part of “{model.name}”",
+        # A simple model never mentions its part.
+        f"Changed a part of “{model.name}”" if part.name else f"Changed “{model.name}”",
         label=owner_name(model, part),
         changes=changes,
     )
