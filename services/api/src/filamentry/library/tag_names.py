@@ -22,7 +22,7 @@ from filamentry.library.contracts import (
     TagOverview,
     TagState,
 )
-from filamentry.library.indexing import VISIBLE_TAG_STATES, reindex
+from filamentry.library.indexing import VISIBLE_TAG_STATES, reindex_tags
 from filamentry.library.models import Model, Tag, TagName, TagProposal
 from filamentry.library.records import lock_models, log, model_item, tag_item
 from filamentry.library.saved_searches import replace_in_searches, searches_with
@@ -216,7 +216,7 @@ def delete_tag(session: Session, actor: Actor, tag_id: UUID) -> SavedChange:
         one.owner_changed_at = utc_now()
 
     session.delete(tag)
-    _reindex(session, models)
+    reindex_tags(session, models)
     words = history_text.named_deleted(item, len(models))
     event_id = log(
         session,
@@ -304,12 +304,7 @@ def _give_other_tag(
         .values(key=new_key)
         .execution_options(synchronize_session="fetch")
     )
-    _reindex(session, models)
-
-
-def _reindex(session: Session, models: dict[UUID, Model]) -> None:
-    for model_id in models:
-        reindex(session, model_id)
+    reindex_tags(session, models)
 
 
 def _values(models: dict[UUID, Model], *names: str) -> list[str]:

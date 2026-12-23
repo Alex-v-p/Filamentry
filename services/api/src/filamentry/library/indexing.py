@@ -1,6 +1,6 @@
 """Keeps the lexical index of one model up to date, in the transaction that changed it."""
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from typing import NamedTuple
 from uuid import UUID
 
@@ -87,6 +87,27 @@ def _searchable_texts(session: Session, model: Model) -> Iterator[SearchableText
     for filament in needed_filaments(session, [model.id])[model.id]:
         yield SearchableText("material", filament.material)
         yield SearchableText("material", filament.colour_name)
+
+
+def reindex_tags(session: Session, model_ids: Collection[UUID]) -> None:
+    """Only the tags, for locked models: quick enough for hundreds of them in one request."""
+    session.flush()
+    tags = session.execute(
+        select(Tag.model_id, Tag.label).where(
+            Tag.model_id.in_(model_ids), Tag.state.in_(VISIBLE_TAG_STATES)
+        )
+    )
+    rows = [
+        {"id": new_id(), "model_id": model_id, "field": "tag", "value": label, "word": word}
+        for model_id, label in tags
+        for word in dict.fromkeys(words(label))
+    ]
+    session.execute(
+        delete(SearchWord).where(SearchWord.model_id.in_(model_ids), SearchWord.field == "tag")
+    )
+
+    if rows:
+        session.execute(insert(SearchWord), rows)
 
 
 def reindex(session: Session, model_id: UUID) -> None:

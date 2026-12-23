@@ -14,7 +14,7 @@ from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.library import history_text
 from filamentry.library.contracts import TagState
-from filamentry.library.indexing import VISIBLE_TAG_STATES, reindex
+from filamentry.library.indexing import VISIBLE_TAG_STATES, reindex_tags
 from filamentry.library.models import Model, Tag
 from filamentry.library.naming import keep_tag_name
 from filamentry.library.records import get_model, model_item
@@ -95,7 +95,7 @@ def apply_tags(
             f"A model has at most {MAX_TAGS} tags. Remove one first.", code="too_many_tags"
         )
 
-    reindex(session, model.id)
+    reindex_tags(session, [model.id])
     # A tag that was added and taken away again in the same request is no news.
     both = {tag.key for tag in added} & {tag.key for tag in removed}
 

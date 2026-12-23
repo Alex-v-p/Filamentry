@@ -19,13 +19,17 @@ from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError
 from filamentry.library import history_text
-from filamentry.library.indexing import reindex
+from filamentry.library.indexing import reindex, reindex_tags
 from filamentry.library.models import Model
 from filamentry.library.records import lock_models
 from filamentry.library.undo_rows import RowChange, is_as_left, keep, kept, model_ids_of, put_back
 
 # These say nothing that a search looks for, so the index stays as it is.
 _NOT_SEARCHED = {"member", "collection", "tag_name", "saved_search"}
+_ABOUT_TAGS = {"tag", "tag_proposal"}
+
+# The fact of an undo that says what kind of entry it all started with.
+_FIRST_ACTION = "first_action"
 
 
 def undo(session: Session, actor: Actor, event_id: UUID) -> UUID:
@@ -74,7 +78,7 @@ def undo(session: Session, actor: Actor, event_id: UUID) -> UUID:
                 for field, values in entry.changes.items()
                 if values.keys() >= {"from", "to"}
             },
-            facts=entry.facts,
+            facts={_FIRST_ACTION: entry.action, **entry.facts},
             undoes_event_id=event_id,
         ),
     )
@@ -98,8 +102,10 @@ def _thing(entry: ActivityEntry) -> Wording | None:
     if entry.target_type != "model" or entry.target_id is None:
         return None
 
-    match entry.action, entry.facts:
-        case "tag.added" | "tag.removed", facts if len(facts) == 1:
+    facts = {name: value for name, value in entry.facts.items() if name != _FIRST_ACTION}
+
+    match entry.facts.get(_FIRST_ACTION, entry.action), facts:
+        case "tag.added" | "tag.removed", _ if len(facts) == 1:
             ((_, values),) = facts.items()
             label = (values["to"] or values["from"])["label"]
         case "models.tagged", {"added": [label], "removed": []}:
@@ -123,7 +129,13 @@ def _follow(session: Session, changes: list[RowChange], models: dict[UUID, Model
         if one.row.table in ("member", "alias") and one.model_id in models:
             models[one.model_id].updated_at = now
 
-    for model_id in sorted(
-        {one.model_id for one in changes if one.model_id and one.row.table not in _NOT_SEARCHED}
-    ):
+    searched = {
+        one.model_id for one in changes if one.model_id and one.row.table not in _NOT_SEARCHED
+    }
+
+    if all(one.row.table in _ABOUT_TAGS for one in changes if one.model_id in searched):
+        reindex_tags(session, searched)
+        return
+
+    for model_id in sorted(searched):
         reindex(session, model_id)
