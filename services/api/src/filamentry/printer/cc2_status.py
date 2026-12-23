@@ -47,6 +47,7 @@ _PRINT_PHASES = {
     2504: PrinterStatus.CANCELLED,
 }
 
+ACTIVE = {PrinterStatus.PREPARING, PrinterStatus.PRINTING, PrinterStatus.PAUSED}
 OUTCOMES = {PrinterStatus.FINISHED, PrinterStatus.CANCELLED}
 
 _MAX_CANVASES = 4
@@ -148,7 +149,16 @@ def _diagnostics(fields: Fields, status: PrinterStatus) -> tuple[str, ...]:
     return tuple(messages)
 
 
-def _job(fields: Fields) -> ObservedJob:
+def print_progress(fields: Fields) -> float | None:
+    if read_state(fields)[1] in _DOWNLOADING:
+        # Here the number is about the download, not the print.
+        return None
+
+    return number(fields.get(("machine_status", "progress")), 0, 100)
+
+
+def named_job(fields: Fields) -> ObservedJob:
+    """The print as this status names it. ``cc2_identity`` decides what a missing name means."""
     # ASSUMPTION(cc2-job-id): "uuid" is new for each print, also of the same file.
     # ASSUMPTION(cc2-durations): total_duration is the expected length of the whole print.
     return ObservedJob(
@@ -160,13 +170,18 @@ def _job(fields: Fields) -> ObservedJob:
 
 def observation(
     snapshot: Snapshot,
+    job: ObservedJob | None,
     channels: Reading[tuple[ObservedChannel, ...]],
     extra_diagnostics: tuple[str, ...] = (),
+    *,
+    is_job_decided: bool = True,
 ) -> PrinterObservation:
+    """``is_job_decided``: False while nobody can say which print this is. Then the status is
+    unknown to the rest of the app, so that it neither ends nor starts a print."""
     fields = snapshot.fields
     at = snapshot.received_at
     status, phase = read_state(fields)
-    progress = _reading(number(fields.get(("machine_status", "progress")), 0, 100), at)
+    progress = _reading(print_progress(fields), at)
     # A remaining time of 0 is only true at the end; before that the printer does not know it yet.
     shortest_s = 0 if status is PrinterStatus.FINISHED else 1
     remaining = _reading(
@@ -177,21 +192,21 @@ def observation(
         progress = _nothing_to_report(at)
         remaining = _nothing_to_report(at)
     elif phase in _DOWNLOADING:
-        # Here the numbers are about the download, not the print.
-        progress = _reading(None, at)
+        # Also about the download.
         remaining = _reading(None, at)
-
-    has_job = status not in (PrinterStatus.IDLE, PrinterStatus.UNKNOWN)
 
     return PrinterObservation(
         # The receipt time is the only thing that makes a look unique; ids restart with the printer.
         observation_key=f"cc2:{at.isoformat()}",
         observed_at=at,
         status=Reading(
-            state=SignalState.FRESH, value=status, observed_at=at, provenance=Provenance.OBSERVED
+            state=SignalState.FRESH,
+            value=status if is_job_decided else PrinterStatus.UNKNOWN,
+            observed_at=at,
+            provenance=Provenance.OBSERVED,
         ),
         raw_status=_raw_status(fields),
-        job=_job(fields) if has_job else None,
+        job=job,
         progress_pct=progress,
         remaining_s=remaining,
         nozzle_c=_reading(number(fields.get(("extruder", "temperature")), -50, 600), at),

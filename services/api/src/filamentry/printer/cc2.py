@@ -14,6 +14,7 @@ from filamentry.core.clock import utc_now
 from filamentry.core.settings import Settings
 from filamentry.core.signals import Provenance, Reading, SignalState
 from filamentry.printer import cc2_camera, cc2_status
+from filamentry.printer.cc2_identity import IdentifiedSnapshot
 from filamentry.printer.cc2_link import Cc2Link, Refused, Target, is_host
 from filamentry.printer.cc2_memory import StatusMemory
 from filamentry.printer.cc2_protocol import (
@@ -23,7 +24,6 @@ from filamentry.printer.cc2_protocol import (
     is_serial,
     text,
 )
-from filamentry.printer.cc2_status import Snapshot
 from filamentry.printer.config import PrinterSettings
 from filamentry.printer.contracts import (
     CameraFrame,
@@ -90,17 +90,32 @@ class Cc2Observer:
 
         try:
             snapshot = self._look()
-        except Refused as refused:
+        except Exception as failure:
+            # An end that arrived just before the failure is still true. The failure itself, when
+            # it lasts, shows at the next look.
+            outcome = self._memory.take_outcome()
             self._disconnect()
-            return self._refuse(refused)
-        except Exception:
-            self._disconnect()
-            raise
+
+            if outcome is not None:
+                snapshot = outcome
+            elif isinstance(failure, Refused):
+                return self._refuse(failure)
+            else:
+                raise
 
         self._refusal = None
         self._refusals = 0
 
-        return cc2_status.observation(snapshot, self._channel_reading(), self._diagnostics())
+        identity = snapshot.identity
+        remarks = (identity.remark,) if identity.remark else ()
+
+        return cc2_status.observation(
+            snapshot,
+            identity.job,
+            self._channel_reading(),
+            (*self._diagnostics(), *remarks),
+            is_job_decided=identity.is_decided,
+        )
 
     def fetch_frame(self) -> CameraFrame | None:
         """The newest picture. Between two fetches that is the same one, with its own time."""
@@ -116,7 +131,7 @@ class Cc2Observer:
 
     # Connection
 
-    def _look(self) -> Snapshot:
+    def _look(self) -> IdentifiedSnapshot:
         link = self._link or self._connect()
         link.read()
 
@@ -129,7 +144,7 @@ class Cc2Observer:
 
         return link.wait_for(self._next_look)
 
-    def _next_look(self) -> Snapshot | None:
+    def _next_look(self) -> IdentifiedSnapshot | None:
         """The end of a print goes first, or nobody would know how it ended."""
         outcome = self._memory.take_outcome()
 

@@ -5,11 +5,10 @@ look that was never true, such as a new print under the old name. Such a change 
 """
 
 from filamentry.core.clock import utc_now
+from filamentry.printer.cc2_identity import IdentifiedSnapshot, PrintIdentity
 from filamentry.printer.cc2_protocol import number
-from filamentry.printer.cc2_status import OUTCOMES, Fields, Snapshot
+from filamentry.printer.cc2_status import ACTIVE, OUTCOMES, Fields, Snapshot
 from filamentry.printer.contracts import PrinterStatus
-
-_ACTIVE = {PrinterStatus.PREPARING, PrinterStatus.PRINTING, PrinterStatus.PAUSED}
 
 _JOB_FIELDS = (("print_status", "uuid"), ("print_status", "filename"))
 _PROGRESS = ("machine_status", "progress")
@@ -18,22 +17,24 @@ _PROGRESS = ("machine_status", "progress")
 class StatusMemory:
     def __init__(self) -> None:
         # None until a full status arrived.
-        self.latest: Snapshot | None = None
+        self.latest: IdentifiedSnapshot | None = None
         # The end of a print that nobody was told about yet.
-        self._outcome: Snapshot | None = None
+        self._outcome: IdentifiedSnapshot | None = None
         self._last_known_status: PrinterStatus | None = None
+        self._identity = PrintIdentity()
 
     def forget(self) -> None:
         """After a gap nothing said before it may be completed by what is said after it."""
         self.latest = None
         self._outcome = None
         self._last_known_status = None
+        self._identity.forget()
 
     @property
     def has_outcome(self) -> bool:
         return self._outcome is not None
 
-    def take_outcome(self) -> Snapshot | None:
+    def take_outcome(self) -> IdentifiedSnapshot | None:
         """The end of a print, once. "Idle" can follow so quickly that it would hide the end."""
         outcome, self._outcome = self._outcome, None
 
@@ -54,6 +55,7 @@ class StatusMemory:
         after = Snapshot(received_at=utc_now(), fields={**before.fields, **changes})
 
         if self._may_be_another_print(before, after):
+            self._identity.note_doubt(after)
             self.latest = None
             return False
 
@@ -65,17 +67,18 @@ class StatusMemory:
         if not _is_same_print(before, after):
             return True
 
-        if after.status in _ACTIVE:
-            return before.status not in _ACTIVE or _progress_fell(before, after)
+        if after.status in ACTIVE:
+            return before.status not in ACTIVE or _progress_fell(before, after)
 
         # An unknown phase in between does not hide which print this is the end of.
         if after.status in OUTCOMES and after.status is not before.status:
-            return self._last_known_status not in _ACTIVE
+            return self._last_known_status not in ACTIVE
 
         return False
 
-    def _keep(self, snapshot: Snapshot) -> None:
+    def _keep(self, received: Snapshot) -> None:
         before = self.latest
+        snapshot = self._identity.identified(received)
         self.latest = snapshot
 
         if snapshot.status is not PrinterStatus.UNKNOWN:

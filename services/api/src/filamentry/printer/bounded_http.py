@@ -9,7 +9,8 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -21,8 +22,9 @@ from filamentry.printer.contracts import ProviderDataError
 # Far more than any status report. A picture has its own limit in the settings.
 MAX_STATUS_BYTES = 1_000_000
 
-# httpx logs every request URL at INFO; a printer address does not belong in a log.
-logging.getLogger("httpx").setLevel(logging.WARNING)
+# These log the address of each request; a printer address does not belong in a log.
+for _name in ("httpx", "httpcore"):
+    logging.getLogger(_name).setLevel(logging.WARNING)
 
 
 class AnswerTooLarge(ProviderDataError):
@@ -141,6 +143,31 @@ class Answer:
         return json.loads(self.body)
 
 
+@contextmanager
+def stream(
+    client: httpx.Client,
+    path: str,
+    *,
+    params: dict[str, str] | None = None,
+    expected_errors: tuple[int, ...] = (),
+) -> Iterator[httpx.Response]:
+    """An answer to read piece by piece, for one that has no end. The caller limits its size.
+
+    Raises httpx.HTTPStatusError for an error status that is not in ``expected_errors``.
+    """
+    # A small compressed answer can unpack to gigabytes, so none is asked for or accepted.
+    headers = {"Accept-Encoding": "identity"}
+
+    with client.stream("GET", path, params=params, headers=headers) as response:
+        if response.status_code not in expected_errors:
+            response.raise_for_status()
+
+        if response.headers.get("content-encoding", "identity").lower() != "identity":
+            raise ProviderDataError("The printer sent a compressed answer.")
+
+        yield response
+
+
 def get(
     client: httpx.Client,
     path: str,
@@ -154,17 +181,9 @@ def get(
     Raises httpx.HTTPStatusError for an error status that is not in ``expected_errors``, and
     AnswerTooLarge as soon as there is more than the limit.
     """
-    # A small compressed answer can unpack to gigabytes, so none is asked for or accepted.
-    headers = {"Accept-Encoding": "identity"}
     body = bytearray()
 
-    with client.stream("GET", path, params=params, headers=headers) as response:
-        if response.status_code not in expected_errors:
-            response.raise_for_status()
-
-        if response.headers.get("content-encoding", "identity").lower() != "identity":
-            raise ProviderDataError("The printer sent a compressed answer.")
-
+    with stream(client, path, params=params, expected_errors=expected_errors) as response:
         for chunk in response.iter_bytes():
             body.extend(chunk)
 
