@@ -10,6 +10,8 @@ First version in progress. No finished screens yet; the parts below work through
 - **Imports:** STL, 3MF and G-code read in a separate, limited process; plates, slices, estimates, previews, proposals for parts and a watched folder.
 - **Filament:** spools with short codes, weigh-ins, slots, reservations and a ledger that deducts only what the owner confirms.
 - **Printer:** read-only monitoring with the synthetic replay, print history, matching, prints to confirm and a camera relay.
+- **Alerts:** a local inbox with one alert per problem. An outage that returns within 10 minutes stays the same alert, and each kind can be muted.
+- **Centauri Carbon 2:** a read-only provider, off by default. It is unverified and has never been tested on a real printer.
 - **AI:** optional, with an OpenAI-compatible or a sample provider: questions, suggestions to review and visual detection.
 - **Operations:** API, worker, database, web app and printer replay in Docker Compose.
 - A sliced file that writes 0 g for a filament it uses now shows the grams and the plate total as unknown, not 0 g.
