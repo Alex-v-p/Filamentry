@@ -1,5 +1,6 @@
 """The life of one run: queued, running, then succeeded, failed, timed out or cancelled."""
 
+from collections.abc import Sequence
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
@@ -40,8 +41,12 @@ def create(
     request: dict[str, Any],
     model_id: UUID | None = None,
     retry_of: UUID | None = None,
+    correlation_id: str | None = None,
 ) -> Run:
-    """Queues a run. One that already waits for the same feature and model is returned instead."""
+    """Queues a run. One that already waits for the same feature and model is returned instead.
+
+    ``correlation_id`` puts the background runs of one request in one group of the history.
+    """
     provider = service.provider_for(session, feature)
     controls = service.controls(session, lock=True)
 
@@ -76,7 +81,11 @@ def create(
 
     run_id = new_id()
 
-    with correlation(current_correlation_id() if feature is Feature.ASK else str(new_id())):
+    if feature is Feature.ASK:
+        correlation_id = current_correlation_id()
+
+    # Without an ID this starts a new group.
+    with correlation(correlation_id):
         job_id = enqueue(session, JOB_KIND[feature], {"run_id": str(run_id)}, max_attempts=2)
         run = Run(
             id=run_id,
@@ -133,53 +142,58 @@ def _model_id(run: Run) -> UUID | None:
 
 def _record(
     session: Session,
-    run: Run,
+    runs: Sequence[Run],
     actor: Actor,
     action: str,
     words: Words,
     outcome: ActivityOutcome = ActivityOutcome.SUCCEEDED,
 ) -> None:
-    """One entry in the group of this run, whatever request it follows from."""
-    items = [history.run_item(run.id, Feature(run.feature))]
-    model_id = _model_id(run)
+    """One entry in the group of these runs, whatever request it follows from.
 
-    if model_id is not None:
-        model = history.model_item(session, model_id)
-        items.append(history.with_own_words(actor.type, model, words))
+    Several runs are the same feature for different models, asked for in one request.
+    """
+    first = runs[0]
+    items = [history.run_item(run.id, Feature(run.feature)) for run in runs]
 
-    with correlation(run.correlation_id):
+    for run in runs:
+        model_id = _model_id(run)
+
+        if model_id is not None:
+            model = history.model_item(session, model_id)
+            items.append(history.with_own_words(actor.type, model, words))
+
+    with correlation(first.correlation_id):
         activity.record(
             session,
             ActivityEvent(
                 actor=actor,
                 action=action,
                 target_type="ai_run",
-                target_id=run.id,
+                target_id=first.id if len(runs) == 1 else None,
                 target_label=items[0].name,
                 sentence=words.sentence,
                 detail=words.detail,
                 items=tuple(items),
                 outcome=outcome,
-                ai=history.run_facts(run),
-                dedupe_key=f"{action}:{run.id}",
+                ai=history.facts_of_runs(runs),
+                dedupe_key=f"{action}:{first.id}",
             ),
         )
 
 
-def note_request(session: Session, actor: Actor, run: Run) -> None:
-    """The first entry of the run's group. Asking again while it waits adds nothing."""
-    # "Tried an AI task again" already stands for this one.
-    if run.retry_of is not None:
-        return
+def note_request(session: Session, actor: Actor, started: Sequence[Run]) -> None:
+    """The first entry of the group: the runs of one feature that this request started.
 
-    feature = Feature(run.feature)
-    model = history.model_item(session, run.model_id) if run.model_id else None
-    _record(session, run, actor, "ai.run_requested", history_text.run_requested(feature, model))
+    Leave out a run that was waiting already: an earlier entry stands for it.
+    """
+    models = [history.model_item(session, run.model_id) for run in started if run.model_id]
+    words = history_text.run_requested(Feature(started[0].feature), models)
+    _record(session, started, actor, "ai.run_requested", words)
 
 
 def _record_cancelled(session: Session, actor: Actor, run: Run, reason: str | None = None) -> None:
     words = history_text.run_cancelled(Feature(run.feature), reason)
-    _record(session, run, actor, "ai.run_cancelled", words, ActivityOutcome.CANCELLED)
+    _record(session, [run], actor, "ai.run_cancelled", words, ActivityOutcome.CANCELLED)
 
 
 def cancel(session: Session, actor: Actor, run_id: UUID) -> Run:
@@ -220,7 +234,7 @@ def retry(session: Session, actor: Actor, run_id: UUID) -> Run:
     # Another run for the same model may wait already: then nothing new was started.
     if run.retry_of == failed.id:
         words = history_text.run_retried(Feature(run.feature))
-        _record(session, run, actor, "ai.run_retried", words)
+        _record(session, [run], actor, "ai.run_retried", words)
 
     return run
 
@@ -257,7 +271,7 @@ def finish(
         return
 
     words = history_text.run_failed(Feature(run.feature), reason)
-    _record(session, run, APP, "ai.run_failed", words, ActivityOutcome.FAILED)
+    _record(session, [run], APP, "ai.run_failed", words, ActivityOutcome.FAILED)
 
 
 def start(session: Session, context: JobContext, run_id: UUID) -> tuple[Run, AiProvider] | None:

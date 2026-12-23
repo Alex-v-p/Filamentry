@@ -166,6 +166,16 @@ def _values(choice: KindChoice | None) -> dict[str, bool | str | None]:
     }
 
 
+def kinds_muted_until_end_of(session: Session, attempt_id: UUID) -> list[AlertKind]:
+    kinds = session.scalars(
+        select(KindChoice.kind)
+        .where(KindChoice.until_attempt_id == attempt_id, KindChoice.muted)
+        .order_by(KindChoice.kind)
+    )
+
+    return [AlertKind(kind) for kind in kinds]
+
+
 def end_print_mutes(session: Session, attempt_id: UUID) -> None:
     """A mute "until this print ends" ends when the end of that print is reported or noted."""
     _lock_print(session, attempt_id)

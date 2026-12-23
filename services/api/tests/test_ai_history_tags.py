@@ -255,6 +255,28 @@ def test_a_tag_the_owner_typed_himself_gives_no_second_entry(
         assert actions_of(session, clip)[-1] == "tag.added"
 
 
+def test_a_tag_that_is_there_in_another_spelling_is_written_down_as_rejected(
+    session_factory: sessionmaker[Session], clip: UUID
+) -> None:
+    suggest(session_factory, clip)
+    proposal_id = proposal_of(session_factory, clip)
+
+    # For the library this is another tag; for the suggestions it is the same one.
+    with unit_of_work(session_factory) as session:
+        library.add_tag(session, OWNER, clip, "cablemanagement")
+
+    for _ in range(2):
+        with unit_of_work(session_factory) as session:
+            decided = proposals.decide(session, OWNER, proposal_id, accept=True)
+            assert decided.status == ProposalStatus.SUPERSEDED
+
+    with session_factory() as session:
+        entry = the_entry(session, "ai.proposal_rejected")
+        assert written_out(entry.sentence) == f"Rejected ?{TAG}?"
+        assert entry.correlation_id == the_entry(session, "ai.run_requested").correlation_id
+        assert library.model_context(session, clip).tags == ("cablemanagement", "desk")
+
+
 def test_stored_entries_keep_their_words(
     session_factory: sessionmaker[Session], clip: UUID, monkeypatch: pytest.MonkeyPatch
 ) -> None:

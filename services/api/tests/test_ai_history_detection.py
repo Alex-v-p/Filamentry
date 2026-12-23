@@ -72,13 +72,16 @@ def test_a_found_problem_is_one_entry_on_the_clock_of_the_recording(
         assert entry.sample
         # The second look was enough.
         assert (camera.now - entry.occurred_at).total_seconds() == camera.step_s
-        (alert_id,) = [item.id for item in entry.items if item.kind == "alert"]
+        (alert,) = [item for item in entry.items if item.kind == "alert"]
+        alert_id = alert.id
 
     with unit_of_work(session_factory) as session:
         inbox.answer(session, OWNER, alert_id, value=inbox.CONFIRMED)
 
         answered = the_entry(session, "alert.answered")
         assert written_out(answered.sentence).endswith("of [Sleeve]")
+        # Both entries call the alert what it is called.
+        assert alert.name in {item.name for item in answered.items if item.kind == "alert"}
         assert sleeve in {item.id for item in answered.items}
 
 

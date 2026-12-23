@@ -291,7 +291,6 @@ def _report(
     about = detection_history.about(session, attempt)
 
     for sample in evidence:
-        label = " (sample AI)" if sample.sample_output else ""
         reported = alerts.report(
             session,
             AlertSignal(
@@ -299,7 +298,7 @@ def _report(
                 incident_key=f"ai:{attempt.attempt_id}:{kind}",
                 category=AlertCategory.VISUAL_FAILURE,
                 severity=Severity.WARNING,
-                title=detection_history.TITLES[kind] + label,
+                title=detection_history.alert_title(kind, sample),
                 detail="Seen in consecutive camera frames. Look before you act.",
                 observed_at=sample.frame_at or sample.sampled_at,
                 printer_id=attempt.printer_id,

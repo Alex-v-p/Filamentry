@@ -16,7 +16,7 @@ from filamentry.ai.answers import LibraryFilter, PlateFilter
 from filamentry.ai.contracts import ProposalKind, ProposalStatus, ProviderKind
 from filamentry.ai.models import Proposal
 from filamentry.core.clock import utc_now
-from filamentry.core.correlation import correlation
+from filamentry.core.correlation import correlation, current_correlation_id
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
 from filamentry.core.ids import new_id
 from filamentry.library import service as library
@@ -156,10 +156,13 @@ def _is_overtaken(session: Session, actor: Actor, proposal: Proposal, value: Any
 
     if proposal.status == ProposalStatus.PENDING:
         # Still open there when the library sees two tags, such as "wall mount" and "wallmount".
-        _reject_tag(session, actor, proposal)
-        proposal.status = ProposalStatus.SUPERSEDED
-        proposal.decided_at = utc_now()
-        session.flush()
+        # The library then never suggests this spelling again, which the history has to explain.
+        with correlation(proposal.correlation_id):
+            _reject_tag(session, actor, proposal)
+            proposal.status = ProposalStatus.SUPERSEDED
+            proposal.decided_at = utc_now()
+            session.flush()
+            proposal_history.rejected(session, actor, proposal)
 
     return True
 
@@ -289,7 +292,12 @@ def decide(
     if proposal.status != ProposalStatus.PENDING:
         raise ConflictError("This suggestion was already decided.", code="already_decided")
 
-    with correlation(proposal.correlation_id):
+    # A decision about a model is a step of the run. One about filters belongs to the owner's own
+    # request: never a step of the question (D9, "What is written down").
+    is_about_filters = kind is ProposalKind.SEARCH_FILTER
+    group_id = current_correlation_id() if is_about_filters else proposal.correlation_id
+
+    with correlation(group_id):
         is_news = not accept or _changes_something(session, proposal, chosen)
 
         if accept:
@@ -304,7 +312,7 @@ def decide(
         proposal.decided_at = utc_now()
         session.flush()
 
-        if kind is ProposalKind.SEARCH_FILTER:
+        if is_about_filters:
             proposal_history.filters_decided(session, actor, proposal, accept=accept)
         elif not accept:
             proposal_history.rejected(session, actor, proposal)

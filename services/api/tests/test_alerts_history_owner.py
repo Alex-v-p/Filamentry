@@ -9,8 +9,10 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import (
+    CHANGED_SINCE,
     OWNER,
     ActivityEntry,
+    ActivityEvent,
     ActivityFilter,
     ActivityResult,
     ActivityTopic,
@@ -188,6 +190,70 @@ def test_closing_an_alert_twice_is_one_entry_without_undo(session: Session) -> N
         "seen": {"from": False, "to": True},
     }
     assert entry.undo.reason == "not_offered"
+
+
+def test_closing_an_alert_that_was_seen_does_not_say_so_again(session: Session) -> None:
+    alert_id = _strands(session, uuid4())
+    _mark(session, alert_id, seen=True)
+    inbox.close(session, OWNER, alert_id)
+
+    assert [entry.action for entry in _entries(session, alert_id)] == ["alert.seen", "alert.opened"]
+
+
+# --- Changed without an entry -------------------------------------------------------------------
+
+
+def _save_result(session: Session, print_id: UUID) -> None:
+    """As the printer module does: its entry names what noting the result is about to change."""
+    changed = alerts.values_changed_by_result(session, print_id)
+    activity.record(
+        session,
+        ActivityEvent(
+            actor=OWNER,
+            action="test.result_saved",
+            target_type="attempt",
+            target_id=print_id,
+            sentence="Synthetic result",
+            ends_undo=dict.fromkeys(changed, CHANGED_SINCE),
+        ),
+    )
+    alerts.handle_print_result(session, OWNER, print_id)
+
+
+def test_the_result_of_a_print_ends_the_undo_of_marking_its_alert_as_new(session: Session) -> None:
+    print_id = uuid4()
+    finished = signal(AlertCategory.PRINT_FINISHED, 0, attempt_id=print_id)
+    alert_id = alerts.report(session, finished).incident_id
+    _mark(session, alert_id, seen=True)
+    # It is seen already, so the result would change nothing.
+    assert alerts.values_changed_by_result(session, print_id) == ()
+
+    _mark(session, alert_id, seen=False)
+    _save_result(session, print_id)
+
+    marked_new = the_entry(session, "alert.marked_new")
+    assert marked_new.undo.by_event_id == the_entry(session, "test.result_saved").id
+    assert alerts.values_changed_by_result(session, print_id) == ()
+
+
+def test_the_result_of_a_print_ends_the_undo_of_a_mute_that_waited_for_it(
+    session: Session,
+) -> None:
+    print_id = uuid4()
+    mutes.set_choice(
+        session,
+        OWNER,
+        AlertKind.HOURS,
+        muted=True,
+        until=None,
+        attempt_id=print_id,
+        version=0,
+    )
+    _save_result(session, print_id)
+
+    muted = the_entry(session, "alert_kind.muted")
+    assert muted.undo.by_event_id == the_entry(session, "test.result_saved").id
+    assert alerts.values_changed_by_result(session, print_id) == ()
 
 
 # --- Muting -------------------------------------------------------------------------------------

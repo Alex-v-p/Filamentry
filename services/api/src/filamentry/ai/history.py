@@ -109,10 +109,25 @@ def run_facts(run: Run) -> dict[str, Any]:
     }
 
 
+def facts_of_runs(runs: Sequence[Run]) -> dict[str, Any]:
+    """``runs`` were started together, so the same AI answers all of them."""
+    first = runs[0]
+
+    if len(runs) == 1:
+        return run_facts(first)
+
+    return {
+        "capability": first.feature,
+        "model": first.model_name,
+        "sample": first.sample,
+        "run_ids": [str(run.id) for run in runs],
+    }
+
+
 # --- Finding the entry that is undone -----------------------------------------------------------
 
-# One run gives a few suggestions about one model, so this is more than there ever are.
-_ENTRIES_OF_A_RUN = 100
+# One request gives a few suggestions about each model, so this is more than there ever are.
+_ENTRIES_OF_A_REQUEST = 100
 
 
 def entry_of_acceptance(
@@ -124,7 +139,7 @@ def entry_of_acceptance(
         actions=("ai.proposal_accepted",),
         correlation_ids=(UUID(correlation_id),),
     )
-    entries, _ = activity.list_events(session, wanted, limit=_ENTRIES_OF_A_RUN)
+    entries, _ = activity.list_events(session, wanted, limit=_ENTRIES_OF_A_REQUEST)
 
     return next(
         (entry for entry in entries if entry.facts.get("proposal_id") == str(proposal_id)), None

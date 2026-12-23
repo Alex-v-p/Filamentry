@@ -226,6 +226,8 @@ def test_filters_from_a_question_never_show_the_owners_words(
         proposals.decide(session, OWNER, waiting.id, accept=False)
 
         entry = the_entry(session, "ai.proposal_rejected")
+        # An entry of its own, never a step of the question.
+        assert entry.correlation_id != the_entry(session, "ai.run_requested").correlation_id
         assert written_out(entry.sentence) == "Turned down the proposal **Filters from a question**"
         assert "bracket" not in repr(entry)
 

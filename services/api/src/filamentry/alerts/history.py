@@ -278,11 +278,13 @@ def seen_changed(session: Session, actor: Actor, incident: Incident, *, seen: bo
 
 
 def closed_by_owner(session: Session, actor: Actor, incident: Incident, *, was_new: bool) -> None:
-    """No row in D9: closing also marks it as seen, so it has those words. It can't be reopened."""
-    changes = {"open": {"from": True, "to": False}}
+    """Closing also marks a new alert as seen, and that is what this says. It can't be reopened.
 
-    if was_new:
-        changes["seen"] = {"from": False, "to": True}
+    D9 has no words for closing itself. So for an alert that was seen before there is no entry: the
+    alert keeps when it was closed and by whom.
+    """
+    if not was_new:
+        return
 
     _record_done(
         session,
@@ -290,8 +292,11 @@ def closed_by_owner(session: Session, actor: Actor, incident: Incident, *, was_n
         incident,
         "alert.resolved",
         history_text.marked_as_seen([alert_item(incident)]),
-        changes=changes,
-        changed_values=[seen_value(incident.id)] if was_new else [],
+        changes={
+            "open": {"from": True, "to": False},
+            "seen": {"from": False, "to": True},
+        },
+        changed_values=[seen_value(incident.id)],
     )
 
 

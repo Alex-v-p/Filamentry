@@ -1,5 +1,6 @@
 """Tag, summary and description suggestions for one model."""
 
+from collections.abc import Sequence
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
@@ -23,6 +24,7 @@ from filamentry.ai.replies import SummaryReply, TagsReply, ask_model
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import DomainError
+from filamentry.core.ids import new_id
 from filamentry.core.jobs import JobContext
 from filamentry.library import service as library
 from filamentry.library.contracts import ModelContext
@@ -110,13 +112,46 @@ def input_references(context: ModelContext) -> dict[str, Any]:
 def request_suggestions(
     session: Session, model_id: UUID, feature: Feature, *, actor: Actor = OWNER
 ) -> Run:
-    # Raises for an unknown model before anything is queued.
-    library.model_context(session, model_id)
-
-    run = runs.create(session, feature, request={"model_id": str(model_id)}, model_id=model_id)
-    runs.note_request(session, actor, run)
+    (run,) = request_for_models(session, [model_id], [feature], actor=actor)
 
     return run
+
+
+def request_for_models(
+    session: Session,
+    model_ids: Sequence[UUID],
+    features: Sequence[Feature],
+    *,
+    actor: Actor = OWNER,
+) -> list[Run]:
+    """One run per model and feature: one group in the history, with a title per feature."""
+    group_id = str(new_id())
+    queued: list[Run] = []
+
+    for model_id in model_ids:
+        # Raises for an unknown model before anything is queued for it.
+        library.model_context(session, model_id)
+
+        for feature in features:
+            run = runs.create(
+                session,
+                feature,
+                request={"model_id": str(model_id)},
+                model_id=model_id,
+                correlation_id=group_id,
+            )
+            queued.append(run)
+
+    # One that was waiting already keeps the group it had. By ID: a model can be named twice.
+    started = {run.id: run for run in queued if run.correlation_id == group_id}
+
+    for feature in dict.fromkeys(features):
+        of_feature = [run for run in started.values() if run.feature == feature]
+
+        if of_feature:
+            runs.note_request(session, actor, of_feature)
+
+    return queued
 
 
 def _store(

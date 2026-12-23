@@ -44,19 +44,23 @@ TASKS = {
 }
 
 
-def run_requested(feature: Feature, model: LinkedItem | None) -> Words:
+def run_requested(feature: Feature, models: Sequence[LinkedItem]) -> Words:
     """The title of the group. Never holds the question or the answer."""
-    if feature is Feature.ASK or model is None:
+    if feature is Feature.ASK or not models:
         a_question = "a question"
 
         return Words(sentence=t"Asked AI {a_question}")
 
-    if feature is Feature.TAGS:
-        return Words(
-            sentence=t"Asked for tag suggestions for {model}", in_model="Asked for tag suggestions"
-        )
+    several = f"for {counted(len(models), 'model')}"
 
-    return Words(sentence=t"Asked for a description of {model}", in_model="Asked for a description")
+    if feature is Feature.TAGS:
+        in_model = "Asked for tag suggestions"
+        for_whom = t"for {models[0]}" if len(models) == 1 else several
+    else:
+        in_model = "Asked for a description"
+        for_whom = t"of {models[0]}" if len(models) == 1 else several
+
+    return Words(sentence=t"{in_model} {for_whom}", in_model=in_model)
 
 
 def run_cancelled(feature: Feature, reason: str | None = None) -> Words:

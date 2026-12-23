@@ -112,7 +112,7 @@ def ask(
         Feature.ASK,
         request={"question": question, "model_id": str(model_id) if model_id else None},
     )
-    runs.note_request(session, actor, run)
+    runs.note_request(session, actor, [run])
 
     return AskResult(
         run_id=run.id,

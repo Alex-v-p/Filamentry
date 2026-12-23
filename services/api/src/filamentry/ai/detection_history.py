@@ -18,12 +18,16 @@ from filamentry.ai.models import DetectionSample
 from filamentry.library import service as library
 from filamentry.printer.contracts import ActiveAttempt
 
-# The alert is called this.
-TITLES = {
+_TITLES = {
     "loose_strands": "Possible loose strands",
     "lifted_corner": "Possible lifted corner",
     "part_moved": "Possible part off the bed",
 }
+
+
+def alert_title(kind: str, sample: DetectionSample) -> str:
+    """What the alert is called after this picture."""
+    return f"{_TITLES[kind]} (sample AI)" if sample.sample_output else _TITLES[kind]
 
 
 def about(session: Session, attempt: ActiveAttempt) -> tuple[LinkedItem, ...]:
@@ -68,7 +72,7 @@ def problem_found(
             target_label=attempt.label,
             sentence=words.sentence,
             detail=words.detail,
-            items=(*items, LinkedItem("alert", incident_id, TITLES[kind])),
+            items=(*items, LinkedItem("alert", incident_id, alert_title(kind, newest))),
             outcome=ActivityOutcome.SEEN,
             ai={
                 "capability": "detection",

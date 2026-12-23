@@ -143,11 +143,7 @@ def request_suggestions(
         raise InvalidInputError("Suggestions are for tags and summaries.")
 
     def queue() -> RunList:
-        queued = [
-            suggestions.request_suggestions(session, model_id, feature, actor=actor)
-            for model_id in body.model_ids
-            for feature in body.features
-        ]
+        queued = suggestions.request_for_models(session, body.model_ids, body.features, actor=actor)
 
         return RunList(runs=[RunOut.model_validate(run) for run in queued])
 

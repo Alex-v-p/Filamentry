@@ -288,20 +288,8 @@ def report_visit(session: Session, forecast: VisitForecast) -> None:
     )
 
 
-def handle_print_result(session: Session, actor: Actor, attempt_id: UUID) -> None:
-    """The owner noted how a print ended: its end alerts are handled. Camera alerts stay.
-
-    A mute that waited for the end of this print ends too: the printer may never report it.
-    The entry about that result says it all, so the alerts add none.
-    """
-    noted_at = utc_now()
-    session.execute(
-        insert(NotedResult)
-        .values(attempt_id=attempt_id, noted_at=noted_at)
-        .on_conflict_do_nothing()
-    )
-    mutes.end_print_mutes(session, attempt_id)
-    incidents = list(
+def _end_alerts_without_result(session: Session, attempt_id: UUID) -> list[Incident]:
+    return list(
         session.scalars(
             select(Incident).where(
                 Incident.attempt_id == attempt_id,
@@ -311,7 +299,41 @@ def handle_print_result(session: Session, actor: Actor, attempt_id: UUID) -> Non
         )
     )
 
-    for incident in incidents:
+
+def values_changed_by_result(session: Session, attempt_id: UUID) -> tuple[str, ...]:
+    """What ``handle_print_result`` is going to change, so ask before calling it.
+
+    It writes no entry itself. The entry about the result lists these in ``ends_undo``, or an older
+    "Marked the alert as new" or "Muted" would still offer an undo.
+    """
+    new_alerts = [
+        incident
+        for incident in _end_alerts_without_result(session, attempt_id)
+        if incident.handled_at is None
+    ]
+    kinds = mutes.kinds_muted_until_end_of(session, attempt_id)
+
+    return (
+        *(history.seen_value(incident.id) for incident in new_alerts),
+        *(history.muted_value(kind) for kind in kinds),
+    )
+
+
+def handle_print_result(session: Session, actor: Actor, attempt_id: UUID) -> None:
+    """The owner noted how a print ended: its end alerts are handled. Camera alerts stay.
+
+    A mute that waited for the end of this print ends too: the printer may never report it.
+    The entry about that result says it all, so the alerts add none (``values_changed_by_result``).
+    """
+    noted_at = utc_now()
+    session.execute(
+        insert(NotedResult)
+        .values(attempt_id=attempt_id, noted_at=noted_at)
+        .on_conflict_do_nothing()
+    )
+    mutes.end_print_mutes(session, attempt_id)
+
+    for incident in _end_alerts_without_result(session, attempt_id):
         incident.result_noted_at = noted_at
 
         incident.handled_at = incident.handled_at or noted_at
