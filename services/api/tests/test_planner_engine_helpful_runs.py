@@ -14,6 +14,7 @@ from filamentry.planner.engine.solver import plan
 from filamentry.planner.engine.types import (
     Allowances,
     BlockerKind,
+    Budget,
     Deadline,
     Dependency,
     Level,
@@ -31,6 +32,7 @@ from .test_planner_engine_support import (
     planned_ids,
     simple_run,
     small,
+    thursday,
 )
 
 HOUR = 3600
@@ -122,6 +124,67 @@ def test_two_pinned_optional_runs_that_need_each_other_are_both_planned() -> Non
 
     assert [run.run_id for run in result.planned] == ["a", "c", "b"]
     assert result.status is PlanStatus.OPTIMAL
+
+
+# --- On a large plan -----------------------------------------------------------------------------
+
+
+def enclosure_three_times(*, with_optional: bool) -> PlanningProblem:
+    """27 plates, of which every 06 and 09 is optional. The needed ones can't be in time."""
+    once = thursday()
+    runs = tuple(
+        replace(
+            run,
+            id=f"{copy}-{run.id}",
+            rank=int(run.id) * 10 + copy,
+            optional=run.id in {"06", "09"},
+        )
+        for copy in range(3)
+        for run in once.runs
+    )[:27]
+    kept = tuple(run for run in runs if with_optional or not run.optional)
+    kept_ids = {run.id for run in kept}
+    gates = tuple(
+        replace(
+            gate,
+            id=f"{copy}-{gate.id}",
+            tests=tuple(f"{copy}-{test}" for test in gate.tests),
+            dependents=tuple(
+                f"{copy}-{plate}" for plate in gate.dependents if f"{copy}-{plate}" in kept_ids
+            ),
+        )
+        for copy in range(3)
+        for gate in once.gates
+    )
+    spools = tuple(
+        replace(item, id=f"{item.id}-{copy}") for copy in range(3) for item in once.spools
+    )
+    needed_ids = tuple(run.id for run in runs if not run.optional)
+    due = Deadline("due", "Due", needed_ids, local("2026-01-20 20:00"), hard=False)
+
+    return replace(
+        once,
+        runs=kept,
+        gates=gates,
+        spools=spools,
+        deadlines=(due,),
+        budget=Budget(max_steps=100_000),
+    )
+
+
+def test_a_rough_figure_never_lets_optional_runs_make_the_needed_ones_later() -> None:
+    """Too large to prove anything: the short searches liked a choice that was 17 hours later."""
+    problem = enclosure_three_times(with_optional=True)
+    result = plan(problem, with_proposals=False)
+    without = plan(enclosure_three_times(with_optional=False), with_proposals=False)
+    late = seconds_late(result)
+    late_without = seconds_late(without)
+
+    assert isinstance(late, int)
+    assert isinstance(late_without, int)
+    assert 0 < late <= late_without
+    assert result.status is PlanStatus.FEASIBLE
+    assert check_plan(problem, result) == ()
 
 
 # --- Against plain enumeration -------------------------------------------------------------------

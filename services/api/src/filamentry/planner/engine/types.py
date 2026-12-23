@@ -385,9 +385,10 @@ class Budget:
     """``max_steps`` decides how long the search goes on: the same input gives the same plan.
 
     It counts for the main search. Screening, optional runs, blockers and proposals have shares of
-    their own beside it, so the whole answer takes up to about four times as many steps:
+    their own beside it, so the whole answer takes up to about six times as many steps:
     ``PlanResult.steps`` has the real number. Measured with 60 runs and too little filament: 1.1
-    million steps for a budget of 300,000, and 2.5 million for one of a million.
+    million steps for a budget of 300,000, and 2.5 million for one of a million. When some of those
+    runs are optional and the needed ones are late as well: 1.7 and 4.6 million.
 
     ``time_limit_s`` is only a safety net for a machine that is much slower than expected, and only
     works when the caller passes a clock to ``plan``. Choose the steps so that it is never reached.
