@@ -53,6 +53,26 @@ def _changes(before: RevisionContext | None, after: RevisionContext) -> list[str
     return changes
 
 
+def unknown_prints_note(context: ModelContext) -> str | None:
+    """Prints of the model that may have been of any version, so none is known to be unprinted."""
+    count = len(context.prints_with_unknown_contents)
+
+    if not count:
+        return None
+
+    prints = "1 print" if count == 1 else f"{count} prints"
+
+    return f"{context.name}: {prints} where the parts aren't known, so of any version."
+
+
+def lacks_recorded_print(context: ModelContext, part: PartContext) -> bool:
+    """Whether some version is known to have no print. False while that is unknown."""
+    if context.prints_with_unknown_contents:
+        return False
+
+    return any(not revision.prints for revision in part.revisions)
+
+
 def compare_part(context: ModelContext, part: PartContext) -> Comparison:
     previous: list[RevisionContext | None] = [None, *part.revisions]
     revisions = [

@@ -1,6 +1,6 @@
 """Finished prints, as reported by the printer module or imported as history."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import asdict
 from uuid import UUID
 
@@ -17,7 +17,7 @@ from filamentry.library.contracts import (
     UnknownContentsPrint,
 )
 from filamentry.library.indexing import reindex
-from filamentry.library.models import PrintRecord
+from filamentry.library.models import Model, Part, PrintRecord, Revision
 from filamentry.library.records import get_model, get_revision, log, owner_name, revision_owner
 
 
@@ -126,7 +126,9 @@ def _known_reports(records: Sequence[PrintRecord]) -> _Reports:
 
 
 def _wanted_reports(
-    session: Session, facts: Sequence[PrintFact], unknown_contents: UnknownContentsPrint | None
+    session: Session,
+    facts: Sequence[PrintFact],
+    unknown_contents: Sequence[UnknownContentsPrint],
 ) -> _Reports:
     """Reads the revisions and the model, so an unknown one is refused before anything changes."""
     wanted: _Reports = {}
@@ -135,11 +137,43 @@ def _wanted_reports(
         model, _ = revision_owner(session, get_revision(session, fact.revision_id))
         wanted[model.id, fact.revision_id] = fact
 
-    if unknown_contents is not None:
-        model = get_model(session, unknown_contents.model_id)
-        wanted[model.id, None] = unknown_contents
+    for unknown in unknown_contents:
+        model = get_model(session, unknown.model_id)
+        wanted[model.id, None] = unknown
 
     return wanted
+
+
+def lock_models_of_prints(
+    session: Session,
+    *,
+    attempt_ids: Collection[UUID] = (),
+    revision_ids: Collection[UUID] = (),
+    model_ids: Collection[UUID] = (),
+) -> None:
+    """Locks the models these prints are or will be about, always in ID order.
+
+    Call it before several verdicts and reports in one transaction. Each of them locks its own
+    models, so without this two requests could wait for each other in a circle.
+    """
+    of_revisions = (
+        select(Part.model_id)
+        .join(Revision, Revision.part_id == Part.id)
+        .where(Revision.id.in_(revision_ids))
+    )
+    # What was reported earlier may have to be taken back.
+    of_attempts = select(PrintRecord.model_id).where(PrintRecord.attempt_id.in_(attempt_ids))
+    named = {*model_ids, *session.scalars(of_revisions), *session.scalars(of_attempts)}
+
+    # Unsaved changes first: the locked read replaces what the session holds.
+    session.flush()
+    session.scalars(
+        select(Model)
+        .where(Model.id.in_(named))
+        .order_by(Model.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).all()
 
 
 def record_prints(
@@ -147,18 +181,20 @@ def record_prints(
     attempt_id: UUID,
     facts: Sequence[PrintFact],
     *,
-    unknown_contents: UnknownContentsPrint | None = None,
+    unknown_contents: Sequence[UnknownContentsPrint] = (),
 ) -> None:
     """Replaces everything known about one attempt; nothing at all takes it back.
 
     Called again when a match is moved or undone, or when a copy turns out bad later. Give
-    ``unknown_contents`` when not everything on the plate is known: an empty list alone would
-    read as "never printed".
+    ``unknown_contents`` when not everything on the plate is known, one per model that may have
+    been on it and the plate's own model first: an empty list alone would read as "never printed".
     """
-    named_attempts = {fact.attempt_id for fact in facts}
+    # Stopgap: ``uq_library_prints_unknown_contents`` has room for one of these per attempt. Once
+    # it is unique per attempt and model, this line goes and every model gets its own.
+    unknown_contents = unknown_contents[:1]
 
-    if unknown_contents is not None:
-        named_attempts.add(unknown_contents.attempt_id)
+    named_attempts = {fact.attempt_id for fact in facts}
+    named_attempts |= {unknown.attempt_id for unknown in unknown_contents}
 
     if named_attempts - {attempt_id}:
         raise InvalidInputError("Every print fact must belong to the same attempt.")
@@ -178,6 +214,11 @@ def record_prints(
 
     if known == wanted:
         return
+
+    # Before the first new row: its foreign key would already lock a model, in any order.
+    lock_models_of_prints(
+        session, model_ids={model_id for model_id, _ in known.keys() | wanted.keys()}
+    )
 
     for record in records:
         session.delete(record)
@@ -199,7 +240,6 @@ def record_prints(
         else:
             _log_print(session, revision_id, summary)
 
-    # A fixed order, so two reports cannot wait for each other's model locks.
     for model_id in sorted({model_id for model_id, _ in changed}):
         reindex(session, model_id)
 

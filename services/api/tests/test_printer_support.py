@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.alerts.models import Finding, Incident
+from filamentry.core.clock import utc_now
 from filamentry.core.settings import get_settings
 from filamentry.core.signals import Provenance, Reading, SignalState
 from filamentry.imports import service as imports
@@ -27,7 +28,7 @@ from filamentry.imports.contracts import (
 )
 from filamentry.library import service as library
 from filamentry.library.contracts import FitNote
-from filamentry.printer import registry, replay
+from filamentry.printer import registry, replay, signals
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contracts import (
     CameraFrame,
@@ -190,6 +191,11 @@ class Bench:
     factory: sessionmaker[Session]
     printer: ScriptedPrinter
     loop: Observation = field(default_factory=Observation)
+    # The looks have their own times, so the server's clock follows the newest one.
+    clock_ahead: timedelta = timedelta(0)
+
+    def server_now(self) -> datetime:
+        return utc_now() + self.clock_ahead
 
     def see(
         self,
@@ -198,6 +204,9 @@ class Bench:
     ) -> None:
         self.printer.next_look = observation
         self.printer.next_frame = frame
+
+        if isinstance(observation, PrinterObservation):
+            self.clock_ahead = observation.observed_at - utc_now()
 
         # A failed round backs off; the test does not wait for it.
         with self.factory.begin() as session:
@@ -216,8 +225,10 @@ def bench(session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatc
         return [registry.PrinterSpec("scripted", printer.describe(), lambda state: printer)]
 
     monkeypatch.setattr(registry, "PROVIDERS", (configured,))
+    made = Bench(session_factory, printer)
+    monkeypatch.setattr(signals, "utc_now", made.server_now)
 
-    return Bench(session_factory, printer)
+    return made
 
 
 @dataclass
@@ -232,7 +243,7 @@ class Others:
     linked: list[tuple[UUID, UUID]] = field(default_factory=list)
     unlinked: list[tuple[UUID, UUID]] = field(default_factory=list)
     facts: dict[UUID, list[Any]] = field(default_factory=dict)
-    unknown_contents: dict[UUID, Any] = field(default_factory=dict)
+    unknown_contents: dict[UUID, list[Any]] = field(default_factory=dict)
     fits: list[FitNote] = field(default_factory=list)
 
     def add_plate(self, *revisions: tuple[UUID, int], grams: tuple[str | None, ...]) -> UUID:
@@ -302,10 +313,10 @@ def others(monkeypatch: pytest.MonkeyPatch) -> Others:
         return SettlementResult(len(fake.settlements), True, complete, lines)
 
     def record_prints(
-        session: Session, attempt_id: UUID, facts: list[Any], *, unknown_contents: Any = None
+        session: Session, attempt_id: UUID, facts: list[Any], *, unknown_contents: Any = ()
     ) -> None:
         fake.facts[attempt_id] = list(facts)
-        fake.unknown_contents[attempt_id] = unknown_contents
+        fake.unknown_contents[attempt_id] = list(unknown_contents)
 
     monkeypatch.setattr(
         imports,

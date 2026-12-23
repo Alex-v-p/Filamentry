@@ -35,7 +35,11 @@ from filamentry.library.parts import (
     suggest_first_part_name,
     update_part,
 )
-from filamentry.library.prints import record_imported_print, record_prints
+from filamentry.library.prints import (
+    lock_models_of_prints,
+    record_imported_print,
+    record_prints,
+)
 from filamentry.library.revisions import (
     add_revision,
     record_fit,
@@ -54,8 +58,11 @@ from filamentry.library.sources import (
     update_source,
 )
 from filamentry.library.tags import (
+    DecidedSuggestion,
+    SuggestionOutcome,
     add_tag,
     decide_tag,
+    decided_suggestions,
     is_same_tag,
     remove_tag,
     set_tag_lock,
@@ -63,8 +70,10 @@ from filamentry.library.tags import (
 )
 
 __all__ = [
+    "DecidedSuggestion",
     "ModelDetails",
     "ModelMatch",
+    "SuggestionOutcome",
     "add_part",
     "add_revision",
     "add_source",
@@ -74,10 +83,12 @@ __all__ = [
     "bulk_tags",
     "create_model",
     "decide_tag",
+    "decided_suggestions",
     "find_source",
     "hold_file",
     "is_same_tag",
     "link_only_matches",
+    "lock_models_of_prints",
     "mark_file_missing",
     "mark_opened",
     "merge_parts",

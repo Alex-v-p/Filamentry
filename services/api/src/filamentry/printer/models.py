@@ -34,7 +34,7 @@ class Printer(IdMixin, TimestampMixin, Base):
     # Owner control: stops looking, never touches the printer.
     paused: Mapped[bool] = mapped_column(default=False)
 
-    # Provider clock: "now" for this printer is clock_at + the wall time since clock_wall_at.
+    # Clock of a simulated printer: "now" is clock_at + the wall time since clock_wall_at.
     clock_at: Mapped[datetime | None]
     clock_wall_at: Mapped[datetime | None]
     provider_state: Mapped[dict[str, Any]] = mapped_column(default=dict)
@@ -55,6 +55,7 @@ class Printer(IdMixin, TimestampMixin, Base):
 
     # Latest value per signal: {name: {value, observed_at, reported}}
     signals: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    # Only moves forward: older observations are ignored.
     last_observed_at: Mapped[datetime | None]
 
     # Camera
@@ -170,7 +171,8 @@ class Attempt(IdMixin, TimestampMixin, VersionMixin, Base):
     photo_file_id: Mapped[UUID | None]
     photo_media_type: Mapped[str | None]
 
-    # When it ran. After a gap the end is a range.
+    # When it ran. An end that nobody saw lies between last seen printing (ended_after) and the
+    # first report after it (ended_by). Both are the same moment when the end was seen.
     started_at: Mapped[datetime | None]
     ended_after: Mapped[datetime | None]
     ended_by: Mapped[datetime | None]

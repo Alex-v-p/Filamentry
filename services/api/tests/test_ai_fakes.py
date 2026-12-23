@@ -5,7 +5,6 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -14,6 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import Actor
 from filamentry.ai import jobs as ai_jobs
+from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.core.jobs import JobRegistry, Lane, run_next_job
 from filamentry.core.settings import get_settings
@@ -292,8 +292,8 @@ class FakePrinter:
         )
         patch.setattr(printer, "latest_frame", lambda session, printer_id: self.frame)
         # A printer without a clock of its own follows the real one.
-        real_time = SimpleNamespace(clock_at=None, clock_wall_at=None)
-        patch.setattr(printer, "get_printer", lambda session, printer_id: real_time)
+        patch.setattr(printer, "present_moment", lambda session, printer_id: utc_now())
+        patch.setattr(printer, "furthest_moment", lambda session, printer_id: utc_now())
 
 
 def run_jobs(factory: sessionmaker[Session], lane: Lane) -> None:

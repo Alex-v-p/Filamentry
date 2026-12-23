@@ -129,21 +129,16 @@ def _close(
     *,
     running_until: datetime,
     at: datetime,
+    end_seen: bool,
 ) -> None:
     previous = attempt.state
     attempt.state = state
-    # The end lies between the last time it was seen running and now.
-    attempt.ended_after = running_until
+    # An end nobody saw lies between the last time it was seen running and now.
+    attempt.ended_after = at if end_seen else running_until
     attempt.ended_by = at
 
     # A duration is stored only when both ends were seen; otherwise it stays unknown.
-    end_window_s = (at - running_until).total_seconds()
-    end_is_known = (
-        state is not AttemptState.ENDED_UNKNOWN
-        and end_window_s <= get_printer_settings().elapsed_tolerance_s
-    )
-
-    if end_is_known and attempt.started_at is not None and not attempt.joined_late:
+    if end_seen and attempt.started_at is not None and not attempt.joined_late:
         attempt.elapsed_s = int((at - attempt.started_at).total_seconds())
 
     session.flush()
@@ -155,6 +150,19 @@ def _close(
     # A count carried over while it was running is reported only now that it has an outcome.
     facts.report_again(session, attempt)
     alerting.attempt_ended(session, attempt, at)
+
+
+def _end_was_seen(
+    printer: Printer, running_until: datetime, at: datetime, *, had_contact: bool
+) -> bool:
+    """Whether the app was watching when the print ended, up to one look earlier."""
+    # The steps of a recording lie minutes apart, so only a gap in the recording counts.
+    if printer.simulated:
+        return had_contact
+
+    silence_s = (at - running_until).total_seconds()
+
+    return silence_s <= get_printer_settings().telemetry_stale_s
 
 
 def _start(
@@ -249,8 +257,13 @@ def _closed_by_owner(session: Session, job: Job, seen: ObservedJob) -> bool:
     )
 
 
-def track(session: Session, printer: Printer, observation: PrinterObservation) -> Attempt | None:
-    """Applies one newer observation. Returns the attempt that is running afterwards."""
+def track(
+    session: Session, printer: Printer, observation: PrinterObservation, *, had_contact: bool
+) -> Attempt | None:
+    """Applies one newer observation. Returns the attempt that is running afterwards.
+
+    ``had_contact``: the observation before this one had a status.
+    """
     status = observation.status.value
 
     if observation.status.state is not SignalState.FRESH or status in (None, PrinterStatus.UNKNOWN):
@@ -273,6 +286,7 @@ def track(session: Session, printer: Printer, observation: PrinterObservation) -
                 AttemptState.ENDED_UNKNOWN,
                 running_until=job.last_seen_at,
                 at=observation.observed_at,
+                end_seen=False,
             )
 
         seen = seen or ObservedJob(external_id=None, label=None)
@@ -297,13 +311,24 @@ def track(session: Session, printer: Printer, observation: PrinterObservation) -
 
     outcome = _OUTCOMES.get(status)
     running_until = job.last_seen_at
+    end_seen = _end_was_seen(
+        printer, running_until, observation.observed_at, had_contact=had_contact
+    )
 
     if outcome is not None and (seen is None or _is_same_job(job, seen, observation)):
         _update_job(job, seen, observation)
     else:
         # Idle, or another job's result: how this one ended was never seen.
         outcome = AttemptState.ENDED_UNKNOWN
+        end_seen = False
 
-    _close(session, attempt, outcome, running_until=running_until, at=observation.observed_at)
+    _close(
+        session,
+        attempt,
+        outcome,
+        running_until=running_until,
+        at=observation.observed_at,
+        end_seen=end_seen,
+    )
 
     return None

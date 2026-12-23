@@ -184,6 +184,7 @@ def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
             and attempt.state != AttemptState.RUNNING
             and not attempt.settlement_complete
         )
+        end_seen = attempt.ended_by is not None and attempt.ended_after == attempt.ended_by
         content_views = []
 
         for row in contents[attempt.id]:
@@ -216,8 +217,9 @@ def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
                 plate_id=attempt.plate_id,
                 planned_run_id=attempt.planned_run_id,
                 started_at=attempt.started_at,
-                ended_after=attempt.ended_after,
+                ended_after=None if end_seen else attempt.ended_after,
                 ended_by=attempt.ended_by,
+                end_seen=end_seen,
                 elapsed_s=attempt.elapsed_s,
                 joined_late=attempt.joined_late,
                 possible_duplicate=attempt.possible_duplicate,

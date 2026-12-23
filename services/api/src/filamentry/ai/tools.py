@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from filamentry.ai import comparisons, detection_status, library_port, printer_clock, spool_fit
 from filamentry.ai.answers import (
     Answer,
+    Comparison,
     LibraryFilter,
     ModelChoice,
     ModelHit,
@@ -214,10 +215,11 @@ def compare_versions(session: Session, args: ModelArgs, asked: Asked) -> Answer:
         model_ids = [hit.model_id for hit in confirmed]
         gaps.append("No model was named: showing models with a confirmed fit and several versions.")
 
-    found = []
+    found: list[Comparison] = []
 
     for model_id in model_ids:
         context = library.model_context(session, model_id)
+        compared_before = len(found)
 
         for part in context.parts:
             # Parts are only mentioned when a model has more than one.
@@ -242,8 +244,13 @@ def compare_versions(session: Session, args: ModelArgs, asked: Asked) -> Answer:
             if not any(item.ref.fit is FitResult.FIT_CONFIRMED for item in part.revisions):
                 gaps.append(f"{subject}: no version has a confirmed fit yet.")
 
-            if any(not item.prints for item in part.revisions):
+            if comparisons.lacks_recorded_print(context, part):
                 gaps.append(f"{subject}: not every version has a recorded print.")
+
+        unknown_prints = comparisons.unknown_prints_note(context)
+
+        if unknown_prints is not None and len(found) > compared_before:
+            gaps.append(unknown_prints)
 
     if not found:
         gaps.append("No model with two versions to compare was found.")

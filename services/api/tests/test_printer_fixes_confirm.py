@@ -11,10 +11,12 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.core.database import unit_of_work
+from filamentry.core.quantities import format_decimal
 from filamentry.core.signals import Provenance
 from filamentry.printer.estimates import SuggestedLine
 from filamentry.printer.models import Attempt
 from filamentry.spools.models import Spool
+from filamentry.spools.settlement_result import describe_settlement
 from tests.test_library_parts import wait_until_blocked
 from tests.test_printer_fixes_support import (
     ATTEMPTS,
@@ -33,17 +35,28 @@ from tests.test_printer_support import Others
 pytestmark = pytest.mark.postgres
 __all__ = ["black_b", "plates", "white"]
 
-COMPARED = ("spool_id", "channel", "grams", "provenance")
+COMPARED = ("spool_id", "channel", "grams", "provenance", "after_weigh_in_g")
 
 
-def _assert_print_and_ledger_agree(client: TestClient, attempt: dict[str, Any]) -> None:
+def _assert_print_and_ledger_agree(
+    client: TestClient, factory: sessionmaker[Session], attempt: dict[str, Any]
+) -> None:
     shown = client.get(f"{ATTEMPTS}/{attempt['id']}").json()
-    booked = client.get(f"/api/v1/spools/attempts/{attempt['id']}/usage").json()
 
-    assert shown["settlement_number"] == booked["settlement_number"]
-    assert [{name: item[name] for name in COMPARED} for item in shown["usage_lines"]] == [
-        {name: item[name] for name in COMPARED} for item in booked["lines"]
+    with factory() as session:
+        booked = describe_settlement(session, UUID(attempt["id"]), changed=False)
+
+    assert shown["settlement_number"] == booked.number
+    assert [[item[name] for name in COMPARED] for item in shown["usage_lines"]] == [
+        [_as_json(getattr(item, name)) for name in COMPARED] for item in booked.lines
     ]
+
+
+def _as_json(value: object) -> object:
+    if isinstance(value, Decimal):
+        return format_decimal(value)
+
+    return str(value) if isinstance(value, UUID) else value
 
 
 def test_a4_a6_confirming_the_same_again_leaves_no_trace(
@@ -95,7 +108,7 @@ def test_a7_another_answer_needs_a_correction_and_changes_nothing_without(
 
     assert corrected.status_code == 200, corrected.text
     assert corrected.json()["settlement_number"] == 2
-    _assert_print_and_ledger_agree(client, attempt)
+    _assert_print_and_ledger_agree(client, session_factory, attempt)
 
 
 def test_a_split_over_two_spools_changes_only_as_a_correction(
@@ -118,7 +131,7 @@ def test_a_split_over_two_spools_changes_only_as_a_correction(
 
     assert repeated == second
     assert (left_on(session_factory, black_b), left_on(session_factory, white)) == (128, 144)
-    _assert_print_and_ledger_agree(client, attempt)
+    _assert_print_and_ledger_agree(client, session_factory, attempt)
 
 
 def test_a52_counts_change_without_touching_the_usage(
@@ -157,7 +170,7 @@ def test_two_different_answers_at_the_same_time_cannot_both_count(
 
     assert statuses == [200, 409]
     assert left_on(session_factory, black_b) in (114, 113)
-    _assert_print_and_ledger_agree(client, attempt)
+    _assert_print_and_ledger_agree(client, session_factory, attempt)
 
 
 def test_the_origin_of_the_grams_must_be_one_the_owner_can_claim(

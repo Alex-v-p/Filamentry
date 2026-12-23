@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.imports import service as imports
-from filamentry.imports.contracts import PlateRequirement
+from filamentry.imports.contracts import ChannelRequirement, PlateRequirement
 from filamentry.printer.models import Attempt, AttemptContentRow
 
 
@@ -61,3 +61,8 @@ def known_plate(session: Session, plate_id: UUID | None) -> PlateRequirement | N
         return None
 
     return imports.plate_requirements(session, [plate_id]).get(plate_id)
+
+
+def used_channels(plate: PlateRequirement) -> list[ChannelRequirement]:
+    """Leaves out a filament that is listed but not used: 0 g is a fact, None is unknown."""
+    return [channel for channel in plate.channels if channel.grams != 0]

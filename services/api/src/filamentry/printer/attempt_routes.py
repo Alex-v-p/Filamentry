@@ -178,7 +178,14 @@ def edit_attempt_contents(
     if len(copies) != len(request.contents):
         raise InvalidInputError("The same part is listed twice.", code="duplicate_part")
 
-    attempts.edit_contents(session, actor, attempt_id, request.version, copies)
+    attempts.edit_contents(
+        session,
+        actor,
+        attempt_id,
+        request.version,
+        copies,
+        is_everything=request.is_everything,
+    )
 
     return _view(session, attempt_id)
 
