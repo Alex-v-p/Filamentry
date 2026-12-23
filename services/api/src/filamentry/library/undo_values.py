@@ -13,6 +13,11 @@ def model_value(model_id: UUID, field: str) -> str:
     return f"model.{field}:{model_id}"
 
 
+def parts_joined(model_id: UUID) -> str:
+    """Ends when a part joins the model: from then on its first part can't lose its name again."""
+    return model_value(model_id, "parts_joined")
+
+
 def tag_value(model_id: UUID, tag: str) -> str:
     return f"model.tag:{model_id}:{fold(tag)}"
 
@@ -29,6 +34,11 @@ def part_value(part_id: UUID, field: str) -> str:
     return f"part.{field}:{part_id}"
 
 
+def part_revisions(part_id: UUID) -> str:
+    """Which revisions a part has: added, merged into it or split off."""
+    return part_value(part_id, "revisions")
+
+
 def revision_value(revision_id: UUID, field: str) -> str:
     return f"revision.{field}:{revision_id}"
 
@@ -36,6 +46,11 @@ def revision_value(revision_id: UUID, field: str) -> str:
 def revision_unused(revision_id: UUID) -> str:
     """An added revision can be taken back until a print, a fit result or a plan uses it."""
     return revision_value(revision_id, "unused")
+
+
+def fit_record_value(fit_record_id: UUID) -> str:
+    """One verdict, apart from the fit of its revision: an older verdict does not change that."""
+    return f"fit_record:{fit_record_id}"
 
 
 def description_value(model_id: UUID) -> str:

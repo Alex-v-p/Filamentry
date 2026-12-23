@@ -352,7 +352,16 @@ def part_renamed(model: LinkedItem, part: LinkedItem, old_name: str | None) -> W
 
 
 def part_quantity_changed(part: LinkedItem, change: FieldChange) -> Words:
-    return Words(sentence=t"Changed how many {part} are needed", detail=_only_value(change))
+    """``part`` is the model itself when its only part has no name."""
+    detail = _only_value(change)
+    # Leaving out the name takes more than one word here: never "how many it are needed".
+    own_words = Words(sentence="Changed how many are needed", detail=detail)
+
+    return Words(
+        sentence=t"Changed how many {part} are needed",
+        detail=detail,
+        in_model={part.id: own_words} if part.kind == "model" else {},
+    )
 
 
 def part_kind_changed(owner: Wording, change: FieldChange) -> Words:
@@ -380,14 +389,58 @@ def parts_reordered(model: LinkedItem, parts: Sequence[LinkedItem]) -> Words:
     )
 
 
-def parts_merged(part: LinkedItem, into: LinkedItem) -> Words:
-    return Words(sentence=t"Merged {part} into {into}")
+@dataclass(frozen=True)
+class MoveEffects:
+    """What else changed when revisions moved to another part."""
+
+    # The old and the new name of each revision whose name was taken there.
+    renamed: Sequence[tuple[str, str]] = ()
+    # The moved revision that is now the one in use there.
+    in_use: str | None = None
+    # The moved revision that was in use, while the other part has its own.
+    no_longer_in_use: str | None = None
 
 
-def part_split(part: LinkedItem, new_part: LinkedItem, moved: int) -> Words:
+def _move_lines(target: LinkedItem, effects: MoveEffects) -> list[Template]:
+    # No row in D9.
+    lines = [t"Revision {old} is now {new}." for old, new in effects.renamed]
+
+    if effects.in_use is not None:
+        lines.append(t"Revision {effects.in_use} is now the one in use in {target}.")
+
+    if effects.no_longer_in_use is not None:
+        lines.append(t"Revision {effects.no_longer_in_use} is no longer in use.")
+
+    return lines
+
+
+def _one_after_the_other(lines: Sequence[Template]) -> Template | None:
+    if not lines:
+        return None
+
+    first, *others = lines
+    text = first
+
+    for line in others:
+        text = t"{text} {line}"
+
+    return text
+
+
+def parts_merged(part: LinkedItem, into: LinkedItem, effects: MoveEffects) -> Words:
     return Words(
-        sentence=t"Split {part}", detail=t"{counted(moved, 'revision')} moved to {new_part}."
+        sentence=t"Merged {part} into {into}",
+        detail=_one_after_the_other(_move_lines(into, effects)),
     )
+
+
+def part_split(part: LinkedItem, new_part: LinkedItem, moved: int, effects: MoveEffects) -> Words:
+    lines = [
+        t"{counted(moved, 'revision')} moved to {new_part}.",
+        *_move_lines(new_part, effects),
+    ]
+
+    return Words(sentence=t"Split {part}", detail=_one_after_the_other(lines))
 
 
 # --- Revisions and fit --------------------------------------------------------------------------

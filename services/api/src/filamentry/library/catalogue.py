@@ -26,7 +26,7 @@ from filamentry.library.models import Alias, Model, Part
 from filamentry.library.records import collection_item, get_model, log, model_item
 from filamentry.library.sources import save_link
 from filamentry.library.tags import apply_tags
-from filamentry.library.text import clean_label, fold
+from filamentry.library.text import clean_label, fold, text_or_none
 from filamentry.library.undo_values import collection_value, model_value
 
 
@@ -66,12 +66,12 @@ def create_model(session: Session, actor: Actor, new: NewModel) -> CreatedModel:
     """
     model = Model(
         name=clean_label(new.name, "A model name"),
-        description=new.description,
-        creator=new.creator,
-        origin=new.origin,
-        licence=new.licence,
-        attribution=new.attribution,
-        notes=new.notes,
+        description=text_or_none(new.description),
+        creator=text_or_none(new.creator),
+        origin=text_or_none(new.origin),
+        licence=text_or_none(new.licence),
+        attribution=text_or_none(new.attribution),
+        notes=text_or_none(new.notes),
     )
     session.add(model)
     session.flush()
@@ -127,11 +127,6 @@ _FIELD_WORDS = {
 }
 
 
-def _text_or_none(value: str | None) -> str | None:
-    """An emptied field has no value; only blanks is empty too."""
-    return value if value and value.strip() else None
-
-
 def _in_words(field: str, values: Mapping[str, Any]) -> FieldChange:
     def text(value: str | list[str] | None) -> str | None:
         return (", ".join(value) if isinstance(value, list) else value) or None
@@ -165,11 +160,11 @@ def update_model(
     model = get_model(session, model_id, lock=True)
     model.check_version(version)
     changes: dict[str, dict[str, Any]] = {}
-    values = {field: _text_or_none(value) for field, value in asdict(details).items()}
+    values = {field: text_or_none(value) for field, value in asdict(details).items()}
     values["name"] = clean_label(details.name, "A model name")
 
     for field, value in values.items():
-        before = getattr(model, field)
+        before = text_or_none(getattr(model, field))
 
         if value != before:
             changes[field] = change(before, value)

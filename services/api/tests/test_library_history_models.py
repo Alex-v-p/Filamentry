@@ -1,6 +1,7 @@
 """What the history says about changes of one model, and that no change is written twice."""
 
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime
 from io import BytesIO
@@ -8,7 +9,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import (
@@ -19,12 +20,14 @@ from filamentry.activity.contracts import (
     ActivityOutcome,
     UndoAvailability,
 )
+from filamentry.core.database import unit_of_work
 from filamentry.library import history_text
 from filamentry.library import service as library
 from filamentry.library.contracts import FileRole, NewModel, NewModelFile
 from filamentry.library.history_text import Words
 from filamentry.library.views import model_detail
 from tests.test_activity_sentences_support import check_entry, the_entry, written_out
+from tests.test_library_parts import wait_until_blocked
 
 pytestmark = pytest.mark.postgres
 
@@ -208,6 +211,16 @@ def test_saving_a_form_without_a_change_writes_nothing(session: Session, comb: U
     assert len(entries_of(session, comb)) == known
 
 
+def test_saving_a_model_that_was_made_with_blank_fields_writes_nothing(session: Session) -> None:
+    blank = NewModel("Comb", description="", creator=" ", origin="", licence=" ", notes="  ")
+    comb = library.create_model(session, OWNER, blank).model_id
+
+    save(session, comb)
+    save(session, comb, description="", notes="  ")
+
+    assert len(entries_of(session, comb)) == 1
+
+
 def test_collections_in_the_edit_form_are_found_from_the_collection_too(
     session: Session, comb: UUID
 ) -> None:
@@ -275,6 +288,37 @@ def test_links(session: Session, comb: UUID) -> None:
     ]
     # Only the label changed there, so the address is not among the changes.
     assert set(entries[1].changes) == {"label"}
+
+
+@pytest.mark.parametrize("change", ["update", "remove"])
+def test_the_same_change_of_a_link_from_two_devices_is_one_entry(
+    session_factory: sessionmaker[Session], change: str
+) -> None:
+    with unit_of_work(session_factory) as session:
+        comb = library.create_model(session, OWNER, NewModel("Comb")).model_id
+        link_id = library.add_source(session, OWNER, comb, "https://example.com/comb")
+
+    def save_link(session: Session) -> None:
+        if change == "update":
+            library.update_source(session, OWNER, link_id, "https://example.com/new", None)
+        else:
+            library.remove_source(session, OWNER, link_id)
+
+    def save_on_another_device() -> None:
+        with unit_of_work(session_factory) as other:
+            save_link(other)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with unit_of_work(session_factory) as first:
+            save_link(first)
+            second = pool.submit(save_on_another_device)
+            wait_until_blocked(session_factory)
+
+        second.result(timeout=10)
+
+    with session_factory() as session:
+        # The model, its link and one change of the link.
+        assert len(entries_of(session, comb)) == 3
 
 
 def test_files(session: Session, comb: UUID) -> None:

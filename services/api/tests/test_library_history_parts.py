@@ -145,7 +145,13 @@ def test_changing_a_part(
 def test_a_simple_model_never_mentions_its_part(session: Session, comb: tuple[UUID, UUID]) -> None:
     model_id, part_id = comb
     library.update_part(session, OWNER, part_id, quantity=3)
-    assert newest(session, model_id) == ("Changed how many [Comb] are needed", "1 to 3.")
+    check_entry(
+        the_entry(session, "part.updated"),
+        reads="Changed how many [Comb] are needed",
+        under="1 to 3.",
+        linked={model_id, part_id},
+        own={model_id: ("You changed how many are needed", "1 to 3.")},
+    )
 
     library.add_revision(
         session, OWNER, NewRevision(part_id, "b", notes="Wider slots", fit=FitResult.FIT_CONFIRMED)
@@ -158,6 +164,24 @@ def test_a_simple_model_never_mentions_its_part(session: Session, comb: tuple[UU
         linked={model_id, part_id},
         own={model_id: ("You added revision b", under)},
     )
+
+
+def test_older_entries_keep_the_names_of_a_part_and_a_revision(
+    session: Session, enclosure: Enclosure
+) -> None:
+    fits = FitNote(enclosure.rail_1, FitResult.FIT_CONFIRMED, None, local_today())
+    library.record_fit(session, OWNER, fits)
+    older = {entry.id: entry for entry in entries_of(session, enclosure.id)}
+
+    library.update_part(session, OWNER, enclosure.rail, name="Slide")
+    update_revision(session, enclosure.rail_1, label="final")
+
+    reread = {entry.id: entry for entry in entries_of(session, enclosure.id)}
+    assert len(reread) == len(older) + 2
+
+    for entry_id, entry in older.items():
+        now = reread[entry_id]
+        assert (now.sentence, now.detail, now.items) == (entry.sentence, entry.detail, entry.items)
 
 
 def test_order_merge_and_split(session: Session, enclosure: Enclosure) -> None:
@@ -173,11 +197,13 @@ def test_order_merge_and_split(session: Session, enclosure: Enclosure) -> None:
         library.merge_parts(session, OWNER, enclosure.rail, enclosure.frame)
 
     merged = the_entry(session, "part.merged")
+    under = "Revision 1 is now 1 (Rail)."
     check_entry(
         merged,
         reads="Merged [Rail] into [Frame]",
+        under=under,
         linked={enclosure.id, enclosure.rail, enclosure.frame, enclosure.rail_1},
-        own={enclosure.id: ("You merged [Rail] into [Frame]", "")},
+        own={enclosure.id: ("You merged [Rail] into [Frame]", under)},
     )
 
     library.split_part(session, OWNER, enclosure.frame, [enclosure.rail_1], "Slide")
@@ -193,6 +219,11 @@ def test_changing_a_revision(session: Session, enclosure: Enclosure) -> None:
     known = len(entries_of(session, enclosure.id))
     update_revision(session, rail_1, notes="  ")
     assert len(entries_of(session, enclosure.id)) == known
+
+    blank = library.add_revision(session, OWNER, NewRevision(enclosure.rail, "b", notes=" "))
+    update_revision(session, blank, label="b", notes=" ")
+    added, *_ = entries_of(session, blank)
+    assert (added.action, written_out(added.detail)) == ("revision.added", "")
 
     update_revision(session, rail_1, notes="Stiffer")
     assert newest(session, enclosure.id) == (

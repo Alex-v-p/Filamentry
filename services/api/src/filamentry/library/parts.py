@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import Actor
+from filamentry.activity.contracts import CHANGED_SINCE, Actor
 from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
@@ -28,7 +28,7 @@ from filamentry.library.records import (
 )
 from filamentry.library.standings import load_standings, revision_ref
 from filamentry.library.text import clean_label
-from filamentry.library.undo_values import model_value, part_value
+from filamentry.library.undo_values import model_value, part_revisions, part_value, parts_joined
 
 
 def _check_quantity(quantity: int) -> None:
@@ -73,17 +73,19 @@ def next_position(session: Session, model_id: UUID) -> int:
 
 
 def _log_added(
-    session: Session, actor: Actor, model: Model, part: Part, first_part: Part | None = None
+    session: Session, actor: Actor, model: Model, part: Part, first_part: Part | None
 ) -> None:
     """``first_part`` got its name in the same save, so that belongs to this entry."""
     item = part_item(model, part)
     first_item = part_item(model, first_part) if first_part else None
     changes = {"name": change(None, part.name), "quantity": change(None, part.quantity)}
     changed_values = [part_value(part.id, "archived")]
+    undo_also_needs = [part_revisions(part.id)]
 
     if first_part is not None:
         changes["first_part_name"] = change(None, first_part.name)
         changed_values.append(part_value(first_part.id, "name"))
+        undo_also_needs.append(parts_joined(model.id))
 
     words = history_text.part_added(model_item(model), item, first_item)
     log(
@@ -97,6 +99,50 @@ def _log_added(
         items=[item, *([first_item] if first_item else [])],
         changes=changes,
         changed_values=changed_values,
+        undo_also_needs=undo_also_needs,
+        ends_undo={parts_joined(model.id): CHANGED_SINCE},
+    )
+
+
+def _take_over_placeholder(
+    session: Session, actor: Actor, model: Model, part: Part, name: str, new: NewPart
+) -> None:
+    """Turns the unnamed part of a model without revisions into the part that is added.
+
+    An undo makes it the placeholder again instead of archiving it: a model keeps one part.
+    """
+    placeholder = {"quantity": part.quantity, "kind": str(part.kind)}
+    changes = {"name": change(None, name)}
+
+    if new.quantity != part.quantity:
+        changes["quantity"] = change(part.quantity, new.quantity)
+
+    if new.kind != part.kind:
+        changes["kind"] = change(str(part.kind), str(new.kind))
+
+    part.name = name
+    part.quantity = new.quantity
+    part.kind = new.kind
+    unchanged = [field for field in ("quantity", "kind", "archived") if field not in changes]
+    item = part_item(model, part)
+    words = history_text.part_added(model_item(model), item, None)
+    log(
+        session,
+        actor,
+        "part.added",
+        item,
+        words.sentence,
+        words.detail,
+        models=[model_item(model)],
+        items=[item],
+        changes=changes,
+        facts={"placeholder": placeholder},
+        changed_values=[part_value(part.id, field) for field in changes],
+        undo_also_needs=[
+            *[part_value(part.id, field) for field in unchanged],
+            part_revisions(part.id),
+            parts_joined(model.id),
+        ],
     )
 
 
@@ -133,10 +179,7 @@ def add_part(session: Session, actor: Actor, new: NewPart) -> UUID:
 
     if unnamed is not None and is_placeholder:
         check_name_is_free(session, model.id, name, unnamed.id)
-        unnamed.name = name
-        unnamed.quantity = new.quantity
-        unnamed.kind = new.kind
-        _log_added(session, actor, model, unnamed)
+        _take_over_placeholder(session, actor, model, unnamed, name, new)
         reindex(session, model.id)
 
         return unnamed.id
@@ -228,6 +271,8 @@ def update_part(
     if not changes:
         return
 
+    got_first_name = "name" in changes and old_name is None
+    is_back = "archived" in changes and not archived
     words = _update_words(model, part, old_name, changes)
     log(
         session,
@@ -236,10 +281,13 @@ def update_part(
         part_item(model, part),
         words.sentence,
         words.detail,
+        in_model=words.in_model,
         models=[model_item(model)],
         items=[part_item(model, part)],
         changes=changes,
         changed_values=[part_value(part.id, field) for field in changes],
+        undo_also_needs=[parts_joined(model.id)] if got_first_name else [],
+        ends_undo={parts_joined(model.id): CHANGED_SINCE} if is_back else {},
     )
     reindex(session, model.id)
 

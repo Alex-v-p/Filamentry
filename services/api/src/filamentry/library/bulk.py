@@ -1,6 +1,7 @@
 """One change of several models. It is one entry, found from every model that it changed."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -30,6 +31,21 @@ def _lock_models(session: Session, model_ids: Sequence[UUID]) -> list[Model]:
 
     # A fixed order, so two bulk changes cannot wait for each other.
     return [get_model(session, model_id, lock=True) for model_id in sorted(set(model_ids))]
+
+
+def _changes(field: str, values: Mapping[UUID, tuple[list[str], list[str]]]) -> dict[str, Any]:
+    """The old and new values of one model as its own edit has them; of several by model ID."""
+    if len(values) == 1:
+        ((old, new),) = values.values()
+
+        return {field: change(old, new)}
+
+    return {
+        field: change(
+            {str(model_id): old for model_id, (old, _) in values.items()},
+            {str(model_id): new for model_id, (_, new) in values.items()},
+        )
+    }
 
 
 def bulk_tags(
@@ -78,11 +94,15 @@ def _log_tags(
         session,
         actor,
         "models.tagged",
-        None,
+        models[0] if len(models) == 1 else None,
         words.sentence,
         words.detail,
         in_model=words.in_model,
         models=models,
+        changes=_changes(
+            "tags",
+            {model.id: (list(tags.old_labels), list(tags.new_labels)) for model, tags in changed},
+        ),
         facts={
             "added": added,
             "removed": removed,
@@ -169,19 +189,19 @@ def _log_collections(
         session,
         actor,
         "models.collected",
-        None,
+        models[0] if len(models) == 1 else None,
         words.sentence,
         words.detail,
         in_model=words.in_model,
         models=models,
         items=[*added.values(), *removed.values()],
+        changes=_changes(
+            "collections",
+            {model.id: (member.old_names, member.new_names) for model, member in changed},
+        ),
         facts={
             "added": [item.name for item in added.values()],
             "removed": [item.name for item in removed.values()],
-            "models": {
-                str(model.id): {"collections": change(member.old_names, member.new_names)}
-                for model, member in changed
-            },
         },
         changed_values=[
             collection_value(model.id, collection.id)

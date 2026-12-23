@@ -108,6 +108,9 @@ def test_several_models_get_one_entry_that_names_only_what_changed(session: Sess
         assert entries_of(session, model_id)[0].id == entry.id
 
     assert len(entries_of(session, tagged)) == 1
+    assert entry.target_id is None
+    assert entry.changes["tags"]["from"] == {str(comb): ["desk"], str(clip): [], str(hook): []}
+    assert entry.changes["tags"]["to"][str(comb)] == ["cable", "desk"]
 
 
 def test_a_bulk_change_of_one_model_reads_like_a_single_one(session: Session) -> None:
@@ -118,6 +121,8 @@ def test_a_bulk_change_of_one_model_reads_like_a_single_one(session: Session) ->
     entry = the_entry(session, "models.tagged")
     assert written_out(entry.sentence) == 'Removed the tag "desk" from [Comb]'
     assert written_out(entry.detail) == "Tags: desk to none."
+    assert (entry.target_id, entry.target_label) == (comb, "Comb")
+    assert entry.changes == {"tags": {"from": ["desk"], "to": []}}
     assert len(entries_of(session, clip)) == 1
 
 
@@ -140,6 +145,10 @@ def test_collections_of_several_models(session: Session) -> None:
 
     entry = the_entry(session, "models.collected")
     assert written_out(entry.sentence) == "Added 2 models to [Garden]"
+    assert entry.changes["collections"] == {
+        "from": {str(comb): [], str(clip): []},
+        "to": {str(comb): ["Garden"], str(clip): ["Garden"]},
+    }
     assert entries_of(session, comb)[0].id == entries_of(session, clip)[0].id == entry.id
     assert len(entries_of(session, known)) == 1
 
@@ -153,6 +162,8 @@ def test_collections_of_several_models(session: Session) -> None:
 
     newest = entries_of(session, comb)[0]
     assert written_out(newest.sentence) == "Removed [Comb] from [Garden]"
+    assert newest.target_id == comb
+    assert newest.changes == {"collections": {"from": ["Garden"], "to": []}}
     # One of its two models changed since, so the whole entry can't be undone.
     assert entries_of(session, clip)[0].undo.by_event_id == newest.id
 
