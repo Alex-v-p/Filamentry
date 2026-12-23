@@ -12,6 +12,7 @@ import {
   messagesOf,
   overlayWords,
   rowTitle,
+  scaleWords,
   shownRows,
   titleOf,
 } from './compare-words';
@@ -89,11 +90,38 @@ describe('the words of Compare', () => {
     expect(shownRows(comparison({ rows: [note('First try')] }))).toHaveLength(1);
   });
 
-  it('says "assumed" beside the height only when that holds for both', () => {
+  it('says beside the height which side is assumed', () => {
     const one = comparison({ left: side('a', { unitOrigin: 'owner', unit: 'mm' }) });
+    const none = comparison({
+      left: side('a', { unitOrigin: 'file' }),
+      right: side('b', { unitOrigin: 'file' }),
+    });
 
-    expect(rowTitle(HEIGHT, comparison())).toContain('assumed');
-    expect(rowTitle(HEIGHT, one)).not.toContain('assumed');
+    expect(rowTitle(HEIGHT, comparison())).toBe('Height, assumed mm');
+    expect(rowTitle(HEIGHT, one)).toBe('Height, b assumed mm');
+    expect(rowTitle(HEIGHT, none)).toBe('Height');
+  });
+
+  it('compares no sizes and names the side when one unit is unknown', () => {
+    const footprint: CompareRow = {
+      key: 'footprint',
+      left: { kind: 'footprint', widthMm: 27, depthMm: 27 },
+      right: { kind: 'footprint', widthMm: 30, depthMm: 27 },
+      difference: { code: 'footprint', widthMm: 3, depthMm: 0 },
+    };
+    const unknown = comparison({
+      left: side('a', { factor: null, unitOrigin: 'unknown' }),
+      rows: [HEIGHT, footprint],
+    });
+
+    for (const row of shownRows(unknown)) {
+      expect(row.left).toEqual({ kind: 'unknown' });
+      expect(row.right).not.toEqual({ kind: 'unknown' });
+      expect(row.difference).toEqual({ code: 'cannot_compare' });
+    }
+
+    expect(overlayWords(unknown, 80)).not.toContain('18 mm');
+    expect(scaleWords(unknown, false)).toMatch(/Not at the same scale.*revision a/);
   });
 
   it('warns when one unit was chosen and the other is assumed', () => {

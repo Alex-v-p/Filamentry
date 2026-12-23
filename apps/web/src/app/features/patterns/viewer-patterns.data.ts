@@ -9,6 +9,7 @@ import type {
   MeshVersion,
   PreviewMeshSource,
 } from '../../shared/viewer/preview-mesh-source';
+import type { ShapeColours } from '../../shared/viewer/shape-colour';
 import type { ViewLayout } from '../../shared/viewer/viewer-types';
 import {
   SyntheticPart,
@@ -95,6 +96,29 @@ function rack(): ArrayBuffer {
   ]);
 }
 
+/** One shape for each way a colour is known, and two that stay grey. */
+function swatches(): ArrayBuffer {
+  const shape = pyramid(24, 30);
+  const keys = ['black', 'white', 'plate', 'printed', 'several', 'named', 'none'];
+
+  return syntheticMesh(
+    keys.map((key, index) => ({ name: key, shape, at: [index * 32, 0, 0], objectKey: key })),
+  );
+}
+
+function colourOf(objectKey: string, sources: ShapeColours['sources']): ShapeColours {
+  return { objectKey, plate: null, sources };
+}
+
+const SWATCH_COLOURS: readonly ShapeColours[] = [
+  colourOf('black', { app: ['#000000'], file_shape: ['#c0392b'] }),
+  colourOf('white', { file_shape: ['#ffffff'] }),
+  colourOf('plate', { file_plate: ['#1f6fb2'] }),
+  colourOf('printed', { last_print: ['#2e8b57'] }),
+  colourOf('several', { file_shape: ['#e67e22', '#222222'] }),
+  colourOf('named', { app: [null], file_shape: ['#c0392b'] }),
+];
+
 /** Many triangles, to feel and measure how a heavy preview behaves. */
 export function heavyMesh(triangles: number): ArrayBuffer {
   const steps = Math.round(triangles / 16);
@@ -110,6 +134,7 @@ const MESHES: Record<string, () => ArrayBuffer> = {
   'sleeve-b': sleeve(12),
   'open-box': openBox,
   'two-plates': twoPlates,
+  swatches,
   rack,
   heavy: () => heavyMesh(300_000),
   'full-fails': rack,
@@ -243,6 +268,7 @@ export const VIEW_SCENES: readonly ViewScene[] = [
   scene('13. Being made', source('making', { pictureUrl: null })),
   scene('14. Can’t be read', source('damaged', { fileName: 'sleeve-c.stl' })),
   scene('No shape', source('gcode', { standing: { kind: 'no_shape' } })),
+  scene('Filament colours', source('swatches', { colours: SWATCH_COLOURS })),
   scene('Two plates', source('two-plates'), {
     layouts: [
       { name: 'Side by side', layout: { kind: 'plates', order: ['1', '2'] } },
@@ -357,6 +383,10 @@ export const COMPARE_SCENES: readonly { name: string; comparison: Comparison }[]
     comparison: comparison({
       right: side('b', { modelId: 'first-try', modelName: 'Cable sleeve, first try' }),
     }),
+  },
+  {
+    name: 'One unit unknown',
+    comparison: comparison({ left: side('a', { factor: null, unitOrigin: 'unknown' }) }),
   },
   {
     name: 'Inches',

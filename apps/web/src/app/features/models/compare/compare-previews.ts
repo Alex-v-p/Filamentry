@@ -70,8 +70,8 @@ export class ComparePreviews {
   /** Why Overlay can't be used now; `null` when it can. */
   readonly overlayBlocked = output<string | null>();
 
-  /** Both are there, at their true sizes, so that the page may say so. */
-  readonly sameScale = output<boolean>();
+  /** Both shapes are there, so that the page may say at what scale they stand. */
+  readonly bothShown = output<boolean>();
 
   protected readonly gap = GAP_PX;
 
@@ -200,15 +200,7 @@ export class ComparePreviews {
 
     effect(() => this.overlayBlocked.emit(this.problem()));
 
-    effect(() => {
-      const { left, right } = this.comparison();
-      const isSame =
-        left.factor !== null &&
-        right.factor !== null &&
-        this.states().every((state) => state.kind === 'shown');
-
-      this.sameScale.emit(isSame);
-    });
+    effect(() => this.bothShown.emit(this.states().every((state) => state.kind === 'shown')));
   }
 
   protected tileClass(state: SideState): string {

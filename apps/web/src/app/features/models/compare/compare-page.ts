@@ -28,6 +28,7 @@ import {
   messagesOf,
   overlayWords,
   phoneOverlayWords,
+  scaleWords,
   sideName,
   titleOf,
 } from './compare-words';
@@ -102,10 +103,10 @@ export class ComparePage {
     this.isPhone() ? STANDS_OUT_AT_FIRST : this.standsOut(),
   );
 
-  /** Said by the previews: why Overlay is grey, and whether both stand at their true size. */
+  /** Said by the previews: why Overlay is grey, and whether both shapes are there. */
   protected readonly overlayProblem = signal<string | null>(null);
 
-  protected readonly isSameScale = signal(false);
+  protected readonly areBothShown = signal(false);
 
   protected readonly isTwoModels = computed(() => isTwoModels(this.comparison()));
 
@@ -159,14 +160,23 @@ export class ComparePage {
     overlayWords(this.comparison(), this.standsOut()),
   );
 
-  protected readonly scaleText = computed(() => {
-    if (!this.isSameScale()) {
-      return null;
+  protected readonly scaleText = computed(() =>
+    this.areBothShown() ? scaleWords(this.comparison(), this.isOverlay()) : null,
+  );
+
+  /** A phone shows one at a time, so only a scale that differs is worth a word. */
+  protected readonly phoneViewText = computed(() => {
+    if (this.isOverlay()) {
+      return this.phoneOverlayWords();
     }
 
-    return this.isOverlay()
-      ? 'Both stand on the same corner, at the same scale.'
-      : 'Both views turn together. Shown at the same scale.';
+    const { left, right } = this.comparison();
+    const isScaleUnknown = left.factor === null || right.factor === null;
+
+    return (
+      (isScaleUnknown ? this.scaleText() : null) ??
+      'The view stays still when you switch, so you see what changed.'
+    );
   });
 
   protected readonly fitWords = fitWords;

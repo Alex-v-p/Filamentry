@@ -102,7 +102,7 @@
   [isPhone]="isPhone()"
   [standsOut]="drawnStandsOut()"
   (overlayBlocked)="overlayProblem.set($event)"
-  (sameScale)="isSameScale.set($event)"
+  (bothShown)="areBothShown.set($event)"
 />
 
 @if (isPhone()) {
@@ -116,13 +116,7 @@
       (chosen)="shownChange.emit($event)"
     />
 
-    <p class="s m">
-      {{
-        isOverlay()
-          ? phoneOverlayWords()
-          : 'The view stays still when you switch, so you see what changed.'
-      }}
-    </p>
+    <p class="s m">{{ phoneViewText() }}</p>
   </div>
 
   <div class="row sp g8 my-6">

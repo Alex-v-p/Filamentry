@@ -1,6 +1,6 @@
 /** The one or two models in the scene: where their pieces stand and how they look. */
 
-import { Box3, Scene, Vector3 } from 'three';
+import { Box3, Color, SRGBColorSpace, Scene, Vector3 } from 'three';
 
 import { Arrangement, Box, cornerOffset, union } from './arrange';
 import { ComponentState } from './component-state';
@@ -8,6 +8,7 @@ import { roomForLines } from './dimension-lines';
 import { arrangeModel, movingInto } from './placement';
 import { SceneComponent, SceneModel, disposeTree } from './scene-model';
 import { setOpacity } from './see-through';
+import { colourOfShape } from './shape-colour';
 import { LEAST_OPACITY, Vector, overlayOpacities } from './view-math';
 import { AS_SAVED, CompareMode, MeshComponent, Presentation, ViewerColors } from './viewer-types';
 
@@ -17,6 +18,11 @@ export const SLOTS: readonly Slot[] = ['primary', 'comparison'];
 
 /** Where the slider of the overlay starts: the second model stands out. */
 export const STANDS_OUT_AT_FIRST = 80;
+
+/** Pure black would show no shading at all, and pure white would lose its edges on the page. */
+const DARKEST_DRAWN = 0.25;
+
+const LIGHTEST_DRAWN = 0.82;
 
 const NOTHING_ASKED: Presentation = {
   factor: null,
@@ -156,11 +162,14 @@ export class Stage {
     const isVisible = (id: string) => states.get(id)?.visible === true;
     const isMarked = (id: string) => states.get(id)?.highlighted === true;
 
-    for (const { id, object, material } of primary?.components ?? []) {
+    for (const { id, objectKey, plate, object, material } of primary?.components ?? []) {
       object.visible = isVisible(id);
-      material.color.set(
-        isMarked(id) && !this.fadesOthers ? this.colors.highlight : this.colors.model,
-      );
+
+      if (isMarked(id) && !this.fadesOthers) {
+        material.color.set(this.colors.highlight);
+      } else {
+        this.paintFilament(material.color, { objectKey, plate });
+      }
     }
 
     for (const { object, material, componentId } of primary?.holeEdges ?? []) {
@@ -188,6 +197,23 @@ export class Stage {
 
       setOpacity(components, this.compareMode === 'overlay' ? opacities[slot] : 1);
     }
+  }
+
+  private paintFilament(
+    target: Color,
+    shape: { objectKey: string | null; plate: string | null },
+  ): void {
+    const filament = colourOfShape(this.presentation.colours ?? [], shape);
+
+    if (!filament) {
+      target.set(this.colors.model);
+      return;
+    }
+
+    const { h, s, l } = target.set(filament.hex).getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace);
+    const drawn = Math.min(LIGHTEST_DRAWN, Math.max(DARKEST_DRAWN, l));
+
+    target.setHSL(h, s, drawn, SRGBColorSpace);
   }
 
   /** Side by side draws one model per area; the other modes draw everything in one. */
