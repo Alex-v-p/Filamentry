@@ -1,1 +1,171 @@
 """Tables owned by the imports module. No other module reads or writes them."""
+
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, Text, UniqueConstraint, text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from filamentry.core.database import Base, CreatedMixin, IdMixin, TimestampMixin, VersionMixin
+
+
+class ImportRecord(IdMixin, TimestampMixin, VersionMixin, Base):
+    """One handed-in file and what became of it."""
+
+    __tablename__ = "imports_records"
+
+    batch_id: Mapped[UUID] = mapped_column(index=True)  # files handed in together
+    source: Mapped[str]  # "upload" or "watched"
+    file_name: Mapped[str]
+    stored_file_id: Mapped[UUID] = mapped_column(index=True)
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    role: Mapped[str]
+    status: Mapped[str] = mapped_column(index=True)
+
+    target_kind: Mapped[str]
+    target_model_id: Mapped[UUID | None]
+    target_revision_id: Mapped[UUID | None]
+    new_model_name: Mapped[str | None]
+    # The owner already confirmed that these files belong together, so nothing is asked.
+    grouped: Mapped[bool] = mapped_column(default=False)
+    # The owner chose to keep known bytes as their own reference.
+    keep_separate: Mapped[bool] = mapped_column(default=False)
+    duplicate_of_id: Mapped[UUID | None] = mapped_column(ForeignKey("imports_records.id"))
+
+    model_id: Mapped[UUID | None] = mapped_column(index=True)
+    revision_id: Mapped[UUID | None]
+    model_file_id: Mapped[UUID | None]
+    project_id: Mapped[UUID | None] = mapped_column(ForeignKey("imports_projects.id"))
+
+    job_id: Mapped[UUID | None]
+    reason_code: Mapped[str | None]
+    reason: Mapped[str | None] = mapped_column(Text)
+    found: Mapped[dict[str, Any] | None]  # the reader's result, kept for later decisions
+    question: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    watched_path: Mapped[str | None] = mapped_column(Text)
+    finished_at: Mapped[datetime | None]
+
+
+class SlicerProject(IdMixin, TimestampMixin, Base):
+    """A project (or a lone slice) as one file reference of a model brought it in."""
+
+    __tablename__ = "imports_projects"
+
+    model_id: Mapped[UUID] = mapped_column(index=True)
+    revision_id: Mapped[UUID | None]
+    model_file_id: Mapped[UUID] = mapped_column(unique=True)
+    stored_file_id: Mapped[UUID]
+    display_name: Mapped[str]
+    fingerprint: Mapped[str | None] = mapped_column(index=True)  # shape of the newest meshes
+    printer_model: Mapped[str | None]
+    nozzle_mm: Mapped[Decimal | None]
+    bed_type: Mapped[str | None]
+    layer_height_mm: Mapped[Decimal | None]
+    authoring_tool: Mapped[str | None]
+
+
+class Plate(IdMixin, TimestampMixin, VersionMixin, Base):
+    __tablename__ = "imports_plates"
+    __table_args__ = (UniqueConstraint("project_id", "slicer_plate_id"),)
+
+    project_id: Mapped[UUID | None] = mapped_column(ForeignKey("imports_projects.id"))
+    model_id: Mapped[UUID] = mapped_column(index=True)
+    slicer_plate_id: Mapped[str]  # as written by the slicer, leading zeros included
+    position: Mapped[int]  # display order, never identity
+    name: Mapped[str]
+    source_key: Mapped[str | None] = mapped_column(unique=True)
+    object_names: Mapped[list[str]]  # one entry per placed object
+    unassigned_objects: Mapped[list[str]]  # objects not linked to a part yet
+    archived_at: Mapped[datetime | None]
+
+
+class PlateContentRow(Base):
+    __tablename__ = "imports_plate_contents"
+    __table_args__ = (CheckConstraint("copies > 0", name="copies_positive"),)
+
+    plate_id: Mapped[UUID] = mapped_column(ForeignKey("imports_plates.id"), primary_key=True)
+    revision_id: Mapped[UUID] = mapped_column(primary_key=True, index=True)
+    copies: Mapped[int]
+
+
+class Slice(IdMixin, CreatedMixin, Base):
+    """What one file says about one plate. Never edited; only ``is_current`` moves."""
+
+    __tablename__ = "imports_slices"
+    __table_args__ = (
+        UniqueConstraint("plate_id", "model_file_id"),
+        Index(
+            "uq_imports_slices_current",
+            "plate_id",
+            unique=True,
+            postgresql_where=text("is_current"),
+        ),
+    )
+
+    plate_id: Mapped[UUID] = mapped_column(ForeignKey("imports_plates.id"))
+    model_file_id: Mapped[UUID]
+    stored_file_id: Mapped[UUID]
+    is_current: Mapped[bool]
+    has_printable_payload: Mapped[bool]
+    payload_sha256: Mapped[str | None] = mapped_column(index=True)
+    printer_model: Mapped[str | None]
+    nozzle_mm: Mapped[Decimal | None]
+    bed_type: Mapped[str | None]
+    layer_height_mm: Mapped[Decimal | None]
+    authoring_tool: Mapped[str | None]
+    estimate_tool: Mapped[str | None]
+
+
+class Estimate(IdMixin, CreatedMixin, Base):
+    """Grams and time for one plate from one source. It needs no slice."""
+
+    __tablename__ = "imports_estimates"
+
+    plate_id: Mapped[UUID] = mapped_column(ForeignKey("imports_plates.id"), index=True)
+    slice_id: Mapped[UUID | None] = mapped_column(ForeignKey("imports_slices.id"))
+    source: Mapped[str]  # a Provenance value
+    channels: Mapped[list[Any]] = mapped_column(JSONB)  # one object per material channel
+    total_grams: Mapped[Decimal | None]
+    duration_s: Mapped[int | None]
+    grams_include_waste: Mapped[bool | None]
+    conflicts: Mapped[list[str]]
+    accepted_at: Mapped[datetime | None]
+    superseded_by_id: Mapped[UUID | None] = mapped_column(ForeignKey("imports_estimates.id"))
+    stale_reason: Mapped[str | None]
+
+
+class WatchedFile(IdMixin, TimestampMixin, Base):
+    """A file seen under the watched root, by its path relative to that root."""
+
+    __tablename__ = "imports_watched_files"
+
+    path: Mapped[str] = mapped_column(Text, unique=True)
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    mtime_ns: Mapped[int] = mapped_column(BigInteger)
+    unchanged_since: Mapped[datetime]  # when this size and time were first seen
+    state: Mapped[str]
+    sha256: Mapped[str | None] = mapped_column(index=True)
+    model_id: Mapped[UUID | None]
+    model_file_id: Mapped[UUID | None]
+    group_key: Mapped[str | None]
+    group_name: Mapped[str | None]
+    absent_scans: Mapped[int] = mapped_column(default=0)
+    missing_since: Mapped[datetime | None]
+    note: Mapped[str | None]
+
+
+class WatchedFolder(Base):
+    """The one watched root: whether it can be trusted and when it was last read."""
+
+    __tablename__ = "imports_watched_folder"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    root_identity: Mapped[str | None]
+    state: Mapped[str]
+    last_scan_at: Mapped[datetime | None]
+    last_successful_scan_at: Mapped[datetime | None]
+    preview_accepted_at: Mapped[datetime | None]
+    skipped: Mapped[list[str]]  # links and unreadable entries of the last scan

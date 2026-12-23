@@ -3,36 +3,56 @@
 from collections.abc import Sequence
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from filamentry.imports import manual, matching, queries
 from filamentry.imports.contracts import (
     ExternalJobHint,
+    KnownTotals,
     MatchCandidate,
     PlateQuery,
     PlateRequirement,
     PlateSearchResult,
 )
+from filamentry.imports.models import Plate, PlateContentRow
+
+# Plates entered by hand, with their estimates; the demo seed uses this with a source key.
+create_plate = manual.create_plate
+set_plate_contents = manual.set_plate_contents
+set_manual_estimate = manual.set_manual_estimate
+accept_estimate = manual.accept_estimate
 
 
 def plate_requirements(session: Session, plate_ids: Sequence[UUID]) -> dict[UUID, PlateRequirement]:
     """The current requirements per plate; unknown IDs are left out."""
-    raise NotImplementedError("B4")
+    # A planned run may point at a plate that was archived since, so those are included.
+    found = queries.load_requirements(session, Plate.id.in_(plate_ids), include_archived=True)
+
+    return {plate.plate_id: plate for plate in found}
 
 
 def plates_for_revision(session: Session, revision_id: UUID) -> list[PlateRequirement]:
     """Every plate that prints this revision, alone or together with other parts."""
-    raise NotImplementedError("B4")
+    printing_it = select(PlateContentRow.plate_id).where(PlateContentRow.revision_id == revision_id)
+
+    return queries.load_requirements(session, Plate.id.in_(printing_it))
 
 
 def plates_for_model(session: Session, model_id: UUID) -> list[PlateRequirement]:
     """The model's current plates in slicer order."""
-    raise NotImplementedError("B4")
+    return queries.load_requirements(session, Plate.model_id == model_id)
+
+
+def totals_for_model(session: Session, model_id: UUID) -> KnownTotals:
+    """What all plates of a model need together, with the number that is not known."""
+    return queries.totals_of(plates_for_model(session, model_id))
 
 
 def match_candidates(session: Session, hint: ExternalJobHint) -> list[MatchCandidate]:
     """Plausible plates for an externally started job, best first."""
-    raise NotImplementedError("B4")
+    return matching.match_job(session, hint)
 
 
 def find_plates(session: Session, query: PlateQuery) -> PlateSearchResult:
-    raise NotImplementedError("B4")
+    return queries.search_plates(session, query)

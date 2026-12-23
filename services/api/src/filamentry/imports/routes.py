@@ -1,5 +1,376 @@
 """HTTP routes of the imports module. Thin: validation and calls to the service."""
 
-from fastapi import APIRouter
+from collections.abc import Callable
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, File, Form, UploadFile
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from filamentry.activity.contracts import OWNER
+from filamentry.core.database import SessionDep
+from filamentry.core.errors import ConflictError, DomainError, InvalidInputError
+from filamentry.core.idempotency import IdempotencyKey, run_once
+from filamentry.core.pagination import Limit, Offset, Page
+from filamentry.core.settings import get_settings
+from filamentry.imports import decisions, intake, manual, pipeline, views, watched_preview
+from filamentry.imports.contracts import (
+    ChannelRequirement,
+    ImportStatus,
+    ImportTarget,
+    ImportTargetKind,
+    NewPlate,
+    PlateContent,
+)
+from filamentry.imports.models import ImportRecord
+from filamentry.imports.parts import PartChoice
+from filamentry.imports.schemas import (
+    AcceptPreviewIn,
+    AcceptPreviewOut,
+    BelongsToIn,
+    ChannelIn,
+    CreatedId,
+    EstimateIn,
+    EstimateOut,
+    GroupModel,
+    ImportOut,
+    ModelPlatesOut,
+    PartsAnswerIn,
+    PlateContentsIn,
+    PlateIn,
+    PlateOut,
+    PreviewOut,
+    RejectedFileOut,
+    RevisionAnswerIn,
+    UploadOut,
+    UploadResult,
+    WatchedOut,
+)
+from filamentry.library import service as library
 
 router = APIRouter(prefix="/imports", tags=["imports"])
+
+MAX_FILES_PER_UPLOAD = 30
+
+
+@router.post("/uploads", status_code=201)
+def upload_files(
+    session: SessionDep,
+    key: IdempotencyKey,
+    files: Annotated[list[UploadFile], File()],
+    target: Annotated[ImportTargetKind, Form()] = ImportTargetKind.NEW_MODEL,
+    model_id: Annotated[UUID | None, Form()] = None,
+    revision_id: Annotated[UUID | None, Form()] = None,
+    new_model_name: Annotated[str | None, Form(max_length=200)] = None,
+    keep_duplicates: Annotated[bool, Form()] = False,
+) -> UploadOut:
+    """Stores each file and queues its reading. One bad file does not stop the others."""
+    if len(files) > MAX_FILES_PER_UPLOAD:
+        raise InvalidInputError(f"Add at most {MAX_FILES_PER_UPLOAD} files at once.")
+
+    handed, rejected = _store(session, files)
+    wanted = ImportTarget(target, model_id, revision_id, new_model_name)
+    request = {
+        "target": [target, model_id, revision_id, new_model_name, keep_duplicates],
+        "files": [[file.name, file.stored.sha256] for file in handed],
+    }
+
+    def accept() -> UploadResult:
+        records = intake.accept_files(
+            session, OWNER, handed, wanted, keep_duplicates=keep_duplicates
+        )
+
+        return UploadResult(record_ids=[record.id for record in records])
+
+    result = run_once(
+        session,
+        scope="imports.upload",
+        key=key,
+        request=request,
+        result_type=UploadResult,
+        operation=accept,
+    )
+    records = [session.get_one(ImportRecord, record_id) for record_id in result.record_ids]
+
+    return UploadOut(
+        batch_id=records[0].batch_id if records else None,
+        records=[views.import_out(session, record) for record in records],
+        rejected=rejected,
+    )
+
+
+def _store(
+    session: Session, files: list[UploadFile]
+) -> tuple[list[intake.HandedFile], list[RejectedFileOut]]:
+    handed = []
+    rejected = []
+
+    for upload in files:
+        name = intake.safe_name(upload.filename)
+
+        try:
+            stored = library.store_file(session, upload.file, get_settings().max_upload_bytes)
+        except DomainError as error:
+            rejected.append(RejectedFileOut(file_name=name, code=error.code, detail=error.detail))
+        else:
+            handed.append(intake.HandedFile(name, stored))
+
+    return handed, rejected
+
+
+@router.get("/records")
+def list_imports(
+    session: SessionDep, limit: Limit = 50, offset: Offset = 0, batch_id: UUID | None = None
+) -> Page[ImportOut]:
+    """Newest first."""
+    conditions = [] if batch_id is None else [ImportRecord.batch_id == batch_id]
+    total = session.scalar(select(func.count()).select_from(ImportRecord).where(*conditions))
+    records = session.scalars(
+        select(ImportRecord)
+        .where(*conditions)
+        .order_by(ImportRecord.id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+
+    return Page(
+        items=[views.import_out(session, record) for record in records],
+        total=total or 0,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/records/{record_id}")
+def get_import(session: SessionDep, record_id: UUID) -> ImportOut:
+    return views.import_out(session, decisions.load_record(session, record_id))
+
+
+def _act_on_record(
+    session: Session, record_id: UUID, action: Callable[[ImportRecord], None]
+) -> ImportOut:
+    record = decisions.load_record(session, record_id)
+    action(record)
+    session.flush()
+
+    return views.import_out(session, record)
+
+
+@router.post("/records/{record_id}/retry")
+def retry_import(session: SessionDep, record_id: UUID) -> ImportOut:
+    def retry(record: ImportRecord) -> None:
+        # Already on its way again.
+        if record.status in (ImportStatus.QUEUED, ImportStatus.PARSING):
+            return
+
+        if record.status != ImportStatus.FAILED:
+            raise ConflictError("Only a file that could not be read can be tried again.")
+
+        pipeline.queue_parsing(session, record)
+
+    return _act_on_record(session, record_id, retry)
+
+
+@router.post("/records/{record_id}/keep")
+def keep_duplicate_import(session: SessionDep, record_id: UUID) -> ImportOut:
+    return _act_on_record(
+        session, record_id, lambda record: intake.keep_duplicate(session, OWNER, record)
+    )
+
+
+@router.post("/records/{record_id}/cancel")
+def cancel_duplicate_import(session: SessionDep, record_id: UUID) -> ImportOut:
+    return _act_on_record(
+        session, record_id, lambda record: intake.cancel_duplicate(session, OWNER, record)
+    )
+
+
+@router.post("/records/{record_id}/belongs-to")
+def answer_belongs_to(session: SessionDep, record_id: UUID, answer: BelongsToIn) -> ImportOut:
+    record = decisions.choose_owner_of_file(
+        session,
+        OWNER,
+        record_id,
+        answer.version,
+        project_id=answer.project_id,
+        model_id=answer.model_id,
+        new_model_name=answer.new_model_name,
+    )
+    session.flush()
+
+    return views.import_out(session, record)
+
+
+@router.post("/records/{record_id}/revision")
+def answer_revision(session: SessionDep, record_id: UUID, answer: RevisionAnswerIn) -> ImportOut:
+    record = decisions.decide_revision(
+        session,
+        OWNER,
+        record_id,
+        answer.version,
+        answer.action,
+        part_ids=answer.part_ids,
+        part_name=answer.part_name,
+    )
+    session.flush()
+
+    return views.import_out(session, record)
+
+
+@router.post("/records/{record_id}/parts")
+def answer_parts(session: SessionDep, record_id: UUID, answer: PartsAnswerIn) -> ImportOut:
+    choices = [
+        PartChoice(
+            part.name,
+            part.quantity,
+            part.optional,
+            tuple(part.object_names),
+            part.existing_part_id,
+        )
+        for part in answer.parts
+    ]
+    record = decisions.confirm_parts(
+        session, OWNER, record_id, answer.version, choices, one_part=answer.one_part
+    )
+    session.flush()
+
+    return views.import_out(session, record)
+
+
+@router.get("/models/{model_id}/plates")
+def list_model_plates(session: SessionDep, model_id: UUID) -> ModelPlatesOut:
+    return views.model_plates(session, model_id)
+
+
+def _channels(channels: list[ChannelIn]) -> tuple[ChannelRequirement, ...]:
+    return tuple(ChannelRequirement(**channel.model_dump()) for channel in channels)
+
+
+def _contents(plate: PlateIn | PlateContentsIn) -> tuple[PlateContent, ...]:
+    return tuple(PlateContent(item.revision_id, item.copies) for item in plate.contents)
+
+
+@router.post("/plates", status_code=201)
+def create_manual_plate(session: SessionDep, key: IdempotencyKey, plate: PlateIn) -> PlateOut:
+    def create() -> CreatedId:
+        new = NewPlate(
+            model_id=plate.model_id,
+            name=plate.name,
+            contents=_contents(plate),
+            channels=_channels(plate.channels),
+            total_grams=plate.total_grams,
+            duration_s=plate.duration_s,
+            slicer_plate_id=plate.slicer_plate_id,
+        )
+
+        return CreatedId(id=manual.create_plate(session, OWNER, new))
+
+    result = run_once(
+        session,
+        scope="imports.create_plate",
+        key=key,
+        request=plate,
+        result_type=CreatedId,
+        operation=create,
+    )
+
+    return views.one_plate(session, result.id)
+
+
+@router.get("/plates/{plate_id}")
+def get_plate(session: SessionDep, plate_id: UUID) -> PlateOut:
+    manual.load_plate(session, plate_id)
+
+    return views.one_plate(session, plate_id)
+
+
+@router.put("/plates/{plate_id}/contents")
+def replace_plate_contents(
+    session: SessionDep, plate_id: UUID, change: PlateContentsIn
+) -> PlateOut:
+    manual.set_plate_contents(session, OWNER, plate_id, change.version, _contents(change))
+    session.flush()
+
+    return views.one_plate(session, plate_id)
+
+
+@router.get("/plates/{plate_id}/estimates")
+def list_estimates(session: SessionDep, plate_id: UUID) -> list[EstimateOut]:
+    manual.load_plate(session, plate_id)
+
+    return views.estimates_of(session, plate_id)
+
+
+@router.post("/plates/{plate_id}/estimates", status_code=201)
+def add_manual_estimate(
+    session: SessionDep, plate_id: UUID, key: IdempotencyKey, estimate: EstimateIn
+) -> PlateOut:
+    def add() -> CreatedId:
+        estimate_id = manual.set_manual_estimate(
+            session,
+            OWNER,
+            plate_id,
+            channels=_channels(estimate.channels),
+            total_grams=estimate.total_grams,
+            duration_s=estimate.duration_s,
+        )
+
+        return CreatedId(id=estimate_id)
+
+    run_once(
+        session,
+        scope=f"imports.estimate:{plate_id}",
+        key=key,
+        request=estimate,
+        result_type=CreatedId,
+        operation=add,
+    )
+
+    return views.one_plate(session, plate_id)
+
+
+@router.post("/estimates/{estimate_id}/accept")
+def accept_estimate(session: SessionDep, estimate_id: UUID) -> PlateOut:
+    plate_id = manual.accept_estimate(session, OWNER, estimate_id)
+    session.flush()
+
+    return views.one_plate(session, plate_id)
+
+
+@router.get("/watched")
+def get_watched_folder(session: SessionDep) -> WatchedOut:
+    return views.watched_status(session)
+
+
+@router.post("/watched/scan", status_code=202)
+def scan_watched_folder(session: SessionDep) -> WatchedOut:
+    watched_preview.request_scan(session)
+
+    return views.watched_status(session)
+
+
+@router.get("/watched/preview")
+def preview_watched_folder(session: SessionDep) -> PreviewOut:
+    groups = watched_preview.proposed_groups(session)
+
+    return PreviewOut(groups=[GroupModel.model_validate(group) for group in groups])
+
+
+@router.post("/watched/preview/accept")
+def accept_watched_preview(session: SessionDep, choice: AcceptPreviewIn) -> AcceptPreviewOut:
+    groups = (
+        None
+        if choice.groups is None
+        else [watched_preview.Group(g.name, tuple(g.paths)) for g in choice.groups]
+    )
+
+    return AcceptPreviewOut(accepted_files=watched_preview.accept_preview(session, OWNER, groups))
+
+
+@router.post("/watched/trust-root")
+def trust_watched_folder(session: SessionDep) -> WatchedOut:
+    watched_preview.trust_root(session, OWNER)
+    session.flush()
+
+    return views.watched_status(session)

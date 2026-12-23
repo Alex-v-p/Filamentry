@@ -1,0 +1,193 @@
+import os
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from filamentry.activity.contracts import OWNER
+from filamentry.core.settings import get_settings
+from filamentry.imports import service, watched, watched_preview
+from filamentry.imports.filing import QuestionKind
+from filamentry.imports.models import ImportRecord, WatchedFile
+from filamentry.library import models as library_models
+from tests.test_imports_support import (
+    FakeLibrary,
+    Importer,
+    fake_library,
+    fake_reader,
+    importer,
+    plate,
+    project,
+)
+
+__all__ = ["fake_library", "fake_reader", "importer"]
+
+pytestmark = pytest.mark.postgres
+
+START = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+class Folder:
+    """The watched root plus a clock that moves well past the stability wait between scans."""
+
+    def __init__(self, importer: Importer) -> None:
+        self.importer = importer
+        self.root: Path = get_settings().watched_dir
+        self.now = START
+
+    def write(self, name: str, content: bytes, shape: str = "shape-1") -> Path:
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+        self.importer.reader.results[content] = project(plate("1", grams="5"), shape=shape)
+
+        return path
+
+    def scan(self) -> watched.ScanSummary:
+        self.now += timedelta(minutes=1)
+        summary = watched.scan(self.importer.session_factory, self.now)
+        self.importer.run()
+
+        return summary
+
+    def settle(self) -> watched.ScanSummary:
+        """Two scans: one to see the files, one to take what did not change."""
+        self.scan()
+
+        return self.scan()
+
+    def accept_all(self) -> None:
+        with self.importer.session_factory() as session, session.begin():
+            watched_preview.accept_preview(session, OWNER)
+
+        self.scan()
+
+
+@pytest.fixture
+def folder(importer: Importer) -> Folder:
+    return Folder(importer)
+
+
+def count(session_factory: sessionmaker[Session], model: type) -> int:
+    with session_factory() as session:
+        return session.scalar(select(func.count()).select_from(model)) or 0
+
+
+def test_the_first_scan_only_proposes_groups_by_folder_and_name(
+    folder: Folder, session_factory: sessionmaker[Session]
+) -> None:
+    folder.write("rail/rail.3mf", b"rail")
+    folder.write("rail/rail.stl", b"rail-stl")
+    folder.write("vase.stl", b"vase")
+    folder.settle()
+
+    with session_factory() as session:
+        groups = watched_preview.proposed_groups(session)
+
+    assert sorted(len(group.paths) for group in groups) == [1, 2]
+    assert count(session_factory, library_models.Model) == 0
+
+    folder.accept_all()
+
+    assert count(session_factory, library_models.Model) == 2
+    assert count(session_factory, library_models.ModelFile) == 3
+
+
+def test_a_file_still_being_copied_is_imported_once_when_complete(
+    folder: Folder, session_factory: sessionmaker[Session]
+) -> None:
+    folder.write("a.3mf", b"a")
+    folder.settle()
+    folder.accept_all()
+
+    folder.write("b.3mf", b"half")
+    folder.scan()
+    folder.write("b.3mf", b"half and the rest", shape="b")
+    folder.scan()
+    assert count(session_factory, ImportRecord) == 1
+
+    folder.settle()
+    folder.scan()
+
+    assert count(session_factory, ImportRecord) == 2
+
+
+@pytest.mark.parametrize("how", ["emptied", "gone"])
+def test_a_folder_that_looks_gone_changes_nothing(
+    folder: Folder, fake_library: FakeLibrary, how: str
+) -> None:
+    path = folder.write("a.3mf", b"a")
+    folder.settle()
+    folder.accept_all()
+
+    path.unlink()
+
+    if how == "gone":
+        folder.root.rmdir()
+
+    for _ in range(3):
+        summary = folder.scan()
+
+    assert not summary.available
+    assert fake_library.missing == {}
+
+
+def test_a_renamed_file_stays_the_same_model_and_a_changed_one_keeps_the_old_bytes(
+    folder: Folder, fake_library: FakeLibrary, session_factory: sessionmaker[Session]
+) -> None:
+    path = folder.write("a.3mf", b"a")
+    folder.write("keep.3mf", b"keep", shape="keep")
+    folder.settle()
+    folder.accept_all()
+
+    path.rename(folder.root / "renamed.3mf")
+    folder.settle()
+    folder.scan()
+
+    assert count(session_factory, library_models.Model) == 2
+    assert count(session_factory, ImportRecord) == 2
+    assert not any(fake_library.missing.values())
+
+    folder.write("renamed.3mf", b"changed", shape="shape-9")
+    folder.settle()
+
+    assert count(session_factory, library_models.StoredFile) == 3
+
+    with session_factory() as session:
+        newest = session.scalars(select(ImportRecord).order_by(ImportRecord.id.desc())).first()
+
+    assert newest.question["kind"] == QuestionKind.NEW_REVISION
+
+
+def test_a_deleted_file_is_marked_missing_and_keeps_its_plates(
+    folder: Folder, fake_library: FakeLibrary, session_factory: sessionmaker[Session]
+) -> None:
+    path = folder.write("a.3mf", b"a")
+    folder.write("keep.3mf", b"keep", shape="keep")
+    folder.settle()
+    folder.accept_all()
+
+    path.unlink()
+    folder.settle()
+
+    assert list(fake_library.missing.values()) == [True]
+
+    with session_factory() as session:
+        gone = session.scalars(select(WatchedFile).where(WatchedFile.path == "a.3mf")).one()
+        plates = service.plates_for_model(session, gone.model_id)
+
+    assert len(plates) == 1
+
+
+def test_links_are_listed_and_never_followed(folder: Folder, tmp_path: Path) -> None:
+    outside = tmp_path / "private.stl"
+    outside.write_bytes(b"outside")
+    os.symlink(outside, folder.root / "link.stl")
+    os.symlink(tmp_path, folder.root / "linked-folder")
+
+    summary = folder.settle()
+
+    assert len(summary.skipped) == 2
+    assert count(folder.importer.session_factory, WatchedFile) == 0
