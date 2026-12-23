@@ -5,7 +5,6 @@ when checking stopped by itself, because the print may have been over by then. W
 turns out to be still running, they all count again.
 """
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -59,15 +58,6 @@ def silence(session: Session, attempt: ActiveAttempt) -> PrinterSilence:
     )
 
 
-def _samples(session: Session, attempt_id: UUID) -> Sequence[DetectionSample]:
-    return session.scalars(
-        select(DetectionSample)
-        .where(DetectionSample.attempt_id == attempt_id)
-        .order_by(DetectionSample.sampled_at)
-        .with_for_update()
-    ).all()
-
-
 def _split_stretch(
     session: Session, stretch: DetectionSample, last_at: datetime, interval_s: int
 ) -> None:
@@ -110,10 +100,18 @@ def stop_counting_after(
     session: Session, attempt_id: UUID, last_at: datetime, interval_s: int
 ) -> None:
     """The coverage ends at the last status. Doing it again changes nothing."""
-    for sample in _samples(session, attempt_id):
-        if sample.sampled_at <= last_at or sample.status == NOT_COUNTED:
-            continue
+    later = session.scalars(
+        select(DetectionSample)
+        .where(
+            DetectionSample.attempt_id == attempt_id,
+            DetectionSample.sampled_at > last_at,
+            DetectionSample.status != NOT_COUNTED,
+        )
+        .order_by(DetectionSample.sampled_at)
+        .with_for_update()
+    ).all()
 
+    for sample in later:
         if sample.reason == MissReason.NOT_RUN and sample.looks > 1:
             _split_stretch(session, sample, last_at, interval_s)
         else:
@@ -124,10 +122,14 @@ def stop_counting_after(
 
 def count_again(session: Session, attempt_id: UUID) -> None:
     """The same print is still running, so what was seen in between was part of it."""
-    for sample in _samples(session, attempt_id):
-        if sample.status != NOT_COUNTED:
-            continue
+    left_out = session.scalars(
+        select(DetectionSample)
+        .where(DetectionSample.attempt_id == attempt_id, DetectionSample.status == NOT_COUNTED)
+        .order_by(DetectionSample.sampled_at)
+        .with_for_update()
+    ).all()
 
+    for sample in left_out:
         if sample.reason is None and sample.frame_key is None:
             # It was still waiting when checking stopped, and nobody took it.
             sample.reason = MissReason.SKIPPED
