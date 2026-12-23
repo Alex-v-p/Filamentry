@@ -149,11 +149,48 @@ describe('printerStatus', () => {
     expect(lines({ lastPrint: ended('finished', '2026-01-15T18:40:00') })[0]).toBe('Idle');
   });
 
-  it('never states an end time for a print with an unknown result', () => {
-    expect(lines({ lastPrint: ended('unknown', '2026-01-15T18:31:00') })).toEqual([
-      'Idle',
-      'last print ended after 18:31',
-    ]);
+  describe('an hour after an end that nobody saw', () => {
+    const between = (
+      result: LastPrint['result'],
+      lastPrintingAt: string | null,
+      firstAfterAt: string | null,
+    ): LastPrint => ({
+      ...ended(result, (result === 'unknown' ? lastPrintingAt : firstAfterAt)!),
+      endSeen: false,
+      lastPrintingAt: lastPrintingAt && `${lastPrintingAt}+01:00`,
+      firstAfterAt: firstAfterAt && `${firstAfterAt}+01:00`,
+    });
+
+    it.each(['unknown', 'finished', 'cancelled'] as const)(
+      'says before when the printer was seen after a print that is %s',
+      (result) => {
+        const lastPrint = between(result, '2026-01-15T17:31:00', '2026-01-15T17:52:00');
+
+        expect(lines({ lastPrint })).toEqual(['Idle', 'last print ended before 17:52']);
+      },
+    );
+
+    it('gives only the day when it certainly ended on that day', () => {
+      const lastPrint = between('unknown', '2026-01-09T00:00:00', '2026-01-09T23:59:00');
+
+      expect(lines({ lastPrint })[1]).toBe('last print ended Fri 9 Jan');
+    });
+
+    it('gives the day and time when it can have been an earlier day', () => {
+      const overnight = between('unknown', '2026-01-08T23:59:00', '2026-01-09T18:52:00');
+      const withoutStart = between('finished', null, '2026-01-09T18:52:00');
+
+      expect(lines({ lastPrint: overnight })[1]).toBe('last print ended before Fri 9 Jan, 18:52');
+      expect(lines({ lastPrint: withoutStart })[1]).toBe(
+        'last print ended before Fri 9 Jan, 18:52',
+      );
+    });
+
+    it('says no moment when it is not known when the printer was seen after it', () => {
+      const lastPrint = between('unknown', '2026-01-15T17:31:00', null);
+
+      expect(lines({ lastPrint })).toEqual(['Idle', null]);
+    });
   });
 
   it('dates the last print that ended on another day', () => {

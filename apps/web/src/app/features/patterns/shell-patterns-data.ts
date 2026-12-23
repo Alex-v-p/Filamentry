@@ -202,6 +202,32 @@ export const STATUS_EXAMPLES: readonly { when: string; input: PrinterStatusInput
     }),
   },
   {
+    when: 'An hour after a print with an unknown result: the first moment the printer was seen again',
+    input: input({
+      ...IDLE,
+      lastPrint: {
+        result: 'unknown',
+        endedAt: '2026-01-15T17:31:00+01:00',
+        name: 'Test clip',
+        alertHandled: true,
+        firstAfterAt: '2026-01-15T17:52:00+01:00',
+      },
+    }),
+  },
+  {
+    when: 'Nobody saw the end, and it can have been the day before',
+    input: input({
+      ...IDLE,
+      lastPrint: {
+        result: 'unknown',
+        endedAt: '2026-01-13T23:31:00+01:00',
+        name: 'Test clip',
+        alertHandled: true,
+        firstAfterAt: '2026-01-14T18:52:00+01:00',
+      },
+    }),
+  },
+  {
     when: 'First second after opening the app (G61.9)',
     input: input(undefined),
   },

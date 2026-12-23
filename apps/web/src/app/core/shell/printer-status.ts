@@ -20,6 +20,12 @@ export interface LastPrint {
    */
   endSeen?: boolean;
 
+  /** The last status that was still printing. Missing until the API gives it. */
+  lastPrintingAt?: string | null;
+
+  /** The first status after it: idle, or another print. Missing until the API gives it. */
+  firstAfterAt?: string | null;
+
   /** A failure stays on screen until its alert is handled. */
   alertHandled: boolean;
 }
@@ -203,16 +209,36 @@ function lastPrint(print: LastPrint | null, nowMs: number): PrinterStatus {
     return status('unknown', 'q', 'Ended, result unknown', `after ${time}`);
   }
 
-  return status('idle', 'printer', 'Idle', `last print ended ${idleWord(print)}${time}`);
+  const ended = isSeen && print.result !== 'unknown' ? time : unseenEnd(print, nowMs);
+
+  return status('idle', 'printer', 'Idle', ended && `last print ended ${ended}`);
 }
 
-/** Nobody knows when a print with an unknown result ended: only that it was after this moment. */
-function idleWord(print: LastPrint): string {
-  if (print.result === 'unknown') {
-    return 'after ';
+/**
+ * When a print ended that nobody saw ending: `"before 18:52"`, the moment the printer was first
+ * seen after it. On another day only the day, or `"before Fri 16 Jan, 18:52"` when it can have been
+ * an earlier day too. Null when that moment isn't known.
+ */
+function unseenEnd(print: LastPrint, nowMs: number): string | null {
+  const isUnknown = print.result === 'unknown';
+
+  // `endedAt` is one of the two moments, which one depends on the result.
+  const lastPrintingAt = print.lastPrintingAt ?? (isUnknown ? print.endedAt : null);
+  const firstAfterAt = print.firstAfterAt ?? (isUnknown ? null : print.endedAt);
+  const seenAfter = timeOrDate(firstAfterAt, nowMs);
+
+  if (seenAfter === null) {
+    return null;
   }
 
-  return (print.endSeen ?? true) ? '' : 'before ';
+  if (isSameDay(firstAfterAt, nowMs)) {
+    return `before ${seenAfter}`;
+  }
+
+  const isCertainDay =
+    lastPrintingAt !== null && localDay(lastPrintingAt) === localDay(firstAfterAt);
+
+  return isCertainDay ? seenAfter : `before ${seenAfter}, ${formatTime(firstAfterAt)}`;
 }
 
 /** The word in front of the moment a failed print ended. */
