@@ -362,3 +362,56 @@ describe('hours beside another group', () => {
     expect(host.fields().valid()).toBe(false);
   });
 });
+
+describe('hours of two groups that name each other', () => {
+  @Component({
+    imports: [FormField, HoursField],
+    template: `
+      <app-hours-field
+        label="Friday"
+        [formField]="fields.friday"
+        [days]="[4]"
+        [others]="[{ days: [5], rows: hours().saturday }]"
+      />
+
+      <app-hours-field
+        label="Saturday"
+        [formField]="fields.saturday"
+        [days]="[5]"
+        [others]="[{ days: [4], rows: hours().friday }]"
+      />
+    `,
+  })
+  class WeekendHost {
+    readonly hours = signal<{ friday: readonly HoursRow[]; saturday: readonly HoursRow[] }>({
+      friday: [{ from: '18:00', to: '20:00' }],
+      saturday: [{ from: '00:30', to: '09:00' }],
+    });
+
+    readonly fields = form(this.hours);
+  }
+
+  afterEach(() => document.body.replaceChildren());
+
+  it('settles after an edit, and says both overlap', async () => {
+    TestBed.configureTestingModule({
+      providers: [{ provide: FORM_SURFACES, useExisting: FakeSurfaces }],
+    });
+
+    const fixture = TestBed.createComponent(WeekendHost);
+    const host = fixture.componentInstance;
+    const page = fixture.nativeElement as HTMLElement;
+
+    document.body.append(page);
+    await fixture.whenStable();
+
+    const fridayEnd = page.querySelectorAll<HTMLInputElement>('app-hours-field input')[1];
+
+    fridayEnd.value = '01:00';
+    fridayEnd.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    expect(host.fields.friday().valid()).toBe(false);
+    expect(host.fields.saturday().valid()).toBe(false);
+  });
+});

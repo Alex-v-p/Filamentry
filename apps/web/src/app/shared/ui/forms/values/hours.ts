@@ -138,25 +138,28 @@ function overlapMistake(
   days: readonly number[],
   earlier: readonly { row: HoursRow; days: readonly number[] }[],
 ): string | { end: string } | null {
-  for (const other of earlier) {
+  const clashes = earlier.flatMap((other) => {
     const clash = findClash(weekSpans(row, days), weekSpans(other.row, other.days));
 
-    if (!clash) {
-      continue;
-    }
+    return clash ? [{ ...clash, period: other.row }] : [];
+  });
 
-    const { from, to } = other.row;
-    const lead = `This overlaps with ${from} to ${to}.`;
+  // A later start comes first: ending earlier wouldn't help a row that also starts inside.
+  const clash = clashes.find((found) => found.startsInside) ?? clashes[0];
 
-    if (!clash.startsInside) {
-      return { end: `${lead} End at ${from} or earlier.` };
-    }
-
-    // After a period that lasts until midnight there is no later start on the same day.
-    return to === '24:00' ? lead : `${lead} Start at ${to} or later.`;
+  if (!clash) {
+    return null;
   }
 
-  return null;
+  const { from, to } = clash.period;
+  const lead = `This overlaps with ${from} to ${to}.`;
+
+  if (!clash.startsInside) {
+    return { end: `${lead} End at ${from} or earlier.` };
+  }
+
+  // After a period that lasts until midnight there is no later start on the same day.
+  return to === '24:00' ? lead : `${lead} Start at ${to} or later.`;
 }
 
 /** A period in minutes since Monday 00:00. A night runs on into the next day. */
@@ -172,10 +175,13 @@ function weekSpans(row: HoursRow, days: readonly number[]): WeekSpan[] {
   return days.map((day) => ({ start: day * DAY_MINUTES + from, end: day * DAY_MINUTES + to }));
 }
 
+/** A clash where the start lies inside the other period wins over one that only the end has. */
 function findClash(
   mine: readonly WeekSpan[],
   theirs: readonly WeekSpan[],
 ): { startsInside: boolean } | null {
+  let found: { startsInside: boolean } | null = null;
+
   for (const own of mine) {
     for (const other of theirs) {
       // A week earlier or later too: Sunday night runs into Monday.
@@ -183,11 +189,15 @@ function findClash(
         const start = other.start + shift;
 
         if (own.start < other.end + shift && start < own.end) {
-          return { startsInside: own.start >= start };
+          if (own.start >= start) {
+            return { startsInside: true };
+          }
+
+          found = { startsInside: false };
         }
       }
     }
   }
 
-  return null;
+  return found;
 }

@@ -1,4 +1,12 @@
-import { nextSort, sortAnnouncement, sortFilter, sortRows } from './sorting';
+import { Location } from '@angular/common';
+import { provideLocationMocks } from '@angular/common/testing';
+import { Component } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter, withRouterConfig } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+
+import { urlFilters } from '../../../core/data/url-filters';
+import { SortState, nextSort, sortAnnouncement, sortFilter, sortRows } from './sorting';
 
 interface Model {
   name: string;
@@ -56,5 +64,43 @@ describe('sorting', () => {
 
     expect(codec.read([])).toEqual(saved);
     expect(codec.write(fallback)).toEqual(['name']);
+  });
+});
+
+describe('a remembered sort in the address', () => {
+  const byName: SortState = { key: 'name', direction: 'asc' };
+  const byTime: SortState = { key: 'time', direction: 'desc' };
+  let saved: SortState | null = null;
+
+  @Component({ template: '' })
+  class Listing {
+    readonly filters = urlFilters({ sort: sortFilter(['name', 'time'], byName, () => saved) });
+  }
+
+  it('is undone by Back, also when it is remembered at the click', async () => {
+    saved = null;
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter(
+          [{ path: 'list', component: Listing }],
+          withRouterConfig({ canceledNavigationResolution: 'computed' }),
+        ),
+        provideLocationMocks(),
+      ],
+    });
+
+    const harness = await RouterTestingHarness.create();
+    const { filters } = await harness.navigateByUrl('/list', Listing);
+    const router = TestBed.inject(Router);
+
+    router.setUpLocationChangeListener();
+    expect(filters.values().sort).toEqual(byName);
+
+    saved = byTime;
+    await filters.set({ sort: byTime });
+    expect(filters.values().sort).toEqual(byTime);
+
+    TestBed.inject(Location).back();
+    await vi.waitFor(() => expect(filters.values().sort).toEqual(byName));
   });
 });

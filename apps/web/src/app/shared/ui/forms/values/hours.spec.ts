@@ -89,6 +89,16 @@ describe('readHours over the days of a week', () => {
     expect(mistakesOn([SUNDAY], [night], monday)).toMatchObject([{ part: 'to' }]);
   });
 
+  it('advises a later start when a row overlaps at both ends', () => {
+    const { mistakes } = readHours([
+      { from: '22:00', to: '08:00' },
+      { from: '07:00', to: '23:00' },
+    ]);
+
+    // Ending earlier would leave the overlap until 08:00.
+    expect(mistakes).toMatchObject([{ row: 1, part: 'from' }]);
+  });
+
   it('lets a group of several days overlap itself', () => {
     expect(mistakesOn([0, 1], [night, morning])).toHaveLength(1);
   });

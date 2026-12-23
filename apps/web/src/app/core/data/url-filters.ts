@@ -1,5 +1,5 @@
 import { Location } from '@angular/common';
-import { DestroyRef, Signal, computed, inject } from '@angular/core';
+import { DestroyRef, Signal, computed, inject, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Event, NavigationEnd, NavigationStart, Router } from '@angular/router';
 
@@ -8,6 +8,11 @@ export interface FilterCodec<Value> {
   fallback: Value;
   read(values: string[]): Value;
   write(value: Value): string[];
+  /**
+   * For a value that an address without this filter doesn't always give back, such as a sort the
+   * browser remembers: writes it out, also when it is the default.
+   */
+  writeInFull?(value: Value): string[];
   /** A sort order: in the address, but it doesn't narrow the list. */
   isOrder?: boolean;
 }
@@ -77,13 +82,24 @@ export interface UrlFilters<Spec extends FilterSpec> {
 
   /**
    * For a change whose list didn't load: the address goes back to the rows still shown, one step
-   * back, or one forward when the change was itself Back. Returns what tries the change again, or
-   * null when there is no step to undo.
+   * back, or one forward when the change was itself Back. When the list there fails as well, the
+   * next call goes on the same way, so it never returns to a failed step. Returns what tries the
+   * change again, or null when there is no step to undo.
    */
   undoStep(): (() => void) | null;
 }
 
 const PAGE = 'page';
+
+type Step = 'forward' | 'back';
+
+/** Steps undone in a row, because each entry that an undo landed on failed too. */
+interface Undo {
+  step: Step;
+  count: number;
+  /** The address the owner asked for, which "Try again" returns to. */
+  failedUrl: string;
+}
 
 /** Angular's number of the page in the history (`canceledNavigationResolution: 'computed'`). */
 function pageNumberOf(state: unknown): number {
@@ -106,15 +122,29 @@ export function urlFilters<Spec extends FilterSpec>(spec: Spec): UrlFilters<Spec
   let pageNumber = pageNumberOf(location.getState());
 
   // The step in the history that led here; null when the last change made none.
-  let lastStep: 'forward' | 'back' | null = null;
+  let lastStep: Step | null = null;
+
+  let undo: Undo | null = null;
+
+  // True from asking the browser to undo until it reports that move.
+  let isUndoing = false;
 
   const follow = (event: Event) => {
     if (event instanceof NavigationStart) {
-      if (event.navigationTrigger === 'popstate') {
+      const isPopstate = event.navigationTrigger === 'popstate';
+
+      if (isPopstate && isUndoing && undo) {
+        // Not a step of the owner: undoing it would lead straight back to what failed.
+        lastStep = undo.step;
+      } else if (isPopstate) {
+        undo = null;
         lastStep = pageNumberOf(event.restoredState) < pageNumber ? 'back' : 'forward';
       } else {
+        undo = null;
         lastStep = router.currentNavigation()?.extras.replaceUrl ? null : 'forward';
       }
+
+      isUndoing = false;
     } else if (event instanceof NavigationEnd) {
       pageNumber = pageNumberOf(location.getState());
     }
@@ -124,14 +154,53 @@ export function urlFilters<Spec extends FilterSpec>(spec: Spec): UrlFilters<Spec
   inject(DestroyRef).onDestroy(() => events.unsubscribe());
 
   const values = computed(
-    () =>
-      Object.fromEntries(
-        Object.entries(spec).map(([name, codec]) => [name, codec.read(query().getAll(name))]),
-      ) as FilterValues<Spec>,
+    () => {
+      const address = query();
+
+      // Untracked: what a codec remembers must not change the values of an address already shown.
+      return untracked(
+        () =>
+          Object.fromEntries(
+            Object.entries(spec).map(([name, codec]) => [name, codec.read(address.getAll(name))]),
+          ) as FilterValues<Spec>,
+      );
+    },
     { equal: (first, second) => JSON.stringify(first) === JSON.stringify(second) },
   );
 
+  /**
+   * The entry that a step leaves names its values in full, so that Back finds them again whatever
+   * is remembered by then. Only the address changes; the router isn't told.
+   */
+  const writeInFull = (names: string[]) => {
+    const missing = names.flatMap((name) => {
+      const codec = spec[name];
+
+      if (!codec.writeInFull || query().has(name)) {
+        return [];
+      }
+
+      return [[name, codec.writeInFull(values()[name])]];
+    });
+
+    if (!missing.length) {
+      return;
+    }
+
+    const tree = router.createUrlTree([], {
+      relativeTo: route,
+      queryParams: Object.fromEntries(missing),
+      queryParamsHandling: 'merge',
+    });
+
+    location.replaceState(router.serializeUrl(tree), '', location.getState());
+  };
+
   const navigate = (changes: Partial<FilterValues<Spec>>, replaceUrl: boolean) => {
+    if (!replaceUrl) {
+      writeInFull(Object.keys(changes));
+    }
+
     // A second change may arrive before the first navigation finished, so they are collected.
     for (const [name, value] of Object.entries(changes)) {
       const written = spec[name].write(value);
@@ -171,19 +240,25 @@ export function urlFilters<Spec extends FilterSpec>(spec: Spec): UrlFilters<Spec
       return null;
     }
 
-    const failedUrl = router.url;
+    const current: Undo = {
+      step,
+      count: (undo?.count ?? 0) + 1,
+      failedUrl: undo?.failedUrl ?? router.url,
+    };
 
+    undo = current;
     lastStep = null;
+    isUndoing = true;
 
     if (step === 'back') {
       location.forward();
 
-      return () => location.back();
+      return () => location.historyGo(-current.count);
     }
 
     location.back();
 
-    return () => void router.navigateByUrl(failedUrl);
+    return () => void router.navigateByUrl(current.failedUrl);
   };
 
   return {

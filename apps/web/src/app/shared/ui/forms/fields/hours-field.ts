@@ -38,6 +38,14 @@ import { injectLocalNow } from './local-now';
 
 type RevealedKeys = ReadonlySet<string>;
 
+/** Whether two readings are the same hours, whoever built the arrays. */
+function isSameRows(first: readonly HoursRow[], second: readonly HoursRow[]): boolean {
+  return (
+    first.length === second.length &&
+    first.every((row, index) => row.from === second[index].from && row.to === second[index].to)
+  );
+}
+
 function keyOf({ row, part }: { row: number; part: HoursPart }): string {
   return `${row}-${part}`;
 }
@@ -63,10 +71,11 @@ export class HoursField extends FieldBase implements FormValueControl<readonly H
 
   protected readonly isPhone = inject(PhoneForm).isPhone;
 
-  private readonly context = computed<HoursContext>(() => ({
-    days: this.days(),
-    others: this.others(),
-  }));
+  // Compared by content: a caller may build the same groups anew on every change.
+  private readonly context = computed<HoursContext>(
+    () => ({ days: this.days(), others: this.others() }),
+    { equal: (first, second) => JSON.stringify(first) === JSON.stringify(second) },
+  );
 
   protected readonly parts: readonly HoursPart[] = ['from', 'to'];
 
@@ -76,7 +85,12 @@ export class HoursField extends FieldBase implements FormValueControl<readonly H
       parse: (rows) => {
         const { value, mistakes } = readHours(rows, this.context());
 
-        return { value, error: mistakes.map(({ message }) => typedMistake(message)) };
+        // The same hours keep their array, so that reading them again changes no value. Two
+        // groups that name each other would otherwise answer each other without end.
+        return {
+          value: isSameRows(value, this.value()) ? this.value() : value,
+          error: mistakes.map(({ message }) => typedMistake(message)),
+        };
       },
       format: (rows) => rows.map(({ from, to }) => ({ from, to })),
     },

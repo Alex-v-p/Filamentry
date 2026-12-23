@@ -4,6 +4,7 @@ import {
   formatGramsTotal,
   subtractGrams,
 } from './amounts';
+import { atMostAmount } from './certainty';
 import { formatCount, formatPrintTime } from './units';
 
 describe('formatGramsAmount', () => {
@@ -27,6 +28,14 @@ describe('formatGramsAmount', () => {
     expect(formatGramsAmount(null)).toBeNull();
     expect(formatGramsAmount('0')).toBe('0 g');
     expect(subtractGrams('584', null)).toBeNull();
+  });
+});
+
+describe('atMostAmount', () => {
+  it('puts no upper limit on a spool that is probably empty', () => {
+    expect(atMostAmount('192')).toBe('At most 192 g');
+    expect(atMostAmount('-4')).toBe('Probably empty');
+    expect(atMostAmount(null)).toBeNull();
   });
 });
 

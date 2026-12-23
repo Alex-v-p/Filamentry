@@ -262,6 +262,43 @@ describe('urlFilters', () => {
     await at('/list?page=2');
   });
 
+  it('goes on back when the entry an undo lands on fails too', async () => {
+    const { filters, at } = await setupWithHistory();
+
+    // Two changes while the server is down: the first never loaded.
+    await filters.set({ q: 'comb' });
+    await filters.set({ q: 'hook' });
+
+    filters.undoStep();
+    await at('/list?q=comb');
+
+    const retry = filters.undoStep()!;
+
+    await at('/list');
+    retry();
+    await at('/list?q=hook');
+  });
+
+  it('goes on forward when both failed steps were Back', async () => {
+    const { filters, location, at } = await setupWithHistory();
+
+    await filters.set({ page: 2 });
+    await filters.set({ page: 3 });
+    location.back();
+    await at('/list?page=2');
+    location.back();
+    await at('/list');
+
+    filters.undoStep();
+    await at('/list?page=2');
+
+    const retry = filters.undoStep()!;
+
+    await at('/list?page=3');
+    retry();
+    await at('/list');
+  });
+
   it('writes without a step, which leaves nothing to undo', async () => {
     const { filters, location, at } = await setupWithHistory();
 

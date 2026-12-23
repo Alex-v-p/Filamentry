@@ -76,7 +76,8 @@ export function sortRows<Row>(
 /**
  * The sort in the address, as `print-time` or `-print-time`. Without one the sort this browser
  * remembers counts, else the default. The default is left out, unless the browser remembers another:
- * then it is written, so that Back and reload give it again.
+ * then it is written, so that Back and reload give it again. A sort step also writes the order into
+ * the entry it leaves, so the caller may remember the new one at the click.
  */
 export function sortFilter(
   keys: readonly string[],
@@ -86,9 +87,12 @@ export function sortFilter(
   const isFallback = (sort: SortState) =>
     sort.key === fallback.key && sort.direction === fallback.direction;
 
+  const textOf = (sort: SortState) => (sort.direction === 'desc' ? `-${sort.key}` : sort.key);
+
   return {
     fallback,
     isOrder: true,
+    writeInFull: (sort) => [textOf(sort)],
     read: ([text = '']) => {
       const direction = text.startsWith('-') ? 'desc' : 'asc';
       const key = direction === 'desc' ? text.slice(1) : text;
@@ -102,7 +106,7 @@ export function sortFilter(
         return [];
       }
 
-      return [sort.direction === 'desc' ? `-${sort.key}` : sort.key];
+      return [textOf(sort)];
     },
   };
 }

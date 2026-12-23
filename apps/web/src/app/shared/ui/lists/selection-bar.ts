@@ -5,6 +5,7 @@ import {
   afterEveryRender,
   computed,
   effect,
+  forwardRef,
   inject,
   input,
   output,
@@ -12,6 +13,7 @@ import {
   viewChild,
 } from '@angular/core';
 
+import { ActionsHold } from '../button/actions-hold';
 import { Icon } from '../icon/icon';
 import { PhoneForm, SurfaceHistory } from '../surface';
 import { Selection } from './selection';
@@ -35,10 +37,11 @@ let nextReasonId = 0;
 @Component({
   selector: 'app-selection-bar',
   imports: [Icon],
+  providers: [{ provide: ActionsHold, useExisting: forwardRef(() => SelectionBar) }],
   templateUrl: './selection-bar.html',
   host: { class: 'block', '(document:keydown.escape)': 'escape($event)' },
 })
-export class SelectionBar {
+export class SelectionBar implements ActionsHold {
   readonly selection = input.required<Selection>();
 
   /** `"Selected models"` */
@@ -56,6 +59,9 @@ export class SelectionBar {
   protected readonly isEmpty = computed(() => this.selection().count() === 0);
 
   protected readonly reasonId = `selection-reason-${nextReasonId++}`;
+
+  /** Read by the `appButton` actions; the other buttons and links are marked below. */
+  readonly waitReasonId = computed(() => (this.isEmpty() ? this.reasonId : null));
 
   private readonly document = inject(DOCUMENT);
 
@@ -84,7 +90,7 @@ export class SelectionBar {
       { capture: true },
     );
 
-    // The actions belong to the caller's template, so their state is set on the elements.
+    // The actions belong to the caller's template, so the state of plain ones is set on them.
     afterEveryRender(() => this.markActions());
 
     // On a phone, Back ends selecting before it leaves the page. An undocked bar is a picture of
@@ -112,7 +118,10 @@ export class SelectionBar {
   }
 
   private markActions(): void {
-    const actions = this.actionsRow()?.nativeElement.querySelectorAll('button, a') ?? [];
+    const actions =
+      this.actionsRow()?.nativeElement.querySelectorAll(
+        'button:not([data-waits-itself]), a:not([data-waits-itself])',
+      ) ?? [];
 
     for (const action of actions) {
       // An action that the caller made unavailable keeps its own reason.

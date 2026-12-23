@@ -61,7 +61,7 @@ const OWN_PRINTER: DemoState = {
   host: { class: 'grid items-start gap-x-8 gap-y-10 md:grid-cols-3' },
 })
 export class ListsPatternsDemo {
-  protected readonly atMost = atMostAmount(formatGramsAmount('192'));
+  protected readonly atMost = atMostAmount('192');
 
   protected readonly empty = formatGramsAmount('-4');
 
