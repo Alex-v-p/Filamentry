@@ -125,5 +125,19 @@
         </li>
       }
     </ul>
+
+    @if (closing(); as last) {
+      <div class="col g4 border-t border-line px-3 py-2.5">
+        <p class="b">{{ last.text }}</p>
+
+        <p class="s m">{{ last.detail }}</p>
+
+        <button type="button" class="btn sm self-start" (click)="closingChosen.emit()">
+          <app-icon name="plus" />
+
+          {{ last.actionLabel }}
+        </button>
+      </div>
+    }
   }
 }

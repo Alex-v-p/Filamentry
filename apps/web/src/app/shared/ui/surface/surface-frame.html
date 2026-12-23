@@ -2,7 +2,7 @@
   [class]="boxClass()"
   [attr.role]="isDialog() ? 'dialog' : null"
   [attr.aria-modal]="isDialog() && isModal() ? 'true' : null"
-  [attr.aria-labelledby]="isDialog() ? titleId : null"
+  [attr.aria-labelledby]="isDialog() ? (replacesContent() ? questionId : titleId) : null"
   [attr.data-surface-title-first]="titleFirst() ? '' : null"
 >
   @if (form() === 'page') {
@@ -16,17 +16,23 @@
         <app-icon name="left" />
       </button>
 
-      <h1 class="t3 grow" tabindex="-1" data-surface-title [id]="titleId">{{ surface.title }}</h1>
+      <h1 class="t3 grow" tabindex="-1" data-surface-title [id]="titleId">{{ titleText() }}</h1>
     </header>
   }
 
-  <div [class]="bodyClass()" (focusin)="rememberField($event)">
+  <div
+    [class]="bodyClass()"
+    [style.display]="replacesContent() ? 'none' : null"
+    [attr.inert]="asksInSheet() ? '' : null"
+    (focusin)="rememberField($event)"
+    (input)="keepEditingByTyping()"
+  >
     @if (isTitleHidden()) {
-      <h2 class="sr" [id]="titleId">{{ surface.title }}</h2>
+      <h2 class="sr" [id]="titleId">{{ titleText() }}</h2>
     } @else if (isDialog() && form() !== 'page') {
       <div class="row sp">
         <h2 tabindex="-1" data-surface-title [class]="titleClass()" [id]="titleId">
-          {{ surface.title }}
+          {{ titleText() }}
         </h2>
 
         @if (hasCloseButton()) {
@@ -47,18 +53,26 @@
     </div>
   </div>
 
-  @if (hasButtons()) {
+  @if (replacesContent()) {
+    <div [class]="form() === 'sheet' ? 'bd col g8' : 'col g8'">
+      <h2 [class]="form() === 'popover' ? 't3' : 't2'" [id]="questionId">Leave without saving?</h2>
+
+      <p>{{ questionSentence() }}</p>
+    </div>
+  }
+
+  @if (hasButtons() && !asksInSheet()) {
     <div data-surface-buttons [class]="buttonsClass()">
       @if (shownProblem(); as problem) {
         <div class="w-full" role="alert">
           @if (form() === 'popover') {
             <p class="err-t">
-              <app-icon name="warn" [size]="16" />
+              <app-icon [name]="problem.tone === 'no-answer' ? 'nolink' : 'warn'" [size]="16" />
               <span>{{ problem.title }}. {{ problem.text }}</span>
             </p>
           } @else {
-            <div class="note bad">
-              <app-icon name="warn" />
+            <div class="note" [class]="problem.tone === 'no-answer' ? 'warn' : 'bad'">
+              <app-icon [name]="problem.tone === 'no-answer' ? 'nolink' : 'warn'" />
 
               <div class="grow">
                 <p class="b">{{ problem.title }}</p>
@@ -72,17 +86,19 @@
         </div>
       }
 
-      <ng-content select="[surfaceNote]" />
-
       @if (isAsking()) {
-        <p class="b w-full">{{ unsavedSentence() }}</p>
+        @if (!replacesContent()) {
+          <div class="w-full">
+            <p class="b">Leave without saving?</p>
 
-        <button type="button" class="btn pri grow" data-surface-keep (click)="keepEditing()">
-          Keep editing
-        </button>
+            <p class="s">{{ questionSentence() }}</p>
+          </div>
+        }
 
-        <button type="button" class="btn" (click)="discard()">Discard</button>
+        <ng-container [ngTemplateOutlet]="answers" />
       } @else {
+        <ng-content select="[surfaceNote]" />
+
         @if (!isMainFirst()) {
           <div class="contents">
             <ng-container [ngTemplateOutlet]="otherButtons" />
@@ -105,7 +121,66 @@
       }
     </div>
   }
+
+  @if (asksInSheet()) {
+    <div class="veil fixed inset-0"></div>
+
+    <div
+      class="sheet fixed inset-x-0 bottom-0"
+      role="alertdialog"
+      aria-modal="true"
+      [attr.aria-labelledby]="questionId"
+    >
+      <div class="bd col g8">
+        <h2 class="t2" [id]="questionId">Leave without saving?</h2>
+
+        <p>{{ questionSentence() }}</p>
+      </div>
+
+      <div data-surface-buttons [class]="stackedClass">
+        <ng-container [ngTemplateOutlet]="answers" />
+      </div>
+    </div>
+  }
 </div>
+
+<ng-template #answers>
+  @if (isKeepFirst()) {
+    <ng-container [ngTemplateOutlet]="keepButton" />
+
+    <ng-container [ngTemplateOutlet]="discardButton" />
+
+    <ng-container [ngTemplateOutlet]="extraButton" />
+  } @else {
+    <ng-container [ngTemplateOutlet]="extraButton" />
+
+    <ng-container [ngTemplateOutlet]="discardButton" />
+
+    <ng-container [ngTemplateOutlet]="keepButton" />
+  }
+</ng-template>
+
+<ng-template #keepButton>
+  <button
+    type="button"
+    class="btn pri"
+    [class.grow]="form() === 'drawer'"
+    data-surface-keep
+    (click)="keepEditing()"
+  >
+    Keep editing
+  </button>
+</ng-template>
+
+<ng-template #discardButton>
+  <button type="button" class="btn" (click)="discard()">Discard changes</button>
+</ng-template>
+
+<ng-template #extraButton>
+  @if (extraChoice(); as choice) {
+    <button type="button" class="btn" (click)="chooseExtra(choice)">{{ choice.label }}</button>
+  }
+</ng-template>
 
 <ng-template #otherButtons>
   <ng-content select="[surfaceOther]" />

@@ -31,7 +31,8 @@ export function bannerFor(connection: ConnectionState, isNotPrivate: boolean): S
   selector: 'app-shell-banner',
   imports: [Button, Icon, PageBanner],
   templateUrl: './shell-banner.html',
-  host: { class: 'block' },
+  // No box of its own: the offline banner sticks within the whole shell.
+  host: { class: 'contents' },
 })
 export class ShellBanner {
   readonly connection = input.required<ConnectionState>();
@@ -44,9 +45,12 @@ export class ShellBanner {
 
   readonly line = input<PageLine>();
 
-  readonly tryNow = output<void>();
+  /** Something turned out not to be stored, so not everything is up to date. */
+  readonly hasUnsaved = input(false);
 
-  readonly fixPrivacy = output<void>();
+  readonly underTitleBar = input(false);
+
+  readonly tryNow = output<void>();
 
   protected readonly reasonId = OFFLINE_REASON_ID;
 

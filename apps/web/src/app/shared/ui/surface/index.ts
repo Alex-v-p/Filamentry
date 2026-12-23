@@ -23,11 +23,19 @@ export { PickList } from './pick-list';
 export { PickPictureView } from './pick-picture';
 export { openPickList } from './pick-list-surface';
 export type { PickListOptions, PickResult } from './pick-list-surface';
-export type { PickListCreate, PickListState, PickOption, PickPicture } from './pick-list-types';
+export type {
+  PickListClosing,
+  PickListCreate,
+  PickListState,
+  PickOption,
+  PickPicture,
+} from './pick-list-types';
 export { SurfaceFrame, SurfaceMain, SurfaceOther } from './surface-frame';
 export type { SurfaceProblem } from './surface-frame';
 export * from './surface-types';
 export { SurfaceHistory } from './surface-history';
 export { Surfaces } from './surfaces';
 export { Tooltip } from './tooltip';
-export type { UnsavedWork } from './unsaved-works';
+export { createSurfaceStep } from './surface-step';
+export type { SurfaceStep, SurfaceStepOptions } from './surface-step';
+export type { ExtraChoice, UnsavedWork } from './unsaved-works';

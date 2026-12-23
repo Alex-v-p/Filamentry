@@ -21,7 +21,8 @@ import { isField } from './first-focus';
 import { OpenSurface } from './open-surface';
 import { dragSheetDown } from './sheet-drag';
 import { SurfaceForm } from './surface-types';
-import { LeaveQuestion, UnsavedWorks, sentenceOf } from './unsaved-works';
+import type { SurfaceStepState } from './surface-step';
+import { ExtraChoice, LeaveQuestion, UnsavedWorks, sentenceOf } from './unsaved-works';
 
 /** The main button of a surface. The frame puts it where the form of the surface wants it. */
 @Directive({ selector: '[surfaceMain]' })
@@ -35,7 +36,7 @@ export class SurfaceOther {}
 export interface SurfaceProblem {
   title: string;
   text?: string;
-  /** Whether the server said no, or didn't answer at all. Not drawn differently yet. */
+  /** Whether the server said no (red, the default), or didn't answer at all (amber). */
   tone?: 'refused' | 'no-answer';
 }
 
@@ -73,6 +74,9 @@ const BUTTONS: Record<SurfaceForm, string> = {
 
 const STACKED_BUTTONS = 'flex flex-col gap-2 px-4 pb-5';
 
+/** What the question is about: everything in the surface, or only its open step. */
+type AskingAbout = 'surface' | 'step';
+
 /**
  * The box around the content of a surface: title, body and buttons in the order that belongs to
  * its form (docs/design/D0.md, boards P2 to P5). Content components put themselves in here:
@@ -94,10 +98,14 @@ export class SurfaceFrame {
 
   /**
    * "You haven't saved this weight." while there are changes, else null. Closing or leaving the
-   * page then asks first, in place of the buttons. A form made with `createEditForm` brings its own
+   * page then asks first: a drawer in place of its buttons, anything smaller in place of its
+   * content, a drawer on a phone in a sheet. A form made with `createEditForm` brings its own
    * sentence, so it only needs this to say something else.
    */
   readonly unsaved = input<string | null>(null);
+
+  /** A third button on that question, such as "Save figures". */
+  readonly extraChoice = input<ExtraChoice | null>(null);
 
   /** Popovers about one thing start with the main button (P2.5). */
   readonly mainFirst = input(false, { transform: booleanAttribute });
@@ -116,7 +124,26 @@ export class SurfaceFrame {
 
   protected readonly form = this.surface.form;
 
-  protected readonly isAsking = signal(false);
+  protected readonly isAsking = this.surface.asking;
+
+  protected readonly questionId = inject(_IdGenerator).getId('surface-question-');
+
+  private readonly askingAbout = signal<AskingAbout>('surface');
+
+  /** Everything but a drawer asks in place of its content, which stays alive behind it. */
+  protected readonly replacesContent = computed(
+    () => this.isAsking() && !['drawer', 'page'].includes(this.form()),
+  );
+
+  /** A drawer on a phone is a full page, and asks in a sheet over it. */
+  protected readonly asksInSheet = computed(() => this.isAsking() && this.form() === 'page');
+
+  /** The main answer comes first where the main button does, and on any sheet. */
+  protected readonly isKeepFirst = computed(() =>
+    ['drawer', 'page', 'sheet'].includes(this.form()),
+  );
+
+  protected readonly titleText = computed(() => this.surface.step()?.title ?? this.surface.title);
 
   protected readonly boxClass = computed(() => BOX[this.form()]);
 
@@ -129,9 +156,13 @@ export class SurfaceFrame {
     () => this.surface.kind === 'dialog' && this.form() === 'sheet',
   );
 
-  protected readonly buttonsClass = computed(() =>
-    this.isStacked() ? STACKED_BUTTONS : BUTTONS[this.form()],
-  );
+  protected readonly buttonsClass = computed(() => {
+    const isStackedQuestion = this.isAsking() && this.form() === 'sheet';
+
+    return this.isStacked() || isStackedQuestion ? STACKED_BUTTONS : BUTTONS[this.form()];
+  });
+
+  protected readonly stackedClass = STACKED_BUTTONS;
 
   protected readonly isMainFirst = computed(
     () => this.mainFirst() || this.isStacked() || this.isFullHeight(),
@@ -164,6 +195,13 @@ export class SurfaceFrame {
     () => !!this.main() || !!this.other() || this.isAsking() || !!this.shownProblem(),
   );
 
+  /** Not a computed: which forms there are is no signal. */
+  protected questionSentence(): string | null {
+    return this.askingAbout() === 'step'
+      ? (this.surface.step()?.sentence() ?? null)
+      : this.unsavedSentence();
+  }
+
   private readonly main = contentChild(SurfaceMain, { descendants: true });
 
   private readonly other = contentChild(SurfaceOther, { descendants: true });
@@ -190,11 +228,19 @@ export class SurfaceFrame {
         return false;
       }
 
+      const step = this.surface.step();
+
+      // Escape and Back go one step back; X, Cancel and a click outside close everything.
+      if (step && (reason === 'escape' || reason === 'back')) {
+        this.leaveStep(step);
+        return false;
+      }
+
       if (this.unsavedSentence() === null) {
         return true;
       }
 
-      this.ask();
+      this.ask('surface');
       return false;
     });
     const unregister = this.works.register({
@@ -215,12 +261,18 @@ export class SurfaceFrame {
 
       // Closed in another way, such as by a save that succeeded: nothing is left to lose.
       this.settleLeaving(true);
+      this.isAsking.set(false);
+      this.surface.answered(false);
     });
   }
 
   /** Not a computed: which forms there are is no signal. */
   protected unsavedSentence(): string | null {
-    return this.unsaved() ?? sentenceOf(this.works.changedInside(this.surface));
+    const own = this.unsaved() ?? sentenceOf(this.works.changedInside(this.surface));
+    const step = this.surface.step()?.sentence() ?? null;
+    const sentences = [own, step].filter((sentence) => sentence !== null);
+
+    return sentences.length ? sentences.join(' ') : null;
   }
 
   protected rememberField(event: FocusEvent): void {
@@ -229,23 +281,78 @@ export class SurfaceFrame {
     }
   }
 
+  /** In a drawer the fields stay in view, and typing in one means Keep editing. */
+  protected keepEditingByTyping(): void {
+    if (this.isAsking() && this.form() === 'drawer') {
+      this.stopAsking();
+    }
+  }
+
   protected keepEditing(): void {
-    this.isAsking.set(false);
-    this.settleLeaving(false);
+    // Hidden or inert content can only take the focus after it is drawn again.
+    const isCovered = this.replacesContent() || this.asksInSheet();
+    const focusField = () => {
+      const field =
+        this.lastField ??
+        [...this.element.querySelectorAll<HTMLElement>('input, select, textarea')].find(isField);
 
-    const field =
-      this.lastField ??
-      [...this.element.querySelectorAll<HTMLElement>('input, select, textarea')].find(isField);
+      field?.focus();
+    };
 
-    field?.focus();
+    this.stopAsking();
+
+    if (isCovered) {
+      afterNextRender(focusField, { injector: this.injector });
+    } else {
+      focusField();
+    }
   }
 
   protected discard(): void {
-    this.isAsking.set(false);
+    if (this.askingAbout() === 'step') {
+      const step = this.surface.step();
+
+      this.stopAsking();
+      step?.discard();
+      step?.close();
+      return;
+    }
+
     this.works.changedInside(this.surface).forEach((work) => work.discard?.());
+    this.surface.step()?.discard();
     this.discarded.emit();
+    this.leave();
+  }
+
+  protected async chooseExtra(choice: ExtraChoice): Promise<void> {
+    if (await choice.run()) {
+      this.leave();
+    } else {
+      this.keepEditing();
+    }
+  }
+
+  private stopAsking(): void {
+    this.isAsking.set(false);
+    this.settleLeaving(false);
+    this.surface.answered(false);
+  }
+
+  /** The changes are let go, so the surface closes. */
+  private leave(): void {
+    this.isAsking.set(false);
     this.settleLeaving(true);
+    // Before closing, which takes the frame away.
+    this.surface.answered(true);
     this.surface.close();
+  }
+
+  private leaveStep(step: SurfaceStepState): void {
+    if (step.sentence() === null) {
+      step.close();
+    } else {
+      this.ask('step');
+    }
   }
 
   private askBeforeLeaving(): LeaveQuestion {
@@ -255,7 +362,7 @@ export class SurfaceFrame {
       : new Promise<boolean>((resolve) => {
           this.settleLeaving(false);
           this.answerLeaving = resolve;
-          this.ask();
+          this.ask('surface');
         });
 
     return { answer, isOpen: this.isAsking, keepEditing: () => this.keepEditing() };
@@ -266,7 +373,8 @@ export class SurfaceFrame {
     this.answerLeaving = null;
   }
 
-  private ask(): void {
+  private ask(about: AskingAbout): void {
+    this.askingAbout.set(about);
     this.isAsking.set(true);
 
     afterNextRender(() => this.element.querySelector<HTMLElement>('[data-surface-keep]')?.focus(), {

@@ -6,16 +6,31 @@ import { isField } from './first-focus';
 import { injectSurface } from './open-surface';
 import { SurfaceFrame, SurfaceMain, SurfaceOther } from './surface-frame';
 import { Surfaces } from './surfaces';
-import { LeaveQuestion, UnsavedWork, UnsavedWorks, sentenceOf } from './unsaved-works';
+import { ExtraChoice, LeaveQuestion, UnsavedWork, UnsavedWorks, sentenceOf } from './unsaved-works';
+
+interface LeaveData {
+  sentence: string;
+
+  extraChoice: ExtraChoice | undefined;
+}
+
+/** `saved` is the third button, after which nothing is put back. */
+type LeaveResult = 'discard' | 'saved';
 
 @Component({
   selector: 'app-leave-page',
   imports: [SurfaceFrame, SurfaceMain, SurfaceOther],
   template: `
     <app-surface-frame>
-      <p>{{ surface.data }}</p>
+      <p>{{ surface.data.sentence }}</p>
 
-      <button surfaceOther type="button" class="btn" (click)="surface.close(true)">
+      @if (surface.data.extraChoice; as choice) {
+        <button surfaceOther type="button" class="btn" (click)="choose(choice)">
+          {{ choice.label }}
+        </button>
+      }
+
+      <button surfaceOther type="button" class="btn" (click)="surface.close('discard')">
         Discard changes
       </button>
 
@@ -32,7 +47,15 @@ import { LeaveQuestion, UnsavedWork, UnsavedWorks, sentenceOf } from './unsaved-
   `,
 })
 class LeavePage {
-  protected readonly surface = injectSurface<string, true>();
+  protected readonly surface = injectSurface<LeaveData, LeaveResult>();
+
+  protected async choose(choice: ExtraChoice): Promise<void> {
+    if (await choice.run()) {
+      this.surface.close('saved');
+    } else {
+      this.surface.close();
+    }
+  }
 }
 
 interface Leaving {
@@ -114,13 +137,7 @@ export class UnsavedChanges {
 
     this.question = this.askInDialog(onPage);
 
-    const hasDiscarded = await this.question.answer;
-
-    if (hasDiscarded) {
-      onPage.forEach((work) => work.discard?.());
-    }
-
-    return hasDiscarded;
+    return this.question.answer;
   }
 
   private askInDialog(works: readonly UnsavedWork[]): LeaveQuestion {
@@ -128,16 +145,25 @@ export class UnsavedChanges {
       .map((work) => work.lastField())
       .filter((field) => field?.isConnected)
       .at(-1);
-    const dialog = this.surfaces.open<LeavePage, string, true>(LeavePage, {
+    const dialog = this.surfaces.open<LeavePage, LeaveData, LeaveResult>(LeavePage, {
       kind: 'dialog',
       title: 'Leave without saving?',
-      data: sentenceOf(works) ?? '',
+      data: {
+        sentence: sentenceOf(works) ?? '',
+        extraChoice: works.find((work) => work.extraChoice)?.extraChoice,
+      },
       origin: lastField ?? undefined,
       ignoreOutsideClick: true,
     });
 
     return {
-      answer: dialog.closed.then((hasDiscarded) => hasDiscarded === true),
+      answer: dialog.closed.then((result) => {
+        if (result === 'discard') {
+          works.forEach((work) => work.discard?.());
+        }
+
+        return result !== undefined;
+      }),
       isOpen: dialog.isOpen,
       keepEditing: () => dialog.close(),
     };

@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { PickList } from './pick-list';
 import { openPickList } from './pick-list-surface';
-import { PickListCreate, PickListState, PickOption } from './pick-list-types';
+import { PickListClosing, PickListCreate, PickListState, PickOption } from './pick-list-types';
 import {
   activeText,
   cleanUpPage,
@@ -39,6 +39,7 @@ interface ListSetUp {
   typeInstead?: (typed: string) => void;
   create?: PickListCreate;
   retry?: () => void;
+  closing?: PickListClosing;
   phone?: boolean;
 }
 
@@ -176,6 +177,22 @@ describe('a pick list', () => {
 
     expect(openPanes()).toHaveLength(1);
     expect(activeText()).toBe('PETG');
+  });
+});
+
+describe('a pick list with a closing row', () => {
+  it('closes before it runs the action of that row', async () => {
+    const run = vi.fn(() => expect(openPanes()).toHaveLength(0));
+
+    await open(ready(MATERIALS), {
+      closing: { text: 'None fits.', detail: 'Samples aren’t offered.', actionLabel: 'Add', run },
+    });
+    [...document.querySelectorAll<HTMLElement>('app-pick-list button')]
+      .find((button) => button.textContent?.includes('Add'))!
+      .click();
+    await settle();
+
+    expect(run).toHaveBeenCalledOnce();
   });
 });
 

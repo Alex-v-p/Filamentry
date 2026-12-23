@@ -240,7 +240,7 @@ describe('one surface at a time', () => {
 });
 
 describe('a second surface over one that may not close', () => {
-  it('doesn’t open over unsaved changes; the question whether to discard shows', async () => {
+  it('waits behind the question over unsaved changes, and is dropped by Keep editing', async () => {
     const { surfaces, ref } = await openForm('drawer');
 
     await changeWeight();
@@ -252,7 +252,6 @@ describe('a second surface over one that may not close', () => {
     });
 
     await settle();
-    await expect(second.closed).resolves.toBeUndefined();
     expect(document.querySelector('app-test-text')).toBeNull();
     expect((find('.weight') as HTMLInputElement).value).toBe('360');
     expect(document.activeElement).toBe(find('[data-surface-keep]'));
@@ -263,7 +262,25 @@ describe('a second surface over one that may not close', () => {
     expect(openPanes()).toHaveLength(1);
     expect(find('[data-surface-keep]')).toBeTruthy();
 
+    find('[data-surface-keep]').click();
+    await settle();
+
+    await expect(second.closed).resolves.toBeUndefined();
+    expect(document.querySelector('app-test-text')).toBeNull();
     ref.close();
+  });
+
+  it('opens what was asked for once the changes are discarded', async () => {
+    const { surfaces } = await openForm('drawer');
+
+    await changeWeight();
+    surfaces.open(TestText, { kind: 'dialog', title: 'New', origin: find('.field') });
+    await settle();
+    (find('[data-surface-keep]').nextElementSibling as HTMLElement).click();
+    await settle();
+
+    expect(openPanes()).toHaveLength(1);
+    expect(document.querySelector('app-test-text')).not.toBeNull();
   });
 
   it('doesn’t open while the first is being saved', async () => {
@@ -507,6 +524,56 @@ describe('closing with changes', () => {
     press('Escape');
 
     expect(openPanes()).toHaveLength(0);
+  });
+});
+
+describe('the question in a dialog or sheet', () => {
+  it.each<[SurfaceKind, boolean]>([
+    ['dialog', false],
+    ['popover', false],
+    ['dialog', true],
+  ])(
+    'covers the content of a %s, and Keep editing shows it as it was (phone: %s)',
+    async (kind, phone) => {
+      await openForm(kind, { phone });
+      await changeWeight();
+
+      press('Escape');
+      await settle();
+
+      expect(find('.weight').closest<HTMLElement>('[style*="display: none"]')).not.toBeNull();
+
+      find('[data-surface-keep]').click();
+      await settle();
+
+      expect(find('.weight').closest('[style*="display: none"]')).toBeNull();
+      expect((find('.weight') as HTMLInputElement).value).toBe('360');
+      expect(document.activeElement).toBe(find('.weight'));
+    },
+  );
+
+  it('asks in a sheet over a drawer that is a full page', async () => {
+    await openForm('drawer', { phone: true });
+    await changeWeight();
+
+    press('Escape');
+    await settle();
+
+    expect(find('[role="alertdialog"] [data-surface-keep]')).toBeTruthy();
+  });
+
+  it('typing in a field of a drawer means Keep editing', async () => {
+    await openForm('drawer');
+    await changeWeight();
+    press('Escape');
+    await settle();
+
+    // As a browser sends it: up through the frame.
+    find('.weight').dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+
+    expect(document.querySelector('[data-surface-keep]')).toBeNull();
+    expect(find('.save')).toBeTruthy();
   });
 });
 

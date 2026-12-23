@@ -16,7 +16,7 @@ export interface ShellMenuEntry {
 
 export const MENU_ENTRIES: readonly ShellMenuEntry[] = [
   { label: 'Activity', icon: 'history', path: '/activity' },
-  { label: 'Archived models', icon: 'folder', path: '/archived', showsArchivedCount: true },
+  { label: 'Archived models', icon: 'folder', path: '/archive', showsArchivedCount: true },
   { label: 'AI', icon: 'ai', path: '/ai' },
   { label: 'Settings', icon: 'cog', path: '/settings' },
   { label: 'Storage and backup', icon: 'parts', pageIcon: 'drive', path: '/storage' },

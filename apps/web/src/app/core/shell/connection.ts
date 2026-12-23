@@ -1,7 +1,9 @@
 import { HttpClient, HttpContext, HttpContextToken } from '@angular/common/http';
 import { DOCUMENT } from '@angular/common';
-import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, Injector, computed, inject, signal } from '@angular/core';
 import { Subscription, timeout } from 'rxjs';
+
+import { PendingSaves } from '../saves/pending-saves';
 
 export type ConnectionState = 'online' | 'offline' | 'back';
 
@@ -13,8 +15,8 @@ export const OFFLINE_REASON_ID = 'offline-reason';
 
 const RETRY_MS = 10_000;
 
-/** Shorter than the retry, so that two silent tries stay within 30 s of the server stopping. */
-const PROBE_TIMEOUT_MS = 8_000;
+/** A status request without an answer by then counts as missed. */
+const PROBE_TIMEOUT_MS = 5_000;
 
 const BACK_ONLINE_MS = 5_000;
 
@@ -37,7 +39,15 @@ export class Connection {
 
   private readonly restoreCount = signal(0);
 
+  /** For `PendingSaves`, which uses HTTP and so can't be injected up front. */
+  private readonly injector = inject(Injector);
+
   private misses = 0;
+
+  /** Raised by every loss, so that a look-up can't end a later one. */
+  private outage = 0;
+
+  private isComingBack = false;
 
   private probe: Subscription | null = null;
 
@@ -68,13 +78,31 @@ export class Connection {
       this.loaded.set(Date.now());
     }
 
-    if (this.current() !== 'offline') {
+    // The look-ups below are answered too, which must not start this again.
+    if (this.current() !== 'offline' || this.isComingBack) {
       return;
     }
 
-    this.current.set('back');
-    this.restoreCount.update((count) => count + 1);
-    this.backTimer = setTimeout(() => this.current.set('online'), BACK_ONLINE_MS);
+    const pendingSaves = this.injector.get(PendingSaves);
+
+    if (pendingSaves.waiting() === 0) {
+      this.comeBack();
+      return;
+    }
+
+    // Changes without an answer are looked up first, so that the banner and the refresh know
+    // what became of them.
+    const outage = this.outage;
+    const lookedUp = () => {
+      this.isComingBack = false;
+
+      if (outage === this.outage) {
+        this.comeBack();
+      }
+    };
+
+    this.isComingBack = true;
+    void pendingSaves.lookUpNow().then(lookedUp, lookedUp);
   }
 
   missed(): void {
@@ -137,7 +165,18 @@ export class Connection {
     };
   }
 
+  private comeBack(): void {
+    this.current.set('back');
+    this.restoreCount.update((count) => count + 1);
+    this.backTimer = setTimeout(() => this.current.set('online'), BACK_ONLINE_MS);
+  }
+
   private goOffline(): void {
+    // Every further miss of the same loss is no new one. A loss during the look-ups is.
+    if (this.current() !== 'offline' || this.isComingBack) {
+      this.outage++;
+    }
+
     clearTimeout(this.backTimer);
     this.current.set('offline');
   }

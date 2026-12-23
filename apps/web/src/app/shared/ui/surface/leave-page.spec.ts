@@ -236,6 +236,33 @@ describe('leaving a page with changes', () => {
     expect(path()).toBe('/library');
   });
 
+  it('offers a third choice, which puts nothing back', async () => {
+    await setUpSurfaces();
+
+    const guards = TestBed.inject(UnsavedChanges);
+    const discardChanges = vi.fn();
+    const save = vi.fn(() => true);
+
+    guards.register({
+      sentence: () => 'The figures aren’t saved.',
+      lastField: () => null,
+      discard: discardChanges,
+      extraChoice: { label: 'Save figures', run: save },
+    });
+
+    const answer = guards.confirmLeaving();
+
+    await settle();
+    buttons()
+      .find((button) => button.textContent?.includes('Save figures'))!
+      .click();
+    await settle();
+
+    expect(await answer).toBe(true);
+    expect(save).toHaveBeenCalledOnce();
+    expect(discardChanges).not.toHaveBeenCalled();
+  });
+
   it('lets the browser ask when the tab closes, only with changes', async () => {
     await onSettings();
 

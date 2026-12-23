@@ -1,56 +1,35 @@
-import { Component, computed, effect, inject, untracked } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
 
-import { ApiClient } from '../api/api-client';
-import { createResource } from '../data/resource';
-import { Connection } from './connection';
+import { DemoState, DemoStrip as DemoStripKind } from '../demo/demo-state';
 
-/** A failed read is tried again: simulated data must never pass for real. */
-const RETRY_MS = 10_000;
+/** The words of board P15.10. */
+export const DEMO_STRIP_TEXTS: Readonly<Record<DemoStripKind, string>> = {
+  demo: 'Demo data. The printer shown is a simulation.',
+  'demo-marked': 'Items marked Demo are samples. The printer shown is a simulation.',
+  'own-printer': 'Sample models and spools are loaded. The printer is real.',
+  off: 'Sample models and spools are loaded. No printer is connected.',
+};
 
-/** Says that the data is made up. It can't be closed. */
+/** Says which data is made up. It can't be closed. */
 @Component({
   selector: 'app-demo-strip',
   template: `
-    @if (isDemo()) {
-      <p class="demo">Demo data. The printer shown is a simulation.</p>
+    @if (text(); as words) {
+      <p class="demo">{{ words }}</p>
     }
   `,
   host: { class: 'block' },
 })
 export class DemoStrip {
-  private readonly api = inject(ApiClient);
+  private readonly demo = inject(DemoState);
 
-  private readonly connection = inject(Connection);
+  protected readonly text = computed(() => {
+    const strip = this.demo.strip();
 
-  private readonly info = createResource({
-    params: () => ({}),
-    load: () => this.api.get('/api/v1/system/info'),
+    return strip === null ? null : DEMO_STRIP_TEXTS[strip];
   });
 
-  protected readonly isDemo = computed(() => this.info.data()?.demo === true);
-
   constructor() {
-    let restoredBefore = this.connection.restored();
-
-    effect(() => {
-      const restored = this.connection.restored();
-
-      // The server may have restarted with other data. A refresh of the same question keeps its
-      // answer when it fails, so the strip stays as long as the simulated data does.
-      if (restored !== restoredBefore) {
-        restoredBefore = restored;
-        untracked(() => this.info.reload());
-      }
-    });
-
-    effect((onCleanup) => {
-      if (this.info.problem() === null) {
-        return;
-      }
-
-      const retry = setTimeout(() => this.info.reload(), RETRY_MS);
-
-      onCleanup(() => clearTimeout(retry));
-    });
+    this.demo.watch();
   }
 }

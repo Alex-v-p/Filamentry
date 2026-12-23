@@ -18,6 +18,7 @@ import {
   ChoicesData,
   ChoicesDemo,
   CollectionDemo,
+  CollectionStepDemo,
   FiltersDemo,
   SuggestionDemo,
   WeighData,
@@ -227,6 +228,29 @@ export class SurfacesPatterns {
 
   protected openNewCollection(origin: HTMLElement, surfaces: SurfaceOpener = this.surfaces): void {
     surfaces.open(CollectionDemo, { kind: 'dialog', title: 'New collection', origin });
+  }
+
+  protected openCollectionStep(origin: HTMLElement): void {
+    this.surfaces.open(CollectionStepDemo, {
+      kind: 'dialog',
+      title: 'Add to a collection',
+      origin,
+    });
+  }
+
+  /** A closing row under the options (P12.29). */
+  protected openNoOwnSpool(origin: HTMLElement): void {
+    openPickList(this.surfaces, {
+      title: 'Spool',
+      origin,
+      state: signal(SPOOLS),
+      closing: {
+        text: 'No spool of your own fits.',
+        detail: 'The sample spools aren’t offered.',
+        actionLabel: 'Add spool',
+        run: () => this.toasts.success('Add spool chosen'),
+      },
+    });
   }
 
   /** The first try fails. */

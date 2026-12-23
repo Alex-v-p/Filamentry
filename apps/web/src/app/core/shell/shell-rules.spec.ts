@@ -1,16 +1,24 @@
 import { TestBed } from '@angular/core/testing';
 
+import { ApiProblem } from '../api/problem';
 import { UnsavedChanges } from '../../shared/ui/surface';
 import { Toasts } from '../../shared/ui/toast';
 import { SessionStore } from '../auth/session-store';
-import { alertBadge } from './alerts-bell';
+import { PendingSaves } from '../saves/pending-saves';
+import { alertBadge, alertsLabel } from './alerts-bell';
 import { jobLine } from './job-line';
 import { bannerFor } from './shell-banner';
+import { SURFACE_OPENER } from './shell-sources';
 import { SignOut } from './sign-out';
 
 describe('alertBadge', () => {
-  it('shows no number for none or unknown, and 9+ above nine', () => {
-    expect([null, 0, 1, 9, 10].map(alertBadge)).toEqual([null, null, '1', '9', '9+']);
+  it('asks when unknown, shows no number for none, and 9+ above nine', () => {
+    expect([null, 0, 1, 9, 10].map(alertBadge)).toEqual(['?', null, '1', '9', '9+']);
+  });
+
+  it('names an unknown number, and a failure that is muted', () => {
+    expect(alertsLabel(null, 0)).toBe('Alerts, number unknown');
+    expect(alertsLabel(0, 1)).toBe('Alerts, 1 failure while muted');
   });
 });
 
@@ -37,33 +45,73 @@ describe('jobLine', () => {
 describe('SignOut', () => {
   const session = { signOut: vi.fn() };
   const toasts = { error: vi.fn() };
-  const unsaved = { confirmLeaving: vi.fn() };
+  const unsaved = { sentence: vi.fn() };
+  const pendingSaves = { hasAny: vi.fn(), discardAll: vi.fn() };
+  const surfaces = { open: vi.fn() };
+
+  /** What the owner answers to the question. */
+  const answerQuestion = (signOutAnyway: true | undefined) =>
+    surfaces.open.mockReturnValue({ closed: Promise.resolve(signOutAnyway) });
 
   beforeEach(() => {
-    session.signOut.mockReset();
-    toasts.error.mockReset();
-    unsaved.confirmLeaving.mockResolvedValue(true);
+    vi.resetAllMocks();
     TestBed.configureTestingModule({
       providers: [
         { provide: SessionStore, useValue: session },
         { provide: Toasts, useValue: toasts },
         { provide: UnsavedChanges, useValue: unsaved },
+        { provide: PendingSaves, useValue: pendingSaves },
+        { provide: SURFACE_OPENER, useValue: surfaces },
       ],
     });
+    unsaved.sentence.mockReturnValue(null);
+    pendingSaves.hasAny.mockReturnValue(false);
   });
 
-  it('stays signed in when a page with changes says so', async () => {
-    unsaved.confirmLeaving.mockResolvedValue(false);
+  it('signs out without a question when nothing would be lost', async () => {
+    await TestBed.inject(SignOut).run();
+
+    expect(surfaces.open).not.toHaveBeenCalled();
+    expect(session.signOut).toHaveBeenCalled();
+  });
+
+  it('asks about changes on the page, and stays when told to', async () => {
+    unsaved.sentence.mockReturnValue('You changed a name.');
+    answerQuestion(undefined);
     await TestBed.inject(SignOut).run();
 
     expect(session.signOut).not.toHaveBeenCalled();
+    expect(pendingSaves.discardAll).not.toHaveBeenCalled();
   });
 
-  it('reports a sign-out without an answer, and tries again from the toast', async () => {
-    session.signOut.mockRejectedValue(new Error('unreachable'));
+  it('asks about saves that have not ended, and drops them after signing out anyway', async () => {
+    pendingSaves.hasAny.mockReturnValue(true);
+    answerQuestion(true);
     await TestBed.inject(SignOut).run();
 
-    expect(toasts.error).toHaveBeenCalledOnce();
+    expect(session.signOut).toHaveBeenCalled();
+    expect(pendingSaves.discardAll).toHaveBeenCalled();
+  });
+
+  it('words a refusal differently from no answer, which a server error is too', async () => {
+    const failure = (status: number, code: string) =>
+      new ApiProblem({ kind: 'problem', status, code, detail: 'Test' });
+    const signOut = TestBed.inject(SignOut);
+
+    for (const problem of [failure(429, 'too_many'), failure(500, 'internal_error')]) {
+      session.signOut.mockRejectedValueOnce(problem);
+      await signOut.run();
+    }
+
+    const [refused, unanswered] = toasts.error.mock.calls.map((call) => call[0]);
+
+    expect(refused).not.toBe(unanswered);
+    expect(unanswered).toContain('No answer');
+  });
+
+  it('tries again from the toast', async () => {
+    session.signOut.mockRejectedValue(new Error('unreachable'));
+    await TestBed.inject(SignOut).run();
 
     toasts.error.mock.calls[0][1].action.run();
     await vi.waitFor(() => expect(session.signOut).toHaveBeenCalledTimes(2));

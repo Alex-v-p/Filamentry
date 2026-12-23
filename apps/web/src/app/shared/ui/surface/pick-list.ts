@@ -20,7 +20,7 @@ import { ResourceStatus } from '../../../core/data/resource';
 import { createLoadPhase } from '../feedback/load-phase';
 import { Icon } from '../icon/icon';
 import { nextIndex, plainText } from './list-keys';
-import { PickListCreate, PickListState, PickOption } from './pick-list-types';
+import { PickListClosing, PickListCreate, PickListState, PickOption } from './pick-list-types';
 import { PickPictureView } from './pick-picture';
 
 const SEARCH_FROM_OPTIONS = 8;
@@ -67,6 +67,9 @@ export class PickList<Value> {
 
   readonly create = input<PickListCreate | null>(null);
 
+  /** A row under the list, such as why something isn't offered. */
+  readonly closing = input<PickListClosing | null>(null);
+
   /** For values that are objects. */
   readonly sameValue = input<(a: Value, b: Value) => boolean>(Object.is);
 
@@ -76,6 +79,8 @@ export class PickList<Value> {
   readonly created = output<string>();
 
   readonly retried = output<void>();
+
+  readonly closingChosen = output<void>();
 
   protected readonly id = inject(_IdGenerator).getId('pick-list-');
 
@@ -145,7 +150,7 @@ export class PickList<Value> {
       return null;
     }
 
-    return this.create()?.nothingFound(typed) ?? `Nothing found for “${typed}”`;
+    return this.create()?.nothingFound(typed) ?? `Nothing called “${typed}”`;
   });
 
   /** The row the keys work on: the current value first, and the first row after typing. */

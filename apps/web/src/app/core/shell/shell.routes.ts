@@ -46,8 +46,10 @@ export const shellRoutes: Routes = [
   destination('printer', { title: 'Printer', kind: 'main', destination: 'printer' }, () =>
     import('../../features/printer/printer.routes').then((module) => module.printerRoutes),
   ),
-  destination('alerts', { title: 'Alerts', kind: 'main', search: false, bell: false }, () =>
-    import('../../features/alerts/alerts.routes').then((module) => module.alertsRoutes),
+  destination(
+    'alerts',
+    { title: 'Alerts', kind: 'inside', up: '/', alsoUp: 'any', search: true },
+    () => import('../../features/alerts/alerts.routes').then((module) => module.alertsRoutes),
   ),
   destination('activity', inside('Activity', 'more', '/more'), () =>
     import('../../features/activity/activity.routes').then((module) => module.activityRoutes),
@@ -61,9 +63,12 @@ export const shellRoutes: Routes = [
   destination('storage', inside('Storage and backup', 'more', '/more'), () =>
     import('../../features/storage/storage.routes').then((module) => module.storageRoutes),
   ),
-  // The arrow goes to the library until the collections page exists.
-  destination('archived', inside('Archived models', 'library', '/'), () =>
-    import('../../features/archived/archived.routes').then((module) => module.archivedRoutes),
+  // ASSUMPTION(collections-page): opened directly the arrow should lead to Collections, which does
+  // not exist yet, so it leads to More.
+  destination(
+    'archive',
+    { ...inside('Archived models', 'more', '/more'), alsoUp: ['/collections'] },
+    () => import('../../features/archived/archived.routes').then((module) => module.archivedRoutes),
   ),
   destination('add', inside('Add a model', 'library', '/'), () =>
     import('../../features/add/add.routes').then((module) => module.addRoutes),

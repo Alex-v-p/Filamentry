@@ -2,6 +2,8 @@ import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
+import { PendingSaves } from '../saves/pending-saves';
+
 import { Connection } from './connection';
 import { connectionInterceptor } from './connection-interceptor';
 
@@ -71,6 +73,28 @@ describe('Connection', () => {
     expect(connection.state()).toBe('online');
   });
 
+  it('looks up changes without an answer before it says it is back', async () => {
+    const pendingSaves = TestBed.inject(PendingSaves);
+    let finish: () => void = () => {};
+
+    vi.spyOn(pendingSaves, 'waiting').mockReturnValue(1);
+    vi.spyOn(pendingSaves, 'lookUpNow').mockReturnValue(
+      new Promise<void>((resolve) => (finish = resolve)),
+    );
+    answer(502);
+    answer(502);
+    answer(200);
+    answer(200);
+
+    expect(connection.state()).toBe('offline');
+    expect(pendingSaves.lookUpNow).toHaveBeenCalledOnce();
+
+    finish();
+    await Promise.resolve();
+
+    expect(connection.state()).toBe('back');
+  });
+
   it('keeps the age of the data while nothing answers', () => {
     vi.setSystemTime(1000);
     answer(200);
@@ -86,13 +110,13 @@ describe('Connection', () => {
 
     vi.advanceTimersByTime(10_000);
     http.expectOne('/api/v1/system/info');
-    vi.advanceTimersByTime(8000);
+    vi.advanceTimersByTime(5000);
 
     expect(connection.isOffline()).toBe(false);
 
-    vi.advanceTimersByTime(2000);
+    vi.advanceTimersByTime(5000);
     http.expectOne('/api/v1/system/info');
-    vi.advanceTimersByTime(8000);
+    vi.advanceTimersByTime(5000);
 
     expect(connection.isOffline()).toBe(true);
   });

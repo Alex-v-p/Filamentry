@@ -2,6 +2,16 @@ import { DOCUMENT, DestroyRef, Injectable, inject } from '@angular/core';
 
 import type { OpenSurface } from './open-surface';
 
+/**
+ * A third button on the question, such as "Save figures" (M70). `run` resolves to true when the
+ * window or page may now go, false to stay in it.
+ */
+export interface ExtraChoice {
+  label: string;
+
+  run: () => boolean | Promise<boolean>;
+}
+
 /** Something that can hold changes nobody saved yet: a form, or a page with its own fields. */
 export interface UnsavedWork {
   /** What would be lost, as a sentence; null when nothing changed. */
@@ -12,6 +22,9 @@ export interface UnsavedWork {
 
   /** After "Discard changes": puts the loaded values back. */
   discard?: () => void;
+
+  /** For a page; a surface gives it to its frame. */
+  extraChoice?: ExtraChoice;
 
   /** The surface it is in; left out for a page. */
   surface?: OpenSurface | null;

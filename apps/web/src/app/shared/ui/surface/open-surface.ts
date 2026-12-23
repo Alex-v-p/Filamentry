@@ -1,6 +1,7 @@
 import { Signal, computed, inject, signal } from '@angular/core';
 
 import { ANSWER_LIMIT_MS } from './answer-in-time';
+import type { SurfaceStepState } from './surface-step';
 import {
   CloseGuard,
   CloseReason,
@@ -41,7 +42,15 @@ export class OpenSurface<Data = unknown, Result = unknown> implements SurfaceRef
   /** The page behind it can't be used. A full page leaves the phone tabs usable. */
   readonly isModal = computed(() => ['drawer', 'dialog', 'sheet', 'page'].includes(this.form()));
 
+  /** True while the question whether to discard shows; the frame sets it. */
+  readonly asking = signal(false);
+
+  /** The step that is open inside it, set by `createSurfaceStep`. */
+  readonly step = signal<SurfaceStepState | null>(null);
+
   private readonly guards: CloseGuard[] = [];
+
+  private afterAnswer: ((discarded: boolean) => void) | null = null;
 
   private readonly savingState = signal(false);
 
@@ -113,6 +122,29 @@ export class OpenSurface<Data = unknown, Result = unknown> implements SurfaceRef
       [...this.guards].reverse().every((guard) => guard(reason)) &&
       (this.options.canClose?.() ?? true)
     );
+  }
+
+  /**
+   * Calls back once the question is answered, with whether the changes were let go. False when
+   * nothing is being asked. A second caller takes the place of the first, which counts as kept.
+   */
+  whenAnswered(callback: (discarded: boolean) => void): boolean {
+    if (!this.asking()) {
+      return false;
+    }
+
+    this.answered(false);
+    this.afterAnswer = callback;
+
+    return true;
+  }
+
+  /** For the frame: the question was answered, or the surface went away without one. */
+  answered(discarded: boolean): void {
+    const callback = this.afterAnswer;
+
+    this.afterAnswer = null;
+    callback?.(discarded);
   }
 
   /** Adds a question before closing. Returns the function that takes it away. */
