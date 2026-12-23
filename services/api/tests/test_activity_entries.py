@@ -14,6 +14,7 @@ from filamentry.activity.contracts import (
     OWNER,
     ActivityEvent,
     ActivityOutcome,
+    ActivityTopic,
     Actor,
     ActorType,
     LinkedItem,
@@ -131,6 +132,45 @@ def test_choices_in_one_filter_widen_and_filters_narrow(
     _record(session_factory, RESERVED, TAGGED, FAILED, SIGNED_IN)
 
     assert _actions(client, **filters) == expected
+
+
+@pytest.mark.parametrize(
+    ("action", "target_type", "topic"),
+    [
+        ("models.tagged", "library", "models"),
+        ("model.added", "model", "models"),
+        ("part.added", "part", "models"),
+        ("revision.added", "revision", "models"),
+        ("import.confirmed", "import", "models"),
+        ("plate.added", "plate", "models"),
+        ("ai.proposal_accepted", "ai_proposal", "models"),
+        ("ai.run_cancelled", "ai_run", "models"),
+        ("spool.weighed", "spool", "filament"),
+        # The action says more than the target here.
+        ("slot.assigned", "printer", "filament"),
+        ("reservation.created", "spool", "plans"),
+        ("detection.finding_raised", "attempt", "alerts"),
+        ("detection.trial_created", "ai_trial", "alerts"),
+        ("reservation.restored", "planned_run", "plans"),
+        ("attempt.settled", "attempt", "prints"),
+        ("printer.monitoring_paused", "printer", "settings"),
+        ("spool_settings.updated", "spool_settings", "settings"),
+        ("folder.trusted", "watched_folder", "settings"),
+        ("ai.controls_changed", "ai_controls", "settings"),
+        ("auth.signed_in", "account", "settings"),
+    ],
+)
+def test_every_kind_in_use_is_shown_and_found_under_its_topic(
+    client: TestClient, session_factory: Factory, action: str, target_type: str, topic: str
+) -> None:
+    _record(session_factory, ActivityEvent(OWNER, action, target_type, None, "Synthetic."))
+
+    found = {
+        choice: [entry["topic"] for entry in _get(client, topic=choice)["items"]]
+        for choice in ActivityTopic
+    }
+
+    assert found == {choice: [topic] if choice == topic else [] for choice in ActivityTopic}
 
 
 def test_one_request_is_one_group_with_its_steps_in_order(

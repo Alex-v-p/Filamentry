@@ -4,7 +4,6 @@ An entry is never rewritten, so everything its sentence will ever need is stored
 change later (undone, corrected, whether undo is still possible) is worked out from newer entries.
 """
 
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -55,39 +54,15 @@ class ActivityResult(StrEnum):
 
 
 class ActivityTopic(StrEnum):
-    """What an entry is about, worked out from its ``target_type``."""
+    """What an entry is about, worked out from its action and target (``activity/topics.py``)."""
 
     MODELS = "models"
     FILAMENT = "filament"
     PLANS = "plans"
     PRINTS = "prints"
     ALERTS = "alerts"
-    # Also sign-in, storage and every kind that is not listed below.
+    # Also sign-in, storage and everything that belongs to no other topic.
     SETTINGS = "settings"
-
-
-TOPIC_KINDS: Mapping[ActivityTopic, frozenset[str]] = {
-    ActivityTopic.MODELS: frozenset(
-        {
-            "library",
-            "model",
-            "part",
-            "revision",
-            "source",
-            "tag",
-            "collection",
-            "file",
-            "import",
-            "plate",
-            "estimate",
-            "ai_proposal",
-        }
-    ),
-    ActivityTopic.FILAMENT: frozenset({"spool", "slot", "reservation"}),
-    ActivityTopic.PLANS: frozenset({"plan", "print_project", "planned_run", "schedule"}),
-    ActivityTopic.PRINTS: frozenset({"attempt", "print"}),
-    ActivityTopic.ALERTS: frozenset({"alert", "incident"}),
-}
 
 
 @dataclass(frozen=True)
@@ -111,7 +86,8 @@ class UndoRule:
 
     ``depends_on`` names the values that must still be as this entry left them, for example
     ``spool.anchor:<id>``. A later entry that lists such a name in ``ends_undo`` makes undoing
-    impossible, until that later entry is undone itself.
+    impossible, until that later entry is undone itself. Undoing and putting back change the
+    values too, without naming them again.
     """
 
     possible: bool
@@ -177,7 +153,8 @@ class UndoAvailability(StrEnum):
 class UndoState:
     """Worked out from newer entries at the moment of reading, never stored.
 
-    ``by_event_id`` is the entry that undid this one, or the newest one that stands in the way.
+    ``by_event_id`` is the entry that undid this one, or the one that stands in the way: a newer
+    value, or the undo that took away the value this entry left.
     ``reason`` is a code and only set when undoing is impossible.
     """
 

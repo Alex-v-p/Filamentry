@@ -10,19 +10,18 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity import queries, undo
 from filamentry.activity.contracts import (
-    TOPIC_KINDS,
     ActivityEntry,
     ActivityEvent,
     ActivityFilter,
     ActivityGroup,
     ActivityOutcome,
     ActivityResult,
-    ActivityTopic,
     ActorType,
     LinkedItem,
     UndoAvailability,
 )
 from filamentry.activity.models import ActivityRecord
+from filamentry.activity.topics import topic_of
 from filamentry.core.clock import utc_now
 from filamentry.core.correlation import current_correlation_id
 from filamentry.core.errors import NotFoundError
@@ -104,7 +103,7 @@ def _undo_values(session: Session, event: ActivityEvent) -> dict[str, Any]:
         }
 
     if event.ends_undo:
-        # The value goes back to what an older entry set, so that entry can be undone again.
+        # Which values it changes follows from the entry it undoes.
         raise ValueError("An undo cannot end the undo of other entries.")
 
     root, number = undo.lock_for_undo(session, event.undoes_event_id)
@@ -152,14 +151,6 @@ def require_undoable(session: Session, event_id: UUID) -> ActivityEntry:
 # --- Reading ------------------------------------------------------------------------------------
 
 
-def _topic_of(target_type: str) -> ActivityTopic:
-    for topic, kinds in TOPIC_KINDS.items():
-        if target_type in kinds:
-            return topic
-
-    return ActivityTopic.SETTINGS
-
-
 def _entries(session: Session, rows: Sequence[ActivityRecord]) -> list[ActivityEntry]:
     """The rows with what newer entries say about them."""
     if not rows:
@@ -185,7 +176,7 @@ def _entries(session: Session, rows: Sequence[ActivityRecord]) -> list[ActivityE
                 actor_type=ActorType(row.actor_type),
                 actor_name=row.actor_name,
                 action=row.action,
-                topic=_topic_of(row.target_type),
+                topic=topic_of(row.action, row.target_type),
                 target_type=row.target_type,
                 target_id=row.target_id,
                 target_label=row.target_label,

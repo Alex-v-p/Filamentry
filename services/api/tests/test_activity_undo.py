@@ -155,6 +155,67 @@ def test_an_undo_cannot_be_undone_after_the_value_changed(
     assert state(undone) == (UndoAvailability.IMPOSSIBLE, CHANGED_SINCE, newer)
 
 
+def test_of_two_undone_values_only_the_last_undo_can_be_undone(
+    record: Record, undo: Record, state: Any
+) -> None:
+    older = record(WEIGHED)
+    newer = record(WEIGHED)
+    undid_newer = undo(newer)
+    undid_older = undo(older)
+
+    # Putting the newer value back would skip the older one, which was in force before it.
+    assert state(undid_newer) == (UndoAvailability.IMPOSSIBLE, CHANGED_SINCE, undid_older)
+    assert state(undid_older)[0] == UndoAvailability.POSSIBLE
+
+    with pytest.raises(ConflictError) as refused:
+        undo(undid_newer)
+
+    assert refused.value.code == "cannot_be_undone"
+
+
+def test_values_are_put_back_in_order_and_undone_in_reverse(
+    record: Record, undo: Record, state: Any, session_factory: Factory
+) -> None:
+    older = record(WEIGHED)
+    newer = record(WEIGHED)
+    undid_newer = undo(newer)
+    put_back_older = undo(undo(older))
+
+    assert state(undid_newer)[0] == UndoAvailability.POSSIBLE
+    assert state(put_back_older)[0] == UndoAvailability.POSSIBLE
+
+    put_back_newer = undo(undid_newer)
+    in_the_way = (UndoAvailability.IMPOSSIBLE, "newer_weighing", put_back_newer)
+
+    assert state(older) == in_the_way
+    assert state(put_back_older) == in_the_way
+    assert state(put_back_newer)[0] == UndoAvailability.POSSIBLE
+
+    with session_factory() as session, pytest.raises(ConflictError) as refused:
+        service.require_undoable(session, put_back_older)
+
+    assert refused.value.code == "cannot_be_undone"
+
+    undo(put_back_newer)
+
+    assert state(put_back_older)[0] == UndoAvailability.POSSIBLE
+
+
+def test_an_older_value_put_back_stands_in_the_way_of_a_newer_undo(
+    record: Record, undo: Record, state: Any
+) -> None:
+    undid_older = undo(record(WEIGHED))
+    undid_newer = undo(record(WEIGHED))
+
+    # The value is unknown again, as each of these left it: either one can be put back first.
+    assert state(undid_older)[0] == UndoAvailability.POSSIBLE
+    assert state(undid_newer)[0] == UndoAvailability.POSSIBLE
+
+    put_back = undo(undid_older)
+
+    assert state(undid_newer) == (UndoAvailability.IMPOSSIBLE, "newer_weighing", put_back)
+
+
 def test_an_entry_that_is_no_anchor_can_be_undone_after_a_newer_one(
     record: Record, state: Any
 ) -> None:

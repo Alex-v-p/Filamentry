@@ -130,8 +130,8 @@ These records stay apart, because each can exist without the others:
 An entry is never rewritten, so it stores everything its sentence can ever need, and nothing that can change later.
 
 - **Stored:** the action code, the facts for its sentence, a readable `summary`, the linked items (kind, ID, name and spool code at that moment, and facts for the item's own history), who (`owner`, `ai`, `app` for Filamentry, `connector` for the printer), when it happened and when it was recorded, old and new values, the outcome, and `sample` for what came with the demo or the recording.
-- **Worked out on reading:** the topic, the `result` (the outcome, or `undone` or `corrected`) and the undo state: `possible`, `undone` by an entry, or `impossible` with a reason code and, when a newer entry stands in the way, that entry. `not_offered` means that nothing about undo is shown.
-- **Undo rule.** The module that records an entry says whether it can be undone and which values must stay as they are (`UndoRule.depends_on`, such as `spool.anchor:<id>`). An entry that changes such a value names it in `ends_undo` with a reason. Without a rule there is no undo.
+- **Worked out on reading:** the topic (from the action and the target, `activity/topics.py`), the `result` (the outcome, or `undone` or `corrected`) and the undo state: `possible`, `undone` by an entry, or `impossible` with a reason code and, when a newer entry stands in the way, that entry. `not_offered` means that nothing about undo is shown.
+- **Undo rule.** The module that records an entry says whether it can be undone and which values must stay as they are (`UndoRule.depends_on`, such as `spool.anchor:<id>`). An entry that changes such a value names it in `ends_undo` with a reason. An undo changes those values too, without naming them: an entry can be undone while every value it depends on is still the one it left behind. Without a rule there is no undo.
 - **Undoing** is done by the module that owns the value, and adds an entry with `undoes_event_id`. It calls `activity.service.require_undoable` first, which refuses a second undo (409 `already_undone`) and one that came too late (409 `cannot_be_undone`), and compares the present value itself. An undo can be undone; the first entry can then be undone again. A better value for an earlier entry is a correction (`corrects_event_id`), not an undo.
 - **Lists.** `GET /api/v1/activity` gives single entries, `/activity/groups` one group per request (correlation ID) with its steps, oldest first; a group matches when one step does. Repeating a filter parameter widens it, different parameters narrow.
 
@@ -146,7 +146,7 @@ An entry is never rewritten, so it stores everything its sentence can ever need,
 - **Outcome of a save.** `POST /api/v1/system/saves/{key}/outcome` (signed in, with the CSRF token) says what happened to the request with that `Idempotency-Key`: `{state, result, problem}`. The page never works it out from the thing itself.
   - `done`: saved; `result` is the stored answer. It can be empty or only an ID, so read the thing afresh.
   - `refused`: `problem` is the refusal, as in an error answer.
-  - `working`: not finished yet; ask again.
+  - `working`: not finished yet; ask again. It can also mean that the key is just being looked up by another tab or request.
   - `closed`: nothing was saved. The refusal of a request that never reached its work (invalid fields, signed out) is not kept and is also `closed`.
   - After `refused` or `closed` the key can never save anything: a late first request gets 409 `request_closed`, and trying again needs a new key.
   - Asking is not reading, it closes keys. During an upload, count the waiting time from the moment the last byte was sent; the server only knows about a request once it has all of it.

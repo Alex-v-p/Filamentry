@@ -10,24 +10,15 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import (
-    TOPIC_KINDS,
     ActivityFilter,
     ActivityResult,
-    ActivityTopic,
 )
 from filamentry.activity.models import ActivityRecord
+from filamentry.activity.topics import topic_column
 from filamentry.activity.undo import is_corrected, is_undone
 
 # Entries without a correlation ID stand alone.
 _GROUP_KEY = func.coalesce(ActivityRecord.correlation_id, cast(ActivityRecord.id, String))
-
-
-def _about(topic: ActivityTopic) -> ColumnElement[bool]:
-    if topic in TOPIC_KINDS:
-        return ActivityRecord.target_type.in_(TOPIC_KINDS[topic])
-
-    # Settings holds what no other topic claims, so a new kind is never unfindable.
-    return ActivityRecord.target_type.not_in(frozenset().union(*TOPIC_KINDS.values()))
 
 
 def _belongs_to(item_id: UUID) -> ColumnElement[bool]:
@@ -76,7 +67,7 @@ def _conditions(wanted: ActivityFilter) -> list[ColumnElement[bool]]:
         conditions.append(ActivityRecord.action.in_(wanted.actions))
 
     if wanted.topics:
-        conditions.append(or_(*(_about(topic) for topic in wanted.topics)))
+        conditions.append(topic_column().in_([topic.value for topic in wanted.topics]))
 
     if wanted.target_types:
         conditions.append(ActivityRecord.target_type.in_(wanted.target_types))
