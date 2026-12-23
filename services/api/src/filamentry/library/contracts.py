@@ -1,7 +1,7 @@
 """What other modules may know about the library."""
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
@@ -65,6 +65,7 @@ class NewModel:
     tags: tuple[str, ...] = ()
     aliases: tuple[str, ...] = ()
     collections: tuple[str, ...] = ()
+    attribution: str | None = None
 
 
 @dataclass(frozen=True)
@@ -88,6 +89,8 @@ class NewPart:
     name: str | None
     quantity: int = 1  # how many one finished model needs
     kind: PartKind = PartKind.NEEDED
+    # Needed when the model still has its one unnamed part and that part already has revisions.
+    first_part_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -140,6 +143,20 @@ class RevisionRef:
     revision_label: str
     fit: FitResult
 
+    @property
+    def is_proven(self) -> bool:
+        """Only a confirmed fit proves a revision; a successful print alone does not."""
+        return self.fit is FitResult.FIT_CONFIRMED
+
+
+@dataclass(frozen=True)
+class FitNote:
+    revision_id: UUID
+    verdict: FitResult
+    note: str | None
+    noted_on: date
+    attempt_id: UUID | None = None
+
 
 @dataclass(frozen=True)
 class PartInfo:
@@ -179,6 +196,29 @@ class PrintFact:
     simulated: bool = False
 
 
+class TagState(StrEnum):
+    MANUAL = "manual"  # typed by the owner
+    SUGGESTED = "suggested"  # proposed, not yet decided
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"  # also a removed tag; kept so that it never comes back by itself
+    LOCKED = "locked"  # the owner pinned it
+
+
+class TagAppliedBy(StrEnum):
+    """Who let a proposal become a tag."""
+
+    OWNER = "owner"
+    AUTOMATIC = "automatic"
+
+
+class LibrarySort(StrEnum):
+    RELEVANCE = "relevance"  # only meaningful with search text
+    RECENT = "recent"  # last opened first
+    ADDED = "added"
+    UPDATED = "updated"
+    NAME = "name"
+
+
 class SuggestionOrigin(StrEnum):
     AI = "ai"
     SAMPLE_AI = "sample_ai"  # canned output of the fake provider
@@ -211,6 +251,28 @@ class LibraryQuery:
     last_outcome: PrintOutcome | None = None
     favourites_only: bool = False
     include_archived: bool = False
+    creator: str | None = None
+    # The longest side of the model, in millimetres. Models of unknown size never match.
+    min_size_mm: Decimal | None = None
+    max_size_mm: Decimal | None = None
+    recent_only: bool = False  # opened at least once
+    archived_only: bool = False
+    sort: LibrarySort | None = None  # None: relevance with text, otherwise recent
+
+
+@dataclass(frozen=True)
+class ImportedPrint:
+    """History from before the app, which has no attempt. Everything unknown stays None."""
+
+    revision_id: UUID
+    outcome: PrintOutcome
+    finished_at: datetime | None = None
+    printer_name: str | None = None
+    material: str | None = None
+    colour_name: str | None = None
+    grams: Decimal | None = None
+    notes: str | None = None
+    simulated: bool = False
 
 
 @dataclass(frozen=True)

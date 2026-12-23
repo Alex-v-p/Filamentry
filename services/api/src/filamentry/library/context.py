@@ -1,0 +1,119 @@
+"""Everything the library knows about one model, as evidence for summaries and tags."""
+
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from filamentry.core.signals import Provenance
+from filamentry.library.catalogue import alias_labels, collection_names
+from filamentry.library.contracts import (
+    GeometryFacts,
+    ModelContext,
+    PartContext,
+    PartKind,
+    RevisionContext,
+)
+from filamentry.library.files import file_facts
+from filamentry.library.indexing import VISIBLE_TAG_STATES
+from filamentry.library.models import FileFacts, ModelFile, SourceLink, Tag
+from filamentry.library.prints import print_fact
+from filamentry.library.records import get_model
+from filamentry.library.standings import load_standings, revision_ref
+
+
+def _geometry(facts: FileFacts) -> GeometryFacts | None:
+    """None for a file that was never measured."""
+    if (
+        facts.size_x is None
+        or facts.size_y is None
+        or facts.size_z is None
+        or facts.triangle_count is None
+    ):
+        return None
+
+    return GeometryFacts(
+        size_x=facts.size_x,
+        size_y=facts.size_y,
+        size_z=facts.size_z,
+        unit=facts.unit,
+        unit_provenance=Provenance(facts.unit_provenance) if facts.unit_provenance else None,
+        triangle_count=facts.triangle_count,
+        component_count=facts.component_count,
+    )
+
+
+def model_context(session: Session, model_id: UUID) -> ModelContext:
+    model = get_model(session, model_id)
+    references = session.scalars(
+        select(ModelFile)
+        .where(ModelFile.model_id == model.id)
+        .order_by(ModelFile.created_at, ModelFile.id)
+    ).all()
+    facts = file_facts(session, [reference.stored_file_id for reference in references])
+    parts = []
+
+    for standing in load_standings(session, [model.id]).get(model.id, []):
+        revisions = []
+
+        for item in standing.revisions:
+            if item.revision.archived_at is not None:
+                continue
+
+            own = [ref for ref in references if ref.revision_id == item.revision.id]
+            measured = [
+                geometry
+                for ref in own
+                if ref.stored_file_id in facts
+                and (geometry := _geometry(facts[ref.stored_file_id])) is not None
+            ]
+            revisions.append(
+                RevisionContext(
+                    ref=revision_ref(model, standing.part, item.revision),
+                    notes=item.revision.notes,
+                    file_names=tuple(ref.display_name for ref in own),
+                    geometry=tuple(measured),
+                    prints=tuple(
+                        print_fact(record)
+                        for record in item.prints
+                        if record.attempt_id is not None
+                    ),
+                )
+            )
+
+        parts.append(
+            PartContext(
+                part_id=standing.part.id,
+                name=standing.part.name,
+                quantity=standing.part.quantity,
+                kind=PartKind(standing.part.kind),
+                revisions=tuple(revisions),
+            )
+        )
+
+    tags = session.scalars(
+        select(Tag.label)
+        .where(Tag.model_id == model.id, Tag.state.in_(VISIBLE_TAG_STATES))
+        .order_by(Tag.key)
+    ).all()
+    source_url = session.scalar(
+        select(SourceLink.url)
+        .where(SourceLink.model_id == model.id)
+        .order_by(SourceLink.created_at, SourceLink.id)
+        .limit(1)
+    )
+
+    return ModelContext(
+        model_id=model.id,
+        name=model.name,
+        description=model.description,
+        creator=model.creator,
+        origin=model.origin,
+        source_url=source_url,
+        licence=model.licence,
+        notes=model.notes,
+        tags=tuple(tags),
+        aliases=tuple(alias_labels(session, model.id)),
+        collections=tuple(collection_names(session, model.id)),
+        parts=tuple(parts),
+    )
