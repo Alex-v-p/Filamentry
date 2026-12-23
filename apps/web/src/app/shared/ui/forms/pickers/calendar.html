@@ -1,0 +1,67 @@
+<div class="mb-2 flex items-center justify-between gap-3">
+  <button
+    appButton
+    icon
+    small
+    kind="quiet"
+    [attr.aria-label]="previousTitle()"
+    (click)="showMonth(-1)"
+  >
+    <app-icon name="left" />
+  </button>
+
+  <span class="b" aria-live="polite">{{ title() }}</span>
+
+  <button appButton icon small kind="quiet" [attr.aria-label]="nextTitle()" (click)="showMonth(1)">
+    <app-icon name="right" />
+  </button>
+</div>
+
+<div role="grid" [attr.aria-label]="title()" (keydown)="move($event)">
+  <div class="week-grid" role="row">
+    @for (name of weekdays; track name.short) {
+      <span class="s m text-center leading-7!" role="columnheader" [attr.aria-label]="name.name">
+        {{ name.short }}
+      </span>
+    }
+  </div>
+
+  @for (week of weeks(); track $index) {
+    <div class="week-grid" role="row">
+      @for (day of week; track $index) {
+        <div class="cell" role="gridcell" [attr.aria-selected]="day?.isSelected ?? null">
+          @if (day) {
+            <button
+              #dayButton
+              type="button"
+              class="grid size-full place-items-center"
+              [class]="
+                day.isSelected
+                  ? 'rounded-m bg-ink text-ground'
+                  : day.isBetween
+                    ? 'bg-selected'
+                    : 'rounded-m hover:bg-hover'
+              "
+              [class.font-bold]="day.isSelected || day.isToday"
+              [class.font-medium]="!day.isSelected && !day.isToday"
+              [class.text-ink-2]="!day.isAllowed"
+              [class.line-through]="!day.isAllowed"
+              [class.cursor-not-allowed]="!day.isAllowed"
+              [tabIndex]="day.day === current() ? 0 : -1"
+              [attr.aria-label]="day.label"
+              [attr.aria-current]="day.isToday ? 'date' : null"
+              [attr.aria-disabled]="day.isAllowed ? null : true"
+              (click)="pick(day)"
+            >
+              <span
+                [class]="day.isToday && !day.isSelected ? 'border-b-2 border-ink leading-5' : ''"
+              >
+                {{ day.date }}
+              </span>
+            </button>
+          }
+        </div>
+      }
+    </div>
+  }
+</div>

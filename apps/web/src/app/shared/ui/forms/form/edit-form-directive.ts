@@ -1,0 +1,148 @@
+import {
+  Directive,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
+
+import { FORM_CHECKS, FormChecks } from '../fields/field-base';
+import { AnyEditForm } from './edit-form-types';
+
+const MOST_FIELDS_WITHOUT_SUMMARY = 6;
+
+/** What "Keep editing" goes back to: the fields, not the buttons and messages between them. */
+const FIELD_CONTROLS =
+  'input, textarea, [role=radio], [role=switch], [aria-haspopup], [aria-pressed]';
+
+/** Inputs where Enter has its own meaning. */
+const NOT_ONE_LINE = new Set(['checkbox', 'radio', 'button', 'submit', 'file']);
+
+/**
+ * Ties a `<form>` to its `EditForm`: Enter saves in a one-line field, Ctrl or Cmd with Enter in a
+ * text area. After saving with mistakes the focus goes to the first wrong field, or to the list on
+ * top (`<app-mistake-summary>`) when the form is long.
+ */
+@Directive({
+  selector: 'form[appEditForm]',
+  exportAs: 'appEditForm',
+  providers: [{ provide: FORM_CHECKS, useExisting: EditFormDirective }],
+  host: {
+    novalidate: '',
+    '(submit)': 'onSubmit($event)',
+    '(keydown)': 'onKey($event)',
+    '(focusin)': 'onFocusIn($event)',
+  },
+})
+export class EditFormDirective implements FormChecks {
+  readonly form = input.required<AnyEditForm>({ alias: 'appEditForm' });
+
+  /** The Save button can't be used now, so Enter doesn't save either. */
+  readonly saveUnavailable = input(false);
+
+  readonly attempts = computed(() => this.form().attempts());
+
+  readonly locked = computed(() => this.form().saving());
+
+  /** The last save found mistakes in a long form. */
+  readonly needsSummary = signal(false);
+
+  private readonly element = inject<ElementRef<HTMLFormElement>>(ElementRef).nativeElement;
+
+  private readonly injector = inject(Injector);
+
+  private summary: HTMLElement | null = null;
+
+  constructor() {
+    let hadQuestion = false;
+
+    effect(() => {
+      const hasQuestion = this.form().question() !== null;
+
+      if (hadQuestion && !hasQuestion) {
+        afterNextRender(() => this.restoreFocus(), { injector: this.injector });
+      }
+
+      hadQuestion = hasQuestion;
+    });
+  }
+
+  registerSummary(element: HTMLElement | null): void {
+    this.summary = element;
+  }
+
+  async save(): Promise<void> {
+    if (this.saveUnavailable()) {
+      return;
+    }
+
+    const outcome = await this.form().save();
+
+    if (outcome === 'busy') {
+      return;
+    }
+
+    this.needsSummary.set(outcome === 'invalid' && this.isLong());
+
+    if (outcome === 'invalid') {
+      afterNextRender(() => this.focusMistakes(), { injector: this.injector });
+    }
+  }
+
+  protected onSubmit(event: Event): void {
+    event.preventDefault();
+    void this.save();
+  }
+
+  protected onKey(event: KeyboardEvent): void {
+    // Enter also ends the composing of a character on some keyboards.
+    if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing) {
+      return;
+    }
+
+    const { target } = event;
+    const isOneLine = target instanceof HTMLInputElement && !NOT_ONE_LINE.has(target.type);
+    const isTextAreaSave =
+      target instanceof HTMLTextAreaElement && (event.ctrlKey || event.metaKey);
+
+    if (isOneLine || isTextAreaSave) {
+      // The browser would only save by itself when a submit button is inside the form.
+      event.preventDefault();
+      void this.save();
+    }
+  }
+
+  protected onFocusIn(event: FocusEvent): void {
+    const target = event.target as HTMLElement;
+
+    if (target.matches(FIELD_CONTROLS)) {
+      this.form().rememberField(target);
+    }
+  }
+
+  private isLong(): boolean {
+    const isLongerThanWindow = this.element.offsetHeight > window.innerHeight;
+
+    return this.form().fieldCount > MOST_FIELDS_WITHOUT_SUMMARY || isLongerThanWindow;
+  }
+
+  /** The buttons of a question about a newer version are gone, and the focus with them. */
+  private restoreFocus(): void {
+    if (document.activeElement === document.body) {
+      this.form().focusLastField();
+    }
+  }
+
+  private focusMistakes(): void {
+    if (this.needsSummary() && this.summary) {
+      this.summary.focus();
+      return;
+    }
+
+    this.form().mistakes()[0]?.focus();
+  }
+}
