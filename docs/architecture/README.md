@@ -39,6 +39,8 @@ infra/                         reverse proxy and database helpers
 - Every meaningful change writes its activity event in the same transaction. Consequential requests carry an idempotency key.
 - Original files are stored by content hash and never modified. A module that uses stored bytes outside the library (a print photo) holds them with `library.service.hold_file`; whatever removes unused originals leaves those alone. Derived files live in a separate volume and can be rebuilt.
 - AI uses an OpenAI-compatible endpoint chosen in configuration, or the fake provider. There is no fallback between them.
+- Alerts are grouped by a key that names the problem, with at most one open incident per key. A print's end or possible failure stays one incident per print; an outage, temperature or "needs you" alert that returns within `FILAMENTRY_ALERTS_REOPEN_S` (10 minutes) reopens the same one.
+- An alert closes when the problem is seen to end (outages and temperature only after a period of good data), when the owner closes it, or when monitoring is paused. What the owner closed stays closed, except a planned visit that gets a new forecast.
 - The CC2 provider is off by default and labelled unverified until the owner has tested it on the real printer.
 
 ## Module layout
