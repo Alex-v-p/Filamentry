@@ -4,7 +4,14 @@ import { Observable, defer, firstValueFrom } from 'rxjs';
 import { ApiProblem } from '../api/problem';
 import { withAnswerLimit } from './answer-limit';
 import { SaveOutcome } from './save-outcomes';
-import { REQUEST_CLOSED, lookedUpRefusal, neverArrived, provenRefusal } from './save-rules';
+import {
+  KEY_REUSED,
+  REQUEST_CLOSED,
+  alreadySaved,
+  lookedUpRefusal,
+  neverArrived,
+  provenRefusal,
+} from './save-rules';
 
 export interface SaveOptions<Saved> {
   /** One key for one request with one set of values; never for anything else. */
@@ -24,6 +31,9 @@ export interface SaveOptions<Saved> {
 
   /** An earlier try got no answer, so this one starts with the look-up. */
   startsUnanswered?: boolean;
+
+  /** It was refused before the page was loaded again. */
+  startsRefused?: ApiProblem;
 }
 
 /**
@@ -68,6 +78,9 @@ export class TrackedSave<Saved> {
 
   private request: SaveOptions<Saved>['send'];
 
+  /** Another tab, copied from this one, sent other values with this key. */
+  private hasOtherValues = false;
+
   private readonly gotNoAnswer = signal(false);
 
   private readonly end = signal<SaveEnd<Saved> | null>(null);
@@ -81,7 +94,7 @@ export class TrackedSave<Saved> {
   private lookingUp: Promise<void> | null = null;
 
   constructor(
-    private readonly options: SaveOptions<Saved>,
+    private options: SaveOptions<Saved>,
     private readonly watcher: SaveWatcher,
   ) {
     this.key = options.key;
@@ -91,6 +104,8 @@ export class TrackedSave<Saved> {
 
     if (options.startsUnanswered) {
       this.noAnswer();
+    } else if (options.startsRefused) {
+      this.finish({ kind: 'refused', problem: options.startsRefused });
     }
   }
 
@@ -137,6 +152,12 @@ export class TrackedSave<Saved> {
   /** Its values can't be kept, because there is a password in them. From now on it only looks up. */
   dropRequest(): void {
     this.request = null;
+  }
+
+  /** After a reload only the key was left. The form that opens again knows the rest. */
+  equip(options: Pick<SaveOptions<Saved>, 'send' | 'hasOwnLimit' | 'readSaved'>): void {
+    this.options = { ...this.options, ...options };
+    this.request = options.send;
   }
 
   /** The person chose to lose it: no look-ups and no result any more. */
@@ -193,6 +214,10 @@ export class TrackedSave<Saved> {
         return { kind: 'closed', problem: neverArrived() };
       }
 
+      if (isFirstTry && problem.code === KEY_REUSED) {
+        this.hasOtherValues = true;
+      }
+
       const refusal = provenRefusal(problem, isFirstTry);
 
       return refusal && { kind: 'refused', problem: refusal };
@@ -218,6 +243,11 @@ export class TrackedSave<Saved> {
   }
 
   private async endOf({ state, result, problem }: SaveOutcome): Promise<SaveEnd<Saved> | null> {
+    if (this.hasOtherValues && state !== 'working') {
+      // What the server knows is about the values of the other tab.
+      return { kind: 'closed', problem: state === 'done' ? alreadySaved() : neverArrived() };
+    }
+
     switch (state) {
       case 'done':
         return this.readDone(result);

@@ -1,3 +1,8 @@
+import {
+  EnvironmentInjector,
+  createEnvironmentInjector,
+  runInInjectionContext,
+} from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { validate } from '@angular/forms/signals';
 import { NEVER, Observable, of, throwError } from 'rxjs';
@@ -97,8 +102,13 @@ const noNotesWithSleeve: EditFormOptions<Values, Server>['rules'] = (path) =>
 function setup(overrides: Partial<EditFormOptions<Values, Server>> = {}) {
   const server = createServer();
   const events: string[] = [];
-  const open = (record: Server = server.record) =>
-    TestBed.runInInjectionContext(() =>
+  const pages: EnvironmentInjector[] = [];
+  const open = (record: Server = server.record) => {
+    const page = createEnvironmentInjector([], TestBed.inject(EnvironmentInjector));
+
+    pages.push(page);
+
+    return runInInjectionContext(page, () =>
       createEditForm<Values, Server>({
         id: 'edit-model-1',
         subject: 'Black E',
@@ -125,6 +135,7 @@ function setup(overrides: Partial<EditFormOptions<Values, Server>> = {}) {
         ...overrides,
       }),
     );
+  };
   const form = open();
 
   return {
@@ -132,6 +143,9 @@ function setup(overrides: Partial<EditFormOptions<Values, Server>> = {}) {
     events,
     form,
     open,
+
+    /** As when the sign-in page takes the place of the page. */
+    leavePage: () => pages.splice(0).forEach((page) => page.destroy()),
     type: (values: Partial<Values>) => {
       for (const [key, value] of Object.entries(values)) {
         form.fields[key as 'name']().value.set(value as string);
@@ -789,7 +803,7 @@ describe('createEditForm', () => {
     });
 
     it('keeps the answer whose save found a mistake, without passwords', async () => {
-      const { form, server, type, open } = setup({ rules: noNotesWithSleeve });
+      const { form, server, type, open, leavePage } = setup({ rules: noNotesWithSleeve });
 
       type({ name: 'Mine', password: 'typed by the owner' });
       server.changeElsewhere({ name: 'Sleeve', notes: 'Theirs', password: 'from elsewhere' });
@@ -801,6 +815,7 @@ describe('createEditForm', () => {
       expect(JSON.stringify({ ...sessionStorage })).toContain('Mine');
       expect(JSON.stringify({ ...sessionStorage })).not.toContain('typed by the owner');
       expect(JSON.stringify({ ...sessionStorage })).not.toContain('from elsewhere');
+      leavePage();
       session.set('signed_in');
 
       const again = open();

@@ -458,7 +458,7 @@ describe('an edit form without an answer', () => {
   describe('and the session ends', () => {
     it('keeps the key with the draft when a first try needs the sign-in', async () => {
       const { server, session, open, type } = setup();
-      const { form } = open();
+      const { form, close } = open();
 
       type(form, { name: 'Black E' });
       server.next = [apiProblem('not_signed_in', 401)];
@@ -467,9 +467,12 @@ describe('an edit form without an answer', () => {
 
       session.set('signed_out');
       TestBed.tick();
+      close();
       session.set('signed_in');
 
       const again = open().form;
+
+      await vi.advanceTimersByTimeAsync(0);
 
       expect(await again.save()).toBe('saved');
       expect(server.requests[1].idempotencyKey).toBe(server.requests[0].idempotencyKey);
@@ -477,35 +480,40 @@ describe('an edit form without an answer', () => {
 
     it('gives other values another key after that sign-in', async () => {
       const { server, session, open, type } = setup();
-      const { form } = open();
+      const { form, close } = open();
 
       type(form, { name: 'Black E' });
       server.next = [apiProblem('not_signed_in', 401)];
       await form.save();
       session.set('signed_out');
       TestBed.tick();
+      close();
       session.set('signed_in');
 
       const again = open().form;
+
+      await vi.advanceTimersByTimeAsync(0);
 
       type(again, { name: 'Black F' });
       await again.save();
       expect(server.requests[1].idempotencyKey).not.toBe(server.requests[0].idempotencyKey);
     });
 
-    it('goes on from the draft with the same key, also after the page was loaded again', async () => {
+    it('goes on with the same key after signing in again', async () => {
       const { server, session, events, open, type, reach } = setup();
-      const { form } = open();
+      const { form, close } = open();
 
       type(form, { name: 'Black E' });
       server.next = ['lost', NO_CONNECTION];
       await form.save();
       session.set('signed_out');
       TestBed.tick();
+      close();
       session.set('signed_in');
 
-      // The first form was never closed here, so only the draft can know.
       const again = open().form;
+
+      await vi.advanceTimersByTimeAsync(0);
 
       expect(again.noAnswer()).toBe(true);
       expect(await again.save()).toBe('no_answer');

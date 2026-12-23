@@ -9,6 +9,7 @@ import {
   changedOnce,
   isStale,
   keepsChanging,
+  keyAfter,
   needsSignIn,
 } from '../../../../core/saves/save-rules';
 import { SaveEnd, TrackedSave } from '../../../../core/saves/tracked-save';
@@ -20,7 +21,6 @@ import {
   SaveOutcome,
   SaveRequest,
 } from './edit-form-types';
-import { DraftSave, draftSaveOf } from './form-drafts';
 import { isSame, keysOf } from './merge';
 
 export interface SaveAttempt<Model> extends LoadedRecord<Model> {
@@ -38,10 +38,9 @@ export interface OpenSave<Model, Saved> {
   save: TrackedSave<Saved>;
 }
 
-/** An attempt that the server refused only because the session had ended. */
-export interface UnsentSave<Model> {
-  attempt: SaveAttempt<Model>;
-  key: string;
+/** An attempt that ended without a save. */
+export interface RefusedSave<Model, Saved> extends OpenSave<Model, Saved> {
+  problem: ApiProblem;
 }
 
 export type SaveResult<Model, Saved> =
@@ -91,7 +90,9 @@ export class SaveRun<Model extends object, Saved> {
 
   private readonly isSaving = signal(false);
 
-  private readonly refusedForSignIn = signal<UnsentSave<Model> | null>(null);
+  private readonly lastRefused = signal<RefusedSave<Model, Saved> | null>(null);
+
+  private endedKey: string | null = null;
 
   /** The answer to the current save, worked out once, whoever finds it. */
   private settled: Promise<SaveOutcome> = Promise.resolve('busy');
@@ -104,6 +105,12 @@ export class SaveRun<Model extends object, Saved> {
 
   /** To notice that everything was discarded since the form opened. */
   private readonly discardsBefore = signal(0);
+
+  /** Its result isn't known, or not worked out yet. */
+  readonly open = this.current.asReadonly();
+
+  /** The last save, when it ended without being saved. */
+  readonly refused = this.lastRefused.asReadonly();
 
   /** Somebody waits for the answer. */
   readonly saving = this.isSaving.asReadonly();
@@ -159,26 +166,19 @@ export class SaveRun<Model extends object, Saved> {
     this.settled = open.save.ended.then((end) => this.settle(open, end, mayRepeat));
   }
 
-  /** Goes on with a save that was kept as text, during a sign-in. */
-  restore({ attempt, key }: UnsentSave<Model>, isUnanswered: boolean, canRepeat: boolean): void {
-    if (isUnanswered) {
-      this.resume({ attempt, save: this.track(attempt, key, canRepeat, true) });
-    } else if (canRepeat) {
-      this.waitForSignIn({ attempt, key });
-    }
+  /** The same after the page was loaded again: the save only knows its key. */
+  resumeAfterReload(open: OpenSave<Model, Saved>, canRepeat: boolean): void {
+    open.save.equip(this.requestFor(open.attempt, canRepeat));
+    this.resume(open);
   }
 
-  /** The key goes with the draft, so that a try after signing in is still the same save. */
-  draft(): DraftSave<Model> | undefined {
-    const { fields } = this.options;
-    const open = this.current();
-    const unsent = this.refusedForSignIn();
+  get lastEndedKey(): string | null {
+    return this.endedKey;
+  }
 
-    if (open && !this.isForgotten()) {
-      return draftSaveOf(fields, { attempt: open.attempt, key: open.save.key }, true);
-    }
-
-    return unsent ? draftSaveOf(fields, unsent, false) : undefined;
+  /** The key that ended last, from before the form closed. */
+  goOnAfter(endedKey: string | null): void {
+    this.endedKey = endedKey;
   }
 
   /** The form closes, and its save goes on without it; or the save was forgotten. */
@@ -195,14 +195,16 @@ export class SaveRun<Model extends object, Saved> {
   /** The next save is about something else, or starts from a record that was just read. */
   startOver(): void {
     this.key.reset();
-    this.refusedForSignIn.set(null);
+    this.endedKey = null;
+    this.lastRefused.set(null);
   }
 
   private start(attempt: SaveAttempt<Model>): Promise<SaveOutcome> {
-    const key = this.key.keyFor(this.requestOf(attempt));
-    const open = { attempt, save: this.track(attempt, key, true, false) };
+    const key = this.nextKey(attempt);
+    const save = this.pending.start<Saved>({ key, ...this.requestFor(attempt, true) });
+    const open = { attempt, save };
 
-    this.refusedForSignIn.set(null);
+    this.lastRefused.set(null);
     this.resume(open);
 
     return this.send(open);
@@ -251,8 +253,11 @@ export class SaveRun<Model extends object, Saved> {
 
     const { problem } = end;
 
+    this.endedKey = save.key;
+    this.lastRefused.set({ ...open, problem });
+
     if (needsSignIn(problem)) {
-      this.waitForSignIn({ attempt, key: save.key });
+      this.waitForSignIn(open);
     }
 
     const { readCurrent, neverCombines } = this.options;
@@ -325,28 +330,36 @@ export class SaveRun<Model extends object, Saved> {
     return this.events.ended(result, isLate);
   }
 
-  /** Nothing was stored. The same values keep their key; other values get a new one. */
-  private waitForSignIn(unsent: UnsentSave<Model>): void {
-    this.key.restore(unsent.key, this.requestOf(unsent.attempt));
-    this.refusedForSignIn.set(unsent);
+  /** The server didn't look at it. The same values keep their key; other values get the next one. */
+  private waitForSignIn({ attempt, save }: OpenSave<Model, Saved>): void {
+    this.key.restore(save.key, this.requestOf(attempt));
   }
 
-  private track(
-    attempt: SaveAttempt<Model>,
-    key: string,
-    canRepeat: boolean,
-    startsUnanswered: boolean,
-  ): TrackedSave<Saved> {
+  /** After a key that ended the next one follows from it: a copy of this tab gets the same. */
+  private nextKey(attempt: SaveAttempt<Model>): string {
+    const request = this.requestOf(attempt);
+    const key = this.key.keyFor(request);
+
+    if (this.endedKey === null || key === this.endedKey) {
+      return key;
+    }
+
+    const next = keyAfter(this.endedKey);
+
+    this.key.restore(next, request);
+
+    return next;
+  }
+
+  private requestFor(attempt: SaveAttempt<Model>, canRepeat: boolean) {
     const { send, hasOwnLimit, readStored } = this.options;
     const request = this.requestOf(attempt);
 
-    return this.pending.start<Saved>({
-      key,
-      send: canRepeat ? (idempotencyKey) => send({ ...request, idempotencyKey }) : null,
+    return {
+      send: canRepeat ? (idempotencyKey: string) => send({ ...request, idempotencyKey }) : null,
       hasOwnLimit,
       readSaved: readStored,
-      startsUnanswered,
-    });
+    };
   }
 
   private requestOf({

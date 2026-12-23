@@ -73,6 +73,11 @@ export class FormsPatternsForms {
 
   protected readonly neverArrived = { problem: signal(neverArrived()), noAnswer: signal(false) };
 
+  protected readonly withoutFile = {
+    ...this.neverArrived,
+    fillInAgain: signal('Choose the file again'),
+  };
+
   protected readonly unknownReason = {
     problem: signal(lookedUpRefusal(null)),
     noAnswer: signal(false),

@@ -11,9 +11,12 @@ import {
 
 import { LocalTimePipe } from '../../../../core/format/pipes';
 import {
+  ALREADY_SAVED,
   CHANGED_ONCE,
   KEEPS_CHANGING,
   NEVER_ARRIVED,
+  STILL_HERE,
+  TRY_AGAIN_STILL_HERE,
   hasKnownReason,
 } from '../../../../core/saves/save-rules';
 import { TechnicalDetails, TechnicalFacts, technicalFacts } from '../../feedback/technical-details';
@@ -109,7 +112,7 @@ export class MistakeSummary {
         <app-icon name="warn" />
 
         <div class="grow">
-          <p class="b">{{ what() }} isn’t saved</p>
+          <p class="b">{{ titleText() }}</p>
           <p class="s">{{ whyText() }}</p>
 
           @if (facts(); as facts) {
@@ -124,7 +127,7 @@ export class MistakeSummary {
   `,
 })
 export class SaveProblem {
-  readonly form = input.required<Pick<AnyEditForm, 'problem' | 'noAnswer'>>();
+  readonly form = input.required<Pick<AnyEditForm, 'problem' | 'noAnswer' | 'fillInAgain'>>();
 
   /** "The spool" */
   readonly what = input.required<string>();
@@ -132,17 +135,27 @@ export class SaveProblem {
   /** The form adds something new: "Trying again can’t add it twice." */
   readonly adds = input(false, { transform: booleanAttribute });
 
+  protected readonly titleText = computed(() => {
+    if (this.form().problem()?.code !== ALREADY_SAVED) {
+      return `${this.what()} isn’t saved`;
+    }
+
+    return `${this.what()} was already ${this.adds() ? 'added' : 'saved'}`;
+  });
+
   protected readonly whyText = computed(() => {
     const problem = this.form().problem();
+    const fillInAgain = this.form().fillInAgain?.() ?? null;
+    const whatStays = fillInAgain && `${fillInAgain}, the rest is still here.`;
 
     switch (problem?.code) {
       case NEVER_ARRIVED:
-        return 'Something went wrong. Try again, what you typed is still here.';
+        return `Something went wrong. ${whatStays ?? TRY_AGAIN_STILL_HERE}`;
       case CHANGED_ONCE:
       case KEEPS_CHANGING:
-        return problem.detail;
+        return problem.detail.replace(TRY_AGAIN_STILL_HERE, whatStays ?? TRY_AGAIN_STILL_HERE);
       default:
-        return `${problem?.detail} What you typed is still here.`;
+        return `${problem?.detail} ${whatStays ?? STILL_HERE}`;
     }
   });
 

@@ -138,6 +138,8 @@ export class FormsPatternsLive {
       saved: () => undefined,
     },
     readSaved: (saved) => saved,
+    // The pretend server forgets everything at a reload.
+    keepsNothing: true,
   });
 
   protected readonly unchanged = computed(() => !this.form.changed());
