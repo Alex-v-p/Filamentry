@@ -7,13 +7,12 @@ from pathlib import PurePosixPath
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.activity.contracts import Actor
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import InvalidInputError
 from filamentry.core.ids import new_id
 from filamentry.core.jobs import enqueue
-from filamentry.imports import watched
+from filamentry.imports import history, history_text, undo_values, watched
 from filamentry.imports.models import WatchedFile
 from filamentry.imports.values import file_stem, normalised_name
 from filamentry.imports.watched_files import FileState
@@ -67,6 +66,7 @@ def accept_preview(session: Session, actor: Actor, groups: Sequence[Group] | Non
         for row in session.scalars(select(WatchedFile).where(WatchedFile.path.in_(paths)))
     }
     accepted = 0
+    accepted_groups: dict[str, str] = {}
 
     for group in chosen:
         group_key = str(new_id())
@@ -81,20 +81,24 @@ def accept_preview(session: Session, actor: Actor, groups: Sequence[Group] | Non
             row.state = FileState.ACCEPTED
             row.group_key = group_key
             row.group_name = group.name.strip()
+            accepted_groups[group_key] = row.group_name
             accepted += 1
 
     if accepted:
         folder.preview_accepted_at = folder.preview_accepted_at or utc_now()
         request_scan(session)
-        activity.record(
+        words = history_text.models_accepted(list(accepted_groups.values()))
+        history.log(
             session,
-            ActivityEvent(
-                actor=actor,
-                action="folder.accepted",
-                target_type="watched_folder",
-                target_id=None,
-                summary=f"Accepted {accepted} files from the watched folder",
-            ),
+            actor,
+            "folder.accepted",
+            words.sentence,
+            words.detail,
+            target_type="library",
+            # The key finds the models once the files are copied.
+            facts={"groups": accepted_groups, "files": accepted},
+            changed_values=[undo_values.folder_group(key) for key in accepted_groups],
+            can_undo=True,
         )
 
     return accepted
@@ -109,13 +113,12 @@ def trust_root(session: Session, actor: Actor) -> None:
 
     folder.root_identity = None
     request_scan(session)
-    activity.record(
+    words = history_text.folder_confirmed(watched.folder_name())
+    history.log(
         session,
-        ActivityEvent(
-            actor=actor,
-            action="folder.trusted",
-            target_type="watched_folder",
-            target_id=None,
-            summary="Confirmed the watched folder after it changed",
-        ),
+        actor,
+        "folder.trusted",
+        words.sentence,
+        words.detail,
+        target_type="watched_folder",
     )

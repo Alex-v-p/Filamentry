@@ -7,10 +7,9 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.activity.contracts import Actor
 from filamentry.core.errors import InvalidInputError
-from filamentry.imports import parts, plates, slice_contents
+from filamentry.imports import history_changes, parts, plates, slice_contents
 from filamentry.imports.grouping import ObjectGroup, PartChange, name_key
 from filamentry.imports.known_parts import linked_objects
 from filamentry.imports.models import ProjectObject, SlicerProject
@@ -553,16 +552,7 @@ def link_project(
 ) -> None:
     """Linking objects later, for what a first confirmation left unassigned."""
     lock_questions(session, project.model_id)
+    before = history_changes.state_of(session, project.model_id)
     linked = apply_choices(session, actor, project, choices)
     settle_others(session, project, linked)
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=actor,
-            action="parts.linked",
-            target_type="model",
-            target_id=project.model_id,
-            target_label=project.display_name,
-            summary=f"Linked objects of “{project.display_name}” to parts",
-        ),
-    )
+    history_changes.record_parts_answer(session, actor, project, before)

@@ -7,11 +7,10 @@ from uuid import UUID
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
-from filamentry.activity import service as activity
-from filamentry.activity.contracts import APP, ActivityEvent, Actor
+from filamentry.activity.contracts import APP, OWNER, Actor
 from filamentry.core.errors import NotFoundError
 from filamentry.core.signals import Provenance
-from filamentry.imports import parts, plates
+from filamentry.imports import history_changes, parts, plates
 from filamentry.imports.contracts import ImportStatus, PlateContent
 from filamentry.imports.grouping import ObjectGroup, group_objects
 from filamentry.imports.known_parts import match_existing
@@ -58,6 +57,14 @@ class QuestionKind(StrEnum):
     PARTS = "parts"  # which parts do these objects make?
 
 
+def handed_in_by(record: ImportRecord) -> Actor:
+    """Who adds what a file holds: the owner, also when the worker reads the file later.
+
+    Only a file that the app found in the watched folder, and that nobody chose, is the app's.
+    """
+    return OWNER if record.source == "upload" or record.grouped else APP
+
+
 def revision_ref(session: Session, revision_id: UUID) -> RevisionRef:
     ref = library.revision_refs(session, [revision_id]).get(revision_id)
 
@@ -94,9 +101,11 @@ def attach(
         _keep_links(session, project.id, links)
 
     derived_plate_ids = _plates_known_by_objects(session, project) if project else set()
-    revision_id = _file_revision(session, model_id, project, rules, links)
+    revision_id = _file_revision(session, actor, model_id, project, rules, links)
 
-    model_file_id = attach_reference(session, record, model_id, revision_id, actor)
+    model_file_id = attach_reference(
+        session, record, model_id, revision_id, actor, is_new_model=rules.is_new_model
+    )
     _record_geometry(session, record, parsed)
 
     if project is None:
@@ -173,6 +182,7 @@ def _moved(session: Session, revision_id: UUID | None, rules: LinkRules) -> UUID
 
 def _file_revision(
     session: Session,
+    actor: Actor,
     model_id: UUID,
     project: SlicerProject | None,
     rules: LinkRules,
@@ -197,7 +207,7 @@ def _file_revision(
     if project is not None:
         return project.revision_id
 
-    return parts.single_part_revision(session, APP, model_id)
+    return parts.single_part_revision(session, actor, model_id)
 
 
 def _note_parts_not_in_file(
@@ -333,11 +343,12 @@ def attach_to_new_model(
 ) -> None:
     title = parsed.metadata.get("title", "").strip() if parsed else ""
     name = record.new_model_name or title or file_stem(record.file_name)
-    created = library.create_model(session, actor, NewModel(name=name[:_MODEL_NAME_MAX]))
+    new = NewModel(name=name[:_MODEL_NAME_MAX], file_name=record.file_name)
+    created = library.create_model(session, actor, new)
     record.model_id = created.model_id
 
     if parsed is None:
-        attach_reference(session, record, created.model_id, None, actor)
+        attach_reference(session, record, created.model_id, None, actor, is_new_model=True)
     else:
         rules = LinkRules(target_revision_id=record.target_revision_id, is_new_model=True)
         attach(session, record, parsed, created.model_id, rules=rules, actor=actor)
@@ -349,8 +360,13 @@ def attach_reference(
     model_id: UUID,
     revision_id: UUID | None,
     actor: Actor = APP,
+    *,
+    is_new_model: bool = False,
 ) -> UUID:
-    """The record's own library reference to the bytes, made once."""
+    """The record's own library reference to the bytes, made once.
+
+    ``is_new_model``: the model was made for this file.
+    """
     record.model_id = model_id
 
     if record.model_file_id is None:
@@ -368,6 +384,7 @@ def attach_reference(
             ),
         )
         _remember_watched(session, record)
+        history_changes.record_same_file(session, OWNER, record, is_new_model=is_new_model)
 
     return record.model_file_id
 
@@ -382,26 +399,11 @@ def _remember_watched(session: Session, record: ImportRecord) -> None:
 
 
 def finish_record(session: Session, record: ImportRecord, actor: Actor = APP) -> None:
-    """Marks a record read, attaches what was waiting for its model and records history."""
+    """Marks a record read and attaches what was waiting for its model."""
     record.status = ImportStatus.DONE
 
-    if record.model_id is None:
-        return
-
-    attach_waiting(session, record.batch_id, record.model_id, actor)
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=actor,
-            action="file.imported",
-            target_type="model",
-            target_id=record.model_id,
-            target_label=record.file_name,
-            summary=f"Imported “{record.file_name}”",
-            source=Provenance.SLICER if record.role == FileRole.MODEL else None,
-            dedupe_key=f"imports:imported:{record.id}",
-        ),
-    )
+    if record.model_id is not None:
+        attach_waiting(session, record.batch_id, record.model_id, actor)
 
 
 def attach_waiting(session: Session, batch_id: UUID, model_id: UUID, actor: Actor = APP) -> None:

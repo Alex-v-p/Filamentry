@@ -3,18 +3,19 @@
 import os
 from dataclasses import dataclass, field
 from enum import StrEnum
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import APP
+from filamentry.activity.contracts import APP, OWNER, ActivityOutcome, LinkedItem
+from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import DomainError
 from filamentry.core.ids import new_id
 from filamentry.core.settings import get_settings
-from filamentry.imports import pipeline
+from filamentry.imports import history, history_text, pipeline
 from filamentry.imports.contracts import ImportStatus, ImportTargetKind
 from filamentry.imports.folder_reading import open_inside
 from filamentry.imports.models import ImportRecord, WatchedFile, WatchedFolder
@@ -41,18 +42,12 @@ class ScanSummary:
     returned: int = 0
     proposed: int = 0
     skipped: list[str] = field(default_factory=list)
+    # Names of files seen for the first time. The ones the owner accepted were found before.
+    found: list[str] = field(default_factory=list)
 
-    def changed(self) -> bool:
-        return any(
-            (
-                self.imported,
-                self.new_versions,
-                self.renamed,
-                self.missing,
-                self.returned,
-                self.proposed,
-            )
-        )
+
+def _file_name(row: WatchedFile) -> str:
+    return PurePosixPath(row.path).name
 
 
 def take_in(session: Session, root: Path, path: str, summary: ScanSummary) -> None:
@@ -75,6 +70,7 @@ def take_in(session: Session, root: Path, path: str, summary: ScanSummary) -> No
     if is_new and row.state == FileState.OBSERVED and folder.preview_accepted_at is None:
         row.state = FileState.PROPOSED
         summary.proposed += 1
+        summary.found.append(_file_name(row))
         return
 
     try:
@@ -136,10 +132,28 @@ def _take_over_renamed(session: Session, row: WatchedFile, summary: ScanSummary)
         library.mark_file_missing(session, old.model_file_id, False)
 
     row.note = f"Renamed from {old.path}"
+    _record_new_place(session, old, row)
     session.delete(old)
     summary.renamed += 1
 
     return True
+
+
+def _record_new_place(session: Session, old: WatchedFile, new: WatchedFile) -> None:
+    name = _file_name(new)
+    model = history.model_item(session, new.model_id) if new.model_id else None
+    words = history_text.file_moved(APP, model, name, old_path=old.path, new_path=new.path)
+    history.log(
+        session,
+        APP,
+        "file.moved",
+        words.sentence,
+        words.detail,
+        target=LinkedItem("file", new.model_file_id, name) if new.model_file_id else None,
+        changes={"path": change(old.path, new.path)},
+        outcome=ActivityOutcome.SEEN,
+        items=words.items,
+    )
 
 
 def _take_in_new(
@@ -171,12 +185,17 @@ def _take_in_new(
 
     # The files of one accepted group share one new model.
     if model_id is None and row.group_key is not None:
-        model_id = library.create_model(session, APP, NewModel(name=row.group_name or "")).model_id
+        new_model = NewModel(name=row.group_name or "", file_name=_file_name(row))
+        # The owner accepted the group.
+        model_id = library.create_model(session, OWNER, new_model).model_id
 
         for member in session.scalars(
             select(WatchedFile).where(WatchedFile.group_key == row.group_key)
         ):
             member.model_id = model_id
+
+    if row.state != FileState.ACCEPTED and is_first_read:
+        summary.found.append(_file_name(row))
 
     row.state = FileState.IMPORTED
     is_grouped = row.group_key is not None and is_first_read
@@ -214,7 +233,7 @@ def _queue(
     record = ImportRecord(
         batch_id=new_id(),
         source="watched",
-        file_name=row.path.rsplit("/", 1)[-1],
+        file_name=_file_name(row),
         stored_file_id=stored_file_id,
         size_bytes=size,
         role=FileRole.MODEL,
