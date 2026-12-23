@@ -22,7 +22,7 @@
 //   postgres the same selection plus the migration test; everything when core or conftest changed.
 //   migrations  exactly one Alembic head.
 //
-// At most 3 runs work at the same time on one machine (CHECK_SLOTS changes it); others wait.
+// At most 2 runs work at the same time on one machine (CHECK_SLOTS changes it); others wait.
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -523,7 +523,7 @@ const SLOT_WAIT_MS = 2000
 
 /** Takes one of the machine-wide check slots; the claim is a directory, so taking it is atomic. */
 function waitForSlot() {
-  const slotCount = Number(process.env.CHECK_SLOTS) || 3
+  const slotCount = Number(process.env.CHECK_SLOTS) || 2
   const slotsRoot = join(tmpdir(), `filamentry-check-slots-${process.getuid?.() ?? 'user'}`)
   let announced = false
 
