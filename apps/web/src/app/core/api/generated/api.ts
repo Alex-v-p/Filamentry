@@ -2290,6 +2290,16 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AcceptedTagPart */
+        AcceptedTagPart: {
+            /** Text */
+            text: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "accepted_tag";
+        };
         /** AcceptEstimatesResult */
         AcceptEstimatesResult: {
             /** Accepted */
@@ -2343,6 +2353,8 @@ export interface components {
             corrects_event_id: string | null;
             /** Correlation Id */
             correlation_id: string | null;
+            /** Detail */
+            detail: (components["schemas"]["TextPart"] | components["schemas"]["LinkPart"] | components["schemas"]["NamePart"] | components["schemas"]["SuggestedTagPart"] | components["schemas"]["AcceptedTagPart"])[];
             /** Facts */
             facts: {
                 [key: string]: unknown;
@@ -2368,6 +2380,8 @@ export interface components {
             result: components["schemas"]["ActivityResult"];
             /** Sample */
             sample: boolean;
+            /** Sentence */
+            sentence: (components["schemas"]["TextPart"] | components["schemas"]["LinkPart"] | components["schemas"]["NamePart"] | components["schemas"]["SuggestedTagPart"] | components["schemas"]["AcceptedTagPart"])[];
             /** Source */
             source: string | null;
             /** Summary */
@@ -2523,6 +2537,11 @@ export interface components {
              * Format: date-time
              */
             last_observed_at: string;
+            /**
+             * New Since
+             * Format: date-time
+             */
+            new_since: string;
             /** Period Count */
             period_count: number;
             /** Periods */
@@ -2643,6 +2662,11 @@ export interface components {
              * Format: date-time
              */
             last_observed_at: string;
+            /**
+             * New Since
+             * Format: date-time
+             */
+            new_since: string;
             /** Period Count */
             period_count: number;
             /** Printer Id */
@@ -2852,6 +2876,8 @@ export interface components {
             contents_known: boolean;
             /** Elapsed S */
             elapsed_s: number | null;
+            /** End Seen */
+            end_seen: boolean;
             /** Ended After */
             ended_after: string | null;
             /** Ended By */
@@ -3178,6 +3204,11 @@ export interface components {
         ContentsRequest: {
             /** Contents */
             contents: components["schemas"]["ContentCopies"][];
+            /**
+             * Is Everything
+             * @default false
+             */
+            is_everything: boolean;
             /** Version */
             version: number;
         };
@@ -3812,6 +3843,8 @@ export interface components {
         LinkedItemOut: {
             /** Code */
             code: string | null;
+            /** Detail */
+            detail: (components["schemas"]["TextPart"] | components["schemas"]["LinkPart"] | components["schemas"]["NamePart"] | components["schemas"]["SuggestedTagPart"] | components["schemas"]["AcceptedTagPart"])[];
             /** Facts */
             facts: {
                 [key: string]: unknown;
@@ -3825,6 +3858,8 @@ export interface components {
             kind: string;
             /** Name */
             name: string | null;
+            /** Sentence */
+            sentence: (components["schemas"]["TextPart"] | components["schemas"]["LinkPart"] | components["schemas"]["NamePart"] | components["schemas"]["SuggestedTagPart"] | components["schemas"]["AcceptedTagPart"])[];
         };
         /** LinkMatch */
         LinkMatch: {
@@ -3842,6 +3877,28 @@ export interface components {
         LinkMatches: {
             /** Matches */
             matches: components["schemas"]["LinkMatch"][];
+        };
+        /**
+         * LinkPart
+         * @description A link to an item, with the name (and for a spool the code) of that moment.
+         */
+        LinkPart: {
+            /** Code */
+            code: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "link";
         };
         /** LogAttemptRequest */
         LogAttemptRequest: {
@@ -4141,6 +4198,19 @@ export interface components {
         MonitoringRequest: {
             /** Paused */
             paused: boolean;
+        };
+        /**
+         * NamePart
+         * @description A bold name without a link, such as the name a model had before.
+         */
+        NamePart: {
+            /** Text */
+            text: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "name";
         };
         /** ObservationView */
         ObservationView: {
@@ -5345,6 +5415,11 @@ export interface components {
         SaveState: "done" | "refused" | "working" | "closed";
         /** SeenRequest */
         SeenRequest: {
+            /**
+             * New Since
+             * Format: date-time
+             */
+            new_since: string;
             /** Seen */
             seen: boolean;
         };
@@ -5774,6 +5849,16 @@ export interface components {
             /** Suggested G */
             suggested_g: string | null;
         };
+        /** SuggestedTagPart */
+        SuggestedTagPart: {
+            /** Text */
+            text: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "suggested_tag";
+        };
         /** SuggestRequest */
         SuggestRequest: {
             /**
@@ -5885,6 +5970,16 @@ export interface components {
              * @example 12.5
              */
             tare_g: string;
+        };
+        /** TextPart */
+        TextPart: {
+            /** Text */
+            text: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "text";
         };
         /** TotalsOut */
         TotalsOut: {

@@ -98,6 +98,26 @@
         "title": "AcceptRequest",
         "type": "object"
       },
+      "AcceptedTagPart": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "type": {
+            "const": "accepted_tag",
+            "default": "accepted_tag",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "type"
+        ],
+        "title": "AcceptedTagPart",
+        "type": "object"
+      },
       "ActivityEventDetail": {
         "properties": {
           "event": {
@@ -188,6 +208,39 @@
             ],
             "title": "Correlation Id"
           },
+          "detail": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "accepted_tag": "#/components/schemas/AcceptedTagPart",
+                  "link": "#/components/schemas/LinkPart",
+                  "name": "#/components/schemas/NamePart",
+                  "suggested_tag": "#/components/schemas/SuggestedTagPart",
+                  "text": "#/components/schemas/TextPart"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TextPart"
+                },
+                {
+                  "$ref": "#/components/schemas/LinkPart"
+                },
+                {
+                  "$ref": "#/components/schemas/NamePart"
+                },
+                {
+                  "$ref": "#/components/schemas/SuggestedTagPart"
+                },
+                {
+                  "$ref": "#/components/schemas/AcceptedTagPart"
+                }
+              ]
+            },
+            "title": "Detail",
+            "type": "array"
+          },
           "facts": {
             "additionalProperties": true,
             "title": "Facts",
@@ -224,6 +277,39 @@
           "sample": {
             "title": "Sample",
             "type": "boolean"
+          },
+          "sentence": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "accepted_tag": "#/components/schemas/AcceptedTagPart",
+                  "link": "#/components/schemas/LinkPart",
+                  "name": "#/components/schemas/NamePart",
+                  "suggested_tag": "#/components/schemas/SuggestedTagPart",
+                  "text": "#/components/schemas/TextPart"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TextPart"
+                },
+                {
+                  "$ref": "#/components/schemas/LinkPart"
+                },
+                {
+                  "$ref": "#/components/schemas/NamePart"
+                },
+                {
+                  "$ref": "#/components/schemas/SuggestedTagPart"
+                },
+                {
+                  "$ref": "#/components/schemas/AcceptedTagPart"
+                }
+              ]
+            },
+            "title": "Sentence",
+            "type": "array"
           },
           "source": {
             "anyOf": [
@@ -300,6 +386,8 @@
           "items",
           "outcome",
           "result",
+          "sentence",
+          "detail",
           "summary",
           "facts",
           "changes",
@@ -731,6 +819,11 @@
             "title": "Last Observed At",
             "type": "string"
           },
+          "new_since": {
+            "format": "date-time",
+            "title": "New Since",
+            "type": "string"
+          },
           "period_count": {
             "title": "Period Count",
             "type": "integer"
@@ -805,6 +898,7 @@
           "back_since",
           "closed_by",
           "is_new",
+          "new_since",
           "answer",
           "is_muted",
           "period_count",
@@ -1045,6 +1139,11 @@
             "title": "Last Observed At",
             "type": "string"
           },
+          "new_since": {
+            "format": "date-time",
+            "title": "New Since",
+            "type": "string"
+          },
           "period_count": {
             "title": "Period Count",
             "type": "integer"
@@ -1112,6 +1211,7 @@
           "back_since",
           "closed_by",
           "is_new",
+          "new_since",
           "answer",
           "is_muted",
           "period_count"
@@ -1600,6 +1700,10 @@
             ],
             "title": "Elapsed S"
           },
+          "end_seen": {
+            "title": "End Seen",
+            "type": "boolean"
+          },
           "ended_after": {
             "anyOf": [
               {
@@ -1806,6 +1910,7 @@
           "started_at",
           "ended_after",
           "ended_by",
+          "end_seen",
           "elapsed_s",
           "joined_late",
           "possible_duplicate",
@@ -2878,6 +2983,11 @@
             "maxItems": 200,
             "title": "Contents",
             "type": "array"
+          },
+          "is_everything": {
+            "default": false,
+            "title": "Is Everything",
+            "type": "boolean"
           },
           "version": {
             "title": "Version",
@@ -4772,6 +4882,50 @@
         "title": "LinkMatches",
         "type": "object"
       },
+      "LinkPart": {
+        "description": "A link to an item, with the name (and for a spool the code) of that moment.",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "const": "link",
+            "default": "link",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "name",
+          "code",
+          "type"
+        ],
+        "title": "LinkPart",
+        "type": "object"
+      },
       "LinkedItemOut": {
         "properties": {
           "code": {
@@ -4784,6 +4938,39 @@
               }
             ],
             "title": "Code"
+          },
+          "detail": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "accepted_tag": "#/components/schemas/AcceptedTagPart",
+                  "link": "#/components/schemas/LinkPart",
+                  "name": "#/components/schemas/NamePart",
+                  "suggested_tag": "#/components/schemas/SuggestedTagPart",
+                  "text": "#/components/schemas/TextPart"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TextPart"
+                },
+                {
+                  "$ref": "#/components/schemas/LinkPart"
+                },
+                {
+                  "$ref": "#/components/schemas/NamePart"
+                },
+                {
+                  "$ref": "#/components/schemas/SuggestedTagPart"
+                },
+                {
+                  "$ref": "#/components/schemas/AcceptedTagPart"
+                }
+              ]
+            },
+            "title": "Detail",
+            "type": "array"
           },
           "facts": {
             "additionalProperties": true,
@@ -4809,6 +4996,39 @@
               }
             ],
             "title": "Name"
+          },
+          "sentence": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "accepted_tag": "#/components/schemas/AcceptedTagPart",
+                  "link": "#/components/schemas/LinkPart",
+                  "name": "#/components/schemas/NamePart",
+                  "suggested_tag": "#/components/schemas/SuggestedTagPart",
+                  "text": "#/components/schemas/TextPart"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TextPart"
+                },
+                {
+                  "$ref": "#/components/schemas/LinkPart"
+                },
+                {
+                  "$ref": "#/components/schemas/NamePart"
+                },
+                {
+                  "$ref": "#/components/schemas/SuggestedTagPart"
+                },
+                {
+                  "$ref": "#/components/schemas/AcceptedTagPart"
+                }
+              ]
+            },
+            "title": "Sentence",
+            "type": "array"
           }
         },
         "required": [
@@ -4816,7 +5036,9 @@
           "id",
           "name",
           "code",
-          "facts"
+          "facts",
+          "sentence",
+          "detail"
         ],
         "title": "LinkedItemOut",
         "type": "object"
@@ -5791,6 +6013,27 @@
           "paused"
         ],
         "title": "MonitoringRequest",
+        "type": "object"
+      },
+      "NamePart": {
+        "description": "A bold name without a link, such as the name a model had before.",
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "type": {
+            "const": "name",
+            "default": "name",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "type"
+        ],
+        "title": "NamePart",
         "type": "object"
       },
       "ObservationView": {
@@ -9451,13 +9694,19 @@
       },
       "SeenRequest": {
         "properties": {
+          "new_since": {
+            "format": "date-time",
+            "title": "New Since",
+            "type": "string"
+          },
           "seen": {
             "title": "Seen",
             "type": "boolean"
           }
         },
         "required": [
-          "seen"
+          "seen",
+          "new_since"
         ],
         "title": "SeenRequest",
         "type": "object"
@@ -10779,6 +11028,26 @@
         "title": "SuggestedLineView",
         "type": "object"
       },
+      "SuggestedTagPart": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "type": {
+            "const": "suggested_tag",
+            "default": "suggested_tag",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "type"
+        ],
+        "title": "SuggestedTagPart",
+        "type": "object"
+      },
       "SummaryOut": {
         "description": "The accepted summary. None values: there is none yet.",
         "properties": {
@@ -11091,6 +11360,26 @@
           "tare_g"
         ],
         "title": "TareRequest",
+        "type": "object"
+      },
+      "TextPart": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "type": {
+            "const": "text",
+            "default": "text",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "type"
+        ],
+        "title": "TextPart",
         "type": "object"
       },
       "TotalsOut": {
