@@ -81,6 +81,9 @@ services:
   worker:
     <<: *api
     command: ['python', '-m', 'filamentry.worker']
+    # Reads untrusted files; its parser process has tighter limits of its own.
+    mem_limit: 4g
+    pids_limit: 256
     depends_on:
       migrate:
         condition: service_completed_successfully

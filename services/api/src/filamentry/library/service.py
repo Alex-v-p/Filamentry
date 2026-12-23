@@ -27,6 +27,7 @@ from filamentry.library.contracts import (
     NewPart,
     NewRevision,
     PartInfo,
+    PartKind,
     PrintFact,
     RevisionRef,
     SearchHit,
@@ -74,7 +75,7 @@ def create_model(session: Session, actor: Actor, new: NewModel) -> CreatedModel:
     )
     session.add(model)
     session.flush()
-    part = Part(model_id=model.id, name=None, quantity=1, optional=False, position=0)
+    part = Part(model_id=model.id, name=None, quantity=1, kind=PartKind.NEEDED, position=0)
     session.add(part)
     session.flush()
     # B3 adds tags, aliases and collections together with their tables.
@@ -107,7 +108,7 @@ def add_part(session: Session, actor: Actor, new: NewPart) -> UUID:
         model_id=model.id,
         name=new.name,
         quantity=new.quantity,
-        optional=new.optional,
+        kind=new.kind,
         position=0 if last_position is None else last_position + 1,
     )
     session.add(part)
@@ -165,6 +166,12 @@ def add_revision(session: Session, actor: Actor, new: NewRevision) -> UUID:
 
 def attach_file(session: Session, actor: Actor, new: NewModelFile) -> UUID:
     """Adds a named reference to stored bytes. The caller queues parsing when it is a model."""
+    if new.revision_id is not None:
+        ref = revision_refs(session, [new.revision_id]).get(new.revision_id)
+
+        if ref is None or ref.model_id != new.model_id:
+            raise NotFoundError("This revision does not belong to the model.")
+
     reference = ModelFile(
         model_id=new.model_id,
         revision_id=new.revision_id,
@@ -256,8 +263,11 @@ def mark_file_missing(session: Session, model_file_id: UUID, missing: bool) -> N
     raise NotImplementedError("B3")
 
 
-def record_print(session: Session, fact: PrintFact) -> None:
-    """Remembers a finished attempt for search and ranking. Idempotent per attempt and revision."""
+def record_prints(session: Session, attempt_id: UUID, facts: Sequence[PrintFact]) -> None:
+    """Replaces everything known about one attempt; an empty list takes it back.
+
+    Called again when a match is moved or undone, or when a copy turns out bad later.
+    """
     raise NotImplementedError("B3")
 
 

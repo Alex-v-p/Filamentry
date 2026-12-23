@@ -151,12 +151,14 @@ def test_a_failure_is_retried_later_and_then_stays_inspectable(session_factory: 
     failed = _load(session_factory, job_id)
 
     assert failed.status == JobStatus.FAILED
-    assert failed.error == "RuntimeError: no luck"
+    assert failed.error is not None
+    assert "RuntimeError" in failed.error
+    assert "no luck" not in failed.error
 
 
 def test_a_permanent_failure_is_not_retried(session_factory: Factory) -> None:
     def refuse(_: JobContext, __: dict[str, Any]) -> None:
-        raise PermanentJobError("The file is corrupt.")
+        raise PermanentJobError("Damaged at \x00.")
 
     job_id = _add(session_factory)
     run_next_job(session_factory, _registry(refuse))
@@ -198,3 +200,17 @@ def test_cancelling_stops_waiting_and_running_jobs(session_factory: Factory) -> 
 
     assert _load(session_factory, waiting).status == JobStatus.CANCELLED
     assert _load(session_factory, running).status == JobStatus.CANCELLED
+
+
+def test_an_absorbed_request_holds_the_job_until_its_data_is_stored(
+    session_factory: Factory,
+) -> None:
+    registry = _registry(lambda *_: None)
+    _add(session_factory, dedupe_key="same")
+
+    with unit_of_work(session_factory) as session:
+        enqueue(session, "test.work", {"n": 2}, dedupe_key="same")
+
+        assert run_next_job(session_factory, registry) is False
+
+    assert run_next_job(session_factory, registry) is True
