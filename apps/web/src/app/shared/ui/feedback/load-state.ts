@@ -30,7 +30,8 @@ import { TechnicalDetails, technicalFacts } from './technical-details';
  * it is.
  *
  * A list also keeps its rows when a change of page, filter or sort fails. Its caller must listen to
- * `stepFailed`: undo the step (`UrlFilters.undoStep`) and show a toast with "Try again".
+ * `stepFailed`: undo the step (`UrlFilters.undoStep`) and show a toast with "Try again". That needs
+ * `(loaded)="filters.rowsLoaded()"` too.
  */
 @Component({
   selector: 'app-load-state',
@@ -62,6 +63,9 @@ export class LoadState<Data = unknown> {
 
   /** Once for every failed load of other parameters, while the earlier rows stay. */
   readonly stepFailed = output<ApiProblem>();
+
+  /** The data on screen answers what is asked for now: it was loaded, or a step was undone. */
+  readonly loaded = output<void>();
 
   /** `"18:16"` while the data on screen couldn't be refreshed, else null. */
   protected readonly staleSince = computed(() => {
@@ -139,6 +143,14 @@ export class LoadState<Data = unknown> {
 
       if (problem && isFailedStep) {
         untracked(() => this.stepFailed.emit(problem));
+      }
+    });
+
+    effect(() => {
+      const resource = this.resource();
+
+      if (resource.updatedAt() !== null && !resource.outdated()) {
+        untracked(() => this.loaded.emit());
       }
     });
   }
