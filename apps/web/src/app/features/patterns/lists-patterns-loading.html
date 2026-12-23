@@ -1,0 +1,116 @@
+<h2 class="t2">P9: Loading</h2>
+
+<app-pattern-cell
+  heading="1 to 3. Live"
+  explains="Nothing for 300 ms, then grey shapes for at least 400 ms, a line after 10 s, couldn’t load after 30 s."
+>
+  <div class="col g12">
+    <div class="row wrap g8">
+      <button type="button" class="btn sm" (click)="start('quick')">Answer at once</button>
+      <button type="button" class="btn sm" (click)="start('slow')">Answer after 500 ms</button>
+      <button type="button" class="btn sm" (click)="start('never')">No answer</button>
+    </div>
+
+    <div class="panel col g16 p-5">
+      <p class="t1">Library</p>
+
+      <app-load-state
+        failedTitle="The library didn’t load"
+        safeText="Your files are safe."
+        what="Loading the library"
+        loadedText="Loaded, 13 models"
+        [resource]="example"
+      >
+        <ng-template appLoadSkeleton>
+          <div class="grid grid-cols-3 gap-4">
+            <app-skeleton-tile />
+            <app-skeleton-tile />
+            <app-skeleton-tile />
+          </div>
+        </ng-template>
+
+        <ng-template appLoadContent let-text>
+          <p>{{ text }}</p>
+        </ng-template>
+      </app-load-state>
+    </div>
+  </div>
+</app-pattern-cell>
+
+<div class="grid items-start gap-x-8 gap-y-10 md:grid-cols-3">
+  <app-pattern-cell heading="4. Rows" explains="As many rows as last time, 5 at most.">
+    <app-skeleton-rows [count]="3" />
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="6. New items while you read"
+    explains="The list doesn’t move under your pointer. A button on top adds them."
+  >
+    <div class="col g12 items-start">
+      <app-show-new [count]="2" [words]="{ one: 'print', many: 'prints' }" />
+
+      <div class="panel w-full px-5 py-3.5">
+        <p class="b">Cable comb, 7 slots</p>
+        <p class="s m">Finished Sat 10 Jan</p>
+      </div>
+    </div>
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="7. A button is busy"
+    explains="From the first moment for saving, after 300 ms for the rest. The button keeps its width."
+  >
+    <div class="row g12">
+      <button appButton kind="primary" [saving]="true">Save</button>
+      <button appButton [unavailable]="true">Cancel</button>
+    </div>
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="8. Progress we can measure"
+    explains="Uploads and imports. Shows what is done in words too."
+  >
+    <app-progress-bar label="nas-enclosure.3mf" [percent]="38">
+      <p class="s m">16 of 42 MB, about 20 s left</p>
+
+      <div>
+        <button type="button" class="btn sm">Stop upload</button>
+      </div>
+    </app-progress-bar>
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="9. Work we can’t measure"
+    explains="No made-up percentage. Says the step and how long it has been going."
+  >
+    <app-working
+      step="Working out the plan"
+      detail="11 plates, 5 spools."
+      [startedAtMs]="startedAtMs"
+    />
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="10. It goes on without you"
+    explains="Longer than 10 s: you can leave the page."
+  >
+    <div class="panel px-5 py-4">
+      <app-progress-bar label="Reading 1,204 files" [percent]="62">
+        <p class="s m">You can leave this page. You’ll see a message when it’s done.</p>
+      </app-progress-bar>
+    </div>
+  </app-pattern-cell>
+
+  <app-pattern-cell
+    heading="12. It stopped halfway"
+    explains="Says how far it got. Going on starts from there."
+  >
+    <app-note
+      kind="warn"
+      heading="Reading stopped at 746 of 1,204 files"
+      body="The folder is no longer reachable. Nothing is lost."
+    >
+      <button noteAction type="button" class="btn sm">Go on</button>
+    </app-note>
+  </app-pattern-cell>
+</div>

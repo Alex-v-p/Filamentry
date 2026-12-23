@@ -47,6 +47,8 @@ export const ICONS = {
   lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   swap: '<path d="M7 4 3.500 7.500 7 11M3.500 7.500H17M17 13l3.500 3.500L17 20M20.500 16.500H7"/>',
   moon: '<path d="M20 14.500A8.500 8.500 0 1 1 9.500 4a7 7 0 0 0 10.500 10.500z"/>',
+  drive: '<path d="M5 5h14l1.500 9v5h-17v-5z"/><path d="M3.500 14h17M16.500 16.500h.01"/>',
+  signout: '<path d="M14 4h5v16h-5M4 12h11M11 8l4 4-4 4"/>',
 } as const;
 
 export type IconName = keyof typeof ICONS;

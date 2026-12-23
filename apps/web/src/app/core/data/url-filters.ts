@@ -69,7 +69,10 @@ export interface UrlFilters<Spec extends FilterSpec> {
 
 const PAGE = 'page';
 
-/** Keeps filters in the URL, so that reload, back and a shared link show the same list. */
+/**
+ * Keeps filters in the URL, so that reload and a shared link show the same list. Every change is a
+ * step in the history: Back undoes it.
+ */
 export function urlFilters<Spec extends FilterSpec>(spec: Spec): UrlFilters<Spec> {
   const route = inject(ActivatedRoute);
   const router = inject(Router);
@@ -105,7 +108,6 @@ export function urlFilters<Spec extends FilterSpec>(spec: Spec): UrlFilters<Spec
         relativeTo: route,
         queryParams,
         queryParamsHandling: 'merge',
-        replaceUrl: true,
       })
       .finally(() => {
         // Refused or failed changes are dropped too. Only a newer `set` keeps them collected.

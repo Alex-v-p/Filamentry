@@ -1,6 +1,7 @@
 /* Theme tokens (docs/design/D0.md, "Tokens"). The only place with colour values. */
 
-:root {
+:root,
+[data-theme='light'] {
   --ground: #f3f4f2;
   --surface: #ffffff;
   --sunken: #e8eae7;
@@ -32,7 +33,8 @@
   color-scheme: light;
 }
 
-:root[data-theme='dark'] {
+/* Also on a part of a page, to show both themes beside each other. */
+[data-theme='dark'] {
   --ground: #161917;
   --surface: #1f2321;
   --sunken: #7c817e;

@@ -13,6 +13,8 @@ First version in progress. No finished screens yet; the parts below work through
 - **Alerts:** a local inbox with one alert per problem. An outage that returns within 10 minutes stays the same alert, and each kind can be muted.
 - **Centauri Carbon 2:** a read-only provider, off by default. It is unverified and has never been tested on a real printer.
 - **AI:** optional, with an OpenAI-compatible or a sample provider: questions, suggestions to review and visual detection.
+- **Web app:** the frame around every page: navigation for desktop and phone, printer status, offline notice, keyboard shortcuts, light and dark. The destinations themselves still say that they aren't built yet.
+- **Forms and lists:** shared fields, pickers, menus, dialogs and tables. Unsaved changes are asked about before a page closes, also with Back, and Back undoes a filter or closes what is open.
 - **Operations:** API, worker, database, web app and printer replay in Docker Compose.
 - A sliced file that writes 0 g for a filament it uses now shows the grams and the plate total as unknown, not 0 g.
 - Confirming a print twice can no longer make the print and the filament history differ.

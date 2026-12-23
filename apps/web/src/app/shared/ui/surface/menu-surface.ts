@@ -1,0 +1,41 @@
+import { Component } from '@angular/core';
+
+import { Menu } from './menu';
+import { MenuEntry } from './menu-types';
+import { injectSurface } from './open-surface';
+import { SurfaceFrame } from './surface-frame';
+import { SurfaceOpener, SurfaceRef } from './surface-types';
+
+export interface MenuOptions {
+  /** "More for Split Ethernet sleeve": read out, and the title of the sheet on a phone. */
+  title: string;
+  origin: HTMLElement;
+  entries: readonly MenuEntry[];
+
+  /** Pixels; the default is 260. */
+  width?: number;
+}
+
+@Component({
+  selector: 'app-menu-surface',
+  imports: [Menu, SurfaceFrame],
+  template: `
+    <app-surface-frame>
+      <app-menu [title]="surface.title" [entries]="surface.data" />
+    </app-surface-frame>
+  `,
+})
+class MenuSurface {
+  protected readonly surface = injectSurface<readonly MenuEntry[]>();
+}
+
+/** Opens a menu below its button, or as a sheet on a phone. */
+export function openMenu(surfaces: SurfaceOpener, options: MenuOptions): SurfaceRef<void> {
+  return surfaces.open(MenuSurface, {
+    kind: 'menu',
+    title: options.title,
+    origin: options.origin,
+    data: options.entries,
+    width: options.width,
+  });
+}

@@ -1,0 +1,52 @@
+<section>
+  <h1 class="t1">Try a whole form</h1>
+  <p class="m mt-1.5 max-w-190">Example data. Nothing leaves this page.</p>
+
+  <div class="panel mt-6 flex max-w-120 flex-col gap-5.5 p-6">
+    <app-segmented-field compact label="The server" [choices]="answers" [(value)]="answer" />
+
+    <form class="flex flex-col gap-4" [appEditForm]="form" [saveUnavailable]="unchanged()">
+      <app-mistake-summary class="empty:hidden" />
+      <app-changed-elsewhere-note class="empty:hidden" [form]="form" />
+
+      <app-text-field
+        label="Name"
+        hint="A name you can write on the spool"
+        [formField]="form.fields.name"
+      />
+      <app-grams-field
+        big
+        label="Weight on the scale"
+        hint="Spool and filament together"
+        [formField]="form.fields.weight"
+      />
+      <app-text-area-field label="Notes" optional [formField]="form.fields.notes" />
+
+      @if (form.question()) {
+        <app-conflict-values [form]="form" />
+        <app-conflict-choice what="The spool" [form]="form" />
+      } @else {
+        <app-save-problem class="empty:hidden" what="The spool" [form]="form" />
+
+        <div class="flex flex-wrap items-center gap-3">
+          <button
+            appButton
+            kind="primary"
+            type="submit"
+            reasonId="live-reason"
+            [saving]="form.saving()"
+            [unavailable]="unchanged()"
+          >
+            Save
+          </button>
+          <button appButton [unavailable]="form.saving()" (click)="form.discard()">Cancel</button>
+          <app-save-status [form]="form" />
+        </div>
+
+        <p class="s m" id="live-reason" [class.sr]="!unchanged()">
+          Save works again after you change something.
+        </p>
+      }
+    </form>
+  </div>
+</section>

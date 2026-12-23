@@ -1,0 +1,486 @@
+<main class="page">
+  <h1 class="t1">Patterns: surfaces</h1>
+  <p class="m">
+    The buttons open the real surface. What stands under them is the same content in place.
+  </p>
+
+  <h2 class="t2 mt-12">P2 Menus, popovers, lists and tooltips</h2>
+
+  <div
+    class="mt-9 grid grid-cols-[repeat(auto-fit,minmax(min(100%,360px),1fr))] items-start gap-x-8 gap-y-10"
+  >
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">1. Menu</h3>
+        <p class="s m">Actions that change something come last, after a line.</p>
+      </div>
+
+      <div>
+        <button
+          type="button"
+          class="btn icon"
+          #more
+          aria-haspopup="menu"
+          aria-label="More for Split Ethernet sleeve"
+          (click)="openModelMenu(more)"
+        >
+          <app-icon name="more" />
+        </button>
+      </div>
+      <app-surface-preview style="width: 260px; max-width: 100%" [preview]="previews.model" />
+    </section>
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">2. Menu with one choice</h3>
+        <p class="s m">The current choice has a check.</p>
+      </div>
+
+      <div>
+        <button type="button" class="chip" #sort aria-haspopup="menu" (click)="openSort(sort)">
+          Last opened first<app-icon name="down" />
+        </button>
+      </div>
+      <app-surface-preview style="width: 270px; max-width: 100%" [preview]="previews.sort" />
+    </section>
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">3. Step inside a menu</h3>
+        <p class="s m">Escape goes back one step, then closes. Example: “Choose dates” in When.</p>
+      </div>
+
+      <div>
+        <button type="button" class="chip" #when aria-haspopup="menu" (click)="openWhen(when)">
+          When<app-icon name="down" />
+        </button>
+      </div>
+      <!-- Inert: Tab goes round inside this step, which would hold the focus on the page. -->
+      <app-surface-preview
+        inert
+        style="width: 300px; max-width: 100%"
+        [preview]="previews.when"
+        press="[data-menu-stop='Choose dates']"
+      />
+
+      <p class="s m">
+        A step with tick boxes, in the menu of 1. Parser tests can’t be saved here: the row says so,
+        or a toast once the menu is closed.
+      </p>
+      <app-surface-preview
+        style="width: 260px; max-width: 100%"
+        [preview]="previews.model"
+        press="[data-menu-stop='Add to a collection']"
+      />
+    </section>
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">4. Popover with choices</h3>
+        <p class="s m">Nothing applies until the main button.</p>
+      </div>
+
+      <div>
+        <button
+          type="button"
+          class="chip"
+          #materialChip
+          aria-haspopup="dialog"
+          (click)="openChoices('Material', materialChip)"
+        >
+          Material<app-icon name="down" />
+        </button>
+      </div>
+      <app-surface-preview
+        style="width: 320px; max-width: 100%"
+        [preview]="previews.materialFilter"
+      />
+    </section>
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">5. Popover about one thing</h3>
+        <p class="s m">Escape changes nothing.</p>
+      </div>
+
+      <div>
+        <button
+          type="button"
+          class="tag sug"
+          #tag
+          aria-haspopup="dialog"
+          (click)="openSuggestion(tag)"
+        >
+          two halves
+        </button>
+      </div>
+      <app-surface-preview style="width: 340px; max-width: 100%" [preview]="previews.suggestion" />
+    </section>
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">6. List to choose from</h3>
+        <p class="s m">Up to 7 options: no search.</p>
+      </div>
+
+      <button
+        type="button"
+        class="input justify-between gap-2 text-left"
+        style="width: 320px; max-width: 100%"
+        aria-haspopup="listbox"
+        aria-expanded="false"
+        #materialField
+        (click)="openMaterials(materialField)"
+      >
+        <span>{{ material() }}</span>
+        <app-icon name="down" />
+      </button>
+      <app-surface-preview style="width: 320px; max-width: 100%" [preview]="previews.materials" />
+    </section>
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">7. List with search</h3>
+        <p class="s m">Options that don’t fit stay visible with the reason.</p>
+      </div>
+
+      <button
+        type="button"
+        class="input justify-between gap-2 text-left"
+        style="width: 320px; max-width: 100%"
+        aria-haspopup="listbox"
+        aria-expanded="false"
+        #spoolField
+        (click)="openSpools(spoolField)"
+      >
+        <span>{{ spool() }}</span>
+        <app-icon name="down" />
+      </button>
+      <app-surface-preview style="width: 320px; max-width: 100%" [preview]="previews.spools" />
+    </section>
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">8. Nothing found in a list</h3>
+        <p class="s m">Type “garden”: it offers to create it.</p>
+      </div>
+
+      <button
+        type="button"
+        class="input justify-between gap-2 text-left"
+        style="width: 320px; max-width: 100%"
+        aria-haspopup="listbox"
+        aria-expanded="false"
+        #collectionField
+        (click)="openCollections(collectionField)"
+      >
+        <span>Choose a collection</span>
+        <app-icon name="down" />
+      </button>
+      <app-surface-preview style="width: 320px; max-width: 100%" [preview]="previews.collections" />
+    </section>
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">9. List while loading, and failed</h3>
+        <p class="s m">
+          This one fails first and works after Try again. The grey bars below get their extra line
+          after 10 s and count as failed after 30 s.
+        </p>
+      </div>
+
+      <button
+        type="button"
+        class="input justify-between gap-2 text-left"
+        style="width: 320px; max-width: 100%"
+        aria-haspopup="listbox"
+        aria-expanded="false"
+        #slowField
+        (click)="openSlowSpools(slowField)"
+      >
+        <span>Choose a spool</span>
+        <app-icon name="down" />
+      </button>
+      <app-surface-preview style="width: 320px; max-width: 100%" [preview]="previews.loading" />
+      <app-surface-preview style="width: 320px; max-width: 100%" [preview]="previews.failed" />
+    </section>
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">10. Tooltip</h3>
+        <p class="s m">After 500 ms on hover, at once on focus.</p>
+      </div>
+
+      <div>
+        <button type="button" class="btn icon" aria-label="Fit to view" appTooltip="Fit to view">
+          <app-icon name="fit" />
+        </button>
+      </div>
+    </section>
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">11. One at a time</h3>
+        <p class="s m">Opening a second one closes the first.</p>
+      </div>
+
+      <div class="row g8">
+        <button type="button" class="chip" #first (click)="openChoices('Material', first)">
+          Material<app-icon name="down" />
+        </button>
+        <button type="button" class="chip" #second (click)="openChoices('Colour', second)">
+          Colour<app-icon name="down" />
+        </button>
+      </div>
+      <app-surface-preview
+        style="width: 320px; max-width: 100%"
+        [preview]="previews.colourFilter"
+      />
+    </section>
+  </div>
+
+  <h2 class="t2 mt-16">P3 Dialogs and drawers</h2>
+
+  <div
+    class="mt-9 grid grid-cols-[repeat(auto-fit,minmax(min(100%,360px),1fr))] items-start gap-x-8 gap-y-10"
+  >
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">1. Drawer</h3>
+        <p class="s m">A form while you keep the page in view.</p>
+      </div>
+
+      <div>
+        <button type="button" class="btn" #weigh (click)="openWeigh('works', weigh)">Weigh</button>
+      </div>
+      <div class="panel relative h-[440px] overflow-hidden bg-ground">
+        <div class="veil absolute"></div>
+        <app-surface-preview
+          class="absolute inset-y-0 right-0 w-[78%]"
+          [preview]="previews.drawer"
+        />
+      </div>
+    </section>
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">2. Drawer, closing with changes</h3>
+        <p class="s m">Change the weight in the first drawer and close it.</p>
+      </div>
+
+      <div class="panel relative h-[440px] overflow-hidden bg-ground">
+        <div class="veil absolute"></div>
+        <app-surface-preview
+          class="absolute inset-y-0 right-0 w-[78%]"
+          [preview]="previews.drawerChanged"
+          press="[aria-label='Close']"
+        />
+      </div>
+    </section>
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">3. Drawer, saving failed</h3>
+        <p class="s m">The first try to save fails here.</p>
+      </div>
+
+      <div>
+        <button type="button" class="btn" #weighFails (click)="openWeigh('fails', weighFails)">
+          Weigh, first try fails
+        </button>
+      </div>
+      <div class="panel relative h-[440px] overflow-hidden bg-ground">
+        <div class="veil absolute"></div>
+        <app-surface-preview
+          class="absolute inset-y-0 right-0 w-[78%]"
+          [preview]="previews.drawerFailed"
+        />
+      </div>
+    </section>
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">4. Dialog</h3>
+        <p class="s m">Buttons on the right, the main one last.</p>
+      </div>
+
+      <div>
+        <button type="button" class="btn" #collection (click)="openNewCollection(collection)">
+          New collection
+        </button>
+      </div>
+      <app-surface-preview style="width: 480px; max-width: 100%" [preview]="previews.dialog" />
+    </section>
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">5. Dialog that deletes</h3>
+        <p class="s m">Focus starts on Keep. The first try fails here.</p>
+      </div>
+
+      <div>
+        <button type="button" class="btn" #remove (click)="openDelete(remove)">Delete files</button>
+      </div>
+      <app-surface-preview style="width: 480px; max-width: 100%" [preview]="previews.delete" />
+    </section>
+  </div>
+
+  <h2 class="t2 mt-16">P4, P5 On a phone</h2>
+
+  <div
+    class="mt-9 grid grid-cols-[repeat(auto-fit,minmax(min(100%,360px),1fr))] items-start gap-x-8 gap-y-10"
+  >
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">P4. Sheet with choices</h3>
+        <p class="s m">The focus starts on the title.</p>
+      </div>
+
+      <app-surface-preview
+        style="width: 375px; max-width: 100%"
+        [preview]="previews.filters"
+        [phone]="true"
+      />
+    </section>
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">P5. Sheet that deletes</h3>
+        <p class="s m">Keep stands below Delete.</p>
+      </div>
+
+      <app-surface-preview
+        style="width: 375px; max-width: 100%"
+        [preview]="previews.delete"
+        [phone]="true"
+      />
+    </section>
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">Menu as a sheet</h3>
+        <p class="s m">The same items, with a title.</p>
+      </div>
+
+      <app-surface-preview
+        style="width: 375px; max-width: 100%"
+        [preview]="previews.model"
+        [phone]="true"
+      />
+    </section>
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">Dialog as a sheet</h3>
+        <p class="s m">Buttons under each other.</p>
+      </div>
+
+      <app-surface-preview
+        style="width: 375px; max-width: 100%"
+        [preview]="previews.dialog"
+        [phone]="true"
+      />
+    </section>
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">Pick list as a sheet</h3>
+        <p class="s m">Rows of 44 px.</p>
+      </div>
+
+      <app-surface-preview
+        style="width: 375px; max-width: 100%"
+        [preview]="previews.materials"
+        [phone]="true"
+      />
+    </section>
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">Drawer as a full page</h3>
+        <p class="s m">Arrow instead of the cross, buttons at the end of the form.</p>
+      </div>
+
+      <div class="panel h-[440px] overflow-hidden" style="width: 375px; max-width: 100%">
+        <app-surface-preview class="h-full" [phone]="true" [preview]="previews.drawer" />
+      </div>
+    </section>
+  </div>
+
+  <h2 class="t2 mt-16">P8 Toasts</h2>
+
+  <app-surfaces-patterns-toasts class="mt-4 block" />
+
+  <h2 class="t2 mt-16">P17 Archive, and menu items you can’t use</h2>
+
+  <div
+    class="mt-9 grid grid-cols-[repeat(auto-fit,minmax(min(100%,360px),1fr))] items-start gap-x-8 gap-y-10"
+  >
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">2. Not possible yet</h3>
+        <p class="s m">The menu item says why and what to do.</p>
+      </div>
+
+      <app-surface-preview style="width: 260px; max-width: 100%" [preview]="previews.planned" />
+    </section>
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">8. Delete for good</h3>
+        <p class="s m">After deleting, the focus goes to the next row.</p>
+      </div>
+
+      <h4 class="t3">Archived models</h4>
+
+      <ul class="panel">
+        @for (file of files(); track file) {
+          <li class="row sp px-4 py-2">
+            <span class="b">{{ file }}</span>
+
+            <button
+              type="button"
+              class="btn icon quiet"
+              aria-haspopup="menu"
+              #fileMenu
+              [attr.aria-label]="'More for ' + file"
+              (click)="openArchivedMenu(file, fileMenu)"
+            >
+              <app-icon name="more" />
+            </button>
+          </li>
+        }
+      </ul>
+
+      <app-surface-preview style="width: 260px; max-width: 100%" [preview]="previews.archived" />
+    </section>
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">10. Menu item you can’t use now</h3>
+        <p class="s m">The arrow keys do stop on it. Enter does nothing.</p>
+      </div>
+
+      <div>
+        <button
+          type="button"
+          class="btn icon"
+          #versions
+          aria-haspopup="menu"
+          aria-label="More for Fan guard"
+          (click)="openVersions(versions)"
+        >
+          <app-icon name="more" />
+        </button>
+      </div>
+      <app-surface-preview style="width: 260px; max-width: 100%" [preview]="previews.versions" />
+    </section>
+    <section class="col g12 min-w-0">
+      <div>
+        <h3 class="t3">11. Several items, one reason</h3>
+        <p class="s m">Said once at the top.</p>
+      </div>
+
+      <app-surface-preview style="width: 260px; max-width: 100%" [preview]="previews.offline" />
+    </section>
+  </div>
+
+  <h2 class="t2 mt-16">P19 Leaving a page with changes</h2>
+
+  <div class="col g12 mt-4 items-start">
+    <div class="field">
+      <label for="swap-minutes">Time to swap a plate</label>
+
+      <div class="input gap-2">
+        <input
+          id="swap-minutes"
+          inputmode="numeric"
+          [value]="minutes()"
+          (input)="typeMinutes($event)"
+        />
+        <span class="m">minutes</span>
+      </div>
+    </div>
+
+    <button type="button" class="btn" (click)="leave()">Go to another page</button>
+  </div>
+</main>

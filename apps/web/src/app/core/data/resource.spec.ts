@@ -1,3 +1,5 @@
+import { Location } from '@angular/common';
+import { provideLocationMocks } from '@angular/common/testing';
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
@@ -207,6 +209,23 @@ describe('urlFilters', () => {
     await filters.set({ proven: true });
 
     expect(TestBed.inject(Router).url).toBe('/list?proven=true');
+  });
+
+  it('makes every change a step that Back undoes', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideRouter([{ path: 'list', component: Listing }]), provideLocationMocks()],
+    });
+
+    const harness = await RouterTestingHarness.create();
+    const { filters } = await harness.navigateByUrl('/list', Listing);
+
+    TestBed.inject(Router).setUpLocationChangeListener();
+    await filters.set({ q: 'sleeve' });
+    await filters.set({ proven: true });
+
+    TestBed.inject(Location).back();
+    await vi.waitFor(() => expect(filters.values().proven).toBe(false));
+    expect(filters.values().q).toBe('sleeve');
   });
 
   it('reads the URL, resets the page on a new filter and drops defaults', async () => {

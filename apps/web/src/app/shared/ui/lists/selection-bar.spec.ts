@@ -1,0 +1,221 @@
+import { Location } from '@angular/common';
+import { provideLocationMocks } from '@angular/common/testing';
+import { Component } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { Router, RouterOutlet, Routes, provideRouter, withRouterConfig } from '@angular/router';
+
+import { Surfaces } from '../surface';
+import { createSelection } from './selection';
+import { SelectionBar } from './selection-bar';
+
+@Component({ template: '' })
+class Page {}
+
+@Component({
+  imports: [SelectionBar],
+  template: `
+    @if (selection.selecting()) {
+      <app-selection-bar label="Selected models" form="phone" [selection]="selection" />
+    }
+  `,
+})
+class Host {
+  readonly selection = createSelection();
+}
+
+@Component({ imports: [RouterOutlet], template: '<router-outlet />' })
+class App {}
+
+/** As in app.config.ts. */
+const provideAppRouter = (routes: Routes) =>
+  provideRouter(routes, withRouterConfig({ canceledNavigationResolution: 'computed' }));
+
+/** The history follows a moment after the page. */
+async function settle(): Promise<void> {
+  for (let round = 0; round < 3; round += 1) {
+    TestBed.tick();
+    await new Promise((resolve) => setTimeout(resolve));
+  }
+}
+
+/** Whether the browser stands on the extra step that Back gives up first. */
+const isOnExtraStep = (location: Location) =>
+  !!(location.getState() as { surfaceDepth?: number } | null)?.surfaceDepth;
+
+/** The bar inside a routed page, so that navigating away destroys it. */
+async function setupRouted() {
+  TestBed.configureTestingModule({
+    providers: [
+      provideAppRouter([
+        { path: 'library', component: Host },
+        { path: 'model', component: Page },
+        { path: 'blocked', component: Page, canActivate: [() => false] },
+      ]),
+      provideLocationMocks(),
+    ],
+  });
+
+  const router = TestBed.inject(Router);
+  const location = TestBed.inject(Location);
+  const fixture = TestBed.createComponent(App);
+
+  router.initialNavigation();
+  await router.navigateByUrl('/library');
+  await settle();
+
+  const host = fixture.debugElement.query(By.directive(Host)).componentInstance as Host;
+
+  host.selection.start();
+  await settle();
+
+  const open = async (url: string) => {
+    await router.navigateByUrl(url);
+    await settle();
+  };
+  const back = async () => {
+    location.back();
+    await settle();
+  };
+
+  return { location, selection: host.selection, open, back };
+}
+
+async function setup() {
+  TestBed.configureTestingModule({
+    providers: [provideAppRouter([{ path: 'library', component: Page }]), provideLocationMocks()],
+  });
+
+  const router = TestBed.inject(Router);
+  const location = TestBed.inject(Location);
+
+  router.initialNavigation();
+  await router.navigateByUrl('/library');
+
+  const fixture = TestBed.createComponent(Host);
+  const { selection } = fixture.componentInstance;
+
+  const select = async () => {
+    selection.start();
+    selection.selectAll(['comb', 'hook']);
+    await settle();
+  };
+  const escape = () =>
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+  const back = async () => {
+    location.back();
+    await settle();
+  };
+
+  await select();
+
+  return { router, location, selection, select, escape, back };
+}
+
+describe('SelectionBar', () => {
+  afterEach(() => document.body.replaceChildren());
+
+  it('lets Back end selecting and stay on the page', async () => {
+    const { location, selection, back } = await setup();
+
+    await back();
+
+    expect(selection.selecting()).toBe(false);
+    expect(location.path()).toBe('/library');
+  });
+
+  it('gives its history entry up when selecting ends another way', async () => {
+    const { location, selection, escape } = await setup();
+
+    escape();
+    await settle();
+
+    expect(selection.selecting()).toBe(false);
+    expect(isOnExtraStep(location)).toBe(false);
+  });
+
+  it('still ends on Back first after a change of page', async () => {
+    const { router, location, selection, back } = await setup();
+
+    await router.navigateByUrl('/library?page=2');
+    await settle();
+    await back();
+
+    expect(selection.selecting()).toBe(false);
+    expect(location.path()).toBe('/library?page=2');
+  });
+
+  it('goes back past a sheet and the selection when a bulk action ends both', async () => {
+    const { location, router, selection, back } = await setup();
+    const surfaces = TestBed.inject(Surfaces);
+
+    await router.navigateByUrl('/library?page=2');
+    await settle();
+
+    const sheet = surfaces.open(Page, { kind: 'drawer', title: 'Actions' });
+
+    await settle();
+    selection.end();
+    sheet.close();
+    await settle();
+    expect(isOnExtraStep(location)).toBe(false);
+
+    await back();
+    expect(location.path()).toBe('/library');
+  });
+
+  it('closes a sheet before it ends selecting', async () => {
+    const { location, selection, back } = await setup();
+
+    TestBed.inject(Surfaces).open(Page, { kind: 'drawer', title: 'Actions' });
+    await settle();
+
+    await back();
+    expect(document.querySelector('.cdk-overlay-pane')).toBeNull();
+    expect(selection.selecting()).toBe(true);
+
+    await back();
+    expect(selection.selecting()).toBe(false);
+    expect(location.path()).toBe('/library');
+  });
+
+  it('returns to the list with one Back after leaving while selecting', async () => {
+    const { location, open, back } = await setupRouted();
+
+    await open('/model');
+    expect(location.path()).toBe('/model');
+
+    await back();
+    expect(location.path()).toBe('/library');
+  });
+
+  it('leaves no extra entry when a blocked navigation comes before leaving', async () => {
+    const { location, selection, open, back } = await setupRouted();
+
+    await open('/blocked');
+    expect(selection.selecting()).toBe(true);
+    expect(isOnExtraStep(location)).toBe(true);
+
+    await open('/model');
+    await back();
+
+    expect(location.path()).toBe('/library');
+    expect(isOnExtraStep(location)).toBe(false);
+  });
+
+  it('keeps the selection for Escape with a toast showing, unless the toast has focus', async () => {
+    const { selection, escape } = await setup();
+
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<div data-above-surfaces><div class="cdk-overlay-pane"><button></button></div></div>',
+    );
+    document.body.querySelector<HTMLElement>('[data-above-surfaces] button')!.focus();
+    escape();
+    expect(selection.selecting()).toBe(true);
+
+    (document.activeElement as HTMLElement).blur();
+    escape();
+    expect(selection.selecting()).toBe(false);
+  });
+});
