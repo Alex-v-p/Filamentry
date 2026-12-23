@@ -1,15 +1,19 @@
-import { Directive, ElementRef, WritableSignal, viewChild } from '@angular/core';
+import { Directive, ElementRef, WritableSignal, inject, viewChild } from '@angular/core';
 
+import { PhoneForm } from '../../surface';
 import { createPicker } from '../pickers/form-surfaces';
 import { FieldBase } from './field-base';
 
 /**
  * A field to type in with a list or calendar that opens on a click or with Down (P6). The focus
- * moves into the picker; typing there closes it and goes on in the field.
+ * moves into the picker; typing there closes it and goes on in the field. On a phone the picker is
+ * a sheet with the field on top, and the field itself doesn't open the keyboard (P6.13).
  */
 @Directive()
 export abstract class TypedPickerBase extends FieldBase {
   protected readonly picker = createPicker();
+
+  protected readonly isPhone = inject(PhoneForm).isPhone;
 
   protected abstract readonly typed: WritableSignal<string>;
 

@@ -37,6 +37,26 @@
   </div>
 </app-pattern-cell>
 
+<app-pattern-cell
+  heading="A refresh that fails"
+  explains="What was loaded stays, with the time it was loaded."
+>
+  <div class="col g12 items-start">
+    <button type="button" class="btn sm" (click)="stale.reload()">Refresh without a server</button>
+
+    <app-load-state
+      class="w-full"
+      failedTitle="The library didn’t load"
+      safeText="Your files are safe."
+      [resource]="stale"
+    >
+      <ng-template appLoadContent let-text>
+        <p>{{ text }}</p>
+      </ng-template>
+    </app-load-state>
+  </div>
+</app-pattern-cell>
+
 <div class="grid items-start gap-x-8 gap-y-10 md:grid-cols-3">
   <app-pattern-cell heading="4. Rows" explains="As many rows as last time, 5 at most.">
     <app-skeleton-rows [count]="3" />

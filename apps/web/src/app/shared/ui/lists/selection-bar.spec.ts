@@ -5,7 +5,9 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router, RouterOutlet, Routes, provideRouter, withRouterConfig } from '@angular/router';
 
+import { Button } from '../button/button';
 import { Surfaces } from '../surface';
+import { ListToolbar } from './list-toolbar';
 import { createSelection } from './selection';
 import { SelectionBar } from './selection-bar';
 
@@ -217,5 +219,132 @@ describe('SelectionBar', () => {
     (document.activeElement as HTMLElement).blur();
     escape();
     expect(selection.selecting()).toBe(false);
+  });
+});
+
+describe('SelectionBar with nothing selected', () => {
+  @Component({
+    imports: [SelectionBar],
+    template: `
+      <app-selection-bar label="Selected models" form="desktop" [selection]="selection">
+        <button type="button" id="archive" (click)="archived = archived + 1">Archive</button>
+      </app-selection-bar>
+
+      <app-selection-bar
+        label="On a phone"
+        form="phone"
+        [docked]="false"
+        [selection]="selection"
+        (actions)="opened = opened + 1"
+      />
+    `,
+  })
+  class EmptyHost {
+    readonly selection = createSelection();
+
+    archived = 0;
+
+    opened = 0;
+  }
+
+  it('keeps the actions, unavailable, until something is selected', async () => {
+    TestBed.configureTestingModule({ providers: [provideRouter([])] });
+
+    const fixture = TestBed.createComponent(EmptyHost);
+    const host = fixture.componentInstance;
+    const page = fixture.nativeElement as HTMLElement;
+
+    host.selection.start();
+    await fixture.whenStable();
+
+    const archive = page.querySelector<HTMLButtonElement>('#archive')!;
+    const actions = [...page.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Actions',
+    )!;
+
+    for (const button of [archive, actions]) {
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      expect(button.disabled).toBe(false);
+      expect(
+        page.querySelector(`#${button.getAttribute('aria-describedby')}`)?.textContent,
+      ).toBeTruthy();
+      button.click();
+    }
+
+    expect([host.archived, host.opened]).toEqual([0, 0]);
+
+    host.selection.setPage(['comb'], true);
+    await fixture.whenStable();
+    archive.click();
+    actions.click();
+
+    expect(archive.getAttribute('aria-disabled')).toBeNull();
+    expect([host.archived, host.opened]).toEqual([1, 1]);
+  });
+
+  @Component({
+    imports: [Button, ListToolbar, SelectionBar],
+    template: `
+      <app-selection-bar label="Selected models" form="desktop" [selection]="selection">
+        <button appButton id="in-bar" [unavailable]="fitsNone()" reasonId="why">Archive</button>
+      </app-selection-bar>
+
+      <app-list-toolbar label="Selected models" form="desktop" [selection]="selection">
+        <button
+          appButton
+          bulkActions
+          id="in-toolbar"
+          [unavailable]="fitsNone()"
+          reasonId="why"
+          (click)="archived = archived + 1"
+        >
+          Archive
+        </button>
+      </app-list-toolbar>
+
+      <p id="why">Already archived</p>
+    `,
+  })
+  class UnfitHost {
+    readonly selection = createSelection();
+
+    // The action fits none of what gets ticked.
+    readonly fitsNone = () => this.selection.count() > 0;
+
+    archived = 0;
+  }
+
+  it('keeps an action that fits nothing unavailable, with its own reason', async () => {
+    TestBed.configureTestingModule({ providers: [provideRouter([])] });
+
+    const fixture = TestBed.createComponent(UnfitHost);
+    const host = fixture.componentInstance;
+    const page = fixture.nativeElement as HTMLElement;
+
+    host.selection.start();
+    await fixture.whenStable();
+
+    const actions = ['#in-bar', '#in-toolbar'].map((id) =>
+      page.querySelector<HTMLButtonElement>(id)!,
+    );
+    const reasonOf = (button: HTMLButtonElement) =>
+      page.querySelector(`#${button.getAttribute('aria-describedby')}`)?.textContent?.trim();
+
+    for (const button of actions) {
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      expect(reasonOf(button)).toBe('Select something first');
+      button.click();
+    }
+
+    host.selection.setPage(['comb'], true);
+    await fixture.whenStable();
+
+    for (const button of actions) {
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      expect(reasonOf(button)).toBe('Already archived');
+      button.click();
+    }
+
+    expect(host.archived).toBe(0);
   });
 });

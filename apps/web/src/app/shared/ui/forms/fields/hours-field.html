@@ -26,9 +26,10 @@
             <input
               #time
               type="text"
-              role="combobox"
-              aria-haspopup="listbox"
-              [attr.aria-expanded]="isListOpen(index, part)"
+              [attr.role]="isPhone() ? null : 'combobox'"
+              [attr.aria-haspopup]="isPhone() ? null : 'listbox'"
+              [attr.aria-expanded]="isPhone() ? null : isListOpen(index, part)"
+              [attr.inputmode]="isPhone() ? 'numeric' : null"
               autocomplete="off"
               [value]="row.text[part]"
               [readOnly]="isLocked()"

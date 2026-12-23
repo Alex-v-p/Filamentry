@@ -2,7 +2,7 @@ import { Location } from '@angular/common';
 import { provideLocationMocks } from '@angular/common/testing';
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { Router, provideRouter, withRouterConfig } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { Subject, throwError } from 'rxjs';
 
@@ -177,11 +177,139 @@ describe('createListResource', () => {
   });
 });
 
+describe('a list whose other page fails', () => {
+  it('keeps the old rows, and going back to them loads nothing', () => {
+    const page = signal(1);
+    const answers: Subject<Page<number>>[] = [];
+    const list = TestBed.runInInjectionContext(() =>
+      createListResource<string, number>({
+        params: () => '',
+        page,
+        pageSize: 2,
+        load: () => {
+          answers.push(new Subject());
+          return answers.at(-1)!;
+        },
+      }),
+    );
+
+    TestBed.tick();
+    answers[0].next({ items: [1, 2], total: 3, limit: 2, offset: 0 });
+    page.set(2);
+    TestBed.tick();
+    answers[1].error(problem(500, 'broken'));
+
+    expect(list.items()).toEqual([1, 2]);
+    expect(list.outdated()).toBe(true);
+
+    page.set(1);
+    TestBed.tick();
+
+    expect(answers).toHaveLength(2);
+    expect(list.problem()).toBeNull();
+    expect(list.outdated()).toBe(false);
+  });
+});
+
 describe('urlFilters', () => {
   @Component({ template: '' })
   class Listing {
     readonly filters = urlFilters({ q: textFilter(), proven: flagFilter(), page: pageFilter() });
   }
+
+  async function setupWithHistory() {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter(
+          [{ path: 'list', component: Listing }],
+          withRouterConfig({ canceledNavigationResolution: 'computed' }),
+        ),
+        provideLocationMocks(),
+      ],
+    });
+
+    const harness = await RouterTestingHarness.create();
+    const { filters } = await harness.navigateByUrl('/list', Listing);
+    const router = TestBed.inject(Router);
+    const location = TestBed.inject(Location);
+    const at = (url: string) => vi.waitFor(() => expect(router.url).toBe(url));
+
+    router.setUpLocationChangeListener();
+
+    return { filters, location, at };
+  }
+
+  it('undoes a failed step by going back, and tries it again', async () => {
+    const { filters, at } = await setupWithHistory();
+
+    await filters.set({ page: 2 });
+
+    const retry = filters.undoStep()!;
+
+    await at('/list');
+    retry();
+    await at('/list?page=2');
+  });
+
+  it('goes forward again when the failed step was Back', async () => {
+    const { filters, location, at } = await setupWithHistory();
+
+    await filters.set({ page: 2 });
+    location.back();
+    await at('/list');
+
+    filters.undoStep();
+    await at('/list?page=2');
+  });
+
+  it('goes on back when the entry an undo lands on fails too', async () => {
+    const { filters, at } = await setupWithHistory();
+
+    // Two changes while the server is down: the first never loaded.
+    await filters.set({ q: 'comb' });
+    await filters.set({ q: 'hook' });
+
+    filters.undoStep();
+    await at('/list?q=comb');
+
+    const retry = filters.undoStep()!;
+
+    await at('/list');
+    retry();
+    await at('/list?q=hook');
+  });
+
+  it('goes on forward when both failed steps were Back', async () => {
+    const { filters, location, at } = await setupWithHistory();
+
+    await filters.set({ page: 2 });
+    await filters.set({ page: 3 });
+    location.back();
+    await at('/list?page=2');
+    location.back();
+    await at('/list');
+
+    filters.undoStep();
+    await at('/list?page=2');
+
+    const retry = filters.undoStep()!;
+
+    await at('/list?page=3');
+    retry();
+    await at('/list');
+  });
+
+  it('writes without a step, which leaves nothing to undo', async () => {
+    const { filters, location, at } = await setupWithHistory();
+
+    await filters.set({ q: 'sleeve' });
+    await filters.replace({ proven: true });
+
+    expect(filters.undoStep()).toBeNull();
+
+    location.back();
+    await at('/list');
+  });
 
   it('forgets a change that was refused', async () => {
     let allow = true;

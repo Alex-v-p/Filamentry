@@ -16,8 +16,8 @@ import { FieldFrame } from './field-frame';
 
 const MOST_LINES = 8;
 
-/** The counter appears when a tenth of the room is left: from 4,500 of 5,000. */
-const COUNT_FROM_SHARE = 0.9;
+/** The counter appears when an eighth of the room is left: from 3,500 of 4,000. */
+const COUNT_FROM_SHARE = 0.875;
 
 /** Several lines of text. Grows to 8 lines, then scrolls (P1). */
 @Component({

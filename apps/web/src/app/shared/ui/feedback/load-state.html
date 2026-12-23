@@ -71,6 +71,17 @@
   }
 
   @case ('content') {
+    @if (staleSince(); as time) {
+      <div class="row g12 wrap mb-3" role="status">
+        <span class="s m grow">Couldn’t refresh. This was loaded at {{ time }}.</span>
+
+        <button type="button" class="btn sm" (click)="refresh()">
+          <app-icon name="reset" />
+          Try again
+        </button>
+      </div>
+    }
+
     @if (resource().data() !== undefined) {
       @if (resource().status() === 'empty' && emptyTemplate()) {
         <ng-container [ngTemplateOutlet]="emptyTemplate()!" />

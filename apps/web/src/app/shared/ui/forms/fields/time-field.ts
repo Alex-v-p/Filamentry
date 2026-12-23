@@ -37,6 +37,7 @@ import { TypedPickerBase } from './typed-picker-base';
           role="combobox"
           aria-haspopup="listbox"
           autocomplete="off"
+          [attr.inputmode]="isPhone() ? 'none' : null"
           [id]="id"
           [value]="typed()"
           [readOnly]="isLocked()"
@@ -83,6 +84,7 @@ export class TimeField extends TypedPickerBase implements FormValueControl<Local
         selected: this.value(),
         now: this.now().time,
         isEnd: this.isEnd(),
+        fieldText: this.typed,
         typeInstead: (typed) => this.typeInstead(typed),
       }),
     );

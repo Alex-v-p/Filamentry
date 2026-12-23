@@ -43,12 +43,27 @@ describe('formatWhen', () => {
   });
 });
 
+describe('formatWhen for demo items and line starts', () => {
+  it('writes a full date with the year instead of "today" or an age', () => {
+    expect(text('2026-01-15T17:11:00Z', { fullDate: true })).toBe('Thu 15 Jan 2026, 18:11');
+  });
+
+  it('gives the first word a capital at the start of a line', () => {
+    expect(text('2026-01-15T18:01:00Z', { capital: true })).toBe('Today 19:01');
+  });
+});
+
 describe('weightAge', () => {
   it('is old after 30 days', () => {
     expect(weightAge('2025-12-16T12:00:00Z', NOW)).toMatchObject({ days: 30, isOld: false });
     expect(weightAge('2025-12-15T12:00:00Z', NOW)).toMatchObject({ days: 31, isOld: true });
     expect(weightAge('2026-01-13T12:00:00Z', NOW)?.text).toBe('2 days ago');
     expect(weightAge(null, NOW)).toBeNull();
+  });
+
+  it('counts calendar days, and the owner chooses when a reading is old', () => {
+    expect(weightAge('2026-01-14T22:00:00Z', NOW)?.text).toBe('yesterday');
+    expect(weightAge('2026-01-10T12:00:00Z', NOW, 4)).toMatchObject({ days: 5, isOld: true });
   });
 });
 

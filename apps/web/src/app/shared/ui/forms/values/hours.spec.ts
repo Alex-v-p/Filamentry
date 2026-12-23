@@ -1,4 +1,4 @@
-import { WHOLE_DAY, endsNextDay, hoursOnDay, readHours } from './hours';
+import { HoursGroup, WHOLE_DAY, endsNextDay, hoursOnDay, readHours } from './hours';
 
 function hoursLong({ from, to }: { from: string; to: string }): number {
   return (Date.parse(to) - Date.parse(from)) / 3_600_000;
@@ -59,6 +59,48 @@ describe('readHours', () => {
       ['from', true],
       ['to', false],
     ]);
+  });
+});
+
+describe('readHours over the days of a week', () => {
+  const FRIDAY = 4;
+  const SATURDAY = 5;
+  const SUNDAY = 6;
+  const night = { from: '22:00', to: '01:00' };
+  const morning = { from: '00:30', to: '09:00' };
+
+  const mistakesOn = (days: number[], rows: (typeof night)[], others: HoursGroup[] = []) =>
+    readHours(rows, { days, others }).mistakes;
+
+  it('does not compare a night with the early hours of the same day', () => {
+    expect(mistakesOn([SATURDAY], [night, morning])).toEqual([]);
+  });
+
+  it('counts a night on the next day, also of another group', () => {
+    const friday = [{ days: [FRIDAY], rows: [night] }];
+
+    expect(mistakesOn([SATURDAY], [morning], friday)).toMatchObject([{ row: 0, part: 'from' }]);
+    expect(mistakesOn([SUNDAY], [morning], friday)).toEqual([]);
+  });
+
+  it('runs from Sunday night into Monday', () => {
+    const monday = [{ days: [0], rows: [morning] }];
+
+    expect(mistakesOn([SUNDAY], [night], monday)).toMatchObject([{ part: 'to' }]);
+  });
+
+  it('advises a later start when a row overlaps at both ends', () => {
+    const { mistakes } = readHours([
+      { from: '22:00', to: '08:00' },
+      { from: '07:00', to: '23:00' },
+    ]);
+
+    // Ending earlier would leave the overlap until 08:00.
+    expect(mistakes).toMatchObject([{ row: 1, part: 'from' }]);
+  });
+
+  it('lets a group of several days overlap itself', () => {
+    expect(mistakesOn([0, 1], [night, morning])).toHaveLength(1);
   });
 });
 

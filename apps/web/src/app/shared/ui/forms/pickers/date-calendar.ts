@@ -1,13 +1,17 @@
-import { Component } from '@angular/core';
+import { Component, WritableSignal } from '@angular/core';
 
 import { SurfaceFrame, injectSurface } from '../../surface';
 import { DateRules } from '../values/date-text';
 import { LocalDay } from '../values/local-time';
 import { Calendar } from './calendar';
+import { SheetField } from './sheet-field';
 
 export interface DateCalendarData {
   rules: DateRules;
   selected: LocalDay | null;
+
+  /** The text of the field, to type in on top of the sheet on a phone. */
+  fieldText?: WritableSignal<string>;
 
   /** The field takes over what is typed while its calendar is open. */
   typeInstead: (key: string) => void;
@@ -16,9 +20,13 @@ export interface DateCalendarData {
 /** The calendar under a date field (P6.1). Content of a `popover` surface; closes with the day. */
 @Component({
   selector: 'app-date-calendar',
-  imports: [Calendar, SurfaceFrame],
+  imports: [Calendar, SheetField, SurfaceFrame],
   template: `
     <app-surface-frame hidesTitle>
+      @if (surface.form() === 'sheet' && surface.data.fieldText; as fieldText) {
+        <app-sheet-field [label]="surface.title" [fieldText]="fieldText" (done)="surface.close()" />
+      }
+
       <app-calendar
         [rules]="surface.data.rules"
         [selected]="surface.data.selected"

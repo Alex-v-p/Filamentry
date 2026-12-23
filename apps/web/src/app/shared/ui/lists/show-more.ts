@@ -19,7 +19,7 @@ import { groupThousands } from '../numbers/amounts';
       }
 
       <!-- One button for both states, so that the focus stays on it. -->
-      <button appButton [busy]="busy()" [busyText]="null" (click)="more.emit()">
+      <button appButton [busy]="busy()" busyText="Loading" (click)="more.emit()">
         @if (failed()) {
           <app-icon name="reset" />
           Try again

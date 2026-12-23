@@ -4,6 +4,7 @@ import {
   formatGramsTotal,
   subtractGrams,
 } from './amounts';
+import { atMostAmount } from './certainty';
 import { formatCount, formatPrintTime } from './units';
 
 describe('formatGramsAmount', () => {
@@ -27,6 +28,14 @@ describe('formatGramsAmount', () => {
     expect(formatGramsAmount(null)).toBeNull();
     expect(formatGramsAmount('0')).toBe('0 g');
     expect(subtractGrams('584', null)).toBeNull();
+  });
+});
+
+describe('atMostAmount', () => {
+  it('puts no upper limit on a spool that is probably empty', () => {
+    expect(atMostAmount('192')).toBe('At most 192 g');
+    expect(atMostAmount('-4')).toBe('Probably empty');
+    expect(atMostAmount(null)).toBeNull();
   });
 });
 
@@ -67,5 +76,23 @@ describe('durations and counts', () => {
       '1 plate',
       '12 plates',
     ]);
+  });
+});
+
+describe('amounts of passed D0', () => {
+  it('calls a spool whose sum ends below zero probably empty', () => {
+    expect(formatGramsAmount('-0.4')).toBe('Probably empty');
+    expect(formatGramsAmount('-4', 'exact')).toBe('Probably empty');
+    expect(formatGramsAmount('-16', 'free')).toBe('16 g short');
+  });
+
+  it('writes a used amount as entered', () => {
+    expect(formatGramsAmount('12.700', 'used')).toBe('12.7 g');
+    expect(formatGramsAmount('1200.00', 'used')).toBe('1,200 g');
+  });
+
+  it('rounds a duration to the nearest minute from an hour on', () => {
+    expect(formatPrintTime(2 * 3600 + 34 * 60 + 13)).toBe('2 h 34 min');
+    expect(formatPrintTime(34 * 60 + 13)).toBe('35 min');
   });
 });

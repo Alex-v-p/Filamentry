@@ -1,5 +1,7 @@
 export * from './amounts';
 export * from './certainty';
+export * from './demo-mark';
+export * from './demo-text';
 export * from './figure';
 export * from './hatch';
 export * from './pipes';

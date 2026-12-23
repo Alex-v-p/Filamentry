@@ -1,3 +1,4 @@
+import { shownMinutes } from '../../../../core/format/duration';
 import { Parsed, parsedProblem, parsedValue } from './parsed';
 
 /** Hours and minutes as typed. Both empty is Unknown. */
@@ -42,8 +43,8 @@ export function durationText(seconds: number | null): DurationText {
     return { hours: '', minutes: '' };
   }
 
-  // Rounded up like every duration (P12), so a print is never shown shorter than it is.
-  const totalMinutes = Math.ceil(seconds / SECONDS_PER_MINUTE);
+  // The same rounding as every duration that is shown.
+  const totalMinutes = shownMinutes(seconds);
 
   return { hours: String(Math.floor(totalMinutes / 60)), minutes: String(totalMinutes % 60) };
 }

@@ -1,5 +1,14 @@
-import { Component, booleanAttribute, computed, effect, input, signal } from '@angular/core';
+import {
+  Component,
+  booleanAttribute,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
 
+import { ActionsHold } from './actions-hold';
 import { blockClicksWhile } from './block-clicks';
 
 export type ButtonKind = 'normal' | 'primary' | 'quiet' | 'danger';
@@ -19,6 +28,7 @@ const SHOW_BUSY_AFTER_MS = 300;
  * - `busy` blocks further clicks at once and shows the ring after 300 ms; `saving` shows it at once.
  *   The button keeps its width and its focus.
  * - `unavailable` is for a condition outside the form. Point `reasonId` at the text beside it.
+ * - Among the actions of a selection it also waits while nothing is selected.
  */
 @Component({
   selector: 'button[appButton]',
@@ -28,9 +38,11 @@ const SHOW_BUSY_AFTER_MS = 300;
     '[class.sm]': 'small()',
     '[class.icon]': 'icon()',
     '[attr.type]': 'type()',
-    '[attr.aria-disabled]': 'unavailable() || showsBusy() || null',
+    '[attr.aria-disabled]': 'unavailable() || waits() || showsBusy() || null',
     '[attr.aria-busy]': 'showsBusy() || null',
-    '[attr.aria-describedby]': 'unavailable() ? reasonId() : null',
+    '[attr.aria-describedby]': 'describedBy()',
+    // Tells the holder to leave this button's attributes alone.
+    '[attr.data-waits-itself]': "hold ? '' : null",
   },
   template: `
     <!-- The words and the busy words lie on top of each other: the wider one sets the width. -->
@@ -78,6 +90,15 @@ export class Button {
 
   protected readonly kindClass = computed(() => KIND_CLASS[this.kind()]);
 
+  protected readonly hold = inject(ActionsHold, { optional: true });
+
+  protected readonly waits = computed(() => Boolean(this.hold?.waitReasonId()));
+
+  // The button's own reason comes first.
+  protected readonly describedBy = computed(() =>
+    this.unavailable() ? this.reasonId() : (this.hold?.waitReasonId() ?? null),
+  );
+
   private readonly waitedLongEnough = signal(false);
 
   protected readonly showsBusy = computed(
@@ -85,7 +106,7 @@ export class Button {
   );
 
   constructor() {
-    blockClicksWhile(() => this.busy() || this.saving() || this.unavailable());
+    blockClicksWhile(() => this.busy() || this.saving() || this.unavailable() || this.waits());
 
     effect((onCleanup) => {
       this.waitedLongEnough.set(false);

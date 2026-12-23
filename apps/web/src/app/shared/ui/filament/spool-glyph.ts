@@ -17,7 +17,7 @@ const RESERVED_VISIBLE_FROM_PX = 64;
         cx="50"
         cy="50"
         r="46"
-        fill="var(--surface)"
+        [attr.fill]="netGrams() === null ? 'var(--surface)' : 'var(--flange)'"
         stroke="var(--line-strong)"
         stroke-width="2.5"
         [attr.stroke-dasharray]="netGrams() === null ? '6 5' : null"

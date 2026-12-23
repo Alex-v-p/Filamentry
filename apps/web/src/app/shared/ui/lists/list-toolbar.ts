@@ -3,6 +3,8 @@ import {
   ElementRef,
   Injector,
   afterNextRender,
+  computed,
+  forwardRef,
   inject,
   input,
   linkedSignal,
@@ -12,6 +14,7 @@ import {
   untracked,
 } from '@angular/core';
 
+import { ActionsHold } from '../button/actions-hold';
 import { Selection } from './selection';
 import { SelectionBar } from './selection-bar';
 
@@ -22,6 +25,8 @@ import { SelectionBar } from './selection-bar';
 @Component({
   selector: 'app-list-toolbar',
   imports: [SelectionBar],
+  // The actions are declared inside this element, so they ask here rather than the bar.
+  providers: [{ provide: ActionsHold, useExisting: forwardRef(() => ListToolbar) }],
   host: { class: 'block min-h-13' },
   template: `
     @if (selection().selecting()) {
@@ -45,7 +50,7 @@ import { SelectionBar } from './selection-bar';
     </div>
   `,
 })
-export class ListToolbar {
+export class ListToolbar implements ActionsHold {
   readonly selection = input.required<Selection>();
 
   /** `"Selected models"` */
@@ -60,6 +65,8 @@ export class ListToolbar {
   private readonly selectButton = viewChild.required<ElementRef<HTMLButtonElement>>('select');
 
   private readonly bar = viewChild(SelectionBar);
+
+  readonly waitReasonId = computed(() => this.bar()?.waitReasonId() ?? null);
 
   private readonly injector = inject(Injector);
 
