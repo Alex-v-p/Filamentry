@@ -8,9 +8,6 @@ import { SaveOutcome, SaveOutcomes } from '../../core/saves/save-outcomes';
 import { Button } from '../../shared/ui/button/button';
 import {
   ChangedElsewhereNote,
-  Choice,
-  ConflictChoice,
-  ConflictValues,
   CurrentRecord,
   EditFormDirective,
   GramsField,
@@ -18,9 +15,10 @@ import {
   SaveProblem,
   SaveRequest,
   SaveStatusText,
-  SegmentedField,
+  SelectField,
   TextAreaField,
   TextField,
+  askConflictsInDialog,
   createEditForm,
   gramsText,
   lengthRule,
@@ -28,6 +26,7 @@ import {
   requiredRule,
   sameGrams,
 } from '../../shared/ui/forms';
+import { PickOption, UnsavedChanges } from '../../shared/ui/surface';
 
 interface SpoolValues {
   name: string;
@@ -73,15 +72,13 @@ class PretendServer {
   imports: [
     Button,
     ChangedElsewhereNote,
-    ConflictChoice,
-    ConflictValues,
     EditFormDirective,
     FormField,
     GramsField,
     MistakeSummary,
     SaveProblem,
     SaveStatusText,
-    SegmentedField,
+    SelectField,
     TextAreaField,
     TextField,
   ],
@@ -90,7 +87,7 @@ class PretendServer {
   providers: [PendingSaves, PretendServer, { provide: SaveOutcomes, useExisting: PretendServer }],
 })
 export class FormsPatternsLive {
-  protected readonly answers: Choice<Answer>[] = [
+  protected readonly answers: PickOption<Answer>[] = [
     { value: 'works', text: 'Saves' },
     { value: 'lost', text: 'Saves, answer lost' },
     { value: 'silent', text: 'Never gets it' },
@@ -141,6 +138,23 @@ export class FormsPatternsLive {
   });
 
   protected readonly unchanged = computed(() => !this.form.changed());
+
+  private readonly unsaved = inject(UnsavedChanges);
+
+  constructor() {
+    // On a page the question about a newer version is a dialog (P10.13).
+    askConflictsInDialog(this.form, {
+      title: 'This spool changed on another device',
+      what: 'The spool',
+    });
+  }
+
+  /** Cancel is one of the ways of closing, so it asks too (P19). */
+  protected async cancel(): Promise<void> {
+    if (await this.unsaved.confirmLeaving()) {
+      this.form.discard();
+    }
+  }
 
   private send(request: SaveRequest<SpoolValues>): Observable<CurrentRecord<SpoolValues>> {
     const known = this.server.saved.get(request.idempotencyKey);

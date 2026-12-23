@@ -24,7 +24,12 @@ export interface DateCalendarData {
   template: `
     <app-surface-frame hidesTitle>
       @if (surface.form() === 'sheet' && surface.data.fieldText; as fieldText) {
-        <app-sheet-field [label]="surface.title" [fieldText]="fieldText" (done)="surface.close()" />
+        <app-sheet-field
+          icon="plan"
+          [label]="surface.title"
+          [fieldText]="fieldText"
+          (done)="surface.close()"
+        />
       }
 
       <app-calendar

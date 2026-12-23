@@ -15,16 +15,7 @@ import {
   protectChanges,
 } from '../../shared/ui/surface';
 import { Toasts } from '../../shared/ui/toast';
-import {
-  ChoicesData,
-  ChoicesDemo,
-  CollectionDemo,
-  CollectionStepDemo,
-  FiltersDemo,
-  SuggestionDemo,
-  WeighData,
-  WeighDemo,
-} from './surfaces-patterns-content';
+import { ChoicesData, ChoicesDemo, FiltersDemo, SuggestionDemo } from './surfaces-patterns-content';
 import {
   COLLECTIONS,
   COLOUR_FILTER,
@@ -40,12 +31,22 @@ import {
   modelMenu,
 } from './surfaces-patterns-data';
 import { WHEN_MENU } from './surfaces-patterns-dates';
+import {
+  CollectionData,
+  CollectionDemo,
+  CollectionStepDemo,
+  EstimateDemo,
+  WeighData,
+  WeighDemo,
+} from './surfaces-patterns-forms';
 import { SurfacePreview, previewOf } from './surface-preview';
 import { SurfacesPatternsToasts } from './surfaces-patterns-toasts';
 
 const NOWHERE = null as unknown as HTMLElement;
 
 const NOTHING = () => undefined;
+
+const SPOOLS_FAILED = 'The spools didn’t load';
 
 const FILES_IN_USE = new ApiProblem({
   kind: 'problem',
@@ -91,14 +92,16 @@ export class SurfacesPatterns {
     materials: previewOf((surfaces) => this.openMaterials(NOWHERE, surfaces)),
     spools: previewOf((surfaces) => this.openSpools(NOWHERE, surfaces)),
     collections: previewOf((surfaces) => this.openCollections(NOWHERE, surfaces)),
-    loading: previewOf((surfaces) => this.openState({ status: 'loading' }, NOWHERE, surfaces)),
+    loading: previewOf((surfaces) =>
+      this.openState({ status: 'loading', overdue: SPOOLS_FAILED }, NOWHERE, surfaces),
+    ),
     failed: previewOf((surfaces) =>
-      this.openState({ status: 'failed', text: 'The spools didn’t load' }, NOWHERE, surfaces),
+      this.openState({ status: 'failed', text: SPOOLS_FAILED }, NOWHERE, surfaces),
     ),
     drawer: previewOf((surfaces) => this.openWeigh('works', NOWHERE, surfaces)),
-    drawerChanged: previewOf((surfaces) => this.openWeigh('fails', NOWHERE, surfaces)),
-    drawerFailed: previewOf((surfaces) => this.openWeigh('has failed', NOWHERE, surfaces)),
-    dialog: previewOf((surfaces) => this.openNewCollection(NOWHERE, surfaces)),
+    drawerChanged: previewOf((surfaces) => this.openWeigh('gets no answer', NOWHERE, surfaces)),
+    drawerFailed: previewOf((surfaces) => this.openWeigh('got no answer', NOWHERE, surfaces)),
+    dialog: previewOf((surfaces) => this.openNewCollection(NOWHERE, surfaces, 'Garden')),
     delete: previewOf((surfaces) => this.openDelete(NOWHERE, surfaces)),
     filters: previewOf((surfaces) => this.openFilters(NOWHERE, surfaces)),
   };
@@ -204,7 +207,8 @@ export class SurfacesPatterns {
 
   /** Loads for a second, fails, and works after "Try again". */
   protected openSlowSpools(origin: HTMLElement): void {
-    const state = signal<PickListState<string>>({ status: 'loading' });
+    const loading: PickListState<string> = { status: 'loading', overdue: SPOOLS_FAILED };
+    const state = signal<PickListState<string>>(loading);
     const answer = (next: PickListState<string>) => setTimeout(() => state.set(next), 1_000);
 
     openPickList(this.surfaces, {
@@ -212,12 +216,12 @@ export class SurfacesPatterns {
       origin,
       state,
       retry: () => {
-        state.set({ status: 'loading' });
+        state.set(loading);
         answer(SPOOLS);
       },
     });
 
-    answer({ status: 'failed', text: 'The spools didn’t load' });
+    answer({ status: 'failed', text: SPOOLS_FAILED });
   }
 
   protected openWeigh(
@@ -234,8 +238,26 @@ export class SurfacesPatterns {
     });
   }
 
-  protected openNewCollection(origin: HTMLElement, surfaces: SurfaceOpener = this.surfaces): void {
-    surfaces.open(CollectionDemo, { kind: 'dialog', title: 'New collection', origin });
+  protected openNewCollection(
+    origin: HTMLElement,
+    surfaces: SurfaceOpener = this.surfaces,
+    name = '',
+  ): void {
+    surfaces.open<CollectionDemo, CollectionData>(CollectionDemo, {
+      kind: 'dialog',
+      title: 'New collection',
+      origin,
+      data: { name },
+    });
+  }
+
+  protected openEstimate(origin: HTMLElement): void {
+    this.surfaces.open(EstimateDemo, {
+      kind: 'drawer',
+      title: 'Estimate for a plate',
+      origin,
+      address: { estimate: 'plate' },
+    });
   }
 
   protected openCollectionStep(origin: HTMLElement): void {

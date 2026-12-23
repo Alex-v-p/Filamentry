@@ -100,7 +100,7 @@ export class PickList<Value> {
     }
 
     return this.loadPhase.view() === 'failed'
-      ? { status: 'failed', text: state.overdue ?? lastFailure ?? `${this.title()} didn’t load` }
+      ? { status: 'failed', text: state.overdue ?? lastFailure ?? 'The list didn’t load' }
       : state;
   });
 

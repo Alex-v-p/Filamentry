@@ -246,7 +246,7 @@
       <div class="panel relative h-[440px] overflow-hidden bg-ground">
         <div class="veil absolute"></div>
         <app-surface-preview
-          class="absolute inset-y-0 right-0 w-[78%]"
+          class="absolute inset-y-0 right-0 w-[78%] min-w-80 max-w-full"
           [preview]="previews.drawer"
         />
       </div>
@@ -260,7 +260,7 @@
       <div class="panel relative h-[440px] overflow-hidden bg-ground">
         <div class="veil absolute"></div>
         <app-surface-preview
-          class="absolute inset-y-0 right-0 w-[78%]"
+          class="absolute inset-y-0 right-0 w-[78%] min-w-80 max-w-full"
           [preview]="previews.drawerChanged"
           press="[aria-label='Close']"
         />
@@ -268,19 +268,28 @@
     </section>
     <section class="col g12 min-w-0">
       <div>
-        <h3 class="t3">3. Drawer, saving failed</h3>
-        <p class="s m">The first try to save fails here.</p>
+        <h3 class="t3">3. Drawer, no answer</h3>
+        <p class="s m">The first try to save gets no answer.</p>
       </div>
 
-      <div>
-        <button type="button" class="btn" #weighFails (click)="openWeigh('fails', weighFails)">
-          Weigh, first try fails
+      <div class="row g8 wrap">
+        <button
+          type="button"
+          class="btn"
+          #weighFails
+          (click)="openWeigh('gets no answer', weighFails)"
+        >
+          Weigh, no answer
+        </button>
+
+        <button type="button" class="btn" #estimate (click)="openEstimate(estimate)">
+          Third button that fails
         </button>
       </div>
       <div class="panel relative h-[440px] overflow-hidden bg-ground">
         <div class="veil absolute"></div>
         <app-surface-preview
-          class="absolute inset-y-0 right-0 w-[78%]"
+          class="absolute inset-y-0 right-0 w-[78%] min-w-80 max-w-full"
           [preview]="previews.drawerFailed"
         />
       </div>
@@ -298,7 +307,7 @@
       </div>
       <app-surface-preview style="width: 480px; max-width: 100%" [preview]="previews.dialog" />
 
-      <div class="row g8">
+      <div class="row g8 wrap">
         <button type="button" class="btn" #stepped (click)="openCollectionStep(stepped)">
           A step inside a dialog
         </button>

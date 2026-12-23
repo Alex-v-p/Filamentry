@@ -37,7 +37,11 @@ export interface SurfaceStepOptions {
 export interface SurfaceStep {
   readonly isOpen: Signal<boolean>;
 
-  open(): void;
+  /**
+   * `from` is the button that opens the step, where the focus returns. Name it: not every browser
+   * focuses a button that is clicked.
+   */
+  open(from?: HTMLElement): void;
 
   /** Cancel: one step back, after asking when something is typed. */
   back(): void;
@@ -77,8 +81,8 @@ export function createSurfaceStep(options: SurfaceStepOptions): SurfaceStep {
 
   return {
     isOpen,
-    open: () => {
-      openedFrom = document.activeElement as HTMLElement | null;
+    open: (from) => {
+      openedFrom = from ?? (document.activeElement as HTMLElement | null);
       options.discard();
       surface.step.set(state);
       afterNextRender(() => host.querySelector<HTMLElement>('[data-surface-step-focus]')?.focus(), {

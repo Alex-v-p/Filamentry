@@ -58,7 +58,7 @@
         @if (!isSelecting() && rowLink(); as link) {
           <!-- Stretched over the row, below the controls of the row. -->
           <a
-            class="grow wrap-anywhere after:absolute after:inset-0"
+            class="grow wrap-anywhere hyphens-auto after:absolute after:inset-0"
             data-row-name
             [routerLink]="link(row)"
           >
@@ -67,7 +67,7 @@
             <span class="s m block">{{ phoneLine()(row) }}</span>
           </a>
         } @else {
-          <span class="grow wrap-anywhere" data-row-name tabindex="-1">
+          <span class="grow wrap-anywhere hyphens-auto" data-row-name tabindex="-1">
             <span class="b block">{{ rowName()(row) }}</span>
 
             <span class="s m block">{{ phoneLine()(row) }}</span>

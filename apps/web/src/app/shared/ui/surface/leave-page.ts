@@ -159,7 +159,10 @@ export class UnsavedChanges {
 
   /** Surfaces first, from front to back, each in its own frame; then the page under them. */
   private async askEverywhere(): Promise<boolean> {
-    const inSurfaces = this.works.changed().filter((work) => work.ask);
+    // A form in a box that isn't on the screen can't ask there; the dialog below asks for it.
+    const inSurfaces = this.works
+      .changed()
+      .filter((work) => work.ask && work.surface && this.surfaces.holds(work.surface));
 
     for (const { surface, ask } of [...inSurfaces].reverse()) {
       if (!surface || !ask || !this.surfaces.uncover(surface)) {

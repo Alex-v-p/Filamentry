@@ -86,6 +86,16 @@ describe('Back', () => {
     expect(location.path()).toBe('/spools');
   });
 
+  it('keeps the browser from scrolling by itself on the way back from a drawer', async () => {
+    const { open } = await onLibrary();
+
+    window.history.scrollRestoration = 'auto';
+    await open('drawer');
+
+    // It noted the locked page as "at the top" and would go there.
+    expect(window.history.scrollRestoration).toBe('manual');
+  });
+
   it('closes a list before the drawer under it', async () => {
     const { open, back, surfaces } = await onLibrary({ phone: true });
 
