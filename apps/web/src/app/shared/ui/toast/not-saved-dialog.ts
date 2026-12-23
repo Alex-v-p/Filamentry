@@ -14,6 +14,8 @@ export function notSavedSentence(things: readonly UnsavedThing[]): string {
   return `${names} ${things.length === 1 ? 'isn’t' : 'aren’t'} saved.`;
 }
 
+type OpenAgain = (thing: UnsavedThing) => void;
+
 /** Everything that was typed and isn't saved (P8.14). */
 @Component({
   selector: 'app-not-saved-list',
@@ -48,7 +50,7 @@ export function notSavedSentence(things: readonly UnsavedThing[]): string {
   `,
 })
 class NotSavedList {
-  protected readonly surface = injectSurface<undefined, void>();
+  protected readonly surface = injectSurface<OpenAgain, void>();
 
   protected readonly pending = inject(PendingSaves);
 
@@ -63,7 +65,7 @@ class NotSavedList {
   protected async reopen(thing: UnsavedThing): Promise<void> {
     this.surface.close();
     await this.surface.closed;
-    thing.reopen();
+    this.surface.data(thing);
   }
 }
 
@@ -93,8 +95,12 @@ class DiscardUnsaved {
   protected readonly surface = injectSurface<string, true>();
 }
 
-export function openNotSavedList(surfaces: SurfaceOpener): void {
-  surfaces.open(NotSavedList, { kind: 'dialog', title: 'Not saved' });
+export function openNotSavedList(surfaces: SurfaceOpener, openAgain: OpenAgain): void {
+  surfaces.open<NotSavedList, OpenAgain>(NotSavedList, {
+    kind: 'dialog',
+    title: 'Not saved',
+    data: openAgain,
+  });
 }
 
 /** True when the owner lets all of it go. */

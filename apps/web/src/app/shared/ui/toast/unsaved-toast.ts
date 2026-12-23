@@ -3,6 +3,7 @@ import { Injectable, computed, effect, inject, untracked } from '@angular/core';
 import { SessionStore } from '../../../core/auth/session-store';
 import { PendingSaves, UnsavedThing } from '../../../core/saves/pending-saves';
 import { Surfaces } from '../surface/surfaces';
+import { GoneItems } from './gone-items';
 import { askToDiscard, notSavedSentence, openNotSavedList } from './not-saved-dialog';
 import { Toasts } from './toasts';
 
@@ -16,6 +17,8 @@ export class UnsavedToast {
 
   private readonly surfaces = inject(Surfaces);
 
+  private readonly goneItems = inject(GoneItems);
+
   private readonly toasts = inject(Toasts);
 
   private readonly session = inject(SessionStore);
@@ -26,7 +29,12 @@ export class UnsavedToast {
       const state = this.session.state();
       const isSignedOut = state === 'signed_out' || state === 'setup_required';
 
-      return isSignedOut ? [] : this.pending.unsaved();
+      if (isSignedOut) {
+        return [];
+      }
+
+      // What the dialog of a deleted item shows needs no toast beside it.
+      return this.pending.unsaved().filter((thing) => !this.goneItems.isShowing(thing));
     },
     { equal: haveSameThings },
   );
@@ -54,7 +62,10 @@ export class UnsavedToast {
       action: {
         label: isOne ? 'Open again' : 'Show',
         staysOpen: true,
-        run: () => (isOne ? first.reopen() : openNotSavedList(this.surfaces)),
+        run: () =>
+          isOne
+            ? this.goneItems.openAgain(first)
+            : openNotSavedList(this.surfaces, (thing) => this.goneItems.openAgain(thing)),
       },
       askToClose: () => void this.askToClose(),
     });

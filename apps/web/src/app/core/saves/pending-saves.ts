@@ -18,6 +18,7 @@ import { SessionStore } from '../auth/session-store';
 import { KeptSave, keptProblem, restoreClosedForm } from './kept-save';
 import { SaveOutcome, SaveOutcomes } from './save-outcomes';
 import { TabStorage } from './tab-storage';
+import type { ItemRef, TypedField } from './typed-text';
 import { SaveOptions, SaveWatcher, TrackedSave } from './tracked-save';
 
 /** A change that is known not to be stored; its values are kept until the tab closes. */
@@ -35,6 +36,12 @@ export interface UnsavedThing {
 
   /** Opens the form again with the values that were typed. */
   reopen: () => void;
+
+  /** The record the change belongs to; missing when there is none yet. */
+  item?: ItemRef;
+
+  /** The fields the owner changed, in the order of the form. Never passwords or setup codes. */
+  changes?: readonly TypedField[];
 }
 
 /** A form that is gone from the screen while its values are not known to be saved. */
