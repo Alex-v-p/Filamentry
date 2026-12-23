@@ -130,8 +130,16 @@ class CameraFrame:
     simulated: bool
 
 
+class ProviderDataError(Exception):
+    """The printer answered, but not in a shape, format or size the app accepts."""
+
+
 class PrinterObserver(Protocol):
-    """A provider plugin. It can look, never act."""
+    """A provider plugin. It can look, never act.
+
+    Every call ends within a limited time and reads a limited amount, whatever the printer does:
+    one worker watches all printers. ``bounded_http`` does both for a provider that uses HTTP.
+    """
 
     def describe(self) -> ProviderDescription: ...
 
@@ -202,6 +210,8 @@ class ActiveAttempt:
     simulated: bool
     started_at: datetime | None
     expected_finish_at: datetime | None
+    # False: ``contents`` is only the known part, possibly nothing. Never read that as 0 copies.
+    contents_known: bool = False
 
 
 @dataclass(frozen=True)
@@ -219,3 +229,6 @@ class AttemptSummary:
     ended_after: datetime | None
     ended_by: datetime | None
     usage_confirmed: bool
+    # False: ``contents`` is only the known part, possibly nothing. Count this plate as unknown,
+    # never as 0 good copies.
+    contents_known: bool = False

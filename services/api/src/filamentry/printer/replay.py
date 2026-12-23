@@ -6,7 +6,6 @@ profile is a telemetry-only printer that answers "idle" whenever asked.
 """
 
 import hashlib
-import logging
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -14,6 +13,7 @@ import httpx
 
 from filamentry.core.clock import utc_now
 from filamentry.core.signals import Provenance, Reading, SignalState
+from filamentry.printer import bounded_http
 from filamentry.printer.config import PrinterSettings
 from filamentry.printer.contracts import (
     CameraFrame,
@@ -23,15 +23,13 @@ from filamentry.printer.contracts import (
     ObservedJob,
     PrinterObservation,
     PrinterStatus,
+    ProviderDataError,
     ProviderDescription,
     RaisedFinding,
 )
 
 LAST_STEP = 12
 BENCH_RECORDING = "bench"
-
-# httpx logs every request URL at INFO; a printer address does not belong in a log.
-logging.getLogger("httpx").setLevel(logging.WARNING)
 
 BENCH_DESCRIPTION = ProviderDescription(
     provider="replay",
@@ -52,29 +50,12 @@ BASIC_DESCRIPTION = ProviderDescription(
 )
 
 
-class ProviderDataError(Exception):
-    """The answer did not have the expected shape."""
-
-
 def _client(base_url: str, settings: PrinterSettings) -> httpx.Client:
-    # No proxy from the environment and no redirects: the address is the configured one only.
-    return httpx.Client(
-        base_url=base_url,
-        timeout=settings.http_timeout_s,
-        trust_env=False,
-        follow_redirects=False,
-    )
+    return bounded_http.open_client(base_url, timeout_s=settings.http_timeout_s)
 
 
-def _get(client: httpx.Client, path: str, step: int | None = None) -> httpx.Response:
-    return client.get(path, params=None if step is None else {"step": str(step)})
-
-
-def _get_json(client: httpx.Client, path: str, step: int | None = None) -> Any:
-    response = _get(client, path, step)
-    response.raise_for_status()
-
-    return response.json()
+def _at_step(step: int) -> dict[str, str]:
+    return {"step": str(step)}
 
 
 def _reading[T](value: T | None, at: datetime, state: SignalState) -> Reading[T]:
@@ -130,7 +111,7 @@ class ReplayBench:
 
     def observe(self) -> PrinterObservation:
         step, entered_at = self._due_step()
-        snapshot = _get_json(self._client, "/v1/bench", step)
+        snapshot = bounded_http.get(self._client, "/v1/bench", params=_at_step(step)).json()
 
         try:
             observation = self._observation(step, snapshot)
@@ -148,6 +129,11 @@ class ReplayBench:
         available = snapshot["telemetry_available"]
         state = SignalState.FRESH if available else SignalState.UNAVAILABLE
         status, diagnostics = _status(snapshot["status"])
+
+        # From here on its signals only get older, which would look like a lost connection.
+        if step == LAST_STEP:
+            diagnostics = (*diagnostics, "The recording has ended. Nothing new will come.")
+
         job = snapshot["job"]
         temperatures = snapshot["temperatures"]
         channels = snapshot["channels"]
@@ -192,21 +178,24 @@ class ReplayBench:
         if self._step is None:
             return None
 
-        snapshot = _get_json(self._client, "/v1/bench", self._step)
-        response = _get(self._client, "/v1/bench/camera.svg", self._step)
+        snapshot = bounded_http.get(self._client, "/v1/bench", params=_at_step(self._step)).json()
+        picture = bounded_http.get(
+            self._client,
+            "/v1/bench/camera.svg",
+            params=_at_step(self._step),
+            max_bytes=self._settings.max_frame_bytes,
+            expected_errors=(httpx.codes.SERVICE_UNAVAILABLE,),
+        )
 
-        if response.status_code == httpx.codes.SERVICE_UNAVAILABLE:
+        if picture.status_code == httpx.codes.SERVICE_UNAVAILABLE:
             return None
-
-        response.raise_for_status()
-        data = response.content
 
         return CameraFrame(
             received_at=datetime.fromisoformat(snapshot["recorded_at"]),
             device_time=None,
-            media_type=response.headers.get("content-type", "").partition(";")[0],
-            data=data,
-            frame_key=hashlib.sha256(data).hexdigest(),
+            media_type=picture.media_type,
+            data=picture.body,
+            frame_key=hashlib.sha256(picture.body).hexdigest(),
             simulated=True,
         )
 
@@ -214,7 +203,9 @@ class ReplayBench:
         if self._step is None:
             return ()
 
-        events = _get_json(self._client, "/v1/bench/alerts", self._step)
+        events = bounded_http.get(
+            self._client, "/v1/bench/alerts", params=_at_step(self._step)
+        ).json()
 
         # Only the scripted camera examples; the app derives every other alert itself.
         return tuple(
@@ -244,7 +235,7 @@ class ReplayBasic:
         return BASIC_DESCRIPTION
 
     def observe(self) -> PrinterObservation:
-        answer = _get_json(self._client, "/v1/basic")
+        answer = bounded_http.get(self._client, "/v1/basic").json()
 
         # This profile has no recording clock: each answer is as old as its arrival.
         at = utc_now()

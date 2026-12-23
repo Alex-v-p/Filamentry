@@ -7,9 +7,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.core.settings import get_settings
-from filamentry.printer.cc2_protocol import ProviderDataError
 from filamentry.printer.config import get_printer_settings
-from filamentry.printer.contracts import PrinterObservation, PrinterStatus
+from filamentry.printer.contracts import PrinterObservation, PrinterStatus, ProviderDataError
 from filamentry.printer.models import Attempt
 from filamentry.printer.observer import Observation
 from tests.test_printer_cc2_support import (

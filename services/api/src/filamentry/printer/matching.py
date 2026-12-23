@@ -156,13 +156,17 @@ def apply_match(
     attempt.plate_id = plate_id
 
     if not keep_contents:
-        # Unknown contents stay unknown: a partial list would read as the whole plate.
         copies = {}
+
+        # A job outside the library certainly holds nothing from it.
+        known = plate is None
 
         if plate is not None and plate.contents_known:
             copies = {item.revision_id: item.copies for item in plate.contents}
+            # An object that nobody linked yet can be another copy of any part.
+            known = not plate.unassigned_objects
 
-        replace_contents(session, attempt.id, copies)
+        replace_contents(session, attempt, copies, known=known)
 
     if planned_run_id is not None:
         link_run(session, attempt, planned_run_id)
@@ -199,7 +203,7 @@ def undo_match(session: Session, actor: Actor, attempt: Attempt) -> None:
     previous_plate_id = None if match is None else match.plate_id
     unlink_run(session, attempt)
     attempt.plate_id = None
-    replace_contents(session, attempt.id, {})
+    replace_contents(session, attempt, {}, known=False)
     facts.report_again(session, attempt)
     activity.record(
         session,

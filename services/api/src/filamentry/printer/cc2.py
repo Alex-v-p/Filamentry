@@ -20,7 +20,6 @@ from filamentry.printer.cc2_protocol import (
     STATUS_PUSH,
     Answer,
     Cc2Request,
-    ProviderDataError,
     is_serial,
     text,
 )
@@ -32,6 +31,7 @@ from filamentry.printer.contracts import (
     CapabilitySupport,
     ObservedChannel,
     PrinterObservation,
+    ProviderDataError,
     ProviderDescription,
 )
 

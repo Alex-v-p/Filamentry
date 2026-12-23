@@ -7,10 +7,9 @@ import pytest
 from filamentry.core.signals import SignalState
 from filamentry.printer.cc2_protocol import (
     MAX_MESSAGE_BYTES,
-    ProviderDataError,
     decode_answer,
 )
-from filamentry.printer.contracts import PrinterStatus
+from filamentry.printer.contracts import PrinterStatus, ProviderDataError
 from tests.test_printer_cc2_support import (
     FakePrinter,
     canvas,

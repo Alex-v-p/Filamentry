@@ -39,11 +39,8 @@ def _counts(session: Session, statement: Any) -> list[FacetCount]:
 
 
 def _of_prints(column: Any, model_ids: Sequence[UUID]) -> Select[Any]:
-    return (
-        select(column, Part.model_id)
-        .join(Revision, Revision.id == PrintRecord.revision_id)
-        .join(Part, Part.id == Revision.part_id)
-        .where(Part.model_id.in_(model_ids), PrintRecord.simulated.is_(False))
+    return select(column, PrintRecord.model_id).where(
+        PrintRecord.model_id.in_(model_ids), PrintRecord.simulated.is_(False)
     )
 
 

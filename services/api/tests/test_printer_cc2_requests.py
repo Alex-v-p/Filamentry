@@ -11,10 +11,10 @@ from filamentry.printer.cc2_protocol import (
     CLIENT_ID,
     REGISTRATION_ID,
     Cc2Request,
-    ProviderDataError,
     Topics,
     encode,
 )
+from filamentry.printer.contracts import ProviderDataError
 from tests.test_printer_cc2_support import (
     ACCESS_CODE,
     REGISTER_TOPIC,

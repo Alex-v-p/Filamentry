@@ -16,8 +16,7 @@ import httpx
 
 from filamentry.core.clock import utc_now
 from filamentry.printer.cc2_link import LinkTimeout, Target
-from filamentry.printer.cc2_protocol import ProviderDataError
-from filamentry.printer.contracts import CameraFrame
+from filamentry.printer.contracts import CameraFrame, ProviderDataError
 
 _JPEG_START = b"\xff\xd8\xff"
 _JPEG_END = b"\xff\xd9"

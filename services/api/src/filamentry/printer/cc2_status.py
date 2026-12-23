@@ -10,12 +10,13 @@ from datetime import datetime
 from typing import Any
 
 from filamentry.core.signals import Provenance, Reading, SignalState
-from filamentry.printer.cc2_protocol import ProviderDataError, number, text, whole_number
+from filamentry.printer.cc2_protocol import number, text, whole_number
 from filamentry.printer.contracts import (
     ObservedChannel,
     ObservedJob,
     PrinterObservation,
     PrinterStatus,
+    ProviderDataError,
 )
 
 # The only fields that are kept, so nothing the printer adds can pile up here.

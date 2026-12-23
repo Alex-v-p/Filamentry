@@ -196,6 +196,27 @@ class PrintFact:
     simulated: bool = False
 
 
+@dataclass(frozen=True)
+class UnknownContentsPrint:
+    """A finished print of a model's plate, when it is not known everything that was on it.
+
+    Which parts and how many good copies it gave is unknown, never 0. What is known about the
+    plate is reported beside it, as a ``PrintFact`` per revision.
+    """
+
+    attempt_id: UUID
+    model_id: UUID
+    outcome: PrintOutcome
+    finished_at: datetime | None
+    printer_name: str | None = None
+    material: str | None = None
+    colour_name: str | None = None
+    plate_grams: Decimal | None = None
+    duration_s: int | None = None
+    notes: str | None = None
+    simulated: bool = False
+
+
 class TagState(StrEnum):
     MANUAL = "manual"  # typed by the owner
     SUGGESTED = "suggested"  # proposed, not yet decided
@@ -326,3 +347,5 @@ class ModelContext:
     aliases: tuple[str, ...]
     collections: tuple[str, ...]
     parts: tuple[PartContext, ...] = field(default=())
+    # Any revision may have been on these: one without prints of its own is not "never printed".
+    prints_with_unknown_contents: tuple[UnknownContentsPrint, ...] = ()

@@ -170,10 +170,13 @@ def edit_contents(
 
     before = {row.revision_id: row.copies for row in contents_of(session, attempt.id)}
 
-    if before == copies:
+    # Nothing on the plate is not an answer: it is "not set", and stays unknown.
+    is_answer = bool(copies)
+
+    if before == copies and attempt.contents_known == is_answer:
         return attempt
 
-    replace_contents(session, attempt.id, copies, keep_results=True)
+    replace_contents(session, attempt, copies, known=is_answer, keep_results=True)
     attempt.updated_at = utc_now()
     facts.report_again(session, attempt)
     activity.record(

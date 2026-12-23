@@ -159,6 +159,8 @@ class AttemptView(BaseModel):
     has_photo: bool
     match: MatchView | None
     contents: list[ContentView]
+    # False: ``contents`` lists only what is known, possibly nothing. Never show that as 0.
+    contents_known: bool
     usage_confirmed: bool
     settlement_complete: bool
     settlement_number: int | None

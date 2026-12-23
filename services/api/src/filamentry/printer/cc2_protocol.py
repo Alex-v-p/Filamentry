@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from enum import Enum, unique
 from typing import Any, assert_never
 
+from filamentry.printer.contracts import ProviderDataError
+
 MAX_MESSAGE_BYTES = 256 * 1024
 MAX_TEXT_LENGTH = 200
 
@@ -27,10 +29,6 @@ REGISTRATION_ID = f"{CLIENT_ID}_req"
 STATUS_PUSH = 6000
 
 _SERIAL = re.compile(r"[A-Za-z0-9_-]{4,64}")
-
-
-class ProviderDataError(Exception):
-    """The printer's answer did not have the expected shape."""
 
 
 @unique

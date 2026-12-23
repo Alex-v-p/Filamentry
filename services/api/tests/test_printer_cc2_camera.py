@@ -11,8 +11,8 @@ import pytest
 
 from filamentry.printer.cc2 import Cc2Observer
 from filamentry.printer.cc2_camera import fetch_picture
-from filamentry.printer.cc2_protocol import ProviderDataError
 from filamentry.printer.config import PrinterSettings
+from filamentry.printer.contracts import ProviderDataError
 from tests.test_printer_cc2_support import ACCESS_CODE, target_of
 
 PICTURE = b"\xff\xd8\xff\xe0" + b"synthetic picture" * 20 + b"\xff\xd9"

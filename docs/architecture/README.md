@@ -41,6 +41,7 @@ infra/                         reverse proxy and database helpers
 - AI uses an OpenAI-compatible endpoint chosen in configuration, or the fake provider. There is no fallback between them.
 - Alerts are grouped by a key that names the problem, with at most one open incident per key. A print's end or possible failure stays one incident per print; an outage, temperature or "needs you" alert that returns within `FILAMENTRY_ALERTS_REOPEN_S` (10 minutes) reopens the same one.
 - An alert closes when the problem is seen to end (outages and temperature only after a period of good data), when the owner closes it, or when monitoring is paused. What the owner closed stays closed, except a planned visit that gets a new forecast.
+- One answer of a printer is limited in total time and size (`printer/bounded_http.py`), because one worker watches all printers.
 - The CC2 provider is off by default and labelled unverified until the owner has tested it on the real printer.
 
 ## Module layout
@@ -63,7 +64,7 @@ planner → imports, spools, library, printer, alerts
 ai      → every module's service functions          alerts → (nobody)
 ```
 
-The library learns about prints because `printer` reports them (`library.service.record_prints`, which replaces everything about one attempt); it never asks the printer. A fit verdict given with a print goes the same way (`record_fit`); one from a simulated print stays on the attempt.
+The library learns about prints because `printer` reports them (`library.service.record_prints`, which replaces everything about one attempt); it never asks the printer. When not everything on the plate is known it is told that too (`unknown_contents`), so such a print never reads as "never printed". A fit verdict given with a print goes the same way (`record_fit`); one from a simulated print stays on the attempt.
 
 ## Shared contracts
 
@@ -97,7 +98,7 @@ model 1─n plate n─m revision (copies)  one plate can hold several parts, one
 - **Simple models** have one unnamed part, created with the model. The API marks them (`is_simple`) and no screen or message mentions parts.
 - **Revisions** belong to a part. A new revision of one part changes nothing for the others. Exactly one revision per part is **in use**: the one the owner chose, otherwise a confirmed fit, otherwise the newest that has not failed. Adding a revision without using it stores the current one as the owner's choice, so the new one never comes into use by itself. A model is proven when every needed part has a revision with a confirmed fit.
 - **Files** belong to one revision, or to the whole model (a slicer project with all parts).
-- **Plate contents** are revision + copies. Objects that match no part are listed as unassigned until the owner links them. A plate that holds a revision no longer in use "holds an older version": it cannot be planned until a new slice is attached or the owner allows the old version for that project. When nobody knows what is on a plate, its contents are "not set", never empty.
+- **Plate contents** are revision + copies. Objects that match no part are listed as unassigned until the owner links them. A plate that holds a revision no longer in use "holds an older version": it cannot be planned until a new slice is attached or the owner allows the old version for that project. When nobody knows what is on a plate, its contents are "not set", never empty. An attempt stores this as `contents_known`: false means that its contents list only what is known, possibly nothing, also when the file has objects that nobody linked yet. Such a print counts as unknown for its model and its project, never as 0 good copies.
 - **Results** are counted per part revision: good and failed copies per attempt. The completion form suggests all good after a success and none good after a failure; nothing is stored before the owner confirms. A good copy can be marked failed later: progress drops, grams stay. An attempt keeps the plate contents it was printed with.
 - **Progress** belongs to a print project (`planner`): needed = quantity × number of models (a test print is needed once per project, however many models it makes), and per part printed, failed, planned and to do. When a part gets a new revision, the owner chooses per project: keep the printed copies (they count) or print again (they stay in history). Test and optional parts never keep a project open; a test part can hold plates back through a fit gate.
 - **One project per copy.** A good copy counts in the project of its planned run only. Moving a spare to another project is an explicit action with history.
@@ -120,7 +121,7 @@ These records stay apart, because each can exist without the others:
 | Settlement | `spools` | The usage the owner confirmed for an attempt. Numbered; the latest counts |
 
 - **Reserving.** `ceil(grams × factor + fixed)` per plate and per colour channel (default 1.08 and 3 g). The factor, fixed grams and scope are stored on the schedule revision. The margin is never consumption. Accepting a plan reserves; what-if plans write nothing.
-- **Deducting.** Only when the owner confirms. Until then the reservation waits in full (`awaiting_settlement`).
+- **Deducting.** Only when the owner confirms. Until then the reservation waits in full (`awaiting_settlement`). The ledger is the source: a print shows the lines its settlement returned. Confirming the same lines again changes nothing and leaves no history; any other line (grams, spool, channel, origin, or the part used after a weigh-in) needs `corrects`, else 409 `already_settled`. Copies, outcome and notes can change without it.
 - **Weigh-ins are anchors.** Balance = the latest weigh-in + entries that took effect after it. Usage that ended before the weigh-in is history and does not change the balance. When the order is unclear, ask.
 - **Cost.** A spool has one optional purchase price. Changing it is a correction, so the cost of every print from that spool follows. No price, or no grams: unknown, never 0.
 - **Spool codes** (such as B-07) are never reused, also not after a spool is retired.

@@ -29,13 +29,13 @@ from filamentry.printer.cc2_protocol import (
     MAX_MESSAGE_BYTES,
     Answer,
     Cc2Request,
-    ProviderDataError,
     Topics,
     decode_answer,
     decode_object,
     encode,
     serial_in,
 )
+from filamentry.printer.contracts import ProviderDataError
 
 # ASSUMPTION(cc2-login): the user name is always "elegoo", the password is the access code.
 _USER_NAME = "elegoo"
