@@ -297,6 +297,7 @@ def change_password(
             body.current_password.get_secret_value(),
             body.new_password.get_secret_value(),
             transport.client_address(request),
+            replaces_token=request.cookies.get(SESSION_COOKIE),
         )
 
     try:

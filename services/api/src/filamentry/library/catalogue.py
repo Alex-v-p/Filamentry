@@ -59,6 +59,11 @@ def _replace_aliases(session: Session, model_id: UUID, wanted: Mapping[str, str]
     session.add_all(Alias(model_id=model_id, key=key, label=label) for key, label in wanted.items())
 
 
+def is_empty(session: Session) -> bool:
+    """Whether there is no model at all. An archived one counts as a model."""
+    return session.scalar(select(Model.id).limit(1)) is None
+
+
 def create_model(session: Session, actor: Actor, new: NewModel) -> CreatedModel:
     """Adds a model with its first part, so a simple model needs no further step.
 

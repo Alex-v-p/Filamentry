@@ -105,7 +105,20 @@ def test_spaces_around_a_setup_code_are_ignored_and_capitals_count(device: TestC
 
 
 @pytest.mark.postgres
-def test_a_fixed_code_can_have_any_length(
+def test_an_absurdly_long_setup_code_is_refused_and_not_repeated(device: TestClient) -> None:
+    too_long = "marker" + "c" * RAW_MAX_LENGTH
+    body = {"setup_token": too_long, "password": ONE_CODEPOINT}
+
+    answer = device.post("/api/v1/auth/setup", json=body)
+
+    assert answer.status_code == 422
+    assert answer.json()["errors"][0]["field"] == "setup_token"
+    assert "marker" not in answer.text
+    assert "ccc" not in answer.text
+
+
+@pytest.mark.postgres
+def test_a_fixed_code_can_be_longer_than_a_password(
     device: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("FILAMENTRY_AUTH_SETUP_TOKEN", "c" * 300)

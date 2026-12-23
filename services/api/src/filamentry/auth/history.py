@@ -50,9 +50,12 @@ def signed_out_everywhere(session: Session) -> None:
     _record(session, "auth.signed_out", "Signed out every device")
 
 
-def first_password_set(session: Session) -> None:
-    # Setup has no choice of demo data yet (D9.md, "Left out by build for now").
-    _record(session, "auth.password_set", "Set up Filamentry", "With an empty library.")
+def first_password_set(session: Session, *, library_is_empty: bool) -> None:
+    # The library can have models already, when sign-in was turned off before. Setup has no choice
+    # of demo data yet (D9.md, "Left out by build for now").
+    detail = "With an empty library." if library_is_empty else None
+
+    _record(session, "auth.password_set", "Set up Filamentry", detail)
 
 
 def password_set_after_reset(session: Session) -> None:

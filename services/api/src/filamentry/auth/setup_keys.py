@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from filamentry.auth import service
 from filamentry.auth.models import SetupKey
 from filamentry.core.clock import utc_now
-from filamentry.core.errors import Problem, TooManyRequestsError
+from filamentry.core.errors import Problem
 from filamentry.core.idempotency import (
     SaveOutcome,
     SaveState,
@@ -30,16 +30,38 @@ KEEP_FOR = timedelta(days=1)
 MOST_KEYS = 1000
 
 
-def _has_room(session: Session) -> bool:
-    return session.execute(select(func.count()).select_from(SetupKey)).scalar_one() < MOST_KEYS
+def _add_key(session: Session, key: str) -> None:
+    """Remembers a key of setup that saved nothing. The oldest ones make room for it.
+
+    Refusing the newest instead would let a stranger fill the table, and then the owner's page could
+    not find out for a day what happened. A stranger can still push out keys that ended, by asking
+    about ``MOST_KEYS`` others. That costs little:
+
+    - A finished setup and one that still runs have no row here, so those stay known.
+    - A forgotten refusal reads "closed": still true, but without its reason.
+    - A forgotten key is open again. A first request with it that is still under way could then
+      finish setup after all; it needs the right code, and the look-up then says "done".
+    """
+    stored = session.execute(select(func.count()).select_from(SetupKey)).scalar_one()
+    too_many = stored + 1 - MOST_KEYS
+
+    if too_many > 0:
+        # Rows that another request is removing are skipped: two of them never wait for each other.
+        oldest = session.scalars(
+            select(SetupKey.key)
+            .order_by(SetupKey.created_at, SetupKey.key)
+            .limit(too_many)
+            .with_for_update(skip_locked=True)
+        ).all()
+        session.execute(delete(SetupKey).where(SetupKey.key.in_(oldest)))
+        forget_unsaved(session, oldest)
+
+    session.add(SetupKey(key=key))
 
 
 def keep_setup_refusal(session: Session, key: str, problem: Problem) -> Problem:
-    """Keeps the reason with the key, when there is room. Returns the problem to answer."""
-    if not _has_room(session):
-        return problem
-
-    session.add(SetupKey(key=key))
+    """Keeps the reason with the key. Returns the problem to answer."""
+    _add_key(session, key)
 
     return keep_refusal(session, key, problem)
 
@@ -63,11 +85,7 @@ def look_up_setup(session: Session, key: str) -> SaveOutcome:
     if service.has_password(session):
         return SaveOutcome(state=SaveState.CLOSED)
 
-    # Not "closed": this key could still finish setup.
-    if not _has_room(session):
-        raise TooManyRequestsError("Too many questions about setup. Reload the page.")
-
-    session.add(SetupKey(key=key))
+    _add_key(session, key)
 
     return look_up_save(session, key)
 

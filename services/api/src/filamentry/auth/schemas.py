@@ -13,7 +13,11 @@ from filamentry.auth.contracts import (
     SetupCodeKind,
     SetupReason,
 )
-from filamentry.auth.passwords import PasswordTooLongError, normalised_password
+from filamentry.auth.passwords import (
+    RAW_MAX_LENGTH,
+    PasswordTooLongError,
+    normalised_password,
+)
 from filamentry.core.errors import Problem
 from filamentry.core.idempotency import SaveState
 
@@ -114,7 +118,16 @@ def _new_password(value: SecretStr) -> SecretStr:
 
 
 def _setup_code(value: SecretStr) -> SecretStr:
-    code = value.get_secret_value().strip()
+    raw = value.get_secret_value()
+
+    if len(raw) > RAW_MAX_LENGTH:
+        raise PydanticCustomError(
+            "setup_code_too_long",
+            "Use at most {limit} characters.",
+            {"limit": RAW_MAX_LENGTH},
+        )
+
+    code = raw.strip()
     _require_utf8(code)
 
     if not code:
@@ -125,7 +138,7 @@ def _setup_code(value: SecretStr) -> SecretStr:
 
 Password = Annotated[SecretStr, AfterValidator(_password)]
 NewPassword = Annotated[SecretStr, AfterValidator(_new_password)]
-# A code that was fixed at installation can have any length.
+# A code that was fixed at installation can be long; the limit only stops absurd input.
 SetupCode = Annotated[SecretStr, AfterValidator(_setup_code)]
 
 

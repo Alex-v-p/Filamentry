@@ -37,6 +37,7 @@ from filamentry.core.errors import (
     TooManyRequestsError,
 )
 from filamentry.core.settings import get_settings
+from filamentry.library import service as library
 
 ALREADY_SET_UP = "already_set_up"
 
@@ -206,7 +207,7 @@ def set_up(session: Session, setup_code: str, password: str, address: str) -> At
     if was_reset:
         history.password_set_after_reset(session)
     else:
-        history.first_password_set(session)
+        history.first_password_set(session, library_is_empty=library.is_empty(session))
 
     history.signed_in(session)
 
@@ -257,9 +258,13 @@ def sign_out_everywhere(session: Session) -> None:
 
 
 def change_password(
-    session: Session, current_password: str, new_password: str, address: str
+    session: Session,
+    current_password: str,
+    new_password: str,
+    address: str,
+    replaces_token: str | None = None,
 ) -> Attempt:
-    """Ends every session and starts a new one for the caller."""
+    """Ends every session and starts a new one for the caller, whose own is ``replaces_token``."""
     counters = throttle.lock(session, address)
 
     if waiting := _refuse_if_waiting(counters):
@@ -286,8 +291,12 @@ def change_password(
     credential.password_set_at = utc_now()
     _forget_failures(session, counters)
 
-    # One of them is the device that asked. It can be gone: another one signed it out just now.
-    other_devices = max(0, sessions.end_all(session) - 1)
+    # First the caller's own session, so that only other devices are left to count. It can be gone
+    # already: another tab signed out just now.
+    if replaces_token:
+        sessions.end(session, replaces_token)
+
+    other_devices = sessions.end_all(session)
     history.password_changed(session, other_devices)
 
     return replace(sessions.start(session), sessions_ended=other_devices)

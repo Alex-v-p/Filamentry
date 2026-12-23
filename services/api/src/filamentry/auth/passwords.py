@@ -5,7 +5,8 @@ The browser normalises and counts in the same way (docs/design/D9.md, "Password"
 
 import unicodedata
 
-# Far above any password in another form of writing, so that normalising stays cheap.
+# Far above any password in another form of writing, so that normalising stays cheap. A setup code
+# has no other limit than this one.
 RAW_MAX_LENGTH = 2000
 
 

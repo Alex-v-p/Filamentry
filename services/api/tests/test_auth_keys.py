@@ -205,7 +205,33 @@ def test_a_stranger_learns_nothing_about_other_keys(device: TestClient, key: str
         assert _setup_outcome(_device(), other_key).json() == {"state": "closed", "problem": None}
 
 
-def test_what_strangers_can_store_is_limited(
+def test_a_full_table_forgets_the_oldest_keys_and_still_answers(
+    device: TestClient,
+    session_factory: Factory,
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+) -> None:
+    monkeypatch.setattr(setup_keys, "MOST_KEYS", 2)
+    oldest, older = str(uuid4()), str(uuid4())
+
+    for stranger_key in (oldest, older):
+        _setup_outcome(device, stranger_key)
+
+    refused = _set_up(device, key, code=WRONG_CODE).json()
+
+    assert (refused["code"], refused["about_key"]) == ("wrong_setup_code", True)
+    assert _setup_outcome(device, key).json() == {"state": "refused", "problem": refused}
+
+    with session_factory() as session:
+        assert set(session.scalars(select(SetupKey.key))) == {older, key}
+        assert set(session.scalars(select(UnsavedRequest.key))) == {older, key}
+
+    never_arrived = str(uuid4())
+    assert _setup_outcome(device, never_arrived).json()["state"] == "closed"
+    assert _set_up(device, never_arrived).json()["code"] == "request_closed"
+
+
+def test_a_flood_of_keys_hides_no_running_or_finished_setup(
     device: TestClient,
     session_factory: Factory,
     monkeypatch: pytest.MonkeyPatch,
@@ -213,17 +239,36 @@ def test_what_strangers_can_store_is_limited(
 ) -> None:
     monkeypatch.setattr(setup_keys, "MOST_KEYS", 2)
 
-    for _ in range(2):
-        _setup_outcome(device, str(uuid4()))
+    def flood() -> None:
+        for _ in range(3):
+            assert _setup_outcome(device, str(uuid4())).status_code == 200
 
-    # Not "closed", because this key can still finish setup.
-    assert _setup_outcome(device, key).status_code == 429
+    with unit_of_work(session_factory) as running:
+        hold_key(running, key)
+        flood()
 
-    refused = _set_up(device, key, code=WRONG_CODE).json()
-    assert (refused["code"], refused["about_key"]) == ("wrong_setup_code", False)
-    assert _count(session_factory, UnsavedRequest) == 2
+        assert _setup_outcome(device, key).json()["state"] == "working"
 
     assert _set_up(device, key).status_code == 200
+    flood()
+
+    assert _setup_outcome(_device(), key).json()["state"] == "done"
+
+
+def test_two_requests_that_make_room_do_not_wait_for_each_other(
+    session_factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(setup_keys, "MOST_KEYS", 1)
+
+    with unit_of_work(session_factory) as session:
+        setup_keys.look_up_setup(session, "oldest-key")
+
+    with unit_of_work(session_factory) as first, unit_of_work(session_factory) as second:
+        second.execute(text("SET LOCAL lock_timeout = '1s'"))
+        setup_keys.look_up_setup(first, "first-key")
+        first.flush()
+
+        assert setup_keys.look_up_setup(second, "second-key").state == "closed"
 
 
 def test_setup_keys_are_forgotten_after_a_day(

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import (
     APP,
+    OWNER,
     ActivityEntry,
     ActivityFilter,
     ActivityOutcome,
@@ -20,6 +21,8 @@ from filamentry.core.clock import utc_now
 from filamentry.core.correlation import correlation
 from filamentry.core.database import unit_of_work
 from filamentry.core.settings import get_settings
+from filamentry.library import service as library
+from filamentry.library.contracts import NewModel
 from tests.test_activity_sentences_support import check_entry, the_entry
 
 pytestmark = pytest.mark.postgres
@@ -91,6 +94,22 @@ def test_the_first_password_and_the_one_after_a_reset_read_differently(session: 
     check_entry(_last_password_entry(session), reads="Chose a new password")
 
 
+@pytest.mark.parametrize("is_archived", [False, True])
+def test_a_first_password_for_a_library_with_models_says_nothing_about_it(
+    session: Session, is_archived: bool
+) -> None:
+    """The app was used with sign-in turned off before."""
+    model_id = library.create_model(session, OWNER, NewModel(name="Cable comb")).model_id
+    session.flush()
+
+    if is_archived:
+        library.set_archived(session, OWNER, model_id, True)
+
+    _set_up(session)
+
+    check_entry(_last_password_entry(session), reads="Set up Filamentry", under="")
+
+
 def test_signing_in_and_out(session: Session) -> None:
     signed_in = _set_up(session)
     check_entry(the_entry(session, "auth.signed_in"), reads="Signed in")
@@ -120,16 +139,34 @@ def test_signing_out_every_device(session: Session) -> None:
 def test_changing_the_password_counts_the_other_devices(
     session: Session, other_devices: int, under: str
 ) -> None:
-    _set_up(session)
+    own_token = _set_up(session).token
     _add_expired_session(session)
 
     for _ in range(other_devices):
         service.sign_in(session, PASSWORD, ADDRESS)
 
     session.flush()
-    service.change_password(session, PASSWORD, NEW_PASSWORD, ADDRESS)
+    service.change_password(session, PASSWORD, NEW_PASSWORD, ADDRESS, replaces_token=own_token)
 
     check_entry(_last_password_entry(session), reads="Changed the password", under=under)
+
+
+def test_a_session_that_ended_meanwhile_does_not_hide_another_device(session: Session) -> None:
+    own_token = _set_up(session).token
+
+    for _ in range(2):
+        service.sign_in(session, PASSWORD, ADDRESS)
+
+    session.flush()
+    # Another tab of this browser, after the change was let through and before it ran.
+    service.sign_out(session, own_token)
+
+    changed = service.change_password(
+        session, PASSWORD, NEW_PASSWORD, ADDRESS, replaces_token=own_token
+    )
+
+    assert isinstance(changed, SignedIn)
+    assert changed.sessions_ended == 2
 
 
 # --- Wrong passwords ----------------------------------------------------------------------------

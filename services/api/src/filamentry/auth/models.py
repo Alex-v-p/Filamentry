@@ -49,7 +49,7 @@ class Throttle(Base):
 
 
 class SetupKey(CreatedMixin, Base):
-    """A key that ended without a finished setup. Kept for a day.
+    """A key that ended without a finished setup. Kept for a day, or until newer ones need room.
 
     How it ended is stored in ``core.idempotency``. This row says that the key was one of setup, so
     that somebody who is not signed in is told about no other key.

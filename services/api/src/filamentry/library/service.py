@@ -7,6 +7,7 @@ from filamentry.library.bulk import bulk_collections, bulk_tags
 from filamentry.library.catalogue import (
     ModelDetails,
     create_model,
+    is_empty,
     mark_opened,
     set_archived,
     set_description,
@@ -89,6 +90,7 @@ __all__ = [
     "description_value",
     "find_source",
     "hold_file",
+    "is_empty",
     "is_same_tag",
     "link_only_matches",
     "lock_models_of_prints",
