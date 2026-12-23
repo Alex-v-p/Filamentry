@@ -12,3 +12,4 @@ First version in progress. No finished screens yet; the parts below work through
 - **Printer:** read-only monitoring with the synthetic replay, print history, matching, prints to confirm and a camera relay.
 - **AI:** optional, with an OpenAI-compatible or a sample provider: questions, suggestions to review and visual detection.
 - **Operations:** API, worker, database, web app and printer replay in Docker Compose.
+- A sliced file that writes 0 g for a filament it uses now shows the grams and the plate total as unknown, not 0 g.

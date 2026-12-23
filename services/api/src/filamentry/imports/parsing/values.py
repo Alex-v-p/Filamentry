@@ -50,13 +50,25 @@ def to_positive_decimal(value: object) -> Decimal | None:
     return number if number else None
 
 
+def to_used_grams(
+    grams: Decimal | None, metres: Decimal | None, *, used: bool = False
+) -> Decimal | None:
+    """One filament's grams. A written 0 counts only for a filament the file shows as unused:
+    no length was fed (0 m, not merely absent) and nothing marks it as used."""
+    if grams == 0 and (used or metres != 0):
+        return None
+
+    return grams
+
+
 def to_seconds(value: object) -> int | None:
     number = to_positive_decimal(value)
 
     if number is None or number > _MAX_SECONDS:
         return None
 
-    return int(number)
+    # Less than one second is not a print time either.
+    return int(number) or None
 
 
 def duration_to_seconds(value: str) -> int | None:

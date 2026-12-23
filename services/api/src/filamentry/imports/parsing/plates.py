@@ -43,6 +43,14 @@ def _channel_sum(channels: list[ParsedChannel]) -> Decimal | None:
     return sum(grams, Decimal(0)) or None
 
 
+def _without_impossible_zeros(channels: list[ParsedChannel]) -> list[ParsedChannel]:
+    """A slice uses something: if every filament says 0 g, the file does not say which."""
+    if any(channel.grams != 0 for channel in channels):
+        return channels
+
+    return [channel.model_copy(update={"grams": None}) for channel in channels]
+
+
 def _slot_value(values: tuple[str | None, ...], slot: int) -> str | None:
     return values[slot] if 0 <= slot < len(values) else None
 
@@ -72,6 +80,7 @@ def build_plate(sources: PlateSources, settings: ProjectSettings, objects: Objec
 
     channels = list(entry.channels if entry and entry.channels else gcode.channels)
     channels = [_with_settings(channel, settings) for channel in channels]
+    channels = _without_impossible_zeros(channels)
     total = entry.total_grams if entry else None
     duration = entry.duration_s if entry else None
     summed = _channel_sum(channels)
@@ -93,6 +102,18 @@ def build_plate(sources: PlateSources, settings: ProjectSettings, objects: Objec
             f"The slice results say {duration} s but the G-code says {gcode.duration_s} s."
         )
 
+    if total is None:
+        total = summed
+
+    # A stated total without one of its filaments is not the plate's total.
+    unknown = [str(channel.channel) for channel in channels if channel.grams is None]
+
+    if unknown:
+        total = None
+        conflicts.append(
+            f"No grams for filament {', '.join(unknown)}, so the plate total is unknown."
+        )
+
     plate_objects, names = objects.on_plate(sources.object_keys)
 
     return ParsedPlate(
@@ -102,7 +123,7 @@ def build_plate(sources: PlateSources, settings: ProjectSettings, objects: Objec
         objects=plate_objects,
         has_slice=entry is not None or sources.gcode is not None,
         channels=tuple(channels),
-        total_grams=total if total is not None else summed,
+        total_grams=total,
         duration_s=duration,
         has_printable_payload=gcode.has_commands,
         payload_sha256=gcode.sha256,
