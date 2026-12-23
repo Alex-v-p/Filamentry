@@ -5,6 +5,7 @@ import { Toasts } from '../../shared/ui/toast/toasts';
 import { ApiProblem, ApiProblemDetails } from '../api/problem';
 import { SessionStore } from '../auth/session-store';
 import type { ClosedForm, PendingSaves } from './pending-saves';
+import { ItemRef, TypedField, areTypedFields, isItemRef } from './typed-text';
 
 /**
  * A save that isn't settled, as text: it survives a reload of the page. Whoever makes one leaves
@@ -31,6 +32,10 @@ export interface KeptSave {
 
   /** What the form needs to show the same again. */
   contents: unknown;
+
+  /** See `UnsavedThing`. Without chosen files: not even their names are kept over a reload. */
+  item?: ItemRef;
+  changes?: readonly TypedField[];
 }
 
 const TEXTS = ['id', 'name', 'title', 'about', 'doing', 'savedText', 'address', 'key'] as const;
@@ -47,8 +52,13 @@ export function isKeptSave(value: unknown): value is KeptSave {
     typeof problem === 'object' &&
     (problem === null || (typeof problem.code === 'string' && typeof problem.detail === 'string'));
 
+  const isItemKept = kept.item === undefined || isItemRef(kept.item);
+  const areChangesKept = kept.changes === undefined || areTypedFields(kept.changes);
+
   return (
     isProblem &&
+    isItemKept &&
+    areChangesKept &&
     typeof kept.contents === 'object' &&
     kept.contents !== null &&
     TEXTS.every((key) => typeof kept[key] === 'string')
@@ -70,7 +80,7 @@ export function restoreClosedForm(
   pending: PendingSaves,
   injector: Injector,
 ): ClosedForm<unknown, unknown> {
-  const { id, name, title, about, doing, savedText, address, key, contents } = kept;
+  const { id, name, title, about, doing, savedText, address, key, contents, item, changes } = kept;
   const problem = kept.problem && new ApiProblem(kept.problem);
   const save = pending.start<unknown>({
     key,
@@ -127,6 +137,8 @@ export function restoreClosedForm(
     name,
     title,
     about,
+    item,
+    changes,
     reopen: () => void injector.get(Router).navigateByUrl(address),
     contents,
     save: problem ? null : save,

@@ -1,6 +1,15 @@
 import { Component, inject } from '@angular/core';
 
-import { Toasts } from '../../shared/ui/toast';
+import { ApiProblem } from '../../core/api/problem';
+import { PendingSaves } from '../../core/saves/pending-saves';
+import { GoneItems, ItemRef, Toasts } from '../../shared/ui/toast';
+
+const DELETED = new ApiProblem({
+  kind: 'problem',
+  status: 404,
+  code: 'not_found',
+  detail: 'This model does not exist.',
+});
 
 /** P8.1 to P8.6, P8.13 and P8.14: the toasts themselves appear at the bottom of the window. */
 @Component({
@@ -26,11 +35,17 @@ import { Toasts } from '../../shared/ui/toast';
       <button type="button" class="btn" #silent (click)="getNoAnswer(silent)">13. No answer</button>
 
       <button type="button" class="btn" (click)="showUnsaved()">14. Not saved</button>
+
+      <button type="button" class="btn" (click)="showDeleted()">15. Deleted elsewhere</button>
     </div>
   `,
 })
 export class SurfacesPatternsToasts {
   protected readonly toasts = inject(Toasts);
+
+  private readonly pending = inject(PendingSaves);
+
+  private readonly goneItems = inject(GoneItems);
 
   protected archive(about: HTMLElement): void {
     this.toasts.success('Fan guard archived', {
@@ -74,6 +89,30 @@ export class SurfacesPatternsToasts {
       action: { label: 'Open again', run: () => this.toasts.setUnsaved(null) },
       askToClose: () => this.toasts.setUnsaved(null),
     });
+  }
+
+  /** "Open again" for a model that the server says is deleted, with made-up text. */
+  protected showDeleted(): void {
+    const item: ItemRef = { noun: 'model', id: 'pattern' };
+
+    this.pending.keep({
+      id: 'edit-model-pattern',
+      name: 'Cable comb',
+      title: 'Cable comb',
+      about: 'Description of Cable comb',
+      item,
+      changes: [
+        { label: 'Description', text: 'Holds five cables.\nPrint flat, no supports.' },
+        { label: 'Picture', text: 'cable-comb-on-desk.jpg' },
+      ],
+      reopen: () => void this.goneItems.report(item, DELETED),
+      contents: null,
+      save: null,
+      problem: DELETED,
+      saved: () => undefined,
+      released: () => undefined,
+    });
+    this.goneItems.report(item, DELETED);
   }
 
   protected useUp(about: HTMLElement): void {

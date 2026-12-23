@@ -90,6 +90,9 @@ export class SurfaceFrame {
   /** The content says by itself what it is, such as a calendar. A sheet still shows the title. */
   readonly hidesTitle = input(false, { transform: booleanAttribute });
 
+  /** A dialog with the cross that a drawer and a sheet have anyway. */
+  readonly hasCross = input(false, { transform: booleanAttribute });
+
   readonly discarded = output<void>();
 
   protected readonly surface = inject(OpenSurface);
@@ -163,7 +166,9 @@ export class SurfaceFrame {
 
   protected readonly isTitleHidden = computed(() => this.hidesTitle() && this.form() === 'popover');
 
-  protected readonly hasCloseButton = computed(() => ['drawer', 'sheet'].includes(this.form()));
+  protected readonly hasCloseButton = computed(
+    () => this.hasCross() || ['drawer', 'sheet'].includes(this.form()),
+  );
 
   /** A full page leaves the phone tabs usable, so it isn't modal for a screen reader. */
   protected readonly isModal = computed(() => this.surface.isModal() && this.form() !== 'page');

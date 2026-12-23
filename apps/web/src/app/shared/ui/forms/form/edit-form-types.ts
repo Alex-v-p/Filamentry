@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 
 import { ApiProblem } from '../../../../core/api/problem';
 import { SaveOutcome as ServerOutcome } from '../../../../core/saves/save-outcomes';
+import type { ItemRef } from '../../../../core/saves/typed-text';
 import { FieldMistake } from '../fields/field-base';
 import { FieldConflict, FormShape } from './merge';
 
@@ -70,6 +71,13 @@ export interface WhenClosed<Model, Saved> {
 export interface EditFormOptions<Model extends object, Saved> extends FormShape<Model> {
   /** Unique per form and record, such as `edit-model-12`. */
   id: string;
+
+  /**
+   * The record the form changes, such as `{ noun: 'model', id: 12 }`; leave it out for something
+   * new. With it, "Open again" still shows the typed text when the record was deleted meanwhile: the
+   * page that reads the record reports that to `GoneItems.report` (`shared/ui/toast`).
+   */
+  item?: ItemRef;
 
   /** What the form is about, for "You changed the name of Black E.". */
   subject?: string;

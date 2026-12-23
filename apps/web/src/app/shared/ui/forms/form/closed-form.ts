@@ -7,6 +7,7 @@ import type { KeptKeys } from './form-keys';
 import {
   FormDraft,
   KeptAttempt,
+  KeptIn,
   draftOf,
   hasSecrets,
   keptAttempt,
@@ -14,6 +15,7 @@ import {
 } from './kept-values';
 import { capitalised } from './merge';
 import type { OpenSave, SaveAttempt, SaveRun } from './save-run';
+import { typedFields } from './typed-fields';
 
 /** What a form needs to show itself again as it was closed. */
 export interface FormContents<Model, Saved> {
@@ -56,7 +58,7 @@ export function closedForm<Model extends object, Saved>(
   }
 
   return {
-    ...wordsOf(options, form),
+    ...wordsOf(options, form, 'memory'),
     reopen: whenClosed.reopen,
     contents: {
       draft: draftOf(fields, form, 'memory'),
@@ -79,7 +81,7 @@ export function keptSaveOf<Model extends object, Saved>(
   const { fields, whenClosed } = options;
   const { open, problem, keys } = form;
   const shown = shownValues(form);
-  const words = wordsOf(options, form);
+  const words = wordsOf(options, form, 'storage');
 
   return {
     ...words,
@@ -100,9 +102,11 @@ function shownValues<Model, Saved>({ open, values }: UnsettledForm<Model, Saved>
 }
 
 function wordsOf<Model extends object, Saved>(
-  { id, whenClosed }: EditFormOptions<Model, Saved>,
+  options: EditFormOptions<Model, Saved>,
   form: UnsettledForm<Model, Saved>,
+  keptIn: KeptIn,
 ) {
+  const { id, item, whenClosed } = options;
   const shown = shownValues(form);
   const name = whenClosed.name(shown);
 
@@ -111,6 +115,8 @@ function wordsOf<Model extends object, Saved>(
     name,
     title: whenClosed.title?.(shown) ?? capitalised(name),
     about: whenClosed.about,
+    item,
+    changes: typedFields(options, form.values, form.base.values, keptIn),
   };
 }
 
