@@ -230,7 +230,9 @@ def _handle_validation_error(request: Request, error: Exception) -> JSONResponse
 async def _handle_http_exception(_: Request, error: Exception) -> JSONResponse:
     assert isinstance(error, HTTPException)  # noqa: S101 - registered for this type only
 
-    codes = {404: "not_found", 405: "method_not_allowed"}
+    # Raised by the router only. ``not_found`` is for a record that is gone: a page may then say
+    # that it was deleted, which an address that this version doesn't know never means.
+    codes = {404: "unknown_route", 405: "method_not_allowed"}
 
     return problem_response(
         Problem(
