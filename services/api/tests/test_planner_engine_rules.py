@@ -42,6 +42,7 @@ from .test_planner_engine_support import (
     finish_text,
     local,
     local_text,
+    outcome_of,
     planned_ids,
     run_of,
     simple_run,
@@ -221,7 +222,7 @@ def test_a_hard_deadline_names_the_earliest_possible_moment() -> None:
     [move] = [item for item in result.proposals if item.kind is ProposalKind.MOVE_DEADLINE]
     assert move.move_deadline_to == blocker.earliest_at
     assert move.relaxes_locked
-    assert move.outcome.unplaced_run_ids == ()
+    assert outcome_of(move).unplaced_run_ids == ()
 
 
 def test_a_soft_deadline_ranks_above_the_finish() -> None:

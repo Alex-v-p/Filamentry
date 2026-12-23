@@ -14,10 +14,15 @@ def time_blocker(prepared: Prepared, run: Run, run_ids: Collection[str]) -> Bloc
     hours = calendar.attended_hours(no_overnight_swaps=prepared.no_swaps_at_night(run.id))
     allowances = prepared.problem.allowances
 
+    lead = unavoidable_loads(prepared, run, run_ids) * allowances.loading_s
+
+    if _starts_after_a_swap(prepared, run, run_ids):
+        lead += allowances.handling_s
+
     # Each of these has to fit inside one window. The others can wait for the next one.
     attended_work = (
         (allowances.handling_s, hours),
-        (unavoidable_loads(prepared, run, run_ids) * allowances.loading_s, hours),
+        (lead, hours),
         (_longest_review(prepared, run), calendar.attended),
     )
 
@@ -33,7 +38,7 @@ def time_blocker(prepared: Prepared, run: Run, run_ids: Collection[str]) -> Bloc
     duration = run.duration_s or 0
 
     if prepared.no_running_at_night(run) and calendar.sleeps:
-        awake = calendar.longest_awake_print(hours)
+        awake = calendar.longest_awake_print(hours, lead)
 
         if duration > awake:
             return Blocker(
@@ -58,6 +63,17 @@ def unavoidable_loads(prepared: Prepared, run: Run, run_ids: Collection[str]) ->
         ),
         default=0,
     )
+
+
+def _starts_after_a_swap(prepared: Prepared, run: Run, run_ids: Collection[str]) -> bool:
+    """Every start follows a swap, or this run is certainly the first on a printer that does."""
+    if prepared.problem.allowances.swap_before_every_start:
+        return True
+
+    if prepared.active or set(run_ids) - prepared.with_dependents([run.id]):
+        return False
+
+    return all(printer.swap_before_first for printer in prepared.printers_for(run))
 
 
 def _loads_on(prepared: Prepared, run: Run, may_be_there: set[int]) -> int:

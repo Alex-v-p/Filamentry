@@ -8,7 +8,7 @@ from collections.abc import Collection
 from dataclasses import replace
 
 from filamentry.planner.engine.assemble import Assembler
-from filamentry.planner.engine.build_timing import release_after_reviews
+from filamentry.planner.engine.build_timing import released_at
 from filamentry.planner.engine.calendar import to_instant, to_seconds
 from filamentry.planner.engine.checker import check_schedule
 from filamentry.planner.engine.drafts import Draft
@@ -82,6 +82,7 @@ class _Earliest:
         self._run_ids = run_ids
         self._free_at = {printer.id: prepared.start for printer in prepared.printers}
         self._off_bed: dict[str, int] = {}
+        self._finished: dict[str, int] = {}
         self.missed_pins: list[str] = []
 
         for active in prepared.problem.active:
@@ -89,15 +90,17 @@ class _Earliest:
             removed = self._removed(active.run_id, max(known, prepared.start))
             self._free_at[active.printer_id] = removed
             self._off_bed[active.run_id] = removed
+            self._finished[active.run_id] = known
 
         in_order, _ = in_waiting_order(prepared.problem)
 
         for run_id in in_order:
-            if run_id in run_ids:
+            if run_id in run_ids and run_id not in prepared.undated:
                 self._add(prepared.runs[run_id])
 
     def misses(self, deadline: Deadline) -> bool:
-        ends = [self._off_bed[run_id] for run_id in deadline.run_ids if run_id in self._off_bed]
+        moments = self._finished if deadline.at_finish else self._off_bed
+        ends = [moments[run_id] for run_id in deadline.run_ids if run_id in moments]
 
         return max(ends, default=0) > to_seconds(deadline.at)
 
@@ -126,13 +129,14 @@ class _Earliest:
 
             start = max(start, pinned)
 
-        self._off_bed[run.id] = self._removed(run.id, start + (run.duration_s or 0))
+        self._finished[run.id] = start + (run.duration_s or 0)
+        self._off_bed[run.id] = self._removed(run.id, self._finished[run.id])
 
     def _released_at(self, run_id: str) -> int:
         prepared = self._prepared
         off_bed = self._off_bed
         before = [off_bed[other] for other in prepared.waits_for[run_id] if other in off_bed]
-        released = max([release_after_reviews(prepared, run_id), *before])
+        released = max([released_at(prepared, run_id), *before])
 
         for gate in prepared.problem.gates:
             waits = gate.state is GateState.PENDING and run_id in gate.dependents

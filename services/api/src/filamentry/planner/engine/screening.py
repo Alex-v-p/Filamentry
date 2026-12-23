@@ -61,6 +61,10 @@ def _not_ready(prepared: Prepared, run: Run) -> Unplaced | None:
     if failed:
         return Unplaced(run.id, UnplacedReason.GATE_FAILED, waits_for=tuple(sorted(failed)))
 
+    if run.waits_for_slice:
+        # It stays in the plan. What nobody knows about it is left open there.
+        return None
+
     missing = _missing_estimates(run)
 
     if missing:

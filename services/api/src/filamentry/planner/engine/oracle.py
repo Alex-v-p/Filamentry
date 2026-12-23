@@ -2,20 +2,23 @@
 
 It tries every order, every division over spools, every useful moment in the next operator
 windows and every choice of what stays in the slots. Nothing is clever here on purpose. One
-printer, no spool switches, and only runs that are ready to plan.
+printer, no spool switches, and only runs that are ready to plan and have a time.
 """
 
+from bisect import bisect_left, bisect_right
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
-from decimal import Decimal
 from itertools import combinations, permutations, product
 
 from filamentry.planner.engine.calendar import Calendar, to_seconds
 from filamentry.planner.engine.horizon import build_calendar
-from filamentry.planner.engine.matching import is_accepted
-from filamentry.planner.engine.types import GateState, PlanningProblem, Run
+from filamentry.planner.engine.oracle_spools import Loading, Order, SpoolPlans
+from filamentry.planner.engine.types import (
+    GateState,
+    PlanningProblem,
+    Run,
+)
 
-type _Order = tuple[Run, ...]
 type _Block = tuple[int, int, int]  # begin, end, window
 
 
@@ -27,20 +30,12 @@ class OracleAnswer:
     fastest_visits: int
     visits: int
     finish: int
+    # A wish that is switched off is 0 here.
     spool_loads: int
-    unusable_g: Decimal
-
-
-@dataclass(frozen=True)
-class _Loading:
-    """How many spools go in before each run of an order, and what is wasted in the end."""
-
-    per_run: tuple[int, ...]
-    unusable_g: Decimal
-
-    @property
-    def rank(self) -> tuple[int, Decimal]:
-        return (sum(self.per_run), self.unusable_g)
+    leftovers: int
+    moved_places: int
+    moved_spools: int
+    order: tuple[int, ...]  # the ranks in order of starting
 
 
 @dataclass(frozen=True)
@@ -49,7 +44,7 @@ class _Leaf:
     nights: int
     finish: int
     visits: int
-    loading: _Loading
+    loading: Loading
 
     @property
     def quality(self) -> tuple[int, int]:
@@ -60,11 +55,15 @@ class _Leaf:
 class _Partial:
     """The first runs of an order with their times."""
 
-    removed: tuple[tuple[str, int], ...]
+    ended: tuple[tuple[str, int, int], ...]  # run, end of the print, off the bed
     on_bed: str | None
     finish: int
     nights: int
     windows: frozenset[int]
+
+    @property
+    def removed(self) -> dict[str, int]:
+        return {run_id: off_bed for run_id, _, off_bed in self.ended}
 
 
 def enumerate_best(problem: PlanningProblem, *, windows_ahead: int = 4) -> OracleAnswer | None:
@@ -84,7 +83,9 @@ class _Oracle:
         self._problem = problem
         self._printer = problem.printers[0]
         self._calendar: Calendar = build_calendar(problem)
+        self._wakes = [sleep.end for sleep in self._calendar.sleeps]
         self._ahead = windows_ahead
+        self._is_one_swap = problem.allowances.swap_before_every_start
         self._start = to_seconds(problem.as_of)
         self._pins = {pin.run_id: to_seconds(pin.start_at) for pin in problem.start_pins}
         self._pinned_windows = {
@@ -92,12 +93,17 @@ class _Oracle:
             for index, window in enumerate(self._calendar.windows)
             if any(window.begin <= pin <= window.end for pin in self._pins.values())
         }
+        self._spools = SpoolPlans(problem)
+        self._pairs = self._waiting_pairs()
+        self._places = self._pinned_places()
         # (seconds late, night finishes, finish): anything beyond this cannot win any more.
         self._bound: tuple[int, int, int] | None = None
 
     def best(self) -> OracleAnswer | None:
         plans = [
-            (order, loading) for order in self._orders() for loading in self._loadings_for(order)
+            (order, loading)
+            for order in self._orders()
+            for loading in self._spools.loadings_for(order)
         ]
 
         for order, loading in plans:
@@ -125,13 +131,16 @@ class _Oracle:
             fastest_visits=min(leaf.visits for leaf in leaves if leaf.finish == fastest),
             visits=winner.visits,
             finish=winner.finish,
-            spool_loads=winner.loading.rank[0],
-            unusable_g=winner.loading.unusable_g,
+            spool_loads=winner.loading.loads,
+            leftovers=winner.loading.leftovers,
+            moved_places=winner.loading.moved_places,
+            moved_spools=winner.loading.moved_spools,
+            order=winner.loading.order,
         )
 
     # --- Orders and spools -----------------------------------------------------------------------
 
-    def _orders(self) -> Iterator[_Order]:
+    def _waiting_pairs(self) -> set[tuple[str, str]]:
         pairs = {(item.before, item.after) for item in self._problem.dependencies}
 
         for gate in self._problem.gates:
@@ -141,79 +150,34 @@ class _Oracle:
         for pin in self._problem.order_pins:
             pairs |= set(combinations(pin.run_ids, 2))
 
+        return pairs
+
+    def _pinned_places(self) -> dict[str, int]:
+        places: dict[str, int] = {}
+        last = len(self._problem.runs)
+
+        for pin in sorted(self._problem.place_pins, key=lambda pin: (-pin.place, pin.run_id)):
+            if pin.place <= last:
+                places[pin.run_id] = pin.place
+            else:
+                places[pin.run_id] = last
+                last -= 1
+
+        return places
+
+    def _orders(self) -> Iterator[Order]:
         for order in permutations(self._problem.runs):
-            place = {run.id: position for position, run in enumerate(order)}
+            place = {run.id: position for position, run in enumerate(order, start=1)}
 
-            if all(place[a] < place[b] for a, b in pairs if a in place and b in place):
-                yield order
-
-    def _loadings_for(self, order: _Order) -> list[_Loading]:
-        loadings = {
-            _Loading(per_run, waste)
-            for spools, waste in self._allocations(order)
-            for per_run in self._load_counts(order, spools, self._loaded(), ())
-        }
-
-        if self._problem.allowances.loading_s == 0:
-            # Loads take no time: only the total counts, so the best one is enough.
-            return sorted(loadings, key=lambda item: (item.rank, item.per_run))[:1]
-
-        return sorted(loadings, key=lambda item: (item.rank, item.per_run))
-
-    def _allocations(self, order: _Order) -> Iterator[tuple[dict[str, frozenset[str]], Decimal]]:
-        pins = {(pin.run_id, pin.channel): pin for pin in self._problem.spool_pins}
-        needs = [(run, need) for run in order for need in run.channels if need.reserve_g]
-        choices = [
-            [
-                spool
-                for spool in self._problem.spools
-                if is_accepted(spool, need, pins.get((run.id, need.channel)))
-            ]
-            for run, need in needs
-        ]
-
-        for chosen in product(*choices):
-            reserved = {spool.id: spool.available_g or Decimal(0) for spool in self._problem.spools}
-            expected = dict(reserved)
-            spools: dict[str, set[str]] = {run.id: set() for run in order}
-
-            for (run, need), spool in zip(needs, chosen, strict=True):
-                reserved[spool.id] -= need.reserve_g or Decimal(0)
-                expected[spool.id] -= need.grams or Decimal(0)
-                spools[run.id].add(spool.id)
-
-            if min(reserved.values()) < 0:
+            if any(place[a] > place[b] for a, b in self._pairs if a in place and b in place):
                 continue
 
-            limit = self._problem.rules.unusable_below_g
-            waste = sum((left for left in expected.values() if 0 < left < limit), Decimal(0))
-            yield {run_id: frozenset(used) for run_id, used in spools.items()}, waste
-
-    def _loaded(self) -> frozenset[str]:
-        return frozenset(item.spool_id for item in self._printer.loaded)
-
-    def _load_counts(
-        self,
-        order: _Order,
-        spools: dict[str, frozenset[str]],
-        loaded: frozenset[str],
-        counts: tuple[int, ...],
-    ) -> Iterator[tuple[int, ...]]:
-        if len(counts) == len(order):
-            yield counts
-            return
-
-        needed = spools[order[len(counts)].id]
-        others = sorted(loaded - needed)
-        room = min(self._printer.channel_count - len(needed), len(others))
-
-        for kept in combinations(others, room):
-            following = needed | frozenset(kept)
-            yield from self._load_counts(order, spools, following, (*counts, len(needed - loaded)))
+            if all(place[run_id] == wanted for run_id, wanted in self._places.items()):
+                yield order
 
     # --- Times -----------------------------------------------------------------------------------
 
-    def _timelines(self, order: _Order, loading: _Loading) -> Iterator[_Leaf]:
+    def _timelines(self, order: Order, loading: Loading) -> Iterator[_Leaf]:
         active = self._problem.active[0] if self._problem.active else None
         finish = self._start
 
@@ -225,7 +189,7 @@ class _Oracle:
         yield from self._continue(order, loading, 0, first)
 
     def _continue(
-        self, order: _Order, loading: _Loading, index: int, partial: _Partial
+        self, order: Order, loading: Loading, index: int, partial: _Partial
     ) -> Iterator[_Leaf]:
         if self._is_beaten(partial):
             return
@@ -241,10 +205,19 @@ class _Oracle:
             return
 
         run = order[index]
-        lead = loading.per_run[index] * self._problem.allowances.loading_s
+        swap = self._swap_before(index)
+        lead = swap + loading.per_run[index] * self._problem.allowances.loading_s
+        # Whose turn it is depends on what could have gone at once, before any waiting.
+        others_from = self._others_could_start(run, order[index + 1 :], index, partial)
+
+        cooled = partial.finish + self._problem.allowances.cooling_s
+        # The print on the bed comes off at the beginning of the swap, whenever that will be.
+        comes_off_later = partial.on_bed is not None and self._is_one_swap
 
         if partial.on_bed is None:
             free = [(partial, partial.finish)]
+        elif comes_off_later:
+            free = [(partial, cooled)]
         else:
             free = [
                 (self._after_removal(partial, block), block[1])
@@ -253,14 +226,23 @@ class _Oracle:
 
         for ready_partial, ready in free:
             for start, window in self._starts(run, ready_partial, ready, lead):
+                if start >= others_from:
+                    continue
+
                 end = start + (run.duration_s or 0)
                 night = self._problem.rules.prefer_daytime_finish and self._asleep(end, end)
+                before = ready_partial
+
+                if comes_off_later:
+                    off_bed = start - lead + swap
+                    before = self._after_removal(partial, (start - lead, off_bed, window))
+
                 following = _Partial(
-                    removed=ready_partial.removed,
+                    ended=before.ended,
                     on_bed=run.id,
                     finish=end,
-                    nights=ready_partial.nights + int(night),
-                    windows=ready_partial.windows | {window},
+                    nights=before.nights + int(night),
+                    windows=before.windows | {window},
                 )
 
                 yield from self._continue(order, loading, index + 1, following)
@@ -275,11 +257,14 @@ class _Oracle:
 
     def _late(self, partial: _Partial) -> int | None:
         """Seconds late with the runs removed so far, None when a hard deadline is missed."""
-        removed = dict(partial.removed)
         late = 0
 
         for deadline in self._problem.deadlines:
-            ends = [removed[run_id] for run_id in deadline.run_ids if run_id in removed]
+            ends = [
+                finish if deadline.at_finish else off_bed
+                for run_id, finish, off_bed in partial.ended
+                if run_id in deadline.run_ids
+            ]
             over = max(ends, default=0) - to_seconds(deadline.at)
 
             if over > 0 and deadline.hard:
@@ -293,7 +278,7 @@ class _Oracle:
         _, end, window = block
 
         return _Partial(
-            removed=(*partial.removed, (partial.on_bed or "", end)),
+            ended=(*partial.ended, (partial.on_bed or "", partial.finish, end)),
             on_bed=None,
             finish=partial.finish,
             nights=partial.nights,
@@ -325,15 +310,20 @@ class _Oracle:
         self, run: Run, partial: _Partial, ready: int, lead: int
     ) -> Iterator[tuple[int, int]]:
         duration = run.duration_s or 0
-        reviewed = self._reviewed_at(run, partial)
+        reviewed = max(self._reviewed_at(run, partial), self._slice_is_in(run))
         pin = self._pins.get(run.id)
+        # The print still on the bed comes off in the same swap, so its rule counts too.
+        is_quiet = self._no_swaps(run.id) or (
+            partial.on_bed is not None and self._no_swaps(partial.on_bed)
+        )
         tried = 0
 
         for index, window in enumerate(self._calendar.windows):
             if window.end < ready or (tried >= self._ahead and index not in self._pinned_windows):
                 continue
 
-            extra = [reviewed, *(sleep.end - duration for sleep in self._calendar.sleeps)]
+            by_day = _between(self._wakes, window.begin + duration, window.end + duration)
+            extra = [reviewed, *(wake - duration for wake in by_day)]
             extra += [] if pin is None else [pin]
             works = False
 
@@ -341,7 +331,7 @@ class _Oracle:
                 if start < reviewed or (pin is not None and start != pin):
                     continue
 
-                if self._no_swaps(run.id) and self._asleep(start - lead, start):
+                if is_quiet and self._asleep(start - lead, start):
                     continue
 
                 if self._no_running(run) and self._asleep(start, start + duration):
@@ -356,12 +346,12 @@ class _Oracle:
         """The only moments in a window that can matter: as early as possible, or just when a rule
         stops being in the way."""
         earliest = max(begin, ready)
-        moments = {earliest, *extra, *(sleep.end for sleep in self._calendar.sleeps)}
+        moments = {earliest, *extra, *_between(self._wakes, earliest, end)}
 
         return sorted(moment for moment in moments if earliest <= moment <= end)
 
     def _reviewed_at(self, run: Run, partial: _Partial) -> int:
-        removed = dict(partial.removed)
+        removed = partial.removed
         completed = {item.run_id: item.ended_at for item in self._problem.completed}
         reviewed = self._start
 
@@ -387,10 +377,77 @@ class _Oracle:
 
         return min(ends, default=self._calendar.horizon_end + 1)
 
+    def _slice_is_in(self, run: Run) -> int:
+        """The end of the first whole swap after the moment the run waits for."""
+        if run.not_before is None:
+            return self._start
+
+        ready = to_seconds(run.not_before)
+        length = self._problem.allowances.handling_s
+        ends = [
+            begin + length
+            for window in self._calendar.windows
+            for begin in self._moments(window.begin, window.end, ready, [])
+            if begin + length <= window.end
+            and not (self._no_swaps(run.id) and self._asleep(begin, begin + length))
+        ]
+
+        return min(ends, default=self._calendar.horizon_end + 1)
+
+    # --- Whose turn it is ------------------------------------------------------------------------
+
+    def _swap_before(self, index: int) -> int:
+        """Seconds of swapping that belong to the start of the run at this place."""
+        is_idle = index == 0 and not self._problem.active
+        is_needed = self._is_one_swap or (is_idle and self._printer.swap_before_first)
+
+        return self._problem.allowances.handling_s if is_needed else 0
+
+    def _others_could_start(
+        self, run: Run, later: Order, index: int, partial: _Partial
+    ) -> int | float:
+        """From when a run that comes later in this order would have had to go in its place."""
+        first_ones = self._problem.first_run_ids
+        waiting_ids = {run.id, *(other.id for other in later)}
+        goes_ahead: list[Run] = []
+
+        for other in later:
+            is_free = other.id not in self._places and not any(
+                before in waiting_ids for before, after in self._pairs if after == other.id
+            )
+            lacks_slice = index == 0 and other.waits_for_slice
+            is_first = other.id in first_ones and run.id not in first_ones
+            wins = is_first and run.id not in self._places
+            wins |= index == 0 and run.waits_for_slice
+
+            if is_free and wins and not lacks_slice:
+                goes_ahead.append(other)
+
+        if partial.on_bed is not None and self._is_one_swap:
+            ready = partial.finish + self._problem.allowances.cooling_s
+        elif partial.on_bed is not None:
+            first_removal = self._removals(partial, 1)
+
+            if not first_removal:
+                return float("inf")
+
+            partial = self._after_removal(partial, first_removal[0])
+            ready = partial.ended[-1][2]
+        else:
+            ready = partial.finish
+
+        lead = self._swap_before(index)
+        starts = [next(self._starts(other, partial, ready, lead), None) for other in goes_ahead]
+
+        return min((start[0] for start in starts if start), default=float("inf"))
+
     # --- Nights ----------------------------------------------------------------------------------
 
     def _asleep(self, begin: int, end: int) -> bool:
-        return any(sleep.begin < end and begin < sleep.end for sleep in self._calendar.sleeps)
+        following = bisect_right(self._wakes, begin)
+        sleeps = self._calendar.sleeps
+
+        return following < len(sleeps) and sleeps[following].begin < end
 
     def _no_swaps(self, run_id: str | None) -> bool:
         own = next((run.no_overnight_swaps for run in self._problem.runs if run.id == run_id), None)
@@ -401,3 +458,7 @@ class _Oracle:
         own = run.no_overnight_running
 
         return self._problem.rules.no_overnight_running if own is None else own
+
+
+def _between(moments: list[int], first: int, last: int) -> list[int]:
+    return moments[bisect_left(moments, first) : bisect_right(moments, last)]

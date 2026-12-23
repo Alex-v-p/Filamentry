@@ -14,38 +14,29 @@ from filamentry.planner.engine.types import (
     BlockerKind,
     ChannelNeed,
     FilamentMatch,
-    PlannedRun,
     PlanningProblem,
     PlanResult,
-    PlanStatus,
     Proposal,
     ProposalKind,
-    ProposalOutcome,
     Run,
 )
 
 _MOST_SPLITS = 4
+# A shortage of a larger share of the spool is not a matter of weighing it again.
+_MOST_WEIGHING_ERROR = Decimal("0.1")
 _FILAMENT_BLOCKERS = {
     BlockerKind.SPOOL_CAPACITY,
+    BlockerKind.SPOOL_IN_USE,
     BlockerKind.NO_MATCHING_SPOOL,
     BlockerKind.SPOOL_PIN,
 }
 
 # A pin can be what makes a run short, but it does not change what else would help.
-_SHORT_ON_FILAMENT = {BlockerKind.SPOOL_CAPACITY, BlockerKind.SPOOL_PIN}
-
-_NO_OUTCOME = ProposalOutcome(
-    status=PlanStatus.INFEASIBLE,
-    last_print_finish_at=None,
-    project_complete_at=None,
-    visits=None,
-    reserved_g=Decimal(0),
-    unplaced_run_ids=(),
-    added_run_ids=(),
-    finish_delta_s=None,
-    visits_delta=None,
-    reserved_delta_g=Decimal(0),
-)
+_SHORT_ON_FILAMENT = {
+    BlockerKind.SPOOL_CAPACITY,
+    BlockerKind.SPOOL_IN_USE,
+    BlockerKind.SPOOL_PIN,
+}
 
 
 @dataclass(frozen=True)
@@ -56,6 +47,8 @@ class Idea:
     proposal: Proposal
     # Ideas with the same group solve the same thing: only the first that works is shown.
     group: str
+    # Without new figures from the owner there is nothing to calculate.
+    needs_figures: bool = False
 
 
 class Ideas:
@@ -67,35 +60,44 @@ class Ideas:
         self._planned = {run.run_id: run for run in result.planned}
 
     def all(self) -> Iterator[Idea]:
-        """Kinds that cost the owner least come first."""
-        blocked = [
-            (blocker, self._prepared.runs[run_id])
-            for blocker in self._result.blockers
-            for run_id in blocker.run_ids
-        ]
+        """What changes the plan least comes first, in the order of ``ProposalKind``. Printing the
+        rest first comes after these: see ``rest_first``."""
+        blocked = self._blocked()
 
         yield from self._leave_out(blocked)
 
-        for blocker, run in blocked:
-            yield from self._weigh_again(blocker, run)
-
-        for blocker, run in blocked:
-            yield from self._other_colour(blocker, run)
-
-        for blocker, run in blocked:
-            yield from self._larger_spool(blocker, run)
-
-        for blocker, run in blocked:
-            yield from self._allow_overnight(blocker, run)
+        for ideas_for in (
+            self._weigh_again,
+            self._larger_spool,
+            self._other_colour,
+            self._split,
+            self._allow_overnight,
+            self._release_pin,
+        ):
+            for blocker, run in blocked:
+                yield from ideas_for(blocker, run)
 
         for blocker in self._result.blockers:
             yield from self._move_deadline(blocker)
 
-        for blocker, run in blocked:
-            yield from self._release_pin(blocker, run)
+    def rest_first(self) -> Proposal | None:
+        """The plan as it stands, with the needed runs that are blocked for later."""
+        needed = [(b, run) for b, run in self._blocked() if run.id in self._prepared.needed]
 
-        for blocker, run in blocked:
-            yield from self._split(blocker, run)
+        if not needed or not self._planned:
+            return None
+
+        run_ids = [run.id for _, run in needed]
+        kind = needed[0][0].kind
+
+        return self._proposal(ProposalKind.PRINT_REST_FIRST, kind, *run_ids)
+
+    def _blocked(self) -> list[tuple[Blocker, Run]]:
+        return [
+            (blocker, self._prepared.runs[run_id])
+            for blocker in self._result.blockers
+            for run_id in blocker.run_ids
+        ]
 
     # --- Leave something out ---------------------------------------------------------------------
 
@@ -139,55 +141,52 @@ class Ideas:
     # --- Filament --------------------------------------------------------------------------------
 
     def _weigh_again(self, blocker: Blocker, run: Run) -> Iterator[Idea]:
-        """Prints normally use less than they reserve. A weigh-in in between makes that certain."""
+        """Only a spool of which the caller says so, and only when the shortage is small enough to
+        be a wrong weight. The outcome holds if the scale shows enough; what other prints are
+        expected to leave on it never counts.
+
+        ASSUMPTION(weigh-share): a tenth of what this plan may use of the spool. The engine
+        doesn't know what else is on it, so with other reservations it offers this less often.
+        """
         if blocker.kind not in _SHORT_ON_FILAMENT:
             return
 
-        waiting = self._prepared.with_dependents([run.id])
-        unplaced = {item.run_id: item for item in self._result.unplaced}
+        left_out = next(item for item in self._result.unplaced if item.run_id == run.id)
+        may_help = {spool.id for spool in self._problem.spools if spool.weigh_may_help}
+        enough: list[tuple[str, Decimal | None, BlockerKind]] = [
+            (shortfall.spool_id, shortfall.needed_g, BlockerKind.SPOOL_CAPACITY)
+            for shortfall in left_out.shortfalls
+            if shortfall.short_g < shortfall.available_g * _MOST_WEIGHING_ERROR
+        ]
+        enough += [
+            (spool_id, None, BlockerKind.SPOOL_IN_USE) for spool_id in left_out.in_use_spool_ids
+        ]
 
-        for shortfall in unplaced[run.id].shortfalls:
-            margins = [
-                (margin, planned)
-                for planned in self._result.planned
-                if planned.run_id not in waiting
-                and (margin := _margin_on(planned, shortfall.spool_id)) > 0
-            ]
-            after = _enough_margin(margins, shortfall.short_g)
-
-            if not after:
+        for spool_id, needed, relaxes in enough:
+            if spool_id not in may_help:
                 continue
 
-            released = sum(
-                (_margin_on(planned, shortfall.spool_id) for planned in after), Decimal(0)
-            )
-            after_ids = tuple(planned.run_id for planned in after)
-            proposal = self._proposal(
-                ProposalKind.WEIGH_AGAIN_AFTER, BlockerKind.SPOOL_CAPACITY, run.id
-            )
+            proposal = self._proposal(ProposalKind.WEIGH_AGAIN, relaxes, run.id)
 
             yield Idea(
-                relaxations.after_weighing(
-                    self._problem,
-                    self._result.planned,
-                    spool_id=shortfall.spool_id,
-                    released_g=released,
-                    after=after_ids,
-                    run_id=run.id,
-                ),
+                relaxations.after_weighing(self._problem, spool_id, needed),
                 replace(
                     proposal,
-                    after_run_ids=after_ids,
-                    spool_id=shortfall.spool_id,
+                    spool_id=spool_id,
+                    minimum_g=needed,
                     needs_approval=False,
                     needs_weigh_in=True,
                     rough=True,
                 ),
-                group=f"weigh:{run.id}",
+                group=f"weigh:{spool_id}",
             )
 
     def _other_colour(self, blocker: Blocker, blocked: Run) -> Iterator[Idea]:
-        """One plate in another colour of the same material: the blocked one, or one in its way."""
+        """One plate in another colour of the same material: the blocked one, or one in its way.
+
+        It needs new grams and a new time. The old grams only pick the plates worth asking about;
+        nothing is said about whether the plate fits.
+        """
         if blocker.kind not in _FILAMENT_BLOCKERS:
             return
 
@@ -218,8 +217,8 @@ class Ideas:
                             channel=need.channel,
                             colour=colour,
                             needs_new_slice=True,
-                            rough=True,
                         ),
+                        needs_figures=True,
                         group=f"colour:{run.id}:{need.channel}:{colour.casefold()}",
                     )
 
@@ -231,6 +230,10 @@ class Ideas:
             and same_text(spool.material, need.material)
             and not same_text(spool.colour, need.colour)
         }
+
+        if need.other_colours is not None:
+            accepted = {colour.strip().casefold() for colour in need.other_colours}
+            colours = {key: colour for key, colour in colours.items() if key in accepted}
 
         return [colours[key] for key in sorted(colours)]
 
@@ -313,6 +316,13 @@ class Ideas:
                 group=f"start-pin:{run.id}",
             )
 
+        if blocker.kind is BlockerKind.PLACE_PIN:
+            yield Idea(
+                relaxations.without_place_pin(self._problem, run.id),
+                self._proposal(ProposalKind.RELEASE_PIN, blocker.kind, run.id),
+                group=f"place-pin:{run.id}",
+            )
+
         if blocker.kind not in _FILAMENT_BLOCKERS:
             return
 
@@ -352,37 +362,8 @@ class Ideas:
 
     def _proposal(self, kind: ProposalKind, relaxes: BlockerKind, *run_ids: str) -> Proposal:
         return Proposal(
-            kind=kind, run_ids=run_ids, outcome=_NO_OUTCOME, relaxes=relaxes, relaxes_locked=False
+            kind=kind, run_ids=run_ids, outcome=None, relaxes=relaxes, relaxes_locked=False
         )
 
     def _small_meter(self) -> Meter:
         return self._meter.part(max(2_000, self._meter.max_steps // 20))
-
-
-def _margin_on(planned: PlannedRun, spool_id: str) -> Decimal:
-    """What this run reserves on the spool but should not use."""
-    uses = [use for channel in planned.channels for use in channel.uses]
-
-    return sum(
-        (use.reserved_g - use.estimate_g for use in uses if use.spool_id == spool_id), Decimal(0)
-    )
-
-
-def _enough_margin(margins: list[tuple[Decimal, PlannedRun]], short_g: Decimal) -> list[PlannedRun]:
-    """One run when one is enough, the earliest; otherwise the fewest."""
-    alone = [planned for margin, planned in margins if margin >= short_g]
-
-    if alone:
-        return alone[:1]
-
-    chosen: list[PlannedRun] = []
-    total = Decimal(0)
-
-    for margin, planned in sorted(margins, key=lambda item: (-item[0], item[1].run_id)):
-        chosen.append(planned)
-        total += margin
-
-        if total >= short_g:
-            return chosen
-
-    return []

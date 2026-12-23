@@ -10,7 +10,8 @@ from enum import StrEnum
 
 
 class PlanStatus(StrEnum):
-    OPTIMAL = "optimal"  # every level is proven and every run is placed
+    # Every level is proven, and every run is placed or left out by the ranking itself.
+    OPTIMAL = "optimal"
     FEASIBLE = "feasible"  # a valid plan; a better one may exist, or runs lack data
     # No plan was found and none is proven impossible. The reason of the unplaced runs says why:
     # the budget ran out, the simple rules found nothing, or it lies beyond the horizon.
@@ -21,13 +22,17 @@ class PlanStatus(StrEnum):
 class Level(StrEnum):
     """The ranking, most important first."""
 
+    NEEDED_PLANNED = "needed_planned"  # needed runs in the plan; equal: the lowest ranks
     SOFT_DEADLINES = "soft_deadlines"  # seconds late, added up over the deadlines
+    OPTIONAL_PLANNED = "optional_planned"  # optional runs that leave the two above as good
     NIGHT_FINISHES = "night_finishes"
     FASTEST_FINISH = "fastest_finish"
     VISITS = "visits"
     FINISH = "finish"
-    SPOOL_LOADS = "spool_loads"
-    UNUSABLE_LEFTOVERS = "unusable_leftovers"
+    SPOOL_LOADS = "spool_loads"  # only when the owner asks for fewer
+    UNUSABLE_LEFTOVERS = "unusable_leftovers"  # spools left nearly empty, only when asked for
+    MOVED_PLACES = "moved_places"  # runs with another place than in the accepted plan
+    MOVED_SPOOLS = "moved_spools"  # runs with another spool than in the accepted plan
 
 
 @dataclass(frozen=True)
@@ -45,7 +50,7 @@ class LevelResult:
 @dataclass(frozen=True)
 class SpoolUse:
     spool_id: str
-    slot: int
+    slot: int | None  # None: the run has no times, so nobody knows what is loaded by then
     reserved_g: Decimal  # with margin: what accepting the plan holds
     estimate_g: Decimal  # without margin: what the print should use
     expected_leftover_g: Decimal  # on this spool after this run, without margin
@@ -68,7 +73,8 @@ class SlotLoad:
 
 @dataclass(frozen=True)
 class PlannedRun:
-    """Times are None when a running print has no known end. The order still counts then."""
+    """Times are None when a running print has no known end, or when the run waits for a slice
+    nobody has a date for. The order still counts then. A channel with unknown grams has no uses."""
 
     run_id: str
     printer_id: str
@@ -82,6 +88,8 @@ class PlannedRun:
     removal_end_at: datetime | None
     # Pending fit gates this run waits for, directly or through another run.
     tentative_gate_ids: tuple[str, ...] = ()
+    # The swap before the first print on a printer that stood still. It ends when loading starts.
+    swap_start_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -118,8 +126,10 @@ class SpoolOutcome:
 
 @dataclass(frozen=True)
 class PlanTotals:
-    print_s: int
-    handling_s: int | None  # attended: removing and loading
+    """None is unknown. One planned run without times makes every total about time unknown."""
+
+    print_s: int | None
+    handling_s: int | None  # attended: removing, loading and the swap before the first print
     waiting_s: int | None  # printers standing still for any other reason
     reserved_g: Decimal
     spool_loads: int
@@ -150,6 +160,8 @@ class UnplacedReason(StrEnum):
     GATE_FAILED = "gate_failed"
     WAITS_FOR_UNPLACED = "waits_for_unplaced"
     BLOCKED = "blocked"  # see the blocker with this run
+    # An optional run that would break or delay a fixed moment, such as a deadline.
+    OPTIONAL_NO_TIME = "optional_no_time"
     OUT_OF_TIME = "out_of_time"  # the budget ran out before a place was found
     NOT_FOUND = "not_found"  # everything was tried that the engine knows; that is no proof
     BEYOND_HORIZON = "beyond_horizon"  # the runs need more time than the calendar covers
@@ -168,10 +180,16 @@ class Unplaced:
     shortfalls: tuple[SpoolShortfall, ...] = ()  # smallest first
     missing: tuple[str, ...] = ()  # "duration", "grams:2", "colour:1", "spool:<id>"
     waits_for: tuple[str, ...] = ()  # run or gate ids
+    # The same question with every planned run on the spool it has in this plan: what is short on
+    # each spool as it stands. ``shortfalls`` can be lower, when others would move to make room.
+    short_beside_plan: tuple[SpoolShortfall, ...] = ()
+    # These spools hold enough, but a print outside the plan uses them: new lines get too little.
+    in_use_spool_ids: tuple[str, ...] = ()
 
 
 class BlockerKind(StrEnum):
     SPOOL_CAPACITY = "spool_capacity"
+    SPOOL_IN_USE = "spool_in_use"  # enough on it, but not for new lines; see ``Spool.new_g``
     NO_MATCHING_SPOOL = "no_matching_spool"
     SPOOL_PIN = "spool_pin"
     PRINTER_CAPABILITY = "printer_capability"
@@ -179,6 +197,7 @@ class BlockerKind(StrEnum):
     OPERATOR_WINDOWS = "operator_windows"
     NO_OVERNIGHT_RUNNING = "no_overnight_running"
     START_PIN = "start_pin"
+    PLACE_PIN = "place_pin"
     HARD_DEADLINE = "hard_deadline"
 
 
@@ -201,17 +220,25 @@ class Blocker:
     earliest_is_proven: bool = False
     needed_channels: int | None = None
     available_channels: int | None = None
+    place: int | None = None  # the pinned place, and the nearest one that is possible
+    possible_place: int | None = None
+    # A must rule on time stops a needed run: then there is no plan at all to offer, although
+    # ``planned`` still holds what would fit. Too little filament never does this.
+    blocks_everything: bool = False
 
 
 class ProposalKind(StrEnum):
+    """In the order in which they are offered: what changes the plan least comes first."""
+
     LEAVE_OUT_OPTIONAL = "leave_out_optional"
-    WEIGH_AGAIN_AFTER = "weigh_again_after"
-    OTHER_COLOUR = "other_colour"
+    WEIGH_AGAIN = "weigh_again"  # only for a spool the caller says it may help for
     LARGER_SPOOL = "larger_spool"
-    ALLOW_OVERNIGHT = "allow_overnight"
-    MOVE_DEADLINE = "move_deadline"
-    RELEASE_PIN = "release_pin"
+    OTHER_COLOUR = "other_colour"
     SPLIT_PLATE = "split_plate"
+    ALLOW_OVERNIGHT = "allow_overnight"
+    RELEASE_PIN = "release_pin"
+    MOVE_DEADLINE = "move_deadline"
+    PRINT_REST_FIRST = "print_rest_first"  # the plan as it stands, without what is blocked
 
 
 @dataclass(frozen=True)
@@ -236,21 +263,21 @@ class Proposal:
 
     kind: ProposalKind
     run_ids: tuple[str, ...]
-    outcome: ProposalOutcome
+    # None: it cannot be calculated yet, because another colour needs new grams and a new time.
+    outcome: ProposalOutcome | None
     relaxes: BlockerKind
     relaxes_locked: bool  # the owner locked this constraint
-    after_run_ids: tuple[str, ...] = ()  # weigh the spool once these are printed
     channel: int | None = None
     spool_id: str | None = None  # the spool to weigh, or to print the other colour from
     colour: str | None = None
-    minimum_g: Decimal | None = None
+    minimum_g: Decimal | None = None  # what the new or weighed spool must hold at least
     deadline_id: str | None = None
     move_deadline_to: datetime | None = None
     parts: int | None = None
     needs_approval: bool = True
     needs_new_slice: bool = False
     needs_weigh_in: bool = False
-    # Grams and time of the changed plate are a guess until it is sliced again.
+    # The outcome rests on a guess: the figures of a new slice, or what the scale will show.
     rough: bool = False
 
 
@@ -303,3 +330,7 @@ class PlanResult:
     budget_exhausted: bool  # the plan could be better, or was not found, for lack of budget
     unknown_spool_ids: tuple[str, ...]  # left out because nobody knows how much is on them
     horizon_end_at: datetime  # the plan looked no further than this
+    # Planned without times, because they wait for a slice nobody has a date or figures for.
+    undated_run_ids: tuple[str, ...] = ()
+    steps: int = 0  # work done, proposals included; to choose the budget with
+    stopped_by_clock: bool = False  # the safety limit was reached: see ``Budget``

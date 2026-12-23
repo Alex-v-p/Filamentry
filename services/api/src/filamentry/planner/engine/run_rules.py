@@ -45,6 +45,26 @@ def no_swaps_at_night(problem: PlanningProblem, run: Run | None) -> bool:
     return problem.rules.no_overnight_swaps
 
 
+def undated_runs(problem: PlanningProblem) -> set[str]:
+    """Runs that wait for a slice without a date, or without the figures to work out their times."""
+    return {
+        run.id
+        for run in problem.runs
+        if run.waits_for_slice
+        and (
+            run.not_before is None
+            or run.duration_s is None
+            or not run.channels
+            or any(need.grams is None or need.reserve_g is None for need in run.channels)
+        )
+    }
+
+
+def swaps_before_first(problem: PlanningProblem, printer: Printer) -> bool:
+    """Whether the first start on a printer that stands still comes at the end of a swap."""
+    return printer.swap_before_first or problem.allowances.swap_before_every_start
+
+
 def order_pairs(problem: PlanningProblem) -> set[tuple[str, str]]:
     """Every pair of an order pin, so the order holds when a run in between is left out."""
     return {

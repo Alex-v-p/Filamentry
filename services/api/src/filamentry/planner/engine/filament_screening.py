@@ -4,7 +4,7 @@ A spool nobody weighed is neither empty nor full. It is only the reason that a r
 weighing it could help; a shortage that no weighing can solve is a blocker with its numbers.
 """
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 from dataclasses import replace
 from decimal import Decimal
 
@@ -13,19 +13,22 @@ from filamentry.planner.engine.matching import is_accepted
 from filamentry.planner.engine.material import (
     Fit,
     Need,
+    Stock,
     check_fit,
     components,
     least_on_spool,
     to_grams,
 )
 from filamentry.planner.engine.meter import Meter
+from filamentry.planner.engine.most_runs import MostRuns, most_that_fit
 from filamentry.planner.engine.prepare import Prepared
-from filamentry.planner.engine.selection import Selection, least_to_leave_out
+from filamentry.planner.engine.selection import Selection
 from filamentry.planner.engine.types import (
     Blocker,
     BlockerKind,
     ChannelNeed,
     Run,
+    SpoolOutcome,
     SpoolShortfall,
     Unplaced,
     UnplacedReason,
@@ -33,6 +36,8 @@ from filamentry.planner.engine.types import (
 
 _LEAST_STEPS = 2_000
 _MORE_THAN_ANY_SPOOL_G = Decimal(1_000_000)
+
+type _Shortfalls = tuple[tuple[SpoolShortfall, ...], tuple[str, ...]]
 
 
 def spool_blocker(prepared: Prepared, run: Run) -> Blocker | None:
@@ -77,82 +82,119 @@ def _has_spool_without_pin(prepared: Prepared, need: ChannelNeed) -> bool:
 
 
 def fit_filament(prepared: Prepared, selection: Selection, meter: Meter) -> None:
-    """Leave out as little as possible. A group that is not decided in time stays in."""
-    # Runs that lack a weighed spool go first between equals: they cannot be planned now anyway.
-    unmatched = {
-        run_id for run_id in selection.run_ids if _unmatched(prepared, prepared.runs[run_id])
-    }
-    full = _as_if_full(prepared, prepared.unknown_spool_ids)
+    """Plan the most needed runs, then the most optional ones, and say why the others stay out."""
+    ready = frozenset(selection.run_ids)
+    best = most_that_fit(prepared, _with_a_weighed_spool(prepared, ready), meter)
+    planned = _the_least_short_stays_out(prepared, best, ready, meter)
+    left_out = ready - planned
+    selection.most_is_proven = best.proven
 
-    # Short even when every unweighed spool is full: proven, whatever a weigh-in says.
-    for left_out in _groups_that_do_not_fit(full, selection, unmatched, meter):
-        planned = selection.run_ids - prepared.with_dependents(left_out)
-
-        for run_id in left_out:
-            _block(full, selection, planned, run_id, meter)
-
-    if not prepared.unknown_spool_ids:
+    if not left_out:
         return
 
-    # What is left fits on full spools. These have to wait until the right one is weighed.
-    waiting = sorted(unmatched & selection.run_ids)
-    selection.run_ids -= prepared.with_dependents(waiting)
+    # Short even when every unweighed spool is full: proven, whatever a weigh-in says.
+    full = _as_if_full(prepared, prepared.unknown_spool_ids)
+    after_weighing = planned
 
-    for left_out in _groups_that_do_not_fit(prepared, selection, set(), meter):
-        waiting += left_out
-        selection.run_ids -= prepared.with_dependents(left_out)
+    if full is not prepared:
+        after_weighing = most_that_fit(full, ready, meter, must_keep=planned).kept
 
-    planned = set(selection.run_ids)
+    if not best.proven and _fit(full, ready, meter) is not Fit.IMPOSSIBLE:
+        _leave_undecided(prepared, selection, left_out)
+        return
 
-    for run_id in waiting:
+    for run_id in _first_ones(prepared, ready - after_weighing):
+        _block(full, selection, set(after_weighing), run_id, meter)
+
+    # These fit on full spools. They have to wait until the right one is weighed.
+    for run_id in _first_ones(prepared, after_weighing - planned):
         to_weigh = _worth_weighing(prepared, {*planned, run_id}, meter)
+        shortfalls, in_use = shortfalls_for(prepared, planned, run_id, meter)
         unplaced = Unplaced(
             run_id,
             UnplacedReason.UNKNOWN_SPOOL_AMOUNT,
-            shortfalls=shortfalls_for(prepared, planned, run_id, meter),
+            shortfalls=shortfalls,
             missing=tuple(f"spool:{spool_id}" for spool_id in to_weigh),
+            in_use_spool_ids=in_use,
         )
         selection.leave_out(prepared, unplaced)
 
 
-def _groups_that_do_not_fit(
-    prepared: Prepared, selection: Selection, rather_out: set[str], meter: Meter
-) -> Iterator[list[str]]:
-    """Per group of runs that share spools: the fewest to leave out."""
-    for group in components(prepared.needs(selection.run_ids)):
-        members = {need.run_id for need in group} & selection.run_ids
-        needs = [need for need in group if need.run_id in members]
+def _with_a_weighed_spool(prepared: Prepared, run_ids: frozenset[str]) -> frozenset[str]:
+    unmatched = {run_id for run_id in run_ids if _unmatched(prepared, prepared.runs[run_id])}
 
-        if check_fit(needs, prepared.capacities, _share(meter)) is Fit.IMPOSSIBLE:
-            yield _least_to_leave_out(prepared, members, rather_out, meter)
+    return run_ids - prepared.with_dependents(unmatched)
 
 
-def _least_to_leave_out(
-    prepared: Prepared, members: set[str], rather_out: set[str], meter: Meter
-) -> list[str]:
-    def short(run_id: str, rest: set[str]) -> int:
-        if run_id in rather_out:
-            return -1
+def _the_least_short_stays_out(
+    prepared: Prepared, best: MostRuns, ready: frozenset[str], meter: Meter
+) -> frozenset[str]:
+    """When one run has to go and others have the same rank, the one that lacks least goes."""
+    could_fit = _with_a_weighed_spool(prepared, ready)
+    first_ones = _first_ones(prepared, could_fit - best.kept)
 
-        shortfalls = shortfalls_for(prepared, rest, run_id, meter)
+    if len(first_ones) != 1:
+        return best.kept
 
-        return min((int(item.short_g * 1000) for item in shortfalls), default=1 << 60)
+    [gone] = first_ones
+    left_out = could_fit - best.kept
 
-    return least_to_leave_out(
-        prepared,
-        members,
-        fits=lambda run_ids: _fit(prepared, run_ids, meter) is Fit.FITS,
-        size=lambda run_id: _reserve(prepared, run_id),
-        short=short,
+    def look(run_ids: frozenset[str]) -> tuple[int, int]:
+        needed = len(run_ids & prepared.needed)
+
+        return (needed, len(run_ids) - needed)
+
+    options: list[tuple[int, int, str]] = []
+
+    for run_id in sorted(could_fit):
+        dropped = prepared.with_dependents([run_id]) & could_fit
+        is_equal = (
+            prepared.runs[run_id].rank == prepared.runs[gone].rank
+            and (run_id in prepared.needed) == (gone in prepared.needed)
+            and look(dropped) == look(left_out)
+        )
+
+        if not is_equal or _fit(prepared, could_fit - dropped, meter) is not Fit.FITS:
+            continue
+
+        shortfalls, _ = shortfalls_for(prepared, could_fit - dropped, run_id, meter)
+        short = min((int(item.short_g * 1000) for item in shortfalls), default=1 << 60)
+        options.append((short, _reserve(prepared, run_id), run_id))
+
+    if not options:
+        return best.kept
+
+    return could_fit - prepared.with_dependents([min(options)[2]])
+
+
+def _first_ones(prepared: Prepared, left_out: frozenset[str]) -> list[str]:
+    """Without the runs that only stay out because of another one here, by rank."""
+    return sorted(
+        (
+            run_id
+            for run_id in left_out
+            if not (prepared.with_all_before(run_id) - {run_id}) & left_out
+        ),
+        key=lambda run_id: prepared.by_rank[run_id],
     )
+
+
+def _leave_undecided(prepared: Prepared, selection: Selection, left_out: frozenset[str]) -> None:
+    for run_id in _first_ones(prepared, left_out):
+        selection.leave_out(prepared, Unplaced(run_id, UnplacedReason.OUT_OF_TIME))
 
 
 def _block(
     prepared: Prepared, selection: Selection, planned: set[str], run_id: str, meter: Meter
 ) -> None:
-    shortfalls = shortfalls_for(prepared, planned, run_id, meter)
-    selection.blockers.append(_capacity_blocker(prepared, planned, run_id, shortfalls, meter))
-    selection.leave_out(prepared, Unplaced(run_id, UnplacedReason.BLOCKED, shortfalls=shortfalls))
+    shortfalls, in_use = shortfalls_for(prepared, planned, run_id, meter)
+    selection.blockers.append(
+        _capacity_blocker(prepared, planned, run_id, shortfalls, in_use, meter)
+    )
+    selection.leave_out(
+        prepared,
+        Unplaced(run_id, UnplacedReason.BLOCKED, shortfalls=shortfalls, in_use_spool_ids=in_use),
+    )
 
 
 def _worth_weighing(prepared: Prepared, run_ids: set[str], meter: Meter) -> list[str]:
@@ -207,8 +249,9 @@ def _reserve(prepared: Prepared, run_id: str) -> int:
 
 def shortfalls_for(
     prepared: Prepared, planned: Iterable[str], run_id: str, meter: Meter
-) -> tuple[SpoolShortfall, ...]:
-    """For each spool the run may use: how much more on it makes the run fit beside the others."""
+) -> _Shortfalls:
+    """For each spool the run may use: how much more on it makes the run fit beside the others,
+    and the spools that hold enough already but have too little for new lines."""
     needs = prepared.needs({*planned, run_id})
     own = [need for need in needs if need.run_id == run_id]
 
@@ -219,15 +262,16 @@ def spool_shortfalls(
     prepared: Prepared,
     needs: list[Need],
     own: list[Need],
-    capacities: tuple[int, ...],
+    stock: Stock,
     meter: Meter,
-) -> tuple[SpoolShortfall, ...]:
+) -> _Shortfalls:
     shortfalls: list[SpoolShortfall] = []
+    in_use: list[str] = []
     groups = [group for group in components(needs) if any(need in group for need in own)]
 
     for group in groups:
         others_fit = all(
-            check_fit(other, capacities, _share(meter)) is not Fit.IMPOSSIBLE
+            check_fit(other, stock, _share(meter)) is not Fit.IMPOSSIBLE
             for other in groups
             if other is not group
         )
@@ -237,19 +281,53 @@ def spool_shortfalls(
             continue
 
         for spool in sorted({spool for need in own if need in group for spool in need.spools}):
-            least = least_on_spool(group, capacities, spool, _share(meter))
+            least = least_on_spool(group, stock, spool, _share(meter))
+            available = stock.left[spool]
 
-            if least is not None and least > capacities[spool]:
+            if least is None:
+                continue
+
+            if least > available:
                 shortfalls.append(
                     SpoolShortfall(
                         spool_id=prepared.spools[spool].id,
                         needed_g=to_grams(least),
-                        available_g=to_grams(capacities[spool]),
-                        short_g=to_grams(least - capacities[spool]),
+                        available_g=to_grams(available),
+                        short_g=to_grams(least - available),
                     )
                 )
+            elif stock.for_new[spool] < available:
+                in_use.append(prepared.spools[spool].id)
 
-    return tuple(sorted(shortfalls, key=lambda item: (item.short_g, item.spool_id)))
+    by_amount = sorted(shortfalls, key=lambda item: (item.short_g, item.spool_id))
+
+    return tuple(by_amount), tuple(sorted(in_use))
+
+
+def short_beside_plan(
+    prepared: Prepared, outcomes: Iterable[SpoolOutcome], unplaced: Unplaced
+) -> tuple[SpoolShortfall, ...]:
+    """What the run lacks on each spool it may use, next to what this plan reserves there."""
+    if not unplaced.shortfalls:
+        return ()
+
+    by_spool = {item.spool_id: item for item in outcomes}
+    short: dict[str, SpoolShortfall] = {}
+
+    for need in prepared.needs([unplaced.run_id]):
+        for index in need.spools:
+            outcome = by_spool[prepared.spools[index].id]
+            needed = outcome.reserved_g + to_grams(need.reserve_mg)
+
+            if needed > outcome.available_g:
+                short[outcome.spool_id] = SpoolShortfall(
+                    spool_id=outcome.spool_id,
+                    needed_g=needed,
+                    available_g=outcome.available_g,
+                    short_g=needed - outcome.available_g,
+                )
+
+    return tuple(sorted(short.values(), key=lambda item: (item.short_g, item.spool_id)))
 
 
 def _capacity_blocker(
@@ -257,10 +335,22 @@ def _capacity_blocker(
     planned: set[str],
     run_id: str,
     shortfalls: tuple[SpoolShortfall, ...],
+    in_use: tuple[str, ...],
     meter: Meter,
 ) -> Blocker:
     pin_is_to_blame = _fits_without_its_pins(prepared, planned, run_id, meter)
     kind = BlockerKind.SPOOL_PIN if pin_is_to_blame else BlockerKind.SPOOL_CAPACITY
+
+    # A shortage on another spool says more than that this one is in use.
+    if in_use and not shortfalls and not pin_is_to_blame:
+        spool = next(item for item in prepared.spools if item.id == in_use[0])
+        return Blocker(
+            BlockerKind.SPOOL_IN_USE,
+            (run_id,),
+            spool_id=spool.id,
+            needed_g=to_grams(_reserve(prepared, run_id)),
+            available_g=spool.new_g,
+        )
 
     if not shortfalls:
         # No single larger spool helps. Then the total says how large the plate is.

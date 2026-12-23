@@ -6,20 +6,21 @@ from functools import cached_property
 
 from filamentry.planner.engine.calendar import Calendar, to_seconds
 from filamentry.planner.engine.horizon import build_calendar, reaches_far_enough
+from filamentry.planner.engine.input_checks import check
 from filamentry.planner.engine.matching import is_accepted
-from filamentry.planner.engine.material import Need, to_mg_down, to_mg_up
+from filamentry.planner.engine.material import Need, Stock, to_mg_down, to_mg_up
 from filamentry.planner.engine.run_rules import (
     can_print,
-    in_waiting_order,
     may_switch,
     no_running_at_night,
     no_swaps_at_night,
+    order_pairs,
+    undated_runs,
 )
 from filamentry.planner.engine.types import (
     ActiveRun,
     ChannelNeed,
     GateState,
-    InvalidProblemError,
     PlanningProblem,
     Printer,
     Run,
@@ -63,9 +64,103 @@ class Prepared:
         return reaches_far_enough(self.problem, self.calendar)
 
     @cached_property
-    def capacities(self) -> tuple[int, ...]:
+    def capacities(self) -> Stock:
         """Milligrams each spool may give. A negative balance gives nothing."""
-        return tuple(max(0, to_mg_down(spool.available_g or _ZERO)) for spool in self.spools)
+        left = tuple(max(0, to_mg_down(spool.available_g or _ZERO)) for spool in self.spools)
+        for_new = tuple(
+            amount if spool.new_g is None else min(amount, to_mg_down(spool.new_g))
+            for spool, amount in zip(self.spools, left, strict=True)
+        )
+
+        return Stock(left, for_new)
+
+    @cached_property
+    def held(self) -> dict[tuple[str, int], tuple[tuple[int, int], ...]]:
+        """Per run and channel: the spools it already had, with the milligrams."""
+        lines: dict[tuple[str, int], list[tuple[int, int]]] = {}
+
+        for index, spool in enumerate(self.spools):
+            for line in spool.held:
+                here = (index, to_mg_down(line.grams))
+                lines.setdefault((line.run_id, line.channel), []).append(here)
+
+        return {key: tuple(items) for key, items in lines.items()}
+
+    @cached_property
+    def undated(self) -> frozenset[str]:
+        """Runs that are planned without times, with everything that comes after them."""
+        undated = undated_runs(self.problem)
+        pairs = order_pairs(self.problem)
+        grew = bool(undated)
+
+        while grew:
+            more = {later for earlier, later in pairs if earlier in undated and later in self.runs}
+            following = undated | self.with_dependents(undated) | more
+            grew = following != undated
+            undated = following
+
+        return frozenset(undated)
+
+    @cached_property
+    def by_rank(self) -> dict[str, int]:
+        """The place of every run in the order that decides between equals."""
+        ordered = sorted(self.runs.values(), key=lambda run: (run.rank, run.id))
+
+        return {run.id: place for place, run in enumerate(ordered)}
+
+    @cached_property
+    def has_ranks(self) -> bool:
+        """Without ranks the order of equal plans means nothing to the owner."""
+        return len({run.rank for run in self.runs.values()}) > 1
+
+    @cached_property
+    def needed(self) -> frozenset[str]:
+        """Needed runs, and the optional ones that a needed run waits for."""
+        needed = {run.id for run in self.runs.values() if not run.optional}
+        queue = list(needed)
+
+        while queue:
+            for before in self.waits_for[queue.pop()]:
+                if before in self.runs and before not in needed:
+                    needed.add(before)
+                    queue.append(before)
+
+        return frozenset(needed)
+
+    def places(self, run_ids: Iterable[str]) -> dict[str, int]:
+        """The pinned places when exactly these runs are planned.
+
+        ASSUMPTION(undated-place): runs without times come last, whatever place they are pinned
+        to: plates that don't wait for the new slice go first.
+        """
+        dated = set(run_ids) - self.undated
+        last_free = len(dated)
+        places: dict[str, int] = {}
+
+        # Several places past the end keep their order.
+        for pin in sorted(self.problem.place_pins, key=lambda pin: (-pin.place, pin.run_id)):
+            if pin.run_id not in dated:
+                continue
+
+            places[pin.run_id] = min(pin.place, last_free)
+
+            if pin.place > last_free:
+                last_free -= 1
+
+        return places
+
+    def accepted_places(self, run_ids: Iterable[str]) -> dict[str, int]:
+        """The places in the accepted plan when exactly these runs are planned with times.
+
+        Counted over the accepted runs among them: the others move up around one that is gone.
+        """
+        planned = set(run_ids)
+        still_there = sorted(
+            (item for item in self.problem.accepted if item.run_id in planned),
+            key=lambda item: (item.place, item.run_id),
+        )
+
+        return {item.run_id: place for place, item in enumerate(still_there, start=1)}
 
     @cached_property
     def unknown_spool_ids(self) -> tuple[str, ...]:
@@ -106,27 +201,31 @@ class Prepared:
 
         return frozenset(dropped)
 
-    def tentative_gates(self, run_id: str) -> tuple[str, ...]:
-        """Pending gates before this run, also through the runs it waits for."""
-        gates: set[str] = set()
-        visited: set[str] = set()
+    def with_all_before(self, run_id: str) -> frozenset[str]:
+        """This run and everything that has to be printed before it, step by step."""
+        found: set[str] = set()
         queue = [run_id]
 
         while queue:
             current = queue.pop()
 
-            if current in visited:
-                continue
+            if current not in found:
+                found.add(current)
+                queue.extend(self.waits_for.get(current, ()))
 
-            visited.add(current)
-            queue.extend(self.waits_for.get(current, ()))
-            gates.update(
+        return frozenset(found)
+
+    def tentative_gates(self, run_id: str) -> tuple[str, ...]:
+        """Pending gates before this run, also through the runs it waits for."""
+        before = self.with_all_before(run_id)
+
+        return tuple(
+            sorted(
                 gate.id
                 for gate in self.problem.gates
-                if gate.state is GateState.PENDING and current in gate.dependents
+                if gate.state is GateState.PENDING and before & set(gate.dependents)
             )
-
-        return tuple(sorted(gates))
+        )
 
     def no_running_at_night(self, run: Run) -> bool:
         return no_running_at_night(self.problem, run)
@@ -155,6 +254,9 @@ class Prepared:
 
             for need in run.channels:
                 if need.reserve_g is None or need.grams is None:
+                    if run.waits_for_slice:
+                        continue  # nothing is held until the new slice says how much
+
                     raise ValueError(f"run {run_id} has unknown grams")
 
                 if need.reserve_g == 0:
@@ -169,6 +271,7 @@ class Prepared:
                         spools=self.accepted_spools(run, need),
                         may_switch=may_switch(run, need),
                         most_spools=slots,
+                        held=self.held.get((run_id, need.channel), ()),
                     )
                 )
 
@@ -176,102 +279,3 @@ class Prepared:
 
     def active_on(self, printer_id: str) -> ActiveRun | None:
         return next((run for run in self.problem.active if run.printer_id == printer_id), None)
-
-
-def check(problem: PlanningProblem) -> None:
-    """Refuse input that contradicts itself. Impossible wishes are not errors: those get a plan."""
-    _check_unique("run", [run.id for run in problem.runs])
-    _check_unique("spool", [spool.id for spool in problem.spools])
-    _check_unique("printer", [printer.id for printer in problem.printers])
-    _check_unique("spool pin", [f"{pin.run_id}:{pin.channel}" for pin in problem.spool_pins])
-    _check_unique("start pin", [pin.run_id for pin in problem.start_pins])
-    _check_unique("active printer", [run.printer_id for run in problem.active])
-
-    for run in problem.runs:
-        _check_unique(f"channel of run {run.id}", [str(need.channel) for need in run.channels])
-
-    planned = {run.id for run in problem.runs}
-    frozen = {done.run_id for done in problem.completed} | {run.run_id for run in problem.active}
-
-    if planned & frozen:
-        raise InvalidProblemError(f"runs are both planned and done: {sorted(planned & frozen)}")
-
-    _check_known("run", _named_runs(problem), planned | frozen)
-    _check_known("spool", {pin.spool_id for pin in problem.spool_pins}, _ids(problem.spools))
-    _check_known("printer", {run.printer_id for run in problem.active}, _ids(problem.printers))
-    _check_amounts(problem)
-    _check_sleep_hours(problem)
-    _check_no_circle(problem)
-
-
-def _check_no_circle(problem: PlanningProblem) -> None:
-    _, in_a_circle = in_waiting_order(problem)
-
-    if in_a_circle:
-        raise InvalidProblemError(f"these runs wait for each other: {in_a_circle}")
-
-
-def _check_sleep_hours(problem: PlanningProblem) -> None:
-    """Without sleep hours a rule about the night would silently mean nothing."""
-    if problem.hours.sleep is not None:
-        return
-
-    rules = problem.rules
-    about_the_night = (
-        rules.no_overnight_running
-        or rules.no_overnight_swaps
-        or rules.prefer_daytime_finish
-        or any(run.no_overnight_running or run.no_overnight_swaps for run in problem.runs)
-    )
-
-    if about_the_night:
-        raise InvalidProblemError("a rule about the night needs sleep hours")
-
-
-def _ids(items: Iterable[Spool | Printer]) -> set[str]:
-    return {item.id for item in items}
-
-
-def _named_runs(problem: PlanningProblem) -> set[str]:
-    named = {pin.run_id for pin in problem.spool_pins} | {pin.run_id for pin in problem.start_pins}
-
-    for dependency in problem.dependencies:
-        named |= {dependency.before, dependency.after}
-
-    for gate in problem.gates:
-        named |= {*gate.tests, *gate.dependents}
-
-    for pin in problem.order_pins:
-        named |= set(pin.run_ids)
-
-    for deadline in problem.deadlines:
-        named |= set(deadline.run_ids)
-
-    return named
-
-
-def _check_unique(what: str, ids: list[str]) -> None:
-    if len(set(ids)) != len(ids):
-        raise InvalidProblemError(f"the same {what} is given twice")
-
-
-def _check_known(what: str, named: set[str], known: set[str]) -> None:
-    if not named <= known:
-        raise InvalidProblemError(f"unknown {what}: {sorted(named - known)}")
-
-
-def _check_amounts(problem: PlanningProblem) -> None:
-    allowances = problem.allowances
-    seconds = [allowances.handling_s, allowances.cooling_s, allowances.loading_s]
-    seconds += [problem.rules.finish_tolerance_s, *(gate.review_s for gate in problem.gates)]
-
-    if min(seconds) < 0:
-        raise InvalidProblemError("allowances and the tolerance cannot be negative")
-
-    for run in problem.runs:
-        if run.duration_s is not None and run.duration_s < 0:
-            raise InvalidProblemError(f"run {run.id} has a negative duration")
-
-        for need in run.channels:
-            if (need.grams or _ZERO) < 0 or (need.reserve_g or _ZERO) < 0:
-                raise InvalidProblemError(f"run {run.id} has negative grams")

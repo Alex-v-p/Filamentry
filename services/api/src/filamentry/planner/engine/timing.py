@@ -23,6 +23,14 @@ class Job:
     no_overnight_running: bool
     no_overnight_swaps: bool
     spools: frozenset[int]
+    place: int | None = None  # the nth to start, counted from 1
+    goes_first: bool = False  # of the project the owner wants first
+    waits_for_slice: bool = False
+    accepted_place: int | None = None
+    order: int = 0  # the lowest goes first between equals
+    # Jobs this one stays behind in a search that follows the accepted plan. It says nothing about
+    # whether the job could go, so the rules about whose turn it is don't look at it.
+    kept_behind: int = 0
 
 
 @dataclass(frozen=True)
@@ -39,6 +47,7 @@ class Due:
     jobs: int
     at: int
     hard: bool
+    at_finish: bool = False  # the end of the print counts, not when it is off the bed
 
 
 @dataclass(frozen=True)
@@ -65,12 +74,16 @@ class Timing:
     slot_count: int
     loaded: frozenset[int]
     track_spools: bool
+    swap_first: bool = False  # the first start follows a whole swap, although nothing prints now
+    one_swap: bool = False  # a print is taken off right before the next one starts, never earlier
+    count_loads: bool = True
+    count_order: bool = False  # lower numbers go first between plans that are equal in all else
 
 
 class Aim(Enum):
     FASTEST = "fastest"
     VISITS = "visits"
-    LOADS = "loads"
+    DETAILS = "details"  # fewest loads, then nearest to the accepted plan, then lowest numbers
 
 
 class Limits(NamedTuple):
@@ -93,7 +106,10 @@ class Step:
         "late",
         "loaded",
         "loads",
+        "moved",
         "nights",
+        "order",
+        "others_from",
         "parent",
         "removal",
         "reviewed",
@@ -119,6 +135,9 @@ class Step:
         reviewed: tuple[int, ...],
         loaded: frozenset[int],
         loads: int,
+        moved: int = 0,
+        order: tuple[int, ...] = (),
+        others_from: int | None = None,
     ) -> None:
         self.parent = parent
         self.job = job
@@ -134,6 +153,14 @@ class Step:
         self.reviewed = reviewed  # per review: when its dependents may start, 0 when no matter
         self.loaded = loaded  # spools in a slot that later runs still need
         self.loads = loads
+        self.moved = moved  # runs with another place than in the accepted plan
+        self.order = order  # the numbers of the runs so far, when their order counts
+        # From here on a run of the first project could go, so others may not. None: no such run.
+        self.others_from = others_from
+
+    @property
+    def details(self) -> tuple[int, int, tuple[int, ...]]:
+        return (self.loads, self.moved, self.order)
 
 
 @dataclass(frozen=True)
@@ -146,7 +173,8 @@ class Timeline:
     nights: int
     visits: int
     finish: int
-    loads: int
+    moved: int
+    order: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -169,6 +197,11 @@ def twins(timing: Timing) -> dict[int, int]:
             job.no_overnight_running,
             job.no_overnight_swaps,
             job.spools if timing.track_spools else None,
+            job.place,
+            job.goes_first,
+            job.waits_for_slice,
+            job.accepted_place,
+            job.kept_behind,
             tuple(other.bit for other in timing.jobs if other.waits_for & job.bit),
             tuple(bool(due.jobs & job.bit) for due in timing.dues),
             tuple(

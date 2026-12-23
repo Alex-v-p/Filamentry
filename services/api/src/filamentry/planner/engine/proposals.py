@@ -1,7 +1,8 @@
 """What the owner could change when not everything fits. Every proposal is solved again.
 
 Nothing here is applied: a proposal carries what it would change and the plan's difference. Only
-proposals that place more runs than the plan as it stands are kept.
+proposals that place more runs than the plan as it stands are kept. Two kinds are not solved:
+printing the rest first is the plan as it stands, and another colour has no figures yet.
 """
 
 from collections.abc import Callable
@@ -21,11 +22,8 @@ from filamentry.planner.engine.types import (
 
 type Solve = Callable[[Prepared, Meter], PlanResult]
 
-_MOST_PROPOSALS = 12
-
 # These ask the owner to give up a rule. The others add filament, a plate or a choice.
 _GIVES_UP_A_RULE = {
-    ProposalKind.OTHER_COLOUR,
     ProposalKind.ALLOW_OVERNIGHT,
     ProposalKind.MOVE_DEADLINE,
     ProposalKind.RELEASE_PIN,
@@ -35,16 +33,32 @@ _GIVES_UP_A_RULE = {
 def find_proposals(
     prepared: Prepared, result: PlanResult, solve: Solve, meter: Meter
 ) -> tuple[Proposal, ...]:
+    most = prepared.problem.budget.most_proposals
+
+    if most <= 0:
+        return ()
+
     # Together the proposals may take as long as the plan itself.
     budget = meter.aside(meter.max_steps)
+    stop_at = meter.tally.steps + meter.max_steps
     ideas = Ideas(prepared, result, budget)
     found: dict[str, Proposal] = {}
 
+    # This one always works and costs nothing, so it keeps a place however hard the others are.
+    rest_first = ideas.rest_first()
+    room = most if rest_first is None else most - 1
+
     for idea in ideas.all():
-        if len(found) == _MOST_PROPOSALS or budget.exhausted:
+        # Parts of a calculation have budgets of their own. The tally counts those too.
+        if len(found) >= room or budget.exhausted or meter.tally.steps >= stop_at:
             break
 
         if idea.group in found:
+            continue
+
+        if idea.needs_figures:
+            is_locked = idea.proposal.relaxes in prepared.problem.rules.locked
+            found[idea.group] = replace(idea.proposal, relaxes_locked=is_locked)
             continue
 
         variant = prepared.changed_to(idea.problem)
@@ -61,7 +75,12 @@ def find_proposals(
                 idea.proposal, outcome=_outcome(result, changed), relaxes_locked=locked
             )
 
-    return tuple(found.values())
+    proposals = list(found.values())
+
+    if rest_first is not None:
+        proposals.append(replace(rest_first, outcome=_outcome(result, result)))
+
+    return tuple(proposals)
 
 
 def _places_more(before: PlanResult, after: PlanResult) -> bool:

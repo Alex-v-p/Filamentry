@@ -39,6 +39,7 @@ from .test_planner_engine_support import (
     grams,
     local,
     local_text,
+    outcome_of,
     planned_ids,
     run_of,
     simple_run,
@@ -135,7 +136,8 @@ def test_only_plate_12_can_change_colour_and_only_in_one_way() -> None:
     assert [(item.run_ids, item.colour) for item in colours] == [(("12",), "Black")]
     assert colours[0].needs_approval
     assert colours[0].needs_new_slice
-    assert colours[0].outcome.status is PlanStatus.OPTIMAL
+    # Another colour prints with other grams, so nobody can say yet whether it fits.
+    assert colours[0].outcome is None
 
     problem = enclosure(ALL_PLATES)
     in_black = replace(simple_run("12", 14527, grams="29.10"), optional=True)
@@ -226,7 +228,7 @@ def test_no_overnight_running_is_impossible_because_of_plate_04() -> None:
 
     [overnight] = [p for p in result.proposals if p.kind is ProposalKind.ALLOW_OVERNIGHT]
     assert overnight.run_ids == ("04",)
-    assert local_text(overnight.outcome.last_print_finish_at) == "Sun 18 Jan 14:23:20"
+    assert local_text(outcome_of(overnight).last_print_finish_at) == "Sun 18 Jan 14:23:20"
 
 
 def test_plate_04_can_have_its_own_exception() -> None:

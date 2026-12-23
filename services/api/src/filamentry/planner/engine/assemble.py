@@ -1,11 +1,12 @@
 """Turns a draft into the answer: instants, grams, visits, totals and what is left on each spool."""
 
+from collections.abc import Iterable
 from datetime import datetime
 from decimal import Decimal
 
 from filamentry.planner.engine.calendar import to_instant
-from filamentry.planner.engine.drafts import Draft, Placement, estimates_of, last_finish
-from filamentry.planner.engine.material import to_grams, to_mg_up
+from filamentry.planner.engine.drafts import Draft, Undated, estimates_of, last_finish
+from filamentry.planner.engine.material import Portion, to_grams, to_mg_up
 from filamentry.planner.engine.prepare import Prepared
 from filamentry.planner.engine.types import (
     PlannedChannel,
@@ -27,6 +28,8 @@ class Assembler:
         self._draft = draft or _NOTHING
         # A running print without a known end: the order holds, the times mean nothing.
         self.has_clock_times = all(run.finish_at is not None for run in prepared.problem.active)
+        # Totals about time cover the whole plan, so one run without times makes them unknown.
+        self.has_all_times = self.has_clock_times and not self._draft.undated
         self._reserved = [0] * len(prepared.spools)
         self._expected = [0] * len(prepared.spools)
         self.planned = self._planned_runs()
@@ -78,21 +81,27 @@ class Assembler:
         placements = self._draft.placements
         allowances = self._prepared.problem.allowances
         loads = sum(len(placement.loads) for placement in placements)
-        print_s = sum(placement.finish - placement.start for placement in placements)
+        durations = [placement.finish - placement.start for placement in placements]
+        durations_of_undated = [
+            self._prepared.runs[item.run_id].duration_s for item in self._draft.undated
+        ]
+        known = [*durations, *(length for length in durations_of_undated if length is not None)]
+        print_s = None if None in durations_of_undated else sum(known)
         reserved = to_grams(sum(self._reserved))
         takeoffs = self._draft.takeoffs
 
-        if not self.has_clock_times:
+        if not self.has_all_times:
             return PlanTotals(print_s, None, None, reserved, loads, None, None, None)
 
-        removals = (len(placements) + len(takeoffs)) * allowances.handling_s
+        swaps = (len(placements) + len(takeoffs)) * allowances.handling_s
+        swaps += sum(placement.swap for placement in placements)
         ends = [placement.removal.end for placement in placements]
         ends += [takeoff.block.end for takeoff in takeoffs]
         is_empty = not placements and not takeoffs
 
         return PlanTotals(
             print_s=print_s,
-            handling_s=removals + loads * allowances.loading_s,
+            handling_s=swaps + loads * allowances.loading_s,
             waiting_s=self._waiting(),
             reserved_g=reserved,
             spool_loads=loads,
@@ -116,7 +125,9 @@ class Assembler:
                     run_id=placement.run_id,
                     printer_id=placement.printer_id,
                     position=positions[placement.printer_id],
-                    channels=self._channels(placement),
+                    channels=self._channels(
+                        placement.run_id, placement.portions, dict(placement.slots)
+                    ),
                     loads=placement.loads,
                     loading_start_at=self._instant(placement.loading_start),
                     start_at=self._instant(placement.start),
@@ -124,18 +135,46 @@ class Assembler:
                     removal_start_at=self._instant(placement.removal.begin),
                     removal_end_at=self._instant(placement.removal.end),
                     tentative_gate_ids=self._prepared.tentative_gates(placement.run_id),
+                    swap_start_at=(
+                        self._instant(placement.loading_start - placement.swap)
+                        if placement.swap
+                        else None
+                    ),
                 )
             )
 
+        for item in self._draft.undated:
+            positions[item.printer_id] = positions.get(item.printer_id, 0) + 1
+            planned.append(self._without_times(item, positions[item.printer_id]))
+
         return tuple(planned)
 
-    def _channels(self, placement: Placement) -> tuple[PlannedChannel, ...]:
-        run = self._prepared.runs[placement.run_id]
+    def _without_times(self, item: Undated, position: int) -> PlannedRun:
+        return PlannedRun(
+            run_id=item.run_id,
+            printer_id=item.printer_id,
+            position=position,
+            channels=self._channels(item.run_id, item.portions, {}),
+            loads=(),
+            loading_start_at=None,
+            start_at=None,
+            finish_at=None,
+            removal_start_at=None,
+            removal_end_at=None,
+            tentative_gate_ids=self._prepared.tentative_gates(item.run_id),
+        )
+
+    def _channels(
+        self,
+        run_id: str,
+        lines: Iterable[tuple[int, tuple[Portion, ...]]],
+        slots: dict[int, int],
+    ) -> tuple[PlannedChannel, ...]:
+        run = self._prepared.runs[run_id]
         estimates = {need.channel: to_mg_up(need.grams or Decimal(0)) for need in run.channels}
-        slots = dict(placement.slots)
         channels: list[PlannedChannel] = []
 
-        for channel, portions in placement.portions:
+        for channel, portions in lines:
             uses: list[SpoolUse] = []
 
             for portion, share in zip(
@@ -149,7 +188,7 @@ class Assembler:
                 uses.append(
                     SpoolUse(
                         spool_id=spool.id,
-                        slot=slots[portion.spool],
+                        slot=slots.get(portion.spool),
                         reserved_g=to_grams(portion.reserve_mg),
                         estimate_g=to_grams(share),
                         expected_leftover_g=available - to_grams(self._expected[portion.spool]),
@@ -176,7 +215,10 @@ class Assembler:
             removal = placement.removal
             actions.append(
                 _Action(
-                    placement.loading_start, placement.start, starts=run_ids, loads=placement.loads
+                    placement.loading_start - placement.swap,
+                    placement.start,
+                    starts=run_ids,
+                    loads=placement.loads,
                 )
             )
             actions.append(_Action(removal.begin, removal.end, removes=run_ids))
@@ -209,7 +251,7 @@ class Assembler:
 
             for placement in self._draft.placements:
                 if placement.printer_id == printer.id:
-                    waiting += placement.loading_start - free_from
+                    waiting += placement.loading_start - placement.swap - free_from
                     waiting += placement.removal.begin - placement.finish
                     free_from = placement.removal.end
 

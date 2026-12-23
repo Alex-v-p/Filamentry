@@ -192,7 +192,7 @@ def test_the_solver_agrees_with_plain_enumeration(problem: PlanningProblem) -> N
     assert result.totals.visits == answer.visits
     assert result.totals.last_print_finish_at == to_instant(answer.finish)
     assert result.totals.spool_loads == answer.spool_loads
-    assert levels[Level.UNUSABLE_LEFTOVERS] == answer.unusable_g
+    assert levels[Level.UNUSABLE_LEFTOVERS] == answer.leftovers
 
 
 def _check_what_is_in_the_way(problem: PlanningProblem, result: PlanResult) -> None:

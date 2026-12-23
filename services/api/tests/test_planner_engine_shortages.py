@@ -164,8 +164,9 @@ def pinned_enclosure(**changes: object) -> PlanningProblem:
     """The case that is 16 g short, with plate 12 needed and pinned to the only white spool."""
     problem = enclosure(ALL_PLATES, **changes)
     runs = tuple(replace(run, optional=False) for run in problem.runs)
+    spools = tuple(replace(item, weigh_may_help=True) for item in problem.spools)
 
-    return replace(problem, runs=runs, spool_pins=(SpoolPin("12", 1, "White"),))
+    return replace(problem, runs=runs, spools=spools, spool_pins=(SpoolPin("12", 1, "White"),))
 
 
 def test_a_pin_that_changes_nothing_is_not_the_blocker() -> None:
@@ -174,7 +175,7 @@ def test_a_pin_that_changes_nothing_is_not_the_blocker() -> None:
 
     assert (blocker.kind, blocker.run_ids) == (BlockerKind.SPOOL_CAPACITY, ("12",))
     assert (blocker.spool_id, blocker.short_g) == ("White", Decimal(16))
-    assert {ProposalKind.WEIGH_AGAIN_AFTER, ProposalKind.LARGER_SPOOL} <= proposed(result)
+    assert {ProposalKind.WEIGH_AGAIN, ProposalKind.LARGER_SPOOL} <= proposed(result)
     assert ProposalKind.RELEASE_PIN not in proposed(result)
 
 
@@ -183,7 +184,7 @@ def test_a_new_spool_that_moves_a_locked_pin_says_so() -> None:
     locked = {item.kind: item.relaxes_locked for item in result.proposals}
 
     assert locked[ProposalKind.LARGER_SPOOL]
-    assert not locked[ProposalKind.WEIGH_AGAIN_AFTER]
+    assert not locked[ProposalKind.WEIGH_AGAIN]
 
 
 def test_a_pin_is_the_blocker_when_the_run_fits_without_it() -> None:
