@@ -2,6 +2,8 @@ import { Injectable, effect, inject } from '@angular/core';
 
 import { survivesJson } from '../../../../core/api/idempotency';
 import { SessionStore } from '../../../../core/auth/session-store';
+import { PendingSaves } from '../../../../core/saves/pending-saves';
+import type { AnsweredQuestion } from './conflict-question';
 import { LoadedRecord } from './edit-form-types';
 import { FieldDescriptions, isNewerVersion, keysOf } from './merge';
 import type { SaveAttempt, UnsentSave } from './save-run';
@@ -11,6 +13,9 @@ export interface FormDraft<Model> {
   values: Partial<Model>;
   base: Partial<Model>;
   version: number | null;
+
+  /** The answer to a question about a newer version, when its save found a mistake. */
+  answered?: AnsweredQuestion<Model> | null;
 
   /** The save that got no answer, or that needs the sign-in first. */
   save?: DraftSave<Model>;
@@ -39,6 +44,15 @@ export class FormDrafts {
   private readonly session = inject(SessionStore);
 
   constructor() {
+    const { discards } = inject(PendingSaves);
+
+    // Signing out also drops what a form left behind that didn't open again since the last sign-in.
+    effect(() => {
+      if (discards() > 0) {
+        this.forgetAll();
+      }
+    });
+
     effect((onCleanup) => {
       if (this.session.state() !== 'signed_in') {
         return;
@@ -119,12 +133,14 @@ export function draftOf<Model>(
   fields: FieldDescriptions<Model>,
   values: Model,
   base: LoadedRecord<Model>,
+  answered: AnsweredQuestion<Model> | null,
   save?: DraftSave<Model>,
 ): FormDraft<Model> {
   return {
     values: withoutSecrets(fields, values),
     base: withoutSecrets(fields, base.values),
     version: base.version,
+    answered: answered && keptAnswer(fields, answered),
     save,
   };
 }
@@ -155,6 +171,36 @@ export function keptAttempt<Model>(
     values: withoutSecrets(fields, attempt.values) as Model,
     base: withoutSecrets(fields, attempt.base) as Model,
     notUsed: attempt.notUsed && withoutSecrets(fields, attempt.notUsed as Model),
+    answered: attempt.answered && keptAnswer(fields, attempt.answered),
+  };
+}
+
+function keptAnswer<Model>(
+  fields: FieldDescriptions<Model>,
+  { question, otherKeys }: AnsweredQuestion<Model>,
+): AnsweredQuestion<Model> | null {
+  const { base, mine, current, changedAt, unreadable } = question;
+
+  // These hold the values as text.
+  const conflicts = question.conflicts.filter(({ keys }) =>
+    keys.every((key) => !fields[key].secret),
+  );
+  const keptKeys = conflicts.flatMap(({ keys }) => keys);
+
+  if (!conflicts.length) {
+    return null;
+  }
+
+  return {
+    otherKeys: otherKeys.filter((key) => keptKeys.includes(key)),
+    question: {
+      base: withoutSecrets(fields, base) as Model,
+      mine: withoutSecrets(fields, mine) as Model,
+      current: { ...current, values: withoutSecrets(fields, current.values) as Model },
+      conflicts,
+      changedAt,
+      unreadable,
+    },
   };
 }
 

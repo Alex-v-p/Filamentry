@@ -1,5 +1,6 @@
 import { ApiProblem } from '../../../../core/api/problem';
 import { ClosedForm } from '../../../../core/saves/pending-saves';
+import type { AnsweredQuestion } from './conflict-question';
 import { EditFormOptions, LoadedRecord } from './edit-form-types';
 import { FormDraft, draftOf, hasSecrets, keptAttempt } from './form-drafts';
 import { capitalised } from './merge';
@@ -16,6 +17,7 @@ export interface FormContents<Model, Saved> {
 interface FormAtClosing<Model, Saved> {
   values: Model;
   base: LoadedRecord<Model>;
+  answered: AnsweredQuestion<Model> | null;
   open: OpenSave<Model, Saved> | null;
 
   /** Why it isn't saved, when no save is open. */
@@ -27,7 +29,7 @@ interface FormAtClosing<Model, Saved> {
 /** Everything `PendingSaves` needs to go on without the form, without its passwords. */
 export function closedForm<Model extends object, Saved>(
   { id, fields, whenClosed }: EditFormOptions<Model, Saved>,
-  { values, base, open, problem, released }: FormAtClosing<Model, Saved>,
+  { values, base, answered, open, problem, released }: FormAtClosing<Model, Saved>,
 ): ClosedForm<FormContents<Model, Saved>, Saved> {
   const shown = open?.attempt.values ?? values;
   const name = whenClosed.name(shown);
@@ -43,7 +45,7 @@ export function closedForm<Model extends object, Saved>(
     about: whenClosed.about,
     reopen: whenClosed.reopen,
     contents: {
-      draft: draftOf(fields, values, base),
+      draft: draftOf(fields, values, base, answered),
       open: open && { ...open, attempt: keptAttempt(fields, open.attempt) },
     },
     save: open?.save ?? null,
@@ -84,9 +86,29 @@ export function takeOver<Model extends object, Saved>(
 
 /** What isn't kept, such as a password, is as in a form that just opened. */
 function completeAttempt<Model>(start: Model, attempt: SaveAttempt<Model>): SaveAttempt<Model> {
+  const { values, base, answered } = attempt;
+
   return {
     ...attempt,
-    values: { ...start, ...attempt.values },
-    base: { ...start, ...attempt.base },
+    values: { ...start, ...values },
+    base: { ...start, ...base },
+    answered: answered && completeAnswer(start, answered),
+  };
+}
+
+export function completeAnswer<Model>(
+  start: Model,
+  { question, otherKeys }: AnsweredQuestion<Model>,
+): AnsweredQuestion<Model> {
+  const { base, mine, current } = question;
+
+  return {
+    otherKeys,
+    question: {
+      ...question,
+      base: { ...start, ...base },
+      mine: { ...start, ...mine },
+      current: { ...current, values: { ...start, ...current.values } },
+    },
   };
 }

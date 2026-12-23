@@ -10,7 +10,12 @@ import {
 } from '@angular/core';
 
 import { LocalTimePipe } from '../../../../core/format/pipes';
-import { NEVER_ARRIVED, hasKnownReason } from '../../../../core/saves/save-rules';
+import {
+  CHANGED_ONCE,
+  KEEPS_CHANGING,
+  NEVER_ARRIVED,
+  hasKnownReason,
+} from '../../../../core/saves/save-rules';
 import { TechnicalDetails, TechnicalFacts, technicalFacts } from '../../feedback/technical-details';
 import { Icon } from '../../icon/icon';
 import { EditFormDirective } from './edit-form-directive';
@@ -130,9 +135,15 @@ export class SaveProblem {
   protected readonly whyText = computed(() => {
     const problem = this.form().problem();
 
-    return problem?.code === NEVER_ARRIVED
-      ? 'Something went wrong. Try again, what you typed is still here.'
-      : `${problem?.detail} What you typed is still here.`;
+    switch (problem?.code) {
+      case NEVER_ARRIVED:
+        return 'Something went wrong. Try again, what you typed is still here.';
+      case CHANGED_ONCE:
+      case KEEPS_CHANGING:
+        return problem.detail;
+      default:
+        return `${problem?.detail} What you typed is still here.`;
+    }
   });
 
   /** Only without a known reason: the message then says nothing the owner can act on. */
