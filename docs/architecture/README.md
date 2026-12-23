@@ -79,7 +79,7 @@ The library learns about prints because `printer` reports them (`library.service
 | Repeated requests | Every request that creates or changes something carries `Idempotency-Key`; `run_once` returns the first result. The same key for a different request is a 409. Exceptions stand with a reason in `tests/test_core_save_routes.py` | `core/idempotency.py` |
 | Saves without an answer | The page asks for the outcome by the key: done, refused, working or closed (below) | `core/idempotency.py` |
 | Repeated events | A natural key with a unique constraint (`finding_key`, `event_key`, `observation_key`), inserted with `ON CONFLICT DO NOTHING` | |
-| History | `activity.service.record(session, ActivityEvent(...))` in the same transaction. Actions are named `<thing>.<past tense>` (`spool.weighed`); `changes` is `{field: {from, to}}` | `activity/contracts.py` |
+| History | `activity.service.record(session, ActivityEvent(...))` in the same transaction. Actions are named `<thing>.<past tense>` (`spool.weighed`); `changes` is `{field: {from, to}}`. Entries are never rewritten (see "History" below) | `activity/contracts.py` |
 | Correlation | One UUID per logical task, in `X-Correlation-Id`, jobs, history and logs | `core/correlation.py` |
 | Two devices | Editable records use `VersionMixin`; an edit sends the `version` it read, and `check_version` answers 409 `changed_elsewhere` | `core/database.py` |
 | Jobs | At least once, with a lease, retries, cancellation and independent lanes (default, parsing, ask, detection, background). A handler is safe to run twice, uses short transactions and calls `checkpoint()` in long work. A `dedupe_key` merges requests while a job waits; a request during its run is done afterwards | `core/jobs.py` |
@@ -124,6 +124,16 @@ These records stay apart, because each can exist without the others:
 - **Cost.** A spool has one optional purchase price. Changing it is a correction, so the cost of every print from that spool follows. No price, or no grams: unknown, never 0.
 - **Spool codes** (such as B-07) are never reused, also not after a spool is retired.
 - **Simulated prints** never change a real spool.
+
+## History
+
+An entry is never rewritten, so it stores everything its sentence can ever need, and nothing that can change later.
+
+- **Stored:** the action code, the facts for its sentence, a readable `summary`, the linked items (kind, ID, name and spool code at that moment, and facts for the item's own history), who (`owner`, `ai`, `app` for Filamentry, `connector` for the printer), when it happened and when it was recorded, old and new values, the outcome, and `sample` for what came with the demo or the recording.
+- **Worked out on reading:** the topic, the `result` (the outcome, or `undone` or `corrected`) and the undo state: `possible`, `undone` by an entry, or `impossible` with a reason code and, when a newer entry stands in the way, that entry. `not_offered` means that nothing about undo is shown.
+- **Undo rule.** The module that records an entry says whether it can be undone and which values must stay as they are (`UndoRule.depends_on`, such as `spool.anchor:<id>`). An entry that changes such a value names it in `ends_undo` with a reason. Without a rule there is no undo.
+- **Undoing** is done by the module that owns the value, and adds an entry with `undoes_event_id`. It calls `activity.service.require_undoable` first, which refuses a second undo (409 `already_undone`) and one that came too late (409 `cannot_be_undone`), and compares the present value itself. An undo can be undone; the first entry can then be undone again. A better value for an earlier entry is a correction (`corrects_event_id`), not an undo.
+- **Lists.** `GET /api/v1/activity` gives single entries, `/activity/groups` one group per request (correlation ID) with its steps, oldest first; a group matches when one step does. Repeating a filter parameter widens it, different parameters narrow.
 
 ## Changing the database or the API in parallel
 

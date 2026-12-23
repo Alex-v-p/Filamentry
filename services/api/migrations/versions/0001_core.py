@@ -32,9 +32,46 @@ def upgrade() -> None:
         sa.Column("correlation_id", sa.String(), nullable=True),
         sa.Column("corrects_event_id", sa.Uuid(), nullable=True),
         sa.Column("dedupe_key", sa.String(), nullable=True),
+        sa.Column("recorded_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("facts", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("items", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("sample", sa.Boolean(), nullable=False),
+        sa.Column("undo_possible", sa.Boolean(), nullable=False),
+        sa.Column("undo_reason", sa.String(), nullable=True),
+        sa.Column("undo_depends_on", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("ends_undo", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("undoes_event_id", sa.Uuid(), nullable=True),
+        sa.Column("undo_root_id", sa.Uuid(), nullable=True),
+        sa.Column("undo_number", sa.Integer(), nullable=True),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_activity_events")),
         sa.UniqueConstraint("dedupe_key", name=op.f("uq_activity_events_dedupe_key")),
+        sa.UniqueConstraint(
+            "undo_root_id",
+            "undo_number",
+            name=op.f("uq_activity_events_undo_root_id_undo_number"),
+        ),
+    )
+    op.create_index(
+        "ix_activity_events_corrects_event_id",
+        "activity_events",
+        ["corrects_event_id"],
+        unique=False,
+    )
+    op.create_index(
+        "ix_activity_events_ends_undo",
+        "activity_events",
+        ["ends_undo"],
+        unique=False,
+        postgresql_using="gin",
+    )
+    op.create_index(
+        "ix_activity_events_items",
+        "activity_events",
+        ["items"],
+        unique=False,
+        postgresql_using="gin",
+        postgresql_ops={"items": "jsonb_path_ops"},
     )
     op.create_index(
         "ix_activity_events_correlation_id", "activity_events", ["correlation_id"], unique=False
