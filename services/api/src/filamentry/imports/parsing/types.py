@@ -30,6 +30,9 @@ class ParseLimits(BaseModel):
     max_component_depth: int = 10
     max_preview_triangles: int = 200_000
     max_thumbnail_pixels: int = 16_000_000
+    max_xml_depth: int = 64
+    max_compression_ratio: int = 200
+    max_placed_components: int = 5_000
     timeout_s: int = 180
     memory_bytes: int = 2 * 1024 * 1024 * 1024
 
@@ -53,13 +56,30 @@ class ParsedChannel(BaseModel):
     metres: Decimal | None = None
 
 
-class ParsedPlacement(BaseModel):
-    """Copies of one object on a plate."""
+class ParsedPlateObject(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    key: str  # a ParsedObject.key
+    copies: int
+
+
+class ParsedObject(BaseModel):
+    """One separately printed object of the file, so that parts can be proposed.
+
+    Objects with the same name and shape are one entry; their number shows per plate.
+    Sizes and fingerprint are None when the file holds no mesh for it (or it is too complex).
+    """
 
     model_config = ConfigDict(frozen=True)
 
-    object_key: str
-    copies: int
+    # Stays the same across re-exports: the name, plus a shape suffix when names collide.
+    key: str
+    name: str | None = None
+    fingerprint: str | None = None
+    size_x: Decimal | None = None
+    size_y: Decimal | None = None
+    size_z: Decimal | None = None
+    triangle_count: int | None = None
 
 
 class ParsedPlate(BaseModel):
@@ -68,9 +88,7 @@ class ParsedPlate(BaseModel):
     slicer_plate_id: str
     name: str | None = None
     object_names: tuple[str, ...] = ()
-    # Empty with ``objects_known`` False: the file does not say what is on the plate.
-    placements: tuple[ParsedPlacement, ...] = ()
-    objects_known: bool = False
+    objects: tuple[ParsedPlateObject, ...] = ()
     # False in a sliced export that lists the plate without holding its slice: "not in this file".
     has_slice: bool = False
     channels: tuple[ParsedChannel, ...] = ()
@@ -99,31 +117,13 @@ class ParsedGeometry(BaseModel):
     fingerprint: str
 
 
-class ParsedObject(BaseModel):
-    """One separately placed object: the starting point for proposing a part."""
-
-    model_config = ConfigDict(frozen=True)
-
-    key: str  # stable within the file
-    name: str | None
-    # Same rule as the file's fingerprint, for this object alone, before its plate position.
-    # Equal shapes therefore count as copies, and a changed shape is found after a new import.
-    fingerprint: str
-    size_x: Decimal
-    size_y: Decimal
-    size_z: Decimal
-    triangle_count: int
-    preview_nodes: tuple[str, ...] = ()  # its node names in the preview mesh
-    thumbnail_file: str | None = None
-
-
 class ParsedFile(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     kind: ImportKind
     geometry: ParsedGeometry | None = None
-    objects: tuple[ParsedObject, ...] = ()
     plates: tuple[ParsedPlate, ...] = ()
+    objects: tuple[ParsedObject, ...] = ()
     printer_model: str | None = None
     nozzle_mm: Decimal | None = None
     bed_type: str | None = None
