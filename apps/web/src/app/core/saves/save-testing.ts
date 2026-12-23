@@ -15,6 +15,18 @@ export function apiProblem(
   return new ApiProblem({ kind: 'problem', status, code, detail: `Why: ${code}.`, ...details });
 }
 
+/** A refusal as the look-up stores it: the API's whole error body. */
+export function problemBody(
+  code: string,
+  status: number,
+  detail: string,
+  errors: { field: string; message: string }[] = [],
+): NonNullable<SaveOutcome['problem']> {
+  const type = 'about:blank';
+
+  return { type, title: code, about_key: true, context: {}, code, status, detail, errors };
+}
+
 export const NO_CONNECTION = new ApiProblem({
   kind: 'unreachable',
   status: 0,
