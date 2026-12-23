@@ -14,6 +14,9 @@ export interface FormDraft<Model> {
   base: Partial<Model>;
   version: number | null;
 
+  /** The answer to a question about a newer version, when its save found a mistake. */
+  answered?: AnsweredQuestion<Model> | null;
+
   /** The save that got no answer, or that needs the sign-in first. */
   save?: DraftSave<Model>;
 }
@@ -130,12 +133,14 @@ export function draftOf<Model>(
   fields: FieldDescriptions<Model>,
   values: Model,
   base: LoadedRecord<Model>,
+  answered: AnsweredQuestion<Model> | null,
   save?: DraftSave<Model>,
 ): FormDraft<Model> {
   return {
     values: withoutSecrets(fields, values),
     base: withoutSecrets(fields, base.values),
     version: base.version,
+    answered: answered && keptAnswer(fields, answered),
     save,
   };
 }
@@ -172,18 +177,27 @@ export function keptAttempt<Model>(
 
 function keptAnswer<Model>(
   fields: FieldDescriptions<Model>,
-  { question, choice }: AnsweredQuestion<Model>,
-): AnsweredQuestion<Model> {
-  const { base, mine, current, conflicts, changedAt, unreadable } = question;
+  { question, otherKeys }: AnsweredQuestion<Model>,
+): AnsweredQuestion<Model> | null {
+  const { base, mine, current, changedAt, unreadable } = question;
+
+  // These hold the values as text.
+  const conflicts = question.conflicts.filter(({ keys }) =>
+    keys.every((key) => !fields[key].secret),
+  );
+  const keptKeys = conflicts.flatMap(({ keys }) => keys);
+
+  if (!conflicts.length) {
+    return null;
+  }
 
   return {
-    choice,
+    otherKeys: otherKeys.filter((key) => keptKeys.includes(key)),
     question: {
       base: withoutSecrets(fields, base) as Model,
       mine: withoutSecrets(fields, mine) as Model,
       current: { ...current, values: withoutSecrets(fields, current.values) as Model },
-      // These hold the values as text.
-      conflicts: conflicts.filter(({ keys }) => keys.every((key) => !fields[key].secret)),
+      conflicts,
       changedAt,
       unreadable,
     },

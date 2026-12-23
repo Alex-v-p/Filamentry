@@ -21,7 +21,9 @@ export interface OpenQuestion<Model> extends NewerVersionQuestion<Model> {
 
 export interface AnsweredQuestion<Model> {
   question: NewerVersionQuestion<Model>;
-  choice: 'mine' | 'other';
+
+  /** The fields in question that take the value of the other device. The others are the owner's. */
+  otherKeys: readonly (keyof Model & string)[];
 }
 
 export type NextStep<Model> =
@@ -39,30 +41,30 @@ export function questionAbout<Model>(
   return { ...sides, conflicts, changedAt: current.changedAt };
 }
 
-/**
- * The save that carries out the answer. "Use mine" saves the owner's values over the newer version;
- * "Use the other" takes the other values for the fields in question only.
- */
+/** "Use mine" or "Use the other": one choice counts for everything in question. */
+export function answerWith<Model>(
+  question: NewerVersionQuestion<Model>,
+  choice: 'mine' | 'other',
+): AnsweredQuestion<Model> {
+  return { question, otherKeys: choice === 'other' ? disputedKeys(question) : [] };
+}
+
+/** The save that carries out the answer: the owner's changes over the newer version. */
 export function attemptFor<Model>(
   shape: FormShape<Model>,
   answered: AnsweredQuestion<Model>,
 ): SaveAttempt<Model> {
-  const { question, choice } = answered;
+  const { question, otherKeys } = answered;
   const { base, mine, current, unreadable } = question;
   const { merged } = mergeChanges(shape, { base, mine, theirs: current.values });
-  const keys = disputedKeys(question);
-  const theirs = pickValues(current.values, keys);
-
-  if (choice === 'mine') {
-    return { ...startingFrom(current, merged), notUsed: theirs, answered };
-  }
+  const ownKeys = disputedKeys(question).filter((key) => !otherKeys.includes(key));
 
   // Never as Unknown, which nobody typed.
-  const readable = keys.filter((key) => !unreadable.includes(key));
+  const readable = otherKeys.filter((key) => !unreadable.includes(key));
 
   return {
-    ...startingFrom(current, { ...merged, ...theirs }),
-    notUsed: pickValues(mine, readable),
+    ...startingFrom(current, { ...merged, ...pickValues(current.values, otherKeys) }),
+    notUsed: { ...pickValues(mine, readable), ...pickValues(current.values, ownKeys) },
     answered,
   };
 }
@@ -100,37 +102,46 @@ export function afterNewerVersion<Model>(
     return { kind: 'ask', question };
   }
 
-  return { kind: 'save', attempt: attemptFor(shape, { question, choice: answered.choice }) };
+  // What both sides have by now is not in question any more.
+  const stillDisputed = disputedKeys(question);
+  const otherKeys = answered.otherKeys.filter((key) => stillDisputed.includes(key));
+
+  return { kind: 'save', attempt: attemptFor(shape, { question, otherKeys }) };
 }
 
 /**
  * Goes on with an answer after its save showed a mistake in the form, which holds the combined
- * values since then. Whoever changes a field in question after "Use the other" uses their own value
- * after all.
+ * values since then. What is in the form now decides per field in question: still the value of the
+ * other device, or one of the owner's.
  */
 export function attemptAfterMistakes<Model>(
   shape: FormShape<Model>,
-  { question, choice }: AnsweredQuestion<Model>,
+  { question }: AnsweredQuestion<Model>,
   typed: Model,
 ): SaveAttempt<Model> {
-  const { current, conflicts } = question;
-  const differing = conflicts.filter(({ keys }) => !isSameIn(shape, keys, typed, current.values));
-
-  if (choice === 'other' && differing.length === 0) {
-    const mine = { ...typed, ...pickValues(question.mine, disputedKeys(question)) };
-    const base = { ...current.values, ...pickValues(question.base, disputedKeys(question)) };
-
-    return attemptFor(shape, { question: { ...question, base, mine }, choice });
-  }
+  const { current, conflicts, unreadable } = question;
+  const isOther = ({ keys }: FieldConflict<Model>) => isSameIn(shape, keys, typed, current.values);
+  const otherKeys = keysIn(conflicts.filter(isOther));
 
   // The old value typed again is a change too, compared with the version it will replace.
-  const changed = differing.filter(({ keys }) => !isSameIn(shape, keys, typed, question.base));
-  const base = { ...current.values, ...pickValues(question.base, keysIn(changed)) };
+  const comparedWithOld = conflicts.filter(
+    (conflict) => isOther(conflict) || !isSameIn(shape, conflict.keys, typed, question.base),
+  );
 
   return attemptFor(shape, {
-    question: { ...question, conflicts: differing, base, mine: typed },
-    choice: 'mine',
+    question: {
+      ...question,
+      base: { ...current.values, ...pickValues(question.base, keysIn(comparedWithOld)) },
+      mine: { ...typed, ...pickValues(question.mine, otherKeys) },
+      unreadable: unreadable.filter((key) => (otherKeys as string[]).includes(key)),
+    },
+    otherKeys,
   });
+}
+
+/** "Use the other", for everything in question. */
+export function keepsOther<Model>({ question, otherKeys }: AnsweredQuestion<Model>): boolean {
+  return disputedKeys(question).every((key) => otherKeys.includes(key));
 }
 
 export function disputedKeys<Model>(question: ConflictQuestion<Model>): (keyof Model & string)[] {

@@ -705,7 +705,7 @@ describe('an edit form without an answer', () => {
       expect(server.requests).toHaveLength(1);
       expect(again.values()).toMatchObject({ name: 'Mine', notes: 'Theirs' });
       // The form already starts from the newest version, so not the server's advice to reload.
-      expect(again.problem()?.code).toBe('keeps_changing');
+      expect(again.problem()?.code).toBe('changed_once');
 
       expect(await again.save()).toBe('saved');
       expect(server.requests[1]).toMatchObject({ version: 2, changes: { name: 'Mine' } });
@@ -728,7 +728,7 @@ describe('an edit form without an answer', () => {
       await lookUp();
 
       expect(server.requests).toHaveLength(1);
-      expect(again.problem()?.code).toBe('keeps_changing');
+      expect(again.problem()?.code).toBe('changed_once');
     });
   });
 });

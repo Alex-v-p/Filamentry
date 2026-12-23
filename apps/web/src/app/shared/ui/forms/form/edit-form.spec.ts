@@ -520,6 +520,20 @@ describe('createEditForm', () => {
       },
     );
 
+    it('decides per field what was not used when one of them is typed after a mistake', async () => {
+      const { form, server, type } = setup({ rules: noNotesWithSleeve });
+
+      type({ name: 'Mine', weight: '100.000' });
+      server.changeElsewhere({ name: 'Sleeve', weight: '200.000', notes: 'Theirs' });
+      await form.save();
+      expect(await form.useOther()).toBe('invalid');
+
+      type({ name: 'Own' });
+      expect(await form.save()).toBe('saved');
+      expect(server.record.values).toMatchObject({ name: 'Own', weight: '200.000' });
+      expect(server.requests.at(-1)?.notUsed).toEqual({ name: 'Sleeve', weight: '100.000' });
+    });
+
     it('shows the refusal and nothing else in a form that never combines', async () => {
       const readCurrent = vi.fn(() => NEVER);
       const { form, server, type } = setup({ neverCombines: true, readCurrent });
@@ -752,6 +766,29 @@ describe('createEditForm', () => {
 
       signOut();
       expect(sessionStorage).toHaveLength(0);
+    });
+
+    it('keeps the answer whose save found a mistake, without passwords', async () => {
+      const { form, server, type, open } = setup({ rules: noNotesWithSleeve });
+
+      type({ name: 'Mine', password: 'typed by the owner' });
+      server.changeElsewhere({ name: 'Sleeve', notes: 'Theirs', password: 'from elsewhere' });
+      await form.save();
+      expect(await form.useOther()).toBe('invalid');
+
+      session.set('signed_out');
+      TestBed.tick();
+      expect(JSON.stringify({ ...sessionStorage })).toContain('Mine');
+      expect(JSON.stringify({ ...sessionStorage })).not.toContain('typed by the owner');
+      expect(JSON.stringify({ ...sessionStorage })).not.toContain('from elsewhere');
+      session.set('signed_in');
+
+      const again = open();
+
+      expect(again.changed()).toBe(true);
+      again.fields.notes().value.set('');
+      expect(await again.save()).toBe('kept_other');
+      expect(server.requests.at(-1)?.notUsed).toEqual({ name: 'Mine' });
     });
 
     it('keeps nothing of a form without changes', () => {

@@ -13,13 +13,15 @@ import {
   LoadedRecord,
   SaveOutcome,
 } from './edit-form-types';
-import { FormContents, closedForm, takeOver } from './closed-form';
+import { FormContents, closedForm, completeAnswer, takeOver } from './closed-form';
 import {
   AnsweredQuestion,
   NewerVersionQuestion,
   OpenQuestion,
+  answerWith,
   attemptAfterMistakes,
   attemptFor,
+  keepsOther,
   questionAbout,
 } from './conflict-question';
 import { FormDrafts, draftOf, withDraft } from './form-drafts';
@@ -67,7 +69,8 @@ export function createEditForm<Model extends object, Saved = unknown>(
 
   const draft = drafts.take<Model>(id);
   const closed = untracked(() => pending.take<FormContents<Model, Saved>, Saved>(id));
-  const start = withDraft(options.record, closed?.contents.draft ?? draft);
+  const kept = closed?.contents.draft ?? draft;
+  const start = withDraft(options.record, kept);
   const base = signal<LoadedRecord<Model>>(start.base);
   const model = signal<Model>(start.values);
 
@@ -75,7 +78,9 @@ export function createEditForm<Model extends object, Saved = unknown>(
   const newer = signal<CurrentRecord<Model> | null>(start.newer);
 
   /** The answer whose save found a mistake: the next save still carries it out. */
-  const unsentAnswer = signal<AnsweredQuestion<Model> | null>(null);
+  const unsentAnswer = signal<AnsweredQuestion<Model> | null>(
+    kept?.answered ? completeAnswer(options.record.values, kept.answered) : null,
+  );
   const attempts = signal(0);
   const lateMistakes = signal(0);
   const slow = signal(false);
@@ -284,7 +289,7 @@ export function createEditForm<Model extends object, Saved = unknown>(
     savedAt.set(new Date(Date.now() + serverClock.offsetMs()).toISOString());
 
     // The page says "Kept the value from the other device" instead of what `onSaved` says.
-    if (attempt.answered?.choice === 'other') {
+    if (attempt.answered && keepsOther(attempt.answered)) {
       options.onKeptOther?.();
       return 'kept_other';
     }
@@ -339,7 +344,7 @@ export function createEditForm<Model extends object, Saved = unknown>(
     refusals.clear();
     problem.set(null);
 
-    const attempt = attemptFor(options, { question, choice });
+    const attempt = attemptFor(options, answerWith(question, choice));
 
     if (hasMistakesWith(attempt, options.fields, fields)) {
       return showMistakes();
@@ -363,7 +368,7 @@ export function createEditForm<Model extends object, Saved = unknown>(
 
   effect(() => {
     if (drafts.needsSignIn() && changed()) {
-      drafts.keep(id, draftOf(options.fields, model(), base(), saveRun.draft()));
+      drafts.keep(id, draftOf(options.fields, model(), base(), unsentAnswer(), saveRun.draft()));
     } else {
       drafts.forget(id);
     }
@@ -515,6 +520,7 @@ export function createEditForm<Model extends object, Saved = unknown>(
         closedForm(options, {
           values: model(),
           base: base(),
+          answered: unsentAnswer(),
           open,
           problem: problem() ?? neverArrived(),
           released: () => drafts.forget(id),

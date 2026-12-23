@@ -9,7 +9,6 @@ import {
 
 import { ApiProblem } from '../../../../core/api/problem';
 import { FieldMistake, TypedMistake } from '../fields/field-base';
-import { disputedKeys } from './conflict-question';
 import { FieldRefusals, FormMistake } from './edit-form-types';
 import { FieldDescriptions, isSame, keysOf } from './merge';
 import type { SaveAttempt } from './save-run';
@@ -88,12 +87,12 @@ export function hasMistakesWith<Model>(
   fields: FieldDescriptions<Model>,
   tree: FieldTree<Model>,
 ): boolean {
-  if (answered?.choice !== 'other') {
+  if (!answered?.otherKeys.length) {
     return tree().invalid();
   }
 
-  const { question } = answered;
-  const replaced = new Set<string>(disputedKeys(question));
+  const { question, otherKeys } = answered;
+  const replaced = new Set<string>(otherKeys);
 
   return keysOf(fields)
     .filter((key) => !replaced.has(key))

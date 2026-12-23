@@ -5,7 +5,12 @@ import { RequestKey } from '../../../../core/api/idempotency';
 import { ApiProblem } from '../../../../core/api/problem';
 import { withAnswerLimit } from '../../../../core/saves/answer-limit';
 import { PendingSaves } from '../../../../core/saves/pending-saves';
-import { isStale, keepsChanging, needsSignIn } from '../../../../core/saves/save-rules';
+import {
+  changedOnce,
+  isStale,
+  keepsChanging,
+  needsSignIn,
+} from '../../../../core/saves/save-rules';
 import { SaveEnd, TrackedSave } from '../../../../core/saves/tracked-save';
 import { AnsweredQuestion, NewerVersionQuestion, afterNewerVersion } from './conflict-question';
 import {
@@ -288,8 +293,12 @@ export class SaveRun<Model extends object, Saved> {
 
     this.refusals++;
 
-    if (!mayRepeat || this.refusals >= MOST_REFUSALS) {
+    if (this.refusals >= MOST_REFUSALS) {
       return this.finish({ kind: 'failed', problem: keepsChanging(refusal), next });
+    }
+
+    if (!mayRepeat) {
+      return this.finish({ kind: 'failed', problem: changedOnce(refusal), next });
     }
 
     if (!this.events.accepts(next.values)) {
