@@ -279,6 +279,39 @@ def test_a_look_up_between_rollback_and_reason_stays_true(
     assert _save_model(client, key).json()["code"] == "request_closed"
 
 
+def test_a_reason_waits_for_a_look_up_that_is_still_busy(
+    client: TestClient, session_factory: Factory, key: str
+) -> None:
+    problem = Problem(title="Not found", status=404, code="not_found", detail="Gone.")
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with unit_of_work(session_factory) as looking:
+            assert look_up_save(looking, key).state is SaveState.CLOSED
+            keeping = pool.submit(idempotency.remember_refusal, key, problem)
+
+            with pytest.raises(TimeoutError):
+                keeping.result(timeout=0.3)
+
+        keeping.result(timeout=10)
+
+    outcome = _outcome(client, key)
+
+    assert (outcome["state"], outcome["problem"]["code"]) == ("refused", "not_found")
+
+
+def test_a_repeat_that_takes_long_does_not_hold_up_the_refusal(
+    client: TestClient, session_factory: Factory, monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    monkeypatch.setattr(idempotency, "REFUSAL_LOCK_TIMEOUT", "50ms")
+    problem = Problem(title="Not found", status=404, code="not_found", detail="Gone.")
+
+    with unit_of_work(session_factory) as repeating:
+        _create(repeating, key)
+        idempotency.remember_refusal(key, problem)
+
+    assert _outcome(client, key)["state"] == "done"
+
+
 def test_a_repeat_between_rollback_and_reason_counts(
     client: TestClient,
     session_factory: Factory,

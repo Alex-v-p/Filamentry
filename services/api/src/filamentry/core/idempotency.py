@@ -28,6 +28,9 @@ logger = logging.getLogger(__name__)
 REQUEST_CLOSED = "request_closed"
 KEY_REUSED = "idempotency_key_reused"
 
+# How long a refusal waits for its key. A look-up is done at once; a slow repeat is not waited for.
+REFUSAL_LOCK_TIMEOUT = "2s"
+
 # The same limits for the header and for the look-up's address, so every key can be looked up.
 KEY_LIMITS: dict[str, Any] = {
     "min_length": 8,
@@ -228,7 +231,8 @@ def remember_refusal(key: str, problem: Problem) -> None:
 
     - A look-up closed the key and answered "closed". That stays true, because nothing was saved
       and nothing will be. The reason is added, so the next look-up can name it.
-    - A repeat of the request holds the key, or was saved. Its outcome counts, not this one.
+    - A look-up is still busy. Its answer will be "closed", so the reason waits for it.
+    - A repeat of the request was saved. Its outcome counts, not this one.
     """
     # These say something about the key itself, not about what the request asked for.
     if problem.code in (REQUEST_CLOSED, KEY_REUSED):
@@ -236,7 +240,10 @@ def remember_refusal(key: str, problem: Problem) -> None:
 
     try:
         with unit_of_work() as session:
-            if not _try_to_hold_key(session, key) or _saved(session, key) is not None:
+            session.execute(select(func.set_config("lock_timeout", REFUSAL_LOCK_TIMEOUT, True)))
+            hold_key(session, key)
+
+            if _saved(session, key) is not None:
                 return
 
             unsaved = _unsaved(session, key)
@@ -247,7 +254,8 @@ def remember_refusal(key: str, problem: Problem) -> None:
 
             unsaved.problem = problem.model_dump(mode="json")
     except SQLAlchemyError:
-        # The owner still gets the refusal itself. A look-up then says "closed", which is true.
+        # Also when a repeat held the key for too long. The owner still gets the refusal itself,
+        # and a look-up says "closed", which is true, or what became of the repeat.
         logger.warning("Could not keep the reason of a refused request", exc_info=True)
 
 
@@ -256,6 +264,9 @@ def look_up_save(session: Session, key: str) -> SaveOutcome:
 
     A page acts on this answer: it unlocks its fields or sends corrected values with a new key. So
     a request that was slow to arrive may not be saved after all.
+
+    "Working" means that something holds the key. That can also be another look-up, or a refusal
+    being stored; both take a moment, so asking again gives the real outcome.
     """
     if not _try_to_hold_key(session, key):
         return SaveOutcome(state=SaveState.WORKING)

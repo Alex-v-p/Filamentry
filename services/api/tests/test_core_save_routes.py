@@ -1,8 +1,13 @@
 """Every request that changes something can be looked up by its key, or says here why not."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from types import FunctionType
 from typing import Any
 
+from fastapi.dependencies.utils import get_dependant
+from fastapi.routing import iter_route_contexts
+
+from filamentry.core.idempotency import _read_key, change_once, run_once
 from filamentry.main import create_app
 
 UNSAFE_METHODS = {"post", "put", "patch", "delete"}
@@ -51,3 +56,48 @@ def test_every_route_that_changes_something_requires_a_key_or_has_a_reason() -> 
     }
 
     assert without_a_key == set(WITHOUT_A_KEY)
+
+
+def _saves_once(function: Callable[..., Any]) -> bool:
+    """Whether the function, or a helper next to it, calls ``run_once`` or ``change_once``."""
+    if not isinstance(function, FunctionType):
+        return False
+
+    called = [function.__globals__.get(name) for name in function.__code__.co_names]
+
+    return any(
+        one in (run_once, change_once)
+        or (getattr(one, "__module__", None) == function.__module__ and _saves_once(one))
+        for one in called
+        if callable(one)
+    )
+
+
+def test_every_route_that_takes_a_key_saves_under_it() -> None:
+    """Otherwise the look-up says "nothing was saved" about a change that was saved."""
+    endpoints = [
+        context.endpoint
+        for context in iter_route_contexts(create_app().routes)
+        if context.endpoint is not None
+        and any(
+            dependency.call is _read_key
+            for dependency in get_dependant(path="/", call=context.endpoint).dependencies
+        )
+    ]
+    required = [operation for operation in _unsafe_operations() if _requires_a_key(operation)]
+
+    assert len(endpoints) == len(required) > 0
+    assert [endpoint.__name__ for endpoint in endpoints if not _saves_once(endpoint)] == []
+
+
+def _with_a_helper_that_saves() -> None:
+    _that_saves()
+
+
+def _that_saves() -> None:
+    change_once(None, scope="", key="", request={}, operation=list)  # type: ignore[arg-type]
+
+
+def test_the_check_sees_a_route_that_forgets_to_save_under_its_key() -> None:
+    assert _saves_once(_with_a_helper_that_saves)
+    assert not _saves_once(_unsafe_operations)
