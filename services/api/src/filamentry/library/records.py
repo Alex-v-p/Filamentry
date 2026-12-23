@@ -61,6 +61,10 @@ def recorded_as_demo(moment: datetime) -> Iterator[None]:
         _demo_moment.reset(token)
 
 
+def is_demo_being_loaded() -> bool:
+    return _demo_moment.get() is not None
+
+
 def log(
     session: Session,
     actor: Actor,

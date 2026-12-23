@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import BaseModel, Field
 
 from filamentry.core.quantities import Grams, Seconds, UtcInstant
 from filamentry.core.signals import Provenance
@@ -17,24 +17,10 @@ from filamentry.library.contracts import (
     TagAppliedBy,
     TagState,
 )
+from filamentry.library.plain_text import LongText, Name, ShortText, TagLabel, Text
 
-
-def _refuse_nul(value: str) -> str:
-    """PostgreSQL cannot store or compare the NUL character."""
-    if "\x00" in value:
-        raise ValueError("Remove the invisible NUL character from this text.")
-
-    return value
-
-
-Text = Annotated[str, AfterValidator(_refuse_nul)]
-Name = Annotated[Text, Field(min_length=1, max_length=300)]
-ShortText = Annotated[Text, Field(max_length=300)]
-LongText = Annotated[Text, Field(max_length=20_000)]
 Url = Annotated[Text, Field(min_length=1, max_length=2000)]
 Labels = Annotated[list[Name], Field(max_length=100)]
-# Each label is applied to every chosen model, so one request stays short.
-BulkLabels = Annotated[list[Name], Field(max_length=20)]
 Quantity = Annotated[int, Field(ge=1, le=10_000)]
 
 
@@ -74,11 +60,12 @@ class FavouriteState(BaseModel):
     favourite: bool
 
 
-class ArchivedState(BaseModel):
-    archived: bool
+class NewTag(BaseModel):
+    tag: TagLabel
 
 
 class TagName(BaseModel):
+    # A tag from before may be longer than what can be typed now.
     tag: Name
 
 
@@ -89,12 +76,6 @@ class TagLock(BaseModel):
 
 class TagDecision(BaseModel):
     accept: bool
-
-
-class BulkChange(BaseModel):
-    model_ids: Annotated[list[UUID], Field(min_length=1, max_length=500)]
-    add: BulkLabels = []
-    remove: BulkLabels = []
 
 
 class SourceWrite(BaseModel):
@@ -159,9 +140,14 @@ class FitCreate(BaseModel):
 
 
 class Done(BaseModel):
-    """The change is stored; read the model again for the new state."""
+    """The change is stored; read the model again for the new state.
+
+    ``event_id`` is what Undo takes. It is null when nothing had to change, and for changes whose
+    route doesn't offer it.
+    """
 
     id: UUID
+    event_id: UUID | None = None
 
 
 class LinkMatch(BaseModel):
@@ -186,10 +172,6 @@ class SourceSaved(BaseModel):
     # The model had this address already: the saved link and its label were kept.
     already_saved: bool = False
     same_link: list[LinkMatch] = []
-
-
-class BulkDone(BaseModel):
-    models: int
 
 
 class Size(BaseModel):
@@ -226,50 +208,6 @@ class PrintOut(BaseModel):
     duration_s: Seconds | None
     notes: str | None
     simulated: bool
-
-
-class ModelSummary(BaseModel):
-    id: UUID
-    name: str
-    collections: list[str]
-    tags: list[str]
-    favourite: bool
-    archived: bool
-    is_simple: bool
-    proven: bool
-    best_revisions: list[BestRevision]
-    size_mm: Size | None
-    preview_file_id: UUID | None  # stored file for /files/{id}/thumbnail
-    has_files: bool
-    link_only: bool
-    print_count: int
-    prints_with_unknown_contents: int  # part of ``print_count``
-    last_print: PrintOut | None
-    matched: dict[str, str]  # field -> the text that matched the search
-    added_at: UtcInstant
-
-
-class FacetCount(BaseModel):
-    value: str
-    count: int
-
-
-class Facets(BaseModel):
-    """Counts among the models that the current query and filters show."""
-
-    total: int
-    favourites: int
-    recent: int
-    archived: int
-    proven: int
-    tags: list[FacetCount]
-    collections: list[FacetCount]
-    creators: list[FacetCount]
-    materials: list[FacetCount]
-    colours: list[FacetCount]
-    printers: list[FacetCount]
-    fits: list[FacetCount]
-    last_outcomes: list[FacetCount]
 
 
 class TagOut(BaseModel):
@@ -310,7 +248,10 @@ class FitOut(BaseModel):
 
 
 class Copies(BaseModel):
-    """Simulated prints are left out. A total is null while some print is unchecked or unknown."""
+    """A total is null while some print is unchecked or unknown.
+
+    Simulated prints count for a sample model and for nothing else.
+    """
 
     good: int | None
     failed: int | None
@@ -377,6 +318,7 @@ class ModelDetail(BaseModel):
     licence: str | None
     attribution: str | None
     notes: str | None
+    is_demo: bool
     aliases: list[str]
     collections: list[str]
     tags: list[TagOut]

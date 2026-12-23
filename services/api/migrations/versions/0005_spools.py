@@ -65,6 +65,7 @@ def upgrade() -> None:
         sa.Column("bought_net_g", sa.Numeric(precision=12, scale=3), nullable=True),
         sa.Column("retired_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("stock_revision", sa.Integer(), nullable=False),
+        sa.Column("simulated", sa.Boolean(), nullable=False),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),

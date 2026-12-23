@@ -23,7 +23,14 @@ from filamentry.library.memberships import (
     not_in,
 )
 from filamentry.library.models import Alias, Model, Part
-from filamentry.library.records import collection_item, get_model, log, model_item, with_own_words
+from filamentry.library.records import (
+    collection_item,
+    get_model,
+    is_demo_being_loaded,
+    log,
+    model_item,
+    with_own_words,
+)
 from filamentry.library.sources import save_link
 from filamentry.library.tags import apply_tags
 from filamentry.library.text import clean_label, fold, text_or_none
@@ -70,6 +77,7 @@ def create_model(
     about all of them. When it turns out to be the only one: ``record_model_added``.
     """
     model = Model(
+        is_demo=is_demo_being_loaded(),
         name=clean_label(new.name, "A model name"),
         description=text_or_none(new.description),
         creator=text_or_none(new.creator),
@@ -320,7 +328,7 @@ def set_favourite(session: Session, actor: Actor, model_id: UUID, favourite: boo
     )
 
 
-def mark_opened(session: Session, model_id: UUID) -> None:
+def mark_opened(session: Session, model_id: UUID, *, search_text: str | None = None) -> None:
     """For the recently opened list. Looking is not history."""
     _set_quietly(session, get_model(session, model_id), last_opened_at=utc_now())
 
