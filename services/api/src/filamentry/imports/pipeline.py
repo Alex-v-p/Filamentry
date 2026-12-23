@@ -1,14 +1,14 @@
 """The parsing job: read a stored file in isolation, then file what it holds."""
 
 import logging
+from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.activity import service as activity
-from filamentry.activity.contracts import APP, ActivityEvent, ActivityOutcome
+from filamentry.activity.contracts import APP, OWNER, ActivityOutcome, Actor
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.jobs import (
@@ -21,8 +21,9 @@ from filamentry.core.jobs import (
     is_lost_run,
 )
 from filamentry.core.settings import get_settings
-from filamentry.imports import attaching, filing
+from filamentry.imports import attaching, filing, history, history_changes, history_text
 from filamentry.imports.contracts import ImportStatus, ImportTargetKind
+from filamentry.imports.history_format import found_in
 from filamentry.imports.models import ImportRecord
 from filamentry.imports.parsing import reader
 from filamentry.imports.parsing.types import ParsedFile, ParseLimits, ParseRefused
@@ -46,13 +47,17 @@ WORKER_STOPPED_MESSAGE = (
 )
 
 
-def queue_parsing(session: Session, record: ImportRecord) -> None:
+def queue_parsing(session: Session, record: ImportRecord, *, is_again: bool = False) -> None:
+    """``is_again``: the owner asked for another try, so the history says that they read it."""
     record.status = ImportStatus.QUEUED
     record.reason = None
     record.reason_code = None
     record.finished_at = None
     record.job_id = enqueue(
-        session, PARSE_JOB, {"record_id": str(record.id)}, max_attempts=MAX_ATTEMPTS
+        session,
+        PARSE_JOB,
+        {"record_id": str(record.id), "is_again": is_again},
+        max_attempts=MAX_ATTEMPTS,
     )
 
 
@@ -106,9 +111,85 @@ def _parse_and_file(context: JobContext, record_id: UUID) -> None:
 
         record.found = parsed.model_dump(mode="json")
         _record_derivatives(session, record.stored_file_id, parsed, folder)
+        before = history_changes.state_of(session, _known_model_id(session, record))
         filing.file_parsed(session, record, parsed)
         record.finished_at = utc_now()
-        attaching.finish_record(session, record)
+        actor = attaching.handed_in_by(record)
+        attaching.finish_record(session, record, actor)
+        _record_filed(session, actor, record, found_in(parsed), before)
+
+
+def _record_filed(
+    session: Session,
+    actor: Actor,
+    record: ImportRecord,
+    result: str,
+    before: history_changes.ModelState,
+) -> None:
+    """The read, and what the file changed about plates that the model had already."""
+    # Still waiting for an answer, which then says what it changed.
+    if record.model_id is None:
+        _record_read(session, record, result)
+        return
+
+    found = history_changes.difference(session, record.model_id, before)
+
+    if found.changed_plates:
+        _record_read(session, record, result)
+        history_changes.record_file_changes(session, actor, record, found)
+    else:
+        # The same figures from a newer file are no change, but older ones can't be put back.
+        _record_read(session, record, result, changed_values=found.changed_values)
+
+
+def _known_model_id(session: Session, record: ImportRecord) -> UUID | None:
+    """The model the file was meant for before it was read."""
+    if record.target_revision_id is not None:
+        return attaching.revision_ref(session, record.target_revision_id).model_id
+
+    return record.model_id or record.target_model_id
+
+
+def _record_read(
+    session: Session,
+    record: ImportRecord,
+    result: str,
+    *,
+    changed_values: Sequence[str] = (),
+    outcome: ActivityOutcome = ActivityOutcome.SUCCEEDED,
+) -> None:
+    """One entry per read, at its end. ``result`` is what was found, or the reason it failed.
+
+    Without a model the file still waits for an answer; what that answer adds has its own entries.
+    """
+    model = history.model_item(session, record.model_id) if record.model_id else None
+    job = session.get(Job, record.job_id) if record.job_id else None
+
+    if job is not None and job.payload.get("is_again"):
+        actor = OWNER
+        action = "import.retried"
+        words = history_text.file_read_again(actor, model, record.file_name, result)
+    elif outcome is ActivityOutcome.FAILED:
+        actor = APP
+        action = "import.failed"
+        words = history_text.file_not_read(actor, model, record.file_name, result)
+    else:
+        actor = APP
+        action = "import.read"
+        words = history_text.file_read(actor, model, record.file_name, result)
+
+    history.log(
+        session,
+        actor,
+        action,
+        words.sentence,
+        words.detail,
+        target=history.import_item(record),
+        items=[*words.items, *history.file_items(record)],
+        facts={"reason_code": record.reason_code} if record.reason_code else {},
+        changed_values=changed_values,
+        outcome=outcome,
+    )
 
 
 def _record_derivatives(
@@ -150,30 +231,24 @@ def fail_record(session: Session, record: ImportRecord, code: str, message: str)
     record.reason_code = code
     record.reason = message
     record.finished_at = utc_now()
+    actor = attaching.handed_in_by(record)
 
     if record.target_kind == ImportTargetKind.REVISION and record.target_revision_id:
         ref = attaching.revision_ref(session, record.target_revision_id)
-        attaching.attach_reference(session, record, ref.model_id, record.target_revision_id)
+        attaching.attach_reference(session, record, ref.model_id, record.target_revision_id, actor)
     elif model_id := record.model_id or record.target_model_id:
-        attaching.attach_reference(session, record, model_id, None)
+        attaching.attach_reference(session, record, model_id, None, actor)
     else:
-        attaching.attach_to_new_model(session, record, None)
+        attaching.attach_to_new_model(session, record, None, actor)
 
-    outcome = "Did not finish reading" if code == WORKER_STOPPED else "Could not read"
     library.record_parse_problem(session, record.stored_file_id, message)
-    attaching.attach_waiting(session, record.batch_id, record.model_id)  # type: ignore[arg-type]
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=APP,
-            action="import.failed",
-            target_type="model",
-            target_id=record.model_id,
-            target_label=record.file_name,
-            outcome=ActivityOutcome.FAILED,
-            summary=f"{outcome} “{record.file_name}”: {message}",
-        ),
-    )
+
+    if record.model_id is not None:
+        attaching.attach_waiting(session, record.batch_id, record.model_id, actor)
+
+    # The sentence already says that it couldn't be read.
+    reason = message.removeprefix("Couldn't read this file. ")
+    _record_read(session, record, reason, outcome=ActivityOutcome.FAILED)
 
 
 def fail_abandoned(factory: sessionmaker[Session]) -> None:

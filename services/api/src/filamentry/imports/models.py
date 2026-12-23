@@ -168,6 +168,8 @@ class WatchedFile(IdMixin, TimestampMixin, Base):
     sha256: Mapped[str | None] = mapped_column(index=True)
     model_id: Mapped[UUID | None]
     model_file_id: Mapped[UUID | None]
+    # The group it was accepted in, until its entry in the history is written; see
+    # ``watched_acceptance.py``.
     group_key: Mapped[str | None]
     group_name: Mapped[str | None]
     absent_scans: Mapped[int] = mapped_column(default=0)

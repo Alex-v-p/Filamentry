@@ -6,7 +6,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.activity.contracts import OWNER
 from filamentry.core.settings import get_settings
 from filamentry.imports import service, views, watched, watched_preview
 from filamentry.imports.attaching import QuestionKind
@@ -62,7 +61,7 @@ class Folder:
 
     def accept_all(self) -> None:
         with self.importer.session_factory() as session, session.begin():
-            watched_preview.accept_preview(session, OWNER)
+            watched_preview.accept_preview(session)
 
         self.scan()
 

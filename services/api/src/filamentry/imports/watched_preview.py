@@ -7,13 +7,12 @@ from pathlib import PurePosixPath
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.activity.contracts import Actor
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import InvalidInputError
 from filamentry.core.ids import new_id
 from filamentry.core.jobs import enqueue
-from filamentry.imports import watched
+from filamentry.imports import history, history_text, watched, watched_acceptance
 from filamentry.imports.models import WatchedFile
 from filamentry.imports.values import file_stem, normalised_name
 from filamentry.imports.watched_files import FileState
@@ -50,10 +49,11 @@ def proposed_groups(session: Session) -> list[Group]:
     return [Group(names[key], tuple(group)) for key, group in members.items()]
 
 
-def accept_preview(session: Session, actor: Actor, groups: Sequence[Group] | None = None) -> int:
+def accept_preview(session: Session, groups: Sequence[Group] | None = None) -> int:
     """Accepts the proposal, or the adjusted groups. Files left out stay proposed.
 
-    Returns the number of files that will be imported. The copying is done by a scan job.
+    Returns the number of files that will be imported. The copying is done by a scan job,
+    which also writes the entry in the history, once it is known which models were added.
     """
     folder = watched.lock_folder(session)
     chosen = proposed_groups(session) if groups is None else list(groups)
@@ -67,9 +67,10 @@ def accept_preview(session: Session, actor: Actor, groups: Sequence[Group] | Non
         for row in session.scalars(select(WatchedFile).where(WatchedFile.path.in_(paths)))
     }
     accepted = 0
+    acceptance_id = new_id()
 
-    for group in chosen:
-        group_key = str(new_id())
+    for number, group in enumerate(chosen, start=1):
+        group_key = watched_acceptance.group_key(acceptance_id, number)
 
         for path in group.paths:
             row = rows.get(path)
@@ -86,16 +87,6 @@ def accept_preview(session: Session, actor: Actor, groups: Sequence[Group] | Non
     if accepted:
         folder.preview_accepted_at = folder.preview_accepted_at or utc_now()
         request_scan(session)
-        activity.record(
-            session,
-            ActivityEvent(
-                actor=actor,
-                action="folder.accepted",
-                target_type="watched_folder",
-                target_id=None,
-                summary=f"Accepted {accepted} files from the watched folder",
-            ),
-        )
 
     return accepted
 
@@ -109,13 +100,12 @@ def trust_root(session: Session, actor: Actor) -> None:
 
     folder.root_identity = None
     request_scan(session)
-    activity.record(
+    words = history_text.folder_confirmed(watched.folder_name())
+    history.log(
         session,
-        ActivityEvent(
-            actor=actor,
-            action="folder.trusted",
-            target_type="watched_folder",
-            target_id=None,
-            summary="Confirmed the watched folder after it changed",
-        ),
+        actor,
+        "folder.trusted",
+        words.sentence,
+        words.detail,
+        target_type="watched_folder",
     )
