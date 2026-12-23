@@ -89,7 +89,8 @@ def test_an_entry_keeps_its_facts_and_items_as_they_were(
     entry = _get(client, f"/{reserved}")["event"]
 
     assert entry["facts"] == {"reserved_g": "1209"}
-    assert entry["items"] == [
+    kept = ("kind", "id", "name", "code", "facts")
+    assert [{key: item[key] for key in kept} for item in entry["items"]] == [
         {"kind": "plan", "id": str(PLAN), "name": None, "code": None, "facts": {}},
         {
             "kind": "spool",

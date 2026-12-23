@@ -8,7 +8,7 @@ from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from filamentry.activity import queries, undo
+from filamentry.activity import queries, sentences, undo
 from filamentry.activity.contracts import (
     ActivityEntry,
     ActivityEvent,
@@ -17,10 +17,13 @@ from filamentry.activity.contracts import (
     ActivityOutcome,
     ActivityResult,
     ActorType,
-    LinkedItem,
+    Sentence,
     UndoAvailability,
+    UndoText,
+    Wording,
 )
 from filamentry.activity.models import ActivityRecord
+from filamentry.activity.stored import linked_again, read_items, read_parts, text_of
 from filamentry.activity.topics import topic_of
 from filamentry.core.clock import utc_now
 from filamentry.core.correlation import current_correlation_id
@@ -38,14 +41,15 @@ def record(session: Session, event: ActivityEvent) -> UUID:
     """Writes the event in the caller's transaction, so history and change commit together.
 
     An undo (``undoes_event_id``) is refused when the entry was undone already or can no longer be
-    undone.
+    undone. Its words come from ``undo_text``.
     """
     earlier = _find_delivered(session, event.dedupe_key)
 
     if earlier is not None:
         return earlier
 
-    undo_values = _undo_values(session, event)
+    root, undo_values = _undo_values(session, event)
+    text = text_of(event, inherited=linked_again(root.items) if root else [])
     now = utc_now()
 
     created = session.execute(
@@ -61,9 +65,11 @@ def record(session: Session, event: ActivityEvent) -> UUID:
             target_id=event.target_id,
             target_label=event.target_label,
             outcome=event.outcome,
-            summary=event.summary,
+            sentence=text.sentence,
+            detail=text.detail,
+            summary=text.summary,
             facts=event.facts,
-            items=_stored_items(event),
+            items=text.items,
             changes=event.changes,
             source=event.source,
             sample=event.sample,
@@ -93,9 +99,12 @@ def _find_delivered(session: Session, dedupe_key: str | None) -> UUID | None:
     return session.scalar(select(ActivityRecord.id).where(ActivityRecord.dedupe_key == dedupe_key))
 
 
-def _undo_values(session: Session, event: ActivityEvent) -> dict[str, Any]:
+def _undo_values(
+    session: Session, event: ActivityEvent
+) -> tuple[ActivityRecord | None, dict[str, Any]]:
+    """The entry an undo started from, if this is one, and the columns about undoing."""
     if event.undoes_event_id is None:
-        return {
+        return None, {
             "undo_possible": event.undo.possible,
             "undo_reason": event.undo.reason,
             "undo_depends_on": list(event.undo.depends_on),
@@ -108,7 +117,7 @@ def _undo_values(session: Session, event: ActivityEvent) -> dict[str, Any]:
 
     root, number = undo.lock_for_undo(session, event.undoes_event_id)
 
-    return {
+    return root, {
         "undo_possible": root.undo_possible,
         "undo_reason": root.undo_reason,
         "undo_depends_on": root.undo_depends_on,
@@ -117,24 +126,6 @@ def _undo_values(session: Session, event: ActivityEvent) -> dict[str, Any]:
         "undo_root_id": root.id,
         "undo_number": number,
     }
-
-
-def _stored_items(event: ActivityEvent) -> list[dict[str, Any]]:
-    items = list(event.items)
-
-    if event.target_id is not None and all(item.id != event.target_id for item in items):
-        items.insert(0, LinkedItem(event.target_type, event.target_id, event.target_label))
-
-    return [
-        {
-            "kind": item.kind,
-            "id": str(item.id),
-            "name": item.name,
-            "code": item.code,
-            "facts": item.facts,
-        }
-        for item in items
-    ]
 
 
 def require_undoable(session: Session, event_id: UUID) -> ActivityEntry:
@@ -146,6 +137,32 @@ def require_undoable(session: Session, event_id: UUID) -> ActivityEntry:
     undo.lock_for_undo(session, event_id)
 
     return get_event(session, event_id)
+
+
+def undo_text(
+    session: Session,
+    event_id: UUID,
+    *,
+    thing: Wording | None = None,
+    change: Wording | None = None,
+) -> UndoText:
+    """The words for undoing this entry, or a refusal as in ``require_undoable``.
+
+    "Undid the weighing of White W-02" with a ``thing``, else "Undid: " and the sentence of the
+    entry it started from. Undoing an undo reads "Put back". ``change`` is what it does to the
+    values: "Filament left 584 g to 566 g."
+    """
+    root, number = undo.lock_for_undo(session, event_id)
+    undone_entry = session.get_one(ActivityRecord, event_id)
+
+    verb = "Undid" if number % 2 == 1 else "Put back"
+    original = Sentence(read_parts(root.sentence))
+    undoes = f"Undoes the entry of {sentences.moment(undone_entry.occurred_at)}."
+
+    return UndoText(
+        sentence=t"{verb}: {original}" if thing is None else t"{verb} {thing}",
+        detail=undoes if change is None else t"{change} {undoes}",
+    )
 
 
 # --- Reading ------------------------------------------------------------------------------------
@@ -180,9 +197,11 @@ def _entries(session: Session, rows: Sequence[ActivityRecord]) -> list[ActivityE
                 target_type=row.target_type,
                 target_id=row.target_id,
                 target_label=row.target_label,
-                items=tuple(LinkedItem(**{**item, "id": UUID(item["id"])}) for item in row.items),
+                items=read_items(row.items),
                 outcome=ActivityOutcome(row.outcome),
                 result=result,
+                sentence=read_parts(row.sentence),
+                detail=read_parts(row.detail),
                 summary=row.summary,
                 facts=row.facts,
                 changes=row.changes,
