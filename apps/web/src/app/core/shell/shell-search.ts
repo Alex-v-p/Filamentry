@@ -1,6 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { Subject } from 'rxjs';
+import { BehaviorSubject, Observable, Subject, filter } from 'rxjs';
 
 /**
  * The search field's slot in the shell. The field is in the header (or on the phone's library
@@ -12,7 +12,8 @@ export class ShellSearch {
 
   private readonly value = signal('');
 
-  private readonly submissions = new Subject<string>();
+  /** The search that no one has taken yet: the library may not be there when Enter is pressed. */
+  private readonly pending = new BehaviorSubject<string | null>(null);
 
   private readonly clearings = new Subject<void>();
 
@@ -22,8 +23,16 @@ export class ShellSearch {
 
   readonly text = this.value.asReadonly();
 
-  /** Enter in the field. A search always opens the library. */
-  readonly submitted = this.submissions.asObservable();
+  /**
+   * Enter in the field. A search always opens the library. Each search is delivered once, also
+   * to a library that starts listening after it was entered.
+   */
+  readonly submitted = new Observable<string>((subscriber) =>
+    this.pending.pipe(filter((text) => text !== null)).subscribe((text) => {
+      this.pending.next(null);
+      subscriber.next(text);
+    }),
+  );
 
   readonly cleared = this.clearings.asObservable();
 
@@ -36,11 +45,12 @@ export class ShellSearch {
       void this.router.navigateByUrl('/');
     }
 
-    this.submissions.next(this.value());
+    this.pending.next(this.value());
   }
 
   clear(): void {
     this.value.set('');
+    this.pending.next(null);
     this.clearings.next();
   }
 

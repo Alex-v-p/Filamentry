@@ -37,7 +37,19 @@ export interface PrinterSnapshot {
   lastPrint: LastPrint | null;
 }
 
+/**
+ * - `loading`: nothing is known yet (board G61.9); title and detail are empty.
+ * - `unknown`: shown in amber, the only colour of the status (board P15.4).
+ * - `no-printer` and `idle`: no bar on the phone.
+ */
+export type PrinterStatusKind = 'loading' | 'unknown' | 'no-printer' | 'idle' | 'active';
+
 export interface PrinterStatus {
+  kind: PrinterStatusKind;
+
+  /** Where a click on the status goes. */
+  link: string;
+
   icon: IconName;
 
   title: string;
@@ -51,7 +63,8 @@ export interface PrinterStatusInput {
   /** When the server last answered; used if the printer itself was never heard. */
   serverSeenAtMs: number | null;
 
-  snapshot: PrinterSnapshot | null;
+  /** `null` while no printer is set up, `undefined` until that is known. */
+  snapshot: PrinterSnapshot | null | undefined;
 
   nowMs: number;
 }
@@ -65,8 +78,16 @@ export function printerStatus(input: PrinterStatusInput): PrinterStatus {
     return statusUnknown(seenAt);
   }
 
-  if (!snapshot) {
-    return { icon: 'nolink', title: 'No printer connected', detail: 'set one up in Settings' };
+  if (snapshot === undefined) {
+    return status('loading', 'printer', '', null);
+  }
+
+  if (snapshot === null) {
+    // ASSUMPTION(printer-settings): they are part of Settings until they have their own address.
+    return {
+      ...status('no-printer', 'nolink', 'No printer connected', 'set one up in Settings'),
+      link: '/settings',
+    };
   }
 
   const pausedUntil = parseInstant(snapshot.watchingPausedUntil);
@@ -74,13 +95,13 @@ export function printerStatus(input: PrinterStatusInput): PrinterStatus {
   if (pausedUntil !== null && pausedUntil > nowMs) {
     const until = formatTime(snapshot.watchingPausedUntil);
 
-    return { icon: 'clock', title: 'Not watching', detail: `paused until ${until}` };
+    return status('active', 'camoff', 'Not watching', `paused until ${until}`);
   }
 
   const heardAt = parseInstant(snapshot.lastStatusAt);
 
   if (heardAt === null) {
-    return { icon: 'printer', title: 'Connecting', detail: 'to the printer' };
+    return status('active', 'printer', 'Connecting', 'to the printer');
   }
 
   if (nowMs - heardAt > STALE_AFTER_MS || !snapshot.hasFreeConnection) {
@@ -90,27 +111,32 @@ export function printerStatus(input: PrinterStatusInput): PrinterStatus {
   return currentPrint(snapshot) ?? lastPrint(snapshot.lastPrint, nowMs);
 }
 
+function status(
+  kind: PrinterStatusKind,
+  icon: IconName,
+  title: string,
+  detail: string | null,
+): PrinterStatus {
+  return { kind, link: '/printer', icon, title, detail };
+}
+
 function statusUnknown(seenAt: string | null): PrinterStatus {
-  return {
-    icon: 'q',
-    title: 'Status unknown',
-    detail: `last seen ${formatTime(seenAt) ?? 'unknown'}`,
-  };
+  return status('unknown', 'q', 'Status unknown', `last seen ${formatTime(seenAt) ?? 'unknown'}`);
 }
 
 function currentPrint(snapshot: PrinterSnapshot): PrinterStatus | null {
   switch (snapshot.state) {
     case 'unrecognised':
-      return { icon: 'q', title: 'State unknown', detail: 'code not recognised' };
+      return status('unknown', 'q', 'State unknown', 'code not recognised');
 
     case 'preparing':
-      return { icon: 'printer', title: 'Preparing', detail: snapshot.printName ?? 'name unknown' };
+      return status('active', 'clock', 'Preparing', snapshot.printName ?? 'name unknown');
 
     case 'printing':
       return printing(snapshot);
 
     case 'paused':
-      return { icon: 'warn', title: 'Paused', detail: 'needs you' };
+      return status('active', 'clock', 'Paused', 'needs you');
 
     default:
       return null;
@@ -119,23 +145,24 @@ function currentPrint(snapshot: PrinterSnapshot): PrinterStatus | null {
 
 function printing(snapshot: PrinterSnapshot): PrinterStatus {
   if (snapshot.percent === null) {
-    return { icon: 'printer', title: 'Printing', detail: 'progress unknown' };
+    return status('active', 'printer', 'Printing', 'progress unknown');
   }
 
   const finish = formatTime(snapshot.finishAt);
 
-  return {
-    icon: 'printer',
-    title: `Printing, ${Math.floor(snapshot.percent)} %`,
-    detail: finish ? `done about ${finish}` : 'finish time unknown',
-  };
+  return status(
+    'active',
+    'printer',
+    `Printing, ${Math.floor(snapshot.percent)} %`,
+    finish ? `done about ${finish}` : 'finish time unknown',
+  );
 }
 
 function lastPrint(print: LastPrint | null, nowMs: number): PrinterStatus {
   const endedAt = parseInstant(print?.endedAt);
 
   if (!print || endedAt === null) {
-    return { icon: 'printer', title: 'Idle', detail: null };
+    return status('idle', 'printer', 'Idle', null);
   }
 
   const time = formatTime(print.endedAt);
@@ -143,28 +170,29 @@ function lastPrint(print: LastPrint | null, nowMs: number): PrinterStatus {
   const isRecent = nowMs - endedAt < RESULT_SHOWN_FOR_MS;
 
   if (print.result === 'failed' && !print.alertHandled) {
-    return { icon: 'warn', title: 'Print failed', detail: `at ${time}` };
+    return status('active', 'warn', 'Print failed', `at ${time}`);
   }
 
   if (isRecent && print.result === 'finished') {
-    return { icon: 'check', title: `Finished ${time}`, detail: name };
+    return status('active', 'check', `Finished ${time}`, name);
   }
 
   if (isRecent && print.result === 'cancelled') {
-    return { icon: 'minus', title: `Cancelled ${time}`, detail: name };
+    return status('active', 'x', `Cancelled ${time}`, name);
   }
 
   if (isRecent && print.result === 'unknown') {
-    return { icon: 'q', title: 'Ended, result unknown', detail: `after ${time}` };
+    return status('unknown', 'q', 'Ended, result unknown', `after ${time}`);
   }
 
   const isToday = localDay(print.endedAt) === localDay(toIso(nowMs));
 
-  return {
-    icon: 'printer',
-    title: 'Idle',
-    detail: `last print ended ${isToday ? time : weekdayDate(endedAt)}`,
-  };
+  return status(
+    'idle',
+    'printer',
+    'Idle',
+    `last print ended ${isToday ? time : weekdayDate(endedAt)}`,
+  );
 }
 
 const WEEKDAY_DATE = new Intl.DateTimeFormat('en-GB', {

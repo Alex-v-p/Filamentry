@@ -36,10 +36,18 @@
     <h2 class="t2">P15.4. Printer status</h2>
 
     <ul class="col g12">
-      @for (example of statuses; track example.when) {
+      @for (example of statuses; track $index) {
         <li class="row g12 top wrap">
+          <app-icon
+            [name]="example.status.icon"
+            [class.text-warn]="example.status.kind === 'unknown'"
+          />
+
           <span class="w-52 leading-tight">
-            <span class="s b">{{ example.status.title }}</span><br />
+            <span class="s b" [class.text-warn]="example.status.kind === 'unknown'">
+              {{ example.status.title }}
+            </span>
+            <br />
 
             <span class="s m">{{ example.status.detail }}</span>
           </span>

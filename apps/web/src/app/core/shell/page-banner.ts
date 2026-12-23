@@ -6,6 +6,9 @@ import { Icon } from '../../shared/ui/icon/icon';
 import { ConnectionState, OFFLINE_REASON_ID } from './connection';
 import type { PageLine } from './page-info';
 
+/** Relative times move every 30 s: docs/design/D0.md, "Numbers and dates". */
+const AGE_STEP_MS = 30_000;
+
 export type BannerKind = 'unreachable' | 'back-online' | 'not-private' | null;
 
 /** Only the first of "not reachable" and "not private" is shown. */
@@ -56,8 +59,9 @@ export class PageBanner {
     }
 
     const instant = new Date(loadedAt).toISOString();
+    const steps = Math.floor((this.nowMs() - loadedAt) / AGE_STEP_MS);
 
-    return `${formatTime(instant)}, ${formatAge(instant, this.nowMs())}`;
+    return `${formatTime(instant)}, ${formatAge(instant, loadedAt + steps * AGE_STEP_MS)}`;
   });
 
   protected readonly lineUnavailable = computed(

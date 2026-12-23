@@ -11,8 +11,8 @@ import type { PrinterSnapshot } from './printer-status';
 export const SURFACE_OPENER = new InjectionToken<SurfaceOpener>('SURFACE_OPENER');
 
 export interface PrinterStatusSource {
-  /** `null` while no printer is set up. */
-  readonly snapshot: Signal<PrinterSnapshot | null>;
+  /** `null` while no printer is set up, `undefined` until that is known. */
+  readonly snapshot: Signal<PrinterSnapshot | null | undefined>;
 }
 
 export const PRINTER_STATUS_SOURCE = new InjectionToken<PrinterStatusSource>(

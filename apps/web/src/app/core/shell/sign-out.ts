@@ -1,4 +1,4 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 
 import { SessionStore } from '../auth/session-store';
 
@@ -10,6 +10,9 @@ export class SignOut {
   private readonly didFail = signal(false);
 
   private confirmations: (() => Promise<boolean>)[] = [];
+
+  /** With sign-in turned off there is nothing to sign out of. */
+  readonly isOffered = computed(() => this.session.session()?.auth_enabled !== false);
 
   /** True after a sign-out that got no answer: you are still signed in. */
   readonly failed = this.didFail.asReadonly();

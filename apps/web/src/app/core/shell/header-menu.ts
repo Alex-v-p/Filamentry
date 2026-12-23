@@ -21,7 +21,7 @@ export class HeaderMenu {
 
   private readonly shortcuts = inject(KeyboardShortcuts);
 
-  private readonly signingOut = inject(SignOut);
+  protected readonly signingOut = inject(SignOut);
 
   protected readonly surfaces = inject(SurfaceHost);
 

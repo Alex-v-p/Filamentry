@@ -15,8 +15,13 @@ export class SurfaceHost {
 
   private readonly openOrigin = signal<HTMLElement | null>(null);
 
+  private readonly openContent = signal<Type<unknown> | null>(null);
+
   /** The control whose surface is open. */
   readonly origin = this.openOrigin.asReadonly();
+
+  /** The component shown in the open surface. */
+  readonly content = this.openContent.asReadonly();
 
   open<Component>(component: Type<Component>, options: SurfaceOptions<undefined>): void {
     this.close();
@@ -25,11 +30,13 @@ export class SurfaceHost {
 
     this.current = surface;
     this.openOrigin.set(surface ? (options.origin ?? null) : null);
+    this.openContent.set(surface ? component : null);
 
     void surface?.closed.then(() => {
       if (this.current === surface) {
         this.current = null;
         this.openOrigin.set(null);
+        this.openContent.set(null);
       }
     });
   }
@@ -38,5 +45,6 @@ export class SurfaceHost {
     this.current?.close();
     this.current = null;
     this.openOrigin.set(null);
+    this.openContent.set(null);
   }
 }

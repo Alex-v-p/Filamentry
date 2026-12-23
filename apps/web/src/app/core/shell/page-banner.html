@@ -1,10 +1,11 @@
 @switch (banner()) {
   @case ('unreachable') {
-    <div class="banner warn !px-4 sm:!px-6 lg:!px-[max(40px,calc((100%-1360px)/2))]" role="status">
+    <div class="banner warn !px-4 sm:!px-6 lg:!px-[max(40px,calc((100%-1360px)/2))]">
       <app-icon name="nolink" />
 
       <span class="grow" [id]="reasonId">
-        <b>Can’t reach Filamentry.</b>
+        <!-- Only this sentence is announced; the age beside it keeps changing. -->
+        <span role="status"><b>Can’t reach Filamentry.</b></span>
 
         @if (loaded(); as age) {
           You see what was loaded at {{ age }}.

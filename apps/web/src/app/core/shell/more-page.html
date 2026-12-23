@@ -50,10 +50,12 @@
   </li>
 </ul>
 
-<button type="button" class="btn" (click)="signingOut.run()">
-  <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M14 4h5v16h-5M4 12h11M11 8l4 4-4 4" />
-  </svg>
+@if (signingOut.isOffered()) {
+  <button type="button" class="btn" (click)="signingOut.run()">
+    <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M14 4h5v16h-5M4 12h11M11 8l4 4-4 4" />
+    </svg>
 
-  Sign out
-</button>
+    Sign out
+  </button>
+}

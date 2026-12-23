@@ -126,3 +126,29 @@ describe('printerStatus', () => {
     expect(lines({})).toEqual(['Idle', null]);
   });
 });
+
+describe('printerStatus presentation', () => {
+  function status(snapshot: PrinterSnapshot | null | undefined, serverReachable = true) {
+    return printerStatus({ serverReachable, serverSeenAtMs: null, snapshot, nowMs: NOW });
+  }
+
+  it('opens the printer settings only while no printer is set up', () => {
+    expect(status(null).link).toBe('/settings');
+    expect(status(IDLE).link).toBe('/printer');
+    expect(status(null, false).link).toBe('/printer');
+  });
+
+  it('marks only the unknown states as unknown', () => {
+    const lost = ended('unknown', '2026-01-15T19:31:00');
+
+    expect(status(IDLE, false).kind).toBe('unknown');
+    expect(status({ ...IDLE, state: 'unrecognised' }).kind).toBe('unknown');
+    expect(status({ ...IDLE, lastPrint: lost }).kind).toBe('unknown');
+    expect(status({ ...IDLE, state: 'paused' }).kind).toBe('active');
+  });
+
+  it('is loading, not without a printer, before the first answer', () => {
+    expect(status(undefined).kind).toBe('loading');
+    expect(status(null).kind).toBe('no-printer');
+  });
+});

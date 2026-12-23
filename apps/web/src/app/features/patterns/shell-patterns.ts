@@ -12,6 +12,7 @@ import { PlanOutdated } from '../../core/shell/plan-outdated';
 import { printerStatus } from '../../core/shell/printer-status';
 import { BACKGROUND_JOBS } from '../../core/shell/shell-sources';
 import { ShortcutsDialog } from '../../core/shell/shortcuts-dialog';
+import { Icon } from '../../shared/ui/icon/icon';
 import {
   LIBRARY_BAR,
   LOADED_AT,
@@ -29,6 +30,7 @@ import {
     BottomTabs,
     Header,
     HeaderMenu,
+    Icon,
     MissingPage,
     PageBanner,
     PageProblem,

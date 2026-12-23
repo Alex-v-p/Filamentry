@@ -64,7 +64,7 @@ export class SignInPage {
   protected openSecureAddress(): void {
     const location = this.document.location;
 
-    // ASSUMPTION(https-address): the secure address has the same host name.
-    location.assign(`https://${location.host}${location.pathname}${location.search}`);
+    // ASSUMPTION(https-address): the same host name, on the usual https port.
+    location.assign(`https://${location.hostname}${location.pathname}${location.search}`);
   }
 }

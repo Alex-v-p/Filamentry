@@ -9,8 +9,7 @@
         Open the https address
       </button>
 
-      <!-- No setup help page exists yet. -->
-      <button type="button" class="btn quiet">How to set this up</button>
+      <!-- "How to set this up" joins when there is a setup help page. -->
     </app-page-problem>
   } @else {
     <form class="panel col g16 p-6" (submit)="signIn($event, password.value)">

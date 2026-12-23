@@ -68,7 +68,7 @@ export class Shell {
     () => !!transportOf(this.session.session()).insecure_cookie,
   );
 
-  protected readonly menuOpen = computed(() => this.surfaces.origin() !== null);
+  protected readonly menuOpen = computed(() => this.surfaces.content() === HeaderMenu);
 
   constructor() {
     const stopWatching = this.connection.watch();

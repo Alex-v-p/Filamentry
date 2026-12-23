@@ -23,6 +23,20 @@ describe('ShellSearch', () => {
     expect(submitted).toEqual(['sleeve']);
   });
 
+  it('keeps a search for a library that only appears afterwards, and gives it once', () => {
+    const search = TestBed.inject(ShellSearch);
+    const first: string[] = [];
+    const second: string[] = [];
+
+    search.setText('hook');
+    search.submit();
+    search.submitted.subscribe((text) => first.push(text)).unsubscribe();
+    search.submitted.subscribe((text) => second.push(text));
+
+    expect(first).toEqual(['hook']);
+    expect(second).toEqual([]);
+  });
+
   it('focuses a field that only appears after going to the library', () => {
     vi.useFakeTimers();
     const search = TestBed.inject(ShellSearch);

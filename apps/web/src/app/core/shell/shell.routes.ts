@@ -60,7 +60,8 @@ export const shellRoutes: Routes = [
   destination('storage', inside('Storage and backup', 'more', '/more'), () =>
     import('../../features/storage/storage.routes').then((module) => module.storageRoutes),
   ),
-  destination('archived', inside('Archived models', 'library', '/collections'), () =>
+  // The arrow goes to the library until the collections page exists.
+  destination('archived', inside('Archived models', 'library', '/'), () =>
     import('../../features/archived/archived.routes').then((module) => module.archivedRoutes),
   ),
   destination('add', inside('Add a model', 'library', '/'), () =>

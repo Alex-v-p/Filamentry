@@ -27,19 +27,30 @@
     }
 
     <a
-      routerLink="/printer"
+      [routerLink]="status().link"
       class="row g8 min-w-0"
       [class]="compact() ? 'max-w-40' : 'max-w-[190px]'"
+      [attr.aria-label]="status().kind === 'loading' ? 'Printer' : null"
     >
-      <app-icon [name]="status().icon" />
+      <app-icon [name]="status().icon" [class.text-warn]="status().kind === 'unknown'" />
 
-      <span class="col min-w-0 leading-tight">
-        <span class="s b truncate">{{ status().title }}</span>
+      @if (status().kind === 'loading') {
+        <span class="col g6">
+          <span class="skel h-[14px] w-[110px]"></span>
 
-        @if (status().detail; as detail) {
-          <span class="s m truncate">{{ detail }}</span>
-        }
-      </span>
+          <span class="skel h-[13px] w-[84px]"></span>
+        </span>
+      } @else {
+        <span class="col min-w-0 leading-tight">
+          <span class="s b truncate" [class.text-warn]="status().kind === 'unknown'">
+            {{ status().title }}
+          </span>
+
+          @if (status().detail; as detail) {
+            <span class="s m truncate">{{ detail }}</span>
+          }
+        </span>
+      }
     </a>
 
     <div class="row g4">
