@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
 from filamentry.spools.contracts import (
+    AttemptTimes,
+    Reservation,
     ReservationLine,
     Settlement,
     SettlementResult,
@@ -36,8 +38,35 @@ def replace_reservations(
     raise NotImplementedError("B5")
 
 
-def await_settlement(session: Session, planned_run_id: UUID) -> None:
-    """The run ended in any way: keep its reservation in full until the usage is confirmed."""
+def reservations_for_runs(
+    session: Session, planned_run_ids: Sequence[UUID]
+) -> dict[UUID, list[Reservation]]:
+    """Every reservation of these runs, with its state and the estimate without margin."""
+    raise NotImplementedError("B5")
+
+
+def await_settlement(session: Session, planned_run_id: UUID, times: AttemptTimes) -> None:
+    """The run ended in any way: keep its reservation in full until the usage is confirmed.
+
+    A hold whose print certainly ended before the spool's latest weigh-in no longer lowers the
+    available grams: the scale has already seen that usage. The hold itself stays.
+    """
+    raise NotImplementedError("B5")
+
+
+def link_run(session: Session, attempt_id: UUID, planned_run_id: UUID) -> None:
+    """The attempt turned out to be this planned run. Repeating it changes nothing.
+
+    When the attempt is already settled, the run's reservation is closed in the same transaction.
+    """
+    raise NotImplementedError("B5")
+
+
+def unlink_run(session: Session, attempt_id: UUID, planned_run_id: UUID) -> None:
+    """The link was wrong: restore the run's reservation and keep the attempt's settlement.
+
+    Raises ConflictError (``not_enough_filament``) when the filament has been promised elsewhere.
+    """
     raise NotImplementedError("B5")
 
 

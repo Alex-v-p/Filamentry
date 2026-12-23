@@ -20,3 +20,13 @@ def test_a_missing_capability_never_becomes_stale() -> None:
     reading = Reading[int](state=SignalState.UNSUPPORTED)
 
     assert reading.aged(NOW, fresh_for_s=0).state is SignalState.UNSUPPORTED
+
+
+def test_a_reading_without_a_time_or_from_the_future_is_not_fresh() -> None:
+    timeless = Reading[int](state=SignalState.FRESH, value=47)
+    future = Reading[int](
+        state=SignalState.FRESH, value=47, observed_at=NOW + timedelta(minutes=10)
+    )
+
+    assert timeless.aged(NOW, fresh_for_s=30).state is SignalState.UNKNOWN
+    assert future.aged(NOW, fresh_for_s=30).state is SignalState.STALE

@@ -35,7 +35,6 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_alerts_incidents")),
-        sa.UniqueConstraint("incident_key", name=op.f("uq_alerts_incidents_incident_key")),
     )
     op.create_index(
         op.f("ix_alerts_incidents_attempt_id"), "alerts_incidents", ["attempt_id"], unique=False
@@ -45,6 +44,13 @@ def upgrade() -> None:
         "alerts_incidents",
         ["last_observed_at"],
         unique=False,
+    )
+    op.create_index(
+        "uq_alerts_incidents_open_key",
+        "alerts_incidents",
+        ["incident_key"],
+        unique=True,
+        postgresql_where=sa.text("resolved_at IS NULL"),
     )
     op.create_table(
         "alerts_findings",

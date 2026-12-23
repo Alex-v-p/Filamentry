@@ -108,7 +108,12 @@ class RevisionRef:
 
 @dataclass(frozen=True)
 class PrintFact:
-    """A finished attempt, reported by the printer module. One per attempt; a repeat updates it."""
+    """A finished attempt of one revision, reported by the printer module.
+
+    One per attempt and revision: a plate can hold parts of several models. A repeat updates it.
+    ``grams`` is what this revision used, or None when a shared plate has only a total, which is
+    then given in ``plate_grams``.
+    """
 
     attempt_id: UUID
     revision_id: UUID
@@ -119,14 +124,23 @@ class PrintFact:
     colour_name: str | None = None
     grams: Decimal | None = None
     grams_provenance: Provenance | None = None
+    plate_grams: Decimal | None = None
     duration_s: int | None = None
     notes: str | None = None
     simulated: bool = False
 
 
+class SuggestionOrigin(StrEnum):
+    AI = "ai"
+    SAMPLE_AI = "sample_ai"  # canned output of the fake provider
+    RULE = "rule"  # size, material or colours; works without AI
+
+
 @dataclass(frozen=True)
 class TagSuggestion:
-    """An AI proposal for one tag. It stays a suggestion until the owner accepts it."""
+    """A proposal for one tag. It stays a suggestion until it is accepted."""
+
+    origin: SuggestionOrigin
 
     model_id: UUID
     tag: str

@@ -100,7 +100,10 @@ class PrinterObservation(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     observation_key: str
+    # When this server received it; this decides the age. The replay uses its recording's clock.
     observed_at: UtcInstant
+    # The printer's own clock is information only: it can be wrong.
+    device_time: UtcInstant | None = None
     status: Reading[PrinterStatus]
     # The printer's own state code, kept for diagnosis. An unknown code is never read as idle.
     raw_status: str | None = None
@@ -147,7 +150,7 @@ class ActiveAttempt:
     printer_id: UUID
     label: str | None
     plate_id: UUID | None
-    revision_id: UUID | None
+    revision_ids: tuple[UUID, ...]
     planned_run_id: UUID | None
     simulated: bool
     started_at: datetime | None
@@ -161,7 +164,7 @@ class AttemptSummary:
     attempt_id: UUID
     planned_run_id: UUID | None
     plate_id: UUID | None
-    revision_id: UUID | None
+    revision_ids: tuple[UUID, ...]
     origin: AttemptOrigin
     state: AttemptState
     simulated: bool

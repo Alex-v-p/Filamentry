@@ -200,7 +200,7 @@ def mark_file_missing(session: Session, model_file_id: UUID, missing: bool) -> N
 
 
 def record_print(session: Session, fact: PrintFact) -> None:
-    """Remembers a finished attempt for search, ranking and history. Idempotent per attempt."""
+    """Remembers a finished attempt for search and ranking. Idempotent per attempt and revision."""
     raise NotImplementedError("B3")
 
 

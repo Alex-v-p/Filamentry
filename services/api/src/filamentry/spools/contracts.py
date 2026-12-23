@@ -58,12 +58,18 @@ class ReservationState(StrEnum):
 
 @dataclass(frozen=True)
 class ReservationLine:
-    """One planned run, one spool, one channel. ``grams`` already includes the safety margin."""
+    """One planned run, one spool, one channel.
+
+    ``reserved_g`` includes the safety margin. ``estimate_g`` does not: it feeds the expected
+    leftover and the suggested usage after the print.
+    """
 
     planned_run_id: UUID
     spool_id: UUID
     channel: int | None
-    grams: Decimal
+    reserved_g: Decimal
+    estimate_g: Decimal
+    estimate_provenance: Provenance
     label: str  # what the owner sees, for example "Plate 06 · Front hood and grille"
 
 
@@ -89,6 +95,12 @@ class SlotAssignment:
 
 
 @dataclass(frozen=True)
+class Reservation:
+    line: ReservationLine
+    state: ReservationState
+
+
+@dataclass(frozen=True)
 class AttemptTimes:
     """When an attempt ran. After a telemetry gap the end is a range, never a guess."""
 
@@ -99,9 +111,14 @@ class AttemptTimes:
 
 @dataclass(frozen=True)
 class UsageLine:
-    """Filament one attempt took from one spool. ``grams`` None: unknown, its hold stays."""
+    """Filament one attempt took from one spool.
 
-    spool_id: UUID
+    ``grams`` None: the amount is unknown and its hold stays. ``spool_id`` None: the amount is
+    known but not the spool; it is kept as history and a later correction can name the spool.
+    Either way the settlement is incomplete.
+    """
+
+    spool_id: UUID | None
     channel: int | None
     grams: Decimal | None
     provenance: Provenance
@@ -113,9 +130,11 @@ class UsageLine:
 class Settlement:
     """The complete usage of one attempt, as confirmed by the owner.
 
-    Settlements are numbered per attempt and the latest one counts. The same ``request_key``, or
-    the same lines again, changes nothing. Different lines need ``corrects`` (the number being
-    corrected), otherwise it is a conflict. A correction keeps the original effective time.
+    Settlements are numbered per attempt and the latest one counts. The same lines again change
+    nothing, with the same or a new ``request_key``. The same key with other lines is a conflict
+    (``idempotency_key_reused``). Other lines with a new key need ``corrects``, the number being
+    corrected; without it they conflict (``already_settled``). A correction keeps the original
+    effective time.
     """
 
     attempt_id: UUID
@@ -137,7 +156,7 @@ class LineEffect(StrEnum):
 
 @dataclass(frozen=True)
 class SettledLine:
-    spool_id: UUID
+    spool_id: UUID | None
     channel: int | None
     grams: Decimal | None
     effect: LineEffect
@@ -148,5 +167,5 @@ class SettledLine:
 class SettlementResult:
     number: int
     changed: bool  # False when this was a repeat
-    complete: bool  # False while a line has unknown grams
+    complete: bool  # False while a line has unknown grams or an unknown spool
     lines: tuple[SettledLine, ...]

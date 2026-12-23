@@ -63,6 +63,8 @@ class ParsedPlate(BaseModel):
     has_slice: bool = False
     channels: tuple[ParsedChannel, ...] = ()
     total_grams: Grams | None = None
+    # Whether purge, priming and support are in the grams. None: the file does not say.
+    grams_include_waste: bool | None = None
     duration_s: Seconds | None = None
     # True only for a payload with real commands. A comment-only test file is not printable.
     has_printable_payload: bool = False

@@ -33,3 +33,18 @@ def test_two_findings_make_one_incident_even_when_delivered_twice(session: Sessi
     assert second.new_finding and not second.new_incident
     assert second.incident_id == first.incident_id
     assert not any(result.new_finding or result.new_incident for result in repeated)
+
+
+def test_a_later_occurrence_opens_a_new_incident_but_a_replay_does_not(session: Session) -> None:
+    first = alerts.report(session, _strands(6))
+    alerts.resolve(session, "replay:strands-A", SEEN_AT + timedelta(minutes=10))
+    replayed = alerts.report(session, _strands(6))
+
+    assert not replayed.new_incident and replayed.incident_id == first.incident_id
+
+    later = alerts.report(session, _strands(40))
+    alerts.resolve(session, "replay:strands-A", SEEN_AT + timedelta(minutes=10))
+    again = alerts.report(session, _strands(41))
+
+    assert later.new_incident and later.incident_id != first.incident_id
+    assert again.incident_id == later.incident_id and not again.new_incident

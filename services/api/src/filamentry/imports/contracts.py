@@ -36,7 +36,8 @@ class PlateRequirement:
     slicer_project_id: UUID | None
     model_file_id: UUID | None  # None for plates entered by hand
     estimate_id: UUID | None
-    revision_id: UUID
+    # Usually one. A plate can hold parts of several models.
+    revision_ids: tuple[UUID, ...]
     slicer_plate_id: str  # as the slicer wrote it, leading zeros included
     name: str
     channels: tuple[ChannelRequirement, ...]
@@ -44,6 +45,8 @@ class PlateRequirement:
     duration_s: int | None
     estimate_provenance: Provenance | None
     estimate_stale: bool
+    # Whether purge, priming and support are in the grams. None: the slicer did not say.
+    grams_include_waste: bool | None
     readiness: PlateReadiness
     slice_id: UUID | None
     printer_model: str | None
@@ -68,7 +71,7 @@ class MatchCandidate:
 
     plate_id: UUID
     slice_id: UUID | None
-    revision_id: UUID
+    revision_ids: tuple[UUID, ...]
     score: float
     exact: bool
     reasons: tuple[str, ...]

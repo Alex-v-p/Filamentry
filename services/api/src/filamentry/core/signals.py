@@ -7,6 +7,8 @@ from pydantic import BaseModel, ConfigDict
 
 from filamentry.core.quantities import UtcInstant
 
+CLOCK_TOLERANCE_S = 5
+
 
 class Provenance(StrEnum):
     """Origin of a quantity or fact. Kept beside the value, never merged into it."""
@@ -32,7 +34,10 @@ class SignalState(StrEnum):
 
 
 class Reading[T](BaseModel):
-    """One live signal. A stale reading keeps its last value and the time it was observed."""
+    """One live signal. A stale reading keeps its last value and the time it was observed.
+
+    ``observed_at`` is the server's receipt time, never a device clock.
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -43,10 +48,17 @@ class Reading[T](BaseModel):
 
     def aged(self, now: datetime, fresh_for_s: int) -> Reading[T]:
         """The same reading, marked stale once it is older than ``fresh_for_s``."""
-        if self.state is not SignalState.FRESH or self.observed_at is None:
+        if self.state is not SignalState.FRESH:
             return self
 
-        if (now - self.observed_at).total_seconds() <= fresh_for_s:
+        # Without a time nobody can say that it is still true.
+        if self.observed_at is None:
+            return self.model_copy(update={"state": SignalState.UNKNOWN, "value": None})
+
+        age_s = (now - self.observed_at).total_seconds()
+
+        # A time in the future is a clock problem, not a sign of freshness.
+        if -CLOCK_TOLERANCE_S <= age_s <= fresh_for_s:
             return self
 
         return self.model_copy(update={"state": SignalState.STALE})
