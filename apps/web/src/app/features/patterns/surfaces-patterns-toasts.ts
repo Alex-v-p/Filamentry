@@ -2,7 +2,7 @@ import { Component, inject } from '@angular/core';
 
 import { Toasts } from '../../shared/ui/toast';
 
-/** P8.1 to P8.6: the toasts themselves appear at the bottom of the window. */
+/** P8.1 to P8.6, P8.13 and P8.14: the toasts themselves appear at the bottom of the window. */
 @Component({
   selector: 'app-surfaces-patterns-toasts',
   template: `
@@ -13,13 +13,19 @@ import { Toasts } from '../../shared/ui/toast';
 
       <button type="button" class="btn" #undo (click)="archive(undo)">2, 3. Undo</button>
 
-      <button type="button" class="btn" #failed (click)="fail(failed)">4. It didn’t work</button>
+      <button type="button" class="btn" #failed (click)="fail(failed)">
+        4. The server said no
+      </button>
 
       <button type="button" class="btn" #notUndone (click)="failUndo(notUndone)">
-        5. Undo didn’t work
+        5. Undo was refused
       </button>
 
       <button type="button" class="btn" #used (click)="useUp(used)">6. One at a time</button>
+
+      <button type="button" class="btn" #silent (click)="getNoAnswer(silent)">13. No answer</button>
+
+      <button type="button" class="btn" (click)="showUnsaved()">14. Not saved</button>
     </div>
   `,
 })
@@ -37,7 +43,7 @@ export class SurfacesPatternsToasts {
   }
 
   protected fail(about: HTMLElement): void {
-    this.toasts.error('Fan guard isn’t archived. Filamentry didn’t answer.', {
+    this.toasts.error('Fan guard isn’t archived. The server’s disk is full.', {
       action: { label: 'Try again', run: () => this.archive(about) },
       about,
     });
@@ -47,6 +53,26 @@ export class SurfacesPatternsToasts {
     this.toasts.error('Couldn’t undo this.', {
       action: { label: 'Open Activity', run: () => undefined },
       about,
+    });
+  }
+
+  protected getNoAnswer(about: HTMLElement): void {
+    this.toasts.noAnswer('No answer about archiving Fan guard. It may have worked.', {
+      action: {
+        label: 'Check again',
+        staysOpen: true,
+        run: () => new Promise((resolve) => setTimeout(resolve, 1_000)),
+      },
+      about,
+    });
+  }
+
+  /** Comes back after every other toast, until it is closed. */
+  protected showUnsaved(): void {
+    this.toasts.setUnsaved({
+      text: 'Black E isn’t saved.',
+      action: { label: 'Open again', run: () => this.toasts.setUnsaved(null) },
+      askToClose: () => this.toasts.setUnsaved(null),
     });
   }
 

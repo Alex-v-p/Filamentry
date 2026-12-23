@@ -2,6 +2,7 @@ import { Component, Directive, signal } from '@angular/core';
 import { of, throwError } from 'rxjs';
 
 import { ApiProblem } from '../../core/api/problem';
+import { combinedWithNewest, lookedUpRefusal, neverArrived } from '../../core/saves/save-rules';
 import { Button } from '../../shared/ui/button/button';
 import {
   GramsField,
@@ -17,11 +18,18 @@ import { MistakeList } from '../../shared/ui/forms/form/form-messages';
 import { Icon } from '../../shared/ui/icon/icon';
 import { PatternsBlock } from './forms-patterns-block';
 
-const NO_ANSWER = new ApiProblem({
-  kind: 'unreachable',
-  status: 0,
-  code: 'unreachable',
-  detail: '',
+const DISK_FULL = new ApiProblem({
+  kind: 'problem',
+  status: 507,
+  code: 'disk_full',
+  detail: 'The server’s disk is full.',
+});
+
+const CHANGED_ELSEWHERE = new ApiProblem({
+  kind: 'problem',
+  status: 409,
+  code: 'changed_elsewhere',
+  detail: 'Reload and try again.',
 });
 
 /** Fields as they are while their form is being saved. */
@@ -31,7 +39,7 @@ const NO_ANSWER = new ApiProblem({
 })
 export class PatternsSaving {}
 
-/** Board P7: a form from empty to saved, failed and leaving. */
+/** Board P7: a form from empty to saved, refused, without an answer and leaving. */
 @Component({
   selector: 'app-forms-patterns-forms',
   imports: [
@@ -54,7 +62,21 @@ export class FormsPatternsForms {
     'Weight on the scale: less than the empty spool',
   ].map((text) => ({ text, element: null, focus: () => undefined }));
 
-  protected readonly failed = { problem: signal(NO_ANSWER) };
+  protected readonly refused = { problem: signal(DISK_FULL), noAnswer: signal(false) };
+
+  protected readonly noAnswer = { problem: signal(null), noAnswer: signal(true) };
+
+  protected readonly neverArrived = { problem: signal(neverArrived()), noAnswer: signal(false) };
+
+  protected readonly unknownReason = {
+    problem: signal(lookedUpRefusal(null)),
+    noAnswer: signal(false),
+  };
+
+  protected readonly combined = {
+    problem: signal(combinedWithNewest(CHANGED_ELSEWHERE)),
+    noAnswer: signal(false),
+  };
 
   protected readonly saved = {
     slow: signal(false),
@@ -64,12 +86,18 @@ export class FormsPatternsForms {
   protected readonly slow = { slow: signal(true), savedAt: signal(null) };
 
   protected readonly suggestTags = createImmediateSave<boolean>({
+    id: 'patterns-suggest-tags',
+    name: 'Suggest tags',
     current: () => true,
     send: () => of(null),
   });
 
   protected readonly suggestDescriptions = createImmediateSave<boolean>({
+    id: 'patterns-suggest-descriptions',
+    name: 'Suggest descriptions',
     current: () => false,
-    send: () => throwError(() => NO_ANSWER),
+    send: () => throwError(() => DISK_FULL),
   });
+
+  protected readonly diskFull = DISK_FULL;
 }

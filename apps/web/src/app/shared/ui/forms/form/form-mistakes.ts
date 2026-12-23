@@ -66,6 +66,21 @@ export function hasUnreadableText<Model>(tree: FieldTree<Model>, key: string): b
     .some((error) => 'typed' in error);
 }
 
+/** What is in the field when it can't be read as a value, in quotes: “12,5,5”. Null when it can. */
+export function unreadableText<Model>(tree: FieldTree<Model>, key: string): string | null {
+  if (!hasUnreadableText(tree, key)) {
+    return null;
+  }
+
+  // The field keeps the text to itself: its mistake only says what is wrong with it.
+  const inputs = stateOf(tree, key)
+    .formFieldBindings()
+    .flatMap(({ element }) => [...element.querySelectorAll('input')]);
+  const text = inputs.map(({ value }) => value).filter((value) => value !== '');
+
+  return `“${text.join(' ')}”`;
+}
+
 /** Whether one of these fields has a mistake. */
 export function haveMistakes<Model>(tree: FieldTree<Model>, keys: readonly string[]): boolean {
   return keys.some((key) => stateOf(tree, key).errorSummary().length > 0);

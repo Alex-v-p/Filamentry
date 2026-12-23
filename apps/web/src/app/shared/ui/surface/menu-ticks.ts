@@ -1,6 +1,9 @@
 import { signal } from '@angular/core';
+import { from } from 'rxjs';
 
-import { answerInTime } from './answer-in-time';
+import { ApiProblem } from '../../../core/api/problem';
+import { PendingSaves } from '../../../core/saves/pending-saves';
+import { SaveEnd } from '../../../core/saves/tracked-save';
 import { MenuTick, MenuTickStep } from './menu-types';
 
 /** Quick taps in a row: only the last state is sent. */
@@ -17,29 +20,41 @@ type ReportLateFailure = (failure: LateFailure) => void;
 interface FailedTick {
   tick: MenuTick;
   checked: boolean;
+  problem: ApiProblem;
 }
 
 /** Steps that are open or still saving: opening one again goes on with what is under way. */
 const inUse = new WeakMap<MenuTickStep, MenuTicks>();
 
 /** Call `leave` when the step is no longer in view. */
-export function enterTicks(step: MenuTickStep, reportLateFailure: ReportLateFailure): MenuTicks {
-  const ticks = ticksInUse(step, reportLateFailure);
+export function enterTicks(
+  step: MenuTickStep,
+  pending: PendingSaves,
+  reportLateFailure: ReportLateFailure,
+): MenuTicks {
+  const ticks = ticksInUse(step, pending, reportLateFailure);
 
   ticks.enter();
 
   return ticks;
 }
 
-function ticksInUse(step: MenuTickStep, reportLateFailure: ReportLateFailure): MenuTicks {
-  const ticks = inUse.get(step) ?? new MenuTicks(step, reportLateFailure);
+function ticksInUse(
+  step: MenuTickStep,
+  pending: PendingSaves,
+  reportLateFailure: ReportLateFailure,
+): MenuTicks {
+  const ticks = inUse.get(step) ?? new MenuTicks(step, pending, reportLateFailure);
 
   inUse.set(step, ticks);
 
   return ticks;
 }
 
-/** Shows a tick right away, saves it a moment later and takes it back when that fails. */
+/**
+ * Shows a tick right away, saves it a moment later and takes it back when the server says no. Without
+ * an answer it stays as it is until the look-up knows; what is tapped meanwhile is sent after that.
+ */
 export class MenuTicks {
   /** What the owner sees, for rows that are not saved yet. */
   private readonly shown = signal<ReadonlyMap<string, boolean>>(new Map());
@@ -51,7 +66,11 @@ export class MenuTicks {
 
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
 
+  /** Rows with a request whose result isn't known; one at a time per row. */
   private readonly sending = new Set<string>();
+
+  /** Those of them that got no answer. */
+  private readonly unanswered = signal<ReadonlySet<string>>(new Set());
 
   private isInView = false;
 
@@ -59,6 +78,7 @@ export class MenuTicks {
 
   constructor(
     readonly step: MenuTickStep,
+    private readonly pending: PendingSaves,
     private readonly reportLateFailure: ReportLateFailure,
   ) {}
 
@@ -68,6 +88,11 @@ export class MenuTicks {
 
   errorOf(tick: MenuTick): string | null {
     return this.errors().get(tick.id) ?? null;
+  }
+
+  /** "No answer. Checking what is saved." */
+  isChecking(tick: MenuTick): boolean {
+    return this.unanswered().has(tick.id);
   }
 
   enter(): void {
@@ -119,16 +144,14 @@ export class MenuTicks {
 
     this.sending.add(id);
 
-    let hasFailed = false;
-
-    try {
-      await answerInTime(this.step.save(id, checked));
-      this.saved.set(id, checked);
-    } catch {
-      hasFailed = true;
-    }
+    const end = await this.save(id, checked);
+    const isSaved = end.kind === 'done' || end.kind === 'removed';
 
     this.sending.delete(id);
+
+    if (isSaved) {
+      this.saved.set(id, checked);
+    }
 
     if (this.timers.has(id)) {
       // Tapped again meanwhile: that is the state that counts.
@@ -136,17 +159,37 @@ export class MenuTicks {
       return;
     }
 
-    if (hasFailed) {
-      this.takeBack({ tick, checked });
+    if (!isSaved) {
+      this.takeBack({ tick, checked, problem: end.problem });
     }
 
     this.finishWhenLeft();
   }
 
-  private takeBack(failed: FailedTick): void {
-    const { tick, checked } = failed;
+  /** Settles when the result is known, however long that takes. */
+  private async save(id: string, checked: boolean): Promise<SaveEnd<unknown>> {
+    const save = this.pending.start({ send: (key) => from(this.step.save(id, checked, key)) });
+    const end = await save.send();
 
-    this.errors.update((errors) => new Map(errors).set(tick.id, this.step.failed(tick, checked)));
+    if (end) {
+      return end;
+    }
+
+    this.unanswered.update((ids) => new Set(ids).add(id));
+    // What the others did can be told already.
+    this.finishWhenLeft();
+
+    const later = await save.ended;
+
+    this.unanswered.update((ids) => new Set([...ids].filter((other) => other !== id)));
+
+    return later;
+  }
+
+  private takeBack(failed: FailedTick): void {
+    const { tick } = failed;
+
+    this.errors.update((errors) => new Map(errors).set(tick.id, this.failureText(failed)));
     this.shown.update((shown) => without(shown, tick.id));
 
     if (!this.isInView) {
@@ -154,13 +197,25 @@ export class MenuTicks {
     }
   }
 
-  /** One toast at a time, so everything that failed is reported together, once all is answered. */
+  private failureText({ tick, checked, problem }: FailedTick): string {
+    return `${this.step.failed(tick, checked)} ${problem.detail}`;
+  }
+
+  /**
+   * One toast at a time, so everything that failed is reported together. A row without an answer
+   * can take long, so it comes in a toast of its own.
+   */
   private finishWhenLeft(): void {
-    if (this.isInView || this.sending.size || this.timers.size) {
+    const isAnswerComing = [...this.sending].some((id) => !this.unanswered().has(id));
+    const isTapWaiting = [...this.timers.keys()].some((id) => !this.sending.has(id));
+
+    if (this.isInView || isAnswerComing || isTapWaiting) {
       return;
     }
 
-    inUse.delete(this.step);
+    if (this.sending.size === 0) {
+      inUse.delete(this.step);
+    }
 
     const failed = this.failedLate;
 
@@ -168,7 +223,7 @@ export class MenuTicks {
 
     if (failed.length) {
       this.reportLateFailure({
-        text: failed.map(({ tick, checked }) => this.step.failed(tick, checked)).join(' '),
+        text: failed.map((tick) => this.failureText(tick)).join(' '),
         tryAgain: () => this.tryAgain(failed),
       });
     }
@@ -176,7 +231,7 @@ export class MenuTicks {
 
   private tryAgain(failed: readonly FailedTick[]): void {
     // The step may have been opened again meanwhile.
-    const ticks = ticksInUse(this.step, this.reportLateFailure);
+    const ticks = ticksInUse(this.step, this.pending, this.reportLateFailure);
 
     failed.forEach(({ tick, checked }) => ticks.change(tick, checked));
 

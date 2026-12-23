@@ -76,7 +76,10 @@ export class ConflictValues {
 
       <div class="flex w-full flex-col gap-1">
         <p #title class="b" tabindex="-1">{{ titleText() }}</p>
-        <p class="s m">Nothing is saved yet. {{ notChosen() }}</p>
+
+        @if (!form().noAnswer()) {
+          <p class="s m">Nothing is saved yet. {{ notChosen() }}</p>
+        }
       </div>
 
       <button
@@ -84,7 +87,7 @@ export class ConflictValues {
         class="grow"
         kind="primary"
         [saving]="form().saving() && chosen() === 'mine'"
-        [unavailable]="form().saving() && chosen() !== 'mine'"
+        [unavailable]="isBusy() && chosen() !== 'mine'"
         (click)="choose('mine')"
       >
         Use mine
@@ -94,7 +97,7 @@ export class ConflictValues {
         appButton
         class="grow"
         [saving]="form().saving() && chosen() === 'other'"
-        [unavailable]="form().saving() && chosen() !== 'other'"
+        [unavailable]="isBusy() && chosen() !== 'other'"
         (click)="choose('other')"
       >
         Use the other
@@ -109,6 +112,9 @@ export class ConflictChoice {
   readonly what = input.required<string>();
 
   protected readonly chosen = signal<'mine' | 'other' | null>(null);
+
+  /** Without an answer only the same choice can be sent again. */
+  protected readonly isBusy = computed(() => this.form().saving() || this.form().noAnswer());
 
   private readonly now = injectLocalNow();
 
