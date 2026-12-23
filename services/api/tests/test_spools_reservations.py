@@ -1,4 +1,4 @@
-"""Promising filament to planned runs, and matching runs to attempts afterwards."""
+"""Promising filament to planned runs, also when several requests arrive at once."""
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -127,6 +127,28 @@ def test_a18_a_preview_from_before_a_weigh_in_cannot_be_accepted(session: Sessio
     assert states(session, run_id) == []
 
 
+def test_a18_a_plan_that_keeps_its_reservations_is_also_refused_on_changed_stock(
+    session: Session,
+) -> None:
+    white = add_spool(session, "White", 584, colour="White")
+    line = hold(white, uuid4(), 565, 520)
+    reserve(session, line)
+    previewed = {white: stock_of(session, white).stock_revision}
+
+    # Nothing changed yet, so the same plan is still fine.
+    spools.replace_reservations(
+        session, OWNER, release_runs=[], reserve=[line], expected_revisions=previewed
+    )
+    weigh(session, white, 751, AFTER_PRINT)
+
+    with pytest.raises(ConflictError) as refused:
+        spools.replace_reservations(
+            session, OWNER, release_runs=[], reserve=[line], expected_revisions=previewed
+        )
+
+    assert refused.value.code == "stock_changed"
+
+
 @pytest.mark.parametrize("settled", [False, True])
 def test_a_run_that_ended_cannot_be_released_by_a_new_plan(session: Session, settled: bool) -> None:
     black_b = add_spool(session)
@@ -178,129 +200,6 @@ def test_a_hold_only_stops_counting_when_the_print_certainly_ended_before_the_we
 
     assert balance(session, black_b) == (114, 0, 114)
     assert states(session, run_id) == [ReservationState.AWAITING_SETTLEMENT]
-
-
-# --- Linking ------------------------------------------------------------------------------------
-
-
-@pytest.fixture
-def black_b(session: Session) -> UUID:
-    return add_spool(session)
-
-
-@pytest.fixture
-def planned_run(session: Session, black_b: UUID) -> UUID:
-    run_id = uuid4()
-    reserve(session, hold(black_b, run_id, 100, 90))
-
-    return run_id
-
-
-def test_linking_a_settled_attempt_closes_the_reservation_once(
-    session: Session, black_b: UUID, planned_run: UUID
-) -> None:
-    attempt_id = uuid4()
-    settle(session, attempt_id, [used(black_b, 44)])
-
-    assert balance(session, black_b) == (114, 100, 14)
-
-    spools.link_run(session, attempt_id, planned_run)
-    spools.link_run(session, attempt_id, planned_run)
-
-    assert balance(session, black_b) == (114, 0, 114)
-    assert states(session, planned_run) == [ReservationState.CONSUMED]
-    assert count_events(session, "reservation.closed") == 1
-
-
-def test_undoing_a_link_restores_the_reservation_and_keeps_the_usage(
-    session: Session, black_b: UUID, planned_run: UUID
-) -> None:
-    attempt_id = uuid4()
-    settle(session, attempt_id, [used(black_b, 44)], run_id=planned_run)
-    spools.unlink_run(session, attempt_id, planned_run)
-    spools.unlink_run(session, attempt_id, planned_run)
-
-    assert balance(session, black_b) == (114, 100, 14)
-    assert states(session, planned_run) == [ReservationState.HELD]
-    assert spools.attempt_usage(session, attempt_id).planned_run_id is None
-    assert count_events(session, "reservation.restored") == 1
-
-
-def test_a_link_cannot_be_undone_when_the_filament_is_promised_elsewhere(
-    session: Session, black_b: UUID, planned_run: UUID
-) -> None:
-    attempt_id = uuid4()
-    settle(session, attempt_id, [used(black_b, 44)], run_id=planned_run)
-    reserve(session, hold(black_b, uuid4(), 100, 90))
-
-    with pytest.raises(ConflictError) as refused:
-        spools.unlink_run(session, attempt_id, planned_run)
-
-    assert refused.value.code == "not_enough_filament"
-    assert states(session, planned_run) == [ReservationState.CONSUMED]
-    assert spools.attempt_usage(session, attempt_id).planned_run_id == planned_run
-
-
-@pytest.mark.parametrize("told_by_link_run", [False, True])
-def test_undoing_a_link_before_settling_makes_the_run_plannable_again(
-    session: Session, black_b: UUID, planned_run: UUID, told_by_link_run: bool
-) -> None:
-    attempt_id = uuid4()
-
-    if told_by_link_run:
-        spools.link_run(session, attempt_id, planned_run)
-
-    spools.await_settlement(session, planned_run, PRINT_TIMES)
-
-    # Too little is left for the reservation, which must not keep a wrong match in place.
-    weigh(session, black_b, 291, DURING_PRINT)
-    spools.unlink_run(session, attempt_id, planned_run)
-
-    assert states(session, planned_run) == [ReservationState.HELD]
-    assert balance(session, black_b) == (90, 100, 0)
-
-    spools.replace_reservations(session, OWNER, release_runs=[planned_run], reserve=[])
-
-    assert balance(session, black_b) == (90, 0, 90)
-
-
-def test_undoing_a_link_leaves_the_run_of_another_attempt_alone(
-    session: Session, planned_run: UUID
-) -> None:
-    wrong, right = uuid4(), uuid4()
-    spools.link_run(session, wrong, planned_run)
-    spools.unlink_run(session, wrong, planned_run)
-    spools.link_run(session, right, planned_run)
-    spools.await_settlement(session, planned_run, PRINT_TIMES)
-    spools.unlink_run(session, wrong, planned_run)
-
-    assert states(session, planned_run) == [ReservationState.AWAITING_SETTLEMENT]
-
-
-def test_one_run_belongs_to_one_attempt(session: Session, planned_run: UUID) -> None:
-    attempt_id = uuid4()
-    spools.link_run(session, attempt_id, planned_run)
-
-    with pytest.raises(ConflictError) as second_attempt:
-        spools.link_run(session, uuid4(), planned_run)
-    with pytest.raises(ConflictError) as second_run:
-        spools.link_run(session, attempt_id, uuid4())
-
-    assert second_attempt.value.code == "run_already_linked"
-    assert second_run.value.code == "attempt_already_linked"
-
-
-def test_a_link_cannot_be_undone_onto_a_retired_spool(
-    session: Session, black_b: UUID, planned_run: UUID
-) -> None:
-    attempt_id = uuid4()
-    settle(session, attempt_id, [used(black_b, 44)], run_id=planned_run)
-    spools.retire_spool(session, OWNER, black_b)
-
-    with pytest.raises(ConflictError) as refused:
-        spools.unlink_run(session, attempt_id, planned_run)
-
-    assert refused.value.code == "spool_retired"
 
 
 # --- At the same moment -------------------------------------------------------------------------

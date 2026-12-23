@@ -123,14 +123,13 @@ def _fingerprint(settlement: Settlement) -> dict[str, object]:
 
 
 def _settle(session: Session, actor: Actor, settlement: Settlement) -> bool:
-    """Returns False when the attempt already has exactly this usage."""
+    """Returns False when the attempt already has this usage."""
     attempt = lock_attempt(session, settlement.attempt_id)
     linked_now = link(session, attempt, settlement.planned_run_id)
     current = active_lines(session, attempt.attempt_id)
-    kept = _unchanged_lines(current, settlement.lines)
     is_first = attempt.settlement_number == 0
 
-    if not is_first and len(kept) == len(current) == len(settlement.lines):
+    if not is_first and _is_repeat(current, settlement):
         # The same usage, but the owner now also said which planned run it was.
         if linked_now:
             close_run(session, attempt, record_event=True)
@@ -138,6 +137,7 @@ def _settle(session: Session, actor: Actor, settlement: Settlement) -> bool:
         return False
 
     _check_correction(attempt, settlement)
+    kept = _unchanged_lines(current, settlement.lines)
 
     if is_first:
         attempt.simulated = settlement.simulated
@@ -203,6 +203,20 @@ def _check_correction(attempt: AttemptUsage, settlement: Settlement) -> None:
             "A simulated print cannot become a real one, or the other way around.",
             code="simulation_mismatch",
         )
+
+
+def _is_repeat(current: Sequence[SettlementLine], settlement: Settlement) -> bool:
+    """Whether the attempt already has this usage.
+
+    Confirming the same grams again, from an estimate on one device and typed on another, is a
+    repeat. A correction compares everything, so it can turn an estimate into a confirmed amount.
+    """
+    if settlement.corrects is not None:
+        return {_as_usage(line) for line in current} == set(settlement.lines)
+
+    return {(line.spool_id, line.channel, line.grams) for line in current} == {
+        (line.spool_id, line.channel, line.grams) for line in settlement.lines
+    }
 
 
 def _unchanged_lines(current: Sequence[SettlementLine], wanted: Sequence[UsageLine]) -> set[UUID]:

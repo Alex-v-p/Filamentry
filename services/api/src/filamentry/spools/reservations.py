@@ -54,11 +54,14 @@ def replace_reservations(
     """Releases and reserves in one step: everything succeeds, or nothing changes.
 
     ``expected_revisions`` holds ``SpoolStock.stock_revision`` per spool as it was in the preview
-    the owner accepts; a spool that changed since then is a conflict (``stock_changed``).
+    the owner accepts; a spool that changed since then is a conflict (``stock_changed``), also when
+    every line is already held. Accepting changes the revisions, so a repeat with the old ones is a
+    conflict too: the caller recognises a repeated request by its own idempotency key.
 
     Raises ConflictError (code ``not_enough_filament``) naming the spool and the shortfall when a
     spool would be over-allocated. Only ``held`` reservations can be released here. A line that is
-    already held exactly like this stays as it is, so repeating the call changes nothing.
+    already held exactly like this stays as it is, so repeating the call without revisions changes
+    nothing.
     """
     _check_lines(reserve)
 
@@ -98,9 +101,6 @@ def _replace(
             code="already_reserved",
         )
 
-    if not to_release and not to_reserve:
-        return
-
     spools = lock_spools(
         session,
         {row.spool_id for row in to_release}
@@ -108,6 +108,9 @@ def _replace(
         | set(expected_revisions),
     )
     _refuse_changed_stock(spools, expected_revisions)
+
+    if not to_release and not to_reserve:
+        return
 
     for line in reserve:
         refuse_retired(spools[line.spool_id])

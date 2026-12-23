@@ -34,7 +34,8 @@ def suggest_usage(
     """The measured difference, when it can only come from prints that wait for confirmation.
 
     Both ends must be weighed, and every waiting print must lie entirely between the two readings:
-    otherwise the difference is not the usage of a print, and nothing is suggested.
+    otherwise the difference is not the usage of a print, and nothing is suggested. The same goes
+    for a print on this spool that has started and not ended: the scale may show its usage too.
     """
     previous = before.reading
     both_weighed = (
@@ -63,11 +64,24 @@ def suggest_usage(
     if not waiting or not all_in_between or used_g <= 0:
         return None
 
+    if _has_unfinished_print(session, before):
+        return None
+
     return UsageSuggestion(
         used_g=used_g,
         prints=_group_by_print(waiting),
         includes_estimates=before.balance.estimated_since_g != 0,
     )
+
+
+def _has_unfinished_print(session: Session, book: SpoolBook) -> bool:
+    """A run with an attempt has started; its reservation is held until that attempt ends."""
+    held_runs = {hold.planned_run_id for hold in book.holds if hold.state == ReservationState.HELD}
+    started = select(AttemptUsage.attempt_id).where(
+        AttemptUsage.planned_run_id.in_(held_runs), AttemptUsage.simulated.is_(False)
+    )
+
+    return session.scalar(started.limit(1)) is not None
 
 
 def _unconfirmed_uses(session: Session, book: SpoolBook) -> list[_UnconfirmedUse]:

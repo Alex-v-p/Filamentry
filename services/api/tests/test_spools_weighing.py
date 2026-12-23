@@ -194,6 +194,24 @@ def test_s1_nothing_is_proposed_when_the_difference_is_not_the_print(
     assert spools.preview_reading(session, black_b, reading).suggestion is None
 
 
+@pytest.mark.parametrize("started", [False, True])
+def test_s1_nothing_is_proposed_while_another_print_uses_the_spool(
+    session: Session, started: bool
+) -> None:
+    black_b = add_spool(session)
+    ended_run, other_run = uuid4(), uuid4()
+    reserve(session, hold(black_b, ended_run, 60, 50), hold(black_b, other_run, 60, 50))
+    spools.await_settlement(session, ended_run, PRINT_TIMES)
+
+    if started:
+        spools.link_run(session, uuid4(), other_run)
+
+    reading = NewReading(gross_g=Decimal(300), measured_at=AFTER_PRINT)
+    suggestion = spools.preview_reading(session, black_b, reading).suggestion
+
+    assert (suggestion is None) == started
+
+
 # --- Changes by hand ----------------------------------------------------------------------------
 
 

@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, func, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
@@ -55,8 +55,9 @@ def assign_slot(session: Session, actor: Actor, change: SlotChange) -> SlotChang
     """Records what is in a slot since a moment, which may lie in the past.
 
     Everything recorded for the slot from that moment on is replaced, since the owner describes
-    what is there now. Saying the same again changes nothing. Settled prints that were charged to
-    a spool that was not in the slot after all are returned for review, never changed.
+    what is there now. With ``move``, so is everything recorded for the spool in other slots.
+    Saying the same again changes nothing. Settled prints that were charged to a spool that was
+    not in that slot after all are returned for review, never changed.
     """
     _check_slot(change.slot_kind, change.channel)
 
@@ -87,6 +88,10 @@ def assign_slot(session: Session, actor: Actor, change: SlotChange) -> SlotChang
     if spool is not None and elsewhere and not change.move:
         raise _in_other_slot(spool, elsewhere[-1])
 
+    # The same spool in the same slot stays right. Read this before the intervals are ended.
+    wrong_intervals = [row for row in later_here if row.spool_id != change.spool_id] + elsewhere
+    attempts_to_review = _charged_during(session, wrong_intervals, since)
+
     _end_intervals([*later_here, *elsewhere], since, now)
     session.flush()
 
@@ -106,7 +111,7 @@ def assign_slot(session: Session, actor: Actor, change: SlotChange) -> SlotChang
     return SlotChangeResult(
         changed=True,
         assignment=_assignment(interval),
-        attempts_to_review=_charged_to_replaced_spool(session, change, later_here, since),
+        attempts_to_review=attempts_to_review,
     )
 
 
@@ -196,20 +201,39 @@ def _end_intervals(rows: Sequence[SlotInterval], since: datetime, now: datetime)
             row.loaded_until = since
 
 
-def _charged_to_replaced_spool(
-    session: Session, change: SlotChange, replaced: Sequence[SlotInterval], since: datetime
+def _charged_during(
+    session: Session, intervals: Sequence[SlotInterval], since: datetime
 ) -> tuple[AttemptToReview, ...]:
-    """Settled prints that ended after the swap but were charged to the spool from before it."""
-    spool_ids = {row.spool_id for row in replaced} - {None, change.spool_id}
+    """Settled prints that rely on the part of these intervals from ``since`` on.
+
+    They were charged to the spool of an interval, on its slot, and ran while it was thought to be
+    there. A line without a channel may have used any slot, so it is included.
+    """
+    # Without a known start, the print ran at least from the last moment it was seen printing.
+    ran_from = func.coalesce(
+        AttemptUsage.started_at, AttemptUsage.ended_after, AttemptUsage.effective_at
+    )
+    relies_on_interval = [
+        and_(
+            SettlementLine.spool_id == row.spool_id,
+            or_(SettlementLine.channel.is_(None), SettlementLine.channel == row.channel),
+            AttemptUsage.effective_at > max(row.loaded_from, since),
+            true() if row.loaded_until is None else ran_from < row.loaded_until,
+        )
+        for row in intervals
+        if row.spool_id is not None
+    ]
+
+    if not relies_on_interval:
+        return ()
+
     rows = session.execute(
         select(SettlementLine, AttemptUsage)
         .join(AttemptUsage, AttemptUsage.attempt_id == SettlementLine.attempt_id)
         .where(
-            SettlementLine.spool_id.in_(spool_ids),
+            or_(*relies_on_interval),
             SettlementLine.superseded_by_id.is_(None),
-            or_(SettlementLine.channel.is_(None), SettlementLine.channel == change.channel),
             AttemptUsage.simulated.is_(False),
-            AttemptUsage.effective_at > since,
         )
         .order_by(AttemptUsage.effective_at, SettlementLine.id)
     )

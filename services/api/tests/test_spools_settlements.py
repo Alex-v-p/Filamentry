@@ -95,6 +95,24 @@ def test_a4_a6_the_same_usage_again_changes_nothing(
     assert count_events(session, "ledger.consumed") == 1
 
 
+def test_a6_an_accepted_estimate_and_the_same_typed_amount_count_once(
+    session: Session, black_b: UUID
+) -> None:
+    attempt_id = uuid4()
+    settle(session, attempt_id, [used(black_b, 44, provenance=Provenance.SLICER)])
+    repeated = settle(session, attempt_id, [used(black_b, 44)])
+
+    assert (repeated.number, repeated.changed) == (1, False)
+    assert stock_of(session, black_b).estimated_since_g == 44
+
+    # Said as a correction, the same grams do become a confirmed amount.
+    corrected = settle(session, attempt_id, [used(black_b, 44)], corrects=1)
+
+    assert (corrected.number, corrected.changed) == (2, True)
+    assert stock_of(session, black_b).estimated_since_g == 0
+    assert balance(session, black_b) == (114, 0, 114)
+
+
 @pytest.mark.parametrize(
     ("second_key", "code"),
     [("same-key", "idempotency_key_reused"), ("other-key", "already_settled")],

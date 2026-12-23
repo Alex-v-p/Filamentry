@@ -230,6 +230,8 @@ class ReservationRow(IdMixin, TimestampMixin, Base):
     ended_by: Mapped[datetime | None]
     # The attempt whose settlement closed it, so undoing a wrong link can restore it.
     closed_by_attempt_id: Mapped[UUID | None]
+    # From then on its filament could be promised to other runs.
+    closed_at: Mapped[datetime | None]
 
 
 class SettlementRow(IdMixin, CreatedMixin, Base):

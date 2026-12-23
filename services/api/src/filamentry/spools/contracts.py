@@ -137,7 +137,8 @@ class Settlement:
     """The complete usage of one attempt, as confirmed by the owner.
 
     Settlements are numbered per attempt and the latest one counts. The same lines again change
-    nothing, with the same or a new ``request_key``. The same key with other lines is a conflict
+    nothing, with the same or a new ``request_key``; with a new key, only the spool, channel and
+    grams have to be the same. The same key with other lines is a conflict
     (``idempotency_key_reused``). Other lines with a new key need ``corrects``, the number being
     corrected; without it they conflict (``already_settled``). A correction keeps the original
     effective time.

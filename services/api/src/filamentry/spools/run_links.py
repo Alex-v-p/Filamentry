@@ -29,21 +29,19 @@ def link_run(session: Session, attempt_id: UUID, planned_run_id: UUID) -> None:
 def unlink_run(session: Session, attempt_id: UUID, planned_run_id: UUID) -> None:
     """The link was wrong: restore the run's reservation and keep the attempt's settlement.
 
-    A run can wait for the usage of an attempt that this module was never told about by
-    ``link_run``; that wait is undone too. Does nothing when another attempt is the run now, or
-    when the two were not linked. Raises ConflictError (``not_enough_filament``) when the filament
-    has been promised elsewhere.
+    Does nothing when the two are not linked, so a late repeat cannot make a printed run plannable
+    again. Raises ConflictError (``not_enough_filament``) when the filament was promised to another
+    run in the meantime. A reservation that no longer fits because of the confirmed usage itself is
+    restored in full, and the spool shows how much is short.
     """
     with session.begin_nested():
         attempt = lock_attempt(session, attempt_id)
 
-        lock_runs(session, [planned_run_id])
-
-        if _attempt_of_run(session, planned_run_id) not in (None, attempt_id):
+        if attempt.planned_run_id != planned_run_id:
             return
 
-        if attempt.planned_run_id == planned_run_id:
-            attempt.planned_run_id = None
+        lock_runs(session, [planned_run_id])
+        attempt.planned_run_id = None
 
         lock_spools(session, run_outcomes.spools_of_run(session, planned_run_id))
         restored = run_outcomes.restore_reservations(session, planned_run_id, attempt_id)

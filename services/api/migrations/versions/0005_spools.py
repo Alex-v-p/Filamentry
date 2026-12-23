@@ -95,6 +95,7 @@ def upgrade() -> None:
         sa.Column("ended_after", sa.DateTime(timezone=True), nullable=True),
         sa.Column("ended_by", sa.DateTime(timezone=True), nullable=True),
         sa.Column("closed_by_attempt_id", sa.Uuid(), nullable=True),
+        sa.Column("closed_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),

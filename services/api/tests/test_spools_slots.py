@@ -127,6 +127,50 @@ def test_a_swap_after_the_print_asks_for_no_review(session: Session) -> None:
     assert _load(session, black_c, 1, AFTER_PRINT).attempts_to_review == ()
 
 
+def test_h16_a_swap_of_two_slots_told_later_returns_the_prints_of_both(session: Session) -> None:
+    black = add_spool(session)
+    white = add_spool(session, "White", 584, colour="White")
+    black_print, white_print = uuid4(), uuid4()
+    _load(session, black, 1)
+    _load(session, white, 2)
+    settle(session, black_print, [used(black, 44, 1)])
+    settle(session, white_print, [used(white, 5, 2)])
+
+    first = _load(session, black, 2, STARTED_AT, move=True)
+    second = _load(session, white, 1, STARTED_AT, move=True)
+    to_review = [*first.attempts_to_review, *second.attempts_to_review]
+
+    assert len(to_review) == 2
+    assert {(item.attempt_id, item.charged_spool_id) for item in to_review} == {
+        (black_print, black),
+        (white_print, white),
+    }
+
+
+def test_h16_a_move_told_later_returns_the_prints_of_the_old_slot(session: Session) -> None:
+    black_b = add_spool(session)
+    old_slot, new_slot = uuid4(), uuid4()
+    _load(session, black_b, 1)
+    settle(session, old_slot, [used(black_b, 44, 1)])
+    settle(session, new_slot, [used(black_b, 5, 3)])
+    result = _load(session, black_b, 3, STARTED_AT, move=True)
+
+    assert [item.attempt_id for item in result.attempts_to_review] == [old_slot]
+
+
+def test_h16_a_print_from_after_the_spool_had_left_needs_no_review(session: Session) -> None:
+    black_b = add_spool(session)
+    black_c = add_spool(session, "Black C", 176)
+    _load(session, black_b, 1)
+    _load(session, None, 1, STARTED_AT)
+    settle(session, uuid4(), [used(black_b, 44)])
+
+    # Only the hours before the print, when Black B was recorded here, turn out to be wrong.
+    since = WEIGHED_AT + timedelta(hours=1)
+
+    assert _load(session, black_c, 1, since).attempts_to_review == ()
+
+
 def test_backdating_replaces_what_was_recorded_from_then_on(session: Session) -> None:
     black_b = add_spool(session)
     black_c = add_spool(session, "Black C", 176)
