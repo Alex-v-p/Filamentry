@@ -101,7 +101,6 @@ def upgrade() -> None:
         "unsaved_requests",
         sa.Column("key", sa.String(), nullable=False),
         sa.Column("problem", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
-        sa.Column("closed_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("key", name=op.f("pk_unsaved_requests")),
     )

@@ -1,13 +1,12 @@
 """Replays are harmless, and a page that got no answer can ask what happened to its save.
 
 Every key ends in one of two places, never in both: ``IdempotencyRecord`` when its request was
-saved, ``UnsavedRequest`` when it was refused or closed. A transaction-level lock on the key keeps
-the request, a repeat of it and the look-up apart.
+saved, ``UnsavedRequest`` when it was refused or closed. Both are final. A transaction-level lock on
+the key keeps the request, a repeat of it and the look-up apart.
 """
 
 import logging
 from collections.abc import Callable
-from datetime import datetime
 from enum import StrEnum
 from hashlib import sha256
 from json import dumps
@@ -19,14 +18,16 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from filamentry.core.clock import utc_now
-from filamentry.core.database import Base, CreatedMixin, unit_of_work
+from filamentry.core.database import Base, CreatedMixin, SessionDep, unit_of_work
 from filamentry.core.errors import ConflictError, Problem
 
 logger = logging.getLogger(__name__)
 
 REQUEST_CLOSED = "request_closed"
 KEY_REUSED = "idempotency_key_reused"
+
+# These come before the change itself was judged, or say that the same request may work later.
+NOT_ABOUT_THE_CHANGE = {401, 429}
 
 # How long a refusal waits for its key. A look-up is done at once; a slow repeat is not waited for.
 REFUSAL_LOCK_TIMEOUT = "2s"
@@ -51,17 +52,16 @@ class IdempotencyRecord(CreatedMixin, Base):
 
 
 class UnsavedRequest(CreatedMixin, Base):
-    """A key under which nothing was saved.
+    """A key under which nothing was saved, and never will be.
 
-    ``problem`` is why the request was refused, when it was. ``closed_at`` is set once the look-up
-    told a page that nothing was saved: from then on the key can never save anything.
+    ``problem`` is why the request was refused. Without one, a look-up closed the key before any
+    request with it was decided.
     """
 
     __tablename__ = "unsaved_requests"
 
     key: Mapped[str] = mapped_column(primary_key=True)
     problem: Mapped[dict[str, Any] | None]
-    closed_at: Mapped[datetime | None]
 
 
 class SaveState(StrEnum):
@@ -88,12 +88,20 @@ class NoResult(BaseModel):
 # --- The key of a request -----------------------------------------------------------------------
 
 
-async def _read_key(
-    request: Request, key: Annotated[str, Header(alias="Idempotency-Key", **KEY_LIMITS)]
+def _read_key(
+    request: Request,
+    session: SessionDep,
+    key: Annotated[str, Header(alias="Idempotency-Key", **KEY_LIMITS)],
 ) -> str:
-    # The error handler calls this once the refused request has rolled back. Only routes that take
-    # a key store a refusal, and only after the session check, which runs before this.
+    """Looks the key up before anything else of the request; only the session check runs earlier.
+
+    So a key that ended is refused whatever the request holds, and a look-up during slow work, such
+    as storing an upload, hears "working".
+    """
+    # The error handler calls this once the refused request has rolled back.
     request.state.remember_refusal = lambda problem: remember_refusal(key, problem)
+
+    _hold_open_key(session, key)
 
     return key
 
@@ -110,14 +118,24 @@ def _lock_id(key: str) -> Any:
 def hold_key(session: Session, key: str) -> None:
     """Holds the key until the transaction ends, and waits for another request that holds it.
 
-    ``run_once`` does this itself. Call it earlier when slow work, such as storing an upload, comes
-    first; otherwise a look-up in that time closes the key.
+    ``IdempotencyKey`` and ``run_once`` do this themselves; holding it again changes nothing.
     """
     session.execute(select(func.pg_advisory_xact_lock(_lock_id(key))))
 
 
 def _try_to_hold_key(session: Session, key: str) -> bool:
     return bool(session.scalar(select(func.pg_try_advisory_xact_lock(_lock_id(key)))))
+
+
+def _hold_open_key(session: Session, key: str) -> None:
+    """Holds the key, unless it ended without a save."""
+    hold_key(session, key)
+
+    if _unsaved(session, key) is not None:
+        raise ConflictError(
+            "This request arrived too late, so nothing was changed. Try again.",
+            code=REQUEST_CLOSED,
+        )
 
 
 def _saved(session: Session, key: str) -> IdempotencyRecord | None:
@@ -156,16 +174,11 @@ def run_once[T: BaseModel](
     request is a client bug and is refused. ``scope`` includes the target ID when the URL names
     one, for example ``spools.weigh:<spool id>``. The result is stored and can be looked up, so it
     holds no secrets.
+
+    Everything that can refuse the request because of the present state belongs in ``operation``:
+    a repeat of a saved request then gets its answer, also when the state has moved on.
     """
-    hold_key(session, key)
-
-    unsaved = _unsaved(session, key)
-
-    if unsaved is not None and unsaved.closed_at is not None:
-        raise ConflictError(
-            "This request arrived too late, so nothing was changed. Try again.",
-            code=REQUEST_CLOSED,
-        )
+    _hold_open_key(session, key)
 
     request_fingerprint = fingerprint(request)
     saved = _saved(session, key)
@@ -179,10 +192,6 @@ def run_once[T: BaseModel](
         return result_type.model_validate(saved.result)
 
     result = operation()
-
-    # Refused before, and nobody was told yet: this time it worked.
-    if unsaved is not None:
-        session.delete(unsaved)
 
     session.add(
         IdempotencyRecord(
@@ -224,19 +233,30 @@ def change_once(
 # --- What happened to a save --------------------------------------------------------------------
 
 
-def remember_refusal(key: str, problem: Problem) -> None:
-    """Keeps why a request was refused, in a transaction of its own: the request rolled back.
+def _is_about_the_change(problem: Problem) -> bool:
+    return (
+        problem.code != KEY_REUSED
+        and problem.status not in NOT_ABOUT_THE_CHANGE
+        and problem.status < 500
+    )
 
-    The rollback also released the key, so somebody can come in between:
 
-    - A look-up closed the key and answered "closed". That stays true, because nothing was saved
-      and nothing will be. The reason is added, so the next look-up can name it.
+def remember_refusal(key: str, problem: Problem) -> bool:
+    """Ends the key with the reason of a refusal. Returns whether the key ended without a save.
+
+    In a transaction of its own, because the request rolled back. That also released the key, so
+    somebody can come in between:
+
+    - A look-up closed the key and answered "closed". That stays true; the reason is added, so the
+      next look-up can name it.
     - A look-up is still busy. Its answer will be "closed", so the reason waits for it.
     - A repeat of the request was saved. Its outcome counts, not this one.
     """
-    # These say something about the key itself, not about what the request asked for.
-    if problem.code in (REQUEST_CLOSED, KEY_REUSED):
-        return
+    if problem.code == REQUEST_CLOSED:
+        return True
+
+    if not _is_about_the_change(problem):
+        return False
 
     try:
         with unit_of_work() as session:
@@ -244,7 +264,7 @@ def remember_refusal(key: str, problem: Problem) -> None:
             hold_key(session, key)
 
             if _saved(session, key) is not None:
-                return
+                return False
 
             unsaved = _unsaved(session, key)
 
@@ -252,15 +272,20 @@ def remember_refusal(key: str, problem: Problem) -> None:
                 unsaved = UnsavedRequest(key=key)
                 session.add(unsaved)
 
-            unsaved.problem = problem.model_dump(mode="json")
+            kept = problem.model_copy(update={"about_key": True})
+            unsaved.problem = kept.model_dump(mode="json")
     except SQLAlchemyError:
-        # Also when a repeat held the key for too long. The owner still gets the refusal itself,
-        # and a look-up says "closed", which is true, or what became of the repeat.
+        # Also when a repeat held the key for too long. The key may still be open, so the answer
+        # does not claim that it ended; the page then looks it up.
         logger.warning("Could not keep the reason of a refused request", exc_info=True)
+
+        return False
+
+    return True
 
 
 def look_up_save(session: Session, key: str) -> SaveOutcome:
-    """What happened to the request with this key. Anything but done or working closes the key.
+    """What happened to the request with this key. Anything but done or working ends the key.
 
     A page acts on this answer: it unlocks its fields or sends corrected values with a new key. So
     a request that was slow to arrive may not be saved after all.
@@ -279,11 +304,9 @@ def look_up_save(session: Session, key: str) -> SaveOutcome:
     unsaved = _unsaved(session, key)
 
     if unsaved is None:
-        unsaved = UnsavedRequest(key=key)
-        session.add(unsaved)
+        session.add(UnsavedRequest(key=key))
 
-    if unsaved.closed_at is None:
-        unsaved.closed_at = utc_now()
+        return SaveOutcome(state=SaveState.CLOSED)
 
     if unsaved.problem is None:
         return SaveOutcome(state=SaveState.CLOSED)

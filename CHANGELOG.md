@@ -17,6 +17,7 @@ First version in progress. No finished screens yet; the parts below work through
 - **Forms and lists:** shared fields, pickers, menus, dialogs and tables. Unsaved changes are asked about before a page closes, also with Back, and Back undoes a filter or closes what is open.
 - **Operations:** API, worker, database, web app and printer replay in Docker Compose.
 - A sliced file that writes 0 g for a filament it uses now shows the grams and the plate total as unknown, not 0 g.
+- After a server error the app no longer says that nothing was changed when a save may have been stored, and trying again never saves it twice.
 - Confirming a print twice can no longer make the print and the filament history differ.
 - A print with unknown plate contents is shown as unknown, not as 0 prints.
 - Long camera trials no longer interrupt printer watching.

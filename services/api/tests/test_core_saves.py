@@ -228,11 +228,14 @@ def test_nothing_is_saved_under_a_key_after_the_page_heard_refused(
     assert _outcome(client, key)["problem"]["code"] == "not_found"
 
 
-def test_a_repeat_that_works_replaces_an_earlier_refusal(client: TestClient, key: str) -> None:
-    _refused_change(client, key)
+def test_nothing_is_saved_under_a_key_after_a_refusal(client: TestClient, key: str) -> None:
+    """Also when nobody looked it up: the page heard the refusal itself and moved on."""
+    refusal = _refused_change(client, key).json()
+    late = _save_model(client, key).json()
 
-    assert _save_model(client, key).status_code == 201
-    assert _outcome(client, key)["state"] == "done"
+    assert (late["code"], late["about_key"]) == ("request_closed", True)
+    assert _model_names(client) == []
+    assert _outcome(client, key)["problem"] == refusal
 
 
 def test_a_reused_key_does_not_hide_the_save_it_belongs_to(client: TestClient, key: str) -> None:
