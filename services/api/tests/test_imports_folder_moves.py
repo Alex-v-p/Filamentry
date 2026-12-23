@@ -234,6 +234,11 @@ def test_a_forgotten_file_is_not_followed(
     item = missing_item(client, "knob.stl")
 
     assert client.post(f"{MISSING}/{item['id']}/forget").status_code == 204
+
+    with session_factory() as session:
+        files = session.scalars(select(library_models.ModelFile))
+        assert [file.missing_since for file in files] == [None, None]
+
     folder.settle()
     assert missing(client) == {}
 

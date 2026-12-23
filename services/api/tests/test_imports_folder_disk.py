@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -77,7 +78,8 @@ def test_another_device_number_with_the_same_files_asks_nothing(
     with session_factory() as session:
         identity = session.get_one(WatchedFolder, 1).root_identity
 
-    assert identity == f"{status.st_dev}:{status.st_ino}"
+    assert identity == folder_reading.identity_of(folder.root)
+    assert str(identity).startswith(f"{status.st_dev}:{status.st_ino}:")
 
     folder.change_disk()
     folder.write("new.3mf", b"beside them", shape="new")
@@ -91,6 +93,49 @@ def test_another_device_number_with_the_same_files_asks_nothing(
     # The check just went on, so the new file is taken in as usual.
     folder.scan()
     assert count(session_factory, library_models.Model) == 4
+
+
+def test_another_disk_with_the_same_numbers_is_another_disk(
+    folder: Folder, session_factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second ext4 disk in the same slot has the same ``st_dev`` and ``st_ino``."""
+    path = with_files(folder, 2)[0]
+    path.write_bytes(b"what the other disk has at this path")
+    before = stored_rows(session_factory)
+    statvfs = os.statvfs
+
+    def of_the_other_disk(root: Path) -> SimpleNamespace:
+        return SimpleNamespace(f_fsid=statvfs(root).f_fsid + 1)
+
+    monkeypatch.setattr(os, "statvfs", of_the_other_disk)
+
+    assert not folder.settle().available
+    assert stored_rows(session_factory) == before
+
+    with session_factory() as session:
+        assert session.get_one(WatchedFolder, 1).state == FolderState.OTHER_DISK
+
+
+def test_a_disk_that_is_changed_while_it_is_listed_changes_nothing(
+    folder: Folder, session_factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with_files(folder, 2)[0].unlink()
+    before = stored_rows(session_factory)
+    identity = folder_reading.identity_of(folder.root)
+    seen = iter([identity, "0:0:0"])
+    monkeypatch.setattr(folder_reading, "identity_of", lambda _: next(seen))
+
+    assert not folder.scan().available
+    assert stored_rows(session_factory) == before
+
+
+def test_the_repair_folder_of_a_disk_is_not_a_gap_in_the_list(folder: Folder) -> None:
+    """Its owner is root, so on an ext4 disk no list would ever be complete."""
+    folder.write("lost+found/knob.stl", b"knob")
+    listing = read_root(folder.root)
+
+    assert listing is not None
+    assert listing.files == {}
 
 
 def test_a_known_file_that_is_gone_waits_for_the_answer(
@@ -275,7 +320,7 @@ def test_a_disk_that_is_changed_during_a_check_ends_it(
     folder.write("new.3mf", b"new", shape="new")
     folder.scan()
     opened.clear()
-    monkeypatch.setattr(watched, "identity_of", lambda _: "0:0")
+    monkeypatch.setattr(watched, "identity_of", lambda _: "0:0:0")
 
     assert not folder.scan().available
     assert opened == []

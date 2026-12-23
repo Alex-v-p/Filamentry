@@ -50,8 +50,8 @@ class Folder:
         """As if the last good check was on a disk with another device number."""
         with self.importer.session_factory() as session, session.begin():
             folder = session.get_one(WatchedFolder, 1)
-            device, inode = str(folder.root_identity).split(":")
-            folder.root_identity = f"{int(device) + 1}:{inode}"
+            device, rest = str(folder.root_identity).split(":", maxsplit=1)
+            folder.root_identity = f"{int(device) + 1}:{rest}"
 
     def scan(self) -> ScanSummary:
         self.now += timedelta(minutes=1)

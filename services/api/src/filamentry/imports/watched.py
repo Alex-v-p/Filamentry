@@ -5,11 +5,12 @@ followed. A root that looks gone changes nothing.
 """
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -33,6 +34,7 @@ STABLE_AFTER = timedelta(seconds=10)
 # Missing only after it was gone in two scans in a row, so a rename in progress is not reported.
 ABSENT_SCANS_BEFORE_MISSING = 2
 MAX_LISTED_SKIPPED = 200
+_SCAN_LOCK = func.hashtextextended("imports.watched_scan", 0)
 
 
 def folder_name() -> str:
@@ -41,7 +43,7 @@ def folder_name() -> str:
 
 
 def lock_folder(session: Session) -> WatchedFolder:
-    """The single folder row; holding it keeps two scans from working at once."""
+    """The single folder row; holding it keeps a scan and an answer of the owner apart."""
     session.execute(
         insert(WatchedFolder)
         .values(id=1, state=FolderState.NOT_SCANNED, skipped=[])
@@ -51,12 +53,43 @@ def lock_folder(session: Session) -> WatchedFolder:
     return session.get_one(WatchedFolder, 1, with_for_update=True)
 
 
+@contextmanager
+def _only_scan(factory: sessionmaker[Session]) -> Iterator[bool]:
+    """Whether no other scan is busy. If so, none can start until the end of the block.
+
+    Two scans at once would count one absence twice, or apply a list that is no longer true. The
+    lock belongs to a connection of its own, because a scan has many transactions.
+    """
+    with factory() as session:
+        engine = session.get_bind().engine
+
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+        is_only_scan = bool(connection.scalar(select(func.pg_try_advisory_lock(_SCAN_LOCK))))
+
+        try:
+            yield is_only_scan
+        finally:
+            if is_only_scan:
+                connection.execute(select(func.pg_advisory_unlock(_SCAN_LOCK)))
+
+
 def scan(
     factory: sessionmaker[Session],
     now: datetime | None = None,
     between_files: Callable[[], None] = lambda: None,
 ) -> ScanSummary:
-    """One incremental pass: observe, copy what is stable, then note what disappeared."""
+    """One incremental pass, or nothing when another one is busy: the next minute has a new one."""
+    with _only_scan(factory) as is_only_scan:
+        if not is_only_scan:
+            return ScanSummary(did_run=False)
+
+        return _scan(factory, now, between_files)
+
+
+def _scan(
+    factory: sessionmaker[Session], now: datetime | None, between_files: Callable[[], None]
+) -> ScanSummary:
+    """Observes, copies what is stable, then notes what disappeared."""
     now = now or utc_now()
     root = get_settings().watched_dir
     listing = read_root(root)
@@ -111,7 +144,7 @@ def _take_in_all(
         try:
             with unit_of_work(factory) as session:
                 lock_folder(session)
-                take_in(session, root, path, summary)
+                take_in(session, root, listing, path, summary)
         except OSError, DomainError:
             logger.warning("A watched file could not be read", exc_info=True)
             summary.unreadable.add(path)

@@ -9,6 +9,9 @@ from pathlib import Path
 from typing import BinaryIO
 
 WATCHED_SUFFIXES = (".stl", ".3mf", ".gcode")
+# On top of every ext4 disk, readable by root only and never holding files of the owner. Counting it
+# as unreadable would make the list of such a disk incomplete for good.
+REPAIR_FOLDER = "lost+found"
 HASH_CHUNK_BYTES = 1024 * 1024
 
 
@@ -35,19 +38,30 @@ class Listing:
 def identity_of(root: Path) -> str | None:
     """Which folder on which disk this is, or None when it can't be reached.
 
-    ``st_dev`` alone doesn't prove another disk: Btrfs and network shares have no device number of
-    their own and get one from the kernel at every mount. ``watched_disk.py`` deals with that.
+    Another identity doesn't prove another disk: Btrfs and network shares have no device number
+    (``st_dev``) of their own and get one from the kernel at every mount. ``watched_disk.py``
+    compares the files then.
+
+    The same identity hardly proves the same disk either: a second disk in the same slot gets the
+    same ``st_dev``, and the top folder of every ext4 or Btrfs disk has the same ``st_ino``. The id
+    of the file system (``f_fsid``) tells those two apart. Known limit: XFS, FAT and exFAT derive
+    that id from the device number and some network shares have none, so there a disk that is
+    swapped for one with the same numbers is not noticed.
     """
     try:
         status = root.stat()
+        file_system_id = os.statvfs(root).f_fsid
     except OSError:
         return None
 
-    return f"{status.st_dev}:{status.st_ino}"
+    return f"{status.st_dev}:{status.st_ino}:{file_system_id}"
 
 
 def read_root(root: Path) -> Listing | None:
-    """Every candidate file under the root, or None when the root itself cannot be read."""
+    """Every candidate file under the root, or None when the root itself cannot be read.
+
+    Also None when another disk took its place on the way: the list is then about neither of them.
+    """
     identity = identity_of(root)
 
     if identity is None:
@@ -61,14 +75,14 @@ def read_root(root: Path) -> Listing | None:
     listing = Listing(identity, {}, [], [])
     _walk(entries, "", listing)
 
-    return listing
+    return listing if identity_of(root) == identity else None
 
 
 def _walk(entries: list[os.DirEntry[str]], prefix: str, listing: Listing) -> None:
     for entry in sorted(entries, key=lambda item: item.name):
         relative = f"{prefix}{entry.name}"
 
-        if entry.name.startswith("."):
+        if entry.name.startswith(".") or relative == REPAIR_FOLDER:
             continue
 
         try:

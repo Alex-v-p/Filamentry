@@ -5,7 +5,9 @@ itself only when there is one possible answer. In every other case the owner dec
 ``watched_missing.py``.
 """
 
+from collections.abc import Sequence
 from pathlib import Path
+from uuid import UUID
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
@@ -13,6 +15,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import APP, ActivityOutcome, LinkedItem
 from filamentry.activity.sentences import change
 from filamentry.imports import history, history_text, undo_values
+from filamentry.imports.contracts import ImportStatus
 from filamentry.imports.folder_reading import content_hash
 from filamentry.imports.models import ImportRecord, WatchedFile
 from filamentry.imports.watched_states import CURRENT_CONTENT, FileState, file_name_of
@@ -34,15 +37,20 @@ def follow(session: Session, root: Path, new: WatchedFile) -> bool:
 
 
 def _only_gone_file(session: Session, new: WatchedFile) -> WatchedFile | None:
-    """The gone file with these bytes, unless another file, gone or in place, has them too."""
+    """The gone file with these bytes, unless another file, gone or in place, has them too.
+
+    A file that changed since it was last read counts with its earlier bytes once it is gone: they
+    are the last that is known of it. In its place its bytes are read, see ``_has_unread_copy``.
+    """
+    is_in_place = WatchedFile.absent_scans == 0
     same_content = session.scalars(
         select(WatchedFile).where(
             WatchedFile.sha256 == new.sha256,
             WatchedFile.id != new.id,
             or_(
-                WatchedFile.state.in_(CURRENT_CONTENT),
                 # A forgotten file isn't looked for, but in its place it is still a copy.
-                and_(WatchedFile.state == FileState.FORGOTTEN, WatchedFile.absent_scans == 0),
+                and_(is_in_place, WatchedFile.state.in_([*CURRENT_CONTENT, FileState.FORGOTTEN])),
+                and_(~is_in_place, WatchedFile.state != FileState.FORGOTTEN),
             ),
         )
     ).all()
@@ -52,7 +60,8 @@ def _only_gone_file(session: Session, new: WatchedFile) -> WatchedFile | None:
 
     [only] = same_content
 
-    # A copy that never became an import has nothing to follow.
+    # A copy that never became an import has nothing to follow, and what a file held that was
+    # changed before it went is not certain.
     is_import = only.state == FileState.IMPORTED
 
     return only if only.absent_scans > 0 and is_import else None
@@ -86,7 +95,10 @@ def _has_unread_copy(session: Session, root: Path, new: WatchedFile, old: Watche
         found = True
 
         # No later check reads these again, so they are listed as a copy, and as a place, from now.
-        if file.state in (FileState.PROPOSED, FileState.SKIPPED):
+        # A file of the library stays what it is.
+        is_left_out = file.state in (FileState.PROPOSED, FileState.SKIPPED)
+
+        if is_left_out and file.model_file_id is None:
             file.state = FileState.DUPLICATE
             file.sha256 = new.sha256
             file.model_id = old.model_id
@@ -95,16 +107,35 @@ def _has_unread_copy(session: Session, root: Path, new: WatchedFile, old: Watche
     return found
 
 
+def lock_waiting_imports(session: Session, path: str) -> Sequence[ImportRecord]:
+    """The imports of this path without a place in the library yet. They find their file by it."""
+    return session.scalars(
+        select(ImportRecord)
+        .where(
+            ImportRecord.watched_path == path,
+            ImportRecord.model_file_id.is_(None),
+            ImportRecord.status != ImportStatus.CANCELLED,
+        )
+        .order_by(ImportRecord.id)
+        .with_for_update()
+    ).all()
+
+
+def release_path(session: Session, path: str, *, keep_stored_file_id: UUID | None = None) -> None:
+    """Another file is at this path now, so a later answer must not claim the path.
+
+    ``keep_stored_file_id``: the content that is there now. An import of just that keeps its path.
+    """
+    for record in lock_waiting_imports(session, path):
+        if record.stored_file_id != keep_stored_file_id:
+            record.watched_path = None
+
+
 def take_over(session: Session, old: WatchedFile, new: WatchedFile) -> None:
     """The new row becomes the file of the old one, which goes away."""
-    # Imports that still wait for an answer find their file by its path.
-    waiting = session.scalars(
-        select(ImportRecord)
-        .where(ImportRecord.watched_path == old.path, ImportRecord.model_file_id.is_(None))
-        .with_for_update()
-    )
+    release_path(session, new.path)
 
-    for record in waiting:
+    for record in lock_waiting_imports(session, old.path):
         record.watched_path = new.path
 
     # An answer that was just being saved may have given it its place in the library.

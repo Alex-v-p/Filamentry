@@ -7,7 +7,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
@@ -16,8 +16,10 @@ from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.imports import history, history_text
 from filamentry.imports.models import WatchedFile
 from filamentry.imports.watched import lock_folder
+from filamentry.imports.watched_disk import FolderState
 from filamentry.imports.watched_moves import library_items, place_values, take_over
 from filamentry.imports.watched_states import FileState, file_name_of
+from filamentry.library import service as library
 
 
 def missing_files(
@@ -46,6 +48,8 @@ def new_places(session: Session, missing: Sequence[WatchedFile]) -> dict[UUID, l
             WatchedFile.sha256.in_([file.sha256 for file in missing if file.sha256]),
             WatchedFile.state.in_([FileState.DUPLICATE, FileState.FORGOTTEN]),
             WatchedFile.absent_scans == 0,
+            # Not the place of another file of the library, except one that nobody looks for.
+            or_(WatchedFile.model_file_id.is_(None), WatchedFile.state == FileState.FORGOTTEN),
         )
         .order_by(WatchedFile.path)
     )
@@ -58,7 +62,12 @@ def new_places(session: Session, missing: Sequence[WatchedFile]) -> dict[UUID, l
 
 def use_place(session: Session, actor: Actor, missing_id: UUID, place_id: UUID) -> None:
     """The owner says where the missing file is now."""
-    lock_folder(session)
+    folder = lock_folder(session)
+
+    # The places are those of the last good check. On another disk there may be other files.
+    if folder.state != FolderState.AVAILABLE:
+        raise ConflictError("The folder can't be checked now, so the file stays where it was.")
+
     old = _missing_file(session, missing_id)
     place = next((one for one in new_places(session, [old])[old.id] if one.id == place_id), None)
 
@@ -88,11 +97,18 @@ def use_place(session: Session, actor: Actor, missing_id: UUID, place_id: UUID) 
 
 
 def forget(session: Session, actor: Actor, missing_id: UUID) -> None:
-    """Stops looking for the file. Its model and the copy in the library stay."""
+    """Stops looking for the file. Its model and the copy in the library stay.
+
+    Also possible while the folder is out of reach: it says nothing about what is in the folder.
+    """
     lock_folder(session)
     row = _missing_file(session, missing_id)
     row.state = FileState.FORGOTTEN
     row.missing_since = None
+
+    if row.model_file_id is not None:
+        # Nothing looks for it any more, so nothing would ever take this mark away.
+        library.mark_file_missing(session, row.model_file_id, False, record_event=False)
 
     model, file = library_items(session, row)
     words = history_text.file_forgotten(actor, model, file_name_of(row))

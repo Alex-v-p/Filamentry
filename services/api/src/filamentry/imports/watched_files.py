@@ -15,7 +15,7 @@ from filamentry.core.ids import new_id
 from filamentry.core.settings import get_settings
 from filamentry.imports import pipeline, watched_moves
 from filamentry.imports.contracts import ImportStatus, ImportTargetKind
-from filamentry.imports.folder_reading import open_inside
+from filamentry.imports.folder_reading import Listing, open_inside
 from filamentry.imports.models import ImportRecord, WatchedFile, WatchedFolder
 from filamentry.imports.watched_states import FileState, file_name_of
 from filamentry.library import service as library
@@ -24,6 +24,8 @@ from filamentry.library.contracts import FileRole, NewModel
 
 @dataclass
 class ScanSummary:
+    # False when another scan was busy, so this one did nothing.
+    did_run: bool = True
     available: bool = True
     imported: int = 0
     new_versions: int = 0
@@ -38,7 +40,9 @@ class ScanSummary:
     found: list[str] = field(default_factory=list)
 
 
-def take_in(session: Session, root: Path, path: str, summary: ScanSummary) -> None:
+def take_in(
+    session: Session, root: Path, listing: Listing, path: str, summary: ScanSummary
+) -> None:
     row = session.scalar(select(WatchedFile).where(WatchedFile.path == path))
 
     if row is None or row.state not in (
@@ -82,8 +86,18 @@ def take_in(session: Session, root: Path, path: str, summary: ScanSummary) -> No
         row.unchanged_since = utc_now()
         return
 
+    # An answer that is just being saved may give this file its place in the library. Locked before
+    # the row changes, in the same order as that answer does.
+    has_waiting_import = bool(watched_moves.lock_waiting_imports(session, path))
+    session.refresh(row)
+    is_new = row.model_file_id is None
+
     previous_sha256 = row.sha256
     row.sha256 = stored.sha256
+
+    # In a part that could not be read there may be a second new file, or the old one after all. And
+    # a path with an import of its own isn't new.
+    may_follow = listing.is_complete and not has_waiting_import
 
     if not is_new:
         row.state = FileState.IMPORTED
@@ -91,7 +105,7 @@ def take_in(session: Session, root: Path, path: str, summary: ScanSummary) -> No
         if previous_sha256 != stored.sha256:
             _queue(session, row, stored.id, stored.size_bytes, row.model_id)
             summary.new_versions += 1
-    elif watched_moves.follow(session, root, row):
+    elif may_follow and watched_moves.follow(session, root, row):
         summary.renamed += 1
     else:
         is_first_read = previous_sha256 is None
@@ -127,6 +141,8 @@ def _take_in_new(
         row.note = f"Same content as “{known.file_name}”"
         # A later save of this file is then a new version of that model, not a new model.
         row.model_id = row.model_id or known.model_id
+        # An import of what was here before no longer finds its file at this path.
+        watched_moves.release_path(session, row.path, keep_stored_file_id=stored_file_id)
         return
 
     model_id = row.model_id
