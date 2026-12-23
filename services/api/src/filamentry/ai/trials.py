@@ -9,9 +9,10 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import APP, ActivityEvent, Actor
-from filamentry.ai import detection, detection_rules, frames, service
+from filamentry.activity.contracts import APP, ActivityEvent, ActivityOutcome, Actor
+from filamentry.ai import detection, detection_rules, frames, history_text, service
 from filamentry.ai.contracts import DetectionKind, ProviderKind, Sensitivity
+from filamentry.ai.history_text import Words
 from filamentry.ai.models import Trial, TrialFrame
 from filamentry.ai.providers.base import (
     AiError,
@@ -47,7 +48,6 @@ ROUND_S = 300
 
 def create(
     session: Session,
-    actor: Actor,
     name: str,
     interval_s: int,
     sensitivity: Sensitivity,
@@ -62,22 +62,40 @@ def create(
     )
     session.add(trial)
     session.flush()
-    _record(session, actor, trial, "created")
 
     return trial
 
 
-def _record(session: Session, actor: Actor, trial: Trial, verb: str) -> None:
+def _record(
+    session: Session,
+    actor: Actor,
+    trial: Trial,
+    action: str,
+    words: Words,
+    *,
+    outcome: ActivityOutcome = ActivityOutcome.SUCCEEDED,
+) -> None:
     activity.record(
         session,
         ActivityEvent(
             actor=actor,
-            action=f"detection.trial_{verb}",
+            action=action,
             target_type="ai_trial",
             target_id=trial.id,
-            summary=f"Detection trial “{trial.name}” {verb}",
+            target_label=trial.name,
+            sentence=words.sentence,
+            detail=words.detail,
+            outcome=outcome,
+            ai={"capability": "detection", "model": trial.model_version},
         ),
     )
+
+
+def fail(session: Session, trial: Trial, reason: str) -> None:
+    """It can be started again; what was checked is kept."""
+    trial.status = FAILED
+    words = history_text.trial_failed(reason)
+    _record(session, APP, trial, "detection.trial_failed", words, outcome=ActivityOutcome.FAILED)
 
 
 def get(session: Session, trial_id: UUID, *, lock: bool = False) -> Trial:
@@ -153,7 +171,9 @@ def start(session: Session, actor: Actor, trial_id: UUID) -> Trial:
     if trial.status in (QUEUED, FINISHED):
         return trial
 
-    if not frame_count(session, trial_id):
+    picture_count = frame_count(session, trial_id)
+
+    if not picture_count:
         raise InvalidInputError("Add frames before starting the trial.")
 
     # Refuses now, with the reason, when the model cannot be used at all.
@@ -167,7 +187,8 @@ def start(session: Session, actor: Actor, trial_id: UUID) -> Trial:
         dedupe_key=f"{JOB_KIND}:{trial.id}",
         max_attempts=MAX_ATTEMPTS,
     )
-    _record(session, actor, trial, "started")
+    words = history_text.trial_started(picture_count)
+    _record(session, actor, trial, "detection.trial_started", words)
 
     return trial
 
@@ -197,17 +218,20 @@ def delete(session: Session, actor: Actor, trial_id: UUID) -> None:
         frames.delete(path)
 
     session.delete(trial)
-    _record(session, actor, trial, "deleted")
+    _record(session, actor, trial, "detection.trial_deleted", history_text.trial_deleted())
 
 
-def _retry_later(job: JobContext, trial_id: UUID) -> None:
+def _retry_later(job: JobContext, trial_id: UUID, error: AiError) -> None:
     """On the last attempt the trial fails. It can be started again; checked frames are kept."""
     if job.attempt < MAX_ATTEMPTS:
         return
 
     with unit_of_work(job.session_factory) as session:
-        trial = session.get_one(Trial, trial_id, with_for_update=True)
-        trial.status = FAILED
+        trial = session.get(Trial, trial_id, with_for_update=True)
+
+        # Deleted, or already closed as an orphan.
+        if trial is not None and trial.status == QUEUED:
+            fail(session, trial, error.detail)
 
 
 def execute(job: JobContext, payload: dict[str, Any]) -> None:
@@ -226,8 +250,8 @@ def execute(job: JobContext, payload: dict[str, Any]) -> None:
             _note_provider(session, trial, provider)
         except ServiceUnavailableError as error:
             # Raising inside the transaction would take the new status back.
-            trial.status = FAILED
             unavailable = error.detail
+            fail(session, trial, unavailable)
 
         sensitivity = Sensitivity(trial.sensitivity)
         timeout_s = service.controls(session).run_timeout_s
@@ -257,15 +281,15 @@ def execute(job: JobContext, payload: dict[str, Any]) -> None:
                 timeouts_in_a_row = 0
             except InvalidReply, OSError:
                 findings = None
-            except TimedOut:
+            except TimedOut as error:
                 timeouts_in_a_row += 1
 
                 if timeouts_in_a_row >= MAX_TIMEOUTS_IN_A_ROW:
-                    _retry_later(job, trial_id)
+                    _retry_later(job, trial_id, error)
                     raise
-            except AiError:
+            except AiError as error:
                 # The model is away: try again later instead of counting every frame unchecked.
-                _retry_later(job, trial_id)
+                _retry_later(job, trial_id, error)
                 raise
 
         with unit_of_work(job.session_factory) as session:
@@ -307,4 +331,5 @@ def _finish(session: Session, trial_id: UUID) -> None:
     )
     trial.result = asdict(figures)
     trial.status = FINISHED
-    _record(session, APP, trial, "finished")
+    words = history_text.trial_finished(figures)
+    _record(session, APP, trial, "detection.trial_finished", words)

@@ -6,6 +6,8 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
+from filamentry.activity.contracts import LinkedItem
+
 
 class AlertCategory(StrEnum):
     VISUAL_FAILURE = "visual_failure"  # a possible problem seen by the camera; needs a look
@@ -80,6 +82,10 @@ class AlertSignal:
 
     ``observed_at`` is when the finding was made; ``started_at`` is when the problem began, if
     that was earlier (an outage begins with the last good reading).
+
+    ``about`` are the things the history finds it under, with their names of that moment: the print
+    (kind ``attempt``), its models and, for filament, the spool. With ``has_own_entry`` whoever
+    reports it writes the history entry about it, so this module doesn't.
     """
 
     finding_key: str
@@ -94,6 +100,8 @@ class AlertSignal:
     evidence: dict[str, Any] = field(default_factory=dict)
     simulated: bool = False
     started_at: datetime | None = None
+    about: tuple[LinkedItem, ...] = ()
+    has_own_entry: bool = False
 
 
 @dataclass(frozen=True)

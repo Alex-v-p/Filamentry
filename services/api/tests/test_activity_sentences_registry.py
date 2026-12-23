@@ -20,33 +20,6 @@ from tests.test_activity_sentences_source import (
 # Recorded with only a summary. THIS LIST ONLY GETS SHORTER: a module that gives an action its
 # sentence takes it out here, and nothing is ever added.
 WITHOUT_SENTENCE: dict[str, set[str]] = {
-    "ai": {
-        "ai.controls_changed",
-        "ai.proposal_accepted",
-        "ai.proposal_proposed",
-        "ai.proposal_rejected",
-        "ai.proposal_undone",
-        "ai.run_cancelled",
-        "ai.run_finished",
-        "ai.run_retried",
-        "detection.finding_raised",
-        "detection.trial_created",
-        "detection.trial_deleted",
-        "detection.trial_finished",
-        "detection.trial_started",
-    },
-    "alerts": {
-        "alert.answered",
-        "alert.closed",
-        "alert.marked_new",
-        "alert.opened",
-        "alert.reopened",
-        "alert.resolved",
-        "alert.seen",
-        "alert_kind.muted",
-        "alert_kind.unmuted",
-        "alerts.all_seen",
-    },
     "printer": {
         "attempt.contents_changed",
         "attempt.logged",
