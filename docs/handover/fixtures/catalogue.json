@@ -1,0 +1,147 @@
+[
+  {
+    "id": "sleeve",
+    "name": "Split Ethernet sleeve",
+    "collection": "Apartment",
+    "aliases": [
+      "wall pass-through",
+      "muurdoorvoer",
+      "network cable"
+    ],
+    "tags": [
+      "25 mm",
+      "two halves",
+      "PETG"
+    ],
+    "versions": [
+      {
+        "id": "a",
+        "note": "Lip did not sit flat",
+        "result": "poor fit",
+        "file": "models/sleeve-a.stl"
+      },
+      {
+        "id": "b",
+        "note": "Shorter collar",
+        "result": "fit confirmed",
+        "file": "models/sleeve-b.stl"
+      }
+    ],
+    "origin": "own design",
+    "source_url": null,
+    "asset": "models/sleeve-b.stl",
+    "ai_proposals": [
+      "cable management"
+    ],
+    "last_print": {
+      "version": "b",
+      "printer": "bench",
+      "outcome": "success",
+      "material": "PETG",
+      "grams": 12.7
+    }
+  },
+  {
+    "id": "rail",
+    "name": "NAS drive rail",
+    "collection": "Storage",
+    "tags": [
+      "PETG",
+      "fit test"
+    ],
+    "aliases": [
+      "disk sled"
+    ],
+    "versions": [
+      {
+        "id": "r1",
+        "result": "failed"
+      },
+      {
+        "id": "r2",
+        "result": "untested"
+      }
+    ],
+    "origin": "own design",
+    "source_url": null,
+    "asset": null,
+    "ai_proposals": [
+      "bracket"
+    ],
+    "last_print": {
+      "version": "r1",
+      "printer": "bench",
+      "outcome": "failed",
+      "material": "PETG",
+      "grams": 23.1
+    }
+  },
+  {
+    "id": "missing",
+    "name": "Fan guard",
+    "collection": "Storage",
+    "tags": [
+      "92 mm"
+    ],
+    "aliases": [
+      "grille"
+    ],
+    "versions": [
+      {
+        "id": "v1"
+      }
+    ],
+    "origin": "link only",
+    "source_url": "https://example.invalid/guard",
+    "license": "unknown",
+    "asset": null,
+    "ai_proposals": [],
+    "last_print": null
+  },
+  {
+    "id": "demo",
+    "name": "Two-piece sample",
+    "collection": "Parser tests",
+    "tags": [
+      "two plates"
+    ],
+    "aliases": [],
+    "versions": [
+      {
+        "id": "v1",
+        "file": "generated/unsliced.3mf"
+      },
+      {
+        "id": "v2",
+        "file": "generated/partial.3mf"
+      },
+      {
+        "id": "v3",
+        "file": "generated/estimated.3mf"
+      }
+    ],
+    "asset": "generated/estimated.3mf",
+    "origin": "generated",
+    "ai_proposals": [
+      "pyramid"
+    ],
+    "last_print": null
+  },
+  {
+    "id": "other",
+    "name": "Two-piece sample",
+    "collection": "Incoming",
+    "tags": [],
+    "aliases": [],
+    "versions": [
+      {
+        "id": "import1",
+        "file": "generated/estimated.3mf"
+      }
+    ],
+    "asset": "generated/estimated.3mf",
+    "origin": "duplicate reference",
+    "last_print": null,
+    "ai_proposals": []
+  }
+]
