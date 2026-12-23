@@ -1,0 +1,172 @@
+"""The parsing job: read a stored file in isolation, then file what it holds."""
+
+import logging
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import APP, ActivityEvent, ActivityOutcome
+from filamentry.core.clock import utc_now
+from filamentry.core.database import unit_of_work
+from filamentry.core.jobs import Job, JobCancelled, JobContext, JobReleased, JobStatus, enqueue
+from filamentry.core.settings import get_settings
+from filamentry.imports import attaching, filing
+from filamentry.imports.contracts import ImportStatus, ImportTargetKind
+from filamentry.imports.models import ImportRecord
+from filamentry.imports.parsing import reader
+from filamentry.imports.parsing.types import ParsedFile, ParseLimits, ParseRefused
+from filamentry.library import service as library
+from filamentry.library.contracts import DerivativeKind
+
+logger = logging.getLogger(__name__)
+
+PARSE_JOB = "imports.parse"
+# A file that crashes the worker twice is given up on.
+MAX_ATTEMPTS = 2
+UNREADABLE = "Couldn't read this file. It is stored unchanged."
+
+
+def queue_parsing(session: Session, record: ImportRecord) -> None:
+    record.status = ImportStatus.QUEUED
+    record.reason = None
+    record.reason_code = None
+    record.finished_at = None
+    record.job_id = enqueue(
+        session, PARSE_JOB, {"record_id": str(record.id)}, max_attempts=MAX_ATTEMPTS
+    )
+
+
+def parse_job(context: JobContext, payload: dict[str, Any]) -> None:
+    record_id = UUID(payload["record_id"])
+
+    try:
+        _parse_and_file(context, record_id)
+    except JobCancelled, JobReleased:
+        # The worker ends the run in the right state; this is not a failure of the file.
+        raise
+    except ParseRefused as refusal:
+        _fail(context.session_factory, record_id, refusal.code, refusal.message)
+    except Exception:
+        if context.attempt < MAX_ATTEMPTS:
+            raise
+
+        logger.exception("Import %s could not be read", record_id)
+        _fail(context.session_factory, record_id, "unreadable", UNREADABLE)
+
+
+def _parse_and_file(context: JobContext, record_id: UUID) -> None:
+    with unit_of_work(context.session_factory) as session:
+        record = session.get(ImportRecord, record_id, with_for_update=True)
+
+        # A second delivery of a finished job changes nothing.
+        if record is None or record.status not in (ImportStatus.QUEUED, ImportStatus.PARSING):
+            return
+
+        record.status = ImportStatus.PARSING
+        path = library.stored_file_path(session, record.stored_file_id)
+        file_name = record.file_name
+        folder = f"imports/{record.stored_file_id}"
+
+    output_dir = get_settings().derived_dir / folder
+    output_dir.mkdir(parents=True, exist_ok=True)
+    limits = ParseLimits(max_file_bytes=get_settings().max_upload_bytes)
+    parsed = reader.read_file(path, file_name, output_dir, limits)
+    context.checkpoint()
+
+    with unit_of_work(context.session_factory) as session:
+        record = session.get(ImportRecord, record_id, with_for_update=True)
+
+        if record is None or record.status != ImportStatus.PARSING:
+            return
+
+        record.found = parsed.model_dump(mode="json")
+        _record_derivatives(session, record.stored_file_id, parsed, folder)
+        filing.file_parsed(session, record, parsed)
+        record.finished_at = utc_now()
+        attaching.finish_record(session, record)
+
+
+def _record_derivatives(
+    session: Session, stored_file_id: UUID, parsed: ParsedFile, folder: str
+) -> None:
+    if parsed.preview_file:
+        library.record_derivative(
+            session,
+            stored_file_id,
+            DerivativeKind.PREVIEW_MESH,
+            f"{folder}/{parsed.preview_file}",
+            "model/gltf-binary",
+            {"simplified": parsed.preview_simplified},
+        )
+
+    if parsed.thumbnail_file:
+        library.record_derivative(
+            session,
+            stored_file_id,
+            DerivativeKind.THUMBNAIL,
+            f"{folder}/{parsed.thumbnail_file}",
+            "image/webp",
+        )
+
+
+def _fail(factory: sessionmaker[Session], record_id: UUID, code: str, message: str) -> None:
+    with unit_of_work(factory) as session:
+        record = session.get(ImportRecord, record_id, with_for_update=True)
+
+        if record is None or record.status not in (ImportStatus.QUEUED, ImportStatus.PARSING):
+            return
+
+        fail_record(session, record, code, message)
+
+
+def fail_record(session: Session, record: ImportRecord, code: str, message: str) -> None:
+    """The file stays in the library, marked as not read, so nothing handed in gets lost."""
+    record.status = ImportStatus.FAILED
+    record.reason_code = code
+    record.reason = message
+    record.finished_at = utc_now()
+
+    if record.target_kind == ImportTargetKind.REVISION and record.target_revision_id:
+        ref = attaching.revision_ref(session, record.target_revision_id)
+        attaching.attach_reference(session, record, ref.model_id, record.target_revision_id)
+    elif model_id := record.model_id or record.target_model_id:
+        attaching.attach_reference(session, record, model_id, None)
+    else:
+        attaching.attach_to_new_model(session, record, None)
+
+    library.record_parse_problem(session, record.stored_file_id, message)
+    attaching.attach_waiting(session, record.batch_id, record.model_id)  # type: ignore[arg-type]
+    activity.record(
+        session,
+        ActivityEvent(
+            actor=APP,
+            action="import.failed",
+            target_type="model",
+            target_id=record.model_id,
+            target_label=record.file_name,
+            outcome=ActivityOutcome.FAILED,
+            summary=f"Could not read “{record.file_name}”: {message}",
+        ),
+    )
+
+
+def fail_abandoned(factory: sessionmaker[Session]) -> None:
+    """Records whose job ended without saying so, for example because the worker was killed."""
+    active = (JobStatus.QUEUED, JobStatus.RUNNING)
+
+    with unit_of_work(factory) as session:
+        stuck = session.scalars(
+            select(ImportRecord)
+            .join(Job, Job.id == ImportRecord.job_id)
+            .where(
+                ImportRecord.status.in_([ImportStatus.QUEUED, ImportStatus.PARSING]),
+                Job.status.not_in(active),
+            )
+            .with_for_update(of=ImportRecord, skip_locked=True)
+        )
+
+        for record in list(stuck):
+            fail_record(session, record, "unreadable", UNREADABLE)

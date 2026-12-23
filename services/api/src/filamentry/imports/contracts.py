@@ -8,6 +8,31 @@ from uuid import UUID
 from filamentry.core.signals import Provenance
 
 
+class ImportStatus(StrEnum):
+    QUEUED = "queued"
+    PARSING = "parsing"
+    DONE = "done"  # read; a question may still wait for the owner
+    FAILED = "failed"
+    DUPLICATE = "duplicate"  # the same bytes are known: keep as another reference, or cancel
+    CANCELLED = "cancelled"
+
+
+class ImportTargetKind(StrEnum):
+    NEW_MODEL = "new_model"
+    MODEL = "model"
+    REVISION = "revision"
+
+
+@dataclass(frozen=True)
+class ImportTarget:
+    """Where the owner wants an uploaded file to go."""
+
+    kind: ImportTargetKind = ImportTargetKind.NEW_MODEL
+    model_id: UUID | None = None
+    revision_id: UUID | None = None
+    new_model_name: str | None = None
+
+
 class PlateReadiness(StrEnum):
     """Different states on purpose: a saved model, a usable estimate and a real slice."""
 
@@ -111,3 +136,35 @@ class PlateSearchResult:
 
     matching: tuple[PlateRequirement, ...]
     missing_estimate: tuple[PlateRequirement, ...]
+
+
+@dataclass(frozen=True)
+class NewPlate:
+    """A plate entered by hand, with its estimate. No file is needed.
+
+    ``source_key`` makes the creation repeatable: the same key returns the same plate.
+    """
+
+    model_id: UUID
+    name: str
+    contents: tuple[PlateContent, ...]
+    channels: tuple[ChannelRequirement, ...] = ()
+    total_grams: Decimal | None = None
+    duration_s: int | None = None
+    slicer_plate_id: str | None = None  # None: numbered after the model's other plates
+    provenance: Provenance = Provenance.MANUAL
+    source_key: str | None = None
+
+
+@dataclass(frozen=True)
+class KnownTotals:
+    """A total over several plates. Unknown parts are counted, never added as zero."""
+
+    known_grams: Decimal
+    plates_without_grams: int
+    known_duration_s: int
+    plates_without_duration: int
+
+    @property
+    def complete(self) -> bool:
+        return self.plates_without_grams == 0 and self.plates_without_duration == 0

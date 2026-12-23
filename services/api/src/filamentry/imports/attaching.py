@@ -1,0 +1,386 @@
+"""Storing what a read file holds under a model: reference, project, objects, plates and slices."""
+
+from collections.abc import Mapping
+from enum import StrEnum
+from uuid import UUID
+
+from sqlalchemy import or_, select, update
+from sqlalchemy.orm import Session
+
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import APP, ActivityEvent, Actor
+from filamentry.core.errors import NotFoundError
+from filamentry.core.signals import Provenance
+from filamentry.imports import parts, plates
+from filamentry.imports.contracts import ImportStatus, PlateContent
+from filamentry.imports.linking import LinkRules, Links, link_groups
+from filamentry.imports.models import (
+    ImportRecord,
+    Plate,
+    ProjectObject,
+    SlicerProject,
+    WatchedFile,
+)
+from filamentry.imports.objects import (
+    file_objects,
+    object_rows,
+    objects_on_plate,
+    refresh_plate,
+    store_objects,
+)
+from filamentry.imports.parsing.types import ParsedFile
+from filamentry.imports.tags import suggest_tags
+from filamentry.imports.values import file_stem
+from filamentry.library import service as library
+from filamentry.library.contracts import (
+    FileRole,
+    GeometryFacts,
+    NewModel,
+    NewModelFile,
+    RevisionRef,
+)
+
+
+class QuestionKind(StrEnum):
+    BELONGS_TO = "belongs_to"  # which project or model is this file from?
+    NEW_REVISION = "new_revision"  # the shape differs: what is it?
+    PARTS = "parts"  # which parts do these objects make?
+
+
+def revision_ref(session: Session, revision_id: UUID) -> RevisionRef:
+    ref = library.revision_refs(session, [revision_id]).get(revision_id)
+
+    if ref is None:
+        raise NotFoundError("This revision does not exist.")
+
+    return ref
+
+
+def attach(
+    session: Session,
+    record: ImportRecord,
+    parsed: ParsedFile,
+    model_id: UUID,
+    *,
+    project: SlicerProject | None = None,
+    plate: Plate | None = None,
+    rules: LinkRules | None = None,
+    actor: Actor = APP,
+) -> SlicerProject:
+    """Stores what the file holds under this model, in ``project`` when it re-slices one.
+
+    ``plate`` is the plate a plain G-code file was matched to, whatever number it claims.
+    """
+    rules = rules or LinkRules(revision_id=record.target_revision_id)
+    seen = file_objects(parsed, record.file_name)
+    project_id = project.id if project else None
+    groups = parts.match_existing(session, model_id, parts.group_objects(seen), project_id)
+    project_revision_id = project.revision_id if project else None
+    links = link_groups(session, actor, model_id, groups, rules, project_revision_id)
+
+    if project is not None and parsed.geometry is None:
+        _keep_links(session, project.id, rules, links)
+
+    revision_id = _file_revision(session, model_id, project, rules, links)
+
+    model_file_id = attach_reference(session, record, model_id, revision_id, actor)
+    _record_geometry(session, record, parsed)
+
+    if project is None:
+        project = _new_project(session, record, parsed, model_id, revision_id, model_file_id)
+    else:
+        project.revision_id = _moved(session, project.revision_id, rules)
+
+        if parsed.geometry is not None:
+            project.fingerprint = parsed.geometry.fingerprint
+
+    record.project_id = project.id
+    rows = store_objects(session, project.id, seen, links.revision_of_key)
+    _store_plates(session, record, parsed, project, rows, rules, model_file_id, plate)
+
+    if not links.complete:
+        record.question = {
+            "kind": QuestionKind.PARTS,
+            "model_id": str(model_id),
+            "parts": parts.proposal(groups),
+        }
+
+    _note_parts_not_in_file(session, record, parsed, model_id, groups)
+    suggest_tags(session, model_id, parsed.geometry)
+
+    return project
+
+
+def _keep_links(session: Session, project_id: UUID, rules: LinkRules, links: Links) -> None:
+    """A file without meshes says nothing about shapes, so it moves no object to a revision."""
+    if rules.revision_id is not None or rules.new_revisions:
+        return
+
+    for key, row in object_rows(session, project_id).items():
+        if row.revision_id is not None and key in links.revision_of_key:
+            links.revision_of_key[key] = row.revision_id
+
+
+def _moved(session: Session, revision_id: UUID | None, rules: LinkRules) -> UUID | None:
+    """The revision that replaces this one, or the same one."""
+    if revision_id is None:
+        return None
+
+    part_id = revision_ref(session, revision_id).part_id
+
+    return rules.new_revisions.get(part_id, revision_id)
+
+
+def _file_revision(
+    session: Session,
+    model_id: UUID,
+    project: SlicerProject | None,
+    rules: LinkRules,
+    links: Links,
+) -> UUID | None:
+    """The revision the file as a whole belongs to; None when it covers several parts."""
+    if rules.revision_id is not None:
+        return rules.revision_id
+
+    if len(library.parts_of(session, model_id)) != 1 or not links.complete:
+        return None
+
+    linked = set(links.revision_of_key.values())
+
+    if len(linked) == 1:
+        return linked.pop()
+
+    if rules.new_revisions:
+        return next(iter(rules.new_revisions.values()))
+
+    if project is not None:
+        return project.revision_id
+
+    return parts.single_part_revision(session, APP, model_id)
+
+
+def _note_parts_not_in_file(
+    session: Session,
+    record: ImportRecord,
+    parsed: ParsedFile,
+    model_id: UUID,
+    groups: list[parts.ObjectGroup],
+) -> None:
+    """A difference worth showing for a later import. It removes nothing."""
+    if parsed.geometry is None or not groups or record.target_revision_id is not None:
+        return
+
+    found = {group.existing_part_id for group in groups}
+    absent = [
+        str(part.part_id)
+        for part in library.parts_of(session, model_id)
+        if part.name and part.part_id not in found
+    ]
+    # A first import adds nothing to compare with: none of its parts exist yet.
+    record.parts_not_in_file = absent if found - {None} else None
+
+
+def _new_project(
+    session: Session,
+    record: ImportRecord,
+    parsed: ParsedFile,
+    model_id: UUID,
+    revision_id: UUID | None,
+    model_file_id: UUID,
+) -> SlicerProject:
+    project = SlicerProject(
+        model_id=model_id,
+        revision_id=revision_id,
+        model_file_id=model_file_id,
+        stored_file_id=record.stored_file_id,
+        display_name=record.file_name,
+        fingerprint=parsed.geometry.fingerprint if parsed.geometry else None,
+        printer_model=parsed.printer_model,
+        nozzle_mm=parsed.nozzle_mm,
+        bed_type=parsed.bed_type,
+        layer_height_mm=parsed.layer_height_mm,
+        authoring_tool=parsed.authoring_tool,
+    )
+    session.add(project)
+    session.flush()
+
+    return project
+
+
+def _store_plates(
+    session: Session,
+    record: ImportRecord,
+    parsed: ParsedFile,
+    project: SlicerProject,
+    rows: Mapping[str, ProjectObject],
+    rules: LinkRules,
+    model_file_id: UUID,
+    chosen: Plate | None,
+) -> None:
+    for parsed_plate in parsed.plates:
+        if chosen is None:
+            plate = plates.find_or_create_plate(session, project, parsed_plate)
+        else:
+            plate = chosen
+            # A plate entered by hand gets a project once a file backs it.
+            plate.project_id = plate.project_id or project.id
+
+        # "Not in this file": such a plate keeps its objects, contents and estimate.
+        if parsed.geometry is None and plates.is_only_listed(parsed_plate):
+            continue
+
+        # A plate the export only lists keeps the objects and contents it had.
+        if on_plate := objects_on_plate(parsed_plate):
+            plate.objects = on_plate
+
+        if not refresh_plate(session, plate, rows):
+            _set_contents_without_objects(session, plate.id, rules)
+
+        plates.apply_slice_data(
+            session,
+            parsed,
+            parsed_plate,
+            plate,
+            model_file_id=model_file_id,
+            stored_file_id=record.stored_file_id,
+        )
+
+
+def _set_contents_without_objects(session: Session, plate_id: UUID, rules: LinkRules) -> None:
+    """For plates whose objects say nothing: the upload target or a new revision still can."""
+    current = plates.contents_of(session, plate_id)
+
+    # ASSUMPTION(plate-copies): a slice added to one revision, without object names, prints one
+    # copy of it.
+    if not current and rules.revision_id is not None:
+        plates.set_contents(session, plate_id, [PlateContent(rules.revision_id, 1)])
+        return
+
+    if not current or not rules.new_revisions:
+        return
+
+    refs = library.revision_refs(session, [content.revision_id for content in current])
+    replaced = [
+        PlateContent(
+            rules.new_revisions.get(refs[content.revision_id].part_id, content.revision_id),
+            content.copies,
+            content.channels,
+        )
+        for content in current
+    ]
+    plates.set_contents(session, plate_id, replaced)
+
+
+def attach_to_new_model(
+    session: Session, record: ImportRecord, parsed: ParsedFile | None, actor: Actor = APP
+) -> None:
+    title = parsed.metadata.get("title") if parsed else None
+    created = library.create_model(
+        session,
+        actor,
+        NewModel(name=record.new_model_name or title or file_stem(record.file_name)),
+    )
+    record.model_id = created.model_id
+
+    if parsed is None:
+        attach_reference(session, record, created.model_id, None, actor)
+    else:
+        attach(session, record, parsed, created.model_id, actor=actor)
+
+
+def attach_reference(
+    session: Session,
+    record: ImportRecord,
+    model_id: UUID,
+    revision_id: UUID | None,
+    actor: Actor = APP,
+) -> UUID:
+    """The record's own library reference to the bytes, made once."""
+    record.model_id = model_id
+
+    if record.model_file_id is None:
+        record.revision_id = revision_id
+        record.model_file_id = library.attach_file(
+            session,
+            actor,
+            NewModelFile(
+                model_id=model_id,
+                revision_id=revision_id,
+                stored_file_id=record.stored_file_id,
+                display_name=record.file_name,
+                role=FileRole(record.role),
+                watched_path=record.watched_path,
+            ),
+        )
+        _remember_watched(session, record)
+
+    return record.model_file_id
+
+
+def _remember_watched(session: Session, record: ImportRecord) -> None:
+    if record.watched_path is not None:
+        session.execute(
+            update(WatchedFile)
+            .where(WatchedFile.path == record.watched_path)
+            .values(model_id=record.model_id, model_file_id=record.model_file_id)
+        )
+
+
+def finish_record(session: Session, record: ImportRecord, actor: Actor = APP) -> None:
+    """Marks a record read, attaches what was waiting for its model and records history."""
+    record.status = ImportStatus.DONE
+
+    if record.model_id is None:
+        return
+
+    attach_waiting(session, record.batch_id, record.model_id, actor)
+    activity.record(
+        session,
+        ActivityEvent(
+            actor=actor,
+            action="file.imported",
+            target_type="model",
+            target_id=record.model_id,
+            target_label=record.file_name,
+            summary=f"Imported “{record.file_name}”",
+            source=Provenance.SLICER if record.role == FileRole.MODEL else None,
+            dedupe_key=f"imports:imported:{record.id}",
+        ),
+    )
+
+
+def attach_waiting(session: Session, batch_id: UUID, model_id: UUID, actor: Actor = APP) -> None:
+    """Images and notes dropped together with a model file join it once its model exists."""
+    waiting = session.scalars(
+        select(ImportRecord).where(
+            ImportRecord.batch_id == batch_id,
+            ImportRecord.status == ImportStatus.QUEUED,
+            ImportRecord.role != FileRole.MODEL,
+            or_(ImportRecord.model_id.is_(None), ImportRecord.model_id == model_id),
+        )
+    )
+
+    for record in list(waiting):
+        attach_reference(session, record, model_id, record.target_revision_id, actor)
+        finish_record(session, record, actor)
+
+
+def _record_geometry(session: Session, record: ImportRecord, parsed: ParsedFile) -> None:
+    geometry = parsed.geometry
+
+    if geometry is None:
+        return
+
+    library.record_geometry(
+        session,
+        record.stored_file_id,
+        GeometryFacts(
+            size_x=geometry.size_x,
+            size_y=geometry.size_y,
+            size_z=geometry.size_z,
+            unit=geometry.unit,
+            unit_provenance=Provenance.SLICER if geometry.unit else None,
+            triangle_count=geometry.triangle_count,
+            component_count=len(geometry.component_names) or None,
+        ),
+    )
