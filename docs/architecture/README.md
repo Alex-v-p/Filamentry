@@ -81,7 +81,7 @@ The library learns about prints because `printer` reports them (`library.service
 | History | `activity.service.record(session, ActivityEvent(...))` in the same transaction. Actions are named `<thing>.<past tense>` (`spool.weighed`); `changes` is `{field: {from, to}}` | `activity/contracts.py` |
 | Correlation | One UUID per logical task, in `X-Correlation-Id`, jobs, history and logs | `core/correlation.py` |
 | Two devices | Editable records use `VersionMixin`; an edit sends the `version` it read, and `check_version` answers 409 `changed_elsewhere` | `core/database.py` |
-| Jobs | At least once, with a lease, retries, cancellation and independent lanes (default, parsing, ask, detection, background). A handler is safe to run twice, uses short transactions and calls `checkpoint()` in long work | `core/jobs.py` |
+| Jobs | At least once, with a lease, retries, cancellation and independent lanes (default, parsing, ask, detection, background). A handler is safe to run twice, uses short transactions and calls `checkpoint()` in long work. A `dedupe_key` merges requests while a job waits; a request during its run is done afterwards | `core/jobs.py` |
 | Lists | `Page`: items, total, limit, offset | `core/pagination.py` |
 
 ## Plans, prints and filament

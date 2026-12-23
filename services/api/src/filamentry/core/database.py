@@ -22,7 +22,7 @@ from sqlalchemy.orm import (
 from sqlalchemy.types import TypeDecorator
 
 from filamentry.core.clock import utc_now
-from filamentry.core.errors import ConflictError
+from filamentry.core.errors import ChangedElsewhereError
 from filamentry.core.ids import new_id
 from filamentry.core.quantities import GRAM_DIGITS, GRAM_PLACES
 from filamentry.core.settings import get_settings
@@ -90,11 +90,7 @@ class VersionMixin:
 
     def check_version(self, version_read: int) -> None:
         if version_read != self.version:
-            raise ConflictError(
-                "This was changed on another device in the meantime. Reload and try again.",
-                code="changed_elsewhere",
-                context={"current_version": self.version},
-            )
+            raise ChangedElsewhereError(self.version)
 
 
 @lru_cache

@@ -3,6 +3,7 @@
 import hashlib
 import os
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
@@ -11,6 +12,7 @@ from filamentry.core.errors import InvalidInputError, PayloadTooLargeError
 from filamentry.core.settings import get_settings
 
 CHUNK_BYTES = 1024 * 1024
+INCOMING_PREFIX = ".incoming-"
 
 
 @dataclass(frozen=True)
@@ -26,6 +28,30 @@ def original_path(sha256: str) -> Path:
     return get_settings().originals_dir / sha256[:2] / sha256
 
 
+def _sync_folder(folder: Path) -> None:
+    descriptor = os.open(folder, os.O_RDONLY)
+
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def remove_abandoned_uploads(older_than_s: float = 24 * 3600) -> int:
+    """Deletes half-written uploads that a killed process left behind."""
+    limit = time.time() - older_than_s
+    abandoned = [
+        path
+        for path in get_settings().originals_dir.glob(f"{INCOMING_PREFIX}*")
+        if path.stat().st_mtime < limit
+    ]
+
+    for path in abandoned:
+        path.unlink(missing_ok=True)
+
+    return len(abandoned)
+
+
 def store_original(stream: BinaryIO, max_bytes: int | None = None) -> StoredBytes:
     """Copies the stream into the originals tree. Identical bytes are kept once.
 
@@ -38,7 +64,7 @@ def store_original(stream: BinaryIO, max_bytes: int | None = None) -> StoredByte
     digest = hashlib.sha256()
     size = 0
 
-    with tempfile.NamedTemporaryFile(dir=root, prefix=".incoming-", delete=False) as target:
+    with tempfile.NamedTemporaryFile(dir=root, prefix=INCOMING_PREFIX, delete=False) as target:
         temporary = Path(target.name)
 
         try:
@@ -65,6 +91,9 @@ def store_original(stream: BinaryIO, max_bytes: int | None = None) -> StoredByte
                 destination.parent.mkdir(exist_ok=True)
                 temporary.chmod(0o440)
                 temporary.replace(destination)
+                # Without this a power loss can undo the rename after the database committed.
+                _sync_folder(destination.parent)
+                _sync_folder(root)
         finally:
             temporary.unlink(missing_ok=True)
 

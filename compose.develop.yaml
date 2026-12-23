@@ -2,6 +2,8 @@
 x-api-develop: &api-develop
   build:
     target: development
+  # The production user, so both kinds of stack can read each other's volumes.
+  user: '10001:10001'
   environment:
     FILAMENTRY_ENVIRONMENT: development
 

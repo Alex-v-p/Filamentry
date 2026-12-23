@@ -3,8 +3,9 @@
 	admin off
 	auto_https off
 	servers {
-		# Trust only private proxies (your HTTPS proxy) for the client address.
-		trusted_proxies static private_ranges
+		# Only your own HTTPS proxy may say who the client is; anyone else could invent an address.
+		trusted_proxies static {$FILAMENTRY_TRUSTED_PROXY:127.0.0.1/32}
+		trusted_proxies_strict
 	}
 }
 

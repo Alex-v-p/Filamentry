@@ -1,5 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm.exc import StaleDataError
 
 from filamentry.core.settings import get_settings
 from filamentry.main import create_app
@@ -38,3 +39,36 @@ def test_a_client_cannot_write_text_into_the_correlation_id() -> None:
 @pytest.mark.postgres
 def test_ready_checks_the_database(client: TestClient) -> None:
     assert client.get("/health/ready").json() == {"status": "ok"}
+
+
+def test_an_unexpected_error_can_be_traced() -> None:
+    app = create_app()
+
+    @app.get("/broken")
+    def broken() -> None:
+        raise RuntimeError("secret detail")
+
+    response = TestClient(app, raise_server_exceptions=False).get("/broken")
+
+    assert response.status_code == 500
+    assert response.json()["correlation_id"] == response.headers["x-correlation-id"]
+    assert "secret detail" not in response.text
+
+
+def test_simultaneous_edits_are_a_conflict() -> None:
+    app = create_app()
+
+    @app.get("/raced")
+    def raced() -> None:
+        raise StaleDataError
+
+    response = TestClient(app).get("/raced")
+
+    assert (response.status_code, response.json()["code"]) == (409, "changed_elsewhere")
+
+
+def test_an_empty_setting_is_not_a_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FILAMENTRY_AUTH_SETUP_TOKEN", "")
+    get_settings.cache_clear()
+
+    assert get_settings().auth_setup_token is None

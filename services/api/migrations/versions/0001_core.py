@@ -80,11 +80,11 @@ def upgrade() -> None:
     )
     op.create_index("ix_jobs_claim", "jobs", ["status", "run_after"], unique=False)
     op.create_index(
-        "uq_jobs_active_dedupe_key",
+        "uq_jobs_waiting_dedupe_key",
         "jobs",
         ["dedupe_key"],
         unique=True,
-        postgresql_where=sa.text("status IN ('queued', 'running')"),
+        postgresql_where=sa.text("status = 'queued'"),
     )
 
 

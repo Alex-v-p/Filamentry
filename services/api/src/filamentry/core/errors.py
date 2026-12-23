@@ -8,9 +8,10 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlalchemy.orm.exc import StaleDataError
 from starlette.exceptions import HTTPException
 
-from filamentry.core.correlation import current_correlation_id
+from filamentry.core.correlation import HEADER, SCOPE_KEY, correlation, current_correlation_id
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +68,16 @@ class ConflictError(DomainError):
     status = 409
     code = "conflict"
     title = "This conflicts with the current state"
+
+
+class ChangedElsewhereError(ConflictError):
+    code = "changed_elsewhere"
+
+    def __init__(self, current_version: int | None = None) -> None:
+        super().__init__(
+            "This was changed on another device in the meantime. Reload and try again.",
+            context={"current_version": current_version},
+        )
 
 
 class InvalidInputError(DomainError):
@@ -177,8 +188,15 @@ async def _handle_http_exception(_: Request, error: Exception) -> JSONResponse:
     )
 
 
-async def _handle_unexpected_error(_: Request, error: Exception) -> JSONResponse:
-    logger.error("Unhandled error", exc_info=error)
+async def _handle_simultaneous_edit(request: Request, _: Exception) -> JSONResponse:
+    """Two edits of one version at the same moment: the later one loses, like any stale edit."""
+    return await _handle_domain_error(request, ChangedElsewhereError())
+
+
+async def _handle_unexpected_error(request: Request, error: Exception) -> JSONResponse:
+    # Starlette calls this outside the correlation middleware, so the ID is set again here.
+    with correlation(request.scope.get(SCOPE_KEY)) as correlation_id:
+        logger.error("Unhandled error", exc_info=error)
 
     return problem_response(
         Problem(
@@ -186,8 +204,9 @@ async def _handle_unexpected_error(_: Request, error: Exception) -> JSONResponse
             status=500,
             code="internal_error",
             detail="The app hit an unexpected problem. Nothing was changed.",
-            correlation_id=current_correlation_id(),
-        )
+            correlation_id=correlation_id,
+        ),
+        headers={HEADER: correlation_id},
     )
 
 
@@ -195,4 +214,5 @@ def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(DomainError, _handle_domain_error)
     app.add_exception_handler(RequestValidationError, _handle_validation_error)
     app.add_exception_handler(HTTPException, _handle_http_exception)
+    app.add_exception_handler(StaleDataError, _handle_simultaneous_edit)
     app.add_exception_handler(Exception, _handle_unexpected_error)

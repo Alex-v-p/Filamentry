@@ -10,6 +10,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from filamentry.core.ids import new_id
 
 HEADER = "x-correlation-id"
+SCOPE_KEY = "filamentry.correlation_id"
 
 _correlation_id: ContextVar[str | None] = ContextVar("correlation_id", default=None)
 
@@ -51,6 +52,8 @@ class CorrelationMiddleware:
             return
 
         with correlation(_parse(dict(scope["headers"]).get(HEADER.encode()))) as value:
+            # The handler for unexpected errors runs outside this block and reads it from here.
+            scope[SCOPE_KEY] = value
 
             async def send_with_header(message: Message) -> None:
                 if message["type"] == "http.response.start":

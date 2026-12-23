@@ -9,7 +9,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="FILAMENTRY_", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="FILAMENTRY_",
+        extra="ignore",
+        # Compose passes an unset value as "": that means "not set", never an empty secret.
+        env_ignore_empty=True,
+    )
 
     # Runtime
     environment: Literal["development", "production", "test"] = "production"

@@ -45,6 +45,9 @@ services:
       target: production
     environment:
       FILAMENTRY_PROXY_MAX_BODY: ${FILAMENTRY_PROXY_MAX_BODY:-1200MB}
+      FILAMENTRY_TRUSTED_PROXY: ${FILAMENTRY_TRUSTED_PROXY:-127.0.0.1/32}
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
     depends_on:
       api:
         condition: service_healthy
@@ -85,8 +88,8 @@ services:
       test:
         - CMD
         - python
-        - -c
-        - "import os, time; assert time.time() - os.stat('/tmp/filamentry-worker-heartbeat').st_mtime < 900"
+        - -m
+        - filamentry.heartbeat
       interval: 15s
       timeout: 5s
       retries: 8
@@ -106,6 +109,7 @@ services:
 
   postgres:
     image: postgres:18.7-trixie
+    security_opt: ['no-new-privileges:true']
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
@@ -129,6 +133,8 @@ services:
     build:
       context: .
       dockerfile: tools/mock-printer/Dockerfile
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
     healthcheck:
       test:
         - CMD

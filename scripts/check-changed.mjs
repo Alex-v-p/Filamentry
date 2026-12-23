@@ -24,7 +24,7 @@
 //
 // At most 2 runs work at the same time on one machine (CHECK_SLOTS changes it); others wait.
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
@@ -535,7 +535,6 @@ function waitForSlot() {
 
       if (claimSlot(slot)) {
         process.on('exit', () => rmSync(slot, { recursive: true, force: true }))
-        for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(130))
         return
       }
     }
@@ -551,10 +550,8 @@ function claimSlot(slot) {
     mkdirSync(slot)
   } catch (error) {
     if (error.code !== 'EEXIST') throw error
-    if (isOwnerAlive(slot)) return false
+    if (!isOwnerAlive(slot)) freeStaleSlot(slot)
 
-    // The run that held this slot was killed: free it, and let the next round claim it.
-    rmSync(slot, { recursive: true, force: true })
     return false
   }
 
@@ -562,13 +559,45 @@ function claimSlot(slot) {
   return true
 }
 
+/**
+ * The run that held this slot was killed. Renaming is atomic, so only one waiting run moves it
+ * away; when that turns out to be a live claim made a moment earlier, it is put back.
+ */
+function freeStaleSlot(slot) {
+  const removed = `${slot}.stale-${process.pid}`
+
+  try {
+    renameSync(slot, removed)
+  } catch {
+    return
+  }
+
+  if (isOwnerAlive(removed)) {
+    try {
+      renameSync(removed, slot)
+      return
+    } catch {
+      // Somebody claimed the free name in between: two runs overlap once, which is harmless.
+    }
+  }
+
+  rmSync(removed, { recursive: true, force: true })
+}
+
+const CLAIM_GRACE_MS = 5000
+
 function isOwnerAlive(slot) {
   try {
     process.kill(Number(readFileSync(join(slot, 'pid'), 'utf8')), 0)
     return true
   } catch (error) {
-    // No pid file yet means the claim is a moment old; ESRCH means the owner is gone.
-    return error.code !== 'ESRCH'
+    if (error.code === 'ESRCH') return false
+    if (error.code !== 'ENOENT') return true
+
+    // No pid file: the claim is a moment old, or its run was killed before writing it.
+    const createdAt = statSync(slot, { throwIfNoEntry: false })?.mtimeMs
+
+    return createdAt === undefined || Date.now() - createdAt < CLAIM_GRACE_MS
   }
 }
 

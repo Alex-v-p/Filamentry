@@ -1,4 +1,5 @@
 import io
+import os
 
 import pytest
 
@@ -38,3 +39,14 @@ def test_only_a_digest_names_an_original(digest: str) -> None:
 def test_derived_paths_stay_in_their_folder() -> None:
     with pytest.raises(ValueError, match="leaves"):
         storage.derived_path("../originals/x")
+
+
+def test_only_old_unfinished_uploads_are_removed() -> None:
+    stored = storage.store_original(io.BytesIO(b"kept"))
+    originals = get_settings().originals_dir
+    (originals / ".incoming-old").touch()
+    (originals / ".incoming-new").touch()
+    os.utime(originals / ".incoming-old", (0, 0))
+
+    assert storage.remove_abandoned_uploads() == 1
+    assert sorted(_stored_files()) == sorted([".incoming-new", stored.sha256])

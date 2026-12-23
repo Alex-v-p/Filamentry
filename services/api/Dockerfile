@@ -34,4 +34,5 @@ COPY services/api ./
 RUN uv sync --locked --no-dev --no-editable
 USER filamentry
 EXPOSE 8000
-CMD ["uvicorn", "filamentry.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "10"]
+# Only the web proxy can reach this port, and it replaces X-Forwarded-For sent by clients.
+CMD ["uvicorn", "filamentry.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*", "--timeout-graceful-shutdown", "10"]

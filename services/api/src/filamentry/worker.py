@@ -4,11 +4,11 @@ import hashlib
 import logging
 import signal
 import threading
-from pathlib import Path
 
 from sqlalchemy import Connection, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from filamentry import heartbeat
 from filamentry.core.correlation import correlation
 from filamentry.core.database import get_engine, get_session_factory
 from filamentry.core.jobs import JobRegistry, Lane, LoopTask, run_next_job
@@ -18,7 +18,9 @@ from filamentry.modules import build_job_registry
 logger = logging.getLogger(__name__)
 
 IDLE_WAIT_S = 1.0
-HEARTBEAT_FILE = Path("/tmp/filamentry-worker-heartbeat")  # noqa: S108 - container-local health file
+# A job may take long between two rounds of its lane, for example a large file.
+LANE_MAX_SILENCE_S = 1800
+LOOP_MIN_SILENCE_S = 120
 
 
 def _advisory_key(name: str) -> int:
@@ -30,14 +32,18 @@ def _run_jobs(
 ) -> None:
     while not stopping.is_set():
         try:
-            HEARTBEAT_FILE.touch()
-            found_work = run_next_job(factory, registry, lane)
+            found_work = run_next_job(factory, registry, lane, stopping.is_set)
+            heartbeat.beat(f"jobs-{lane}", LANE_MAX_SILENCE_S)
         except Exception:
             logger.exception("The job queue is not reachable")
             found_work = False
 
         if not found_work:
             stopping.wait(IDLE_WAIT_S)
+
+
+def _max_silence_s(task: LoopTask) -> float:
+    return max(LOOP_MIN_SILENCE_S, task.interval_s * 5)
 
 
 def _run_loop(factory: sessionmaker[Session], task: LoopTask, stopping: threading.Event) -> None:
@@ -54,6 +60,8 @@ def _run_loop(factory: sessionmaker[Session], task: LoopTask, stopping: threadin
                         _repeat_while_locked(factory, task, stopping, connection)
                     finally:
                         connection.execute(text("SELECT pg_advisory_unlock(:key)"), key)
+                else:
+                    heartbeat.beat(f"loop-{task.name}", _max_silence_s(task))
         except Exception:
             logger.exception("Loop %s lost the database", task.name)
 
@@ -73,6 +81,7 @@ def _repeat_while_locked(
         try:
             with correlation():
                 task.run(factory)
+            heartbeat.beat(f"loop-{task.name}", _max_silence_s(task))
         except Exception:
             logger.exception("Loop %s failed; it runs again", task.name)
 
@@ -87,6 +96,7 @@ def main() -> None:
     for signal_number in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signal_number, lambda *_: stopping.set())
 
+    heartbeat.reset()
     factory = get_session_factory()
     registry = build_job_registry()
     threads = [
@@ -105,7 +115,9 @@ def main() -> None:
         "Worker started: %d job kinds, %d loops", len(registry.handlers), len(registry.loops)
     )
 
+    # A first beat for each part, so one that never completes a round is noticed as well.
     for thread in threads:
+        heartbeat.beat(thread.name, LANE_MAX_SILENCE_S)
         thread.start()
     for thread in threads:
         thread.join()

@@ -14,9 +14,10 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Index, Text, and_, or_, select, text, update
+from sqlalchemy import Index, Text, and_, case, exists, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Mapped, Session, aliased, mapped_column, sessionmaker
 
 from filamentry.core.clock import utc_now
 from filamentry.core.correlation import correlation, current_correlation_id
@@ -41,12 +42,13 @@ class Job(IdMixin, TimestampMixin, Base):
     __tablename__ = "jobs"
     __table_args__ = (
         Index("ix_jobs_claim", "status", "run_after"),
-        # At most one waiting or running job per dedupe key.
+        # At most one waiting job per dedupe key. A request made while such a job is already
+        # running waits its turn: the running one may have read the old data.
         Index(
-            "uq_jobs_active_dedupe_key",
+            "uq_jobs_waiting_dedupe_key",
             "dedupe_key",
             unique=True,
-            postgresql_where=text("status IN ('queued', 'running')"),
+            postgresql_where=text("status = 'queued'"),
         ),
     )
 
@@ -70,6 +72,10 @@ class JobCancelled(Exception):
     """Raised by ``JobContext.checkpoint`` when the owner cancelled the job."""
 
 
+class JobReleased(Exception):
+    """Raised by ``JobContext.checkpoint`` when the worker stops: the job continues elsewhere."""
+
+
 class PermanentJobError(Exception):
     """The job can never succeed (for example a corrupt file): fail now, do not retry."""
 
@@ -80,9 +86,13 @@ class JobContext:
     attempt: int
     lease_token: UUID
     session_factory: sessionmaker[Session]
+    is_stopping: Callable[[], bool] = lambda: False
 
     def checkpoint(self) -> None:
-        """Extends the lease and stops a cancelled job. Call between steps of long work."""
+        """Extends the lease and stops a cancelled job. Call between steps of long work.
+
+        Let its exceptions pass: they end the run in the right state.
+        """
         with unit_of_work(self.session_factory) as session:
             cancelled = session.execute(
                 update(Job)
@@ -94,6 +104,9 @@ class JobContext:
         # None: another worker took over after our lease ran out, so this run must stop too.
         if cancelled is None or cancelled:
             raise JobCancelled
+
+        if self.is_stopping():
+            raise JobReleased
 
 
 class Lane(StrEnum):
@@ -146,7 +159,11 @@ def enqueue(
     run_after: datetime | None = None,
     max_attempts: int = 3,
 ) -> UUID:
-    """Adds a job in the caller's transaction; returns the active job when one has the same key."""
+    """Adds a job in the caller's transaction.
+
+    With a ``dedupe_key``, a job that is still waiting absorbs the request and its ID is returned.
+    A job that is already running does not: one follow-up waits until it has finished.
+    """
     job_id = new_id()
     now = utc_now()
     created = session.execute(
@@ -167,7 +184,7 @@ def enqueue(
         )
         .on_conflict_do_nothing(
             index_elements=[Job.dedupe_key],
-            index_where=text("status IN ('queued', 'running')"),
+            index_where=text("status = 'queued'"),
         )
         .returning(Job.id)
     ).scalar_one_or_none()
@@ -175,14 +192,12 @@ def enqueue(
     if created is not None:
         return created
 
-    active = session.execute(
-        select(Job.id).where(
-            Job.dedupe_key == dedupe_key, Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING])
-        )
+    waiting = session.execute(
+        select(Job.id).where(Job.dedupe_key == dedupe_key, Job.status == JobStatus.QUEUED)
     ).scalar_one_or_none()
 
-    # The active job finished between the two statements: its slot is free again.
-    return active or enqueue(
+    # The waiting job was started between the two statements, so a follow-up has room again.
+    return waiting or enqueue(
         session,
         kind,
         payload,
@@ -195,24 +210,22 @@ def enqueue(
 def request_cancel(session: Session, job_id: UUID) -> bool:
     """Cancels a waiting job at once and asks a running one to stop. False when it is over."""
     now = utc_now()
-    waiting = session.execute(
+    is_waiting = Job.status == JobStatus.QUEUED
+
+    # One statement: a job that moves between waiting and running cannot slip through.
+    found = session.execute(
         update(Job)
-        .where(Job.id == job_id, Job.status == JobStatus.QUEUED)
-        .values(status=JobStatus.CANCELLED, cancel_requested=True, finished_at=now, updated_at=now)
+        .where(Job.id == job_id, Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]))
+        .values(
+            cancel_requested=True,
+            status=case((is_waiting, JobStatus.CANCELLED), else_=Job.status),
+            finished_at=case((is_waiting, now), else_=Job.finished_at),
+            updated_at=now,
+        )
         .returning(Job.id)
     ).scalar_one_or_none()
 
-    if waiting is not None:
-        return True
-
-    running = session.execute(
-        update(Job)
-        .where(Job.id == job_id, Job.status == JobStatus.RUNNING)
-        .values(cancel_requested=True, updated_at=now)
-        .returning(Job.id)
-    ).scalar_one_or_none()
-
-    return running is not None
+    return found is not None
 
 
 @dataclass(frozen=True)
@@ -228,8 +241,12 @@ class _ClaimedJob:
 
 def _claim(factory: sessionmaker[Session], kinds: list[str]) -> _ClaimedJob | None:
     now = utc_now()
+    running = aliased(Job)
+    same_key_is_running = exists().where(
+        running.dedupe_key == Job.dedupe_key, running.status == JobStatus.RUNNING
+    )
     claimable = or_(
-        and_(Job.status == JobStatus.QUEUED, Job.run_after <= now),
+        and_(Job.status == JobStatus.QUEUED, Job.run_after <= now, ~same_key_is_running),
         and_(Job.status == JobStatus.RUNNING, Job.lease_until < now),
     )
 
@@ -278,27 +295,65 @@ def _finish(
     status: JobStatus,
     *,
     error: str | None = None,
-    run_after: datetime | None = None,
 ) -> None:
     now = utc_now()
-    values: dict[str, Any] = {
-        "status": status,
-        "error": error,
-        "lease_until": None,
-        "lease_token": None,
-        "updated_at": now,
-        "finished_at": None if status is JobStatus.QUEUED else now,
-    }
-
-    if run_after is not None:
-        values["run_after"] = run_after
 
     # The lease token keeps a worker that lost its lease from overwriting the newer run.
     with unit_of_work(factory) as session:
         session.execute(
             update(Job)
             .where(Job.id == claimed.id, Job.lease_token == claimed.lease_token)
-            .values(**values)
+            .values(
+                status=status,
+                error=error,
+                lease_until=None,
+                lease_token=None,
+                updated_at=now,
+                finished_at=now,
+            )
+        )
+
+
+def _requeue(
+    factory: sessionmaker[Session],
+    claimed: _ClaimedJob,
+    *,
+    error: str | None,
+    run_after: datetime,
+    counts_as_attempt: bool,
+) -> None:
+    """Puts the job back, unless it was cancelled or a newer request already waits for its key."""
+    try:
+        with unit_of_work(factory) as session:
+            job = session.execute(
+                select(Job)
+                .where(Job.id == claimed.id, Job.lease_token == claimed.lease_token)
+                .with_for_update()
+            ).scalar_one_or_none()
+
+            if job is None:
+                return
+
+            if job.cancel_requested:
+                job.status = JobStatus.CANCELLED
+                job.finished_at = utc_now()
+            else:
+                job.status = JobStatus.QUEUED
+                job.run_after = run_after
+
+            if not counts_as_attempt:
+                job.attempts -= 1
+
+            job.error = error
+            job.lease_until = None
+            job.lease_token = None
+    except IntegrityError:
+        # The unique index: the waiting job does the same work, with newer data.
+        _finish(
+            factory,
+            claimed,
+            JobStatus.FAILED if error else JobStatus.CANCELLED,
+            error=error or "Replaced by a newer request.",
         )
 
 
@@ -307,7 +362,10 @@ def _describe(error: Exception) -> str:
 
 
 def run_next_job(
-    factory: sessionmaker[Session], registry: JobRegistry, lane: Lane | None = None
+    factory: sessionmaker[Session],
+    registry: JobRegistry,
+    lane: Lane | None = None,
+    is_stopping: Callable[[], bool] = lambda: False,
 ) -> bool:
     """Runs one due job to its end. Returns False when nothing was due."""
     claimed = _claim(factory, registry.kinds(lane))
@@ -315,13 +373,15 @@ def run_next_job(
     if claimed is None:
         return False
 
-    context = JobContext(claimed.id, claimed.attempt, claimed.lease_token, factory)
+    context = JobContext(claimed.id, claimed.attempt, claimed.lease_token, factory, is_stopping)
 
     with correlation(claimed.correlation_id):
         try:
             registry.handlers[claimed.kind](context, claimed.payload)
         except JobCancelled:
             _finish(factory, claimed, JobStatus.CANCELLED)
+        except JobReleased:
+            _requeue(factory, claimed, error=None, run_after=utc_now(), counts_as_attempt=False)
         except PermanentJobError as error:
             _finish(factory, claimed, JobStatus.FAILED, error=str(error))
         except Exception as error:
@@ -331,12 +391,12 @@ def run_next_job(
                 _finish(factory, claimed, JobStatus.FAILED, error=_describe(error))
             else:
                 delay = timedelta(seconds=RETRY_BASE_S * 4 ** (claimed.attempt - 1))
-                _finish(
+                _requeue(
                     factory,
                     claimed,
-                    JobStatus.QUEUED,
                     error=_describe(error),
                     run_after=utc_now() + delay,
+                    counts_as_attempt=True,
                 )
         else:
             _finish(factory, claimed, JobStatus.SUCCEEDED)
