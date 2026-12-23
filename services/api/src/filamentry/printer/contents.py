@@ -1,0 +1,54 @@
+"""The copies of each part revision in an attempt, and the plate they came from."""
+
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from filamentry.imports import service as imports
+from filamentry.imports.contracts import PlateRequirement
+from filamentry.printer.models import AttemptContentRow
+
+
+def contents_of(session: Session, attempt_id: UUID) -> list[AttemptContentRow]:
+    return list(
+        session.scalars(
+            select(AttemptContentRow)
+            .where(AttemptContentRow.attempt_id == attempt_id)
+            .order_by(AttemptContentRow.revision_id)
+        )
+    )
+
+
+def replace_contents(
+    session: Session, attempt_id: UUID, copies: dict[UUID, int], *, keep_results: bool = False
+) -> None:
+    """``keep_results`` keeps what the owner said about a part, as far as it still fits."""
+    previous = {row.revision_id: row for row in contents_of(session, attempt_id)}
+    rows = []
+
+    for revision_id, count in copies.items():
+        row = AttemptContentRow(attempt_id=attempt_id, revision_id=revision_id, copies=count)
+        old = previous.get(revision_id) if keep_results else None
+
+        if old is not None and (old.good or 0) + (old.failed or 0) <= count:
+            row.good = old.good
+            row.failed = old.failed
+            row.fit = old.fit
+
+        rows.append(row)
+
+    for old in previous.values():
+        session.delete(old)
+
+    session.flush()
+    session.add_all(rows)
+    session.flush()
+
+
+def known_plate(session: Session, plate_id: UUID | None) -> PlateRequirement | None:
+    """None for no plate, and for a plate that is gone since."""
+    if plate_id is None:
+        return None
+
+    return imports.plate_requirements(session, [plate_id]).get(plate_id)

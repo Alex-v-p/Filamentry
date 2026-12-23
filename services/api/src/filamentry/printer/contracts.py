@@ -80,6 +80,8 @@ class ObservedJob(BaseModel):
     label: str | None
     channels: tuple[int, ...] = ()
     nominal_duration_s: Seconds | None = None
+    # Hash of the printed payload, when the printer reports one. Only this can match exactly.
+    payload_sha256: str | None = None
 
 
 class ObservedChannel(BaseModel):
@@ -140,6 +142,35 @@ class PrinterObserver(Protocol):
         ...
 
     def close(self) -> None: ...
+
+
+class ResumableObserver(Protocol):
+    """A provider that remembers where it was between restarts, such as the replay's cursor."""
+
+    def resume_state(self) -> dict[str, str | int]:
+        """Stored with the printer in the same transaction as the latest observation."""
+        ...
+
+
+@dataclass(frozen=True)
+class RaisedFinding:
+    """A finding that arrives already made, such as the replay's scripted camera examples.
+
+    It is shown as scripted; the app did not detect anything.
+    """
+
+    event_key: str
+    incident_name: str
+    job_external_id: str | None
+    observed_at: datetime
+    detail: str
+    score: float | None
+
+
+class FindingSource(Protocol):
+    def raised_findings(self) -> tuple[RaisedFinding, ...]:
+        """Every finding up to the current observation. Repeats are expected."""
+        ...
 
 
 @dataclass(frozen=True)
