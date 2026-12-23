@@ -20,6 +20,8 @@ depends_on = None
 def upgrade() -> None:
     # Typo-tolerant search compares words by their trigrams.
     op.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
+    # Names in Dutch order: capitals don't count and numbers go by their value.
+    op.execute("CREATE COLLATION library_names (provider = icu, locale = 'nl-u-kn-true-ks-level2')")
     op.create_table(
         "library_models",
         sa.Column("name", sa.String(), nullable=False),
@@ -32,11 +34,24 @@ def upgrade() -> None:
         sa.Column("archived_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("favourited_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("last_opened_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("is_demo", sa.Boolean(), nullable=False),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("version", sa.Integer(), nullable=False),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_library_models")),
+    )
+    op.create_table(
+        "library_model_filaments",
+        sa.Column("model_id", sa.Uuid(), nullable=False),
+        sa.Column("position", sa.Integer(), autoincrement=False, nullable=False),
+        sa.Column("material", sa.String(), nullable=True),
+        sa.Column("colour_name", sa.String(), nullable=True),
+        sa.Column("colour_hex", sa.String(), nullable=True),
+        sa.ForeignKeyConstraint(
+            ["model_id"], ["library_models.id"], name=op.f("fk_library_model_filaments_model_id")
+        ),
+        sa.PrimaryKeyConstraint("model_id", "position", name=op.f("pk_library_model_filaments")),
     )
     op.create_table(
         "library_stored_files",
@@ -92,6 +107,8 @@ def upgrade() -> None:
         sa.Column("position", sa.Integer(), nullable=False),
         sa.Column("archived_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("merged_into_id", sa.Uuid(), nullable=True),
+        sa.Column("filaments", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("shares_colour", sa.Boolean(), nullable=False),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
@@ -121,6 +138,9 @@ def upgrade() -> None:
         sa.Column("fit", sa.String(), nullable=False),
         sa.Column("preferred_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("archived_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("entered_size_x", sa.Numeric(precision=14, scale=4), nullable=True),
+        sa.Column("entered_size_y", sa.Numeric(precision=14, scale=4), nullable=True),
+        sa.Column("entered_size_z", sa.Numeric(precision=14, scale=4), nullable=True),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
@@ -140,6 +160,7 @@ def upgrade() -> None:
         sa.Column("role", sa.String(), nullable=False),
         sa.Column("watched_path", sa.Text(), nullable=True),
         sa.Column("missing_since", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("is_cover", sa.Boolean(), nullable=False),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.ForeignKeyConstraint(
@@ -172,7 +193,13 @@ def upgrade() -> None:
         ["stored_file_id"],
         unique=False,
     )
-
+    op.create_index(
+        "uq_library_model_files_cover",
+        "library_model_files",
+        ["model_id"],
+        unique=True,
+        postgresql_where=sa.text("is_cover"),
+    )
     op.create_index(
         "uq_library_revisions_preferred",
         "library_revisions",
@@ -251,6 +278,7 @@ def upgrade() -> None:
         sa.Column("unit_provenance", sa.String(), nullable=True),
         sa.Column("triangle_count", sa.Integer(), nullable=True),
         sa.Column("component_count", sa.Integer(), nullable=True),
+        sa.Column("is_closed", sa.Boolean(), nullable=True),
         sa.Column("problem", sa.Text(), nullable=True),
         sa.ForeignKeyConstraint(
             ["stored_file_id"],
@@ -258,6 +286,17 @@ def upgrade() -> None:
             name=op.f("fk_library_file_facts_stored_file_id"),
         ),
         sa.PrimaryKeyConstraint("stored_file_id", name=op.f("pk_library_file_facts")),
+    )
+    op.create_table(
+        "library_tag_names",
+        sa.Column("key", sa.String(), nullable=False),
+        sa.Column("label", sa.String(), nullable=False),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("version", sa.Integer(), nullable=False),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_library_tag_names")),
+        sa.UniqueConstraint("key", name=op.f("uq_library_tag_names_key")),
     )
     op.create_table(
         "library_tags",
@@ -298,17 +337,22 @@ def upgrade() -> None:
         sa.Column("model_id", sa.Uuid(), nullable=False),
         sa.Column("key", sa.String(), nullable=False),
         sa.Column("label", sa.String(), nullable=False),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("version", sa.Integer(), nullable=False),
         sa.ForeignKeyConstraint(
             ["model_id"], ["library_models.id"], name=op.f("fk_library_aliases_model_id")
         ),
-        sa.PrimaryKeyConstraint("model_id", "key", name=op.f("pk_library_aliases")),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_library_aliases")),
+        sa.UniqueConstraint("model_id", "key", name=op.f("uq_library_aliases_model_id_key")),
     )
     op.create_table(
         "library_collections",
         sa.Column("name", sa.String(), nullable=False),
         sa.Column("key", sa.String(), nullable=False),
+        sa.Column("last_used_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("version", sa.Integer(), nullable=False),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_library_collections")),
         sa.UniqueConstraint("key", name=op.f("uq_library_collections_key")),
     )
@@ -356,17 +400,81 @@ def upgrade() -> None:
         sa.Column("field", sa.String(), nullable=False),
         sa.Column("value", sa.Text(), nullable=False),
         sa.Column("word", sa.String(), nullable=False),
+        sa.Column("part_id", sa.Uuid(), nullable=True),
         sa.Column("id", sa.Uuid(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["part_id"], ["library_parts.id"], name=op.f("fk_library_search_words_part_id")
+        ),
         sa.ForeignKeyConstraint(
             ["model_id"], ["library_models.id"], name=op.f("fk_library_search_words_model_id")
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_library_search_words")),
     )
     op.create_index(op.f("ix_library_search_words_model_id"), "library_search_words", ["model_id"])
+    op.create_table(
+        "library_saved_searches",
+        sa.Column("name", sa.String(), nullable=False),
+        sa.Column("key", sa.String(), nullable=False),
+        sa.Column("filters", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("names", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("version", sa.Integer(), nullable=False),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_library_saved_searches")),
+        sa.UniqueConstraint("key", name=op.f("uq_library_saved_searches_key")),
+    )
+    op.create_table(
+        "library_recent_searches",
+        sa.Column("key", sa.String(), nullable=False),
+        sa.Column("text", sa.String(), nullable=False),
+        sa.Column("searched_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("opened_model_id", sa.Uuid(), nullable=True),
+        sa.Column("opened_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["opened_model_id"],
+            ["library_models.id"],
+            name=op.f("fk_library_recent_searches_opened_model_id"),
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_library_recent_searches")),
+        sa.UniqueConstraint("key", name=op.f("uq_library_recent_searches_key")),
+    )
+    op.create_table(
+        "library_declined_names",
+        sa.Column("model_id", sa.Uuid(), nullable=False),
+        sa.Column("key", sa.String(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["model_id"], ["library_models.id"], name=op.f("fk_library_declined_names_model_id")
+        ),
+        sa.PrimaryKeyConstraint("model_id", "key", name=op.f("pk_library_declined_names")),
+    )
+    op.create_table(
+        "library_undo_rows",
+        sa.Column("event_id", sa.Uuid(), nullable=False),
+        sa.Column("model_id", sa.Uuid(), nullable=True),
+        sa.Column("position", sa.Integer(), nullable=False),
+        sa.Column("table", sa.String(), nullable=False),
+        sa.Column("key", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("before", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("after", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["model_id"], ["library_models.id"], name=op.f("fk_library_undo_rows_model_id")
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_library_undo_rows")),
+    )
+    op.create_index(op.f("ix_library_undo_rows_event_id"), "library_undo_rows", ["event_id"])
+    op.create_index(op.f("ix_library_undo_rows_model_id"), "library_undo_rows", ["model_id"])
 
 
 def downgrade() -> None:
     for table in (
+        "library_undo_rows",
+        "library_declined_names",
+        "library_recent_searches",
+        "library_saved_searches",
         "library_search_words",
         "library_source_links",
         "library_collection_models",
@@ -374,6 +482,7 @@ def downgrade() -> None:
         "library_aliases",
         "library_tag_proposals",
         "library_tags",
+        "library_tag_names",
         "library_file_facts",
         "library_prints",
         "library_fit_records",
@@ -383,6 +492,9 @@ def downgrade() -> None:
         "library_derivatives",
         "library_file_holds",
         "library_stored_files",
+        "library_model_filaments",
         "library_models",
     ):
         op.drop_table(table)
+
+    op.execute("DROP COLLATION library_names")

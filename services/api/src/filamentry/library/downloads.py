@@ -1,11 +1,12 @@
 """Sending stored files to the browser without ever letting them run there."""
 
 import unicodedata
+from collections.abc import Collection
 from pathlib import PurePosixPath
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from sqlalchemy.orm import Session
 
 from filamentry.core.errors import NotFoundError
@@ -68,6 +69,12 @@ def original_download(session: Session, model_file_id: UUID) -> FileResponse:
     }
 
     return FileResponse(path, media_type="application/octet-stream", headers=headers)
+
+
+def files_as_zip(
+    session: Session, model_id: UUID, model_file_ids: Collection[UUID] | None
+) -> StreamingResponse:
+    raise NotImplementedError
 
 
 def derived_file(

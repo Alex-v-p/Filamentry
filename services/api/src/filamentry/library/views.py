@@ -9,13 +9,10 @@ from sqlalchemy.orm import Session
 
 from filamentry.core.errors import ConflictError
 from filamentry.library.catalogue import alias_labels
-from filamentry.library.contracts import FileRole, FitResult, LibraryQuery, TagState
+from filamentry.library.contracts import FileRole, FitResult, TagState
 from filamentry.library.files import file_facts, size_in_mm
-from filamentry.library.indexing import VISIBLE_TAG_STATES
 from filamentry.library.memberships import collection_names
 from filamentry.library.models import (
-    Collection,
-    CollectionMember,
     FileFacts,
     Model,
     ModelFile,
@@ -30,14 +27,12 @@ from filamentry.library.records import get_model
 from filamentry.library.revisions import check_same_model
 from filamentry.library.schemas import (
     ArchivedPart,
-    BestRevision,
     ComparedSide,
     Comparison,
     Copies,
     FileOut,
     FitOut,
     ModelDetail,
-    ModelSummary,
     PartOut,
     PrintOut,
     RevisionOut,
@@ -46,7 +41,6 @@ from filamentry.library.schemas import (
     SourceOut,
     TagOut,
 )
-from filamentry.library.search import matching
 from filamentry.library.standings import (
     PartStanding,
     RevisionStanding,
@@ -108,129 +102,6 @@ def _references(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, list[
         by_model[reference.model_id].append(reference)
 
     return by_model
-
-
-def _preferred_files(
-    references: Sequence[ModelFile], parts: Sequence[PartStanding]
-) -> list[ModelFile]:
-    """The files that picture the model: of the revisions in use first, models before images."""
-    in_use = {part.best.revision.id for part in parts if part.best}
-    pictured = [ref for ref in references if ref.role in (FileRole.MODEL, FileRole.IMAGE)]
-
-    return sorted(
-        pictured,
-        key=lambda ref: (ref.revision_id not in in_use, ref.role != FileRole.MODEL),
-    )
-
-
-def summaries(
-    session: Session, model_ids: Sequence[UUID], matched: dict[UUID, dict[str, str]]
-) -> list[ModelSummary]:
-    models = {
-        model.id: model for model in session.scalars(select(Model).where(Model.id.in_(model_ids)))
-    }
-    standings = load_standings(session, model_ids)
-    unknown_contents = load_unknown_contents(session, model_ids)
-    references = _references(session, model_ids)
-    facts = file_facts(
-        session, [ref.stored_file_id for refs in references.values() for ref in refs]
-    )
-    linked = set(
-        session.scalars(select(SourceLink.model_id).where(SourceLink.model_id.in_(model_ids)))
-    )
-    tags: dict[UUID, list[str]] = defaultdict(list)
-    collections: dict[UUID, list[str]] = defaultdict(list)
-
-    for model_id, label in session.execute(
-        select(Tag.model_id, Tag.label)
-        .where(Tag.model_id.in_(model_ids), Tag.state.in_(VISIBLE_TAG_STATES))
-        .order_by(Tag.key)
-    ):
-        tags[model_id].append(label)
-
-    for model_id, name in session.execute(
-        select(CollectionMember.model_id, Collection.name)
-        .join(Collection, Collection.id == CollectionMember.collection_id)
-        .where(CollectionMember.model_id.in_(model_ids))
-        .order_by(Collection.key)
-    ):
-        collections[model_id].append(name)
-
-    items = []
-
-    for model_id in model_ids:
-        model = models[model_id]
-        parts = standings.get(model_id, [])
-        files = references.get(model_id, [])
-        pictured = _preferred_files(files, parts)
-        sizes = [size for ref in pictured if (size := _size(facts.get(ref.stored_file_id)))]
-        unknown_prints = [
-            record for record in unknown_contents.get(model_id, []) if not record.simulated
-        ]
-        prints = [
-            record for part in parts for item in part.revisions for record in item.real_prints
-        ]
-        prints += unknown_prints
-        # Undated history counts as the oldest.
-        latest = max(
-            prints,
-            key=lambda record: (
-                record.finished_at is not None,
-                record.finished_at or record.created_at,
-                record.id,
-            ),
-            default=None,
-        )
-        items.append(
-            ModelSummary(
-                id=model.id,
-                name=model.name,
-                collections=collections[model.id],
-                tags=tags[model.id],
-                favourite=model.favourited_at is not None,
-                archived=model.archived_at is not None,
-                is_simple=len(parts) == 1,
-                proven=model_is_proven(parts),
-                best_revisions=[
-                    BestRevision(
-                        part_id=part.part.id,
-                        part_name=part.part.name,
-                        revision_id=part.best.revision.id,
-                        revision_label=part.best.revision.label,
-                        fit=part.best.fit,
-                        is_proven=part.best.fit is FitResult.FIT_CONFIRMED,
-                    )
-                    for part in parts
-                    if part.best
-                ],
-                size_mm=sizes[0] if sizes else None,
-                preview_file_id=pictured[0].stored_file_id if pictured else None,
-                has_files=bool(files),
-                link_only=not files and model.id in linked,
-                # One print can have several records: one per part on its plate.
-                print_count=len({record.attempt_id or record.id for record in prints}),
-                prints_with_unknown_contents=len(unknown_prints),
-                last_print=print_out(latest) if latest else None,
-                matched=matched.get(model.id, {}),
-                added_at=model.created_at,
-            )
-        )
-
-    return items
-
-
-def list_models(
-    session: Session, query: LibraryQuery, *, limit: int, offset: int
-) -> tuple[list[ModelSummary], int]:
-    ranked = matching(session, query)
-    page = ranked[offset : offset + limit]
-    items = summaries(
-        session,
-        [item.model_id for item in page],
-        {item.model_id: item.matched for item in page},
-    )
-
-    return items, len(ranked)
 
 
 def _revision_out(item: RevisionStanding, part: PartStanding, files: list[FileOut]) -> RevisionOut:
@@ -322,6 +193,7 @@ def model_detail(session: Session, model_id: UUID) -> ModelDetail:
         licence=model.licence,
         attribution=model.attribution,
         notes=model.notes,
+        is_demo=model.is_demo,
         aliases=alias_labels(session, model.id),
         collections=collection_names(session, model.id),
         tags=[
