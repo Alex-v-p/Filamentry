@@ -70,3 +70,11 @@ def test_a_file_cannot_point_to_a_revision_of_another_model(session: Session) ->
             OWNER,
             NewModelFile(other.model_id, revision_id, stored.id, "a.stl", FileRole.MODEL),
         )
+
+
+def test_attaching_the_same_file_twice_makes_one_reference(session: Session) -> None:
+    model = library.create_model(session, OWNER, NewModel(name="Sleeve"))
+    stored = library.store_file(session, io.BytesIO(b"mesh"))
+    new = NewModelFile(model.model_id, None, stored.id, "a.stl", FileRole.MODEL)
+
+    assert library.attach_file(session, OWNER, new) == library.attach_file(session, OWNER, new)
