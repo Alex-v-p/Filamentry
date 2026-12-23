@@ -248,6 +248,9 @@ class SlotChange:
     The history entry of the new time links it too, and it is refused with any other change.
     Record the move of the print before calling: the entry can only be undone while that print's
     usage is not changed afterwards.
+
+    ``running_print`` is the print that is going on now, which only the caller knows. The entry
+    about other content in the slot links it. A new start time for the same content leaves it out.
     """
 
     printer_id: UUID
@@ -257,6 +260,7 @@ class SlotChange:
     since: datetime | None = None
     move: bool = False
     moves_print: LinkedItem | None = None
+    running_print: LinkedItem | None = None
 
 
 @dataclass(frozen=True)

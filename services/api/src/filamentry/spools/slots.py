@@ -132,6 +132,7 @@ def assign_slot(session: Session, actor: Actor, change: SlotChange) -> SlotChang
 
     facts = {}
     also_needs = []
+    others: tuple[LinkedItem, ...] = ()
 
     if is_new_start:
         words = history_text.slot_start_changed(actor, move, change.moves_print)
@@ -142,6 +143,7 @@ def assign_slot(session: Session, actor: Actor, change: SlotChange) -> SlotChang
             also_needs.append(history.usage(change.moves_print.id))
     else:
         words = history_text.slot_changed(actor, move)
+        others = _running_print(change)
 
     _record_change(
         session,
@@ -151,7 +153,7 @@ def assign_slot(session: Session, actor: Actor, change: SlotChange) -> SlotChang
         move,
         sentence=words.sentence,
         detail=words.detail,
-        items=_with_others(words.items, called),
+        items=(*_with_others(words.items, called), *others),
         moved=[one for one in (before.spool, spool) if one is not None],
         left=elsewhere,
         facts=facts,
@@ -209,7 +211,7 @@ def clear_slot(session: Session, actor: Actor, change: SlotChange) -> bool:
         move,
         sentence=words.sentence,
         detail=words.detail,
-        items=_with_others(words.items, called),
+        items=(*_with_others(words.items, called), *_running_print(change)),
         moved=[before.spool] if before.spool is not None and was_in_it else [],
     )
 
@@ -377,6 +379,10 @@ def _content(row: SlotInterval | None, spools: Mapping[UUID, Spool]) -> SlotCont
     spool = None if row.spool_id is None else spools[row.spool_id]
 
     return SlotContent(known=True, spool=spool, since=row.loaded_from)
+
+
+def _running_print(change: SlotChange) -> tuple[LinkedItem, ...]:
+    return () if change.running_print is None else (change.running_print,)
 
 
 def _with_others(

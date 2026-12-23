@@ -1,5 +1,6 @@
 """Spool entries whose rules changed with the final words of D9."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -21,7 +22,7 @@ from filamentry.core.errors import InvalidInputError
 from filamentry.spools import service as spools
 from filamentry.spools.administration import SpoolPreferences
 from filamentry.spools.contracts import SlotChange, SlotKind
-from tests.test_activity_sentences_support import check_entry
+from tests.test_activity_sentences_support import check_entry, written_out
 from tests.test_spools_support import add_spool, settle, used
 
 pytestmark = pytest.mark.postgres
@@ -106,6 +107,40 @@ def test_a_print_cannot_move_with_any_other_slot_change(
         write(session, OWNER, change)
 
     assert session.scalar(select(func.count()).select_from(ActivityRecord)) == before
+
+
+def test_the_undo_stays_when_the_print_was_moved_first(session: Session, white: UUID) -> None:
+    now = datetime.now(UTC)
+    moved = LinkedItem("attempt", uuid4(), "Two-tone label")
+    recorded = SlotChange(PRINTER_ID, SlotKind.FEEDER, 2, white, now - timedelta(hours=1))
+    spools.assign_slot(session, OWNER, recorded)
+
+    settle(session, moved.id, [used(white, 10)])
+    earlier = replace(recorded, since=now - timedelta(hours=3), moves_print=moved)
+    spools.assign_slot(session, OWNER, earlier)
+
+    entry = _entry_about(session, moved.id)
+    assert entry.action == "slot.assigned"
+    assert entry.undo.availability is UndoAvailability.POSSIBLE
+
+
+def test_other_content_in_a_slot_links_the_running_print(session: Session, white: UUID) -> None:
+    running = LinkedItem("attempt", uuid4(), "Two-tone label")
+    slot = SlotChange(PRINTER_ID, SlotKind.FEEDER, 2, white, running_print=running)
+    now = datetime.now(UTC)
+
+    spools.assign_slot(session, OWNER, replace(slot, since=now - timedelta(hours=1)))
+    spools.assign_slot(session, OWNER, replace(slot, since=now - timedelta(hours=2)))
+    spools.assign_slot(session, OWNER, replace(slot, spool_id=None))
+    spools.clear_slot(session, OWNER, replace(slot, spool_id=None))
+
+    entries, _ = activity.list_events(session, ActivityFilter(item_ids=(running.id,)), limit=10)
+    # The other start time for the same spool is not about the running print.
+    assert [written_out(entry.sentence) for entry in entries] == [
+        "Set slot 2 to unknown",
+        "Took [White W-01] out of slot 2",
+        "Put [White W-01] in slot 2",
+    ]
 
 
 def _entry_about(session: Session, item_id: UUID, entry_id: UUID | None = None) -> ActivityEntry:
