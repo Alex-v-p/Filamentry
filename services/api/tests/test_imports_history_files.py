@@ -79,7 +79,7 @@ def test_an_uploaded_file_is_added_by_the_owner_and_read_by_the_app(
         read = the_entry(session, "import.read")
 
     assert (added.actor_type, read.actor_type) == (ActorType.OWNER, ActorType.APP)
-    assert written_out(added.detail) == "From **comb.3mf**."
+    assert written_out(added.detail) == "From **comb.3mf**. 1 part, no estimate yet."
 
     found = "2 plates, 1 without estimate."
     check_entry(
