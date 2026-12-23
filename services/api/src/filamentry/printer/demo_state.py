@@ -18,7 +18,8 @@ from filamentry.printer.models import Attempt
 from filamentry.printer.schemas import DemoState
 
 # Whether a print is a sample ("What is demo" in D0). The one place that says so: the views and
-# the marks both go by it. A recorded print is one. A print the owner logged or imported can only
+# the marks both go by it. A recorded print is one, also after it was merged into a record the
+# owner logged, which then holds its job. Any other print the owner logged or imported can only
 # be one when it is of a sample model, so without a plate it is the owner's own, also on the demo
 # printer.
 #
@@ -29,7 +30,12 @@ from filamentry.printer.schemas import DemoState
 # as the owner's own and switches the marks on. D6 S1 is to decide it once and store it per print.
 _IS_DEMO_PRINT = and_(
     Attempt.simulated.is_(True),
-    or_(Attempt.origin == AttemptOrigin.OBSERVED, Attempt.plate_id.is_not(None)),
+    # The origin stays needed: a record that was merged into another one loses its job.
+    or_(
+        Attempt.origin == AttemptOrigin.OBSERVED,
+        Attempt.observed_job_id.is_not(None),
+        Attempt.plate_id.is_not(None),
+    ),
 )
 
 

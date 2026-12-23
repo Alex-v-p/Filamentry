@@ -12,7 +12,7 @@ from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import AlertCategory, AlertSignal, Severity
 from filamentry.core.clock import utc_now
 from filamentry.core.settings import get_settings
-from filamentry.printer.models import Attempt, Printer
+from filamentry.printer.models import Attempt, Job, Printer
 
 pytestmark = pytest.mark.postgres
 
@@ -164,6 +164,42 @@ def test_a_hand_logged_print_with_a_plate_on_the_demo_printer_is_a_sample(
     printer = _add_demo_printer(session_factory)
 
     _add_print(session_factory, simulated=True, printer=printer, origin="manual", plate_id=uuid4())
+
+    (listed,) = client.get("/api/v1/printer/attempts").json()["items"]
+
+    assert listed["is_demo"] is True
+    assert not _state(client)["show_demo_marks"]
+
+
+def test_a_recorded_print_merged_into_a_hand_logged_one_stays_a_sample(
+    client: TestClient,
+    session_factory: sessionmaker[Session],
+    use_installation: UseInstallation,
+) -> None:
+    use_installation("demo")
+    printer = _add_demo_printer(session_factory)
+
+    with session_factory.begin() as session:
+        job = Job(
+            printer_id=printer.id,
+            occurrence=1,
+            first_seen_at=utc_now(),
+            last_seen_at=utc_now(),
+            last_state="completed",
+        )
+        session.add(job)
+        session.flush()
+        # What a merge leaves behind: the hand-logged record with the recorded job.
+        session.add(
+            Attempt(
+                printer_id=printer.id,
+                observed_job_id=job.id,
+                origin="manual",
+                state="succeeded",
+                label="Synthetic print",
+                simulated=True,
+            )
+        )
 
     (listed,) = client.get("/api/v1/printer/attempts").json()["items"]
 
