@@ -5,17 +5,17 @@
  --primary:#1B1E1C;--on-primary:#FFFFFF;--link:#1D5C94;--focus:#2A72B5;
  --ok:#1D6843;--ok-bg:#E0EEE5;--warn:#805000;--warn-bg:#F7EAD0;--bad:#A3281C;--bad-bg:#F8E3E0;
  --hatch:repeating-linear-gradient(135deg,#8A918C 0 1.5px,transparent 1.5px 6px);
- --fil-ring:#767D78;--pop:0 1px 2px rgba(20,24,21,.08),0 16px 40px rgba(20,24,21,.16);
+ --fil-ring:#767D78;--flange:#FFFFFF;--pop:0 1px 2px rgba(20,24,21,.08),0 16px 40px rgba(20,24,21,.16);
  --r-s:6px;--r-m:10px;--r-l:14px;
  font-family:"Hanken Grotesk","Helvetica Neue",Arial,sans-serif;font-size:15px;line-height:1.5;color:var(--ink);background:var(--ground);
  font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;width:100%;min-height:100%;box-sizing:border-box}
 .fy[data-theme=dark]{
  --ground:#161917;--surface:#1F2321;--sunken:#7C817E;--away:#0E100F;--home:#39413C;--hover:#292E2B;--selected:#343B37;
- --line:#343A36;--line-strong:#7B847E;--ink:#ECEFEC;--ink-2:#A9B1AB;
+ --line:#343A36;--line-strong:#7F8882;--ink:#ECEFEC;--ink-2:#A9B1AB;
  --primary:#ECEFEC;--on-primary:#161917;--link:#8DBEE9;--focus:#8DBEE9;
  --ok:#86CFA5;--ok-bg:#1E3328;--warn:#EDBE68;--warn-bg:#392C14;--bad:#F2A097;--bad-bg:#41211D;
  --hatch:repeating-linear-gradient(135deg,#7B847E 0 1.5px,transparent 1.5px 6px);
- --fil-ring:#A9B1AB;--pop:0 1px 2px rgba(0,0,0,.4),0 16px 40px rgba(0,0,0,.5)}
+ --fil-ring:#D8DEDA;--flange:#7C817E;--pop:0 1px 2px rgba(0,0,0,.4),0 16px 40px rgba(0,0,0,.5)}
 .fy *{box-sizing:border-box}
 .fy h1,.fy h2,.fy h3,.fy p,.fy dl,.fy dd,.fy ul,.fy ol,.fy figure{margin:0;padding:0}
 .fy ul,.fy ol{list-style:none}
@@ -79,6 +79,8 @@
 .fy .skel{background:var(--selected);border-radius:6px}
 /* preview tiles */
 .fy .tile{display:block;position:relative;border-radius:var(--r-m);background:var(--sunken);overflow:hidden}
+/* --sunken only sits behind a picture; an empty preview with words gets a calm tone the text can be read on */
+.fy .tile:not(:has(img)){background:var(--hover)}
 .fy .tile img{display:block;width:100%;height:100%;object-fit:contain}
 .fy .tile .star{position:absolute;right:10px;top:10px;width:36px;height:36px;border-radius:18px;border:0;background:var(--surface);display:grid;place-items:center;padding:0}
 .fy .tile .star.on svg{fill:currentColor}
