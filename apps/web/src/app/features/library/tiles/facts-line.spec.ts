@@ -1,5 +1,5 @@
 import { facts, model, standing } from '../data/library-testing';
-import { FactsOptions, factsLine } from './facts-line';
+import { FactsOptions, factsLine, platesSentence } from './facts-line';
 
 const NOW = Date.parse('2026-01-15T17:16:00Z');
 
@@ -58,5 +58,39 @@ describe('factsLine', () => {
     }
 
     expect(factsLine(model(), state, options({ context: 'grams' }))).toBe('Black, grams unknown');
+  });
+});
+
+describe('platesSentence', () => {
+  function sentence(fitting: number | null, total: number, wasteMissing = false) {
+    const state = facts();
+
+    if (state.state === 'ready') {
+      state.facts.filament.value = {
+        grams: {} as never,
+        on_hand: {
+          plates_fitting: fitting,
+          plates_total: total,
+          colour_change_waste_missing: wasteMissing,
+        } as never,
+      };
+    }
+
+    return platesSentence(state);
+  }
+
+  it.each([
+    ['the only plate', 1, 1, 'Fits your filament.'],
+    ['the only plate not fitting', 0, 1, 'Doesn’t fit your filament.'],
+    ['all plates', 12, 12, 'All 12 plates fit your filament.'],
+    ['some plates', 11, 12, '11 of 12 plates fit your filament.'],
+    ['no plate', 0, 12, 'None of the 12 plates fit your filament.'],
+    ['nothing that can be told', null, 12, null],
+  ])('tells %s', (_case, fitting, total, expected) => {
+    expect(sentence(fitting, total)).toBe(expected);
+  });
+
+  it('never says a plain "Fits" without the colour-change waste', () => {
+    expect(sentence(1, 1, true)).toBe('Fits your filament, without colour-change waste.');
   });
 });

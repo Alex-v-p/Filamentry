@@ -197,22 +197,30 @@ export function platesSentence(facts: FactsState): string | null {
     return null;
   }
 
-  const total = verdict.plates_total;
-  const fitting = verdict.plates_fitting;
+  const sentence = fitSentence(verdict.plates_fitting, verdict.plates_total);
 
+  // Never a plain "Fits" for a plate whose colour changes aren't counted.
+  if (verdict.colour_change_waste_missing && verdict.plates_fitting > 0) {
+    return `${sentence}, without colour-change waste.`;
+  }
+
+  return `${sentence}.`;
+}
+
+function fitSentence(fitting: number, total: number): string {
   if (total === 1) {
-    return fitting === 1 ? 'Fits your filament.' : 'Doesn’t fit your filament.';
+    return fitting === 1 ? 'Fits your filament' : 'Doesn’t fit your filament';
   }
 
   if (fitting === total) {
-    return `All ${total} plates fit your filament.`;
+    return `All ${total} plates fit your filament`;
   }
 
   if (fitting === 0) {
-    return `None of the ${total} plates fit your filament.`;
+    return `None of the ${total} plates fit your filament`;
   }
 
-  return `${fitting} of ${total} plates fit your filament.`;
+  return `${fitting} of ${total} plates fit your filament`;
 }
 
 export const PREVIEW_WORDS: Record<Exclude<ModelSummary['preview_state'], 'ready'>, string> = {

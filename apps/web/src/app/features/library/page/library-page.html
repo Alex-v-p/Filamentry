@@ -17,28 +17,29 @@
         <div class="row sp mb-4">
           <h1 class="t1 min-w-0 [overflow-wrap:anywhere]" data-page-title>{{ title() }}</h1>
 
-          @if (connection.isOffline()) {
-            <div class="row g12">
-              <span class="s m" id="library-add-reason">Needs a connection</span>
+          @if (links.addModel) {
+            @if (connection.isOffline()) {
+              <div class="row g12">
+                <span class="s m" id="library-add-reason">Needs a connection</span>
 
-              <button type="button" class="btn" disabled aria-describedby="library-add-reason">
+                <button type="button" class="btn" disabled aria-describedby="library-add-reason">
+                  <app-icon name="plus" />
+                  Add model
+                </button>
+              </div>
+            } @else {
+              <a class="btn pri flex-none" [routerLink]="links.addModel">
                 <app-icon name="plus" />
                 Add model
-              </button>
-            </div>
-          } @else {
-            <a class="btn pri flex-none" [routerLink]="links.addModel">
-              <app-icon name="plus" />
-              Add model
-            </a>
+              </a>
+            }
           }
         </div>
       }
 
-      @if (store.isOffline() && store.totalKept() > 0) {
+      @if (store.isOffline() && store.totalKept() > 0 && !store.needsConnection()) {
         <p class="s m mb-3" role="status">
-          Only the models on this device, {{ store.total() }} of
-          {{ store.contents()?.counts?.all_models ?? store.totalKept() }}
+          Only the models on this device, {{ store.total() }} of {{ countOfList() }}
         </p>
       }
 
@@ -64,6 +65,8 @@
               Try again
             </button>
           </app-problem-block>
+        } @else if (store.needsConnection()) {
+          <app-problem-block icon="nolink" heading="This filter needs a connection" />
         } @else {
           <ng-container [ngTemplateOutlet]="models" />
         }
@@ -141,7 +144,7 @@
         [shown]="store.models().length"
         [total]="total"
         [busy]="store.list.busy()"
-        [failed]="moreFailed()"
+        [failed]="store.moreFailed()"
         (more)="showMore()"
       />
     }

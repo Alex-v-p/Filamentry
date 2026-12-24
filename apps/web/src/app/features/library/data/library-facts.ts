@@ -8,6 +8,7 @@ import { DestroyRef, Injectable, Signal, computed, inject, signal } from '@angul
 
 import { ApiClient } from '../../../core/api/api-client';
 import { SessionCache } from '../../../core/data/session-cache';
+import { DeviceCopy } from './device-copy';
 import type { ModelFacts } from './library-types';
 
 export type FactsState =
@@ -25,6 +26,8 @@ export class LibraryFacts {
   private readonly api = inject(ApiClient);
 
   private readonly document = inject(DOCUMENT);
+
+  private readonly deviceCopy = inject(DeviceCopy);
 
   private readonly states = signal<ReadonlyMap<string, FactsState>>(new Map());
 
@@ -105,6 +108,7 @@ export class LibraryFacts {
       next: (answers) => {
         if (generation === this.generation) {
           this.store(answers.map((facts) => [facts.model_id, { state: 'ready', facts }]));
+          this.keepGrams(answers);
         }
       },
       error: () => {
@@ -118,6 +122,21 @@ export class LibraryFacts {
         this.store(unknown.map((id) => [id, { state: 'failed' }]));
       },
     });
+  }
+
+  private keepGrams(answers: ModelFacts[]): void {
+    const totals = answers.flatMap((facts) => {
+      if (facts.filament.state !== 'ready') {
+        return [];
+      }
+
+      const grams = facts.filament.value?.grams;
+      const total = grams?.is_complete ? (grams.known_g ?? null) : null;
+
+      return [[facts.model_id, total] as const];
+    });
+
+    this.deviceCopy.rememberGrams(new Map(totals));
   }
 
   private store(entries: [string, FactsState][]): void {

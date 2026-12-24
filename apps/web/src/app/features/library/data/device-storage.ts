@@ -13,6 +13,9 @@ export interface StoredLibrary {
   /** Tag id to label, to filter on a tag without the server. */
   tags: Record<string, string>;
 
+  /** Model id to its total grams, only where the total is complete; for "Least filament first". */
+  grams?: Record<string, string>;
+
   /** When the server last answered, in milliseconds since 1970. */
   savedAt: number;
 }

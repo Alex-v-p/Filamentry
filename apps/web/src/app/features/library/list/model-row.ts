@@ -30,8 +30,9 @@ export type RowModel = Pick<
 
       @if (selection) {
         <label
-          class="absolute inset-0 z-10 grid cursor-pointer place-items-center rounded-m bg-[var(--surface)] opacity-0 group-hover:opacity-100 focus-within:opacity-100"
+          class="absolute inset-0 z-10 grid cursor-pointer place-items-center rounded-m bg-[var(--surface)] opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 focus-within:opacity-100 pointer-coarse:pointer-events-none"
           [class.!opacity-100]="isSelecting()"
+          [class.!pointer-events-auto]="isSelecting()"
         >
           <input
             type="checkbox"

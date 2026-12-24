@@ -13,6 +13,14 @@ import { Connection } from '../../../core/shell/connection';
 import { DeviceCopy } from './device-copy';
 import { CatalogueQuery, LibraryQuestion, catalogueQuery } from './library-query';
 import {
+  AskedRows,
+  ListRows,
+  mergeRows,
+  placeKey,
+  rowsToAsk,
+  withoutOtherLists,
+} from './library-rows';
+import {
   CatalogueContents,
   CatalogueList,
   MODELS_AT_ONCE,
@@ -20,7 +28,7 @@ import {
   SavedSearch,
   SearchOutcome,
 } from './library-types';
-import { searchCopy } from './offline-search';
+import { needsConnection, searchCopy } from './offline-search';
 
 export const REFRESH_AFTER_MS = 60_000;
 
@@ -40,6 +48,8 @@ interface Wanted {
   question: LibraryQuestion;
 
   shown: number;
+
+  visit: number;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -54,20 +64,55 @@ export class LibraryStore {
 
   private readonly wanted = signal<Wanted | null>(null);
 
+  private visit = 0;
+
+  private startsVisit = false;
+
+  /** The next answer follows a change of the owner, see `mergeRows`. */
+  private isOwnChange = false;
+
   /** Set once a library page opened, so that nothing is read before. */
-  private readonly isOpen = computed(() => this.wanted() !== null);
+  private readonly isOpen = signal(false);
 
   // Keyed by what the server is asked, so that another view or the same order asks nothing.
-  readonly list = createResource<{ query: CatalogueQuery; shown: number }, CatalogueList>({
+  private readonly rows = createResource<AskedRows, ListRows>({
     params: () => {
       const wanted = this.wanted();
 
-      return wanted ? { query: catalogueQuery(wanted.question), shown: wanted.shown } : undefined;
+      if (!wanted) {
+        return undefined;
+      }
+
+      const { question, shown, visit } = wanted;
+
+      return { query: catalogueQuery(question), shown, place: placeKey(question.place), visit };
     },
-    load: ({ query, shown }) => this.loadList(query, shown),
+    load: (asked) => this.loadRows(asked),
     isEmpty: (list) => list.total === 0,
     keepPrevious: true,
   });
+
+  readonly list = withoutOtherLists(
+    this.rows,
+    computed(() => {
+      const rows = this.rows.data();
+      const wanted = this.wanted();
+
+      return !!rows && !!wanted && rows.place !== placeKey(wanted.question.place);
+    }),
+  );
+
+  /** "Show 24 more" failed; the rows that were there stay. */
+  readonly moreFailed = computed(() => {
+    const rows = this.list.data();
+
+    return (
+      this.list.refreshFailed() && !!rows && rows.shown < (this.wanted()?.shown ?? MODELS_AT_ONCE)
+    );
+  });
+
+  /** A folder import that was seen on this visit: its models wait behind "Show them". */
+  readonly imports = signal<'none' | 'running' | 'ended'>('none');
 
   private readonly contentsResource = createResource({
     params: () => (this.isOpen() ? 'contents' : undefined),
@@ -96,7 +141,14 @@ export class LibraryStore {
     const wanted = this.wanted();
     const copy = this.deviceCopy.library();
 
-    return wanted && copy ? searchCopy(copy.models, wanted.question, copy.tags) : [];
+    return wanted && copy ? searchCopy(copy.models, wanted.question, copy.tags, copy.grams) : [];
+  });
+
+  /** Offline, with a filter that only the server can answer. */
+  readonly needsConnection = computed(() => {
+    const wanted = this.wanted();
+
+    return this.isOffline() && !!wanted && needsConnection(wanted.question.filters);
   });
 
   /** The models on screen, in their order. */
@@ -109,9 +161,13 @@ export class LibraryStore {
   });
 
   /** Null while unknown, never 0. */
-  readonly total = computed<number | null>(() =>
-    this.isOffline() ? this.offlineMatches().length : (this.list.data()?.total ?? null),
-  );
+  readonly total = computed<number | null>(() => {
+    if (this.needsConnection()) {
+      return null;
+    }
+
+    return this.isOffline() ? this.offlineMatches().length : (this.list.data()?.total ?? null);
+  });
 
   readonly search = computed<SearchOutcome | null>(() =>
     this.isOffline() ? null : (this.list.data()?.search ?? null),
@@ -146,7 +202,7 @@ export class LibraryStore {
 
     effect(() => {
       if (this.connection.restored() > 0) {
-        untracked(() => this.refresh());
+        untracked(() => this.refreshQuietly());
       }
     });
 
@@ -157,14 +213,30 @@ export class LibraryStore {
     });
   }
 
+  /** A saved search needs the reads below before it can say what to ask for. */
+  open(): void {
+    this.isOpen.set(true);
+  }
+
+  /** The Library was opened anew, not by Back: what was opened since moves to its place. */
+  startVisit(): void {
+    this.startsVisit = true;
+  }
+
   show(question: LibraryQuestion, shown: number): void {
-    this.wanted.set({ question, shown });
+    if (this.startsVisit) {
+      this.startsVisit = false;
+      this.visit++;
+      this.imports.set('none');
+    }
+
+    this.wanted.set({ question, shown, visit: this.visit });
   }
 
   /** After a change of the owner: the list and every number. */
   refresh(): void {
-    this.list.reload();
-    this.refreshContents();
+    this.isOwnChange = true;
+    this.refreshQuietly();
   }
 
   refreshContents(): void {
@@ -178,7 +250,7 @@ export class LibraryStore {
     const updatedAt = this.list.updatedAt();
 
     if (updatedAt !== null && Date.now() - updatedAt > REFRESH_AFTER_MS) {
-      this.refresh();
+      this.refreshQuietly();
     }
   }
 
@@ -191,30 +263,34 @@ export class LibraryStore {
 
   /**
    * Takes a model off the list at once, such as one that was archived. The result puts it back in
-   * its place, for Undo.
+   * its place, for Undo; when another list is open by then, that list is read again instead.
    */
   remove(modelId: string): () => void {
-    const items = this.list.data()?.items ?? [];
-    const index = items.findIndex((item) => item.id === modelId);
-    const removed = items[index];
+    const list = this.list.data();
+    const index = list?.items.findIndex((item) => item.id === modelId) ?? -1;
+    const removed = list?.items[index];
 
-    if (!removed) {
+    if (!list || !removed) {
       return () => undefined;
     }
 
     this.changeItems((all) => all.filter((item) => item.id !== modelId), -1);
 
-    return () =>
-      this.changeItems(
-        (all) =>
-          all.some((item) => item.id === modelId)
-            ? all
-            : [...all.slice(0, index), removed, ...all.slice(index)],
-        1,
-      );
+    return () => {
+      const current = this.list.data();
+
+      if (current?.place !== list.place || current.question !== list.question) {
+        this.refresh();
+        return;
+      }
+
+      if (!current.items.some((item) => item.id === modelId)) {
+        this.changeItems((all) => [...all.slice(0, index), removed, ...all.slice(index)], 1);
+      }
+    };
   }
 
-  /** "Show them": the newest models on top, until the list is read again. */
+  /** "Show them": the newest models on top, until the next visit. */
   showNewest(count: number): Observable<unknown> {
     const wanted = this.wanted();
 
@@ -225,21 +301,24 @@ export class LibraryStore {
     const query = { ...catalogueQuery(wanted.question), sort: 'added' as const, reverse: false };
     const store = this.list.setter();
 
-    return this.api
-      .get('/api/v1/catalogue/models', { query: { ...query, limit: count, offset: 0 } })
-      .pipe(
-        map((newest) => {
-          const list = this.list.data();
+    return this.loadList(query, count).pipe(
+      map((newest) => {
+        const list = this.list.data();
 
-          if (list) {
-            const known = new Set(list.items.map((item) => item.id));
-            const fresh = newest.items.filter((item) => !known.has(item.id));
+        if (list) {
+          const known = new Set(list.items.map((item) => item.id));
+          const fresh = newest.items.filter((item) => !known.has(item.id));
 
-            store({ ...list, items: [...fresh, ...list.items], total: newest.total });
-            this.refreshContents();
-          }
-        }),
-      );
+          store({ ...list, items: [...fresh, ...list.items], total: newest.total });
+          this.refreshContents();
+        }
+      }),
+    );
+  }
+
+  private refreshQuietly(): void {
+    this.list.reload();
+    this.refreshContents();
   }
 
   private changeItems(
@@ -255,6 +334,19 @@ export class LibraryStore {
         total: list.total + totalDifference,
       });
     }
+  }
+
+  private loadRows(asked: AskedRows): Observable<ListRows> {
+    return this.loadList(asked.query, rowsToAsk(this.rows.data(), asked)).pipe(
+      map((answer) => {
+        // Read on arrival, so that a star set while waiting stays in its place.
+        const rows = mergeRows(this.rows.data(), asked, answer, this.isOwnChange);
+
+        this.isOwnChange = false;
+
+        return rows;
+      }),
+    );
   }
 
   /** Beyond 200 shown, the list takes more than one request. */

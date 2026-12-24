@@ -1,7 +1,8 @@
 /**
  * The library's search, filters and order on the models kept on this device, for when
- * Filamentry can't be reached. Nothing is worked out that only the server knows, such as grams.
+ * Filamentry can't be reached. Nothing is worked out that only the server knows.
  */
+import type { LibraryFilters } from './library-filters';
 import type { LibraryQuestion } from './library-query';
 import { NO_COLLECTION } from './library-query';
 import type { ModelSummary } from './library-types';
@@ -65,6 +66,14 @@ function printedMatches(model: ModelSummary, within: string, now: number): boole
   return within === 'older' ? days > 30 : within !== 'never' && days <= Number(within);
 }
 
+/**
+ * Filters about filament, which the device keeps no answer for. A model that can't be told never
+ * counts as fitting, so nothing is listed under them.
+ */
+export function needsConnection({ fits, loaded, maxg, estimate }: LibraryFilters): boolean {
+  return Boolean(fits || loaded || maxg || estimate.length);
+}
+
 /** Every filter of one question, with several values meaning "one of these". */
 function matches(
   model: ModelSummary,
@@ -124,12 +133,28 @@ function byMoment(
   return (Date.parse(second) - Date.parse(first)) * direction;
 }
 
-function compare(first: ModelSummary, second: ModelSummary, question: LibraryQuestion): number {
+/** The least first; unknown stays last, also when the order is turned round. */
+function byGrams(first: string | undefined, second: string | undefined, direction: number): number {
+  if (first === undefined || second === undefined) {
+    return Number(first === undefined) - Number(second === undefined);
+  }
+
+  return (Number(first) - Number(second)) * direction;
+}
+
+function compare(
+  first: ModelSummary,
+  second: ModelSummary,
+  question: LibraryQuestion,
+  grams: Record<string, string>,
+): number {
   const direction = question.order.reversed ? -1 : 1;
   const byName = NAMES.compare(first.name, second.name);
   const added = byMoment(first.added_at, second.added_at, 1);
 
   switch (question.order.order) {
+    case 'least_filament':
+      return byGrams(grams[first.id], grams[second.id], direction) || byName;
     case 'name':
       return byName * direction || added;
     case 'added':
@@ -147,15 +172,20 @@ export function searchCopy(
   models: readonly ModelSummary[],
   question: LibraryQuestion,
   tags: Record<string, string>,
+  grams: Record<string, string> = {},
   now = Date.now(),
 ): ModelSummary[] {
+  if (needsConnection(question.filters)) {
+    return [];
+  }
+
   const listed =
     question.place.kind === 'recent'
       ? models
           .filter((model) => model.last_opened_at)
           .sort((first, second) => byMoment(first.last_opened_at, second.last_opened_at, 1))
           .slice(0, RECENT_COUNT)
-      : [...models].sort((first, second) => compare(first, second, question));
+      : [...models].sort((first, second) => compare(first, second, question, grams));
 
   return listed.filter((model) => matches(model, question, tags, now));
 }

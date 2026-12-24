@@ -1,0 +1,129 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+
+import { Toasts } from '../../../shared/ui/toast';
+import { ModelActions } from '../tiles/model-actions';
+import { DEVICE_STORAGE } from './device-storage';
+import { LibraryStore } from './library-store';
+import { memoryStorage, model, question } from './library-testing';
+import type { ModelSummary } from './library-types';
+
+const LIST = '/api/v1/catalogue/models';
+
+const many = (count: number, from = 0) =>
+  Array.from({ length: count }, (_, index) => model({ id: `m${from + index}` }));
+
+describe('LibraryStore', () => {
+  async function setup(items: ModelSummary[]) {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: DEVICE_STORAGE, useValue: memoryStorage().storage },
+      ],
+    });
+
+    const store = TestBed.inject(LibraryStore);
+    const http = TestBed.inject(HttpTestingController);
+
+    const sent = (matches: (url: string) => boolean) =>
+      vi.waitFor(() => {
+        const [found] = http.match((request) => matches(request.url));
+
+        expect(found).toBeDefined();
+
+        return found;
+      });
+
+    const answer = async (rows: ModelSummary[], total = rows.length) => {
+      const request = await sent((url) => url === LIST);
+
+      request.flush({ items: rows, total, limit: 24, offset: 0, search: null });
+      TestBed.tick();
+
+      return request.request;
+    };
+
+    const listed = () => store.models().map((one) => one.id);
+
+    store.open();
+    store.show(question(), 24);
+    TestBed.tick();
+    await answer(items);
+
+    return { store, sent, answer, listed };
+  }
+
+  it('keeps new models out of a refresh, so that they wait behind "Show them"', async () => {
+    const { store, answer, listed } = await setup(many(2));
+
+    store.list.reload();
+    await answer([model({ id: 'new' }), ...many(2)]);
+
+    expect(listed()).toEqual(['m0', 'm1']);
+    expect(store.total()).toBe(2);
+  });
+
+  it('takes a model off after a change of the owner, and leaves the others in place', async () => {
+    const { store, answer, listed } = await setup(many(3));
+
+    store.refresh();
+    await answer([model({ id: 'm2' }), model({ id: 'm0' })]);
+
+    expect(listed()).toEqual(['m0', 'm2']);
+  });
+
+  it('shows more than 200 new models in two requests', async () => {
+    const { store, answer, listed } = await setup(many(1));
+
+    store.showNewest(212).subscribe();
+
+    const first = await answer(many(200, 100), 213);
+
+    expect(first.params.get('limit')).toBe('200');
+
+    const second = await answer(many(12, 300), 213);
+
+    expect([second.params.get('offset'), second.params.get('limit')]).toEqual(['200', '12']);
+    expect(listed().length).toBe(213);
+  });
+
+  it('archives at once and puts the model back in its place on Undo', async () => {
+    const { store, sent, listed } = await setup(many(3));
+    const done = vi.spyOn(TestBed.inject(Toasts), 'success').mockImplementation(() => undefined);
+    const archived = async () => {
+      const request = await sent((url) => url === '/api/v1/catalogue/archive');
+
+      request.flush({ done: [], failed: [] });
+    };
+
+    TestBed.inject(ModelActions).archive(store.models()[1], document.body);
+    await archived();
+    await vi.waitFor(() => expect(listed()).toEqual(['m0', 'm2']));
+
+    done.mock.calls[0][1]!.action!.run();
+    await archived();
+
+    await vi.waitFor(() => expect(listed()).toEqual(['m0', 'm1', 'm2']));
+  });
+
+  it('turns the star back when the server refuses it', async () => {
+    const { store, sent } = await setup(many(1));
+    const refused = vi.spyOn(TestBed.inject(Toasts), 'error').mockImplementation(() => undefined);
+
+    TestBed.inject(ModelActions).setFavourite(store.models()[0], true, 'all', document.body);
+
+    expect(store.models()[0].favourite).toBe(true);
+
+    const request = await sent((url) => url.endsWith('/favourite'));
+
+    request.flush(
+      { title: 'No', detail: 'Not allowed.', status: 409, code: 'conflict' },
+      { status: 409, statusText: 'Conflict' },
+    );
+
+    await vi.waitFor(() => expect(refused).toHaveBeenCalled());
+    expect(store.models()[0].favourite).toBe(false);
+  });
+});

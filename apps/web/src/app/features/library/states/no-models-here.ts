@@ -13,7 +13,10 @@ import { libraryLinks } from '../data/library-links';
 
     <div class="row g8 wrap">
       <a class="btn" [routerLink]="links.archive">Open the archive</a>
-      <a class="btn pri" [routerLink]="links.addModel">Add model</a>
+
+      @if (links.addModel) {
+        <a class="btn pri" [routerLink]="links.addModel">Add model</a>
+      }
     </div>
   `,
 })

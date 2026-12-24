@@ -4,23 +4,8 @@ import { TestBed } from '@angular/core/testing';
 
 import { SessionCache } from '../../../core/data/session-cache';
 import { DeviceCopy, MOST_MODELS_KEPT } from './device-copy';
-import { DEVICE_STORAGE, DeviceStorage, StoredLibrary } from './device-storage';
-import { model } from './library-testing';
-
-function memoryStorage() {
-  let library: StoredLibrary | null = null;
-
-  const storage: DeviceStorage = {
-    read: async () => library,
-    write: async (next) => void (library = next),
-    readPreview: async () => null,
-    writePreview: async () => undefined,
-    keepPreviews: async () => undefined,
-    clear: async () => void (library = null),
-  };
-
-  return { storage, stored: () => library };
-}
+import { DEVICE_STORAGE } from './device-storage';
+import { memoryStorage, model } from './library-testing';
 
 describe('DeviceCopy', () => {
   function setup() {

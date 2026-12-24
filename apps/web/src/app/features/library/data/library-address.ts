@@ -24,8 +24,7 @@ export type LibraryView = 'grid' | 'list';
 
 const isView = (stored: unknown): stored is LibraryView => stored === 'grid' || stored === 'list';
 
-const isOrderText = (stored: unknown): stored is string =>
-  typeof stored === 'string' && SORT_ORDERS.includes(stored.replace(/^-/, '') as SortOrder);
+const isOrder = (stored: unknown): stored is SortOrder => SORT_ORDERS.includes(stored as SortOrder);
 
 @Injectable()
 export class LibraryAddress {
@@ -33,7 +32,12 @@ export class LibraryAddress {
 
   private readonly store = inject(LibraryStore);
 
-  private readonly url = urlFilters(LIBRARY_FILTERS);
+  private readonly url = urlFilters({
+    ...LIBRARY_FILTERS,
+    // An address without a sort follows what the browser remembers, so the entry that a step
+    // leaves names the order it showed.
+    sort: { ...LIBRARY_FILTERS.sort, writeInFull: () => [this.orderText()] },
+  });
 
   private readonly params = toSignal(this.route.paramMap, {
     initialValue: this.route.snapshot.paramMap,
@@ -47,10 +51,10 @@ export class LibraryAddress {
     isView,
   );
 
-  private readonly rememberedSort = inject(PreferenceStore).preference<string>(
+  private readonly rememberedSort = inject(PreferenceStore).preference<SortOrder>(
     'library.sort',
     'recent',
-    isOrderText,
+    isOrder,
   );
 
   readonly place = computed<LibraryPlace>(() => {
@@ -96,10 +100,7 @@ export class LibraryAddress {
 
   /** Best match with search words, else the order used last. */
   readonly order = computed<LibraryOrder>(() => {
-    const words = this.filters().q.trim();
-    const chosen = this.filters().sort;
-    const remembered = words ? 'relevance' : this.rememberedSort.value();
-    const text = chosen || remembered;
+    const text = this.orderText();
 
     return { order: text.replace(/^-/, '') as SortOrder, reversed: text.startsWith('-') };
   });
@@ -110,6 +111,13 @@ export class LibraryAddress {
 
   /** How many models the page shows. */
   readonly shown = computed(() => this.url.values().shown);
+
+  /** The order in force as the address writes it. */
+  private orderText(): string {
+    const { q, sort } = this.filters();
+
+    return sort || (q.trim() ? 'relevance' : this.rememberedSort.value());
+  }
 
   /** What to ask for. Null while the saved search of the page isn't known yet. */
   readonly question = computed<LibraryQuestion | null>(() => {
@@ -122,6 +130,7 @@ export class LibraryAddress {
 
   constructor() {
     void this.url.tidy();
+    this.store.open();
 
     effect(() => {
       const question = this.question();
@@ -159,15 +168,21 @@ export class LibraryAddress {
     return this.url.set({ ...emptyFilters(), q: '', sort: '', changed: false });
   }
 
-  sortBy(order: SortOrder, reversed = false): Promise<boolean> {
-    const text = `${reversed ? '-' : ''}${order}`;
+  async sortBy(order: SortOrder, reversed = false): Promise<boolean> {
+    const isBestMatch = order === 'relevance' && !reversed && !!this.filters().q.trim();
+    const isSavedSearch = this.place().kind === 'search';
 
-    // "Best match" belongs to the words of this search; it isn't an order to remember.
-    if (order !== 'relevance') {
-      this.rememberedSort.set(text);
+    const done = await this.set({
+      sort: isBestMatch ? '' : `${reversed ? '-' : ''}${order}`,
+    });
+
+    // Remembered after the step, which still has to write the order it leaves. "Best match"
+    // belongs to the words of one search, and a saved search keeps its sort to itself.
+    if (done !== false && order !== 'relevance' && !isSavedSearch) {
+      this.rememberedSort.set(order);
     }
 
-    return this.set({ sort: text === 'recent' ? '' : text });
+    return done;
   }
 
   setView(view: LibraryView): Promise<boolean> {

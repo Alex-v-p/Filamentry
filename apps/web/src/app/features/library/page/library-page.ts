@@ -14,7 +14,7 @@ import {
   untracked,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 
 import { Connection } from '../../../core/shell/connection';
 import { PageChrome } from '../../../core/shell/page-chrome';
@@ -54,7 +54,7 @@ import { NoModelsHere } from '../states/no-models-here';
 import type { TileContext } from '../tiles/facts-line';
 import { TileGrid } from '../tiles/tile-grid';
 import { backToPlace } from './back-to-place';
-import { listTitle } from './page-titles';
+import { countOfList, listTitle } from './page-titles';
 
 /** A library that didn't load is asked for again by itself (board G63). */
 export const RETRY_MS = 10_000;
@@ -122,6 +122,11 @@ export class LibraryPage {
 
   protected readonly title = computed(() =>
     listTitle(this.place(), this.store.contents(), this.address.savedSearch()),
+  );
+
+  /** How many models the open list has, to say "3 of 4" without the server. */
+  protected readonly countOfList = computed(
+    () => countOfList(this.place(), this.store.contents()) ?? this.store.totalKept(),
   );
 
   /** Empty on every other list. */
@@ -208,10 +213,6 @@ export class LibraryPage {
     }
   });
 
-  protected readonly moreFailed = computed(
-    () => this.store.list.refreshFailed() && this.store.list.outdated(),
-  );
-
   protected readonly showsStrip = computed(
     () => this.viewport.isPhone() && this.place().kind === 'all' && !this.isQuestioned(),
   );
@@ -225,13 +226,13 @@ export class LibraryPage {
       this.place().kind === 'all' ? {} : { title: this.title(), smallTitle: true },
     );
     backToPlace();
-    this.store.refreshIfOld();
+    this.readAgain();
     this.followSearchField();
     this.retryWhileFailed();
   }
 
   protected showMore(): void {
-    if (this.moreFailed()) {
+    if (this.store.moreFailed()) {
       this.store.list.reload();
       return;
     }
@@ -269,13 +270,27 @@ export class LibraryPage {
     );
   }
 
+  /** By Back the list is as it was left; another way here is a fresh visit. */
+  private readAgain(): void {
+    if (inject(Router).currentNavigation()?.trigger === 'popstate') {
+      this.store.refreshIfOld();
+      return;
+    }
+
+    this.store.startVisit();
+    this.store.refreshContents();
+  }
+
   /**
    * The words of the address and those of the search field are the same text. Enter opens "All
    * models", so only that list takes a search.
    */
   private followSearchField(): void {
+    // Only the words: another change of the address must not wipe what is being typed.
+    const addressWords = computed(() => this.address.filters().q);
+
     effect(() => {
-      const words = this.address.filters().q;
+      const words = addressWords();
 
       untracked(() => this.shellSearch.setText(words));
     });
@@ -295,7 +310,8 @@ export class LibraryPage {
 
   private retryWhileFailed(): void {
     effect((onCleanup) => {
-      if (this.store.list.status() !== 'failed' || this.store.isOffline()) {
+      // Also behind the copy on this device: one failed request shows it without being offline.
+      if (!this.store.list.problem() || this.connection.isOffline()) {
         return;
       }
 

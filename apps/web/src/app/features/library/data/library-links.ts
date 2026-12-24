@@ -26,9 +26,11 @@ export const libraryLinks = {
 
   archive: '/archive',
 
-  addModel: '/add',
+  // ASSUMPTION(add-pages): "Add a model" and the watched folders have no page yet; the slice that
+  // builds one puts its address here ('/add', '/add', '/folders').
+  addModel: null as string | null,
 
-  saveLink: '/add',
+  saveLink: null as string | null,
 
-  watchFolder: '/folders',
+  watchFolder: null as string | null,
 };

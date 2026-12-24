@@ -20,7 +20,7 @@ interface Way {
 
   action: string;
 
-  link: string;
+  link: string | null;
 
   isFirst?: boolean;
 }
@@ -75,10 +75,12 @@ const WAYS: readonly Way[] = [
             <span class="s m block">{{ way.text }}</span>
           </span>
 
-          @if (isOffline()) {
-            <button type="button" class="btn" disabled>{{ way.action }}</button>
-          } @else {
-            <a class="btn" [class.pri]="way.isFirst" [routerLink]="way.link">{{ way.action }}</a>
+          @if (way.link) {
+            @if (isOffline()) {
+              <button type="button" class="btn" disabled>{{ way.action }}</button>
+            } @else {
+              <a class="btn" [class.pri]="way.isFirst" [routerLink]="way.link">{{ way.action }}</a>
+            }
           }
         </li>
       }

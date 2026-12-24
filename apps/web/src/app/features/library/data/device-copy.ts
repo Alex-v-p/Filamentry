@@ -56,6 +56,7 @@ export class DeviceCopy {
       const older = (previous?.models ?? []).filter((model) => !fresh.has(model.id));
       const library: StoredLibrary = {
         models: [...models, ...older].slice(0, MOST_MODELS_KEPT),
+        grams: previous?.grams,
         contents: contents ?? previous?.contents ?? null,
         tags: { ...previous?.tags, ...tags },
         savedAt: Date.now(),
@@ -67,6 +68,34 @@ export class DeviceCopy {
     });
 
     return this.work;
+  }
+
+  /** The grams of the facts that arrived; null takes an earlier total away. */
+  rememberGrams(totals: ReadonlyMap<string, string | null>): void {
+    this.work = this.work.then(async () => {
+      const previous = this.current();
+
+      if (!previous) {
+        return;
+      }
+
+      const grams = { ...previous.grams };
+
+      for (const [modelId, total] of totals) {
+        if (total === null) {
+          delete grams[modelId];
+        } else {
+          grams[modelId] = total;
+        }
+      }
+
+      if (JSON.stringify(grams) !== JSON.stringify(previous.grams ?? {})) {
+        const library = { ...previous, grams };
+
+        this.current.set(library);
+        await this.storage.write(library);
+      }
+    });
   }
 
   /** For a model that left the library here, such as one that was archived. */

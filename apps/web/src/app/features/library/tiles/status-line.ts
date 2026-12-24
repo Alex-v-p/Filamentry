@@ -149,6 +149,11 @@ export function revisionName(label: string): string {
   return label.length <= 2 && !/^r\d$/i.test(label) ? `Revision ${label}` : label;
 }
 
+/** The same name in the middle of a sentence: "revision b", "r2". */
+function nextName(label: string): string {
+  return revisionName(label).replace(/^Revision/, 'revision');
+}
+
 function onePartLine(model: ModelSummary, toConfirm: number): StatusLine {
   const { standing } = model;
   const part = standing.in_use.find((one) => one.kind === 'needed') ?? standing.in_use[0];
@@ -168,7 +173,7 @@ function onePartLine(model: ModelSummary, toConfirm: number): StatusLine {
       ? line(
           'warn',
           'warn',
-          `${trouble.revision_label} failed, ${trouble.next_revision_label} not tested`,
+          `${revisionName(trouble.revision_label)} failed, ${nextName(trouble.next_revision_label)} not tested`,
         )
       : line('bad', 'warn', 'Last print failed');
   }
@@ -279,6 +284,9 @@ function otherPrintsLine(model: ModelSummary, toConfirm: number): StatusLine | n
       return neutral('check', 'Partly good print');
     case 'cancelled':
       return neutral('x', 'Last print cancelled');
+    // Confirmed as "Don't know yet": there was a print. ASSUMPTION(unknown-result): the words.
+    case 'unknown':
+      return neutral('q', 'Print result unknown');
     default:
       return null;
   }
@@ -292,10 +300,11 @@ function sameFileLine(model: ModelSummary): StatusLine | null {
   }
 
   const [first] = same;
-  const where =
-    same.length > 1 ? `${same.length} other models` : (first.collections[0] ?? first.model_name);
+  const [collection] = first.collections;
+  const one = collection ? `in ${collection}` : first.model_name;
+  const where = same.length > 1 ? `${same.length} other models` : one;
 
-  return neutral('file', `Same file as ${same.length > 1 ? '' : 'in '}${where}`);
+  return neutral('file', `Same file as ${where}`);
 }
 
 function notPrinted(): StatusLine {

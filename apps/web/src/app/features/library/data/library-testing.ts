@@ -1,8 +1,9 @@
 /** Synthetic answers of the API, for the specs of the library. */
+import type { DeviceStorage, StoredLibrary } from './device-storage';
 import type { FactsState } from './library-facts';
 import { LIBRARY_FILTERS, LibraryFilters } from './library-filters';
 import type { LibraryQuestion } from './library-query';
-import type { ModelFacts, ModelStanding, ModelSummary } from './library-types';
+import type { ModelFacts, ModelStanding, ModelSummary, SavedFilters } from './library-types';
 
 export function standing(changes: Partial<ModelStanding> = {}): ModelStanding {
   return {
@@ -127,4 +128,42 @@ export function question(
     order: { order: 'recent', reversed: false },
     ...changes,
   };
+}
+
+/** The copy on this device, kept in memory. */
+export function memoryStorage(initial: StoredLibrary | null = null) {
+  let library = initial;
+
+  const storage: DeviceStorage = {
+    read: async () => library,
+    write: async (next) => void (library = next),
+    readPreview: async () => null,
+    writePreview: async () => undefined,
+    keepPreviews: async () => undefined,
+    clear: async () => void (library = null),
+  };
+
+  return { storage, stored: () => library };
+}
+
+export function savedFilters(changes: Partial<SavedFilters> = {}): SavedFilters {
+  return {
+    collection_ids: [],
+    colours: [],
+    creators: [],
+    estimates: [],
+    favourites_only: false,
+    fits: [],
+    last_results: [],
+    licence_groups: [],
+    loaded_only: false,
+    materials: [],
+    printers: [],
+    reverse: false,
+    sizes: [],
+    source_kinds: [],
+    tag_ids: [],
+    without_collection: false,
+    ...changes,
+  } as SavedFilters;
 }

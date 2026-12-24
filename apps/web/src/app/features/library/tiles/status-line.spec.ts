@@ -20,6 +20,19 @@ const trouble = (kind: 'failed' | 'poor_fit', next: string | null = null) => ({
   ],
 });
 
+const shortNames = {
+  in_use: [
+    partInUse({
+      trouble: {
+        kind: 'failed',
+        revision_id: 'revision-1',
+        revision_label: 'a',
+        next_revision_label: 'b',
+      },
+    }),
+  ],
+};
+
 describe('statusLine of a model with one part', () => {
   const plan = { next_start_at: '2026-01-15T18:16:00Z', has_started: false };
 
@@ -55,6 +68,19 @@ describe('statusLine of a model with one part', () => {
       { same_file_as: [{ model_id: 'older', model_name: 'Older', collections: ['Tests'] }] },
       {},
       'Same file as in Tests',
+    ],
+    [
+      'a print of unknown result, never "Not printed yet"',
+      { last_result: 'unknown' as const },
+      {},
+      'Print result unknown',
+    ],
+    ['a failure with short names', shortNames, {}, 'Revision a failed, revision b not tested'],
+    [
+      'the same bytes as a model without a collection',
+      { same_file_as: [{ model_id: 'older', model_name: 'Older', collections: [] }] },
+      {},
+      'Same file as Older',
     ],
     ['nothing else', {}, {}, 'Not printed yet'],
   ])('says so for %s', (_case, changes, groups, expected) => {
