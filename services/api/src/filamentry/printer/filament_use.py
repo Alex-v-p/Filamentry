@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import DomainError
 from filamentry.core.signals import SignalState
-from filamentry.printer import same_print
+from filamentry.printer import merged_records, same_print
 from filamentry.printer.contracts import (
     AttemptOrigin,
     AttemptState,
@@ -79,22 +79,10 @@ def report(session: Session, attempt: Attempt) -> bool:
             uses=() if is_removed else uses_of(session, attempt, job),
             removed=is_removed,
             same_print_open=not is_removed and _is_never_confirmed_by_a_weighing(session, attempt),
-            merged_ids=_merged_into(session, attempt.id),
+            # In every report: one without them takes the answers about those records away.
+            merged_ids=merged_records.reported_ids(session, attempt),
         ),
     )
-
-
-def _merged_into(session: Session, attempt_id: UUID) -> tuple[UUID, ...]:
-    """Every record that is part of this print, also through another one that was merged itself.
-
-    In every report, because one without them takes the answers about those records away.
-    """
-    merged = (
-        select(Attempt.id).where(Attempt.merged_into_id == attempt_id).cte("merged", recursive=True)
-    )
-    merged = merged.union(select(Attempt.id).where(Attempt.merged_into_id == merged.c.id))
-
-    return tuple(session.scalars(select(merged.c.id).order_by(merged.c.id)))
 
 
 def _is_never_confirmed_by_a_weighing(session: Session, attempt: Attempt) -> bool:

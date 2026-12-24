@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER, ActivityEntry, ActivityFilter, UndoAvailability
 from filamentry.core.errors import ConflictError
+from filamentry.filament import service as filament
+from filamentry.filament.schemas_weighing import WeighQuestion, WeighRequest
 from filamentry.library import service as library
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import AttemptState, WeighedPrint
@@ -16,7 +18,7 @@ from filamentry.printer.models import Attempt, AttemptContentRow
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading
 from filamentry.spools.history_contracts import UndoOutcome
-from tests.filament_scene import Scene, at, enclosure_scene
+from tests.filament_scene import Scene, at, enclosure_scene, follow
 
 pytestmark = pytest.mark.postgres
 
@@ -225,27 +227,31 @@ def test_an_ordinary_weighing_is_not_undone_here(scene: Scene) -> None:
     assert printer.undo_with_print(scene.session, OWNER, event_id) is None
 
 
-@pytest.mark.parametrize("answer", ["yes", "no"])
+@pytest.mark.parametrize("answer", ["yes", "no", "from the form of the print"])
 def test_only_a_weighing_saved_with_the_print_can_be_undone_after_a_newer_one(
-    scene: Scene, plate_06: Attempt, answer: str
+    scene: Scene, plate_06: Attempt, monkeypatch: pytest.MonkeyPatch, answer: str
 ) -> None:
-    """Both weighings show what the print used, but "No" changed the spool alone."""
-    if answer == "yes":
-        say_yes(scene, "Black B", 315, plate_06)
-    else:
-        weigh_alone(scene, "Black B", 315, "19:00")
+    """Each weighing shows what the print used, but only "Yes" saved it with the print."""
+    follow(monkeypatch)
+    is_from_form = answer == "from the form of the print"
+    request = WeighRequest(
+        gross_g=Decimal(315),
+        seen_question=None if is_from_form else WeighQuestion.MEASURED_PRINT,
+        seen_attempt_id=None if is_from_form else plate_06.id,
+        use_for_print=None if is_from_form else answer == "yes",
+        for_attempt_id=plate_06.id if is_from_form else None,
+    )
+    saved = filament.save_weighing(
+        scene.session, OWNER, scene.spools["Black B"], request, str(uuid4())
+    )
+    assert (saved.saved_with is not None) == (answer == "yes")
 
-    first = newest(scene.session, "spool.weighed").id
-    weigh_alone(scene, "Black B", 310, "19:10")
+    newer = NewReading(gross_g=Decimal(310))
+    result = spools.record_reading(scene.session, OWNER, scene.spools["Black B"], newer)
+    assert result.is_latest
 
-    availability = activity.get_event(scene.session, first).undo.availability
+    availability = activity.get_event(scene.session, saved.event_id).undo.availability
 
     assert availability is (
         UndoAvailability.POSSIBLE if answer == "yes" else UndoAvailability.IMPOSSIBLE
     )
-
-
-def weigh_alone(scene: Scene, spool: str, gross_g: int, clock: str) -> None:
-    reading = NewReading(gross_g=Decimal(gross_g), measured_at=at(clock))
-    result = spools.record_reading(scene.session, OWNER, scene.spools[spool], reading)
-    assert result.is_latest
