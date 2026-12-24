@@ -10,7 +10,6 @@ from uuid import UUID
 import pytest
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import OWNER
 from filamentry.catalogue import service as catalogue
 from filamentry.catalogue.address import CatalogueView
 from filamentry.catalogue.schemas import FitRow, FitsAnswer
@@ -20,56 +19,37 @@ from filamentry.core.signals import SignalState
 from filamentry.demo.data import at
 from filamentry.demo.seed import load_demo
 from filamentry.library.saved_filters import SpoolScope
+from filamentry.printer import service as printer_service
 from filamentry.printer.contracts import (
     AttemptOrigin,
     AttemptState,
-    Capability,
-    CapabilitySupport,
     PrinterStatus,
+    SourceKind,
 )
 from filamentry.printer.models import Attempt, Job, Printer
-from filamentry.spools import service as spools
-from filamentry.spools.contracts import SlotChange, SlotKind
 
 pytestmark = pytest.mark.postgres
 
 NOW = at("2026-01-15 18:16")
-STARTED = at("2026-01-15 17:30")
-LOADED = at("2026-01-15 08:00")
-
-
-def spool_id(session: Session, code: str) -> UUID:
-    found = spools.find_by_code(session, code)
-    assert found is not None
-
-    return found.spool_id
+STARTED = at("2026-01-15 18:01")
 
 
 def signal(value: object) -> dict[str, object]:
     return {"value": value, "observed_at": NOW.isoformat(), "reported": SignalState.FRESH}
 
 
-def recorded_printer(session: Session) -> Printer:
-    """The recorded printer at the step of 18:16, with four slots."""
-    recorded = Printer(
-        key="replay-demo",
-        provider="replay",
-        display_name="Recorded printer",
-        simulated=True,
-        has_recording_clock=True,
-        verified_hardware=False,
-        capabilities=dict.fromkeys(Capability, CapabilitySupport.SUPPORTED),
-        clock_at=NOW,
-        clock_wall_at=utc_now(),
-        last_observed_at=NOW,
-        provider_state={},
-        diagnostics=[],
-        signals={
-            "status": signal(PrinterStatus.PRINTING),
-            "channels": signal([{"channel": number} for number in (1, 2, 3, 4)]),
-        },
-    )
-    session.add(recorded)
+def recorded_step(session: Session) -> Printer:
+    """What the worker reads from the recording at the step of 18:16, with four slots."""
+    recorded = printer_service.followed_printer(session, SourceKind.DEMO)
+    assert recorded is not None
+
+    recorded.clock_at = NOW
+    recorded.clock_wall_at = utc_now()
+    recorded.last_observed_at = NOW
+    recorded.signals = {
+        "status": signal(PrinterStatus.PRINTING),
+        "channels": signal([{"channel": number} for number in (1, 2, 3, 4)]),
+    }
     session.flush()
 
     return recorded
@@ -106,23 +86,11 @@ def start_label(session: Session, printer_id: UUID) -> None:
 
 @pytest.fixture
 def printer_id(session: Session, monkeypatch: pytest.MonkeyPatch) -> UUID:
-    """Everything is stored and read as in the app: the printer, its slots and the running print."""
+    """The seed command loads the demo and its slots; then the recording is read and prints."""
     monkeypatch.setenv("FILAMENTRY_REPLAY_URL", "http://replay.internal.test:8793")
     get_settings.cache_clear()
     load_demo(session)
-    printer_id = recorded_printer(session).id
-
-    places = [
-        (SlotKind.FEEDER, 1, spool_id(session, "B-04")),
-        (SlotKind.FEEDER, 2, spool_id(session, "W-02")),
-        (SlotKind.FEEDER, 3, None),
-        (SlotKind.EXTERNAL, None, None),
-    ]
-
-    for kind, channel, loaded in places:
-        change = SlotChange(printer_id, kind, channel, loaded, LOADED)
-        spools.assign_slot(session, OWNER, change)
-
+    printer_id = recorded_step(session).id
     start_label(session, printer_id)
 
     return printer_id

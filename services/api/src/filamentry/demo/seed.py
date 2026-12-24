@@ -28,6 +28,7 @@ from filamentry.demo.data import (
 )
 from filamentry.demo.files import open_file
 from filamentry.demo.library_data import ARCHIVED, MODELS
+from filamentry.demo.printer_slots import fill_recorded_slots
 from filamentry.demo.spool_data import SPOOLS
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import ChannelRequirement, NewPlate, PlateContent
@@ -85,6 +86,8 @@ def load_demo(session: Session) -> Loaded:
 
     for spool in _missing_spools(session):
         _add_spool(session, spool)
+
+    fill_recorded_slots(session)
 
     # The oldest first, so that the history and the IDs are in the order in which it happened.
     for model in sorted((*MODELS, *ARCHIVED), key=lambda one: one.added):

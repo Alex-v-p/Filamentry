@@ -7,6 +7,7 @@ from collections import Counter
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from sqlalchemy import func, select
@@ -16,6 +17,7 @@ from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER, ActivityFilter
 from filamentry.core.database import Base
 from filamentry.core.errors import ConflictError
+from filamentry.core.settings import get_settings
 from filamentry.demo.__main__ import main
 from filamentry.demo.data import DemoFile
 from filamentry.demo.files import open_file
@@ -31,8 +33,10 @@ from filamentry.library.contracts import (
     PrintedWithin,
     TagAddedBy,
 )
+from filamentry.printer import service as printer
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewSpool, SpoolDescription
+from filamentry.spools.contracts import SlotChange, SlotContent, SlotKind
 
 # The day of the recording.
 DEMO_DAY = date(2026, 1, 15)
@@ -207,6 +211,60 @@ def test_the_spools_have_their_codes_and_old_prints_took_nothing_off(demo: Sessi
     [own] = spools.list_stock(demo, [own_id])
 
     assert (own.code, own.simulated) == ("B-08", False)
+
+
+def recorded_slots(session: Session) -> tuple[UUID, dict[int | None, str | None]]:
+    """Per slot the code of its spool, None for empty; the spool holder under None."""
+    printer_id = printer.source_state(session).printer_id
+    assert printer_id is not None
+    codes = {one.spool_id: one.code for one in spools.list_stock(session)}
+    places = spools.slot_states(session, printer_id)
+    known = {
+        place.channel: codes[place.spool_id] if place.spool_id else None
+        for place in (*places.slots, places.holder)
+        if place.content is not SlotContent.UNKNOWN
+    }
+
+    return printer_id, known
+
+
+@pytest.fixture
+def recording(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FILAMENTRY_REPLAY_URL", "http://replay.internal.test:8793")
+    get_settings.cache_clear()
+
+
+@pytest.mark.postgres
+def test_the_command_alone_fills_the_slots_of_the_recorded_printer(
+    session_factory: sessionmaker[Session], recording: None
+) -> None:
+    assert main() == 0
+
+    with session_factory() as session:
+        _, slots = recorded_slots(session)
+
+    # Slot 4 is left out: nobody says what is in it. None without a number is the spool holder.
+    assert slots == {1: "B-04", 2: "W-02", 3: None, None: None}
+
+
+@pytest.mark.postgres
+def test_loading_again_keeps_what_the_owner_put_in_a_slot(
+    session: Session, recording: None
+) -> None:
+    load_demo(session)
+    printer_id, _ = recorded_slots(session)
+    black_b = spools.find_by_code(session, "B-05")
+    assert black_b is not None
+    change = SlotChange(printer_id, SlotKind.FEEDER, 1, black_b.spool_id)
+    spools.assign_slot(session, OWNER, change)
+
+    for model_id in library.ranked_models(session, LibraryQuery(include_archived=True)).model_ids:
+        library.set_archived(session, OWNER, model_id, True)
+        library.delete_model(session, OWNER, model_id)
+
+    load_demo(session)
+
+    assert recorded_slots(session)[1][1] == "B-05"
 
 
 @pytest.mark.postgres
