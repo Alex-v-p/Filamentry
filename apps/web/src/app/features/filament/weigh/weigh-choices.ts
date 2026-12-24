@@ -1,5 +1,6 @@
 /** The radios of the two questions that need an answer: when, and whether a print used it. */
 import { onSpoolText, roundedGrams } from '../text/amount-text';
+import { whenAnswers } from '../text/when-answers';
 import type { PrintInQuestion, WeighPreview } from './weigh-types';
 import type { Choice, Choices, Message, WeighState } from './weigh-view-types';
 import { grams, holdOfPrint, printName } from './weigh-words';
@@ -24,28 +25,11 @@ function whenChoices(preview: WeighPreview, running: PrintInQuestion): Choices {
     before.certainty === 'unknown' || before.net_g === null
       ? 'The amount stays Unknown.'
       : `The spool shows “At most ${grams(before.net_g)}”`;
-  const options: Choice[] = [
-    { value: 'before_start', text: 'Before the print started', detail: null },
-    {
-      value: 'after_start',
-      text: 'After it started',
-      detail: 'The rest of the print will still come off',
-    },
-  ];
-
-  if (running.can_have_ended) {
-    options.push({
-      value: 'after_end',
-      text: 'After it ended',
-      detail: 'The whole print is already in this weighing',
-    });
-  }
-
-  options.push({
-    value: 'not_sure',
-    text: 'I’m not sure',
-    detail: `The weighing is kept but not counted. ${shows}`,
-  });
+  const options: Choice[] = whenAnswers(running.can_have_ended).map((answer) =>
+    answer.value === 'not_sure'
+      ? { ...answer, detail: `The weighing is kept but not counted. ${shows}` }
+      : answer,
+  );
 
   const notes: Message[] = [];
 

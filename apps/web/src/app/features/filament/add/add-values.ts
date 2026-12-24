@@ -33,9 +33,15 @@ export interface AddValues extends DescriptionValues {
   copiedTare: string | null;
 
   rough: string | null;
+
+  /**
+   * The drawer that the add was sent for, '' for none. Kept with the values, so that an add without
+   * an answer is never handed to another drawer.
+   */
+  askedBy: string;
 }
 
-export function emptyValues(name: string): AddValues {
+export function emptyValues(name: string, askedBy = ''): AddValues {
   return {
     ...EMPTY_DESCRIPTION,
     name,
@@ -46,6 +52,7 @@ export function emptyValues(name: string): AddValues {
     tareCopiedFrom: null,
     copiedTare: null,
     rough: null,
+    askedBy,
   };
 }
 
@@ -58,6 +65,8 @@ export const ADD_FIELDS: FieldDescriptions<AddValues> = {
   tareCopiedFrom: { label: 'Copied from', noun: 'the empty weight' },
   copiedTare: { label: 'Copied weight', noun: 'the empty weight' },
   rough: { label: 'About how much?', noun: 'the amount' },
+  // Not the owner's change: it is never listed or asked about.
+  askedBy: { label: 'Asked by', noun: 'the spool', same: () => true },
 };
 
 const LARGEST_GRAMS = '9999';

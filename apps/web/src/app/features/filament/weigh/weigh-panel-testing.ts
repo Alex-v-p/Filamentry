@@ -8,6 +8,7 @@ import {
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
+import { expect, vi } from 'vitest';
 
 import { fakeSaving, forgetKeptSaves } from '../../../core/saves/save-testing';
 import { FakeSurfaces } from '../../../shared/ui/forms/fake-surfaces';
@@ -153,16 +154,25 @@ export class WeighPanelPage {
     await this.settle();
   }
 
+  /** The one request to this address that nobody dropped: a closed dialog leaves its own. */
+  private waiting(url: string): TestRequest {
+    const requests = this.http.match(url).filter((request) => !request.cancelled);
+
+    expect(requests).toHaveLength(1);
+
+    return requests[0];
+  }
+
   /** What the panel reads of the spool itself. */
   async answerFacts(savedTareG: string | null): Promise<void> {
-    this.http.expectOne('/api/v1/spools/spool-b').flush({
+    this.waiting('/api/v1/spools/spool-b').flush({
       label: 'Black B',
       simulated: false,
       saved_tare_g: savedTareG,
       tare_is_guess: false,
       tare_copied_from: null,
     });
-    this.http.expectOne('/api/v1/filament/spools/spool-b').flush({ slot: null });
+    this.waiting('/api/v1/filament/spools/spool-b').flush({ slot: null });
     await this.settle();
   }
 }

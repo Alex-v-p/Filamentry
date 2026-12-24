@@ -76,7 +76,7 @@ describe('the answers of the weigh panel', () => {
       await page.press('Save weight');
 
       expect(page.save().request.body).toMatchObject({
-        when: 'before_start',
+        when: 'before',
         seen_attempt_id: 'print-y',
       });
     });

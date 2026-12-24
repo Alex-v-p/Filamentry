@@ -12,7 +12,7 @@ import {
   Surfaces,
   injectSurface,
 } from '../../../shared/ui/surface';
-import { FilamentStore } from '../data/filament-store';
+import { SpoolChanges } from '../forms/spool-changes';
 import type { SpoolRef } from '../data/filament-types';
 import type { ConfirmedPrint } from './slot-types';
 
@@ -51,7 +51,7 @@ export class LateSwapDialog {
 
   private readonly saves = inject(SaveActions);
 
-  private readonly store = inject(FilamentStore);
+  private readonly changes = inject(SpoolChanges);
 
   protected readonly lines = this.surface.data.prints.map((print) => {
     const name = print.name ?? 'A print';
@@ -83,7 +83,7 @@ export class LateSwapDialog {
       })),
     };
     const api = this.api;
-    const store = this.store;
+    const changes = this.changes;
 
     this.surface.close();
 
@@ -93,7 +93,7 @@ export class LateSwapDialog {
       send: (idempotencyKey) =>
         api.post('/api/v1/filament/slots/late-swap', { body, idempotencyKey }),
       done: (result) => {
-        store.reload();
+        changes.changed();
 
         const [first, ...also] = result?.event_ids ?? [];
 
@@ -109,7 +109,7 @@ export class LateSwapDialog {
                     body: { also },
                     idempotencyKey,
                   }),
-                done: () => store.reload(),
+                done: () => changes.changed(),
               }
             : undefined,
         };

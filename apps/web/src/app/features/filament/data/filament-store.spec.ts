@@ -73,13 +73,13 @@ describe('FilamentStore', () => {
 
   it('refreshes the list every 30 s and keeps the rows when that fails', async () => {
     watch(() => store.watchList(() => ({})));
-    answer(LIST, { total: 1 });
+    answer(LIST, { total: 1, items: [] });
 
     await pass(REFRESH_MS);
     asked(LIST)[0].flush(null, { status: 500, statusText: 'Server error' });
     TestBed.tick();
 
-    expect(store.list.data()).toEqual({ total: 1 });
+    expect(store.list.data()).toEqual({ total: 1, items: [] });
     expect(store.list.refreshFailed()).toBe(true);
   });
 
@@ -98,7 +98,7 @@ describe('FilamentStore', () => {
 
   it('asks again for the list without filters on coming back to the page', () => {
     watch(() => store.watchEverything(() => ({ q: 'black' })));
-    answer(LIST, { total: 1 });
+    answer(LIST, { total: 1, items: [] });
 
     watch(() => store.watchEverything(() => ({ q: 'black' })));
 
@@ -107,7 +107,7 @@ describe('FilamentStore', () => {
 
   it('asks again for the list without filters when the connection is back', () => {
     watch(() => store.watchEverything(() => ({ q: 'black' })));
-    answer(LIST, { total: 1 });
+    answer(LIST, { total: 1, items: [] });
     const connection = TestBed.inject(Connection);
 
     connection.missed();
@@ -122,7 +122,7 @@ describe('FilamentStore', () => {
     const view = signal<FilamentView>({ q: 'b05' });
 
     watch(() => store.watchList(() => view()));
-    answer(LIST, { total: 1 });
+    answer(LIST, { total: 1, items: [] });
     view.set({ sort: 'name' });
     TestBed.tick();
 
@@ -170,7 +170,7 @@ describe('FilamentStore', () => {
       store.watchSlots();
     });
     await pass(0);
-    answer(LIST, { total: 1 });
+    answer(LIST, { total: 1, items: [] });
     answer(SLOTS, slotsAnswer(false));
 
     store.reload();
@@ -178,5 +178,16 @@ describe('FilamentStore', () => {
 
     expect(asked(LIST)).toHaveLength(1);
     expect(asked(SLOTS)).toHaveLength(1);
+  });
+
+  it('forgets the answers from before a save', () => {
+    watch(() => store.watchList(() => ({ material: ['PETG'] })));
+    answer(LIST, { total: 0, items: [] });
+
+    expect(store.loadedLists()).toHaveLength(1);
+
+    store.reload();
+
+    expect(store.loadedLists()).toHaveLength(0);
   });
 });

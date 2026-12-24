@@ -24,3 +24,6 @@ export type FilamentView = NonNullable<paths['/api/v1/filament']['get']['paramet
 
 /** A numbered slot of the feeder, or the holder for one spool outside it. */
 export type SlotAddress = number | 'holder';
+
+/** The list as the page shows it: out of loaded rows, some counts can't be known. */
+export type ShownList = Omit<FilamentList, 'used_up_count'> & { used_up_count: number | null };

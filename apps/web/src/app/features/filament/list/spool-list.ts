@@ -20,8 +20,7 @@ import { Connection, OFFLINE_REASON_ID } from '../../../core/shell/connection';
 import { Viewport } from '../../../core/shell/viewport';
 import { Selection, ShowMore } from '../../../shared/ui/lists';
 import { filamentLinks } from '../data/filament-links';
-import { FilamentStore } from '../data/filament-store';
-import type { FilamentList, SpoolRef } from '../data/filament-types';
+import type { FilamentList, ShownList, SpoolRef } from '../data/filament-types';
 import { SpoolRow, heldRows } from '../data/held-rows';
 import { ListView, SHOWN_STEP, isNarrowed, withoutFilters } from '../data/list-address';
 import { ListTools } from '../filters/list-tools';
@@ -118,10 +117,10 @@ interface HeldSource {
       (more)="showMore()"
     />
 
-    @if (list().used_up_count) {
+    @if (list().used_up_count; as usedUpCount) {
       <app-used-up-toggle
         class="self-start"
-        [count]="list().used_up_count"
+        [count]="usedUpCount"
         [isShown]="view().usedup"
         (toggled)="viewChanged.emit({ ...view(), usedup: !view().usedup })"
       />
@@ -149,7 +148,7 @@ interface HeldSource {
   `,
 })
 export class SpoolList {
-  readonly list = input.required<FilamentList>();
+  readonly list = input.required<ShownList>();
 
   /** The same spools without the filters, while a filter is on. */
   readonly everything = input<FilamentList>();
@@ -175,8 +174,6 @@ export class SpoolList {
   protected readonly connection = inject(Connection);
 
   protected readonly viewport = inject(Viewport);
-
-  private readonly store = inject(FilamentStore);
 
   private readonly used = inject(UsedUp);
 
@@ -299,13 +296,10 @@ export class SpoolList {
         [],
         spools.map((spool) => spool.id),
       );
-      this.store.reload();
     }
   }
 
-  protected async useAgain(spool: SpoolRef): Promise<void> {
-    if (await this.used.useAgain(spool)) {
-      this.store.reload();
-    }
+  protected useAgain(spool: SpoolRef): void {
+    void this.used.useAgain(spool);
   }
 }

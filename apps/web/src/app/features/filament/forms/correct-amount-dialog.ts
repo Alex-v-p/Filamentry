@@ -5,7 +5,6 @@ import { Router } from '@angular/router';
 import { Observable, map, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
-import type { components } from '../../../core/api/generated/api';
 import { createResource } from '../../../core/data/resource';
 import { Button } from '../../../shared/ui/button/button';
 import {
@@ -26,7 +25,6 @@ import {
   injectSurface,
 } from '../../../shared/ui/surface';
 import { filamentLinks } from '../data/filament-links';
-import { onSpoolText, roundedGrams } from '../text/amount-text';
 import {
   CorrectionValues,
   WeighPreview,
@@ -38,13 +36,10 @@ import {
   tooMuchText,
   whenChoices,
 } from './correction';
-import { exactGrams, isLess } from './preview-grams';
+import { Saved, savedChange, sendCorrection } from './correction-save';
+import { isLess } from './preview-grams';
 import { createPrintQuestion } from './print-question';
-import { SpoolChanges, SpoolEntry } from './spool-changes';
-
-type WeighResult = components['schemas']['WeighResult'];
-
-type SpoolView = components['schemas']['SpoolView'];
+import { SpoolChanges } from './spool-changes';
 
 export interface CorrectAmountData {
   spoolId: string;
@@ -52,8 +47,6 @@ export interface CorrectAmountData {
   /** 'rough': the spool has no amount yet. */
   mode: 'correct' | 'rough';
 }
-
-type Saved = { kind: 'weighing'; result: WeighResult } | { kind: 'change'; spool: SpoolView };
 
 const LARGEST_GRAMS = '9999';
 
@@ -178,14 +171,20 @@ export class CorrectAmountDialog {
 
   protected readonly choices = computed(() => kindChoices(this.page.data()));
 
-  private readonly question = createPrintQuestion(() => this.form.fields.when().value.set(null));
+  private readonly question = createPrintQuestion(() => this.clearAnswer());
 
   protected readonly printInQuestion = this.question.print;
 
   protected readonly form = createEditForm<CorrectionValues, Saved>({
     id: `${this.surface.data.mode}-amount-${this.surface.data.spoolId}`,
     record: {
-      values: { kind: this.isRough ? 'rough' : null, grams: null, note: '', when: null },
+      values: {
+        kind: this.isRough ? 'rough' : null,
+        grams: null,
+        note: '',
+        when: null,
+        answeredPrint: null,
+      },
       version: null,
     },
     fields: {
@@ -193,6 +192,7 @@ export class CorrectAmountDialog {
       grams: { label: 'Grams', noun: 'the amount' },
       note: { label: 'Note', noun: 'the note' },
       when: { label: 'When was this right?', noun: 'your answer' },
+      answeredPrint: { label: 'Print', noun: 'your answer' },
     },
     rules: (path) => {
       validate(path.kind, ({ value }) =>
@@ -234,7 +234,11 @@ export class CorrectAmountDialog {
 
       disabled(path.when, () => this.printInQuestion() === null);
     },
-    send: (request) => this.send(request.values, request.idempotencyKey),
+    send: (request): Observable<Saved> =>
+      sendCorrection(this.api, this.spoolId, request, {
+        preview: this.preview.data(),
+        print: this.printInQuestion(),
+      }),
     readStored: () =>
       this.api
         .get('/api/v1/spools/{spool_id}', { path: { spool_id: this.spoolId } })
@@ -266,7 +270,14 @@ export class CorrectAmountDialog {
     // An answer is about one print; the server asks again when another one is printing now.
     const seenAttemptId = this.printInQuestion()?.attempt_id ?? null;
 
-    return { grams, when, seenAttemptId, isCorrection: kind === 'correction' };
+    // Without the print on screen, as in a reopened form, an answer is left out, so that the
+    // question comes back and can be seen.
+    return {
+      grams,
+      when: seenAttemptId === null ? null : when,
+      seenAttemptId,
+      isCorrection: kind === 'correction',
+    };
   });
 
   protected readonly preview = createResource({
@@ -321,6 +332,16 @@ export class CorrectAmountDialog {
       untracked(() => this.takeQuestion(preview));
     });
 
+    // Remembers which print a new answer is about.
+    effect(() => {
+      const { when, answeredPrint } = this.form.values();
+      const print = this.printInQuestion();
+
+      if (when !== null && answeredPrint === null && print) {
+        untracked(() => this.form.fields.answeredPrint().value.set(print.attempt_id));
+      }
+    });
+
     // Refused because another question applies by now; the refusal carries the new one.
     effect(() => {
       const problem = this.form.problem();
@@ -342,9 +363,29 @@ export class CorrectAmountDialog {
   }
 
   private takeQuestion(preview: WeighPreview | undefined): void {
-    if (preview?.question === 'print_running' && isNewAmount(this.form.values().kind)) {
-      this.question.ask(preview.prints[0] ?? null);
+    const { kind, answeredPrint } = this.form.values();
+
+    if (!preview || !isNewAmount(kind)) {
+      return;
     }
+
+    if (preview.question === 'print_running') {
+      const print = preview.prints[0] ?? null;
+
+      if (answeredPrint !== null && answeredPrint !== print?.attempt_id) {
+        this.clearAnswer();
+      }
+
+      this.question.ask(print);
+    } else if (this.printInQuestion() === null && !this.form.noAnswer()) {
+      // Nothing is printing from it any more, so a kept answer says nothing.
+      this.clearAnswer();
+    }
+  }
+
+  private clearAnswer(): void {
+    this.form.fields.when().value.set(null);
+    this.form.fields.answeredPrint().value.set(null);
   }
 
   protected weighInstead(): void {
@@ -354,63 +395,8 @@ export class CorrectAmountDialog {
     void this.router.navigate([link.path], { queryParams: link.query });
   }
 
-  private send(values: CorrectionValues, idempotencyKey: string): Observable<Saved> {
-    const { kind, grams, note, when } = values;
-    const path = { spool_id: this.spoolId };
-
-    if (kind === 'disposal' || kind === 'receipt') {
-      return this.api
-        .post('/api/v1/spools/{spool_id}/adjustments', {
-          path,
-          body: { kind, grams: grams!, reason: note.trim() },
-          idempotencyKey,
-        })
-        .pipe(map((spool): Saved => ({ kind: 'change', spool })));
-    }
-
-    const preview = this.preview.data();
-    const print = this.printInQuestion();
-
-    return this.api
-      .post('/api/v1/filament/spools/{spool_id}/weigh-ins', {
-        path,
-        body: {
-          stated_net_g: grams!,
-          corrects_amount: kind === 'correction',
-          note: note.trim() || null,
-          when,
-          seen_question: print ? 'print_running' : (preview?.question ?? null),
-          seen_attempt_id: print?.attempt_id ?? null,
-          seen_attempt_ids: preview?.prints.map((one) => one.attempt_id) ?? [],
-          // A typed number is what the owner means, so a heavier one needs no second question.
-          heavier_is_right: true,
-        },
-        idempotencyKey,
-      })
-      .pipe(map((result): Saved => ({ kind: 'weighing', result })));
-  }
-
   private finish(saved: Saved): void {
-    const { kind, grams, when } = this.form.values();
-    const label = this.label();
-    let text = `${label} saved`;
-    let entries: SpoolEntry[] = ['ledger.adjusted', 'spool.amount_estimated', 'spool.weighed'];
-    // A new amount names its own entry; thrown away and added have to be looked up.
-    const eventId = saved.kind === 'weighing' ? saved.result.event_id : undefined;
-
-    if (saved.kind === 'change' && kind === 'disposal') {
-      const left = saved.spool.net_g;
-      const rest = left === null ? '' : `, ${roundedGrams(left, 'onSpool')} left`;
-
-      text = `${exactGrams(grams)} taken off ${label}${rest}`;
-      entries = ['ledger.adjusted'];
-    } else if (saved.kind === 'weighing' && saved.result.not_counted) {
-      const amount = onSpoolText(saved.result.after).replace('At most', 'at most');
-
-      text = `${label}: ${amount}. This weighing isn’t counted`;
-    } else if (saved.kind === 'weighing' && kind === 'correction' && when !== 'after_start') {
-      text = `${label} set to ${exactGrams(grams)}, rough`;
-    }
+    const { text, entries, eventId } = savedChange(saved, this.form.values(), this.label());
 
     this.changes.changed();
     this.surface.close();

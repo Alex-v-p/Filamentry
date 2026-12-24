@@ -17,14 +17,15 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { ApiClient } from '../../../core/api/api-client';
+import { randomId } from '../../../core/api/random-id';
 import { Button } from '../../../shared/ui/button/button';
 import { SaveProblem } from '../../../shared/ui/forms';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { OpenSurface, Surfaces } from '../../../shared/ui/surface';
 import { openAddSpoolDrawer } from '../add/add-spool-drawer';
-import { FilamentStore } from '../data/filament-store';
 import type { SpoolRef, WeighResult } from '../data/filament-types';
 import { openEmptyWeightDialog } from '../forms/empty-weight-dialog';
+import { SpoolChanges } from '../forms/spool-changes';
 import { PickedSpool, SpoolPicker } from '../picker/spool-picker';
 import { AfterWeighing } from './weigh-after-save';
 import { WeighForm, createWeighForm, emptyValues } from './weigh-form';
@@ -91,7 +92,7 @@ export class WeighPanel implements OnInit {
 
   private readonly surfaces = inject(Surfaces);
 
-  private readonly store = inject(FilamentStore);
+  private readonly changes = inject(SpoolChanges);
 
   private readonly afterWeighing = inject(AfterWeighing);
 
@@ -111,10 +112,15 @@ export class WeighPanel implements OnInit {
 
   private isNextWanted = false;
 
+  /** For an add from this panel's picker, see `SpoolAsker`. */
+  private readonly askerKey = randomId();
+
   /** A surface that asks whether to discard puts its own buttons in place of these. */
   protected readonly isAsking = computed(() => this.surface?.asking() ?? false);
 
   constructor() {
+    this.followChanges();
+
     effect(() => {
       const preview = this.state.preview();
 
@@ -141,6 +147,32 @@ export class WeighPanel implements OnInit {
     });
   }
 
+  /**
+   * Reads the spool again after any save, such as an empty weight whose answer came after its
+   * dialog was closed.
+   */
+  private followChanges(): void {
+    let seen = this.changes.revision();
+
+    effect(() => {
+      const revision = this.changes.revision();
+
+      if (revision === seen) {
+        return;
+      }
+
+      seen = revision;
+
+      untracked(() => {
+        // Not under this panel's own save.
+        if (!this.state.locked()) {
+          this.state.spoolFacts()?.reload();
+          this.state.live()?.refresh();
+        }
+      });
+    });
+  }
+
   ngOnInit(): void {
     runInInjectionContext(this.injector, () => this.start());
   }
@@ -161,7 +193,7 @@ export class WeighPanel implements OnInit {
       reopen: () => this.reopen(),
       saved: (result) => this.stored(result),
       savedAfterClosing: (result) => {
-        this.store.reload();
+        this.changes.changed();
         this.afterWeighing.tell(result, form.values().weight);
       },
     });
@@ -316,16 +348,19 @@ export class WeighPanel implements OnInit {
     this.state.answers.forget();
   }
 
-  protected async addSpool(name: string): Promise<void> {
+  protected addSpool(name: string): void {
     if (this.state.locked()) {
       return;
     }
 
-    const added = await openAddSpoolDrawer(this.surfaces, { name }).closed;
-
-    if (added) {
-      this.changeSpool(added.spoolId);
-    }
+    openAddSpoolDrawer(this.surfaces, {
+      name,
+      asker: {
+        key: this.askerKey,
+        isOpen: () => !this.destroyRef.destroyed,
+        take: (added) => this.changeSpool(added.spoolId),
+      },
+    });
   }
 
   protected async changeEmptyWeight(origin?: HTMLElement): Promise<void> {
@@ -342,7 +377,6 @@ export class WeighPanel implements OnInit {
       this.state.form()!.fields.tare().value.set('');
       this.state.spoolFacts()?.reload();
       this.state.live()?.refresh();
-      this.store.reload();
     }
   }
 
@@ -351,7 +385,7 @@ export class WeighPanel implements OnInit {
 
     this.state.isStored.set(true);
     this.weighed.push(result.spool.id);
-    this.store.reload();
+    this.changes.changed();
     this.saved.emit(result);
 
     // In the form of a print the form itself shows the result.

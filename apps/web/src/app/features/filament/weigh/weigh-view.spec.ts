@@ -40,7 +40,7 @@ describe('weighView, one row of D4 each', () => {
 
     expect(view.context).toBe('In slot 1, printing since 18:01');
     expect(view.choices?.options.map((option) => option.value)).toEqual([
-      'before_start',
+      'before',
       'after_start',
       'not_sure',
     ]);

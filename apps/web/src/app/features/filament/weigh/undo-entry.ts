@@ -3,7 +3,7 @@ import { Injectable, inject } from '@angular/core';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { SaveActions } from '../../../core/saves/save-actions';
-import { FilamentStore } from '../data/filament-store';
+import { SpoolChanges } from '../forms/spool-changes';
 
 @Injectable({ providedIn: 'root' })
 export class UndoFilamentEntry {
@@ -11,7 +11,7 @@ export class UndoFilamentEntry {
 
   private readonly saves = inject(SaveActions);
 
-  private readonly store = inject(FilamentStore);
+  private readonly changes = inject(SpoolChanges);
 
   /** `what` names the step, after "No answer about": "undoing the weighing of Black B". */
   run(what: string, eventId: string, also: readonly string[] = []): void {
@@ -24,7 +24,7 @@ export class UndoFilamentEntry {
           body: { also: [...also] },
           idempotencyKey,
         }),
-      done: () => this.store.reload(),
+      done: () => this.changes.changed(),
     });
   }
 }

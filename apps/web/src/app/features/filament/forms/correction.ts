@@ -2,6 +2,7 @@
 import type { components } from '../../../core/api/generated/api';
 import type { Choice } from '../../../shared/ui/forms';
 import { onSpoolText, roundedGrams } from '../text/amount-text';
+import { whenAnswers } from '../text/when-answers';
 import { SpoolPageData, stillFitsSentence } from './plan-words';
 import { addGrams, exactGrams, isLess, isPositive, takeGrams } from './preview-grams';
 
@@ -22,6 +23,9 @@ export interface CorrectionValues {
   note: string;
 
   when: WeighedWhen | null;
+
+  /** The print that `when` is about, kept with it for a form that is opened again. */
+  answeredPrint: string | null;
 }
 
 /** These are a new amount, which the server previews and may ask a question about. */
@@ -59,13 +63,18 @@ export function gramsLabel(kind: CorrectionKind | null): string {
   }
 }
 
+/** The weigh panel's answers, each as one line (H18.18). */
 export function whenChoices(canHaveEnded: boolean): Choice<WeighedWhen>[] {
-  return [
-    { value: 'before', text: 'Before the print started' },
-    { value: 'after_start', text: 'After it started. The rest of the print will still come off' },
-    ...(canHaveEnded ? [{ value: 'after_end' as const, text: 'After it ended' }] : []),
-    { value: 'not_sure', text: 'I’m not sure. Your number is kept but not counted' },
-  ];
+  return whenAnswers(canHaveEnded).map(({ value, text, detail }) => {
+    if (value === 'after_start') {
+      return { value, text: `${text}. ${detail}` };
+    }
+
+    return {
+      value,
+      text: value === 'not_sure' ? `${text}. Your number is kept but not counted` : text,
+    };
+  });
 }
 
 /** The button says what happens. */

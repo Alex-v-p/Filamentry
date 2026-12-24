@@ -8,7 +8,7 @@ import { SearchField } from '../../../shared/ui/forms/fields/search-field';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { Surfaces } from '../../../shared/ui/surface';
 import { filamentLinks } from '../data/filament-links';
-import type { FilamentList } from '../data/filament-types';
+import type { FilamentList, ShownList } from '../data/filament-types';
 import { ListView, isNarrowed, withoutFilters } from '../data/list-address';
 import { openFilterPopover } from './filter-popover';
 import { appliedFilters, filterButtonText } from './filter-words';
@@ -136,7 +136,7 @@ export const FILTER_FROM_SPOOLS = 10;
 export class ListTools {
   readonly view = input.required<ListView>();
 
-  readonly list = input.required<FilamentList>();
+  readonly list = input.required<ShownList>();
 
   /** The choices for the chips: without the chip that is on. */
   readonly counts = input.required<FilamentList['choices']>();

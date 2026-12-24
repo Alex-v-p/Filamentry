@@ -102,7 +102,10 @@ export function freeCaption(page: SpoolPageData): string {
     case 'print_not_confirmed':
       return 'Not for new plates yet. Weigh it, or confirm the print.';
     case null:
-      return isPositive(page.amount.reserved_g) ? '' : 'Not promised to anything';
+      // With a listed row that a weighing already saw, the table below says what is promised.
+      return isPositive(page.amount.reserved_g) || hasUncountedRow(page)
+        ? ''
+        : 'Not promised to anything';
     default:
       return '';
   }
@@ -114,7 +117,7 @@ export function expectedCaption(page: SpoolPageData): string {
   }
 
   if (!isPositive(page.amount.reserved_g)) {
-    return 'No plan uses it now';
+    return hasUncountedRow(page) ? '' : 'No plan uses it now';
   }
 
   const running = runningPrint(page) ? ', less what the print running now uses' : '';

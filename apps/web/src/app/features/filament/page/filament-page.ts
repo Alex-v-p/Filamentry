@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { Router, RouterLink, type Params } from '@angular/router';
 
+import { formatTime } from '../../../core/format/instant';
 import { Connection, OFFLINE_REASON_ID } from '../../../core/shell/connection';
 import { PageChrome } from '../../../core/shell/page-chrome';
 import { Viewport } from '../../../core/shell/viewport';
@@ -20,6 +21,7 @@ import { createSelection } from '../../../shared/ui/lists';
 import { SurfaceHistory } from '../../../shared/ui/surface';
 import { filamentLinks } from '../data/filament-links';
 import { FilamentStore } from '../data/filament-store';
+import type { ShownList } from '../data/filament-types';
 import {
   EMPTY_VIEW,
   isNarrowed,
@@ -27,6 +29,7 @@ import {
   shownFromQuery,
   viewFromQuery,
 } from '../data/list-address';
+import { localList } from '../data/local-list';
 import { SpoolList } from '../list/spool-list';
 import { FilamentSkeleton, FirstUse, SpoolsLoadFailed } from '../states/list-states';
 import { ListNavigation } from './list-navigation';
@@ -119,6 +122,10 @@ import { SlotSection } from './slot-section';
                   }
                 }
 
+                @if (localSince(); as time) {
+                  <p class="s m" role="status">Couldn’t refresh. This was loaded at {{ time }}.</p>
+                }
+
                 <app-spool-list
                   [list]="answered.list"
                   [everything]="store.everything.data()"
@@ -153,7 +160,10 @@ export class FilamentPage {
 
   private readonly history = inject(SurfaceHistory);
 
-  protected readonly navigation = new ListNavigation();
+  protected readonly navigation = new ListNavigation(
+    () => this.view(),
+    () => this.local() !== null,
+  );
 
   protected readonly links = filamentLinks;
 
@@ -168,17 +178,43 @@ export class FilamentPage {
   protected readonly narrowed = computed(() => isNarrowed(this.view()));
 
   /**
+   * The rows for the address out of what was loaded before, while the server can't be reached and
+   * the list on screen answers something else.
+   */
+  private readonly local = computed(() => {
+    const list = this.store.list;
+    const isUnreachable = this.connection.isOffline() || !!list.problem()?.isConnectionProblem;
+
+    if (!isUnreachable || !list.outdated()) {
+      return null;
+    }
+
+    return localList(this.view(), this.store.loadedLists());
+  });
+
+  /** `"18:16"` while the rows come from an earlier answer, else null. */
+  protected readonly localSince = computed(() => {
+    const local = this.local();
+
+    return local ? formatTime(new Date(local.receivedAt).toISOString()) : null;
+  });
+
+  /**
    * The answer on screen with the name of the question it answers; the old one stays until the new
    * one is there. The name leaves out "used up", which only adds rows.
    */
   protected readonly answer = computed(() => {
-    const list = this.store.list.data();
+    const local = this.local();
+    const list: ShownList | undefined = local?.list ?? this.store.list.data();
 
     if (!list) {
       return null;
     }
 
-    const key = JSON.stringify({ ...this.store.questionOf(list), usedup: undefined });
+    const question = local
+      ? serverView(this.view())
+      : this.store.questionOf(this.store.list.data()!);
+    const key = JSON.stringify({ ...question, usedup: undefined });
 
     return { list, key };
   });
@@ -257,18 +293,20 @@ export class FilamentPage {
   private openOnlyResult(): void {
     const list = this.store.list;
     const entered = this.entered();
+    const local = this.local();
+
+    if (!entered || entered.q !== this.view().q) {
+      return;
+    }
+
     const isWaiting =
-      !entered ||
-      entered.q !== this.view().q ||
-      list.busy() ||
-      list.outdated() ||
-      list.updatedAt() === entered.answeredAt;
+      !local && (list.busy() || list.outdated() || list.updatedAt() === entered.answeredAt);
 
     if (isWaiting) {
       return;
     }
 
-    const items = list.data()?.items;
+    const items = (local?.list ?? list.data())?.items;
 
     untracked(() => {
       this.entered.set(null);

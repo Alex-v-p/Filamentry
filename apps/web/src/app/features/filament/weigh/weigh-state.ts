@@ -44,12 +44,14 @@ export function createWeighState({ printId, words }: WeighStateSources) {
 
   const savedTare = computed(() => savedTareOf(info()?.spool));
 
-  /** Only what is on screen is sent: with a saved empty weight there is no field for one. */
+  /**
+   * With a saved empty weight there is no field for one, so none is sent. Until the spool is read
+   * that isn't known, and what was typed in an earlier visit stays.
+   */
   const entered = computed(() => {
     const typed = values();
-    const asksEmptyWeight = info() !== null && savedTare() === null;
 
-    return typed && { ...typed, tare: asksEmptyWeight ? typed.tare : '' };
+    return typed && { ...typed, tare: savedTare() === null ? typed.tare : '' };
   });
 
   const offers = computed(() => {

@@ -82,6 +82,10 @@ function atMost({ page }: SpoolData): SpoolNoteText | null {
     text = 'You weighed it during a print. Weigh it again after the print to be sure.';
   } else if (page.last_weighing?.during_print) {
     // A weighing that isn't counted is never the last one, so this one was counted.
+    // ASSUMPTION(last-weighing-reason): `during_print` means that weighing is why the amount is
+    // "at most". It is also set for one made before a print that is confirmed by now; if the owner
+    // then weighs again with "I'm not sure", this text shows instead of "isn't counted". The API
+    // has no fact for the reason yet.
     text =
       'You weighed it during a print, so new plates can’t use it yet. ' +
       'Weigh it after the print, or confirm the print.';
