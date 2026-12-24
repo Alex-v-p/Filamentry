@@ -17,6 +17,9 @@ export interface FilterCodec<Value> {
   writeInFull?(value: Value): string[];
   /** A sort order: in the address, but it doesn't narrow the list. */
   isOrder?: boolean;
+
+  /** A place inside the results, such as the page: every other change starts it anew. */
+  restartsOnChange?: boolean;
 }
 
 export function textFilter(): FilterCodec<string> {
@@ -54,9 +57,34 @@ export function choiceFilter<Choice extends string>(
   };
 }
 
+/** A yes/no filter written as `name=1`. */
+export function oneFlag(): FilterCodec<boolean> {
+  return {
+    fallback: false,
+    read: (values) => values[0] === '1',
+    write: (value) => (value ? ['1'] : []),
+  };
+}
+
+/** How many rows are shown, for "Show 24 more": `step`, or a larger multiple of it. */
+export function shownFilter(step: number): FilterCodec<number> {
+  return {
+    fallback: step,
+    read: (values) => {
+      const shown = /^[1-9]\d{0,5}$/.test(values[0] ?? '') ? Number(values[0]) : step;
+
+      return shown > step ? Math.ceil(shown / step) * step : step;
+    },
+    write: (value) => (value > step ? [String(value)] : []),
+    isOrder: true,
+    restartsOnChange: true,
+  };
+}
+
 export function pageFilter(): FilterCodec<number> {
   return {
     fallback: 1,
+    restartsOnChange: true,
     read: (values) => (/^[1-9]\d{0,6}$/.test(values[0] ?? '') ? Number(values[0]) : 1),
     write: (value) => (value > 1 ? [String(value)] : []),
   };
@@ -75,6 +103,14 @@ export interface UrlFilters<Spec extends FilterSpec> {
   /** Changing a filter goes back to the first page. */
   set(changes: Partial<FilterValues<Spec>>): Promise<boolean>;
   clear(): Promise<boolean>;
+
+  /** The names in the address in the order they were added, those of this list only. */
+  readonly namesInAddress: Signal<string[]>;
+
+  /**
+   * Takes names and values that say nothing out of the address, without a step in the history.
+   */
+  tidy(): Promise<boolean>;
 
   /**
    * Writes to the address without a step in the history, such as how many items "Show 24 more"
@@ -95,8 +131,6 @@ export interface UrlFilters<Spec extends FilterSpec> {
    */
   undoStep(): (() => void) | null;
 }
-
-const PAGE = 'page';
 
 /** The entry of the history that the rows on screen belong to. */
 interface ShownRows {
@@ -219,8 +253,12 @@ export function urlFilters<Spec extends FilterSpec>(spec: Spec): UrlFilters<Spec
     }
 
     // A step to other results starts at their first page.
-    if (!replaceUrl && PAGE in spec && !(PAGE in changes)) {
-      pending[PAGE] = null;
+    if (!replaceUrl) {
+      for (const [name, codec] of Object.entries(spec)) {
+        if (codec.restartsOnChange && !(name in changes)) {
+          pending[name] = null;
+        }
+      }
     }
 
     const change = ++latestChange;
@@ -281,14 +319,54 @@ export function urlFilters<Spec extends FilterSpec>(spec: Spec): UrlFilters<Spec
     };
   };
 
+  const tidy = () => {
+    const address = query();
+    const read = untracked(values);
+    const changes: Record<string, unknown> = {};
+
+    for (const name of address.keys) {
+      const written = spec[name]?.write(read[name]) ?? [];
+      const isAsWritten =
+        written.length === address.getAll(name).length &&
+        address.getAll(name).every((value) => written.includes(value));
+
+      if (!isAsWritten && !spec[name]?.writeInFull) {
+        changes[name] = spec[name] ? read[name] : null;
+      }
+    }
+
+    if (Object.keys(changes).length === 0) {
+      return Promise.resolve(true);
+    }
+
+    const queryParams = Object.fromEntries(
+      Object.entries(changes).map(([name, value]) => {
+        const written = spec[name]?.write(value) ?? [];
+
+        return [name, written.length ? written : null];
+      }),
+    );
+
+    return history.onPageEntry(() =>
+      router.navigate([], {
+        relativeTo: route,
+        queryParams,
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      }),
+    );
+  };
+
   return {
     values,
     isFiltered: computed(() =>
       Object.entries(spec).some(
         ([name, codec]) =>
-          name !== PAGE && !codec.isOrder && codec.write(values()[name]).length > 0,
+          !codec.restartsOnChange && !codec.isOrder && codec.write(values()[name]).length > 0,
       ),
     ),
+    namesInAddress: computed(() => query().keys.filter((name) => name in spec)),
+    tidy,
     set,
     clear: () =>
       set(

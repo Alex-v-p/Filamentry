@@ -1,0 +1,131 @@
+<nav class="toc col g2" aria-label="Collections">
+  <a
+    [routerLink]="links.allModels"
+    routerLinkActive="current"
+    ariaCurrentWhenActive="page"
+    [routerLinkActiveOptions]="{
+      paths: 'exact',
+      queryParams: 'ignored',
+      matrixParams: 'ignored',
+      fragment: 'ignored',
+    }"
+  >
+    <span>All models</span>
+    <span class="m">{{ contents()?.counts?.all_models }}</span>
+  </a>
+
+  <a [routerLink]="links.favourites" routerLinkActive="current" ariaCurrentWhenActive="page">
+    <span>Favourites</span>
+    <span class="m">{{ contents()?.counts?.favourites }}</span>
+  </a>
+
+  <a [routerLink]="links.recent" routerLinkActive="current" ariaCurrentWhenActive="page">
+    <span>Recently opened</span>
+    <span class="m">{{ contents()?.counts?.recently_opened }}</span>
+  </a>
+
+  @if (resource.status() === 'failed' && !contents()) {
+    <div class="col g8 mt-4 items-start">
+      <app-status kind="warn" icon="warn" words="Collections didn’t load" />
+
+      <button type="button" class="btn sm" (click)="resource.reload()">
+        <app-icon name="reset" />
+        Try again
+      </button>
+    </div>
+  } @else {
+    <div class="row sp mt-4 h-9">
+      <h2 class="s m">Collections</h2>
+
+      <button
+        type="button"
+        class="btn sm quiet icon -mr-2.5"
+        aria-label="New collection"
+        [attr.aria-disabled]="connection.isOffline() || null"
+        (click)="connection.isOffline() || createCollection($event)"
+      >
+        <app-icon name="plus" />
+      </button>
+    </div>
+
+    @if (!contents()) {
+      <app-skeleton-text [lines]="4" />
+    }
+
+    @for (collection of shownCollections(); track collection.id) {
+      <div class="group flex items-center gap-1">
+        <a
+          class="grow justify-between"
+          [routerLink]="links.collection(collection.id)"
+          routerLinkActive="current"
+          ariaCurrentWhenActive="page"
+        >
+          <span class="[overflow-wrap:anywhere]">{{ collection.name }}</span>
+          <span class="m">{{ collection.models }}</span>
+        </a>
+
+        <button
+          type="button"
+          class="btn sm quiet icon opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+          [attr.aria-label]="'More for ' + collection.name"
+          (click)="collectionMenu(collection, $event)"
+        >
+          <app-icon name="more" />
+        </button>
+      </div>
+    }
+
+    @if (hasHiddenCollections() || (showsAllCollections() && collections().length > 7)) {
+      <button type="button" class="btn sm quiet self-start" (click)="toggleCollections()">
+        {{ showsAllCollections() ? 'Show fewer' : 'Show all ' + collections().length }}
+      </button>
+    }
+
+    @if (searchCount() > 0) {
+      <h2 class="s m mt-5 mb-1">Saved searches</h2>
+
+      @for (search of shownSearches(); track search.id) {
+        <div class="group flex items-center gap-1">
+          <a
+            class="grow justify-between"
+            [routerLink]="links.savedSearch(search.id)"
+            routerLinkActive="current"
+            ariaCurrentWhenActive="page"
+          >
+            <span class="[overflow-wrap:anywhere]">{{ search.name }}</span>
+            <span class="m">{{ search.models }}</span>
+          </a>
+
+          <button
+            type="button"
+            class="btn sm quiet icon opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+            [attr.aria-label]="'More for ' + search.name"
+            (click)="searchMenu(search.id, $event)"
+          >
+            <app-icon name="more" />
+          </button>
+        </div>
+      }
+
+      @if (searchCount() > mostSearches) {
+        <button
+          type="button"
+          class="btn sm quiet self-start"
+          (click)="allSearchesShown.set(!allSearchesShown())"
+        >
+          {{ allSearchesShown() ? 'Show fewer' : 'Show all' }}
+        </button>
+      }
+    }
+  }
+
+  <hr class="rule mt-4 mb-2" />
+
+  <a [routerLink]="links.tagsAndNames">
+    <span>Tags and names</span>
+  </a>
+
+  <a [routerLink]="links.archive">
+    <span>Archived</span>
+  </a>
+</nav>

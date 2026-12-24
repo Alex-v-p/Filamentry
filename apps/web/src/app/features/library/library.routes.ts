@@ -1,4 +1,21 @@
 import { Routes } from '@angular/router';
 
-/** The pages of this destination. Empty until its slice builds them. */
-export const libraryRoutes: Routes = [];
+const libraryPage = () => import('./page/library-page').then((module) => module.LibraryPage);
+
+/** One page component for every list of models; `place` says which list it is. */
+export const libraryRoutes: Routes = [
+  { path: '', pathMatch: 'full', data: { place: 'all' }, loadComponent: libraryPage },
+  { path: 'favourites', data: { place: 'favourites' }, loadComponent: libraryPage },
+  { path: 'recent', data: { place: 'recent' }, loadComponent: libraryPage },
+  { path: 'collections/:id', data: { place: 'collection' }, loadComponent: libraryPage },
+  { path: 'searches/:id', data: { place: 'search' }, loadComponent: libraryPage },
+  {
+    path: 'collections',
+    loadComponent: () =>
+      import('./collections/collections-page').then((module) => module.CollectionsPage),
+  },
+  {
+    path: 'tags',
+    loadComponent: () => import('./tags/tags-page').then((module) => module.TagsPage),
+  },
+];

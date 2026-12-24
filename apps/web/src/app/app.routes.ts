@@ -8,6 +8,7 @@ import {
   stayWhileSigningIn,
 } from './core/auth/guards';
 import { shellRoutes } from './core/shell/shell.routes';
+import { provideDeviceCopyClearing } from './features/library/data/clear-device-copy';
 
 export const routes: Routes = [
   {
@@ -40,6 +41,8 @@ export const routes: Routes = [
     canActivate: [requireSignedIn],
     canActivateChild: [stayWhileSigningIn],
     canDeactivate: [stayWhileSigningIn],
+    // Signing out empties the library kept on this device, also when the library never opened.
+    providers: [provideDeviceCopyClearing()],
     loadComponent: () => import('./core/shell/shell').then((module) => module.Shell),
     children: shellRoutes,
   },

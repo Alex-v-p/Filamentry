@@ -31,6 +31,9 @@ import { groupThousands } from '../numbers/amounts';
       @if (!failed()) {
         <span class="s m">{{ count() }}</span>
       }
+    } @else if (endText() && total() > step()) {
+      <span class="s m">{{ count() }}</span>
+      <span class="s m">{{ endText() }}</span>
     }
   `,
 })
@@ -46,6 +49,9 @@ export class ShowMore {
   readonly busy = input(false);
 
   readonly failed = input(false);
+
+  /** Said once everything is shown, such as "That’s everything." */
+  readonly endText = input<string | null>(null);
 
   readonly more = output<void>();
 

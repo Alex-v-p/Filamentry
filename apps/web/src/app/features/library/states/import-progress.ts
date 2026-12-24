@@ -1,0 +1,71 @@
+/**
+ * "Adding models, 40 of 212": a folder import runs. New models don't move what someone looks at;
+ * "Show them" puts them on top (board G65.8).
+ */
+import { Component, computed, inject, signal } from '@angular/core';
+
+import { ApiClient } from '../../../core/api/api-client';
+import { Polling } from '../../../core/data/poller';
+import { Button } from '../../../shared/ui/button/button';
+import { LibraryStore } from '../data/library-store';
+
+const REFRESH_MS = 30_000;
+
+@Component({
+  selector: 'app-import-progress',
+  imports: [Button],
+  host: { class: 'block empty:hidden' },
+  template: `
+    @if (progress(); as running) {
+      <div class="panel row g12 wrap mb-5 px-4 py-3" role="status">
+        <span class="spin" aria-hidden="true"></span>
+
+        <span class="grow">
+          <span class="b block">Adding models, {{ running.done }} of {{ running.total }}</span>
+
+          @if (newModels() > 0) {
+            <span class="s m block">
+              {{ newModels() }} new {{ newModels() === 1 ? 'model is' : 'models are' }} ready.
+            </span>
+          }
+        </span>
+
+        @if (newModels() > 0) {
+          <button appButton small [busy]="isShowing()" (click)="show()">Show them</button>
+        }
+      </div>
+    }
+  `,
+})
+export class ImportProgress {
+  private readonly api = inject(ApiClient);
+
+  private readonly store = inject(LibraryStore);
+
+  private readonly poller = inject(Polling).watch('import-progress', {
+    load: () => this.api.get('/api/v1/imports/progress'),
+    intervalMs: REFRESH_MS,
+    // The count of the library says how many of them are ready.
+    onData: (progress) => progress && this.store.contentsList.reload(),
+  });
+
+  protected readonly progress = computed(() => this.poller.data() ?? null);
+
+  protected readonly isShowing = signal(false);
+
+  protected readonly newModels = computed(() => {
+    const all = this.store.contents()?.counts.all_models;
+    const listed = this.store.list.data()?.total;
+
+    return all === undefined || listed === undefined ? 0 : Math.max(0, all - listed);
+  });
+
+  protected show(): void {
+    this.isShowing.set(true);
+
+    this.store.showNewest(this.newModels()).subscribe({
+      next: () => this.isShowing.set(false),
+      error: () => this.isShowing.set(false),
+    });
+  }
+}

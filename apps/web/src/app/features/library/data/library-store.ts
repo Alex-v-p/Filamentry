@@ -1,0 +1,292 @@
+/**
+ * The models on screen and what stands around them. It lives longer than the page, so that Back
+ * from a model shows the same list in the same order at once; the list is read again on return
+ * only when it is older than a minute, and never while someone looks at it.
+ */
+import { DOCUMENT } from '@angular/common';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Observable, forkJoin, map, of, switchMap } from 'rxjs';
+
+import { ApiClient } from '../../../core/api/api-client';
+import { createResource } from '../../../core/data/resource';
+import { Connection } from '../../../core/shell/connection';
+import { DeviceCopy } from './device-copy';
+import { LibraryQuestion, catalogueQuery } from './library-query';
+import {
+  CatalogueContents,
+  CatalogueList,
+  MODELS_AT_ONCE,
+  ModelSummary,
+  SavedSearch,
+  SearchOutcome,
+} from './library-types';
+import { searchCopy } from './offline-search';
+
+export const REFRESH_AFTER_MS = 60_000;
+
+/** The most the list gives in one request. */
+const MOST_PER_REQUEST = 200;
+
+/** Where someone was when they left the list, so that Back puts them there. */
+export interface LeftAt {
+  url: string;
+
+  scrollY: number;
+
+  modelId: string | null;
+}
+
+interface Wanted {
+  question: LibraryQuestion;
+
+  shown: number;
+}
+
+@Injectable({ providedIn: 'root' })
+export class LibraryStore {
+  private readonly api = inject(ApiClient);
+
+  private readonly connection = inject(Connection);
+
+  private readonly deviceCopy = inject(DeviceCopy);
+
+  private readonly document = inject(DOCUMENT);
+
+  private readonly wanted = signal<Wanted | null>(null);
+
+  /** Set once a library page opened, so that nothing is read before. */
+  private readonly isOpen = computed(() => this.wanted() !== null);
+
+  readonly list = createResource<{ query: LibraryQuestion; shown: number }, CatalogueList>({
+    params: () => {
+      const wanted = this.wanted();
+
+      return wanted ? { query: wanted.question, shown: wanted.shown } : undefined;
+    },
+    load: ({ query, shown }) => this.loadList(query, shown),
+    isEmpty: (list) => list.total === 0,
+    keepPrevious: true,
+  });
+
+  private readonly contentsResource = createResource({
+    params: () => (this.isOpen() ? 'contents' : undefined),
+    load: () => this.api.get('/api/v1/catalogue/contents'),
+  });
+
+  readonly savedSearches = createResource<string, SavedSearch[]>({
+    params: () => (this.isOpen() ? 'saved-searches' : undefined),
+    load: () => this.api.get('/api/v1/library/saved-searches'),
+  });
+
+  private readonly tags = createResource({
+    params: () => (this.isOpen() ? 'tags' : undefined),
+    load: () => this.api.get('/api/v1/library/tags'),
+  });
+
+  /** What fails or is busy with the contents list alone. */
+  readonly contentsList = this.contentsResource;
+
+  /** The server can't be reached, so the library comes from this device. */
+  readonly isOffline = computed(
+    () => this.connection.isOffline() || this.list.problem()?.isConnectionProblem === true,
+  );
+
+  private readonly offlineMatches = computed<ModelSummary[]>(() => {
+    const wanted = this.wanted();
+    const copy = this.deviceCopy.library();
+
+    return wanted && copy ? searchCopy(copy.models, wanted.question, copy.tags) : [];
+  });
+
+  /** The models on screen, in their order. */
+  readonly models = computed<ModelSummary[]>(() => {
+    if (this.isOffline()) {
+      return this.offlineMatches().slice(0, this.wanted()?.shown ?? MODELS_AT_ONCE);
+    }
+
+    return this.list.data()?.items ?? [];
+  });
+
+  /** Null while unknown, never 0. */
+  readonly total = computed<number | null>(() =>
+    this.isOffline() ? this.offlineMatches().length : (this.list.data()?.total ?? null),
+  );
+
+  readonly search = computed<SearchOutcome | null>(() =>
+    this.isOffline() ? null : (this.list.data()?.search ?? null),
+  );
+
+  readonly contents = computed<CatalogueContents | null>(() => {
+    const fromServer = this.contentsResource.data();
+
+    return (this.isOffline() ? this.deviceCopy.library()?.contents : fromServer) ?? null;
+  });
+
+  /** How many models the library has, to say "24 of 312" without the server. */
+  readonly totalKept = computed(() => this.deviceCopy.library()?.models.length ?? 0);
+
+  private readonly tagNames = computed<Record<string, string>>(() =>
+    Object.fromEntries((this.tags.data()?.tags ?? []).map((tag) => [tag.id, tag.name])),
+  );
+
+  leftAt: LeftAt | null = null;
+
+  constructor() {
+    // Every answer goes into the copy on this device.
+    effect(() => {
+      const list = this.list.data();
+      const contents = this.contentsResource.data() ?? null;
+      const tags = this.tagNames();
+
+      if (list) {
+        untracked(() => void this.deviceCopy.remember(list.items, contents, tags));
+      }
+    });
+
+    effect(() => {
+      if (this.connection.restored() > 0) {
+        untracked(() => this.refresh());
+      }
+    });
+
+    this.document.addEventListener('visibilitychange', () => {
+      if (this.document.visibilityState === 'visible') {
+        this.refreshIfOld();
+      }
+    });
+  }
+
+  show(question: LibraryQuestion, shown: number): void {
+    this.wanted.set({ question, shown });
+  }
+
+  /** After a change of the owner: the list and every number. */
+  refresh(): void {
+    this.list.reload();
+    this.refreshContents();
+  }
+
+  refreshContents(): void {
+    this.contentsResource.reload();
+    this.savedSearches.reload();
+    this.tags.reload();
+  }
+
+  /** On coming back to the tab or to the Library from another page. */
+  refreshIfOld(): void {
+    const updatedAt = this.list.updatedAt();
+
+    if (updatedAt !== null && Date.now() - updatedAt > REFRESH_AFTER_MS) {
+      this.refresh();
+    }
+  }
+
+  /** Changes what a tile shows at once, such as its star. */
+  patch(modelId: string, changes: Partial<ModelSummary>): void {
+    this.changeItems((items) =>
+      items.map((item) => (item.id === modelId ? { ...item, ...changes } : item)),
+    );
+  }
+
+  /**
+   * Takes a model off the list at once, such as one that was archived. The result puts it back in
+   * its place, for Undo.
+   */
+  remove(modelId: string): () => void {
+    const items = this.list.data()?.items ?? [];
+    const index = items.findIndex((item) => item.id === modelId);
+    const removed = items[index];
+
+    if (!removed) {
+      return () => undefined;
+    }
+
+    this.changeItems((all) => all.filter((item) => item.id !== modelId), -1);
+
+    return () =>
+      this.changeItems(
+        (all) =>
+          all.some((item) => item.id === modelId)
+            ? all
+            : [...all.slice(0, index), removed, ...all.slice(index)],
+        1,
+      );
+  }
+
+  /** "Show them": the newest models on top, until the list is read again. */
+  showNewest(count: number): Observable<unknown> {
+    const wanted = this.wanted();
+
+    if (!wanted) {
+      return of(null);
+    }
+
+    const query = { ...catalogueQuery(wanted.question), sort: 'added' as const, reverse: false };
+    const store = this.list.setter();
+
+    return this.api
+      .get('/api/v1/catalogue/models', { query: { ...query, limit: count, offset: 0 } })
+      .pipe(
+        map((newest) => {
+          const list = this.list.data();
+
+          if (list) {
+            const known = new Set(list.items.map((item) => item.id));
+            const fresh = newest.items.filter((item) => !known.has(item.id));
+
+            store({ ...list, items: [...fresh, ...list.items], total: newest.total });
+            this.refreshContents();
+          }
+        }),
+      );
+  }
+
+  private changeItems(
+    change: (items: ModelSummary[]) => ModelSummary[],
+    totalDifference = 0,
+  ): void {
+    const list = this.list.data();
+
+    if (list) {
+      this.list.setter()({
+        ...list,
+        items: change(list.items),
+        total: list.total + totalDifference,
+      });
+    }
+  }
+
+  /** Beyond 200 shown, the list takes more than one request. */
+  private loadList(question: LibraryQuestion, shown: number): Observable<CatalogueList> {
+    const query = catalogueQuery(question);
+    const page = (offset: number) =>
+      this.api.get('/api/v1/catalogue/models', {
+        query: { ...query, offset, limit: Math.min(MOST_PER_REQUEST, shown - offset) },
+      });
+
+    return page(0).pipe(
+      switchMap((first) => {
+        const offsets = [];
+
+        for (
+          let offset = MOST_PER_REQUEST;
+          offset < Math.min(shown, first.total);
+          offset += MOST_PER_REQUEST
+        ) {
+          offsets.push(offset);
+        }
+
+        if (offsets.length === 0) {
+          return of(first);
+        }
+
+        return forkJoin(offsets.map(page)).pipe(
+          map((rest) => ({
+            ...first,
+            items: [...first.items, ...rest.flatMap((answer) => answer.items)],
+          })),
+        );
+      }),
+    );
+  }
+}
