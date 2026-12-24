@@ -155,7 +155,7 @@ def _needs(
     has_no_estimate = all(plate.estimate_state is None for plate in plates)
 
     if model.is_simple and len(plates) <= 1 and has_no_estimate:
-        from_print = _need_from_last_print(model, last_print, plates[0] if plates else None)
+        from_print = _need_from_last_print(model, last_print)
 
         if from_print is not None:
             # The grams of the print are those of all pieces.
@@ -311,9 +311,7 @@ def _last_good_prints(session: Session, summaries: Sequence[ModelSummary]) -> di
     }
 
 
-def _need_from_last_print(
-    model: ModelSummary, found: PrintOut | None, plate: PlateNeed | None
-) -> PlateNeed | None:
+def _need_from_last_print(model: ModelSummary, found: PrintOut | None) -> PlateNeed | None:
     """What one copy of the model took the last time it came out Good."""
     if found is None or found.grams is None or not found.copies:
         return None
@@ -339,8 +337,10 @@ def _need_from_last_print(
         grams=grams.quantize(_GRAMS, rounding=ROUND_CEILING),
     )
 
+    # No plate, also when the file has one: it has no estimate, so a verdict that names it would
+    # ask the owner for a colour or material that there is nothing to add to.
     return PlateNeed(
-        plate=None if plate is None else plate.plate,
+        plate=None,
         is_optional=False,
         parts=(PartRef(part.part_id, part.part_name),),
         filaments=(need,),

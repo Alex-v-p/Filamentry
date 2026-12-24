@@ -31,7 +31,7 @@ from filamentry.library.contracts import (
     SizeMm,
     UnknownContentsPrint,
 )
-from filamentry.library.models import Model
+from filamentry.library.models import Model, Revision
 from filamentry.library.revisions import local_today
 from filamentry.library.schemas_browse import ModelStanding, ModelSummary, PreviewState, TroubleKind
 
@@ -95,9 +95,11 @@ class Design:
         unknown = UnknownContentsPrint(attempt_id, self.id, outcome, at)
         library.record_prints(self.session, attempt_id, [], unknown_contents=[unknown])
 
-    def fits(self, part: str, verdict: FitResult, revision: str = "1") -> None:
-        note = FitNote(self.revisions[part, revision], verdict, None, local_today())
-        library.record_fit(self.session, OWNER, note)
+    def fits(
+        self, part: str, verdict: FitResult, revision: str = "1", note: str | None = None
+    ) -> None:
+        fit_note = FitNote(self.revisions[part, revision], verdict, note, local_today())
+        library.record_fit(self.session, OWNER, fit_note)
 
     def attach(self, content: bytes, part: str | None = "", revision: str = "1") -> UUID:
         stored = library.store_file(self.session, BytesIO(content))
@@ -353,6 +355,107 @@ def test_a_poor_fit_stays_until_a_revision_fits(session: Session) -> None:
 
     case.fits("", FitResult.FIT_CONFIRMED, "b")
     assert case.standing.in_use[0].trouble is None
+
+
+def avoided(case: Design) -> list[tuple[str, TroubleKind, str | None]]:
+    return [(one.revision_label, one.kind, one.note) for one in case.summary.avoid]
+
+
+def test_a_newer_fit_hides_no_revision_to_avoid(session: Session) -> None:
+    case = Design(session, revisions=("a", "b"))
+    case.fits("", FitResult.POOR_FIT, "a", note="Lip did not sit flat")
+    case.fits("", FitResult.FIT_CONFIRMED, "b")
+
+    assert case.standing.in_use[0].trouble is None
+    assert avoided(case) == [("a", TroubleKind.POOR_FIT, "Lip did not sit flat")]
+
+
+def test_a_failure_after_a_good_print_is_to_be_avoided(session: Session) -> None:
+    case = Design(session)
+    case.printed("", GOOD, on(1))
+    case.printed("", FAILED, on(2))
+
+    assert case.standing.in_use[0].trouble is not None
+    assert avoided(case) == [("1", TroubleKind.FAILED, None)]
+
+
+def test_a_newer_revision_that_fits_hides_no_failure_of_an_old_one(session: Session) -> None:
+    case = Design(session, revisions=("a", "b"))
+    case.printed("", GOOD, on(1), revision="a")
+    case.printed("", FAILED, on(2), revision="a")
+    case.printed("", GOOD, on(3), revision="b")
+    case.fits("", FitResult.FIT_CONFIRMED, "b")
+
+    assert avoided(case) == [("a", TroubleKind.FAILED, None)]
+
+
+def test_a_partly_good_print_is_a_failure_to_avoid(session: Session) -> None:
+    case = Design(session)
+    case.printed("", GOOD, on(1), good=1, failed=1)
+
+    assert avoided(case) == [("1", TroubleKind.FAILED, None)]
+
+
+def test_a_newer_good_print_ends_a_failed_verdict(session: Session) -> None:
+    case = Design(session)
+    case.printed("", FAILED, on(1))
+    case.fits("", FitResult.FAILED, note="Came off the bed")
+    # The verdict is as of today, so only a later print is newer than it.
+    case.printed("", GOOD, datetime(2099, 1, 1, tzinfo=UTC))
+
+    assert case.standing.in_use[0].trouble is None
+    assert avoided(case) == []
+
+
+def test_a_note_of_the_revision_is_marked_as_perhaps_no_reason(session: Session) -> None:
+    case = Design(session, revisions=("a", "b"))
+    session.execute(
+        update(Revision)
+        .where(Revision.id.in_(case.revisions.values()))
+        .values(notes="2 mm chamfer added")
+    )
+    case.fits("", FitResult.POOR_FIT, "a", note="Lip did not sit flat")
+    case.printed("", FAILED, on(1), revision="b")
+
+    assert [(one.note, one.note_says_why) for one in case.summary.avoid] == [
+        ("2 mm chamfer added", False),
+        ("Lip did not sit flat", True),
+    ]
+
+
+def test_a_long_note_is_sent_as_one_short_line(session: Session) -> None:
+    case = Design(session)
+    case.fits("", FitResult.POOR_FIT, note="Too\n\ntight. " + "x" * 5_000)
+
+    [row] = case.summary.avoid
+    assert row.note is not None
+    assert row.note.startswith("Too tight. xxx")
+    assert (len(row.note), row.note[-1]) == (200, "\u2026")
+
+
+def test_a_revision_to_avoid_names_its_part_when_there_are_several(session: Session) -> None:
+    case = Design(session, "Lid", "Base")
+    case.printed("Lid", FAILED, on(1))
+    case.printed("Base", FAILED, on(1))
+
+    assert sorted(one.part_name or "" for one in case.summary.avoid) == ["Base", "Lid"]
+
+
+def test_the_revisions_to_avoid_are_the_newest_few(session: Session) -> None:
+    case = Design(session, revisions=("a", "b", "c", "d"))
+
+    for label in ("a", "b", "c", "d"):
+        case.printed("", FAILED, on(1), revision=label)
+
+    assert avoided(case) == [(label, TroubleKind.FAILED, None) for label in ("d", "c", "b")]
+
+
+def test_a_revision_that_the_owner_says_fits_is_not_to_be_avoided(session: Session) -> None:
+    case = Design(session)
+    case.printed("", FAILED, on(1))
+    case.fits("", FitResult.FIT_CONFIRMED)
+
+    assert avoided(case) == []
 
 
 def test_a_print_with_an_unknown_result_is_not_counted_as_printed(session: Session) -> None:

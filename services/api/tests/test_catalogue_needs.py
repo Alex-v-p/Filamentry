@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import OWNER
 from filamentry.catalogue.gram_filter import total_needed
 from filamentry.core.signals import Provenance
-from filamentry.imports.contracts import PlateContent
+from filamentry.imports import service as imports
+from filamentry.imports.contracts import NewPlate, PlateContent
 from filamentry.imports.models import Estimate, Plate
 from filamentry.library import service as library
 from filamentry.library.contracts import NewPart, PartKind, PrintOutcome
@@ -404,6 +405,30 @@ def test_without_an_estimate_the_last_good_print_counts_per_copy(
 
     assert needed_grams(needs) == [(GramsSource.LAST_PRINT, Decimal("12.7"))]
     assert (verdict.state, verdict.plates_fitting) == (MaterialState.FITS, 1)
+
+
+def test_grams_of_the_last_print_name_no_plate_although_the_file_has_one(
+    made_library: MadeLibrary,
+) -> None:
+    """A verdict that names a plate asks for its colour, and this one has no estimate."""
+    sleeve = made_library.add("Sleeve", ("PETG", None))
+    made_library.printed(sleeve, "12.7")
+    imports.create_plate(
+        made_library.session,
+        OWNER,
+        NewPlate(
+            model_id=sleeve.model_id,
+            name="Plate 1",
+            contents=(PlateContent(sleeve.revisions[None], 1),),
+        ),
+    )
+
+    needs = needs_of(made_library, sleeve)
+    [verdict] = planner.check_needs(made_library.session, [needs], loaded_only=False)
+
+    assert needed_grams(needs) == [(GramsSource.LAST_PRINT, Decimal("12.7"))]
+    assert verdict.reason is not None
+    assert (verdict.reason.code, verdict.reason.plate) == (CannotJudgeCode.NO_COLOUR, None)
 
 
 def test_a_failed_print_after_a_good_one_changes_nothing(made_library: MadeLibrary) -> None:

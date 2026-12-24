@@ -4150,6 +4150,21 @@ export interface components {
             version: number;
         };
         /**
+         * AvoidRevision
+         * @description A revision that failed or fits poorly, also when a newer one fits (D1, "Avoid").
+         */
+        AvoidRevision: {
+            kind: components["schemas"]["TroubleKind"];
+            /** Note */
+            note: string | null;
+            /** Note Says Why */
+            note_says_why: boolean;
+            /** Part Name */
+            part_name: string | null;
+            /** Revision Label */
+            revision_label: string;
+        };
+        /**
          * BackInSlot
          * @description ``is_back`` false: the spool is not in a slot now. ``left``: the slot it was taken out of,
          *     because undoing marks it as used up again.
@@ -6563,6 +6578,8 @@ export interface components {
             added_at: string;
             /** Archived At */
             archived_at: string | null;
+            /** Avoid */
+            avoid?: components["schemas"]["AvoidRevision"][];
             /**
              * Best Revisions
              * @deprecated

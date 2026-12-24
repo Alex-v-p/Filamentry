@@ -45,6 +45,17 @@ class Trouble(BaseModel):
     next_revision_label: str | None
 
 
+class AvoidRevision(BaseModel):
+    """A revision that failed or fits poorly, also when a newer one fits (D1, "Avoid")."""
+
+    part_name: str | None  # None: the model has one part
+    revision_label: str
+    kind: TroubleKind
+    note: str | None  # the owner's words, cut to one short line; None: he wrote none
+    # False: the note is the revision's own, which may not say what was wrong.
+    note_says_why: bool
+
+
 class PartStandingOut(BaseModel):
     """One part with its revision in use, by the rule of D2."""
 
@@ -117,6 +128,8 @@ class ModelSummary(OldSummary):
     is_simple: bool
     proven: bool
     standing: ModelStanding
+    # Of the needed parts, the newest first and only a few. Apart from the trouble of a tile.
+    avoid: list[AvoidRevision] = Field(default_factory=list)
     # How many of the one part a build needs, when that is 2 or more.
     set_quantity: int | None
     # Revisions with a file that aren't archived. None for a model with several parts.
