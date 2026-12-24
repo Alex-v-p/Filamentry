@@ -69,6 +69,9 @@ function printedMatches(model: ModelSummary, within: string, now: number): boole
 /**
  * Filters about filament, which the device keeps no answer for. A model that can't be told never
  * counts as fitting, so nothing is listed under them.
+ *
+ * ASSUMPTION(offline-facts): until the device keeps the last fit and gram answer per model (D1,
+ * "Can't reach Filamentry"), saying that these filters need a connection is enough.
  */
 export function needsConnection({ fits, loaded, maxg, estimate }: LibraryFilters): boolean {
   return Boolean(fits || loaded || maxg || estimate.length);

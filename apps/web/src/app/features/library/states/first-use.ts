@@ -62,7 +62,9 @@ const WAYS: readonly Way[] = [
         <h1 class="display" data-page-title>Add your first model</h1>
       }
 
-      <p class="m">Pick a way to start.</p>
+      @if (canPick) {
+        <p class="m">Pick a way to start.</p>
+      }
     </div>
 
     <ul class="panel px-4 py-1 sm:px-6">
@@ -91,6 +93,9 @@ const WAYS: readonly Way[] = [
 })
 export class FirstUse {
   protected readonly ways = WAYS;
+
+  /** False while the pages that the ways lead to aren't built. */
+  protected readonly canPick = WAYS.some((way) => way.link);
 
   protected readonly viewport = inject(Viewport);
 

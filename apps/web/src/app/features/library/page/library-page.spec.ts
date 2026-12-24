@@ -470,4 +470,14 @@ describe('LibraryPage', () => {
 
     await vi.waitFor(() => expect(names(page())).toEqual(['Cable comb']));
   });
+
+  it('asks for no way to be picked while none can be', async () => {
+    const { page, list, contents } = await open('/');
+
+    await list([]);
+    await contents(0, 0);
+    await vi.waitFor(() => expect(page().querySelector('app-first-use')).not.toBeNull());
+
+    expect(page().querySelector('app-first-use')!.textContent).not.toContain('Pick a way');
+  });
 });
