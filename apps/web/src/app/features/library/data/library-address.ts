@@ -7,7 +7,7 @@ import { Injectable, computed, effect, inject, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 
-import { urlFilters } from '../../../core/data/url-filters';
+import { choiceFilter, urlFilters } from '../../../core/data/url-filters';
 import { PreferenceStore } from '../../../core/preferences/preference-store';
 import {
   LIBRARY_FILTERS,
@@ -32,11 +32,19 @@ export class LibraryAddress {
 
   private readonly store = inject(LibraryStore);
 
+  /** A step that changes the sort is on its way. */
+  private isSorting = false;
+
   private readonly url = urlFilters({
     ...LIBRARY_FILTERS,
-    // An address without a sort follows what the browser remembers, so the entry that a step
-    // leaves names the order it showed.
-    sort: { ...LIBRARY_FILTERS.sort, writeInFull: () => [this.orderText()] },
+    // The order an entry showed without the owner having chosen one for it. A sort changes what
+    // the browser remembers, so the entry it leaves names its order here for Back. Unlike `sort`
+    // it gives way to search words, and the next step drops it.
+    was: {
+      ...choiceFilter<SortOrder | ''>(['', ...SORT_ORDERS], ''),
+      isOrder: true,
+      writeInFull: (was: SortOrder | '') => this.heldOrder(was),
+    },
   });
 
   private readonly params = toSignal(this.route.paramMap, {
@@ -115,8 +123,25 @@ export class LibraryAddress {
   /** The order in force as the address writes it. */
   private orderText(): string {
     const { q, sort } = this.filters();
+    const hasWords = !!q.trim();
 
-    return sort || (q.trim() ? 'relevance' : this.rememberedSort.value());
+    // "Best match" says nothing without words.
+    if (sort && (hasWords || !sort.endsWith('relevance'))) {
+      return sort;
+    }
+
+    return hasWords ? 'relevance' : this.url.values().was || this.rememberedSort.value();
+  }
+
+  /** What the entry that is being left writes as `was`. */
+  private heldOrder(was: SortOrder | ''): string[] {
+    const { q, sort } = this.filters();
+
+    if (!this.isSorting || sort || q.trim()) {
+      return was ? [was] : [];
+    }
+
+    return [this.rememberedSort.value()];
   }
 
   /** What to ask for. Null while the saved search of the page isn't known yet. */
@@ -150,12 +175,12 @@ export class LibraryAddress {
     const saved = this.savedSearch();
 
     if (!saved) {
-      return this.url.set(changes);
+      return this.url.set({ ...changes, was: '' });
     }
 
     const base = this.url.values().changed ? {} : filtersFromSaved(saved.filters);
 
-    return this.url.set({ ...base, ...changes, changed: true });
+    return this.url.set({ ...base, ...changes, changed: true, was: '' });
   }
 
   /** "Clear all": the filters, never the search words, the order or the list. */
@@ -165,16 +190,18 @@ export class LibraryAddress {
 
   /** "Go back to saved". */
   restoreSaved(): Promise<boolean> {
-    return this.url.set({ ...emptyFilters(), q: '', sort: '', changed: false });
+    return this.url.set({ ...emptyFilters(), q: '', sort: '', changed: false, was: '' });
   }
 
   async sortBy(order: SortOrder, reversed = false): Promise<boolean> {
     const isBestMatch = order === 'relevance' && !reversed && !!this.filters().q.trim();
     const isSavedSearch = this.place().kind === 'search';
 
+    this.isSorting = true;
+
     const done = await this.set({
       sort: isBestMatch ? '' : `${reversed ? '-' : ''}${order}`,
-    });
+    }).finally(() => (this.isSorting = false));
 
     // Remembered after the step, which still has to write the order it leaves. "Best match"
     // belongs to the words of one search, and a saved search keeps its sort to itself.

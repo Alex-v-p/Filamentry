@@ -266,7 +266,7 @@ describe('LibraryPage', () => {
     TestBed.inject(Location).back();
 
     expect((await list([model()])).params.get('sort')).toBe('recent');
-    expect(router.url).toBe('/?sort=recent');
+    expect(router.url).toBe('/?was=recent');
   });
 
   it('remembers the order without its reversal', async () => {
@@ -367,5 +367,54 @@ describe('LibraryPage', () => {
     await vi.waitFor(() => expect(page().querySelector('app-first-use')).not.toBeNull());
 
     expect(page().querySelector('a[href="/add"], a[href="/folders"]')).toBeNull();
+  });
+
+  /** The address after a step, once the page asks for its list. */
+  const back = () => TestBed.inject(Location).back();
+
+  it('puts the best match first again after a search, Back and another search', async () => {
+    const { list, address, router } = await open('/');
+
+    await list([model()]);
+    await address().set({ q: 'comb' });
+    await list([model()]);
+    back();
+    await list([model()]);
+    expect(router.url).toBe('/');
+    await address().set({ q: 'hook' });
+
+    expect((await list([model()])).params.get('sort')).toBe('relevance');
+  });
+
+  it('puts the best match first on a search after Back from a sort', async () => {
+    const { list, address } = await open('/');
+
+    await list([model()]);
+    await address().sortBy('name');
+    await list([model()]);
+    back();
+    await list([model()]);
+    await address().set({ q: 'hook' });
+
+    expect((await list([model()])).params.get('sort')).toBe('relevance');
+  });
+
+  it('takes the remembered order when the words go, also after a filter step and Back', async () => {
+    const { list, address } = await open('/?q=comb');
+
+    await list([model()]);
+    await address().set({ fav: true });
+    await list([model()]);
+    back();
+    await list([model()]);
+    await address().set({ q: '' });
+
+    expect((await list([model()])).params.get('sort')).toBe('recent');
+  });
+
+  it('ignores "Best match" in an address without search words', async () => {
+    const { list } = await open('/?sort=relevance');
+
+    expect((await list([model()])).params.get('sort')).toBe('recent');
   });
 });
