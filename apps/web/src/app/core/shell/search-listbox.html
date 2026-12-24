@@ -1,0 +1,84 @@
+@if (hint(); as sentence) {
+  <p class="s m px-3 py-2">{{ sentence }}</p>
+}
+
+<!-- A click must not take the focus, and with it the list, away from the field. -->
+<div [id]="listId()" role="listbox" aria-label="Suggestions" (mousedown)="$event.preventDefault()">
+  @for (group of groups(); track group.label ?? $index) {
+    <div
+      role="group"
+      [attr.aria-label]="group.label"
+      [class.border-t]="group.isSeparated"
+      [class.border-[var(--line)]]="group.isSeparated"
+      [class.mt-1]="group.isSeparated"
+      [class.pt-1]="group.isSeparated"
+    >
+      @if (group.label) {
+        <p class="s m px-3 pt-2 pb-1" aria-hidden="true">{{ group.label }}</p>
+      }
+
+      @for (row of group.rows; track row.id) {
+        <div
+          class="row g12 min-h-11 rounded-m px-3 py-1.5"
+          [id]="optionId(row)"
+          [attr.role]="isChoice(row) ? 'option' : 'presentation'"
+          [attr.aria-selected]="isChoice(row) ? markedId() === row.id : null"
+          [class.cursor-pointer]="isChoice(row)"
+          [class.hover:bg-[var(--hover)]]="isChoice(row)"
+          [class.bg-[var(--hover)]]="markedId() === row.id"
+          (click)="isChoice(row) && chosen.emit(row)"
+        >
+          @if (row.pictureUrl !== undefined) {
+            <span class="tile grid size-11 flex-none place-items-center overflow-hidden">
+              @if (row.pictureUrl) {
+                <img class="size-full object-cover" [src]="row.pictureUrl" alt="" />
+              } @else {
+                <app-icon name="file" />
+              }
+            </span>
+          } @else if (row.spool; as spool) {
+            <app-spool-glyph [size]="38" [colour]="spool.colour" [netGrams]="spool.netGrams" />
+          } @else if (row.icon) {
+            <app-icon [name]="row.icon" />
+          }
+
+          <span class="col min-w-0 flex-1 [overflow-wrap:anywhere]">
+            <span>
+              @for (piece of pieces(row.label); track $index) {
+                @if (piece.isMarked) {
+                  <b>{{ piece.text }}</b>
+                } @else {
+                  {{ piece.text }}
+                }
+              }
+
+              @if (row.code) {
+                <span class="m">{{ row.code }}</span>
+              }
+            </span>
+
+            @if (row.detail; as detail) {
+              <span class="s m">
+                @for (piece of pieces(detail); track $index) {
+                  @if (piece.isMarked) {
+                    <b>{{ piece.text }}</b>
+                  } @else {
+                    {{ piece.text }}
+                  }
+                }
+              </span>
+            }
+          </span>
+
+          @if (row.trailing) {
+            <span class="s m flex-none">{{ row.trailing }}</span>
+          }
+
+          @if (markedId() === row.id) {
+            <kbd class="flex-none" aria-hidden="true">Enter</kbd>
+          }
+        </div>
+      }
+    </div>
+  }
+</div>

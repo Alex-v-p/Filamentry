@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
+import { Router, UrlTree } from '@angular/router';
 
+import { SEARCH_SUGGESTIONS } from './search-suggestions';
 import { ShellSearch } from './shell-search';
 
 describe('ShellSearch', () => {
@@ -35,6 +36,26 @@ describe('ShellSearch', () => {
 
     expect(first).toEqual(['hook']);
     expect(second).toEqual([]);
+  });
+
+  it('goes where the source says, which already holds the words', () => {
+    const target = {} as UrlTree;
+    const searched = vi.fn();
+
+    TestBed.overrideProvider(SEARCH_SUGGESTIONS, {
+      useValue: { searched, resultsUrl: () => target },
+    });
+
+    const search = TestBed.inject(ShellSearch);
+    const submitted: string[] = [];
+
+    search.submitted.subscribe((text) => submitted.push(text));
+    search.setText('hook ');
+    search.submit();
+
+    expect(router.navigateByUrl).toHaveBeenCalledWith(target);
+    expect(searched).toHaveBeenCalledWith('hook');
+    expect(submitted).toEqual([]);
   });
 
   it('focuses a field that only appears after going to the library', () => {

@@ -1,0 +1,100 @@
+<article [class]="viewport.isPhone() ? 'col g12' : 'row top g32 max-[1099px]:flex-col'">
+  <div
+    class="relative flex-none"
+    [class]="
+      viewport.isPhone()
+        ? 'aspect-[1.18] w-full'
+        : 'h-[390px] w-[520px] max-[1099px]:aspect-[3/2] max-[1099px]:h-auto max-[1099px]:w-full'
+    "
+  >
+    <a class="tile absolute inset-0" [routerLink]="link()" tabindex="-1" aria-hidden="true">
+      <app-model-preview [model]="model()" />
+    </a>
+
+    <button
+      type="button"
+      class="absolute top-2.5 right-2.5 z-10 grid size-9 place-items-center rounded-full border-0 bg-[var(--surface)] p-0"
+      [class.[&_svg]:fill-current]="model().favourite"
+      [attr.aria-pressed]="model().favourite"
+      [attr.aria-label]="'Favourite: ' + model().name"
+      [attr.aria-disabled]="connection.isOffline() || null"
+      (click)="connection.isOffline() || toggleStar($event)"
+    >
+      <app-icon name="star" />
+    </button>
+  </div>
+
+  <div class="col g16 min-w-0 grow">
+    <div class="col g4">
+      <h2 [class]="viewport.isPhone() ? 't2' : 't1'" class="[overflow-wrap:anywhere]">
+        {{ model().name }}
+
+        <app-demo-mark class="ml-2" [demo]="model().is_demo" />
+      </h2>
+
+      @if (belongs()) {
+        <p class="m">{{ belongs() }}</p>
+      }
+    </div>
+
+    @if (status(); as state) {
+      <app-status [kind]="state.kind" [icon]="state.icon" [words]="state.words" />
+    }
+
+    @if (viewport.isPhone()) {
+      <!-- A phone says the same three as sentences (board A5). -->
+      <div class="col g8 s">
+        @if (why(); as phrase) {
+          <p>
+            <app-marked-text [text]="phrase.text" [ranges]="phrase.ranges" />
+          </p>
+        }
+
+        @if (lastPrint(); as line) {
+          <p>Printed {{ line }}.</p>
+        }
+
+        @if (avoid(); as line) {
+          <p>Avoid: {{ line }}.</p>
+        }
+      </div>
+    } @else {
+      <dl class="kv s">
+        @if (why(); as phrase) {
+          <dt>Why it matches</dt>
+
+          <dd>
+            <app-marked-text [text]="phrase.text" [ranges]="phrase.ranges" />
+          </dd>
+        }
+
+        @if (lastPrint(); as line) {
+          <dt>Last print</dt>
+
+          <dd>{{ line }}</dd>
+        }
+
+        @if (avoid(); as line) {
+          <dt>Avoid</dt>
+
+          <dd>{{ line }}</dd>
+        }
+      </dl>
+    }
+
+    <div class="row g8">
+      <a
+        class="btn pri"
+        [class.grow]="viewport.isPhone()"
+        [routerLink]="link()"
+        [attr.data-model-link]="model().id"
+      >
+        Open model
+      </a>
+
+      @if (printLink(); as print) {
+        <a class="btn" [class.grow]="viewport.isPhone()" [routerLink]="print">Print again</a>
+      }
+    </div>
+  </div>
+</article>

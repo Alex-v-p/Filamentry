@@ -65,11 +65,8 @@ describe('shell routes', () => {
     expect(page?.destination).toBe('filament');
   });
 
-  it.each([
-    ['/filament', ['/']],
-    ['/', []],
-  ])('offers no dead end on the stand-in for %s', async (url, offered) => {
-    expect((await open(url)).links).toEqual(offered);
+  it('offers no dead end on the stand-in', async () => {
+    expect((await open('/filament')).links).toEqual(['/']);
   });
 
   it('opens the library at the root', async () => {

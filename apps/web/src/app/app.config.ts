@@ -16,8 +16,11 @@ import {
 } from './core/api/interceptors';
 import { redirectWhenSessionEnds } from './core/auth/session-redirect';
 import { ThemeService } from './core/preferences/theme';
+import { AlertsPopover } from './core/shell/alerts-popover';
 import { connectionInterceptor } from './core/shell/connection-interceptor';
-import { SURFACE_OPENER } from './core/shell/shell-sources';
+import { SEARCH_SUGGESTIONS } from './core/shell/search-suggestions';
+import { ALERTS_POPOVER, SURFACE_OPENER } from './core/shell/shell-sources';
+import { LibrarySuggestions } from './features/library/search/library-suggestions';
 // Not from their index files: this is in the first download, and those bring every field along.
 import { FORM_SURFACES } from './shared/ui/forms/pickers/form-surfaces';
 import { Surfaces } from './shared/ui/surface/surfaces';
@@ -46,6 +49,8 @@ export const appConfig: ApplicationConfig = {
     ),
     { provide: SURFACE_OPENER, useExisting: Surfaces },
     { provide: FORM_SURFACES, useExisting: Surfaces },
+    { provide: ALERTS_POPOVER, useValue: AlertsPopover },
+    { provide: SEARCH_SUGGESTIONS, useExisting: LibrarySuggestions },
     provideEnvironmentInitializer(() => {
       // Applies the stored theme before the first page is shown.
       inject(ThemeService);
