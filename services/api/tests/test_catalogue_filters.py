@@ -32,7 +32,8 @@ from filamentry.planner.contracts import (
     PlateNeed,
 )
 from filamentry.planner.engine.meter import Meter
-from filamentry.planner.material_check import OnHand, judge
+from filamentry.planner.material_check import judge
+from filamentry.planner.on_hand import OnHand
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import SourceKind, SourceState
 from filamentry.spools import service as spools

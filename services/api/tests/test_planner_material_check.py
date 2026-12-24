@@ -27,7 +27,8 @@ from filamentry.planner.contracts import (
     SpoolRef,
 )
 from filamentry.planner.engine.meter import Meter
-from filamentry.planner.material_check import OnHand, SpoolOnHand, judge
+from filamentry.planner.material_check import judge
+from filamentry.planner.on_hand import OnHand, SpoolOnHand
 from filamentry.printer.contracts import PrintEnd
 from filamentry.spools.contracts import SlotKind
 
