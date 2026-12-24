@@ -8,7 +8,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { PRINTER_STATUS_SOURCE } from '../../../core/shell/shell-sources';
 import { DEVICE_STORAGE } from '../data/device-storage';
 import { LibraryStore } from '../data/library-store';
-import { memoryStorage, model } from '../data/library-testing';
+import { memoryStorage, model, savedFilters } from '../data/library-testing';
 import { onPhone, openFilteredPage, removeOverlays } from '../filters/filtered-page-testing';
 import { libraryRoutes } from '../library.routes';
 import type { FitRow } from './fit-results';
@@ -248,5 +248,31 @@ describe('Fits filament on hand', () => {
 
     await vi.waitFor(() => expect(document.activeElement?.textContent?.trim()).toBe('six'));
     harness.routeNativeElement!.remove();
+  });
+
+  it('drops the answer of another list, and offers to try again when its own fails', async () => {
+    const page = await openFilteredPage('/?fits=free');
+    const saved = {
+      id: 's1',
+      name: 'What fits',
+      filters: savedFilters({ fits_on_hand: 'free' }),
+      models: 1,
+      version: 1,
+    };
+
+    await page.list([]);
+    await page.answer('/api/v1/library/saved-searches', [saved]);
+    await page.answer('/api/v1/catalogue/fits', {
+      fits: [],
+      cannot_judge: [fitRow('hook', late)],
+      does_not_fit: [],
+    });
+    await vi.waitFor(() => expect(page.names('cannot-judge')).toEqual(['hook']));
+
+    await page.router.navigateByUrl('/searches/s1');
+    await page.fail('/api/v1/catalogue/fits');
+
+    await vi.waitFor(() => expect(page.text()).toContain('Try again'));
+    expect(page.names('cannot-judge')).toEqual([]);
   });
 });

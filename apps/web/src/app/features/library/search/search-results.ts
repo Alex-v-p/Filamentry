@@ -4,6 +4,8 @@ import { Component, computed, inject, input, linkedSignal } from '@angular/core'
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { Viewport } from '../../../core/shell/viewport';
+import { ProblemBlock } from '../../../shared/ui/feedback';
+import { Icon } from '../../../shared/ui/icon/icon';
 import { ShowMore } from '../../../shared/ui/lists/show-more';
 import { LibraryAddress } from '../data/library-address';
 import { CatalogueQuery, catalogueQuery } from '../data/library-query';
@@ -24,7 +26,7 @@ const EXACT_LIMIT = 200;
 
 @Component({
   selector: 'app-search-results',
-  imports: [LargeMatch, ModelTable, ModelTile, NothingFound, ShowMore],
+  imports: [Icon, LargeMatch, ModelTable, ModelTile, NothingFound, ProblemBlock, ShowMore],
   templateUrl: './search-results.html',
   host: { class: 'block', '(click)': 'onClick($event)' },
 })
@@ -96,6 +98,11 @@ export class SearchResults {
     // Without the server the words are searched on this device, at once.
     return !this.store.isOffline() && answered !== null && answered !== this.text();
   });
+
+  /** The list failed while its rows still answer other words, as on a page opened anew. */
+  protected readonly hasFailed = computed(
+    () => this.isSearching() && this.store.list.refreshFailed(),
+  );
 
   protected readonly title = computed(() => {
     const total = this.total();

@@ -188,4 +188,31 @@ describe('the search field', () => {
       false,
     ]);
   });
+
+  const cross = () => document.querySelector<HTMLButtonElement>('[aria-label="Clear"]')!;
+
+  it('shows all models from the cross of a closed phone field, without opening the search', () => {
+    const { type, press, isOpen } = setup({ isPhone: true });
+    router.url = '/favourites';
+    router.navigateByUrl.mockClear();
+    type('sleeve');
+    press('Enter');
+
+    cross().click();
+
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/');
+    expect(isOpen()).toBe(false);
+    router.url = '/';
+  });
+
+  it('keeps the open search of a phone open when its words are cleared', () => {
+    const { type, isOpen } = setup({ isPhone: true });
+    router.navigateByUrl.mockClear();
+    type('sleeve');
+
+    cross().click();
+
+    expect(router.navigateByUrl).not.toHaveBeenCalled();
+    expect(isOpen()).toBe(true);
+  });
 });

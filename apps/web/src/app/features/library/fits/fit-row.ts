@@ -7,7 +7,8 @@ import { Status } from '../../../shared/ui/feedback';
 import { libraryLinks } from '../data/library-links';
 import { LibraryAddress } from '../data/library-address';
 import { ModelRow } from '../list/model-row';
-import type { FitRow } from './fit-results';
+import { LibraryStore } from '../data/library-store';
+import type { OfflineFitRow } from '../data/offline-view';
 import { fitLine, fitStatus, reasonSentence, shortfallSentence } from './fit-words';
 
 @Component({
@@ -28,7 +29,7 @@ import { fitLine, fitStatus, reasonSentence, shortfallSentence } from './fit-wor
         The forms behind "Add file", "Add estimate", "Weigh", "Set slot" and "Add spool" aren't
         built yet, so their buttons are left out.
       -->
-      @switch (row().verdict.reason?.code) {
+      @switch (action()) {
         @case ('old_estimate') {
           <a rowEnd class="btn sm relative" [routerLink]="modelLink()">Open model</a>
         }
@@ -51,7 +52,7 @@ import { fitLine, fitStatus, reasonSentence, shortfallSentence } from './fit-wor
   `,
 })
 export class FitRowView {
-  readonly row = input.required<FitRow>();
+  readonly row = input.required<OfflineFitRow>();
 
   readonly listedIds = input<readonly string[]>([]);
 
@@ -61,10 +62,16 @@ export class FitRowView {
 
   private readonly address = inject(LibraryAddress);
 
+  private readonly store = inject(LibraryStore);
+
   protected readonly modelLink = computed(() => libraryLinks.model(this.row().model.id));
 
   protected readonly sentence = computed(() => {
-    const { verdict } = this.row();
+    const { verdict, isUnchecked } = this.row();
+
+    if (isUnchecked) {
+      return 'Not checked yet, this needs a connection';
+    }
 
     if (verdict.state === 'fits') {
       return fitLine(verdict);
@@ -75,6 +82,13 @@ export class FitRowView {
     }
 
     return verdict.reason ? reasonSentence(verdict.reason) : null;
+  });
+
+  /** What the button does; checking again needs the server. */
+  protected readonly action = computed(() => {
+    const code = this.row().verdict.reason?.code;
+
+    return code === 'check_ran_out' && this.store.isOffline() ? undefined : code;
   });
 
   protected readonly status = computed(() => {

@@ -59,7 +59,7 @@ export class GramRows {
 
   protected readonly shownAnswer = showAnswers(this.address, this.answer);
 
-  protected readonly onStepFailed = injectStepFailed(this.address);
+  protected readonly onStepFailed = injectStepFailed(this.address, () => this.shownAnswer.reload());
 
   protected readonly isWithoutAny = computed(() => {
     const rows = this.answer.data();

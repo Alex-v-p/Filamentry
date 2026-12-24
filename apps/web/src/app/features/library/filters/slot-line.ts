@@ -2,11 +2,7 @@
 import type { components } from '../../../core/api/generated/api';
 import { andList } from './filter-words';
 
-/**
- * ASSUMPTION(slots-known): the server sends `slots_known`, which the generated types don't have
- * yet.
- */
-export type LoadedSpools = components['schemas']['LoadedSpools'] & { slots_known?: boolean };
+export type LoadedSpools = components['schemas']['LoadedSpools'];
 
 function unknownSentences({ slots, holder }: LoadedSpools): string[] {
   const channels = slots.filter((slot) => slot.content === 'unknown').map((slot) => slot.channel);

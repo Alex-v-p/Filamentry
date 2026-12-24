@@ -1,0 +1,83 @@
+@if (view(); as offline) {
+  <div class="col g32">
+    @if (asOf(); as line) {
+      <p class="m" role="status">{{ line }}</p>
+    }
+
+    @if (offline.grams; as grams) {
+      <app-gram-matches [rows]="grams.matches" />
+    } @else if (offline.fits; as fits) {
+      @if (viewport.isPhone()) {
+        @if (fits.fits.length > 0) {
+          <ul class="panel px-3.5" data-section="fits">
+            @for (row of fits.fits; track row.model.id) {
+              <li class="border-line [&+li]:border-t">
+                <app-fit-row [row]="row" [listedIds]="listedIds()" />
+              </li>
+            }
+          </ul>
+        }
+      } @else if (tiles().length > 0) {
+        <div class="grid grid-cols-2 gap-x-6 gap-y-9 min-[1100px]:grid-cols-3" data-section="fits">
+          @for (tile of tiles(); track tile.model.id) {
+            <app-fit-tile [model]="tile.model" [verdict]="tile.verdict" [line]="tile.line" />
+          }
+        </div>
+
+        @if (store.total(); as total) {
+          @if (total > tiles().length) {
+            <app-show-more
+              noun="models"
+              [shown]="tiles().length"
+              [total]="total"
+              (more)="address.showMore()"
+            />
+          }
+        }
+      }
+    }
+
+    @if (offline.fits; as fits) {
+      <div class="grid gap-11 min-[1100px]:grid-cols-2">
+        @if (fits.cannot_judge.length > 0) {
+          <app-fit-section
+            data-section="cannot-judge"
+            [heading]="'Can’t tell for ' + fits.cannot_judge.length + ' more'"
+            line="Something isn’t known yet. They don’t count as fitting."
+            [rows]="fits.cannot_judge"
+            [listedIds]="listedIds()"
+          />
+        }
+
+        @if (fits.does_not_fit.length > 0) {
+          <app-fit-section
+            data-section="does-not-fit"
+            [heading]="'Doesn’t fit, ' + fits.does_not_fit.length"
+            [line]="
+              address.filters().loaded
+                ? 'With the spools in the printer.'
+                : 'With what is free on your spools.'
+            "
+            [rows]="fits.does_not_fit"
+            [listedIds]="listedIds()"
+          />
+        }
+      </div>
+    }
+
+    @if (offline.unchecked.length > 0) {
+      <!-- ASSUMPTION(offline-grams): D1 has these words for "Fits" only. -->
+      <app-fit-section
+        data-section="cannot-judge"
+        [heading]="'Can’t tell for ' + offline.unchecked.length + ' more'"
+        line="They aren’t counted."
+        [rows]="offline.unchecked"
+        [listedIds]="listedIds()"
+      />
+    }
+
+    @if (offline.grams; as grams) {
+      <app-gram-unknowns [answer]="grams" />
+    }
+  </div>
+}

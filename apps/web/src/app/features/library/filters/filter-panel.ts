@@ -98,7 +98,8 @@ export class FilterPanel {
   );
 
   protected readonly showWords = computed(() => {
-    const total = this.counts.current()?.total;
+    // Without the server a number would be a guess.
+    const total = this.store.isOffline() ? undefined : this.counts.current()?.total;
 
     return total === undefined ? 'Show models' : `Show ${modelCount(total)}`;
   });

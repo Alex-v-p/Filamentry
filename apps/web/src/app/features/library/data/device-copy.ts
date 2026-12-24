@@ -8,6 +8,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { SessionCache } from '../../../core/data/session-cache';
 import { DEVICE_STORAGE, StoredLibrary } from './device-storage';
+import type { KeptFacts } from './kept-facts';
 import type { CatalogueContents, ModelSummary } from './library-types';
 
 export const MOST_MODELS_KEPT = 500;
@@ -57,6 +58,7 @@ export class DeviceCopy {
       const library: StoredLibrary = {
         models: [...models, ...older].slice(0, MOST_MODELS_KEPT),
         grams: previous?.grams,
+        facts: previous?.facts,
         contents: contents ?? previous?.contents ?? null,
         tags: { ...previous?.tags, ...tags },
         savedAt: Date.now(),
@@ -91,6 +93,32 @@ export class DeviceCopy {
 
       if (JSON.stringify(grams) !== JSON.stringify(previous.grams ?? {})) {
         const library = { ...previous, grams };
+
+        this.current.set(library);
+        await this.storage.write(library);
+      }
+    });
+  }
+
+  /** Changes what is kept about filament, also before the first list arrived. */
+  keepFacts(change: (facts: KeptFacts) => KeptFacts): void {
+    const generation = this.generation;
+
+    this.work = this.work.then(async () => {
+      if (generation !== this.generation) {
+        return;
+      }
+
+      const previous = this.current() ?? {
+        models: [],
+        contents: null,
+        tags: {},
+        savedAt: Date.now(),
+      };
+      const facts = change(previous.facts ?? {});
+
+      if (JSON.stringify(facts) !== JSON.stringify(previous.facts ?? {})) {
+        const library = { ...previous, facts };
 
         this.current.set(library);
         await this.storage.write(library);

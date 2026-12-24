@@ -7,7 +7,9 @@ import { Injectable, effect, inject, signal, untracked } from '@angular/core';
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import type { LibraryAddress } from '../data/library-address';
-import type { LibraryQuestion } from '../data/library-query';
+import { DeviceCopy } from '../data/device-copy';
+import { fitsChoiceKey, withFits } from '../data/kept-facts';
+import type { CatalogueQuery, LibraryQuestion } from '../data/library-query';
 import { LibraryStore } from '../data/library-store';
 import { CatalogueAnswer, createCatalogueAnswer } from '../filters/catalogue-answer';
 import type { MaterialVerdict } from './fit-words';
@@ -27,6 +29,24 @@ export class FitResults {
     inject(LibraryStore),
     (query) => this.api.get('/api/v1/catalogue/fits', { query }),
   );
+
+  constructor() {
+    const deviceCopy = inject(DeviceCopy);
+
+    // Every answer is kept, to show when Filamentry can't be reached.
+    effect(() => {
+      const data = this.answer.data();
+      const loadedFor = this.answer.loadedFor();
+      const at = this.answer.updatedAt();
+
+      if (data && loadedFor && at !== null) {
+        const query = JSON.parse(loadedFor) as CatalogueQuery;
+        const choice = fitsChoiceKey(query.fits_on_hand!, !!query.loaded_only);
+
+        untracked(() => deviceCopy.keepFacts((facts) => withFits(facts, choice, data, at)));
+      }
+    });
+  }
 }
 
 /** Keeps the answer on the question of this page. Call in an injection context. */

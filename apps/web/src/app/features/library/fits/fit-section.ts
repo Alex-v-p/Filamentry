@@ -11,7 +11,7 @@ import {
   signal,
 } from '@angular/core';
 
-import type { FitRow } from './fit-results';
+import type { OfflineFitRow } from '../data/offline-view';
 import { FitRowView } from './fit-row';
 
 const SHOWN_AT_FIRST = 5;
@@ -53,7 +53,7 @@ export class FitSection {
   /** Under the heading. */
   readonly line = input.required<string>();
 
-  readonly rows = input.required<readonly FitRow[]>();
+  readonly rows = input.required<readonly OfflineFitRow[]>();
 
   readonly listedIds = input<readonly string[]>([]);
 

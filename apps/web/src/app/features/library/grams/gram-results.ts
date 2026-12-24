@@ -7,7 +7,9 @@ import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { CatalogueAnswer, createCatalogueAnswer } from '../filters/catalogue-answer';
 import type { LibraryAddress } from '../data/library-address';
-import type { LibraryQuestion } from '../data/library-query';
+import { DeviceCopy } from '../data/device-copy';
+import { filamentKey, withGrams } from '../data/kept-facts';
+import type { CatalogueQuery, LibraryQuestion } from '../data/library-query';
 import { LibraryStore } from '../data/library-store';
 
 export type GramsAnswer = components['schemas']['GramsAnswer'];
@@ -23,6 +25,23 @@ export class GramResults {
     inject(LibraryStore),
     (query) => this.api.get('/api/v1/catalogue/grams', { query }),
   );
+
+  constructor() {
+    const deviceCopy = inject(DeviceCopy);
+
+    // Every answer is kept, to show when Filamentry can't be reached.
+    effect(() => {
+      const data = this.answer.data();
+      const loadedFor = this.answer.loadedFor();
+
+      if (data && loadedFor) {
+        const query = JSON.parse(loadedFor) as CatalogueQuery;
+        const filament = filamentKey(query.materials ?? [], query.colours ?? []);
+
+        untracked(() => deviceCopy.keepFacts((facts) => withGrams(facts, filament, data)));
+      }
+    });
+  }
 }
 
 /** Keeps the answer on the question of this page. Call in an injection context. */

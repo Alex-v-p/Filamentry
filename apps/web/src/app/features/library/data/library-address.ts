@@ -178,14 +178,20 @@ export class LibraryAddress {
    */
   set(changes: Partial<LibraryFilters>): Promise<boolean> {
     const saved = this.savedSearch();
+    const dropped = this.endsHeldOrder(changes) ? { was: '' as const } : {};
 
     if (!saved) {
-      return this.url.set({ ...changes, was: '' });
+      return this.url.set({ ...changes, ...dropped });
     }
 
     const base = this.url.values().changed ? {} : filtersFromSaved(saved.filters);
 
-    return this.url.set({ ...base, ...changes, changed: true, was: '' });
+    return this.url.set({ ...base, ...changes, ...dropped, changed: true });
+  }
+
+  /** `was` stays while only filters change: an order is chosen or other words are searched. */
+  private endsHeldOrder({ sort, q }: Partial<LibraryFilters>): boolean {
+    return sort !== undefined || (q !== undefined && q !== this.filters().q);
   }
 
   /** "Clear all": the filters, never the search words, the order or the list. */

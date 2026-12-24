@@ -1,11 +1,26 @@
 /** The "Add tags" field with its list of matching tags. */
-import { Component, computed, input, linkedSignal, model, output, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  computed,
+  input,
+  linkedSignal,
+  model,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { FormValueControl } from '@angular/forms/signals';
 
 import { Icon } from '../../../shared/ui/icon/icon';
 import { TagInfo, isTooLong, splitTyped, tagSuggestions } from './tag-suggestions';
 import { FieldBase } from '../../../shared/ui/forms/fields/field-base';
 import { FieldFrame } from '../../../shared/ui/forms/fields/field-frame';
+
+const commas = (text: string): number => text.split(',').length - 1;
+
+/** The field holds a word that was too long to become a tag. */
+const holdsRefused = (text: string): boolean => text.split(',').some(isTooLong);
 
 @Component({
   selector: 'app-tag-input',
@@ -80,6 +95,8 @@ export class TagInput extends FieldBase implements FormValueControl<string> {
 
   readonly picked = output<string[]>();
 
+  private readonly control = viewChild.required<ElementRef<HTMLInputElement>>('control');
+
   private readonly isClosed = signal(false);
 
   protected readonly suggestions = computed(() =>
@@ -94,9 +111,17 @@ export class TagInput extends FieldBase implements FormValueControl<string> {
   );
 
   protected type(text: string): void {
+    this.isClosed.set(false);
+
+    // While a refused long word is being shortened, only a new comma splits again: else it
+    // would become a tag as soon as it is short enough, cut off in the middle.
+    if (holdsRefused(this.value()) && commas(text) <= commas(this.value())) {
+      this.value.set(text);
+      return;
+    }
+
     const { words, rest } = splitTyped(text);
 
-    this.isClosed.set(false);
     this.pick(words, rest);
   }
 
@@ -113,7 +138,11 @@ export class TagInput extends FieldBase implements FormValueControl<string> {
     const fitting = words.filter((word) => !isTooLong(word));
 
     if (tooLong.length > 0) {
-      this.value.set([...tooLong, rest.trim()].filter(Boolean).join(', '));
+      const held = [...tooLong, rest.trim()].filter(Boolean).join(', ');
+
+      this.value.set(held);
+      // The value may be what it was, which leaves a typed comma standing in the field.
+      this.control().nativeElement.value = held;
       // As on leaving the field: the mistake shows at once.
       this.leave();
     } else {

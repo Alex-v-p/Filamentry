@@ -73,7 +73,7 @@ describe('statusLine of a model with one part', () => {
       'a print of unknown result, never "Not printed yet"',
       { last_result: 'unknown' as const },
       {},
-      'Print result unknown',
+      '1 print to confirm',
     ],
     ['a failure with short names', shortNames, {}, 'Revision a failed, revision b not tested'],
     [

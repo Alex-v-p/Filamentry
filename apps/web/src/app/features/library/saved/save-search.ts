@@ -156,6 +156,8 @@ export class SaveSearch {
 
   private rename(search: SavedSearch, origin?: HTMLElement): void {
     // A rename replaces the whole search, so the filters have to be those of the version it sends.
+    // "Open again" keeps that version, so it starts from the newest search that was read.
+    let latest = search;
     let filters = search.filters as SavedFiltersInput;
 
     openNameDialog(
@@ -178,6 +180,7 @@ export class SaveSearch {
         readCurrent: () =>
           this.readStored(search.id).pipe(
             map((stored) => {
+              latest = stored;
               filters = stored.filters as SavedFiltersInput;
 
               return { values: { name: stored.name }, version: stored.version, changedAt: null };
@@ -185,7 +188,7 @@ export class SaveSearch {
           ),
         takenText: () => 'You already saved a search with this name.',
         saved: (change) => this.changes.report(change, { text: () => 'Search saved' }),
-        reopen: () => this.rename(search),
+        reopen: () => this.rename(latest),
       },
       origin,
     );

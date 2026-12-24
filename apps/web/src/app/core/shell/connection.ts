@@ -135,6 +135,12 @@ export class Connection {
 
             if ((error as Error).name === 'TimeoutError') {
               this.missed();
+
+              // A server that hangs takes 5 s per try; the second one doesn't wait for the
+              // next round, so that the banner comes within the time of D0.
+              if (!this.isOffline()) {
+                this.tryNow();
+              }
             }
           },
           complete: done,
@@ -155,6 +161,11 @@ export class Connection {
 
     if (window?.navigator.onLine === false) {
       this.goOffline();
+    }
+
+    // Nothing has arrived yet, as after a reload while the server hangs: ask at once.
+    if (this.loaded() === null) {
+      this.tryNow();
     }
 
     return () => {

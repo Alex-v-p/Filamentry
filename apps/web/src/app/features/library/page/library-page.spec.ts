@@ -67,7 +67,7 @@ describe('LibraryPage', () => {
     /** Waits for the request of a path and answers it. */
     const answer = async (path: string, body: object | null) => {
       const request = await vi.waitFor(() => {
-        const [found] = http.match((sent) => sent.url === path);
+        const [found] = http.match((sent) => sent.url === path).filter((sent) => !sent.cancelled);
 
         expect(found).toBeDefined();
 
@@ -350,13 +350,71 @@ describe('LibraryPage', () => {
     await vi.waitFor(() => expect(names(page())).toEqual(['Hook from the server']));
   });
 
-  it('lists nothing offline under a filter only the server can answer', async () => {
-    const { page, fail } = await open('/?fits=free', keptLibrary());
+  /** A copy with one model that the last answer of "Fits" said fits, and one that it didn't see. */
+  const keptFits = (): StoredLibrary => ({
+    ...keptLibrary(),
+    facts: {
+      fits: {
+        'free:false': {
+          at: 0,
+          models: {
+            comb: {
+              at: 0,
+              verdict: {
+                model_id: 'comb',
+                state: 'fits',
+                plates_total: 1,
+                plates_fitting: 1,
+                left_out_optional: [],
+                other_spool_has_enough: false,
+                colour_change_waste_missing: false,
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  const inSection = (page: HTMLElement, section: string) =>
+    [...page.querySelectorAll(`[data-section="${section}"] [data-model-link]`)].map((link) =>
+      link.textContent?.trim(),
+    );
+
+  it('answers "Fits" offline from what was kept, and asks again when the server is back', async () => {
+    const { page, fail, answer, list } = await open('/?fits=free', keptFits());
+    const connection = TestBed.inject(Connection);
 
     await fail('/api/v1/catalogue/models', 0);
+    connection.missed();
+    connection.missed();
 
+    await vi.waitFor(() => expect(inSection(page(), 'fits')).toEqual(['Cable comb']));
+    expect(inSection(page(), 'cannot-judge')).toEqual(['Headphone hook']);
+    expect(page().textContent).toContain('It may have changed since.');
+
+    connection.answered(true);
+    await list([]);
+    await answer('/api/v1/catalogue/fits', { fits: [], cannot_judge: [], does_not_fit: [] });
+
+    await vi.waitFor(() => expect(page().textContent).not.toContain('It may have changed'));
+  });
+
+  it('claims nothing offline without a kept answer, and takes only that filter off', async () => {
+    const { page, fail, router } = await open('/?fits=all&fav=1', keptFits());
+
+    await fail('/api/v1/catalogue/models', 0);
     await vi.waitFor(() => expect(page().querySelector('app-problem-block')).not.toBeNull());
     expect(names(page())).toEqual([]);
+    expect(page().textContent).not.toContain('models fit');
+
+    const remove = [...page().querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Remove filter',
+    )!;
+
+    remove.click();
+
+    await vi.waitFor(() => expect(router.url).toBe('/?fav=1'));
   });
 
   it('leads to no page that isn’t built', async () => {
@@ -366,7 +424,7 @@ describe('LibraryPage', () => {
     await contents(0, 0);
     await vi.waitFor(() => expect(page().querySelector('app-first-use')).not.toBeNull());
 
-    expect(page().querySelector('a[href="/add"], a[href="/folders"]')).toBeNull();
+    expect(page().querySelector('app-first-use ul, app-first-use button')).toBeNull();
   });
 
   /** The address after a step, once the page asks for its list. */
@@ -416,6 +474,43 @@ describe('LibraryPage', () => {
     const { list } = await open('/?sort=relevance');
 
     expect((await list([model()])).params.get('sort')).toBe('recent');
+  });
+
+  it('keeps the order an entry showed while only filters change', async () => {
+    const { list, address, router } = await open('/?was=name');
+
+    expect((await list([model()])).params.get('sort')).toBe('name');
+    await address().set({ fav: true });
+
+    expect((await list([model()])).params.get('sort')).toBe('name');
+    expect(router.url).toContain('was=name');
+
+    await address().set({ q: 'hook' });
+    await list([model()]);
+
+    expect(router.url).not.toContain('was=');
+  });
+
+  it('drops the held order once an order is chosen', async () => {
+    const { list, address, router } = await open('/?was=name');
+
+    await list([model()]);
+    await address().sortBy('added');
+    await list([model()]);
+
+    expect(router.url).toBe('/?sort=added');
+  });
+
+  it('says that a search on a new page didn’t load, and offers to try again', async () => {
+    const { page, list, fail, router } = await open('/?q=sleeve');
+
+    await list([model()]);
+    await router.navigateByUrl('/models/b');
+    await router.navigateByUrl('/?q=petg');
+    await fail('/api/v1/catalogue/models', 500);
+
+    await vi.waitFor(() => expect(page().textContent).toContain('Try again'));
+    expect(page().textContent).not.toContain('Searching for');
   });
 
   const petg = () => ({
@@ -469,15 +564,5 @@ describe('LibraryPage', () => {
     await list([model()]);
 
     await vi.waitFor(() => expect(names(page())).toEqual(['Cable comb']));
-  });
-
-  it('asks for no way to be picked while none can be', async () => {
-    const { page, list, contents } = await open('/');
-
-    await list([]);
-    await contents(0, 0);
-    await vi.waitFor(() => expect(page().querySelector('app-first-use')).not.toBeNull());
-
-    expect(page().querySelector('app-first-use')!.textContent).not.toContain('Pick a way');
   });
 });

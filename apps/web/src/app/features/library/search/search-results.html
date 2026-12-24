@@ -1,6 +1,13 @@
 <p class="sr" role="status">{{ isSearching() ? '' : title() }}</p>
 
-@if (isSearching()) {
+@if (hasFailed()) {
+  <app-problem-block icon="warn" heading="The search didn’t load" text="It tries again by itself.">
+    <button type="button" class="btn pri" (click)="store.list.reload()">
+      <app-icon name="reset" />
+      Try again
+    </button>
+  </app-problem-block>
+} @else if (isSearching()) {
   <h2 class="t2 mb-4">Searching for “{{ text() }}”</h2>
 } @else if (total() === 0) {
   <app-nothing-found [words]="text()" [exact]="exactShown()" />

@@ -1,6 +1,6 @@
 /**
- * The library before the first model: boards G3 and G74. "Load demo data" waits for its window
- * (D9) and is left out. Files dropped on the page go to "Add a model".
+ * The library before the first model: boards G3 and G74. A way whose page isn't built is left
+ * out, and "Load demo data" waits for its window (D9).
  */
 import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -62,40 +62,37 @@ const WAYS: readonly Way[] = [
         <h1 class="display" data-page-title>Add your first model</h1>
       }
 
-      @if (canPick) {
+      @if (ways.length > 0) {
         <p class="m">Pick a way to start.</p>
       }
     </div>
 
-    <ul class="panel px-4 py-1 sm:px-6">
-      @for (way of ways; track way.title; let first = $first) {
-        <li class="row g16 wrap py-4" [class.border-t]="!first" [class.border-line]="!first">
-          <app-icon [name]="way.icon" [size]="24" />
+    @if (ways.length > 0) {
+      <ul class="panel px-4 py-1 sm:px-6">
+        @for (way of ways; track way.title; let first = $first) {
+          <li class="row g16 wrap py-4" [class.border-t]="!first" [class.border-line]="!first">
+            <app-icon [name]="way.icon" [size]="24" />
 
-          <span class="grow basis-48">
-            <span class="b block">{{ way.title }}</span>
-            <span class="s m block">{{ way.text }}</span>
-          </span>
+            <span class="grow basis-48">
+              <span class="b block">{{ way.title }}</span>
+              <span class="s m block">{{ way.text }}</span>
+            </span>
 
-          @if (way.link) {
             @if (isOffline()) {
               <button type="button" class="btn" disabled>{{ way.action }}</button>
             } @else {
               <a class="btn" [class.pri]="way.isFirst" [routerLink]="way.link">{{ way.action }}</a>
             }
-          }
-        </li>
-      }
-    </ul>
+          </li>
+        }
+      </ul>
+    }
 
     <p class="s m">You don’t need a printer or AI for any of this.</p>
   `,
 })
 export class FirstUse {
-  protected readonly ways = WAYS;
-
-  /** False while the pages that the ways lead to aren't built. */
-  protected readonly canPick = WAYS.some((way) => way.link);
+  protected readonly ways = WAYS.filter((way) => way.link);
 
   protected readonly viewport = inject(Viewport);
 

@@ -20,6 +20,7 @@ function loaded(slots: Slot[], changes: Partial<LoadedSpools> = {}): LoadedSpool
   return {
     source: 'demo',
     has_printer: true,
+    slots_known: true,
     slots,
     holder: slot('empty', null),
     can_be_chosen: true,

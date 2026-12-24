@@ -71,14 +71,16 @@ export class FilterBar {
 
   /** Null while unknown. With "Fits filament on hand" the sections say how many fit. */
   protected readonly count = computed(() => {
-    const fitting = this.address.filters().fits ? this.fits.data()?.fits.length : undefined;
+    const isAsked = this.address.filters().fits && !this.store.isOffline();
+    const fitting = isAsked ? this.fits.data()?.fits.length : undefined;
     const total = fitting ?? this.store.total();
 
     return total === null ? null : countWords(total, this.address.filters());
   });
 
   protected readonly matches = computed(() => {
-    const answer = this.address.filters().maxg ? this.grams.data() : undefined;
+    const kept = this.store.isOffline() ? this.store.offlineView()?.grams : this.grams.data();
+    const answer = this.address.filters().maxg ? kept : undefined;
 
     if (!answer) {
       return null;

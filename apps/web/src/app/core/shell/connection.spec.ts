@@ -105,7 +105,8 @@ describe('Connection', () => {
     expect(connection.loadedAt()).toBe(1000);
   });
 
-  it('tries every 10 s and counts a try without an answer in time', () => {
+  it('tries every 10 s and follows a try without an answer by a second one', () => {
+    answer(200);
     stop = connection.watch();
 
     vi.advanceTimersByTime(10_000);
@@ -114,6 +115,16 @@ describe('Connection', () => {
 
     expect(connection.isOffline()).toBe(false);
 
+    http.expectOne('/api/v1/system/info');
+    vi.advanceTimersByTime(5000);
+
+    expect(connection.isOffline()).toBe(true);
+  });
+
+  it('notices a server that hangs from the start within 10 s', () => {
+    stop = connection.watch();
+
+    http.expectOne('/api/v1/system/info');
     vi.advanceTimersByTime(5000);
     http.expectOne('/api/v1/system/info');
     vi.advanceTimersByTime(5000);

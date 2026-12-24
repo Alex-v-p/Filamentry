@@ -2,14 +2,22 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
+import { PendingSaves } from '../../../core/saves/pending-saves';
+import { UnsavedToast } from '../../../shared/ui/toast/unsaved-toast';
 import { Connection } from '../../../core/shell/connection';
-import { cleanUpPage, find, settle } from '../../../shared/ui/surface/surface-testing';
-import { savedFilters } from '../data/library-testing';
+import {
+  cleanUpPage,
+  find,
+  press as pressKey,
+  settle,
+} from '../../../shared/ui/surface/surface-testing';
+import { question, savedFilters } from '../data/library-testing';
 import { LibraryStore } from '../data/library-store';
 import {
   CHANGED_ELSEWHERE,
   answer,
   button,
+  loseAnswer,
   press,
   setUpOrganise,
   type,
@@ -60,6 +68,44 @@ describe('the menu of a saved search', () => {
       name: 'Wires',
       version: 2,
       filters: savedFilters({ creators: ['wire'] }),
+    });
+  });
+
+  it('keeps the filters of the other device when an unsaved rename is opened again', async () => {
+    TestBed.inject(UnsavedToast);
+    await openMenu();
+    find('[data-menu-stop="Rename"]').click();
+    await settle();
+    await type('app-text-field input', 'Wires');
+    await press('Rename');
+    await answer(http, `${SEARCHES}/search-1`, CHANGED_ELSEWHERE, 409);
+    await answer(http, SEARCHES, [search(2, 'wire')]);
+    await loseAnswer(http, `${SEARCHES}/search-1`);
+    pressKey('Escape');
+    await settle();
+    void TestBed.inject(PendingSaves).lookUpNow();
+    await settle();
+    http.expectOne((request) => request.url.endsWith('/outcome')).flush({ state: 'closed' });
+    await settle();
+    await press('Open again');
+    await press('Rename');
+
+    expect(http.expectOne(`${SEARCHES}/search-1`).request.body).toEqual({
+      name: 'Wires',
+      version: 2,
+      filters: savedFilters({ creators: ['wire'] }),
+    });
+  });
+
+  it('saves the words and filters of the page under the typed name', async () => {
+    TestBed.inject(SaveSearch).save(question({ q: 'hook' }), find('#opener'));
+    await settle();
+    await type('app-text-field input', 'Hooks');
+    await press('Save');
+
+    expect(http.expectOne(SEARCHES).request.body).toEqual({
+      name: 'Hooks',
+      filters: expect.objectContaining({ text: 'hook' }),
     });
   });
 

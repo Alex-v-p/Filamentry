@@ -65,15 +65,6 @@ describe('searchCopy', () => {
     expect(turned[0]).toBe('hook');
   });
 
-  it.each([
-    ['what fits', { fits: 'free' as const }],
-    ['only spools in the printer', { loaded: true }],
-    ['a weight limit', { maxg: '50' }],
-    ['the estimate', { estimate: ['none' as const] }],
-  ])('lists nothing for %s, which only the server knows', (_case, filters) => {
-    expect(search(filters)).toEqual([]);
-  });
-
   it('sorts by the grams kept last, with unknown ones last both ways', () => {
     const grams = { hook: '4.50', two: '12.00' };
     const least = (reversed: boolean) =>

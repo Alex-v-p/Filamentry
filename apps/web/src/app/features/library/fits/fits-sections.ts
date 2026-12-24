@@ -75,7 +75,7 @@ export class FitsSections {
     this.hasGrams() ? this.grams : null,
   );
 
-  protected readonly onStepFailed = injectStepFailed(this.address);
+  protected readonly onStepFailed = injectStepFailed(this.address, () => this.shownAnswer.reload());
 
   /** Null while "Filament needed" is off or its first answer isn't there. */
   protected readonly gramRows = computed(() =>

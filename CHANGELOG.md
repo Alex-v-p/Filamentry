@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-First version in progress. No finished screens yet; the parts below work through the API and the worker.
+First version in progress. The library has its pages; the other parts below work through the API and the worker.
 
 - **Sign-in:** one password behind a one-time setup code, sessions with sign-out everywhere, delayed retries, password reset with `python -m filamentry.auth.reset`.
 - **Saves:** when the answer to a save gets lost, the API can look up whether it was stored, was refused (and why) or never arrived.
@@ -14,7 +14,8 @@ First version in progress. No finished screens yet; the parts below work through
 - **Alerts:** a local inbox with one alert per problem. An outage that returns within 10 minutes stays the same alert, and each kind can be muted.
 - **Centauri Carbon 2:** a read-only provider, off by default. It is unverified and has never been tested on a real printer.
 - **AI:** optional, with an OpenAI-compatible or a sample provider: questions, suggestions to review and visual detection.
-- **Web app:** the frame around every page: navigation for desktop and phone, printer status, offline notice, keyboard shortcuts, light and dark. The destinations themselves still say that they aren't built yet.
+- **Web app:** the frame around every page: navigation for desktop and phone, printer status, offline notice, keyboard shortcuts, light and dark. The destinations other than the library still say that they aren't built yet.
+- **Library pages:** browse, search, filter, sort and organise your models, with "Fits filament on hand" and "Filament needed". Without a connection the models kept on this device can still be searched and filtered, and filament answers say how old they are.
 - **Sign-in pages:** the web app has its own sign-in and setup pages. When a session ends while something is typed, "Sign in again" opens over the page and nothing typed is lost or saved by itself.
 - **Setup guide:** how to set up and run Filamentry, at `/guide`, also before signing in.
 - **Forms and lists:** shared fields, pickers, menus, dialogs and tables. Unsaved changes are asked about before a page closes, also with Back, and Back undoes a filter or closes what is open.

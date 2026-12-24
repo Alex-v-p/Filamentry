@@ -66,7 +66,15 @@
             </button>
           </app-problem-block>
         } @else if (store.needsConnection()) {
-          <app-problem-block icon="nolink" heading="This filter needs a connection" />
+          <app-problem-block icon="nolink" heading="This filter needs a connection">
+            @if (store.offlineView()?.missing; as changes) {
+              <button type="button" class="btn pri" (click)="address.set(changes)">
+                Remove filter
+              </button>
+            }
+          </app-problem-block>
+        } @else if (form() !== 'models') {
+          <app-offline-answers />
         } @else {
           <ng-container [ngTemplateOutlet]="models" />
         }

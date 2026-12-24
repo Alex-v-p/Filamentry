@@ -275,8 +275,11 @@ function printedPartsLine(model: ModelSummary): StatusLine | null {
 }
 
 function otherPrintsLine(model: ModelSummary, toConfirm: number): StatusLine | null {
-  if (toConfirm > 0) {
-    return neutral('clock', `${count(toConfirm, 'print', 'prints')} to confirm`);
+  // A print saved as "Don't know yet" still waits for its result.
+  const waiting = toConfirm || Number(model.standing.last_result === 'unknown');
+
+  if (waiting > 0) {
+    return neutral('clock', `${count(waiting, 'print', 'prints')} to confirm`);
   }
 
   switch (model.standing.last_result) {
@@ -284,9 +287,6 @@ function otherPrintsLine(model: ModelSummary, toConfirm: number): StatusLine | n
       return neutral('check', 'Partly good print');
     case 'cancelled':
       return neutral('x', 'Last print cancelled');
-    // Confirmed as "Don't know yet": there was a print. ASSUMPTION(unknown-result): the words.
-    case 'unknown':
-      return neutral('q', 'Print result unknown');
     default:
       return null;
   }

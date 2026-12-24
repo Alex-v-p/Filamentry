@@ -5,12 +5,13 @@
  */
 import { DOCUMENT } from '@angular/common';
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
-import { Observable, forkJoin, map, of, switchMap } from 'rxjs';
+import { Observable, map, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { Connection } from '../../../core/shell/connection';
 import { DeviceCopy } from './device-copy';
+import { DeviceFigures } from './device-figures';
 import { CatalogueQuery, LibraryQuestion, catalogueQuery } from './library-query';
 import {
   AskedRows,
@@ -21,6 +22,7 @@ import {
   rowsToAsk,
   withoutOtherLists,
 } from './library-rows';
+import { loadList } from './load-list';
 import {
   CatalogueContents,
   CatalogueList,
@@ -30,12 +32,9 @@ import {
   SavedSearch,
   SearchOutcome,
 } from './library-types';
-import { needsConnection, searchCopy } from './offline-search';
+import { OfflineView, offlineView } from './offline-view';
 
 export const REFRESH_AFTER_MS = 60_000;
-
-/** The most the list gives in one request. */
-const MOST_PER_REQUEST = 200;
 
 /** Where someone was when they left the list, so that Back puts them there. */
 export interface LeftAt {
@@ -73,6 +72,8 @@ export class LibraryStore {
   private readonly connection = inject(Connection);
 
   private readonly deviceCopy = inject(DeviceCopy);
+
+  private readonly figures = inject(DeviceFigures);
 
   private readonly document = inject(DOCUMENT);
 
@@ -159,13 +160,12 @@ export class LibraryStore {
     () => this.connection.isOffline() || this.list.problem()?.isConnectionProblem === true,
   );
 
-  private readonly offlineMatches = computed<ModelSummary[]>(() => {
-    const wanted = this.wanted();
+  /** The open list from the copy on this device; null while nothing can be said of it. */
+  readonly offlineView = computed<OfflineView | null>(() => {
+    const question = this.wanted()?.question;
     const copy = this.deviceCopy.library();
 
-    return wanted?.question && copy
-      ? searchCopy(copy.models, wanted.question, copy.tags, copy.grams)
-      : [];
+    return question && copy ? offlineView(copy, question) : null;
   });
 
   /** Offline, with a filter or a saved search that only the server can answer. */
@@ -176,13 +176,15 @@ export class LibraryStore {
       return false;
     }
 
-    return !wanted.question || needsConnection(wanted.question.filters);
+    return !wanted.question || !!this.offlineView()?.missing;
   });
 
   /** The models on screen, in their order. */
   readonly models = computed<ModelSummary[]>(() => {
     if (this.isOffline()) {
-      return this.offlineMatches().slice(0, this.wanted()?.shown ?? MODELS_AT_ONCE);
+      const matches = this.offlineView()?.models ?? [];
+
+      return matches.slice(0, this.wanted()?.shown ?? MODELS_AT_ONCE);
     }
 
     return this.list.data()?.items ?? [];
@@ -194,7 +196,11 @@ export class LibraryStore {
       return null;
     }
 
-    return this.isOffline() ? this.offlineMatches().length : (this.list.data()?.total ?? null);
+    if (this.isOffline()) {
+      return this.offlineView()?.models.length ?? 0;
+    }
+
+    return this.list.data()?.total ?? null;
   });
 
   readonly search = computed<SearchOutcome | null>(() =>
@@ -230,7 +236,10 @@ export class LibraryStore {
 
     effect(() => {
       if (this.connection.restored() > 0) {
-        untracked(() => this.refreshQuietly());
+        untracked(() => {
+          this.refreshQuietly();
+          this.figures.read();
+        });
       }
     });
 
@@ -249,6 +258,7 @@ export class LibraryStore {
   /** The Library was opened anew, not by Back: what was opened since moves to its place. */
   startVisit(): void {
     this.startsVisit = true;
+    this.figures.read();
   }
 
   show(question: LibraryQuestion, shown: number): void {
@@ -274,6 +284,7 @@ export class LibraryStore {
   refresh(): void {
     this.isOwnChange = true;
     this.refreshQuietly();
+    this.figures.read();
   }
 
   refreshContents(): void {
@@ -342,7 +353,7 @@ export class LibraryStore {
     const query = { ...catalogueQuery(wanted.question), sort: 'added' as const, reverse: false };
     const asked = this.list.data();
 
-    return this.loadList(query, count).pipe(
+    return loadList(this.api, query, count).pipe(
       map((newest) => {
         const list = this.list.data();
 
@@ -381,7 +392,7 @@ export class LibraryStore {
     // The server has every earlier change when it gets this request.
     this.changesSinceAsked = [];
 
-    return this.loadList(asked.query, rowsToAsk(this.rows.data(), asked)).pipe(
+    return loadList(this.api, asked.query, rowsToAsk(this.rows.data(), asked)).pipe(
       map((answer) => {
         const current = this.changesSinceAsked.reduce(withChange, answer);
 
@@ -391,39 +402,6 @@ export class LibraryStore {
         this.isOwnChange = false;
 
         return rows;
-      }),
-    );
-  }
-
-  /** Beyond 200 shown, the list takes more than one request. */
-  private loadList(query: CatalogueQuery, shown: number): Observable<CatalogueList> {
-    const page = (offset: number) =>
-      this.api.get('/api/v1/catalogue/models', {
-        query: { ...query, offset, limit: Math.min(MOST_PER_REQUEST, shown - offset) },
-      });
-
-    return page(0).pipe(
-      switchMap((first) => {
-        const offsets = [];
-
-        for (
-          let offset = MOST_PER_REQUEST;
-          offset < Math.min(shown, first.total);
-          offset += MOST_PER_REQUEST
-        ) {
-          offsets.push(offset);
-        }
-
-        if (offsets.length === 0) {
-          return of(first);
-        }
-
-        return forkJoin(offsets.map(page)).pipe(
-          map((rest) => ({
-            ...first,
-            items: [...first.items, ...rest.flatMap((answer) => answer.items)],
-          })),
-        );
       }),
     );
   }

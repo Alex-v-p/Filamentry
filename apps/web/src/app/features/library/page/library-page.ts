@@ -31,7 +31,6 @@ import {
 } from '../../../shared/ui/feedback';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { ShowMore } from '../../../shared/ui/lists/show-more';
-import { Toasts } from '../../../shared/ui/toast';
 import { CollectionEmpty } from '../collections/collection-empty';
 import { ContentsList } from '../contents/contents-list';
 import { LibraryAddress } from '../data/library-address';
@@ -39,7 +38,9 @@ import { libraryLinks } from '../data/library-links';
 import { LibraryStore } from '../data/library-store';
 import { FilterBar } from '../filters/filter-bar';
 import { FilterNoMatch } from '../filters/no-match';
+import { injectStepFailed } from '../filters/step-failed';
 import { FitsSections } from '../fits/fits-sections';
+import { OfflineAnswers } from '../fits/offline-answers';
 import { GramRows } from '../grams/gram-rows';
 import { ModelTable } from '../list/model-table';
 import { EmptyList } from '../saved/empty-list';
@@ -84,6 +85,7 @@ const LARGE_FIRST_FROM = 4;
     ModelTable,
     NgTemplateOutlet,
     NoModelsHere,
+    OfflineAnswers,
     PhonePrinterBar,
     ProblemBlock,
     RouterLink,
@@ -110,13 +112,13 @@ export class LibraryPage {
 
   private readonly shellSearch = inject(ShellSearch);
 
-  private readonly toasts = inject(Toasts);
-
   private readonly injector = inject(Injector);
 
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   protected readonly links = libraryLinks;
+
+  protected readonly onStepFailed = injectStepFailed(this.address, () => this.store.list.reload());
 
   protected readonly place = this.address.place;
 
@@ -253,14 +255,6 @@ export class LibraryPage {
     );
 
     void this.address.showMore();
-  }
-
-  protected onStepFailed(): void {
-    const retry = this.address.undoStep();
-
-    if (retry) {
-      this.toasts.error('The list didn’t load.', { action: { label: 'Try again', run: retry } });
-    }
   }
 
   private focusModel(modelId: string): void {

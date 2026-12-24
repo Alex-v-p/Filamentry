@@ -42,7 +42,7 @@
       @if (search.text()) {
         <button
           type="button"
-          class="flex border-0 bg-transparent p-1 max-md:size-11 max-md:items-center max-md:justify-center"
+          class="flex border-0 bg-transparent p-1 max-md:size-11 max-md:flex-none max-md:-my-px max-md:items-center max-md:justify-center"
           [attr.aria-label]="viewport.isPhone() ? 'Clear' : 'Clear search'"
           (mousedown)="$event.preventDefault()"
           (click)="clear()"

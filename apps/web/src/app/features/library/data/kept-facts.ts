@@ -1,0 +1,89 @@
+/**
+ * What the device keeps about filament, for the filters without a connection (D1, "Loading,
+ * errors, connection"). Everything is as the server last said it; nothing is worked out here.
+ */
+import type { components } from '../../../core/api/generated/api';
+import type { CatalogueQuery } from './library-query';
+
+type Schemas = components['schemas'];
+
+export type EstimateChoice = NonNullable<CatalogueQuery['estimates']>[number];
+
+export type GramSection = keyof Schemas['GramsAnswer'];
+
+export interface KeptGramRow {
+  section: GramSection;
+
+  row: Schemas['GramRow'];
+}
+
+export interface KeptVerdict {
+  verdict: Schemas['MaterialVerdict'];
+
+  /** When the server gave it, in milliseconds since 1970. */
+  at: number;
+}
+
+/** The verdicts of one choice of "Fits filament on hand", by model id. */
+export interface KeptFits {
+  at: number;
+
+  models: Record<string, KeptVerdict>;
+}
+
+export interface KeptFacts {
+  /** By `fitsChoiceKey`. */
+  fits?: Record<string, KeptFits>;
+
+  /** By `filamentKey`, then by model id. */
+  grams?: Record<string, Record<string, KeptGramRow>>;
+
+  /** The models of each choice of "Estimate". */
+  estimates?: Partial<Record<EstimateChoice, string[]>>;
+}
+
+/** "Only spools in the printer" is another choice with its own answer. */
+export function fitsChoiceKey(fits: string, loadedOnly: boolean): string {
+  return `${fits}:${loadedOnly}`;
+}
+
+/** The material and colour choice of "Filament needed": the plate of a row depends on it. */
+export function filamentKey(materials: readonly string[], colours: readonly string[]): string {
+  return JSON.stringify([[...materials].sort(), [...colours].sort()]);
+}
+
+export const ANY_FILAMENT = filamentKey([], []);
+
+/** Adds an answer to what is kept; other models of the same choice stay as they were. */
+export function withFits(
+  facts: KeptFacts,
+  choice: string,
+  answer: Schemas['FitsAnswer'],
+  at: number,
+): KeptFacts {
+  const rows = [...answer.fits, ...answer.cannot_judge, ...answer.does_not_fit];
+  const fresh = rows.map((row) => [row.model.id, { verdict: row.verdict, at }] as const);
+  const models = { ...facts.fits?.[choice]?.models, ...Object.fromEntries(fresh) };
+
+  return { ...facts, fits: { ...facts.fits, [choice]: { at, models } } };
+}
+
+/** `isWholeLibrary`: the answer lists every model, so it takes the place of what was kept. */
+export function withGrams(
+  facts: KeptFacts,
+  filament: string,
+  answer: Schemas['GramsAnswer'],
+  isWholeLibrary = false,
+): KeptFacts {
+  const sections: GramSection[] = ['matches', 'no_estimate', 'material_unknown'];
+  const fresh = sections.flatMap((section) =>
+    // What the spools hold changes, so it isn't kept with the need.
+    answer[section].map(
+      (row) => [row.model.id, { section, row: { ...row, on_spools: null } }] as const,
+    ),
+  );
+  const before = isWholeLibrary ? {} : facts.grams?.[filament];
+  const rows = { ...before, ...Object.fromEntries(fresh) };
+
+  return { ...facts, grams: { ...facts.grams, [filament]: rows } };
+}

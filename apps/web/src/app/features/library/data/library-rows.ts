@@ -112,16 +112,16 @@ export function mergeRows(
  * The same resource, without the rows of another list: under a new title the old rows would pass
  * for that list's models, and a failure would hide behind them.
  */
-export function withoutOtherLists(
-  resource: Resource<ListRows>,
+export function withoutOtherLists<Data>(
+  resource: Resource<Data>,
   isOtherList: Signal<boolean>,
-): Resource<ListRows> {
+): Resource<Data> {
   const unless = <Value>(value: Signal<Value>, instead: Value) =>
     computed(() => (isOtherList() ? instead : value()));
 
   return {
     ...resource,
-    data: unless<ListRows | undefined>(resource.data, undefined),
+    data: unless<Data | undefined>(resource.data, undefined),
     status: computed(() => {
       if (!isOtherList()) {
         return resource.status();

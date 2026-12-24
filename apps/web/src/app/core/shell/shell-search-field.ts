@@ -133,13 +133,23 @@ export class ShellSearchField {
   protected clear(): void {
     const field = this.field().nativeElement;
 
-    field.focus();
+    // Read before the focus, which opens the list and so the full-screen search of a phone.
+    const staysOpen = this.isFullScreen();
 
-    if (this.isFullScreen()) {
+    if (staysOpen) {
+      field.focus();
       this.search.clear();
       this.suggestions.typed('');
       return;
     }
+
+    // A closed phone field stays closed: focusing it would cover the list with the search.
+    if (this.viewport.isPhone()) {
+      void this.search.showAllModels();
+      return;
+    }
+
+    field.focus();
 
     void this.search.showAllModels().then(() => {
       // A new page puts the focus on its title, in a timer of its own that runs first.
