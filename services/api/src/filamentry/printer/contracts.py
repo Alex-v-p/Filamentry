@@ -4,8 +4,9 @@ There is deliberately no method, field or enum here that changes a printer. Addi
 bounds (``docs/handover/OWNER.md``), for the owner's routes, jobs, AI tools and providers alike.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
+from decimal import Decimal
 from enum import StrEnum
 from typing import Protocol
 from uuid import UUID
@@ -14,7 +15,7 @@ from pydantic import BaseModel, ConfigDict
 
 from filamentry.alerts.contracts import CameraProblem
 from filamentry.core.quantities import Seconds, UtcInstant
-from filamentry.core.signals import Reading
+from filamentry.core.signals import Reading, SignalState
 
 
 class Capability(StrEnum):
@@ -225,6 +226,9 @@ class ActiveAttempt:
     expected_finish_at: datetime | None
     # False: ``contents`` is only the known part, possibly nothing. Never read that as 0 copies.
     contents_known: bool = False
+    progress_pct: Reading[float] = field(
+        default_factory=lambda: Reading[float](state=SignalState.UNKNOWN)
+    )
 
 
 @dataclass(frozen=True)
@@ -245,3 +249,79 @@ class AttemptSummary:
     # False: ``contents`` is only the known part, possibly nothing. Count this plate as unknown,
     # never as 0 good copies.
     contents_known: bool = False
+
+
+# --- Prints that still hold filament --------------------------------------------------------------
+
+
+class PrintEnd(StrEnum):
+    RUNNING = "running"
+    ENDED = "ended"
+    # Paused, preparing or no fresh status. It counts as still printing.
+    NOT_KNOWN = "not_known"
+
+
+@dataclass(frozen=True)
+class SpoolOfPrint:
+    """A spool that a print uses or may use, since ``joined_at``."""
+
+    spool_id: UUID
+    # False: nobody knows which spool it is, and this is one of those it may be.
+    is_certain: bool
+    # The start of the print, or the moment the spool was changed. None: unknown.
+    joined_at: datetime | None
+
+
+@dataclass(frozen=True)
+class PrintFilament:
+    """One colour of a print of which the grams on its spool aren't known yet."""
+
+    channel: int | None  # None: the printer didn't say which slot
+    spools: tuple[SpoolOfPrint, ...]
+    # The current estimate of the linked plate, for the filament that is on the spool. None: there
+    # is none, or the spool was changed during the print. Then the whole spool is in use.
+    estimate_g: Decimal | None
+    waste_missing: bool = False
+    # Confirmed with "Don't know yet".
+    is_confirmed: bool = False
+
+
+@dataclass(frozen=True)
+class UnsettledPrint:
+    """A print that runs, or ended, while not all of its grams are confirmed."""
+
+    attempt_id: UUID
+    name: str | None
+    end: PrintEnd
+    is_demo: bool  # a sample print uses sample spools, any other print uses the owner's own
+    planned_run_id: UUID | None
+    plate_id: UUID | None
+    revision_ids: tuple[UUID, ...]
+    started_at: datetime | None
+    # The last moment it was certainly running, and the latest at which it can have ended.
+    seen_running_until: datetime | None
+    ended_by: datetime | None
+    # The owner said how it ended and what it used, at least in part.
+    usage_confirmed: bool
+    filaments: tuple[PrintFilament, ...]
+
+
+# --- The printer that the app follows -------------------------------------------------------------
+
+
+class SourceKind(StrEnum):
+    OFF = "off"
+    DEMO = "demo"  # the recorded demo
+    OWN = "own"
+
+
+@dataclass(frozen=True)
+class SourceState:
+    kind: SourceKind
+    printer_id: UUID | None  # None: off, or never looked at yet
+    # The time there: the step a recording is at, the real time otherwise.
+    now: datetime
+    # The slots it last reported, also when it is offline. Empty: it has none, or never said.
+    channels: tuple[int, ...] = ()
+    # It has slots, or may have, but never said which. What is in them is unknown then, not empty.
+    has_unreported_slots: bool = False

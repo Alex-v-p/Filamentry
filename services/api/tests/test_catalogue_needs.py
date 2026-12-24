@@ -1,0 +1,274 @@
+"""What a model needs: which of its plates count, and where their grams come from."""
+
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from filamentry.activity.contracts import OWNER
+from filamentry.catalogue.gram_filter import total_needed
+from filamentry.core.signals import Provenance
+from filamentry.imports.contracts import PlateContent
+from filamentry.imports.models import Estimate
+from filamentry.library import service as library
+from filamentry.library.contracts import NewPart, PartKind, PrintOutcome
+from filamentry.library.models import Revision
+from filamentry.planner import service as planner
+from filamentry.planner.contracts import (
+    CannotJudgeCode,
+    GramsSource,
+    MaterialState,
+    ModelNeeds,
+)
+from tests.test_catalogue_support import BLACK, WHITE, MadeLibrary, MadeModel, made_library
+from tests.test_spools_support import add_spool
+
+__all__ = ["made_library"]
+
+pytestmark = pytest.mark.postgres
+
+
+def needs_of(made_library: MadeLibrary, model: MadeModel) -> ModelNeeds:
+    return planner.model_needs(made_library.session, [model.model_id])[model.model_id]
+
+
+def needed_grams(needs: ModelNeeds) -> list[tuple[GramsSource | None, Decimal | None]]:
+    return [(plate.source, plate.total_g) for plate in needs.plates]
+
+
+# --- Which plates ---------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def rack(made_library: MadeLibrary) -> MadeModel:
+    """Needs a frame; has a test print and an optional clip."""
+    return made_library.add(
+        "Rack",
+        BLACK,
+        parts={"Frame": PartKind.NEEDED, "Gauge": PartKind.TEST, "Clip": PartKind.OPTIONAL},
+    )
+
+
+def test_only_a_plate_with_nothing_but_optional_parts_can_be_left_out(
+    made_library: MadeLibrary, rack: MadeModel
+) -> None:
+    made_library.plate(rack, "1", {BLACK: "10"}, "Frame", "Clip")
+    made_library.plate(rack, "2", {BLACK: "10"}, "Gauge")
+    made_library.plate(rack, "3", {BLACK: "10"}, "Clip")
+
+    needs = needs_of(made_library, rack)
+
+    assert [plate.is_optional for plate in needs.plates] == [False, False, True]
+    assert [part.name for part in needs.plates[2].parts] == ["Clip"]
+    assert needs.parts_without_plate == 0
+
+
+def test_a_plate_with_unknown_contents_is_needed(
+    made_library: MadeLibrary, rack: MadeModel
+) -> None:
+    made_library.plate(rack, "1", {BLACK: "10"}, contents=())
+
+    needs = needs_of(made_library, rack)
+
+    assert [plate.is_optional for plate in needs.plates] == [False]
+    # The frame can be on it, so nobody can say that it is missing.
+    assert needs.parts_without_plate == 0
+
+
+def test_a_needed_part_on_no_plate_has_no_estimate(
+    made_library: MadeLibrary, rack: MadeModel
+) -> None:
+    made_library.plate(rack, "1", {BLACK: "10"}, "Gauge")
+
+    needs = needs_of(made_library, rack)
+    [verdict] = planner.check_needs(made_library.session, [needs], loaded_only=False)
+
+    assert needs.parts_without_plate == 1
+    assert verdict.reason is not None
+    assert verdict.reason.code is CannotJudgeCode.NO_ESTIMATE
+
+
+def test_a_plate_with_an_older_revision_does_not_count(
+    made_library: MadeLibrary, session: Session
+) -> None:
+    sleeve = made_library.add("Sleeve", BLACK)
+    made_library.plate(sleeve, "1", {BLACK: "30"})
+    [only] = library.parts_of(session, sleeve.model_id)
+    newer = made_library.revise(only.part_id, "2")
+
+    needs = needs_of(made_library, sleeve)
+    assert (needs.plates, needs.parts_without_plate) == ((), 1)
+
+    made_library.plate(sleeve, "2", {BLACK: "12"}, contents=(PlateContent(newer, 1),))
+    assert needed_grams(needs_of(made_library, sleeve)) == [(GramsSource.SLICER, Decimal(12))]
+
+
+def test_a_needed_part_without_a_revision_is_not_left_out_silently(
+    made_library: MadeLibrary, session: Session
+) -> None:
+    box = made_library.add("Box", BLACK, parts={"Lid": PartKind.NEEDED})
+    library.add_part(session, OWNER, NewPart(box.model_id, "Bottom"))
+    made_library.plate(box, "1", {BLACK: "10"}, "Lid")
+    add_spool(session, "Black A", 500)
+
+    needs = needs_of(made_library, box)
+    [verdict] = planner.check_needs(session, [needs], loaded_only=False)
+
+    assert needs.parts_without_plate == 1
+    assert not total_needed(needs).is_complete
+    assert verdict.state is MaterialState.CANNOT_JUDGE
+
+
+def test_a_needed_part_of_which_the_only_revision_is_archived_has_no_plate(
+    made_library: MadeLibrary, session: Session
+) -> None:
+    box = made_library.add("Box", BLACK, parts={"Lid": PartKind.NEEDED, "Bottom": PartKind.NEEDED})
+    made_library.plate(box, "1", {BLACK: "10"}, "Lid")
+    revision = session.get_one(Revision, box.revisions["Bottom"])
+    library.update_revision(
+        session,
+        OWNER,
+        revision.id,
+        version=revision.version,
+        label=revision.label,
+        notes=None,
+        archived=True,
+    )
+
+    assert needs_of(made_library, box).parts_without_plate == 1
+
+
+# --- How many pieces ------------------------------------------------------------------------------
+
+
+def test_a_plate_with_one_piece_of_a_set_of_3_is_needed_three_times(
+    made_library: MadeLibrary, session: Session
+) -> None:
+    feet = made_library.add("Plant pot feet", BLACK, quantity=3)
+    made_library.plate(feet, "1", {BLACK: "10"})
+    add_spool(session, "Black A", 20)
+
+    needs = needs_of(made_library, feet)
+    [verdict] = planner.check_needs(session, [needs], loaded_only=False)
+
+    assert [plate.times for plate in needs.plates] == [3]
+    assert total_needed(needs).known_g == Decimal(30)
+    assert verdict.state is MaterialState.DOES_NOT_FIT
+
+
+@pytest.mark.parametrize(
+    ("copies", "times", "parts_without_plate"),
+    [
+        ((2,), [2], 0),
+        ((3,), [1], 0),
+        ((1, 2), [1, 1], 0),
+        # Which of the two is printed again isn't known.
+        ((1, 1), [1, 1], 1),
+    ],
+)
+def test_the_pieces_on_the_plates_are_compared_with_the_set(
+    made_library: MadeLibrary, copies: tuple[int, ...], times: list[int], parts_without_plate: int
+) -> None:
+    feet = made_library.add("Plant pot feet", BLACK, quantity=3)
+
+    for number, count in enumerate(copies, start=1):
+        contents = (PlateContent(feet.revisions[None], count),)
+        made_library.plate(feet, str(number), {BLACK: "10"}, contents=contents)
+
+    needs = needs_of(made_library, feet)
+
+    assert [plate.times for plate in needs.plates] == times
+    assert needs.parts_without_plate == parts_without_plate
+    assert total_needed(needs).is_complete is (parts_without_plate == 0)
+
+
+def test_a_needed_plate_is_not_printed_again_for_an_optional_part(
+    made_library: MadeLibrary, session: Session, rack: MadeModel
+) -> None:
+    [clip] = [one for one in library.parts_of(session, rack.model_id) if one.name == "Clip"]
+    library.update_part(session, OWNER, clip.part_id, quantity=2)
+    made_library.plate(rack, "1", {BLACK: "10"}, "Frame", "Clip")
+
+    assert [plate.times for plate in needs_of(made_library, rack).plates] == [1]
+
+
+# --- Where the grams come from --------------------------------------------------------------------
+
+
+def test_the_estimate_of_a_plate_goes_before_a_print(made_library: MadeLibrary) -> None:
+    comb = made_library.add("Comb", ("PLA", "Orange"))
+    made_library.printed(comb, "17")
+    made_library.plate(comb, "1", {("PLA", "Orange"): "18"}, source=Provenance.MANUAL)
+
+    assert needed_grams(needs_of(made_library, comb)) == [(GramsSource.ENTERED, Decimal(18))]
+
+
+def test_without_an_estimate_the_last_good_print_counts_per_copy(
+    made_library: MadeLibrary,
+) -> None:
+    """12.7 g needs 17 g with its spare."""
+    sleeve = made_library.add("Sleeve", BLACK)
+    made_library.printed(sleeve, "25.4", copies=2)
+    add_spool(made_library.session, "Black A", 17)
+
+    needs = needs_of(made_library, sleeve)
+    [verdict] = planner.check_needs(made_library.session, [needs], loaded_only=False)
+
+    assert needed_grams(needs) == [(GramsSource.LAST_PRINT, Decimal("12.7"))]
+    assert (verdict.state, verdict.plates_fitting) == (MaterialState.FITS, 1)
+
+
+def test_a_set_takes_the_grams_of_all_its_pieces(made_library: MadeLibrary) -> None:
+    feet = made_library.add("Plant pot feet", ("PLA", "Sage"), quantity=3)
+    made_library.printed(feet, "10", copies=2)
+
+    assert needed_grams(needs_of(made_library, feet)) == [(GramsSource.LAST_PRINT, Decimal(15))]
+
+
+@pytest.mark.parametrize(
+    "details",
+    [
+        {"grams": "12.7", "copies": None},
+        {"grams": None},
+        {"grams": "23.1", "outcome": PrintOutcome.FAILED},
+        {"grams": "23.1", "outcome": PrintOutcome.CANCELLED},
+        # Partly good.
+        {"grams": "23.1", "copies": 2, "copies_failed": 1},
+    ],
+)
+def test_a_print_that_says_too_little_leaves_the_grams_unknown(
+    made_library: MadeLibrary, details: dict[str, object]
+) -> None:
+    rail = made_library.add("Drive rail", WHITE)
+    made_library.printed(rail, **details)  # type: ignore[arg-type]
+
+    assert needs_of(made_library, rail).plates == ()
+
+
+def test_grams_of_two_colours_are_never_divided_by_guess(made_library: MadeLibrary) -> None:
+    label = made_library.add("Label", BLACK, WHITE)
+    made_library.printed(label, "12")
+
+    assert needs_of(made_library, label).plates == ()
+
+
+def test_a_listed_filament_with_0_g_is_not_needed(made_library: MadeLibrary) -> None:
+    comb = made_library.add("Comb", BLACK)
+    made_library.plate(comb, "1", {BLACK: "18", WHITE: "0"})
+
+    [plate] = needs_of(made_library, comb).plates
+
+    assert [one.colour_name for one in plate.filaments] == ["Black"]
+
+
+@pytest.mark.parametrize(("stated", "counts"), [("40", "40"), ("15", "20")])
+def test_the_higher_figure_counts_when_the_total_and_the_filament_disagree(
+    made_library: MadeLibrary, session: Session, stated: str, counts: str
+) -> None:
+    comb = made_library.add("Comb", BLACK)
+    made_library.plate(comb, "1", {BLACK: "20"})
+    session.scalars(select(Estimate)).one().total_grams = Decimal(stated)
+    session.flush()
+
+    assert needed_grams(needs_of(made_library, comb)) == [(GramsSource.SLICER, Decimal(counts))]

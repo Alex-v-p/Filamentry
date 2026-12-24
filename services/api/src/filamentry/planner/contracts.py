@@ -1,0 +1,227 @@
+"""What other modules may know about the planner: what a model needs, and whether it fits."""
+
+from dataclasses import dataclass, replace
+from decimal import Decimal
+from enum import StrEnum
+from uuid import UUID
+
+from filamentry.core.quantities import Grams, UtcInstant
+from filamentry.imports.contracts import EstimateState
+from filamentry.printer.contracts import PrintEnd
+from filamentry.spools.contracts import SlotKind
+
+# --- What a model needs ---------------------------------------------------------------------------
+
+
+class GramsSource(StrEnum):
+    """Where the grams of a plate come from, the best one first."""
+
+    SLICER = "slicer"
+    ENTERED = "entered"
+    # What the last Good print used, divided by its copies. This isn't an estimate.
+    LAST_PRINT = "last_print"
+
+
+@dataclass(frozen=True)
+class PlateRef:
+    plate_id: UUID
+    name: str
+    number: str  # as the slicer wrote it, leading zeros included
+
+
+@dataclass(frozen=True)
+class PartRef:
+    part_id: UUID
+    name: str | None
+
+
+@dataclass(frozen=True)
+class FilamentNeed:
+    """One filament of a plate, without the spare. None: nobody knows."""
+
+    channel: int
+    material: str | None
+    # Compared by name; a file with only a colour code has the name of the nearest swatch.
+    colour_name: str | None
+    colour_hex: str | None
+    grams: Grams | None
+
+
+@dataclass(frozen=True)
+class PlateNeed:
+    """One plate of a model. ``filaments`` leaves out those with a known 0 g.
+
+    Its figures are those of one print of it.
+    """
+
+    # None: the grams of the last print, of which no plate is known.
+    plate: PlateRef | None
+    # It holds optional parts only.
+    is_optional: bool
+    # The parts of this model on it, as far as known.
+    parts: tuple[PartRef, ...]
+    filaments: tuple[FilamentNeed, ...]
+    source: GramsSource | None  # None: there are no grams
+    estimate_state: EstimateState | None  # None: there is no estimate
+    # Two or more colours from a plain .gcode: colour-change waste is probably not in the grams.
+    waste_missing: bool = False
+    # How often it is printed for one model: three times when it holds one piece of a set of 3.
+    times: int = 1
+
+    @property
+    def has_any_grams(self) -> bool:
+        return any(filament.grams is not None for filament in self.filaments)
+
+    @property
+    def total_g(self) -> Decimal | None:
+        """None when a colour is unknown, or when the amounts may not be added up."""
+        grams = [filament.grams for filament in self.filaments if filament.grams is not None]
+
+        if self.waste_missing or not grams or len(grams) != len(self.filaments):
+            return None
+
+        return sum(grams, Decimal(0))
+
+
+@dataclass(frozen=True)
+class ModelNeeds:
+    """The plates that print the revisions in use of one model."""
+
+    model_id: UUID
+    is_demo: bool
+    has_file: bool
+    plates: tuple[PlateNeed, ...]
+    # Needed parts that are on none of these plates, or with too few pieces.
+    parts_without_plate: int = 0
+
+    @property
+    def needed_plates(self) -> tuple[PlateNeed, ...]:
+        """Without the optional ones. A model of only optional plates needs them all."""
+        needed = tuple(plate for plate in self.plates if not plate.is_optional)
+
+        return needed or self.plates
+
+    def only(self, plate: PlateNeed) -> ModelNeeds:
+        """The same question about one print of one plate, or about one filament of it."""
+        asked = replace(plate, is_optional=False, times=1)
+
+        return replace(self, plates=(asked,), parts_without_plate=0, has_file=True)
+
+
+# --- "Fits filament on hand" ----------------------------------------------------------------------
+
+
+class MaterialState(StrEnum):
+    FITS = "fits"
+    DOES_NOT_FIT = "does_not_fit"
+    CANNOT_JUDGE = "cannot_judge"
+
+
+class CannotJudgeCode(StrEnum):
+    """Why nobody can tell. The first that applies, in the order of docs/design/D1.md."""
+
+    NO_FILE = "no_file"
+    NO_MATERIAL = "no_material"
+    NO_COLOUR = "no_colour"
+    OLD_ESTIMATE = "old_estimate"
+    NOT_CONFIRMED = "not_confirmed"
+    NO_ESTIMATE = "no_estimate"
+    INCOMPLETE_ESTIMATE = "incomplete_estimate"
+    NEVER_WEIGHED = "never_weighed"
+    SLOT_UNKNOWN = "slot_unknown"
+    SPOOL_IN_USE = "spool_in_use"
+    CHECK_RAN_OUT = "check_ran_out"
+
+
+@dataclass(frozen=True)
+class SpoolRef:
+    spool_id: UUID
+    label: str
+    code: str | None
+
+
+@dataclass(frozen=True)
+class SlotRef:
+    slot_kind: SlotKind
+    channel: int | None
+
+
+@dataclass(frozen=True)
+class PrintRef:
+    attempt_id: UUID
+    name: str | None
+    end: PrintEnd
+
+
+@dataclass(frozen=True)
+class CannotJudge:
+    """Only the facts that belong to ``code`` are filled in."""
+
+    code: CannotJudgeCode
+    plate: PlateRef | None = None  # the first one it is about
+    plates: int | None = None  # how many it is about
+    material: str | None = None
+    colour_name: str | None = None
+    needed_g: Grams | None = None  # with the spare
+    spool: SpoolRef | None = None
+    # There is no other spool of this material and colour.
+    is_only_spool: bool = False
+    # The lowest unknown one. Of the kind ``unknown`` when the printer never said which it has.
+    slot: SlotRef | None = None
+    print: PrintRef | None = None
+
+
+@dataclass(frozen=True)
+class SpoolLeft:
+    """The spool with the least left after every plate, with the spare taken off."""
+
+    spool: SpoolRef
+    free_g: Grams
+    needed_g: Grams  # what this model takes from it
+    left_g: Grams
+
+
+@dataclass(frozen=True)
+class Shortfall:
+    """The first plate that fails. ``spool`` None: there is no spool of this filament."""
+
+    plate: PlateRef | None
+    material: str | None
+    colour_name: str | None
+    needed_g: Grams  # what this plate takes of the filament, with the spare
+    spool: SpoolRef | None = None
+    short_g: Grams | None = None  # None without a spool, and when it took too long to work out
+    # The spool holds less than the figure it was compared with, so more can be missing.
+    at_least: bool = False
+
+
+@dataclass(frozen=True)
+class MaterialVerdict:
+    """Whether one copy of a model can be printed with the spools there are."""
+
+    model_id: UUID
+    state: MaterialState
+    # A plate that is printed three times for one model counts as three.
+    plates_total: int
+    # How many plates fit together, optional ones too, with every spool and not only the loaded
+    # ones. None: it can't be told for one of them.
+    plates_fitting: int | None
+    # "Fits without the nut holder": the optional parts that don't fit or can't be told.
+    left_out_optional: tuple[PartRef, ...] = ()
+    least_left: SpoolLeft | None = None
+    shortfall: Shortfall | None = None
+    # Only spools in the printer: another spool has enough, so change the slots.
+    other_spool_has_enough: bool = False
+    reason: CannotJudge | None = None
+    colour_change_waste_missing: bool = False
+
+
+# --- The plan -------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PlanFacts:
+    """What the accepted plan says about one model."""
+
+    next_start_at: UtcInstant  # of the next plate that hasn't started
+    has_started: bool

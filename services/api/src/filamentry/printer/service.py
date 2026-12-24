@@ -10,10 +10,13 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor
 from filamentry.activity.sentences import change
-from filamentry.core.errors import NotFoundError
-from filamentry.printer import alerting, frames, history_text, signals
+from filamentry.alerts import service as alerts
+from filamentry.alerts.contracts import PrinterSource
+from filamentry.core.clock import utc_now
+from filamentry.core.errors import InvalidInputError, NotFoundError
+from filamentry.core.signals import Reading, SignalState
+from filamentry.printer import alerting, contents, frames, history_text, holds, signals
 from filamentry.printer.config import get_printer_settings
-from filamentry.printer.contents import contents_of
 from filamentry.printer.contracts import (
     ActiveAttempt,
     AttemptContent,
@@ -21,8 +24,27 @@ from filamentry.printer.contracts import (
     AttemptState,
     AttemptSummary,
     CameraFrame,
+    Capability,
+    CapabilitySupport,
+    SourceKind,
+    SourceState,
 )
 from filamentry.printer.models import Attempt, Job, Printer
+
+# Prints that hold filament: the material check and later the planner go by it.
+unsettled_prints = holds.unsettled_prints
+
+# For ``catalogue``, before a model is deleted for good: its prints stay, with their names.
+keep_names = contents.keep_names
+
+# Before it is judged whether a model is printing now, to archive or delete it.
+hold_running_contents = contents.hold_running_contents
+
+_SOURCE_KINDS = {
+    PrinterSource.OFF: SourceKind.OFF,
+    PrinterSource.DEMO: SourceKind.DEMO,
+    PrinterSource.CC2: SourceKind.OWN,
+}
 
 
 def latest_frame(session: Session, printer_id: UUID) -> CameraFrame | None:
@@ -49,7 +71,7 @@ def _contents(session: Session, attempt_id: UUID) -> tuple[AttemptContent, ...]:
         AttemptContent(
             revision_id=row.revision_id, copies=row.copies, good=row.good, failed=row.failed
         )
-        for row in contents_of(session, attempt_id)
+        for row in contents.contents_of(session, attempt_id)
     )
 
 
@@ -78,10 +100,24 @@ def active_attempts(session: Session) -> list[ActiveAttempt]:
             started_at=attempt.started_at,
             expected_finish_at=job.expected_finish_at if job else None,
             contents_known=attempt.contents_known,
+            progress_pct=_progress(session, attempt.printer_id),
         )
         for attempt, job in rows
         if attempt.printer_id is not None
     ]
+
+
+def _progress(session: Session, printer_id: UUID) -> Reading[float]:
+    printer = get_printer(session, printer_id)
+    reading = signals.read_signal(
+        printer,
+        "progress",
+        signals.printer_now(printer),
+        get_printer_settings(),
+        supported=printer.capabilities.get(Capability.PROGRESS) != CapabilitySupport.UNSUPPORTED,
+    )
+
+    return Reading[float].model_validate(reading.model_dump())
 
 
 def attempts_for_runs(session: Session, planned_run_ids: Sequence[UUID]) -> list[AttemptSummary]:
@@ -164,19 +200,43 @@ def furthest_moment(session: Session, printer_id: UUID) -> datetime:
     return signals.furthest_reached(get_printer(session, printer_id))
 
 
-def set_monitoring(session: Session, actor: Actor, printer_id: UUID, *, paused: bool) -> None:
-    """Stops or resumes looking. The printer and what it is doing are not touched."""
+def set_monitoring(
+    session: Session,
+    actor: Actor,
+    printer_id: UUID,
+    *,
+    paused: bool,
+    paused_until: datetime | None = None,
+) -> None:
+    """Stops or resumes looking. The printer and what it is doing are not touched.
+
+    With ``paused_until`` watching goes on by itself at that moment, on the real clock.
+    """
+    if paused_until is not None and not paused:
+        raise InvalidInputError("Only a pause can have an end.")
+
+    if paused_until is not None and paused_until <= utc_now():
+        raise InvalidInputError("Choose an end that is still to come.")
+
     printer = get_printer(session, printer_id, lock=True)
 
-    if printer.paused == paused:
+    if printer.paused == paused and (not paused or printer.paused_until == paused_until):
         return
 
+    was_paused = printer.paused
+    ended_at = printer.paused_until if printer.paused else None
     printer.paused = paused
+    printer.paused_until = paused_until
     printer.retry_after = None
     printer.camera_retry_after = None
 
     if paused:
         alerting.close_outages(session, printer, signals.printer_now(printer))
+
+    changes = {"paused": change(was_paused, paused)}
+
+    if ended_at != paused_until:
+        changes["paused_until"] = change(_moment(ended_at), _moment(paused_until))
 
     words = history_text.monitoring_changed(paused=paused)
     activity.record(
@@ -188,6 +248,57 @@ def set_monitoring(session: Session, actor: Actor, printer_id: UUID, *, paused: 
             target_id=printer.id,
             target_label=printer.display_name,
             sentence=words.sentence,
-            changes={"paused": change(not paused, paused)},
+            changes=changes,
         ),
     )
+
+
+def _moment(at: datetime | None) -> str | None:
+    return None if at is None else at.isoformat()
+
+
+# --- Which printer the app follows ----------------------------------------------------------------
+
+
+def source_state(session: Session) -> SourceState:
+    """The printer source that is on, the printer itself and the time there.
+
+    For the recorded demo that is the step it is at, so "the last 7 days" of a demo print are
+    counted from the day of the recording.
+    """
+    kind = _SOURCE_KINDS[alerts.printer_source()]
+    printer = followed_printer(session, kind)
+
+    if printer is None:
+        return SourceState(
+            kind=kind,
+            printer_id=None,
+            now=utc_now(),
+            has_unreported_slots=kind is not SourceKind.OFF,
+        )
+
+    reported = printer.signals.get("channels") or {}
+    says_no_slots = reported.get("reported") == SignalState.UNSUPPORTED
+
+    return SourceState(
+        kind=kind,
+        printer_id=printer.id,
+        now=signals.step_reached(printer),
+        channels=tuple(sorted(channel["channel"] for channel in reported.get("value") or ())),
+        has_unreported_slots=(
+            reported.get("value") is None and holds.has_slots(printer) and not says_no_slots
+        ),
+    )
+
+
+def followed_printer(session: Session, kind: SourceKind) -> Printer | None:
+    """The configured printer of this source. The demo has two: the recording goes first."""
+    if kind is SourceKind.OFF:
+        return None
+
+    return session.scalars(
+        select(Printer)
+        .where(Printer.configured.is_(True), Printer.simulated.is_(kind is SourceKind.DEMO))
+        .order_by(Printer.has_recording_clock.desc(), Printer.key)
+        .limit(1)
+    ).first()

@@ -15,12 +15,21 @@ from filamentry.core.errors import NotFoundError, ServiceUnavailableError
 from filamentry.core.idempotency import IdempotencyKey, change_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.core.signals import SignalState
-from filamentry.printer import attempt_routes, demo_state, frames, service, signals, views
+from filamentry.printer import (
+    attempt_routes,
+    demo_state,
+    frames,
+    header_status,
+    service,
+    signals,
+    views,
+)
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contracts import Capability, CapabilitySupport
 from filamentry.printer.models import Observation, Printer
 from filamentry.printer.schemas import (
     DemoState,
+    HeaderStatus,
     MonitoringRequest,
     ObservationView,
     PrinterView,
@@ -35,6 +44,12 @@ _SVG_POLICY = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
 @router.get("/demo-state", response_model=DemoState)
 def get_demo_state(session: SessionDep) -> DemoState:
     return demo_state.current(session)
+
+
+@router.get("/status", response_model=HeaderStatus | None)
+def get_status(session: SessionDep) -> HeaderStatus | None:
+    """The printer status in the header of every page. Null when no printer is set up."""
+    return header_status.current(session)
 
 
 @router.get("/printers", response_model=Page[PrinterView])
@@ -68,7 +83,13 @@ def set_monitoring(
         scope=f"printer.monitoring:{printer_id}",
         key=key,
         request=request,
-        operation=lambda: service.set_monitoring(session, actor, printer_id, paused=request.paused),
+        operation=lambda: service.set_monitoring(
+            session,
+            actor,
+            printer_id,
+            paused=request.paused,
+            paused_until=request.paused_until,
+        ),
     )
 
     return views.printer_view(session, service.get_printer(session, printer_id))

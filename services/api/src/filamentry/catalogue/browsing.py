@@ -1,0 +1,341 @@
+"""The list of models with every filter of the library page, and the numbers behind the choices.
+
+The library answers its own filters. Here are the ones it can't know: what fits the spools on hand,
+the grams a plate needs and what kind of estimate there is.
+"""
+
+from collections.abc import Collection, Sequence
+from dataclasses import replace
+from datetime import date
+from uuid import UUID
+
+from sqlalchemy.orm import Session
+
+from filamentry.catalogue.address import CataloguePage, CatalogueView
+from filamentry.catalogue.gram_filter import (
+    estimate_choices_of,
+    matching_plates,
+    total_needed,
+)
+from filamentry.catalogue.schemas import (
+    CatalogueChoices,
+    CatalogueContents,
+    CatalogueList,
+    OnHandCounts,
+    SavedSearchCount,
+)
+from filamentry.core.clock import local_timezone, utc_now
+from filamentry.library import service as library
+from filamentry.library.contracts import (
+    NOT_PRINTED,
+    UNKNOWN,
+    Choice,
+    FilterChoices,
+    LibraryQuery,
+    LibrarySort,
+    Ranking,
+    ResultLayout,
+)
+from filamentry.library.saved_filters import EstimateChoice, SavedFilters, SavedSort
+from filamentry.planner import service as planner
+from filamentry.planner.contracts import MaterialState, MaterialVerdict, ModelNeeds
+from filamentry.printer import service as printer
+from filamentry.printer.contracts import SourceKind
+
+_LAST = {NOT_PRINTED: 1, UNKNOWN: 2}
+
+
+class Browser:
+    """Answers questions about one moment of the library.
+
+    What a filter needs is read once for every model, and only when a filter asks for it: one page
+    asks the same about many models, and the contents list about many searches. All checks of the
+    spools share one time limit, which starts here.
+    """
+
+    def __init__(self, session: Session) -> None:
+        self.session = session
+        self.spool_check = planner.SpoolCheck(session)
+        self._needs: dict[UUID, ModelNeeds] = {}
+        self._verdicts: dict[bool, dict[UUID, MaterialVerdict]] = {False: {}, True: {}}
+        self._days: tuple[date, date | None] | None = None
+
+    # --- What the filters go by ---
+
+    def needs(self, model_ids: Collection[UUID]) -> dict[UUID, ModelNeeds]:
+        missing = [model_id for model_id in model_ids if model_id not in self._needs]
+
+        if missing:
+            self._needs |= planner.model_needs(self.session, missing)
+
+        return {one: self._needs[one] for one in model_ids if one in self._needs}
+
+    def verdicts(
+        self, model_ids: Collection[UUID], *, loaded_only: bool
+    ) -> dict[UUID, MaterialVerdict]:
+        known = self._verdicts[loaded_only]
+        missing = [model_id for model_id in model_ids if model_id not in known]
+
+        if missing:
+            needs = list(self.needs(missing).values())
+            checked = self.spool_check.verdicts(needs, loaded_only=loaded_only)
+            known |= {verdict.model_id: verdict for verdict in checked}
+
+        return {one: known[one] for one in model_ids if one in known}
+
+    def query(self, view: SavedFilters) -> LibraryQuery:
+        """The library's part of the filters, on the right day."""
+        if self._days is None:
+            self._days = _days(self.session)
+
+        today, demo_today = self._days
+
+        return replace(view.query(), today=today, demo_today=demo_today)
+
+    # --- The filters that the library doesn't know ---
+
+    def candidates(self, view: SavedFilters) -> list[UUID]:
+        """The models that pass every filter of the library, by last opened.
+
+        With "Filament needed" on, material and colour are about the same filament as the grams, so
+        they are left to the plates.
+        """
+        query = replace(self.query(view), sort=LibrarySort.RECENT, reverse=False)
+
+        if view.max_grams is not None:
+            query = replace(query, materials=(), colours=())
+
+        return list(library.ranked_models(self.session, query).model_ids)
+
+    def passes_own(self, view: SavedFilters, model_ids: Collection[UUID]) -> list[UUID]:
+        """Those of these models that pass the filters about grams, estimates and spools."""
+        left = list(model_ids)
+
+        if view.max_grams is not None:
+            needs = self.needs(left)
+            left = [one for one in left if one in needs and matching_plates(needs[one], view)]
+
+        if view.estimates:
+            needs = self.needs(left)
+            wanted = set(view.estimates)
+            left = [
+                one for one in left if one in needs and wanted & estimate_choices_of(needs[one])
+            ]
+
+        if view.fits_on_hand is not None:
+            verdicts = self.verdicts(left, loaded_only=view.loaded_only)
+            left = [
+                one for one in left if one in verdicts and verdicts[one].state is MaterialState.FITS
+            ]
+
+        return left
+
+    def ranking(self, view: SavedFilters) -> Ranking:
+        """The models that pass every filter, in the asked order."""
+        query = self.query(view)
+        has_own_filter = (
+            view.max_grams is not None or bool(view.estimates) or view.fits_on_hand is not None
+        )
+
+        if not has_own_filter:
+            found = library.ranked_models(self.session, query)
+        else:
+            if view.max_grams is not None:
+                query = replace(query, materials=(), colours=())
+
+            among = self.passes_own(view, self.candidates(view))
+            # The words are judged among what is left, so the layout is about what the page shows.
+            found = library.ranked_models(self.session, query, among=among)
+
+        if view.sort is not SavedSort.LEAST_FILAMENT:
+            return found
+
+        return self._least_filament_first(found, reverse=view.reverse)
+
+    def _least_filament_first(self, found: Ranking, *, reverse: bool) -> Ranking:
+        """By the total of the needed plates. A total with an unknown part stays last both ways."""
+        # One clear match stands first with what is related to it, whatever the order is.
+        if found.search is not None and found.search.layout is ResultLayout.ONE:
+            return found
+
+        by_name = library.ranked_models(
+            self.session,
+            LibraryQuery(sort=LibrarySort.NAME, include_archived=True),
+            among=found.model_ids,
+        ).model_ids
+        needs = self.needs(by_name)
+        totals = {one: total_needed(needs[one]) for one in by_name if one in needs}
+        known = [one for one in by_name if one in totals and totals[one].is_complete]
+        unknown = [one for one in by_name if one not in known]
+        # ``sorted`` keeps equal ones in the order of their names, in both directions.
+        known.sort(key=lambda one: totals[one].known_g or 0, reverse=reverse)
+
+        return replace(found, model_ids=(*known, *unknown))
+
+
+def _days(session: Session) -> tuple[date, date | None]:
+    """Today for own prints, and the day of the recording for those of the demo."""
+    source = printer.source_state(session)
+    demo_today = None
+
+    if source.kind is SourceKind.DEMO:
+        demo_today = source.now.astimezone(local_timezone()).date()
+
+    return utc_now().astimezone(local_timezone()).date(), demo_today
+
+
+# --- The answers ----------------------------------------------------------------------------------
+
+
+def list_models(session: Session, page: CataloguePage) -> CatalogueList:
+    ranking = Browser(session).ranking(page)
+    shown = ranking.model_ids[page.offset : page.offset + page.limit]
+
+    return CatalogueList(
+        items=library.model_summaries(session, shown, ranking.reasons),
+        total=len(ranking.model_ids),
+        limit=page.limit,
+        offset=page.offset,
+        search=ranking.search,
+    )
+
+
+def choices(session: Session, view: CatalogueView) -> CatalogueChoices:
+    """Per choice what is left with it, while the other filters stay as they are."""
+    browser = Browser(session)
+    candidates = browser.candidates(view)
+    query = browser.query(view)
+    has_own_filter = (
+        view.max_grams is not None or bool(view.estimates) or view.fits_on_hand is not None
+    )
+
+    if not has_own_filter:
+        found = library.filter_choices(session, query)
+    else:
+        # Every model that the filters of this module leave, also the ones that another filter of
+        # the library hides now: its other choices are about those.
+        everything = library.ranked_models(session, _without_filters(query)).model_ids
+        among = browser.passes_own(view, everything)
+
+        if view.max_grams is not None:
+            query = replace(query, materials=(), colours=())
+
+        found = _with_every_choice(
+            library.filter_choices(session, query, among=among),
+            library.filter_choices(session, query),
+        )
+
+    if view.max_grams is not None:
+        found = replace(
+            found,
+            materials=_filament_counts(browser, view, candidates, found.materials, "materials"),
+            colours=_filament_counts(browser, view, candidates, found.colours, "colours"),
+        )
+
+    return CatalogueChoices(
+        total=found.total,
+        library=found,
+        estimates=_estimate_counts(browser, view, candidates),
+        on_hand=_on_hand_counts(browser, view, candidates),
+    )
+
+
+def _with_every_choice(counted: FilterChoices, everything: FilterChoices) -> FilterChoices:
+    """What gives nothing stays a choice with 0. The library only lists what its models have."""
+
+    def filled_up(name: str) -> tuple[Choice, ...]:
+        shown: tuple[Choice, ...] = getattr(counted, name)
+        known = {choice.value for choice in shown}
+        missing = [
+            replace(choice, count=0)
+            for choice in getattr(everything, name)
+            if choice.value not in known
+        ]
+        choices = [*shown, *missing]
+
+        # Unknown and "Not printed yet" stand last.
+        return tuple(sorted(choices, key=lambda choice: _LAST.get(choice.value, 0)))
+
+    return replace(
+        counted,
+        materials=filled_up("materials"),
+        colours=filled_up("colours"),
+        creators=filled_up("creators"),
+        printers=filled_up("printers"),
+    )
+
+
+def _without_filters(query: LibraryQuery) -> LibraryQuery:
+    """Everything of the list that is open, whatever the filters are."""
+    return LibraryQuery(
+        include_archived=query.include_archived,
+        archived_only=query.archived_only,
+        recent_only=query.recent_only,
+    )
+
+
+def _filament_counts(
+    browser: Browser,
+    view: CatalogueView,
+    candidates: Sequence[UUID],
+    known: Sequence[Choice],
+    name: str,
+) -> tuple[Choice, ...]:
+    """Material, colour and grams are about one filament, so these go by the plates."""
+    return tuple(
+        replace(
+            choice,
+            count=len(
+                browser.passes_own(view.model_copy(update={name: (choice.value,)}), candidates)
+            ),
+        )
+        for choice in known
+    )
+
+
+def _estimate_counts(
+    browser: Browser, view: CatalogueView, candidates: Sequence[UUID]
+) -> list[Choice]:
+    left = browser.passes_own(view.model_copy(update={"estimates": ()}), candidates)
+    found = [estimate_choices_of(one) for one in browser.needs(left).values()]
+
+    return [
+        Choice(value=choice, label=choice, count=sum(choice in one for one in found))
+        for choice in EstimateChoice
+    ]
+
+
+def _on_hand_counts(
+    browser: Browser, view: CatalogueView, candidates: Sequence[UUID]
+) -> OnHandCounts | None:
+    if view.fits_on_hand is None:
+        return None
+
+    left = browser.passes_own(view.model_copy(update={"fits_on_hand": None}), candidates)
+    states = [one.state for one in browser.verdicts(left, loaded_only=view.loaded_only).values()]
+
+    return OnHandCounts(
+        fits=states.count(MaterialState.FITS),
+        cannot_judge=states.count(MaterialState.CANNOT_JUDGE),
+        does_not_fit=states.count(MaterialState.DOES_NOT_FIT),
+    )
+
+
+def contents(session: Session) -> CatalogueContents:
+    """Every number equals the models that its list shows."""
+    browser = Browser(session)
+
+    return CatalogueContents(
+        counts=library.library_counts(session),
+        collections=library.list_collections(session),
+        saved_searches=[
+            SavedSearchCount(
+                id=saved.id,
+                name=saved.name,
+                version=saved.version,
+                models=len(browser.ranking(saved.filters).model_ids),
+                lost_filters=saved.lost_filters,
+            )
+            for saved in library.list_saved_searches(session)
+        ],
+    )

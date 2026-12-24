@@ -1,5 +1,6 @@
 """Request and response shapes of the printer routes. Nothing here holds an address or serial."""
 
+from enum import StrEnum
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -100,6 +101,58 @@ class ObservationView(BaseModel):
 
 class MonitoringRequest(BaseModel):
     paused: bool
+    # Watching goes on by itself at this moment. None: when the owner turns it on.
+    paused_until: UtcInstant | None = None
+
+
+class HeaderState(StrEnum):
+    """What the printer does now. ``unrecognised``: it sent a code that Filamentry doesn't know."""
+
+    IDLE = "idle"
+    PREPARING = "preparing"
+    PRINTING = "printing"
+    PAUSED = "paused"
+    UNRECOGNISED = "unrecognised"
+
+
+class HeaderResult(StrEnum):
+    FINISHED = "finished"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    UNKNOWN = "unknown"
+
+
+class HeaderLastPrint(BaseModel):
+    result: HeaderResult
+    name: str | None
+    # False: it ended while there was no contact, somewhere between the next two.
+    end_seen: bool
+    # The last status that was still printing, and the first one after it.
+    last_printing_at: UtcInstant | None
+    first_after_at: UtcInstant | None
+    # A failure stays on screen until its alert is handled.
+    alert_handled: bool
+
+
+class HeaderStatus(BaseModel):
+    """Facts for the printer status in the header (D1, "Header parts"). The page makes the words."""
+
+    printer_id: UUID | None  # None: set up, but never looked at yet
+    is_demo: bool
+    # "Now" on the printer's clock; the times below are on that clock too.
+    now: UtcInstant
+    watching_paused: bool
+    watching_paused_until: UtcInstant | None  # on the real clock; None: until it is turned on
+    # The last status that came from the printer. None: nothing was received yet.
+    last_status_at: UtcInstant | None
+    # Too old to say what the printer does now.
+    is_outdated: bool
+    has_free_connection: bool
+    state: HeaderState
+    progress_pct: float | None
+    finish_at: UtcInstant | None
+    print_name: str | None
+    last_print: HeaderLastPrint | None
 
 
 class ContentView(BaseModel):
