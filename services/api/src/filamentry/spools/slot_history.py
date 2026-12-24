@@ -15,7 +15,7 @@ from filamentry.activity.sentences import change as value_change
 from filamentry.spools import history
 from filamentry.spools.contracts import SlotChange, SlotKind
 from filamentry.spools.history_format import spool_item
-from filamentry.spools.history_text import SlotContent, SlotMove
+from filamentry.spools.history_slot_text import SlotContent, SlotMove
 from filamentry.spools.models import SlotInterval, Spool
 
 

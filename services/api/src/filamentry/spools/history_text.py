@@ -1,10 +1,11 @@
-"""The sentences of the history about a spool: its amounts, its details and its slot.
+"""The sentences of the history about a spool: its amounts and its details.
 
 The words are those of docs/design/D9.md, "What is written down". They are stored for good, so a
 change here only changes new entries. ``items`` holds what an entry shows in the history of one
 spool, where the sentence starts with who and the spool is "it".
 
-``history_reservation_text`` words what is reserved and ``history_print_text`` what a print used.
+``history_slot_text`` words what is in a slot, ``history_reservation_text`` what is reserved and
+``history_print_text`` what a print used.
 """
 
 from collections.abc import Mapping, Sequence
@@ -14,21 +15,16 @@ from decimal import Decimal
 from uuid import UUID
 
 from filamentry.activity.contracts import Actor, LinkedItem, NamePart, Wording
-from filamentry.activity.sentences import amount, moment
+from filamentry.activity.sentences import amount
 from filamentry.spools.administration import EntryKind, ReadingResult, TareCorrection
-from filamentry.spools.contracts import SlotKind
 from filamentry.spools.history_contracts import NotCountedReason
 from filamentry.spools.history_format import (
-    into_slot,
     joined,
     known_amount,
     left,
-    out_of_slot,
     price,
     quoted,
     sentence_case,
-    slot_name,
-    slot_title,
     spool_item,
     weighing_time,
     when_earlier,
@@ -368,122 +364,4 @@ def spool_in_use_again(actor: Actor, spool: Spool, net_g: Decimal | None, old_la
         sentence=t"Took {spool_item(spool)} into use again",
         detail=joined([left(net_g), renamed]),
         items=(spool_item(spool, f"{who(actor)} took it into use again"),),
-    )
-
-
-# --- Slots ----------------------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class SlotContent:
-    """What a slot held. ``known`` False: nobody had said; else without a spool it was empty."""
-
-    known: bool
-    spool: Spool | None = None
-    since: datetime | None = None
-
-    @property
-    def called(self) -> LinkedItem | str:
-        if self.spool is not None:
-            return spool_item(self.spool)
-
-        return "empty" if self.known else "unknown"
-
-
-@dataclass(frozen=True)
-class SlotMove:
-    """One slot, from one content to another. ``left_slots``: where the new spool came from."""
-
-    kind: SlotKind
-    channel: int | None
-    before: SlotContent
-    after: SlotContent
-    since: datetime
-    left_slots: Sequence[tuple[SlotKind, int | None]] = ()
-
-
-def slot_changed(actor: Actor, move: SlotMove) -> Words:
-    title = slot_title(move.kind, move.channel)
-    since = when_earlier("Since", move.since)
-    before, after = move.before.spool, move.after.spool
-
-    if after is not None:
-        put = into_slot(move.kind, move.channel)
-        came_from = [
-            t"{slot_title(kind, channel)}: {spool_item(after)} to unknown."
-            for kind, channel in move.left_slots
-        ]
-        # Several spools can be in an unknown slot, so nothing made room there.
-        swapped = (
-            None
-            if move.kind is SlotKind.UNKNOWN
-            else t"{title}: {move.before.called} to {spool_item(after)}."
-        )
-
-        return Words(
-            sentence=t"Put {spool_item(after)} {put}",
-            detail=joined([swapped, *came_from, since]),
-            items=(spool_item(after, f"{who(actor)} put it {put}"), *_taken_out(actor, move)),
-        )
-
-    if before is not None and (move.after.known or move.kind is SlotKind.UNKNOWN):
-        return Words(
-            sentence=t"Took {spool_item(before)} {out_of_slot(move.kind, move.channel)}",
-            detail=joined(
-                [
-                    t"{title}: {spool_item(before)} to empty." if move.after.known else None,
-                    since,
-                ]
-            ),
-            items=_taken_out(actor, move),
-        )
-
-    return Words(
-        sentence=t"Set {slot_name(move.kind, move.channel)} to {move.after.called}",
-        detail=joined([t"{title}: {move.before.called} to {move.after.called}.", since]),
-        items=_taken_out(actor, move),
-    )
-
-
-def _taken_out(actor: Actor, move: SlotMove) -> tuple[LinkedItem, ...]:
-    """The history of the spool that was in the slot."""
-    if move.before.spool is None:
-        return ()
-
-    slot = slot_name(move.kind, move.channel)
-
-    if move.after.known or move.kind is SlotKind.UNKNOWN:
-        own = f"{who(actor)} took it {out_of_slot(move.kind, move.channel)}"
-    else:
-        own = f"{who(actor)} set {slot} to unknown"
-
-    return (spool_item(move.before.spool, own),)
-
-
-def slot_start_changed(
-    actor: Actor, move: SlotMove, moved_print: LinkedItem | None = None
-) -> Words:
-    """The same content, but since an earlier moment than was recorded.
-
-    ``moved_print``: the print that moves to another spool because of it.
-    """
-    assert move.before.since is not None  # noqa: S101 - what is in the slot now is recorded
-    spool = move.after.spool
-    slot = into_slot(move.kind, move.channel)
-    times = f"{moment(move.before.since)} to {moment(move.since)}."
-    prints = () if moved_print is None else (moved_print,)
-
-    if spool is None:
-        return Words(
-            sentence=t"Changed since when {slot_name(move.kind, move.channel)} is empty",
-            detail=times,
-            items=prints,
-        )
-
-    own = spool_item(spool, f"{who(actor)} changed since when it is {slot}")
-
-    return Words(
-        sentence=t"Changed since when {spool_item(spool)} is {slot}",
-        detail=times,
-        items=(own, *prints),
     )

@@ -11,10 +11,10 @@ from filamentry.activity.contracts import Actor, LinkedItem
 from filamentry.activity.sentences import moment
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
-from filamentry.spools import history, history_text
+from filamentry.spools import history, history_slot_text
 from filamentry.spools.contracts import SlotChange, SlotChangeResult, SlotKind
 from filamentry.spools.history_format import slot_name
-from filamentry.spools.history_text import SlotContent, SlotMove
+from filamentry.spools.history_slot_text import SlotContent, SlotMove
 from filamentry.spools.inputs import past_instant
 from filamentry.spools.models import SlotInterval, Spool
 from filamentry.spools.slot_history import (
@@ -134,14 +134,14 @@ def assign_slot(session: Session, actor: Actor, change: SlotChange) -> SlotChang
     others: tuple[LinkedItem, ...] = ()
 
     if is_new_start:
-        words = history_text.slot_start_changed(actor, move, change.moves_print)
+        words = history_slot_text.slot_start_changed(actor, move, change.moves_print)
 
         if change.moves_print is not None:
             facts["moved_attempt_id"] = str(change.moves_print.id)
             # Undoing takes the move back too, which a newer correction of the print forbids.
             also_needs.append(history.usage(change.moves_print.id))
     else:
-        words = history_text.slot_changed(actor, move)
+        words = history_slot_text.slot_changed(actor, move)
         others = running_print(change)
 
     record_change(
@@ -207,7 +207,7 @@ def clear_slot(session: Session, actor: Actor, change: SlotChange) -> bool:
     with StockWatch(session):
         replaced.end(rows, since, utc_now())
 
-    words = history_text.slot_changed(actor, move)
+    words = history_slot_text.slot_changed(actor, move)
     record_change(
         session,
         actor,
