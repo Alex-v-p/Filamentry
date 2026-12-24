@@ -10,6 +10,7 @@ from filamentry.core.signals import Reading, SignalState
 from filamentry.imports import service as imports
 from filamentry.library import service as library
 from filamentry.printer import (
+    form_facts,
     form_lines,
     matching,
     pieces,
@@ -233,7 +234,7 @@ def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
                 planned_run_id=attempt.planned_run_id,
                 started_at=attempt.started_at,
                 ended_after=None if end_seen else attempt.ended_after,
-                ended_by=attempt.ended_by,
+                ended_by=form_facts.end_view(attempt).ended_by,
                 end_seen=end_seen,
                 elapsed_s=attempt.elapsed_s,
                 joined_late=attempt.joined_late,

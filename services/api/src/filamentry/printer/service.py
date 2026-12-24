@@ -25,6 +25,7 @@ from filamentry.printer import (
     from_weighing,
     history_text,
     holds,
+    matching,
     print_filaments,
     registry,
     results,
@@ -63,6 +64,9 @@ hold_prints = filament_use.hold_prints
 # "Yes" on "Save the 44 g with that print?", and taking both back.
 confirm_from_weighing = from_weighing.confirm_from_weighing
 undo_with_print = from_weighing.undo_with_print
+
+# For the planner, which is the only one that knows the next planned plate.
+link_by_itself = matching.link_by_itself
 
 # The place of a weighing in the history of a sample spool.
 demo_moment = slots_reported.demo_moment

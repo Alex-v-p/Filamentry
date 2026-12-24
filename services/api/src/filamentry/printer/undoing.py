@@ -37,6 +37,7 @@ from filamentry.printer.contracts import AttemptState
 from filamentry.printer.models import Attempt, AttemptJob, UndoStep
 from filamentry.printer.saved_form import as_usage
 from filamentry.printer.undo_steps import (
+    ALSO_LATER,
     OF_THE_PRINTER,
     Snapshot,
     UndoKind,
@@ -54,9 +55,6 @@ OFFERED_FOR = timedelta(minutes=1)
 # Of a merge of two observed prints, the first one keeps its own start.
 _OF_THE_END = ("state", "ended_after", "ended_by", "observed_job_id")
 
-# D9 gives these an undo in the history too, so they have no time limit.
-_ALSO_LATER = (UndoKind.LINKED, UndoKind.KEPT_APART)
-
 
 def undo(session: Session, actor: Actor, undo_id: UUID) -> list[UUID]:
     """Puts back every print of this act. Raises ConflictError: ``already_undone``, or
@@ -70,7 +68,7 @@ def undo(session: Session, actor: Actor, undo_id: UUID) -> list[UUID]:
     if step.undone_at is not None:
         raise ConflictError("This was already undone.", code="already_undone")
 
-    if step.kind not in _ALSO_LATER and utc_now() - step.created_at > OFFERED_FOR:
+    if step.kind not in ALSO_LATER and utc_now() - step.created_at > OFFERED_FOR:
         raise _refusal("too_late")
 
     after: dict[str, Snapshot] = step.after["prints"]

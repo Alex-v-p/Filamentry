@@ -39,6 +39,7 @@ from filamentry.spools.print_contracts import ReturnReservation
 EXACT_PAYLOAD = "exact_payload"
 BY_OWNER = "owner"
 NOT_IN_LIBRARY = "not_in_library"
+NEXT_PLANNED = "next_planned"
 
 
 def plate_of(session: Session, plate_id: UUID) -> PlateRequirement:
@@ -256,6 +257,33 @@ def _replace_match(
         link_run(session, attempt, planned_run_id)
 
     facts.report_again(session, attempt)
+
+
+def link_by_itself(
+    session: Session, attempt_id: UUID, plate_id: UUID, planned_run_id: UUID
+) -> bool:
+    """For the planner: the only link that the app makes without asking. The name of the file is
+    that of the next planned plate. False: the owner answered already, or it can't be this plate.
+    """
+    attempt = session.get(Attempt, attempt_id, with_for_update=True, populate_existing=True)
+
+    if attempt is None or attempt.merged_into_id is not None or attempt.removed_at is not None:
+        return False
+
+    if active_match(session, attempt.id) is not None or attempt.origin != AttemptOrigin.OBSERVED:
+        return False
+
+    if not is_free_run(session, attempt, planned_run_id):
+        return False
+
+    if _is_of_other_kind(session, attempt, plate_id):
+        return False
+
+    apply_match(
+        session, APP, attempt, plate_id=plate_id, method=NEXT_PLANNED, planned_run_id=planned_run_id
+    )
+
+    return True
 
 
 def undo_match(session: Session, actor: Actor, attempt: Attempt) -> UUID | None:

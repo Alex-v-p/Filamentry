@@ -14,7 +14,9 @@ from filamentry.printer.completion import confirm, to_confirm
 from filamentry.printer.completion_history import Confirmed
 from filamentry.printer.estimates_history import AcceptedEstimate, record_accepted
 from filamentry.printer.form_facts import basis_of
+from filamentry.printer.form_lines import SuggestedLine as SuggestedLine
 from filamentry.printer.form_lines import draft_lines
+from filamentry.printer.form_lines import suggestion as suggestion
 from filamentry.printer.history_reservations import ReservedFilament
 from filamentry.printer.models import Attempt
 from filamentry.printer.to_confirm import (

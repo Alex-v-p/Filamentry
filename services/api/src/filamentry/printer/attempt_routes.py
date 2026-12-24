@@ -13,7 +13,16 @@ from filamentry.core.errors import InvalidInputError, NotFoundError
 from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.library import service as library
-from filamentry.printer import attempts, estimates, form_facts, matching, merging, print_acts, views
+from filamentry.printer import (
+    attempts,
+    estimates,
+    form_facts,
+    matching,
+    merging,
+    print_acts,
+    print_edits,
+    views,
+)
 from filamentry.printer.contracts import AttemptState
 from filamentry.printer.requests import confirmation_of, new_attempt_of
 from filamentry.printer.schemas import (
@@ -204,7 +213,7 @@ def edit_attempt_contents(
         if len(copies) != len(request.contents):
             raise InvalidInputError("The same part is listed twice.", code="duplicate_part")
 
-        attempts.edit_contents(
+        print_edits.edit_contents(
             session,
             actor,
             attempt_id,
@@ -312,7 +321,7 @@ def add_attempt_photo(
         scope=f"printer.photo:{attempt_id}",
         key=key,
         request={"version": version, "sha256": content_hash.hexdigest()},
-        operation=lambda: attempts.add_photo(session, actor, attempt_id, version, photo.file),
+        operation=lambda: print_edits.add_photo(session, actor, attempt_id, version, photo.file),
     )
 
     return view_of(session, attempt_id)

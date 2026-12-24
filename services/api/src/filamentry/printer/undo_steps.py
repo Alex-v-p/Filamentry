@@ -7,12 +7,12 @@ When one of them is different by then, nothing is taken back.
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from filamentry.core.clock import utc_now
@@ -30,6 +30,11 @@ class UndoKind(StrEnum):
     MERGED = "merged"
     REMOVED = "removed"
 
+
+# D9 gives these an undo in the history too, so they have no time limit.
+ALSO_LATER = (UndoKind.LINKED, UndoKind.KEPT_APART)
+
+_KEPT_FOR = timedelta(days=1)
 
 _MOMENTS = ("started_at", "ended_after", "ended_by", "removed_at", "form_folded_at", "confirmed_at")
 _IDS = (
@@ -191,6 +196,12 @@ def undoable(session: Session, kind: UndoKind, attempts: Sequence[Attempt]) -> I
 
 def keep_step(session: Session, act: Act, attempts: Sequence[Attempt]) -> None:
     act.undo_id = new_id()
+    # The ones that are only offered right after the act would otherwise stay for good.
+    session.execute(
+        delete(UndoStep).where(
+            UndoStep.kind.not_in(ALSO_LATER), UndoStep.created_at < utc_now() - _KEPT_FOR
+        )
+    )
     session.add(
         UndoStep(
             id=act.undo_id,

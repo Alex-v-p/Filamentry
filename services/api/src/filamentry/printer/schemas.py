@@ -225,7 +225,8 @@ class AttemptView(BaseModel):
     started_at: UtcInstant | None
     # Last seen printing, only for an end that nobody saw: it lies between these two moments.
     ended_after: UtcInstant | None
-    # The end when it was seen (``end_seen``), otherwise the first report after it.
+    # The end when it was seen (``end_seen``), otherwise the first report after it. None as well for
+    # a print that was logged without an end.
     ended_by: UtcInstant | None
     end_seen: bool
     elapsed_s: Seconds | None
