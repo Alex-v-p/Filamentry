@@ -11,7 +11,7 @@ import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { Connection } from '../../../core/shell/connection';
 import { DeviceCopy } from './device-copy';
-import { LibraryQuestion, catalogueQuery } from './library-query';
+import { CatalogueQuery, LibraryQuestion, catalogueQuery } from './library-query';
 import {
   CatalogueContents,
   CatalogueList,
@@ -57,11 +57,12 @@ export class LibraryStore {
   /** Set once a library page opened, so that nothing is read before. */
   private readonly isOpen = computed(() => this.wanted() !== null);
 
-  readonly list = createResource<{ query: LibraryQuestion; shown: number }, CatalogueList>({
+  // Keyed by what the server is asked, so that another view or the same order asks nothing.
+  readonly list = createResource<{ query: CatalogueQuery; shown: number }, CatalogueList>({
     params: () => {
       const wanted = this.wanted();
 
-      return wanted ? { query: wanted.question, shown: wanted.shown } : undefined;
+      return wanted ? { query: catalogueQuery(wanted.question), shown: wanted.shown } : undefined;
     },
     load: ({ query, shown }) => this.loadList(query, shown),
     isEmpty: (list) => list.total === 0,
@@ -257,8 +258,7 @@ export class LibraryStore {
   }
 
   /** Beyond 200 shown, the list takes more than one request. */
-  private loadList(question: LibraryQuestion, shown: number): Observable<CatalogueList> {
-    const query = catalogueQuery(question);
+  private loadList(query: CatalogueQuery, shown: number): Observable<CatalogueList> {
     const page = (offset: number) =>
       this.api.get('/api/v1/catalogue/models', {
         query: { ...query, offset, limit: Math.min(MOST_PER_REQUEST, shown - offset) },

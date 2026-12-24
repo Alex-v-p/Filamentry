@@ -25,6 +25,9 @@ export interface StatusOptions {
 
   /** The large first tile names the next plate of a plan. */
   large?: boolean;
+
+  /** Grams stand on the tile, so an estimate that only covers part of them says so. */
+  showsGrams?: boolean;
 }
 
 const line = (kind: StatusKind, icon: IconName, words: string): StatusLine => ({
@@ -50,6 +53,12 @@ export function statusLine(
   facts: FactsState,
   options: StatusOptions,
 ): StatusAnswer {
+  const grams = facts.state === 'ready' ? facts.facts.filament.value?.grams : null;
+
+  if (options.showsGrams && grams && grams.known_g !== null && !grams.is_complete) {
+    return neutral('q', 'Estimate not complete');
+  }
+
   // A file that can't be read goes first and needs nothing else.
   if (model.standing.unreadable_file) {
     return line('bad', 'warn', 'Add the file again');

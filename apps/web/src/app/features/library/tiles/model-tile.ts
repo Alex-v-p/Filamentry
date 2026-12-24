@@ -125,7 +125,11 @@ export class ModelTile {
   });
 
   protected readonly status = computed(() =>
-    statusLine(this.model(), this.facts(), { nowMs: this.now(), large: this.large() }),
+    statusLine(this.model(), this.facts(), {
+      nowMs: this.now(),
+      large: this.large(),
+      showsGrams: this.context() === 'grams',
+    }),
   );
 
   constructor() {

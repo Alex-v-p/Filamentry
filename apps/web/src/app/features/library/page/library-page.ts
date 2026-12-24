@@ -280,7 +280,7 @@ export class LibraryPage {
       untracked(() => this.shellSearch.setText(words));
     });
 
-    if (inject(LibraryAddress).place().kind === 'all') {
+    if (this.place().kind === 'all') {
       this.shellSearch.submitted
         .pipe(takeUntilDestroyed())
         .subscribe((text) => void this.address.set({ q: text.trim() }));
