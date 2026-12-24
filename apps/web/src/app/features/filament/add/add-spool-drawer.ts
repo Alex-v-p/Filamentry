@@ -1,6 +1,49 @@
-import { Component } from '@angular/core';
+import { Component, DOCUMENT, computed, effect, inject, signal, untracked } from '@angular/core';
+import { FormField } from '@angular/forms/signals';
+import { Router } from '@angular/router';
+import { of } from 'rxjs';
 
-import { SurfaceFrame, SurfaceRef, Surfaces, injectSurface } from '../../../shared/ui/surface';
+import { ApiClient } from '../../../core/api/api-client';
+import type { components } from '../../../core/api/generated/api';
+import { createResource } from '../../../core/data/resource';
+import { Button } from '../../../shared/ui/button/button';
+import {
+  EditFormDirective,
+  FieldRefusals,
+  MistakeSummary,
+  SaveProblem,
+  TextField,
+  createEditForm,
+  sameGrams,
+} from '../../../shared/ui/forms';
+import { Icon } from '../../../shared/ui/icon/icon';
+import {
+  SurfaceFrame,
+  SurfaceMain,
+  SurfaceOther,
+  SurfaceRef,
+  Surfaces,
+  injectSurface,
+} from '../../../shared/ui/surface';
+import { Toasts } from '../../../shared/ui/toast';
+import { filamentLinks } from '../data/filament-links';
+import { LONGEST_NAME, colourOf, materialOf } from '../forms/description';
+import { MaterialColourFields } from '../forms/material-colour-fields';
+import { PurchaseFields } from '../forms/purchase-fields';
+import { SpoolChanges } from '../forms/spool-changes';
+import {
+  ADD_FIELDS,
+  AddValues,
+  addBody,
+  addRules,
+  emptyValues,
+  notAddedSentence,
+} from './add-values';
+import { FilamentLeft } from './filament-left';
+import { focusNewRow } from './focus-new-row';
+import { HowMuchFields } from './how-much-fields';
+
+type SpoolView = components['schemas']['SpoolView'];
 
 export interface AddSpoolData {
   /** Filled in as the name, from "Add a spool called …"; else empty. */
@@ -14,11 +57,249 @@ export interface AddedSpool {
 /** "Add a spool" (H4, H16, H26). */
 @Component({
   selector: 'app-add-spool-drawer',
-  imports: [SurfaceFrame],
-  template: '<app-surface-frame />',
+  imports: [
+    Button,
+    EditFormDirective,
+    FilamentLeft,
+    FormField,
+    HowMuchFields,
+    Icon,
+    MaterialColourFields,
+    MistakeSummary,
+    PurchaseFields,
+    SaveProblem,
+    SurfaceFrame,
+    SurfaceMain,
+    SurfaceOther,
+    TextField,
+  ],
+  template: `
+    <app-surface-frame [unsaved]="unsaved()">
+      <form class="col g16" #editor="appEditForm" [appEditForm]="form">
+        <app-mistake-summary />
+
+        <app-text-field label="Name" [formField]="form.fields.name" [hint]="nameHint()" />
+
+        <app-material-colour-fields
+          [material]="form.fields.material"
+          [materialOther]="form.fields.materialOther"
+          [colour]="form.fields.colour"
+          [otherColour]="form.fields.otherColour"
+        />
+
+        <app-how-much-fields
+          [howMuch]="form.fields.howMuch"
+          [gross]="form.fields.gross"
+          [tareAnswer]="form.fields.tareAnswer"
+          [tare]="form.fields.tare"
+          [rough]="form.fields.rough"
+          [locked]="form.saving() || form.noAnswer()"
+        />
+
+        @if (form.values().howMuch !== 'unknown') {
+          <app-filament-left
+            [values]="form.values()"
+            [colour]="colourHex()"
+            [similar]="start.data()?.empty_weight ?? null"
+            (use)="useEmptyWeight($event)"
+          />
+        }
+
+        <button
+          type="button"
+          class="row g8 self-start py-2 font-medium"
+          [attr.aria-expanded]="isMoreShown()"
+          (click)="showsMore.set(!isMoreShown())"
+        >
+          <app-icon [name]="isMoreShown() ? 'down' : 'right'" />
+          Brand, family, finish, lot and price
+        </button>
+
+        @if (isMoreShown()) {
+          <app-purchase-fields
+            [brand]="form.fields.brand"
+            [family]="form.fields.family"
+            [finish]="form.fields.finish"
+            [lot]="form.fields.lot"
+            [price]="form.fields.price"
+            [full]="form.fields.full"
+            priceHint="For a full spool. Used to show what a print costs."
+          />
+        }
+
+        <app-save-problem [form]="form" what="The spool" adds />
+      </form>
+
+      <button surfaceOther type="button" class="btn" (click)="surface.requestClose()">
+        {{ form.noAnswer() ? 'Close' : 'Cancel' }}
+      </button>
+
+      <button
+        surfaceMain
+        appButton
+        kind="primary"
+        busyText="Adding"
+        [saving]="form.saving()"
+        (click)="editor.save()"
+      >
+        Add spool
+      </button>
+    </app-surface-frame>
+  `,
 })
 export class AddSpoolDrawer {
+  private readonly api = inject(ApiClient);
+
+  private readonly changes = inject(SpoolChanges);
+
+  private readonly toasts = inject(Toasts);
+
+  private readonly surfaces = inject(Surfaces);
+
+  private readonly router = inject(Router);
+
+  private readonly document = inject(DOCUMENT);
+
   protected readonly surface = injectSurface<AddSpoolData, AddedSpool>();
+
+  protected readonly showsMore = signal(false);
+
+  /** The name follows the colour until the owner types in it. */
+  private suggestedName = '';
+
+  /** The empty weight that was taken over. Another number typed after it is the owner's own. */
+  private copiedTare: string | null = null;
+
+  protected readonly form = createEditForm<AddValues, SpoolView>({
+    id: 'add-spool',
+    record: { values: emptyValues(this.surface.data.name), version: null },
+    fields: ADD_FIELDS,
+    rules: addRules,
+    send: (request) =>
+      this.api.post('/api/v1/spools', {
+        body: addBody(request.values),
+        idempotencyKey: request.idempotencyKey,
+      }),
+    readStored: (result) => of(result as unknown as SpoolView),
+    explain: (problem): FieldRefusals<AddValues> | null => {
+      if (problem.code !== 'label_in_use') {
+        return null;
+      }
+
+      const name: string = this.form.values().name.trim();
+      const free: string | null | undefined = this.start.data()?.name;
+      const message = `You already have a ${name}.${free ? ` Try ${free}.` : ''}`;
+
+      return { name: { message } };
+    },
+    whenClosed: {
+      name: (values) => values.name || 'the spool',
+      about: 'New spool',
+      reopen: () => void openAddSpoolDrawer(this.surfaces, this.surface.data),
+      doing: (values) => `adding ${values.name}`,
+      savedText: (values) => `${values.name} added`,
+      saved: (spool) => this.announce(spool),
+    },
+    onSaved: (spool) => {
+      const isOwnPage = this.router.url.startsWith(filamentLinks.addSpool);
+
+      this.announce(spool);
+      this.surface.close({ spoolId: spool.id });
+
+      if (isOwnPage) {
+        focusNewRow(this.document, filamentLinks.spool(spool.id));
+      }
+    },
+  });
+
+  private readonly wanted = computed(() => {
+    const values = this.form.values();
+    const colour = colourOf(values)?.name;
+
+    return {
+      colour: colour || undefined,
+      material: materialOf(values) || undefined,
+      brand: values.brand.trim() || undefined,
+    };
+  });
+
+  protected readonly start = createResource({
+    params: () => this.wanted(),
+    load: (query) => this.api.get('/api/v1/filament/new-spool', { query }),
+    keepPrevious: true,
+  });
+
+  protected readonly colourHex = computed(() => colourOf(this.form.values())?.hex ?? null);
+
+  protected readonly nameHint = computed(() => {
+    const code = this.start.data()?.expected_code;
+    const hint = 'A name you can write on the spool';
+
+    return code && this.form.values().colour ? `${hint}. Its short code will be ${code}.` : hint;
+  });
+
+  /** Also open when a mistake is in there, so that it can be seen. */
+  protected readonly isMoreShown = computed(() => {
+    const { brand, family, finish, lot, price, full } = this.form.fields;
+    const hasMistake =
+      this.form.attempts() > 0 &&
+      [brand, family, finish, lot, price, full].some((field) => field().errors().length > 0);
+
+    return this.showsMore() || hasMistake;
+  });
+
+  protected readonly unsaved = computed(() =>
+    this.form.changed() && !this.form.noAnswer() ? notAddedSentence(this.form.values().name) : null,
+  );
+
+  constructor() {
+    effect(() => {
+      const suggested = this.start.data()?.name;
+
+      if (!suggested) {
+        return;
+      }
+
+      untracked(() => {
+        const name = this.form.values().name;
+
+        if (name === '' || name === this.suggestedName) {
+          this.suggestedName = suggested;
+          this.form.fields.name().value.set(suggested);
+        }
+      });
+    });
+
+    effect(() => {
+      const { tare, tareCopiedFrom } = this.form.values();
+
+      if (tareCopiedFrom !== null && !sameGrams(tare, this.copiedTare)) {
+        untracked(() => this.form.fields.tareCopiedFrom().value.set(null));
+      }
+    });
+  }
+
+  protected useEmptyWeight(similar: components['schemas']['SimilarEmptyWeight']): void {
+    this.copiedTare = similar.tare_g;
+    this.form.fields.tareAnswer().value.set('know');
+    this.form.fields.tare().value.set(similar.tare_g);
+    this.form.fields.tareCopiedFrom().value.set(similar.label);
+  }
+
+  private announce(spool: SpoolView): void {
+    this.changes.changed();
+
+    this.toasts.success(`${spool.label} added, code ${spool.code}`, {
+      action: {
+        label: 'Print a label',
+        run: () => {
+          const link = filamentLinks.labels([spool.id]);
+
+          void this.router.navigate([link.path], { queryParams: link.query });
+        },
+      },
+    });
+  }
 }
 
 /** `closed` gives the new spool, for the drawer that asked for it. */

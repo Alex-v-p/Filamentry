@@ -1,0 +1,166 @@
+/**
+ * The one note above the figures of a spool: the first that applies, in the order and words of
+ * H33.15. An unknown amount has no note.
+ */
+import { toThousandths } from '../../../core/format/decimal';
+import { isPositive } from '../forms/preview-grams';
+import { roundedGrams } from '../text/amount-text';
+import { SpoolData } from './spool-words';
+
+export type NoteAction =
+  { kind: 'weigh' } | { kind: 'empty_weight' } | { kind: 'confirm'; attemptId: string };
+
+export interface SpoolNoteText {
+  title: string;
+
+  text: string;
+
+  action: NoteAction | null;
+}
+
+const WEIGH: NoteAction = { kind: 'weigh' };
+
+export function noteOfSpool(data: SpoolData, nowMs: number): SpoolNoteText | null {
+  const { amount } = data.page;
+
+  if (amount.certainty === 'unknown') {
+    return null;
+  }
+
+  return (
+    probablyEmpty(data) ??
+    atMost(data) ??
+    short(data) ??
+    rough(data) ??
+    oldReading(data, nowMs) ??
+    notConfirmed(data)
+  );
+}
+
+function probablyEmpty({ page }: SpoolData): SpoolNoteText | null {
+  if (page.amount.certainty !== 'probably_empty') {
+    return null;
+  }
+
+  const net = toThousandths(page.amount.net_g) ?? 0n;
+  const below = net < 0n ? page.amount.net_g!.replace('-', '') : null;
+  const start = below ? `The numbers end ${roundedGrams(below, 'reserved')} below nothing. ` : '';
+
+  return {
+    title: 'Probably empty',
+    text: `${start}If the spool is empty, mark it as used up.`,
+    action: WEIGH,
+  };
+}
+
+/** Five texts, told apart by what keeps the spool from being sure. */
+function atMost({ page }: SpoolData): SpoolNoteText | null {
+  const { amount, holds, why_not_free: whyNot } = page;
+
+  if (amount.certainty !== 'at_most' || amount.net_g === null) {
+    return null;
+  }
+
+  let text = 'Your last weighing isn’t counted, because you weren’t sure if the print had started.';
+
+  if (holds.some((hold) => hold.phase === 'grams_unknown')) {
+    text =
+      'How much the last print used is unknown, so new plates can’t use it yet. ' +
+      'Weigh it, or enter the grams.';
+  } else if (holds.some((hold) => hold.held_as === 'unsplit_total')) {
+    text = 'You don’t know how much came off after you weighed it. Weigh it again.';
+  } else if (amount.free_unknown_until !== null) {
+    text = 'You weighed it during a print. Weigh it again after the print to be sure.';
+  } else if (whyNot === 'print_running' || whyNot === 'print_not_confirmed') {
+    text =
+      'You weighed it during a print, so new plates can’t use it yet. ' +
+      'Weigh it after the print, or confirm the print.';
+  }
+
+  return { title: `At most ${roundedGrams(amount.net_g, 'onSpool')}`, text, action: WEIGH };
+}
+
+/** "Make a new plan" comes with the planner, so this note has no button yet. */
+function short({ page }: SpoolData): SpoolNoteText | null {
+  const { short_g: shortG, reserved_g: reserved, short_is_at_least: isAtLeast } = page.amount;
+
+  if (shortG === null || !isPositive(shortG)) {
+    return null;
+  }
+
+  const atLeast = isAtLeast ? 'At least ' : '';
+  const plates = page.holds
+    .filter((hold) => hold.held_as === 'reservation' && hold.counts)
+    .map((hold) => hold.label ?? 'A plate');
+  const needed = roundedGrams(reserved, 'reserved');
+  const last = plates.at(-1);
+  let text = '';
+
+  if (plates.length === 1) {
+    text = `${last} needs ${needed} on this spool.`;
+  } else if (plates.length > 1) {
+    text = `${plates.slice(0, -1).join(', ')} and ${last} need ${needed} together.`;
+  }
+
+  return {
+    title: `${atLeast}${roundedGrams(shortG, 'short')} for your plan`,
+    text,
+    action: null,
+  };
+}
+
+function rough({ page, spool }: SpoolData): SpoolNoteText | null {
+  if (page.amount.certainty !== 'rough') {
+    return null;
+  }
+
+  if (!page.last_weighing?.tare_is_guess) {
+    return {
+      title: 'Marked as rough',
+      text: 'Weigh it before a print that needs most of it.',
+      action: WEIGH,
+    };
+  }
+
+  const grams = spool.saved_tare_g;
+  const weight = grams === null ? '' : roundedGrams(grams, 'onSpool');
+  const copied = spool.tare_copied_from ? `, copied from ${spool.tare_copied_from}` : '';
+
+  return {
+    title: 'The empty weight is a guess',
+    text: `${weight}${copied}. Confirm it, and this spool counts as measured.`,
+    action: { kind: 'empty_weight' },
+  };
+}
+
+function oldReading({ page }: SpoolData, nowMs: number): SpoolNoteText | null {
+  if (page.amount.certainty !== 'old_reading' || !page.last_weighing) {
+    return null;
+  }
+
+  const measured = Date.parse(page.last_weighing.measured_at);
+  const days = Math.floor((nowMs - measured) / 86_400_000);
+
+  return {
+    title: `Weighed ${days} days ago`,
+    text: 'Weigh it again before a long print.',
+    action: WEIGH,
+  };
+}
+
+function notConfirmed({ page }: SpoolData): SpoolNoteText | null {
+  const print = page.holds.find((hold) => hold.phase === 'ended' && hold.print_id !== null);
+
+  if (!print) {
+    return null;
+  }
+
+  const stays =
+    print.grams === null ? '' : `, so its ${roundedGrams(print.grams, 'reserved')} stays reserved`;
+
+  return {
+    title: `${print.label ?? 'A print'} isn’t confirmed yet`,
+    text: `How much it used is unknown${stays}.`,
+    action: { kind: 'confirm', attemptId: print.print_id! },
+  };
+}

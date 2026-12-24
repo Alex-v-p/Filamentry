@@ -1,0 +1,88 @@
+/** What a new amount means for the plan and the running print (H18.6, H18.8, H18.15). */
+import type { components } from '../../../core/api/generated/api';
+import { roundedGrams } from '../text/amount-text';
+import { isLess, isPositive, takeGrams } from './preview-grams';
+
+export type SpoolPageData = components['schemas']['SpoolPage'];
+
+/** The plates that reserve filament on this spool and still count. */
+function plates(page: SpoolPageData): string[] {
+  return page.holds
+    .filter((hold) => hold.held_as === 'reservation' && hold.counts)
+    .map((hold) => hold.label ?? 'A plate');
+}
+
+/** The print that is using the spool now, when one surely is. */
+export function runningPrint(page: SpoolPageData): string | null {
+  const running = page.holds.find((hold) => hold.phase === 'running' && hold.is_certain);
+
+  return running ? (running.label ?? 'A print') : null;
+}
+
+function names(labels: readonly string[]): string {
+  const last = labels.at(-1);
+
+  return labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${last}` : (last ?? '');
+}
+
+/** "but Two-tone label is using Black A. Weigh it after the print." */
+function butPrinting(page: SpoolPageData): string | null {
+  const print = runningPrint(page);
+
+  return print ? `but ${print} is using ${page.spool.label}. Weigh it after the print.` : null;
+}
+
+/** "Your plan needs 174 g and still fits." Null without a plan, or when it no longer fits. */
+export function stillFitsSentence(page: SpoolPageData, newNetG: string | null): string | null {
+  const reserved = page.amount.reserved_g;
+
+  if (!isPositive(reserved) || newNetG === null || isLess(newNetG, reserved)) {
+    return null;
+  }
+
+  const start = `Your plan needs ${roundedGrams(reserved, 'reserved')} and still fits`;
+  const but = butPrinting(page);
+
+  return but ? `${start}, ${but}` : `${start}.`;
+}
+
+export interface PlanNote {
+  kind: 'ok' | 'warn';
+
+  title: string;
+
+  text: string;
+}
+
+/** The note under a new empty weight. */
+export function emptyWeightNote(page: SpoolPageData, newNetG: string | null): PlanNote | null {
+  const reserved = page.amount.reserved_g;
+
+  if (!isPositive(reserved) || newNetG === null) {
+    return null;
+  }
+
+  const needed = roundedGrams(reserved, 'reserved');
+
+  if (!isLess(newNetG, reserved)) {
+    const but = butPrinting(page);
+
+    return {
+      kind: 'ok',
+      title: 'Your plan still fits',
+      text: but ? `It needs ${needed}, ${but}` : `It needs ${needed}.`,
+    };
+  }
+
+  const left = roundedGrams(newNetG, 'onSpool');
+  const short = roundedGrams(takeGrams(reserved, newNetG)!, 'short');
+  const labels = plates(page);
+  const verb = labels.length > 1 ? 'need' : 'needs';
+  const together = labels.length > 1 ? ' together' : '';
+
+  return {
+    kind: 'warn',
+    title: `${left} left, ${short} for your plan`,
+    text: labels.length ? `${names(labels)} ${verb} ${needed}${together}.` : '',
+  };
+}
