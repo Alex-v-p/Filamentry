@@ -34,8 +34,8 @@ http. Others on that network could then read what you send, and the app keeps sa
 <!-- section: sign-in -->
 ## Setup code and signing in
 
-The first time, Filamentry asks for a setup code. It is printed in the server log when the setup page
-is first opened:
+The first time, Filamentry asks for a setup code. It is printed in the server log when Filamentry
+starts for the first time:
 
 ```
 docker compose logs api

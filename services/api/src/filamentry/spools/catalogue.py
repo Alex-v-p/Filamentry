@@ -28,7 +28,7 @@ from filamentry.spools.administration import (
     SpoolFilter,
     SpoolPreferences,
 )
-from filamentry.spools.contracts import SlotKind, SpoolStock
+from filamentry.spools.contracts import DemoSpool, SlotKind, SpoolStock
 from filamentry.spools.history_format import out_of_slot
 from filamentry.spools.inputs import exact_grams, grams_change
 from filamentry.spools.models import CodeCounter, SlotInterval, Spool, SpoolSettings, Tare
@@ -140,14 +140,24 @@ def _description(spool: Spool) -> SpoolDescription:
 # --- Adding and describing ----------------------------------------------------------------------
 
 
-def add_spool(session: Session, actor: Actor, new: NewSpool) -> UUID:
-    """Adds one physical spool with a new short code. Without a reading its amount is unknown."""
+def add_spool(
+    session: Session, actor: Actor, new: NewSpool, *, demo: DemoSpool | None = None
+) -> UUID:
+    """Adds one physical spool with a new short code. Without a reading its amount is unknown.
+
+    ``demo`` is only for loading the sample data; no route gives it.
+    """
     description = _cleaned(new.description)
 
     if new.reading is not None and new.reading.tare_g is not None and new.tare_g is not None:
         raise InvalidInputError("Give the empty weight once: with the reading or on its own.")
 
-    spool = Spool(**asdict(description), code=_next_code(session, description), stock_revision=1)
+    if demo is None:
+        code = _next_code(session, description)
+    else:
+        code = _fixed_code(session, description, demo.code)
+
+    spool = Spool(**asdict(description), code=code, stock_revision=1, simulated=demo is not None)
     _save_with_unique_label(session, spool)
 
     reading = None
@@ -171,6 +181,8 @@ def add_spool(session: Session, actor: Actor, new: NewSpool) -> UUID:
             detail=words.detail,
             items=words.items,
             changes={"net_g": grams_change(None, net_g)},
+            occurred_at=demo.added_at if demo else None,
+            sample=demo is not None,
         ),
     )
 
@@ -285,6 +297,24 @@ def _next_code(session: Session, description: SpoolDescription) -> str:
     ).scalar_one()
 
     return f"{letter}-{number:02d}"
+
+
+def _fixed_code(session: Session, description: SpoolDescription, code: str) -> str:
+    """The code of a sample spool, or the next free one when a spool of the owner has it."""
+    letter, _, number = code.partition("-")
+    # The counter goes past it, so the owner's next spool never gets this code. Setting it first
+    # also makes a simultaneous request for the same letter wait.
+    session.execute(
+        insert(CodeCounter)
+        .values(letter=letter, last_number=int(number))
+        .on_conflict_do_update(
+            index_elements=[CodeCounter.letter],
+            set_={"last_number": func.greatest(CodeCounter.last_number, int(number))},
+        )
+    )
+    is_taken = session.scalar(select(Spool.id).where(Spool.code == code)) is not None
+
+    return _next_code(session, description) if is_taken else code
 
 
 def _code_letter(description: SpoolDescription) -> str:

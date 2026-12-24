@@ -12,6 +12,9 @@ import { NavigationMemory } from '../../core/shell/navigation-memory';
  *
  * They can also be read without signing in, so the app doesn't leave them when a session ends. After
  * a sign-out, typed text would stay on screen: a page that was open signed in is left here.
+ *
+ * The examples of a save without an answer need a signed-in tab: signed out, nothing is looked up
+ * and no "isn't saved" toast shows.
  */
 @Component({
   selector: 'app-patterns-frame',

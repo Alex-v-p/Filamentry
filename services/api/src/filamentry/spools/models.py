@@ -53,6 +53,8 @@ class Spool(IdMixin, TimestampMixin, VersionMixin, Base):
     retired_at: Mapped[datetime | None]
     # Counts changes that matter to a plan. Unlike ``version`` it says nothing about owner edits.
     stock_revision: Mapped[int]
+    # Came with the sample data. Only loading it sets this.
+    simulated: Mapped[bool]
 
 
 class CodeCounter(Base):

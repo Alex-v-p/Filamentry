@@ -1,91 +1,58 @@
-"""Routes for models: browsing, editing, tags, collections and source links."""
+"""Routes for one model: editing, tags and source links."""
 
+from collections.abc import Callable
 from dataclasses import asdict
-from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.database import SessionDep
 from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
-from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.library import service, views
-from filamentry.library.contracts import (
-    FitResult,
-    LibraryQuery,
-    LibrarySort,
-    NewModel,
-    PrintOutcome,
-)
-from filamentry.library.facets import facets
-from filamentry.library.memberships import list_collection_names
+from filamentry.library.contracts import NewModel
+from filamentry.library.plain_text import Text
 from filamentry.library.schemas import (
-    ArchivedState,
-    BulkChange,
-    BulkDone,
     Done,
-    Facets,
     FavouriteState,
     LinkMatch,
     LinkMatches,
     ModelCreate,
     ModelCreated,
     ModelDetail,
-    ModelSummary,
     ModelUpdate,
+    NewTag,
     SourceSaved,
     SourceWrite,
     TagDecision,
     TagLock,
     TagName,
-    Text,
 )
+from filamentry.library.schemas_browse import ModelOpened
 
 router = APIRouter()
 
 
-def library_query(
-    text: Annotated[Text | None, Query(max_length=500)] = None,
-    tag: Annotated[list[Text] | None, Query()] = None,
-    collection: Text | None = None,
-    creator: Text | None = None,
-    material: Text | None = None,
-    colour_name: Text | None = None,
-    printer_name: Text | None = None,
-    fit: FitResult | None = None,
-    last_outcome: PrintOutcome | None = None,
-    min_size_mm: Annotated[Decimal | None, Query(ge=0)] = None,
-    max_size_mm: Annotated[Decimal | None, Query(ge=0)] = None,
-    favourites_only: bool = False,
-    recent_only: bool = False,
-    include_archived: bool = False,
-    archived_only: bool = False,
-    sort: LibrarySort | None = None,
-) -> LibraryQuery:
-    return LibraryQuery(
-        text=text,
-        tags=tuple(tag or ()),
-        collection=collection,
-        creator=creator,
-        material=material,
-        colour_name=colour_name,
-        printer_name=printer_name,
-        fit=fit,
-        last_outcome=last_outcome,
-        min_size_mm=min_size_mm,
-        max_size_mm=max_size_mm,
-        favourites_only=favourites_only,
-        recent_only=recent_only,
-        include_archived=include_archived,
-        archived_only=archived_only,
-        sort=sort,
+def _save(
+    session: Session,
+    scope: str,
+    key: str,
+    request: BaseModel,
+    model_id: UUID,
+    operation: Callable[[], UUID | None],
+) -> Done:
+    """One change of a model. ``operation`` returns its entry in the history, if it wrote one."""
+    return run_once(
+        session,
+        scope=f"library.{scope}:{model_id}",
+        key=key,
+        request=request,
+        result_type=Done,
+        operation=lambda: Done(id=model_id, event_id=operation()),
     )
-
-
-QueryDep = Annotated[LibraryQuery, Depends(library_query)]
 
 
 def _link_matches(session: Session, url: str, own_id: UUID | None = None) -> list[LinkMatch]:
@@ -94,25 +61,6 @@ def _link_matches(session: Session, url: str, own_id: UUID | None = None) -> lis
         for match in service.saved_elsewhere(session, url)
         if match.model_id != own_id
     ]
-
-
-@router.get("/models")
-def list_models(
-    session: SessionDep, query: QueryDep, limit: Limit = 50, offset: Offset = 0
-) -> Page[ModelSummary]:
-    items, total = views.list_models(session, query, limit=limit, offset=offset)
-
-    return Page(items=items, total=total, limit=limit, offset=offset)
-
-
-@router.get("/facets")
-def get_facets(session: SessionDep, query: QueryDep) -> Facets:
-    return facets(session, query)
-
-
-@router.get("/collections")
-def list_collections(session: SessionDep) -> list[str]:
-    return list_collection_names(session)
 
 
 @router.post("/models", status_code=201)
@@ -174,76 +122,57 @@ def update_model(
 def set_favourite(
     session: SessionDep, model_id: UUID, body: FavouriteState, key: IdempotencyKey
 ) -> Done:
-    change_once(
+    return _save(
         session,
-        scope=f"library.favourite:{model_id}",
-        key=key,
-        request=body,
-        operation=lambda: service.set_favourite(session, OWNER, model_id, body.favourite),
+        "favourite",
+        key,
+        body,
+        model_id,
+        lambda: service.set_favourite(session, OWNER, model_id, body.favourite),
     )
-
-    return Done(id=model_id)
 
 
 @router.post("/models/{model_id}/opened")
-def mark_opened(session: SessionDep, model_id: UUID) -> Done:
-    service.mark_opened(session, model_id)
-
-    return Done(id=model_id)
-
-
-@router.put("/models/{model_id}/archived")
-def set_archived(
-    session: SessionDep, model_id: UUID, body: ArchivedState, key: IdempotencyKey
-) -> Done:
-    change_once(
-        session,
-        scope=f"library.archived:{model_id}",
-        key=key,
-        request=body,
-        operation=lambda: service.set_archived(session, OWNER, model_id, body.archived),
-    )
+def mark_opened(session: SessionDep, model_id: UUID, body: ModelOpened | None = None) -> Done:
+    service.mark_opened(session, model_id, search_text=body.search_text if body else None)
 
     return Done(id=model_id)
 
 
 @router.post("/models/{model_id}/tags")
-def add_tag(session: SessionDep, model_id: UUID, body: TagName, key: IdempotencyKey) -> Done:
-    change_once(
+def add_tag(session: SessionDep, model_id: UUID, body: NewTag, key: IdempotencyKey) -> Done:
+    return _save(
         session,
-        scope=f"library.add_tag:{model_id}",
-        key=key,
-        request=body,
-        operation=lambda: service.add_tag(session, OWNER, model_id, body.tag),
+        "add_tag",
+        key,
+        body,
+        model_id,
+        lambda: service.add_tag(session, OWNER, model_id, body.tag),
     )
-
-    return Done(id=model_id)
 
 
 @router.post("/models/{model_id}/tags/remove")
 def remove_tag(session: SessionDep, model_id: UUID, body: TagName, key: IdempotencyKey) -> Done:
-    change_once(
+    return _save(
         session,
-        scope=f"library.remove_tag:{model_id}",
-        key=key,
-        request=body,
-        operation=lambda: service.remove_tag(session, OWNER, model_id, body.tag),
+        "remove_tag",
+        key,
+        body,
+        model_id,
+        lambda: service.remove_tag(session, OWNER, model_id, body.tag),
     )
-
-    return Done(id=model_id)
 
 
 @router.put("/models/{model_id}/tags/lock")
 def set_tag_lock(session: SessionDep, model_id: UUID, body: TagLock, key: IdempotencyKey) -> Done:
-    change_once(
+    return _save(
         session,
-        scope=f"library.tag_lock:{model_id}",
-        key=key,
-        request=body,
-        operation=lambda: service.set_tag_lock(session, OWNER, model_id, body.tag, body.locked),
+        "tag_lock",
+        key,
+        body,
+        model_id,
+        lambda: service.set_tag_lock(session, OWNER, model_id, body.tag, body.locked),
     )
-
-    return Done(id=model_id)
 
 
 @router.post("/tag-proposals/{proposal_id}/decision")
@@ -261,40 +190,6 @@ def decide_tag(
     )
 
     return Done(id=proposal_id)
-
-
-@router.post("/bulk/tags")
-def bulk_tags(session: SessionDep, body: BulkChange, key: IdempotencyKey) -> BulkDone:
-    def operation() -> BulkDone:
-        count = service.bulk_tags(session, OWNER, body.model_ids, body.add, body.remove)
-
-        return BulkDone(models=count)
-
-    return run_once(
-        session,
-        scope="library.bulk_tags",
-        key=key,
-        request=body,
-        result_type=BulkDone,
-        operation=operation,
-    )
-
-
-@router.post("/bulk/collections")
-def bulk_collections(session: SessionDep, body: BulkChange, key: IdempotencyKey) -> BulkDone:
-    def operation() -> BulkDone:
-        count = service.bulk_collections(session, OWNER, body.model_ids, body.add, body.remove)
-
-        return BulkDone(models=count)
-
-    return run_once(
-        session,
-        scope="library.bulk_collections",
-        key=key,
-        request=body,
-        result_type=BulkDone,
-        operation=operation,
-    )
 
 
 @router.get("/links/check")

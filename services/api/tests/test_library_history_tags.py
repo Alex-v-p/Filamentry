@@ -128,10 +128,11 @@ def test_a_bulk_change_of_one_model_reads_like_a_single_one(session: Session) ->
 
 def test_a_bulk_change_that_changes_nothing_writes_nothing(session: Session) -> None:
     comb = add_model(session, "Comb", "desk", collections=("Garden",))
+    [garden] = [one.id for one in library.list_collections(session)]
 
     library.bulk_tags(session, OWNER, [comb], add=["DESK"], remove=["cable"])
     library.bulk_tags(session, OWNER, [comb], add=["new"], remove=["new"])
-    library.bulk_collections(session, OWNER, [comb], add=["garden"], remove=["Desk"])
+    library.bulk_collections(session, OWNER, [comb], add=[garden], remove=[])
 
     assert len(entries_of(session, comb)) == 1
 
@@ -140,8 +141,9 @@ def test_collections_of_several_models(session: Session) -> None:
     comb = add_model(session, "Comb")
     clip = add_model(session, "Clip")
     known = add_model(session, "Hook", collections=("Garden",))
+    [garden_id] = [one.id for one in library.list_collections(session)]
 
-    library.bulk_collections(session, OWNER, [comb, clip, known], add=["Garden"], remove=[])
+    library.bulk_collections(session, OWNER, [comb, clip, known], add=[garden_id], remove=[])
 
     entry = the_entry(session, "models.collected")
     assert written_out(entry.sentence) == "Added 2 models to [Garden]"
@@ -158,7 +160,7 @@ def test_collections_of_several_models(session: Session) -> None:
         "You added it to [Garden]"
     }
 
-    library.bulk_collections(session, OWNER, [comb], add=[], remove=["Garden"])
+    library.bulk_collections(session, OWNER, [comb], add=[], remove=[garden_id])
 
     newest = entries_of(session, comb)[0]
     assert written_out(newest.sentence) == "Removed [Comb] from [Garden]"

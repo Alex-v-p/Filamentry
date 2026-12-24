@@ -1,12 +1,4 @@
-import {
-  Injectable,
-  InjectionToken,
-  computed,
-  effect,
-  inject,
-  signal,
-  untracked,
-} from '@angular/core';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Router } from '@angular/router';
 
 import { PendingSaves } from '../saves/pending-saves';
@@ -20,33 +12,17 @@ import { PageHold } from './page-hold';
 import { SIGN_IN_PATH } from './return-url';
 import { SessionStore } from './session-store';
 import { SignInAgainData, SignInAgainDialog } from './sign-in-again-dialog';
-import { ShownMessage, SignInBlocked } from './sign-in-blocked';
-
-/**
- * The dialog's code comes with the app's own, so that nothing has to be fetched when a session ends:
- * a browser can remember a failed `import()` and fail every later try. Only a spec replaces this.
- */
-export const SIGN_IN_DIALOG_CODE = new InjectionToken('SIGN_IN_DIALOG_CODE', {
-  providedIn: 'root',
-  factory: () => () => Promise.resolve({ SignInAgainDialog }),
-});
 
 /** `TabStorage` keeps it under this name, in local storage. */
 const SIGN_OUT_MARK = 'filamentry.last-sign-out';
-
-function noDialogText(mayHaveChangedPassword: boolean): string {
-  // The fields of a password change are emptied, so nothing typed is left to speak of.
-  const about = mayHaveChangedPassword
-    ? 'Your password may have been changed just now.'
-    : 'What you typed is still here.';
-
-  return `Your session ended, but “Sign in again” couldn’t open. ${about} Try again, or use another tab to sign in.`;
-}
 
 /**
  * "Sign in again" (docs/design/D9.md, F19 and F39). When a session ends while something is typed,
  * the page stays as it is and the dialog opens over it; after signing in nothing is saved by itself.
  * With nothing typed the sign-in page takes over, see `redirectWhenSessionEnds`.
+ *
+ * The dialog is imported directly, so that it comes with the app's first page: when a session ends,
+ * the app's other files may not load any more. Never make it lazy.
  */
 @Injectable({ providedIn: 'root' })
 export class SignInAgain {
@@ -75,26 +51,13 @@ export class SignInAgain {
 
   private dialog: SurfaceRef<void> | null = null;
 
-  private readonly blocked = inject(SignInBlocked);
-
-  private readonly loadDialog = inject(SIGN_IN_DIALOG_CODE);
-
-  private failure: ShownMessage | null = null;
-
   constructor() {
     this.hold.keepWhen(() => this.hasSomethingToKeep());
 
     effect(() => {
       const isHeld = this.hold.isHeld();
 
-      untracked(() => (isHeld ? void this.open() : this.close()));
-    });
-
-    effect(() => {
-      // A Save that was not sent shows again why.
-      if (this.hold.refusedSaves() > 0) {
-        untracked(() => this.failure?.repeat());
-      }
+      untracked(() => (isHeld ? this.open() : this.close()));
     });
   }
 
@@ -143,29 +106,14 @@ export class SignInAgain {
     );
   }
 
-  private async open(): Promise<void> {
-    const load = () => this.loadDialog().catch(() => null);
-    const code = (await load()) ?? (await load());
-
-    // Signed in again, or let go, while the code was on its way.
-    if (!this.hold.isHeld() || this.dialog) {
+  private open(): void {
+    if (this.dialog) {
       return;
     }
-
-    if (!code) {
-      this.failure ??= this.blocked.show(
-        noDialogText(this.mayHaveChangedPassword()),
-        () => void this.open(),
-      );
-      return;
-    }
-
-    this.closeFailure();
 
     const changed = this.works.changed();
-    const dialogComponent = code.SignInAgainDialog;
 
-    this.dialog = this.surfaces.open<SignInAgainDialog, SignInAgainData>(dialogComponent, {
+    this.dialog = this.surfaces.open<SignInAgainDialog, SignInAgainData>(SignInAgainDialog, {
       kind: 'dialog',
       title: 'Sign in again',
       data: { kept: keptSentence(sentenceOf(changed)), signInAgain: this },
@@ -178,14 +126,7 @@ export class SignInAgain {
     });
   }
 
-  private closeFailure(): void {
-    this.failure?.close();
-    this.failure = null;
-  }
-
   private close(): void {
-    this.closeFailure();
-
     this.dialog?.close();
     this.dialog = null;
   }

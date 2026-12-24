@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from string.templatelib import Template
+from typing import Any
 from uuid import UUID
 
 from filamentry.activity.contracts import (
@@ -76,11 +77,53 @@ class FieldChange:
         return self.name in ("note", "description")
 
 
+# What each field is called in the history, and how it reads when there is nothing in it.
+_FIELD_WORDS = {
+    "name": ("name", "none"),
+    "description": ("description", "none"),
+    "creator": ("maker", "unknown"),
+    "origin": ("source", "unknown"),
+    "licence": ("licence", "unknown"),
+    "attribution": ("credit line", "none"),
+    "notes": ("note", "none"),
+    "aliases": ("other names", "none"),
+    "collections": ("collections", "none"),
+    "tags": ("tags", "none"),
+    "filaments": ("material", "unknown"),
+    "size": ("measured size", "unknown"),
+    "label": ("name", "none"),
+    "url": ("link", "none"),
+}
+
+
+def field_change(field: str, values: Mapping[str, Any]) -> FieldChange:
+    """``values`` is one entry of the ``changes`` of an event."""
+
+    def text(value: str | list[str] | None) -> str | None:
+        return (", ".join(value) if isinstance(value, list) else value) or None
+
+    name, absent = _FIELD_WORDS[field]
+
+    return FieldChange(name, text(values["from"]), text(values["to"]), absent)
+
+
+def taken_back(changes: Mapping[str, Mapping[str, Any]]) -> Template | None:
+    """What an undo does to the values: "Name Cable comb to Comb." None: not in a few words."""
+    lines = [
+        field_change(field, {"from": values["to"], "to": values["from"]})
+        for field, values in changes.items()
+        if field in _FIELD_WORDS
+        and all(isinstance(values[side], str | list | None) for side in ("from", "to"))
+    ]
+
+    return _per_field(lines) if lines else None
+
+
 def _on_one_line(text: str) -> str:
     return shortened(" ".join(text.split()))
 
 
-def _full_stop(text: str) -> str:
+def full_stop(text: str) -> str:
     return "" if text.endswith((".", "!", "?", "…")) else "."
 
 
@@ -98,7 +141,7 @@ def _values(change: FieldChange) -> Template:
     old = _value(change.old, change)
     new = _value(change.new, change)
 
-    return t"{old} to {new}{_full_stop(new)}"
+    return t"{old} to {new}{full_stop(new)}"
 
 
 def _only_value(change: FieldChange) -> Template:
@@ -106,7 +149,7 @@ def _only_value(change: FieldChange) -> Template:
     if change.old is None:
         new = _value(change.new, change)
 
-        return t"{change.absent.capitalize()} to {new}{_full_stop(new)}"
+        return t"{change.absent.capitalize()} to {new}{full_stop(new)}"
 
     return _values(change)
 
@@ -311,6 +354,39 @@ def collections_of_several_changed(
     )
 
 
+def models_favourited(models: Sequence[LinkedItem], favourite: bool) -> Words:
+    several = counted(len(models), "model")
+
+    return Words(
+        sentence=t"Added {several} to favourites"
+        if favourite
+        else t"Removed {several} from favourites",
+        detail=t"{list(models)}",
+        in_model={model.id: model_favourited(model, favourite) for model in models},
+    )
+
+
+def models_archived(models: Sequence[LinkedItem], archived: bool) -> Words:
+    several = counted(len(models), "model")
+
+    return Words(
+        sentence=t"Archived {several}" if archived else t"Put back {several}",
+        detail=t"{list(models)}",
+        in_model={
+            model.id: model_archived(model, archived).in_model.get(
+                model.id, model_archived(model, archived)
+            )
+            for model in models
+        },
+    )
+
+
+def model_deleted(model: LinkedItem, prints: int) -> Words:
+    stays = f"{counted(prints, 'print')} and the filament used stay in the history."
+
+    return Words(sentence=t"Deleted {model}", detail=stays if prints else None)
+
+
 # --- Links and files ----------------------------------------------------------------------------
 
 
@@ -467,7 +543,7 @@ def part_split(part: LinkedItem, new_part: LinkedItem, moved: int, effects: Move
 def revision_added(owner: Wording, label: str, notes: str | None, fit: FitResult) -> Words:
     """The line under it says what changed, in the words of the owner's note."""
     note = _on_one_line(notes or "")
-    detail: Wording | None = t"{note}{_full_stop(note)}" if note else None
+    detail: Wording | None = t"{note}{full_stop(note)}" if note else None
 
     if fit is not FitResult.UNTESTED:
         verdict = f"{FIT_WORDS[fit]}."
