@@ -1071,6 +1071,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/filament/new-spool/filament-left": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Filament Left
+         * @description What the two weights of a spool that is being added give.
+         */
+        get: operations["filament_preview_filament_left"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/filament/slots": {
         parameters: {
             query?: never;
@@ -1132,6 +1152,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/filament/slots/late-swap/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Late Swap
+         * @description Both spools before and after the move. The three lists name one print at each place.
+         */
+        get: operations["filament_preview_late_swap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/filament/slots/preview": {
         parameters: {
             query?: never;
@@ -1164,6 +1204,30 @@ export interface paths {
          * @description The figures of one spool. Its description is at ``GET /spools/{spool_id}``.
          */
         get: operations["filament_get_spool_page"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Spool
+         * @description For good: only a used up spool that no print used (``SpoolPage.can_be_deleted``).
+         */
+        delete: operations["filament_delete_spool"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/filament/spools/{spool_id}/adjustments/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Adjustment
+         * @description What adding or throwing away would leave.
+         */
+        get: operations["filament_preview_adjustment"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3967,6 +4031,104 @@ export interface components {
             tare_g?: string | null;
         };
         /**
+         * AdjustedSpool
+         * @description The spool after filament was added or thrown away, with the entry that Undo takes back.
+         */
+        AdjustedSpool: {
+            amount_state: components["schemas"]["AmountState"];
+            /** Available G */
+            available_g: string | null;
+            /** Bought Net G */
+            bought_net_g: string | null;
+            /** Brand */
+            brand: string | null;
+            /** Code */
+            code: string;
+            /** Colour Hex */
+            colour_hex: string | null;
+            /** Colour Name */
+            colour_name: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Estimated Since G
+             * Format: decimal
+             * @example 12.5
+             */
+            estimated_since_g: string;
+            /**
+             * Event Id
+             * Format: uuid
+             */
+            event_id: string;
+            /** Expected Leftover G */
+            expected_leftover_g: string | null;
+            /** Family */
+            family: string | null;
+            /** Finish */
+            finish: string | null;
+            /** Gross G */
+            gross_g: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Upper Bound */
+            is_upper_bound: boolean;
+            /** Label */
+            label: string;
+            /** Label Printed At */
+            label_printed_at: string | null;
+            /** Lot */
+            lot: string | null;
+            /** Material */
+            material: string;
+            /** Measured At */
+            measured_at: string | null;
+            /** Net G */
+            net_g: string | null;
+            /** Notes */
+            notes: string | null;
+            /** Over Reserved G */
+            over_reserved_g: string | null;
+            /** Price */
+            price: string | null;
+            /** Prints Miss Waste */
+            prints_miss_waste: boolean;
+            /**
+             * Reserved G
+             * Format: decimal
+             * @example 12.5
+             */
+            reserved_g: string;
+            /** Retired At */
+            retired_at: string | null;
+            /** Saved Tare G */
+            saved_tare_g: string | null;
+            /** Simulated */
+            simulated: boolean;
+            /** Stock Revision */
+            stock_revision: number;
+            /** Tare Copied From */
+            tare_copied_from: string | null;
+            /** Tare G */
+            tare_g: string | null;
+            /** Tare Is Guess */
+            tare_is_guess: boolean;
+            /** Version */
+            version: number;
+            /**
+             * Weighed Holds G
+             * Format: decimal
+             * @example 12.5
+             */
+            weighed_holds_g: string;
+        };
+        /**
          * AdjustmentRequest
          * @description ``grams`` is what was added or thrown away. A wrong number is corrected by weighing the spool
          *     or typing what is left (``filament``).
@@ -4230,8 +4392,12 @@ export interface components {
              * @example 12.5
              */
             estimated_since_g: string;
+            /** Estimated Use G */
+            estimated_use_g: string | null;
             /** Expected Left G */
             expected_left_g: string | null;
+            /** Extra Held G */
+            extra_held_g: string | null;
             /** Free G */
             free_g: string | null;
             free_unknown_until: components["schemas"]["FreeUnknownUntil"] | null;
@@ -4261,6 +4427,16 @@ export interface components {
             short_g: string | null;
             /** Short Is At Least */
             short_is_at_least: boolean;
+            /** Uncounted Weighing Is Reason */
+            uncounted_weighing_is_reason: boolean;
+        };
+        /**
+         * AmountPreview
+         * @description What a change would do to one spool. Stores nothing.
+         */
+        AmountPreview: {
+            after: components["schemas"]["AmountOut"];
+            before: components["schemas"]["AmountOut"];
         };
         /**
          * AmountState
@@ -5387,6 +5563,14 @@ export interface components {
             /** Size Bytes */
             size_bytes: number;
         };
+        /** DeletedSpool */
+        DeletedSpool: {
+            /**
+             * Spool Id
+             * Format: uuid
+             */
+            spool_id: string;
+        };
         /** DeletionOut */
         DeletionOut: {
             preview: components["schemas"]["DeletionPreview"];
@@ -5600,6 +5784,14 @@ export interface components {
             on_hand: components["schemas"]["MaterialVerdict"];
         };
         /**
+         * FilamentLeft
+         * @description What the weights of a new spool give. Null: unknown, or less than the empty spool.
+         */
+        FilamentLeft: {
+            /** Net G */
+            net_g: string | null;
+        };
+        /**
          * FilamentList
          * @description At most 500 spools; ``total`` is how many match.
          *
@@ -5754,6 +5946,8 @@ export interface components {
             content: components["schemas"]["SlotContent"];
             /** In Use */
             in_use: boolean;
+            /** Is Before Running Print */
+            is_before_running_print: boolean;
             /** Since */
             since: string | null;
             /** Since Unknown */
@@ -6251,6 +6445,8 @@ export interface components {
             attempt_id: string | null;
             /** Change G */
             change_g: string | null;
+            /** Corrects Amount */
+            corrects_amount: boolean;
             /** During Attempt Id */
             during_attempt_id: string | null;
             /** Gross G */
@@ -6279,10 +6475,14 @@ export interface components {
             previous_tare_g: string | null;
             /** Print Label */
             print_label: string | null;
+            /** Stated G */
+            stated_g: string | null;
             /** Tare G */
             tare_g: string | null;
             /** Tare Is Guess */
             tare_is_guess: boolean;
+            /** Undo Event Id */
+            undo_event_id?: string | null;
             /** Used G */
             used_g: string | null;
             /** Waste Missing */
@@ -6310,6 +6510,7 @@ export interface components {
             is_certain: boolean;
             /** Label */
             label: string | null;
+            other_phase?: components["schemas"]["HoldPhase"] | null;
             /**
              * Other Spools
              * @default []
@@ -6320,6 +6521,9 @@ export interface components {
             planned_run_id: string | null;
             /** Print Id */
             print_id: string | null;
+            result?: components["schemas"]["AttemptState"] | null;
+            /** Started At */
+            started_at?: string | null;
             /** Waste Missing */
             waste_missing: boolean;
         };
@@ -6765,27 +6969,20 @@ export interface components {
          * ListTotal
          * @description Only when the filters leave one material and one colour. Whole grams, each rounded down.
          *
-         *     ``is_about``: a rough, estimated or at most amount is in it.
+         *     ``free_g`` and ``most_on_one_g`` null: of no spool is a free amount known, because each is
+         *     unknown or can't be used now. ``is_about``: a rough, estimated or at most amount is in it.
          */
         ListTotal: {
             /** Colour Name */
             colour_name: string;
-            /**
-             * Free G
-             * Format: decimal
-             * @example 12.5
-             */
-            free_g: string;
+            /** Free G */
+            free_g: string | null;
             /** Is About */
             is_about: boolean;
             /** Material */
             material: string;
-            /**
-             * Most On One G
-             * Format: decimal
-             * @example 12.5
-             */
-            most_on_one_g: string;
+            /** Most On One G */
+            most_on_one_g: string | null;
             /** Not Counted */
             not_counted: components["schemas"]["NotCounted"][];
         };
@@ -7564,8 +7761,12 @@ export interface components {
             /** Attempt Id */
             attempt_id: string | null;
             obstacle: components["schemas"]["UsedUpObstacle"];
+            /** Plates */
+            plates?: string[];
             /** Print Label */
             print_label: string | null;
+            /** Reserved G */
+            reserved_g?: string | null;
         };
         /** OldCount */
         OldCount: {
@@ -10052,6 +10253,36 @@ export interface components {
             spool_id?: string | null;
         };
         /**
+         * SlotColourKept
+         * @description ``event_id`` null: that was said already, so there is nothing to undo.
+         */
+        SlotColourKept: {
+            /** Active Channel */
+            active_channel: number | null;
+            /** Active Is Fresh */
+            active_is_fresh: boolean;
+            /** Active Seen At */
+            active_seen_at: string | null;
+            /** Event Id */
+            event_id: string | null;
+            /** Has Unreported Slots */
+            has_unreported_slots: boolean;
+            holder: components["schemas"]["filamentry__filament__schemas_slots__SlotOut"];
+            /**
+             * Now
+             * Format: date-time
+             */
+            now: string;
+            /**
+             * Printer Id
+             * Format: uuid
+             */
+            printer_id: string;
+            /** Slots */
+            slots: components["schemas"]["filamentry__filament__schemas_slots__SlotOut"][];
+            source: components["schemas"]["filamentry__printer__contracts__SourceKind"];
+        };
+        /**
          * SlotContent
          * @description What the owner said about a place. Unknown is never treated as empty.
          * @enum {string}
@@ -10235,6 +10466,8 @@ export interface components {
          */
         SpoolPage: {
             amount: components["schemas"]["AmountOut"];
+            /** Can Be Deleted */
+            can_be_deleted: boolean;
             cannot_be_used_up: components["schemas"]["ObstacleOut"] | null;
             /** Holds */
             holds: components["schemas"]["HoldOut"][];
@@ -10263,6 +10496,8 @@ export interface components {
             colour_hex: string | null;
             /** Colour Name */
             colour_name: string | null;
+            /** Derived Colour Name */
+            derived_colour_name: string | null;
             /**
              * Id
              * Format: uuid
@@ -10310,6 +10545,7 @@ export interface components {
             amount: components["schemas"]["AmountOut"];
             /** Brand */
             brand: string | null;
+            cannot_be_used_up: components["schemas"]["ObstacleOut"] | null;
             /** Is Before Running Print */
             is_before_running_print: boolean;
             last_weighing: components["schemas"]["LastWeighing"] | null;
@@ -10758,6 +10994,9 @@ export interface components {
         TagState: "manual" | "suggested" | "accepted" | "rejected" | "locked";
         /** TareCorrectionView */
         TareCorrectionView: {
+            /** Event Id */
+            event_id: string | null;
+            free_unknown_until: components["schemas"]["FreeUnknownUntil"] | null;
             /** Net G */
             net_g: string | null;
             /** Previous Net G */
@@ -10766,6 +11005,8 @@ export interface components {
             previous_tare_g: string | null;
             /** Readings */
             readings: components["schemas"]["RestatedReadingView"][];
+            /** Short G */
+            short_g: string | null;
             /**
              * Spool Id
              * Format: uuid
@@ -13422,6 +13663,38 @@ export interface operations {
             };
         };
     };
+    filament_preview_filament_left: {
+        parameters: {
+            query: {
+                gross_g: string;
+                tare_g: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilamentLeft"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     filament_get_slots: {
         parameters: {
             query?: never;
@@ -13507,7 +13780,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FilamentSlots"];
+                    "application/json": components["schemas"]["SlotColourKept"];
                 };
             };
             /** @description Any failure */
@@ -13535,6 +13808,40 @@ export interface operations {
                 "application/json": components["schemas"]["LateSwapRequest"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LateSwapResult"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    filament_preview_late_swap: {
+        parameters: {
+            query: {
+                attempt_id: string[];
+                from_spool_id: string[];
+                settlement_number: number[];
+                to_spool_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -13607,6 +13914,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpoolPage"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    filament_delete_spool: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                spool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedSpool"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    filament_preview_adjustment: {
+        parameters: {
+            query: {
+                grams: string;
+                kind: components["schemas"]["EntryKind"];
+            };
+            header?: never;
+            path: {
+                spool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AmountPreview"];
                 };
             };
             /** @description Any failure */
@@ -18825,7 +19199,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SpoolView"];
+                    "application/json": components["schemas"]["AdjustedSpool"];
                 };
             };
             /** @description Any failure */

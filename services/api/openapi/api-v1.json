@@ -723,6 +723,400 @@
         "title": "AddSpoolRequest",
         "type": "object"
       },
+      "AdjustedSpool": {
+        "description": "The spool after filament was added or thrown away, with the entry that Undo takes back.",
+        "properties": {
+          "amount_state": {
+            "$ref": "#/components/schemas/AmountState"
+          },
+          "available_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available G"
+          },
+          "bought_net_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bought Net G"
+          },
+          "brand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "colour_hex": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Hex"
+          },
+          "colour_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Name"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "estimated_since_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Estimated Since G",
+            "type": "string"
+          },
+          "event_id": {
+            "format": "uuid",
+            "title": "Event Id",
+            "type": "string"
+          },
+          "expected_leftover_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Leftover G"
+          },
+          "family": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Family"
+          },
+          "finish": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish"
+          },
+          "gross_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross G"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_upper_bound": {
+            "title": "Is Upper Bound",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "label_printed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Printed At"
+          },
+          "lot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lot"
+          },
+          "material": {
+            "title": "Material",
+            "type": "string"
+          },
+          "measured_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured At"
+          },
+          "net_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net G"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "over_reserved_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Over Reserved G"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "examples": [
+                  "19.95"
+                ],
+                "format": "decimal",
+                "pattern": "^\\d+(\\.\\d{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "prints_miss_waste": {
+            "title": "Prints Miss Waste",
+            "type": "boolean"
+          },
+          "reserved_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Reserved G",
+            "type": "string"
+          },
+          "retired_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retired At"
+          },
+          "saved_tare_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved Tare G"
+          },
+          "simulated": {
+            "title": "Simulated",
+            "type": "boolean"
+          },
+          "stock_revision": {
+            "title": "Stock Revision",
+            "type": "integer"
+          },
+          "tare_copied_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tare Copied From"
+          },
+          "tare_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tare G"
+          },
+          "tare_is_guess": {
+            "title": "Tare Is Guess",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "weighed_holds_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Weighed Holds G",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "label",
+          "material",
+          "colour_name",
+          "colour_hex",
+          "brand",
+          "finish",
+          "family",
+          "lot",
+          "price",
+          "bought_net_g",
+          "notes",
+          "amount_state",
+          "gross_g",
+          "tare_g",
+          "saved_tare_g",
+          "tare_is_guess",
+          "tare_copied_from",
+          "net_g",
+          "reserved_g",
+          "available_g",
+          "expected_leftover_g",
+          "over_reserved_g",
+          "weighed_holds_g",
+          "measured_at",
+          "estimated_since_g",
+          "is_upper_bound",
+          "prints_miss_waste",
+          "simulated",
+          "label_printed_at",
+          "stock_revision",
+          "retired_at",
+          "created_at",
+          "version",
+          "event_id"
+        ],
+        "title": "AdjustedSpool",
+        "type": "object"
+      },
       "AdjustmentRequest": {
         "description": "``grams`` is what was added or thrown away. A wrong number is corrected by weighing the spool\nor typing what is left (``filament``).",
         "properties": {
@@ -1370,6 +1764,22 @@
             "title": "Estimated Since G",
             "type": "string"
           },
+          "estimated_use_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Use G"
+          },
           "expected_left_g": {
             "anyOf": [
               {
@@ -1385,6 +1795,22 @@
               }
             ],
             "title": "Expected Left G"
+          },
+          "extra_held_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Held G"
           },
           "free_g": {
             "anyOf": [
@@ -1493,6 +1919,10 @@
           "short_is_at_least": {
             "title": "Short Is At Least",
             "type": "boolean"
+          },
+          "uncounted_weighing_is_reason": {
+            "title": "Uncounted Weighing Is Reason",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1508,11 +1938,31 @@
           "short_g",
           "short_is_at_least",
           "expected_left_g",
+          "estimated_use_g",
+          "extra_held_g",
+          "uncounted_weighing_is_reason",
           "amount_misses_waste",
           "reserved_misses_waste",
           "prints_miss_waste"
         ],
         "title": "AmountOut",
+        "type": "object"
+      },
+      "AmountPreview": {
+        "description": "What a change would do to one spool. Stores nothing.",
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/AmountOut"
+          },
+          "before": {
+            "$ref": "#/components/schemas/AmountOut"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "AmountPreview",
         "type": "object"
       },
       "AmountState": {
@@ -4996,6 +5446,20 @@
         "title": "DeletedFile",
         "type": "object"
       },
+      "DeletedSpool": {
+        "properties": {
+          "spool_id": {
+            "format": "uuid",
+            "title": "Spool Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spool_id"
+        ],
+        "title": "DeletedSpool",
+        "type": "object"
+      },
       "DeletionOut": {
         "properties": {
           "preview": {
@@ -5601,6 +6065,32 @@
           "on_hand"
         ],
         "title": "FilamentFacts",
+        "type": "object"
+      },
+      "FilamentLeft": {
+        "description": "What the weights of a new spool give. Null: unknown, or less than the empty spool.",
+        "properties": {
+          "net_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net G"
+          }
+        },
+        "required": [
+          "net_g"
+        ],
+        "title": "FilamentLeft",
         "type": "object"
       },
       "FilamentList": {
@@ -7039,6 +7529,10 @@
             ],
             "title": "Change G"
           },
+          "corrects_amount": {
+            "title": "Corrects Amount",
+            "type": "boolean"
+          },
           "during_attempt_id": {
             "anyOf": [
               {
@@ -7185,6 +7679,22 @@
             ],
             "title": "Print Label"
           },
+          "stated_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stated G"
+          },
           "tare_g": {
             "anyOf": [
               {
@@ -7204,6 +7714,18 @@
           "tare_is_guess": {
             "title": "Tare Is Guess",
             "type": "boolean"
+          },
+          "undo_event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Event Id"
           },
           "used_g": {
             "anyOf": [
@@ -7240,6 +7762,8 @@
           "tare_is_guess",
           "previous_tare_g",
           "previous_net_g",
+          "stated_g",
+          "corrects_amount",
           "not_counted",
           "during_attempt_id",
           "attempt_id",
@@ -7319,6 +7843,16 @@
             ],
             "title": "Label"
           },
+          "other_phase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HoldPhase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "other_spools": {
             "default": [],
             "items": {
@@ -7353,6 +7887,28 @@
               }
             ],
             "title": "Print Id"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttemptState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
           },
           "waste_missing": {
             "title": "Waste Missing",
@@ -8635,20 +9191,27 @@
         "type": "object"
       },
       "ListTotal": {
-        "description": "Only when the filters leave one material and one colour. Whole grams, each rounded down.\n\n``is_about``: a rough, estimated or at most amount is in it.",
+        "description": "Only when the filters leave one material and one colour. Whole grams, each rounded down.\n\n``free_g`` and ``most_on_one_g`` null: of no spool is a free amount known, because each is\nunknown or can't be used now. ``is_about``: a rough, estimated or at most amount is in it.",
         "properties": {
           "colour_name": {
             "title": "Colour Name",
             "type": "string"
           },
           "free_g": {
-            "examples": [
-              "12.5"
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "format": "decimal",
-            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-            "title": "Free G",
-            "type": "string"
+            "title": "Free G"
           },
           "is_about": {
             "title": "Is About",
@@ -8659,13 +9222,20 @@
             "type": "string"
           },
           "most_on_one_g": {
-            "examples": [
-              "12.5"
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "format": "decimal",
-            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-            "title": "Most On One G",
-            "type": "string"
+            "title": "Most On One G"
           },
           "not_counted": {
             "items": {
@@ -10945,6 +11515,13 @@
           "obstacle": {
             "$ref": "#/components/schemas/UsedUpObstacle"
           },
+          "plates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Plates",
+            "type": "array"
+          },
           "print_label": {
             "anyOf": [
               {
@@ -10955,6 +11532,22 @@
               }
             ],
             "title": "Print Label"
+          },
+          "reserved_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reserved G"
           }
         },
         "required": [
@@ -18186,6 +18779,91 @@
         "title": "SlotChanged",
         "type": "object"
       },
+      "SlotColourKept": {
+        "description": "``event_id`` null: that was said already, so there is nothing to undo.",
+        "properties": {
+          "active_channel": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Channel"
+          },
+          "active_is_fresh": {
+            "title": "Active Is Fresh",
+            "type": "boolean"
+          },
+          "active_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Seen At"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "has_unreported_slots": {
+            "title": "Has Unreported Slots",
+            "type": "boolean"
+          },
+          "holder": {
+            "$ref": "#/components/schemas/filamentry__filament__schemas_slots__SlotOut"
+          },
+          "now": {
+            "format": "date-time",
+            "title": "Now",
+            "type": "string"
+          },
+          "printer_id": {
+            "format": "uuid",
+            "title": "Printer Id",
+            "type": "string"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/filamentry__filament__schemas_slots__SlotOut"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/filamentry__printer__contracts__SourceKind"
+          }
+        },
+        "required": [
+          "source",
+          "printer_id",
+          "now",
+          "has_unreported_slots",
+          "slots",
+          "holder",
+          "active_channel",
+          "active_is_fresh",
+          "active_seen_at",
+          "event_id"
+        ],
+        "title": "SlotColourKept",
+        "type": "object"
+      },
       "SlotContent": {
         "description": "What the owner said about a place. Unknown is never treated as empty.",
         "enum": [
@@ -18654,6 +19332,10 @@
           "amount": {
             "$ref": "#/components/schemas/AmountOut"
           },
+          "can_be_deleted": {
+            "title": "Can Be Deleted",
+            "type": "boolean"
+          },
           "cannot_be_used_up": {
             "anyOf": [
               {
@@ -18757,6 +19439,7 @@
           "slots",
           "last_print",
           "cannot_be_used_up",
+          "can_be_deleted",
           "retired_at"
         ],
         "title": "SpoolPage",
@@ -18798,6 +19481,17 @@
             ],
             "title": "Colour Name"
           },
+          "derived_colour_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Derived Colour Name"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -18823,6 +19517,7 @@
           "material",
           "colour_name",
           "colour_hex",
+          "derived_colour_name",
           "is_demo"
         ],
         "title": "SpoolRefOut",
@@ -18905,6 +19600,16 @@
             ],
             "title": "Brand"
           },
+          "cannot_be_used_up": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ObstacleOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "is_before_running_print": {
             "title": "Is Before Running Print",
             "type": "boolean"
@@ -18956,6 +19661,7 @@
           "brand",
           "amount",
           "reserved_plates",
+          "cannot_be_used_up",
           "last_weighing",
           "needs_weighing",
           "why_not_free",
@@ -20385,6 +21091,28 @@
       },
       "TareCorrectionView": {
         "properties": {
+          "event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "free_unknown_until": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FreeUnknownUntil"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "net_g": {
             "anyOf": [
               {
@@ -20440,6 +21168,22 @@
             "title": "Readings",
             "type": "array"
           },
+          "short_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Short G"
+          },
           "spool_id": {
             "format": "uuid",
             "title": "Spool Id",
@@ -20461,7 +21205,10 @@
           "tare_g",
           "readings",
           "previous_net_g",
-          "net_g"
+          "net_g",
+          "short_g",
+          "free_unknown_until",
+          "event_id"
         ],
         "title": "TareCorrectionView",
         "type": "object"
@@ -22480,6 +23227,10 @@
             "title": "In Use",
             "type": "boolean"
           },
+          "is_before_running_print": {
+            "title": "Is Before Running Print",
+            "type": "boolean"
+          },
           "since": {
             "anyOf": [
               {
@@ -22519,7 +23270,8 @@
           "since",
           "since_unknown",
           "in_use",
-          "colour_note"
+          "colour_note",
+          "is_before_running_print"
         ],
         "title": "SlotOut",
         "type": "object"
@@ -27937,6 +28689,68 @@
         ]
       }
     },
+    "/api/v1/filament/new-spool/filament-left": {
+      "get": {
+        "description": "What the two weights of a spool that is being added give.",
+        "operationId": "filament_preview_filament_left",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "gross_g",
+            "required": true,
+            "schema": {
+              "examples": [
+                "12.5"
+              ],
+              "format": "decimal",
+              "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+              "title": "Gross G",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tare_g",
+            "required": true,
+            "schema": {
+              "examples": [
+                "12.5"
+              ],
+              "format": "decimal",
+              "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+              "title": "Tare G",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilamentLeft"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Preview Filament Left",
+        "tags": [
+          "filament"
+        ]
+      }
+    },
     "/api/v1/filament/slots": {
       "get": {
         "description": "What is in the printer that is followed. Without one there is only the spool holder.",
@@ -28055,7 +28869,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FilamentSlots"
+                  "$ref": "#/components/schemas/SlotColourKept"
                 }
               }
             },
@@ -28134,6 +28948,94 @@
         ]
       }
     },
+    "/api/v1/filament/slots/late-swap/preview": {
+      "get": {
+        "description": "Both spools before and after the move. The three lists name one print at each place.",
+        "operationId": "filament_preview_late_swap",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "to_spool_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "To Spool Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "title": "Attempt Id",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "settlement_number",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "integer"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "title": "Settlement Number",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from_spool_id",
+            "required": true,
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "title": "From Spool Id",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LateSwapResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Preview Late Swap",
+        "tags": [
+          "filament"
+        ]
+      }
+    },
     "/api/v1/filament/slots/preview": {
       "post": {
         "description": "Which prints get another or a second spool. Stores nothing.",
@@ -28177,6 +29079,60 @@
       }
     },
     "/api/v1/filament/spools/{spool_id}": {
+      "delete": {
+        "description": "For good: only a used up spool that no print used (``SpoolPage.can_be_deleted``).",
+        "operationId": "filament_delete_spool",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spool_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Spool Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedSpool"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Delete Spool",
+        "tags": [
+          "filament"
+        ]
+      },
       "get": {
         "description": "The figures of one spool. Its description is at ``GET /spools/{spool_id}``.",
         "operationId": "filament_get_spool_page",
@@ -28215,6 +29171,72 @@
           }
         },
         "summary": "Get Spool Page",
+        "tags": [
+          "filament"
+        ]
+      }
+    },
+    "/api/v1/filament/spools/{spool_id}/adjustments/preview": {
+      "get": {
+        "description": "What adding or throwing away would leave.",
+        "operationId": "filament_preview_adjustment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spool_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Spool Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EntryKind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "grams",
+            "required": true,
+            "schema": {
+              "examples": [
+                "12.5"
+              ],
+              "format": "decimal",
+              "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+              "title": "Grams",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AmountPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Preview Adjustment",
         "tags": [
           "filament"
         ]
@@ -37810,7 +38832,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SpoolView"
+                  "$ref": "#/components/schemas/AdjustedSpool"
                 }
               }
             },
