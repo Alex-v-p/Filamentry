@@ -1,0 +1,341 @@
+"""What the events of a plate add up to, and the plate as it is now."""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
+
+from filamentry.imports.figures.by_date import ChangeHere, PlateHistory, ShapeSource, Version
+from filamentry.imports.figures.compare_objects import same_shape
+from filamentry.imports.figures.facts import (
+    FigureSet,
+    Filament,
+    Placement,
+    PlateFacts,
+    PlateObject,
+    with_filaments,
+)
+from filamentry.imports.figures.findings import Difference
+from filamentry.imports.figures.place import ChoiceReason, Place
+from filamentry.imports.figures.state import PlateNow, Verdict, state_of
+from filamentry.imports.figures.which_project import ProjectFile, ProjectReason
+
+# Which revision with which shape of every part on the plate. A project belongs to one of these.
+type Combination = frozenset[tuple[str, str, str]]
+
+
+@dataclass(frozen=True)
+class RevisionShape:
+    """One shape that a revision has, or had, and the files that hold it."""
+
+    shapes: tuple[PlateObject, ...]
+    files: frozenset[str]
+    source: ShapeSource
+
+    @property
+    def key(self) -> str:
+        return "|".join(sorted(one.shape or one.unread_in or "" for one in self.shapes))
+
+    def holds(self, entry: PlateObject, accepted: frozenset[str]) -> bool:
+        return any(same_shape(replace(one, accepted=accepted), entry) for one in self.shapes)
+
+    def is_another(self, entry: PlateObject, accepted: frozenset[str]) -> bool:
+        """Only said of shapes that were read; nobody knows it of the others."""
+        was_read = entry.shape is not None and all(one.shape is not None for one in self.shapes)
+
+        return was_read and not self.holds(entry, accepted)
+
+
+@dataclass(frozen=True)
+class RevisionShapes:
+    part: str
+    # The last one counts. An earlier one comes back when its file and all like it are gone.
+    known: tuple[RevisionShape, ...] = ()
+    accepted: frozenset[str] = frozenset()
+    # The file that gave the shape is gone, and there is no other.
+    is_file_gone: bool = False
+
+    @property
+    def current(self) -> RevisionShape | None:
+        return self.known[-1] if self.known else None
+
+
+@dataclass(frozen=True)
+class ProjectHere:
+    file: ProjectFile
+    reason: ProjectReason
+
+
+@dataclass(frozen=True)
+class ProjectQuestion:
+    """ "Which one is your project now?", open until it is answered or decided."""
+
+    combination: Combination
+    new: ProjectFile
+    is_whole_project: bool = False
+    is_same_project_again: bool = False
+
+
+@dataclass(frozen=True)
+class Changes:
+    """What the owner changed on the plate here. It lies on top of the project."""
+
+    filaments: tuple[Filament, ...] | None = None
+    settings: Mapping[str, str] = field(default_factory=dict)
+    copies: Mapping[str, int] = field(default_factory=dict)
+
+    @property
+    def is_empty(self) -> bool:
+        return self.filaments is None and not self.settings and not self.copies
+
+
+@dataclass(frozen=True)
+class SetState:
+    figures: FigureSet
+    place: Place = Place.BESIDE
+    chosen: int = 0
+    # Files with the same figures; the first one is that of the set.
+    more_files: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class OpenChoice:
+    """Which estimate counts, where the owner is asked. The default is in use already."""
+
+    there: str
+    new: str
+    reason: ChoiceReason
+
+
+@dataclass(frozen=True)
+class PlateState:
+    # The parts on the plate: which revision is in use, and how many copies.
+    contents: tuple[PlateObject, ...] = ()
+    revisions: Mapping[str, RevisionShapes] = field(default_factory=dict)
+    projects: Mapping[Combination, ProjectHere] = field(default_factory=dict)
+    questions: tuple[ProjectQuestion, ...] = ()
+    versions: tuple[Version, ...] = ()
+    changes: Changes = Changes()
+    change_log: tuple[ChangeHere, ...] = ()
+    sets: Mapping[str, SetState] = field(default_factory=dict)
+    choices: tuple[OpenChoice, ...] = ()
+    # What the last whole project replaced of the changes made here (B34.22).
+    replaced: tuple[Difference, ...] = ()
+
+    # --- The plate now ----------------------------------------------------------------------------
+
+    def contents_with(self, given_to: frozenset[str]) -> tuple[PlateObject, ...]:
+        """The parts, with these revisions in place of the ones in use."""
+        given_parts = {
+            shapes.part: revision
+            for revision, shapes in self.revisions.items()
+            if revision in given_to
+        }
+
+        return tuple(
+            replace(one, revision=given_parts.get(one.part or "", one.revision))
+            for one in self.contents
+        )
+
+    def combination(self, contents: tuple[PlateObject, ...]) -> Combination:
+        """What is linked to a part. Objects that nobody linked yet don't tell plates apart."""
+        return frozenset(
+            (one.part, one.revision, self._shape_key(one.revision))
+            for one in contents
+            if one.part and one.revision
+        )
+
+    def _shape_key(self, revision: str | None) -> str:
+        shapes = self.revisions.get(revision or "")
+
+        return shapes.current.key if shapes and shapes.current else ""
+
+    def project_of(self, contents: tuple[PlateObject, ...]) -> ProjectHere | None:
+        return self.projects.get(self.combination(contents))
+
+    @property
+    def project(self) -> ProjectHere | None:
+        return self.project_of(self.contents)
+
+    def now(self, given_to: frozenset[str] = frozenset()) -> PlateNow:
+        contents = self.contents_with(given_to)
+        here = self.project_of(contents)
+        of_project = here.file.facts if here else None
+
+        if of_project is not None:
+            base = replace(of_project, objects=self._objects_of_project(of_project, contents))
+        else:
+            base = PlateFacts(objects=self._objects_of_contents(contents) or None)
+
+        facts = self._with_changes(base)
+        materials = of_project.materials if of_project else frozenset[str]()
+
+        return PlateNow(
+            facts=facts,
+            history=PlateHistory(
+                versions=self.versions,
+                changes=self.change_log,
+                shape_sources={
+                    revision: shapes.current.source
+                    for revision, shapes in self.revisions.items()
+                    if shapes.current
+                },
+                project=of_project,
+            ),
+            other_material=bool(materials) and facts.materials != materials,
+        )
+
+    def _objects_of_project(
+        self, project: PlateFacts, contents: tuple[PlateObject, ...]
+    ) -> tuple[PlateObject, ...] | None:
+        if project.objects is None:
+            return self._objects_of_contents(contents) or None
+
+        return tuple(replace(one, accepted=self._accepted(one.revision)) for one in project.objects)
+
+    def _objects_of_contents(self, contents: tuple[PlateObject, ...]) -> tuple[PlateObject, ...]:
+        """Without a project only the shape and the copies are known."""
+        objects: list[PlateObject] = []
+
+        for one in contents:
+            shapes = self.revisions.get(one.revision or "")
+            current = shapes.current if shapes else None
+
+            if current is None:
+                objects.append(one)
+                continue
+
+            objects += [
+                replace(
+                    shape,
+                    placements=_copies_of(shape.placements, one.copies),
+                    part=one.part,
+                    revision=one.revision,
+                    accepted=self._accepted(one.revision),
+                )
+                for shape in current.shapes
+            ]
+
+        return tuple(objects)
+
+    def _accepted(self, revision: str | None) -> frozenset[str]:
+        shapes = self.revisions.get(revision or "")
+
+        if shapes is None or shapes.current is None:
+            return frozenset()
+
+        own = {one.shape for one in shapes.current.shapes if one.shape}
+
+        return shapes.accepted | own
+
+    def _with_changes(self, base: PlateFacts) -> PlateFacts:
+        """What the owner changed here lies on top of the project."""
+        changes = self.changes
+
+        if changes.is_empty:
+            return base
+
+        facts = base
+
+        if changes.filaments is not None:
+            facts = with_filaments(facts, changes.filaments)
+
+        if changes.settings:
+            facts = replace(facts, settings={**facts.settings, **changes.settings})
+
+        if changes.copies and facts.objects is not None:
+            objects = tuple(
+                replace(one, placements=_copies_of(one.placements, changes.copies[one.part]))
+                if one.part and one.part in changes.copies
+                else one
+                for one in facts.objects
+            )
+            facts = replace(facts, objects=objects)
+
+        is_as_before = replace(facts, content=base.content) == base
+
+        return base if is_as_before else replace(facts, content=None)
+
+    # --- The figures now --------------------------------------------------------------------------
+
+    @property
+    def revisions_in_use(self) -> frozenset[str]:
+        return frozenset(one.revision for one in self.contents if one.revision)
+
+    def waits_for_revision(self, figures: FigureSet) -> bool:
+        """ "For revision 2": given to a revision that isn't in use."""
+        return bool(figures.given_to) and not figures.given_to & self.revisions_in_use
+
+    def is_undecided(self, figures: FigureSet) -> bool:
+        contents = self.contents_with(figures.given_to)
+        combination = self.combination(contents)
+
+        return any(
+            question.new.file == figures.file and question.combination == combination
+            for question in self.questions
+        )
+
+    def verdict(self, set_id: str) -> Verdict:
+        entry = self.sets[set_id]
+
+        return state_of(
+            entry.figures, self.plate_for(entry), is_undecided=self.is_undecided(entry.figures)
+        )
+
+    def plate_for(self, entry: SetState) -> PlateNow:
+        """Figures that wait for a revision are compared with the plate that has it. Once they
+        were in use they are about this plate, and old when another revision comes back."""
+        waits = entry.place is Place.BESIDE and self.waits_for_revision(entry.figures)
+
+        return self.now(entry.figures.given_to if waits else frozenset())
+
+    @property
+    def verdicts(self) -> dict[str, Verdict]:
+        return {set_id: self.verdict(set_id) for set_id in self.sets}
+
+    def in_use(self, filaments: tuple[Filament, ...] | None = None) -> SetState | None:
+        """The set in use for the plate's own filament, or for another one."""
+        return next(
+            (
+                one
+                for one in self.sets.values()
+                if one.place is Place.IN_USE and self.filament_key(one.figures) == key_of(filaments)
+            ),
+            None,
+        )
+
+    def filament_key(self, figures: FigureSet) -> tuple[tuple[str, str], ...] | None:
+        """None: the plate's own, also for figures of the filament that it has by now."""
+        chosen = key_of(figures.for_filaments)
+
+        return None if chosen is not None and chosen == self._own_filaments() else chosen
+
+    def _own_filaments(self) -> tuple[tuple[str, str], ...]:
+        used = [one for one in self.now().facts.filaments or () if one.is_used]
+
+        return key_of(tuple(Filament(one.material, one.colour) for one in used)) or ()
+
+
+def key_of(filaments: tuple[Filament, ...] | None) -> tuple[tuple[str, str], ...] | None:
+    return None if filaments is None else tuple(sorted(one.key for one in filaments))
+
+
+def as_contents(objects: Sequence[PlateObject]) -> tuple[PlateObject, ...]:
+    """One entry per part and revision. How the copies lie is for the project to say."""
+    copies: dict[tuple[str | None, str | None], int] = {}
+
+    for one in objects:
+        key = (one.part, one.revision)
+        copies[key] = copies.get(key, 0) + one.copies
+
+    return tuple(
+        PlateObject((Placement(number),), part=part, revision=revision)
+        for (part, revision), number in copies.items()
+        if part and revision
+    )
+
+
+def _copies_of(placements: tuple[Placement, ...], copies: int) -> tuple[Placement, ...]:
+    """Another number of copies, lying like the first one."""
+    if sum(one.copies for one in placements) == copies or not placements:
+        return placements
+
+    return (replace(placements[0], copies=copies),)
