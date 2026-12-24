@@ -7,16 +7,19 @@ moments are those of the design, on the day before today, so that no weighing is
 Filament page before the planner can make reservations.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
 
+import pytest
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
+from filamentry.core.settings import get_settings
 from filamentry.core.signals import Provenance, SignalState
 from filamentry.printer import completion, filament_use
 from filamentry.printer.contracts import (
@@ -134,6 +137,10 @@ class Scene:
             ),
         )
 
+    def amounts(self, *names: str) -> list[tuple[object, object]]:
+        """What is on each spool, and what new plates can get."""
+        return [(self.free(name).net_g, self.free(name).new_plates_g) for name in names]
+
     def free(self, spool: str) -> FreeFilament:
         spool_id = self.spools[spool]
 
@@ -211,7 +218,7 @@ class Scene:
             str(uuid4()),
         )
 
-    def report_slots(self, *slots: dict[str, object], seen: datetime | None = None) -> None:
+    def report_slots(self, *slots: Mapping[str, object], seen: datetime | None = None) -> None:
         """What the printer says about its slots, ``{"channel": 1, "colour_name": "Black"}``."""
         self.printer.signals = {
             **self.printer.signals,
@@ -274,6 +281,16 @@ def enclosure_scene(session: Session, *, is_demo: bool = False) -> Scene:
     scene.load(3, None)
 
     return scene
+
+
+def follow(monkeypatch: pytest.MonkeyPatch, *, is_demo: bool = False) -> None:
+    """Makes the printer of the scene the one that the app follows."""
+    if is_demo:
+        monkeypatch.setenv("FILAMENTRY_REPLAY_URL", "http://replay.internal.test:8793")
+    else:
+        monkeypatch.setenv("FILAMENTRY_CC2_ENABLED", "true")
+
+    get_settings.cache_clear()
 
 
 if __name__ == "__main__":

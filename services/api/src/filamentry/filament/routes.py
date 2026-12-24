@@ -1,0 +1,267 @@
+"""HTTP routes of the Filament pages. Thin: validation and calls to the service.
+
+Adding, editing, the empty weight, throwing away and deleting are below ``/spools``. The fixed paths
+come before ``/spools/{spool_id}``.
+"""
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Query
+
+from filamentry.auth.dependencies import OwnerDep
+from filamentry.core.database import SessionDep
+from filamentry.core.idempotency import IdempotencyKey, run_once
+from filamentry.core.pagination import Limit, Offset, Page
+from filamentry.core.text import StorableText
+from filamentry.filament import service
+from filamentry.filament.schemas_actions import (
+    LabelsPrinted,
+    SpoolsRequest,
+    UndoRequest,
+    UndoResult,
+    UseAgainRequest,
+    UseAgainResult,
+    UsedUpResult,
+)
+from filamentry.filament.schemas_list import FilamentList, ListView
+from filamentry.filament.schemas_slots import (
+    ColourAnswerRequest,
+    FilamentSlots,
+    LateSwapRequest,
+    LateSwapResult,
+    SlotChanged,
+    SlotChangeRequest,
+    SlotPreview,
+)
+from filamentry.filament.schemas_spool import HistoryLineOut, NewSpoolStart, SpoolPage
+from filamentry.filament.schemas_weighing import (
+    SpoolToWeigh,
+    WeighPreview,
+    WeighRequest,
+    WeighResult,
+)
+from filamentry.spools import service as spools
+
+router = APIRouter(prefix="/filament", tags=["filament"])
+
+Text = Annotated[StorableText | None, Query(max_length=60)]
+
+
+# --- The page -------------------------------------------------------------------------------------
+
+
+@router.get("")
+def list_filament(session: SessionDep, view: Annotated[ListView, Query()]) -> FilamentList:
+    """Every spool that matches, with the counts of the filters and what is in the way."""
+    return service.list_filament(session, view)
+
+
+@router.get("/new-spool")
+def get_new_spool(
+    session: SessionDep, colour: Text = None, material: Text = None, brand: Text = None
+) -> NewSpoolStart:
+    """What the form for a new spool starts with."""
+    return service.new_spool_start(session, colour=colour, material=material, brand=brand)
+
+
+@router.post("/used-up")
+def mark_used_up(
+    session: SessionDep, actor: OwnerDep, key: IdempotencyKey, request: SpoolsRequest
+) -> UsedUpResult:
+    """All of these spools, or none."""
+    return run_once(
+        session,
+        scope="filament.used_up",
+        key=key,
+        request=request,
+        result_type=UsedUpResult,
+        operation=lambda: service.mark_used_up(session, actor, request.spool_ids),
+    )
+
+
+@router.post("/labels/printed")
+def mark_labels_printed(
+    session: SessionDep, key: IdempotencyKey, request: SpoolsRequest
+) -> LabelsPrinted:
+    """The print window opened with these labels."""
+
+    def mark() -> LabelsPrinted:
+        spools.mark_labels_printed(session, request.spool_ids)
+
+        return LabelsPrinted(spool_ids=request.spool_ids)
+
+    return run_once(
+        session,
+        scope="filament.labels_printed",
+        key=key,
+        request=request,
+        result_type=LabelsPrinted,
+        operation=mark,
+    )
+
+
+# --- Slots ----------------------------------------------------------------------------------------
+
+
+@router.get("/slots")
+def get_slots(session: SessionDep) -> FilamentSlots:
+    """What is in the printer that is followed. Without one there is only the spool holder."""
+    return service.filament_slots(session)
+
+
+@router.post("/slots/preview")
+def preview_slot_change(session: SessionDep, request: SlotChangeRequest) -> SlotPreview:
+    """Which prints get another or a second spool. Stores nothing."""
+    return service.preview_slot_change(session, request)
+
+
+@router.put("/slots")
+def change_slot(
+    session: SessionDep, actor: OwnerDep, key: IdempotencyKey, request: SlotChangeRequest
+) -> SlotChanged:
+    return run_once(
+        session,
+        scope="filament.change_slot",
+        key=key,
+        request=request,
+        result_type=SlotChanged,
+        operation=lambda: service.change_slot(session, actor, request),
+    )
+
+
+@router.post("/slots/late-swap")
+def move_late_swap(
+    session: SessionDep, actor: OwnerDep, key: IdempotencyKey, request: LateSwapRequest
+) -> LateSwapResult:
+    """Moves the grams of confirmed prints to the spool that was in the slot after all."""
+    return run_once(
+        session,
+        scope="filament.late_swap",
+        key=key,
+        request=request,
+        result_type=LateSwapResult,
+        operation=lambda: service.move_late_swap(session, actor, request, key),
+    )
+
+
+@router.put("/slots/colour-answer")
+def answer_slot_colour(
+    session: SessionDep, actor: OwnerDep, key: IdempotencyKey, request: ColourAnswerRequest
+) -> FilamentSlots:
+    """The spool is right, although the printer reports another colour there."""
+
+    def keep() -> FilamentSlots:
+        service.keep_spool_in_slot(session, actor, request)
+
+        return service.filament_slots(session)
+
+    return run_once(
+        session,
+        scope="filament.slot_colour",
+        key=key,
+        request=request,
+        result_type=FilamentSlots,
+        operation=keep,
+    )
+
+
+# --- Weighing -------------------------------------------------------------------------------------
+
+
+@router.get("/weigh/next")
+def get_spool_to_weigh(
+    session: SessionDep,
+    weighed: Annotated[list[UUID] | None, Query(alias="not", max_length=500)] = None,
+) -> SpoolToWeigh:
+    """The spool to suggest. With ``not``, the spools weighed since the drawer opened, the one for
+    "Save and weigh next"."""
+    return service.spool_to_weigh(session, weighed=weighed or (), is_next=weighed is not None)
+
+
+@router.post("/spools/{spool_id}/weigh-ins/preview")
+def preview_weigh_in(session: SessionDep, spool_id: UUID, request: WeighRequest) -> WeighPreview:
+    """What saving would do, and the question that comes with it. Stores nothing."""
+    return service.preview_weighing(session, spool_id, request)
+
+
+@router.post("/spools/{spool_id}/weigh-ins", status_code=201)
+def add_weigh_in(
+    session: SessionDep,
+    actor: OwnerDep,
+    key: IdempotencyKey,
+    spool_id: UUID,
+    request: WeighRequest,
+) -> WeighResult:
+    """409 ``question_changed`` with a new preview when another question applies by now."""
+    return run_once(
+        session,
+        scope=f"filament.weigh:{spool_id}",
+        key=key,
+        request=request,
+        result_type=WeighResult,
+        operation=lambda: service.save_weighing(session, actor, spool_id, request, key),
+    )
+
+
+# --- One spool ------------------------------------------------------------------------------------
+
+
+@router.get("/spools/{spool_id}")
+def get_spool_page(session: SessionDep, spool_id: UUID) -> SpoolPage:
+    """The figures of one spool. Its description is at ``GET /spools/{spool_id}``."""
+    return service.spool_page(session, spool_id)
+
+
+@router.get("/spools/{spool_id}/history")
+def list_spool_history(
+    session: SessionDep, spool_id: UUID, limit: Limit = 24, offset: Offset = 0
+) -> Page[HistoryLineOut]:
+    """What went on and off, newest first."""
+    return service.spool_history(session, spool_id, limit=limit, offset=offset)
+
+
+@router.post("/spools/{spool_id}/use-again")
+def use_spool_again(
+    session: SessionDep,
+    actor: OwnerDep,
+    key: IdempotencyKey,
+    spool_id: UUID,
+    request: UseAgainRequest,
+) -> UseAgainResult:
+    return run_once(
+        session,
+        scope=f"filament.use_again:{spool_id}",
+        key=key,
+        request=request,
+        result_type=UseAgainResult,
+        operation=lambda: service.use_again(session, actor, spool_id, request.new_label),
+    )
+
+
+# --- Undo -----------------------------------------------------------------------------------------
+
+
+@router.post("/undo/{event_id}/preview")
+def preview_undo(session: SessionDep, event_id: UUID, request: UndoRequest) -> UndoResult:
+    """The amounts before and after, or the refusal. Stores nothing."""
+    return service.preview_undo(session, [event_id, *request.also])
+
+
+@router.post("/undo/{event_id}")
+def undo_entry(
+    session: SessionDep,
+    actor: OwnerDep,
+    key: IdempotencyKey,
+    event_id: UUID,
+    request: UndoRequest,
+) -> UndoResult:
+    """Undoes an entry about filament, together with the others of the same step."""
+    return run_once(
+        session,
+        scope=f"filament.undo:{event_id}",
+        key=key,
+        request=request,
+        result_type=UndoResult,
+        operation=lambda: service.undo(session, actor, [event_id, *request.also]),
+    )
