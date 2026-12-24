@@ -1,0 +1,319 @@
+"""How each kind of entry of this module is taken back, and done again.
+
+Every function handles both directions: ``UndoStep.is_undo`` says which one.
+"""
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from filamentry.activity.contracts import OWNER, ActivityEntry
+from filamentry.core.clock import utc_now
+from filamentry.spools.administration import EntryKind
+from filamentry.spools.attempts import active_lines, lock_attempt
+from filamentry.spools.catalogue import save_with_unique_label
+from filamentry.spools.contracts import (
+    SETTLEMENT_NUMBER_FACT,
+    AttemptTimes,
+    Settlement,
+    UsageLine,
+)
+from filamentry.spools.models import (
+    LedgerEntry,
+    SettlementLine,
+    SettlementRow,
+    SlotColour,
+    SlotInterval,
+    Spool,
+    Tare,
+    WeighIn,
+)
+from filamentry.spools.settlements import as_usage, settle_now
+from filamentry.spools.stock import mark_stock_changed, refuse_retired
+from filamentry.spools.used_up import TakenOut, take_out_of_use
+
+
+@dataclass(frozen=True)
+class UndoStep:
+    """One undo. ``original`` is the entry that everything started from, ``is_undo`` False puts
+    back what an earlier undo took away. ``demo_now`` is the clock of the recorded demo."""
+
+    original: ActivityEntry
+    is_undo: bool
+    demo_now: datetime | None = None
+
+    @property
+    def facts(self) -> Mapping[str, Any]:
+        return self.original.facts
+
+
+def _weigh_in(session: Session, step: UndoStep) -> None:
+    """Also the empty weight that was saved with it."""
+    reading = session.get_one(WeighIn, UUID(step.facts["weigh_in_id"]))
+    reading.undone_at = utc_now() if step.is_undo else None
+
+    if (tare_id := step.facts.get("tare_id")) is None:
+        return
+
+    tare = session.get_one(Tare, UUID(tare_id))
+    tare.undone_at = reading.undone_at
+    waiting = session.scalars(
+        select(WeighIn).where(
+            WeighIn.id.in_([UUID(one) for one in step.facts.get("weighings_that_waited", [])])
+        )
+    )
+
+    for other in waiting:
+        other.tare = None if step.is_undo else tare
+
+
+def _adjustment(session: Session, step: UndoStep) -> None:
+    """A corrected amount is a weigh-in. What was thrown away or added gets an entry against it."""
+    if step.facts.get("kind") == EntryKind.CORRECTION:
+        _weigh_in(session, step)
+        return
+
+    last = session.get_one(LedgerEntry, UUID(step.facts["ledger_entry_id"]))
+
+    # Undone and put back before: every step stands against the one before it.
+    while (
+        reversal := session.scalar(select(LedgerEntry).where(LedgerEntry.reverses_id == last.id))
+    ) is not None:
+        last = reversal
+
+    session.add(
+        LedgerEntry(
+            spool_id=last.spool_id,
+            kind=last.kind,
+            grams=-last.grams,
+            occurred_at=last.occurred_at,
+            provenance=last.provenance,
+            reverses_id=last.id,
+        )
+    )
+
+
+def _tare(session: Session, step: UndoStep) -> None:
+    corrected = session.get_one(Tare, UUID(step.facts["tare_id"]))
+    corrected.undone_at = utc_now() if step.is_undo else None
+
+    for reading_id, tare_id in step.facts["tares_before"].items():
+        reading = session.get_one(WeighIn, UUID(reading_id))
+        earlier = None if tare_id is None else session.get_one(Tare, UUID(tare_id))
+        reading.tare = earlier if step.is_undo else corrected
+
+
+def _description(session: Session, step: UndoStep) -> None:
+    assert step.original.target_id is not None  # noqa: S101 - it is about a spool
+    spool = session.get_one(Spool, step.original.target_id)
+
+    for name, value in step.original.changes.items():
+        wanted = value["from" if step.is_undo else "to"]
+        is_number = name in ("price", "bought_net_g") and wanted is not None
+        setattr(spool, name, Decimal(wanted) if is_number else wanted)
+
+    save_with_unique_label(session, spool)
+    mark_stock_changed(session, [spool.id])
+
+
+def _used_up(session: Session, step: UndoStep) -> TakenOut | None:
+    spools = [session.get_one(Spool, UUID(spool_id)) for spool_id in step.facts["spool_ids"]]
+
+    # A lot can have happened since the undo, so this is the same as marking them again.
+    if not step.is_undo:
+        return take_out_of_use(session, spools, step.demo_now)
+
+    for spool in spools:
+        spool.retired_at = None
+        save_with_unique_label(session, spool)
+
+    # Only into a slot that is still empty.
+    _slot_rows(session, step, only_if_free=True)
+    mark_stock_changed(session, [spool.id for spool in spools])
+
+    return None
+
+
+def _in_use_again(session: Session, step: UndoStep) -> TakenOut | None:
+    spool = session.get_one(Spool, UUID(step.facts["spool_ids"][0]))
+    taken_out = None
+
+    if step.is_undo:
+        taken_out = take_out_of_use(session, [spool], step.demo_now)
+    else:
+        spool.retired_at = None
+
+    if (label := step.original.changes.get("label")) is not None:
+        spool.label = label["from" if step.is_undo else "to"]
+
+    save_with_unique_label(session, spool)
+    mark_stock_changed(session, [spool.id])
+
+    return taken_out
+
+
+def _slot_change(session: Session, step: UndoStep) -> None:
+    _slot_rows(session, step, only_if_free=False)
+
+
+def _slot_rows(session: Session, step: UndoStep, *, only_if_free: bool) -> None:
+    """Gives every row that the change ended or voided its old end back, or does it again.
+
+    A spool that was used up since is in no slot: an undo leaves what it was in unknown, and
+    putting it back there is refused.
+    """
+    now = utc_now()
+    added_id = step.facts.get("interval_id")
+    added = None if added_id is None else session.get_one(SlotInterval, UUID(added_id))
+
+    if (
+        not step.is_undo
+        and added is not None
+        and _would_hold_used_up(session, added, added.loaded_until)
+    ):
+        refuse_retired(session.get_one(Spool, added.spool_id))
+
+    # First what must go, so that two rows of one slot never overlap.
+    if step.is_undo and added is not None:
+        added.voided_at = now
+
+    session.flush()
+
+    for row_id, ended in step.facts["ended_intervals"].items():
+        row = session.get_one(SlotInterval, UUID(row_id))
+
+        if not step.is_undo:
+            row.loaded_until = datetime.fromisoformat(ended["ended_at"])
+        elif not only_if_free or _is_free_since(session, row):
+            until = None if ended["until"] is None else datetime.fromisoformat(ended["until"])
+
+            if not _would_hold_used_up(session, row, until):
+                row.loaded_until = until
+
+    for row_id in step.facts["voided_intervals"]:
+        row = session.get_one(SlotInterval, UUID(row_id))
+
+        if not step.is_undo:
+            row.voided_at = now
+        elif not _would_hold_used_up(session, row, row.loaded_until):
+            row.voided_at = None
+
+    session.flush()
+
+    if not step.is_undo and added is not None:
+        added.voided_at = None
+
+
+def _would_hold_used_up(session: Session, row: SlotInterval, until: datetime | None) -> bool:
+    """Whether a used up spool would be in the slot now, if the row lasted until then."""
+    if until is not None or row.spool_id is None:
+        return False
+
+    return session.get_one(Spool, row.spool_id).retired_at is not None
+
+
+def _is_free_since(session: Session, row: SlotInterval) -> bool:
+    """Whether nobody said anything else about this slot, or this spool, after it."""
+    later = select(SlotInterval.id).where(
+        SlotInterval.voided_at.is_(None),
+        SlotInterval.id != row.id,
+        SlotInterval.loaded_from >= row.loaded_until,
+        (
+            (SlotInterval.printer_id == row.printer_id)
+            & (SlotInterval.slot_kind == row.slot_kind)
+            & SlotInterval.channel.is_not_distinct_from(row.channel)
+        )
+        | (SlotInterval.spool_id == row.spool_id),
+    )
+
+    return session.scalar(later.limit(1)) is None
+
+
+def _slot_colour(session: Session, step: UndoStep) -> None:
+    printer_id = step.original.target_id
+    row = session.get(SlotColour, (printer_id, step.facts["place"]))
+    colour = step.original.changes["reported_colour"]["to"]
+
+    if step.is_undo:
+        if row is not None and row.reported_colour == colour:
+            session.delete(row)
+    elif row is None:
+        session.add(
+            SlotColour(
+                printer_id=printer_id,
+                place=step.facts["place"],
+                spool_id=UUID(step.facts["spool_id"]),
+                reported_colour=colour,
+            )
+        )
+
+
+def _moved_usage(session: Session, step: UndoStep) -> None:
+    """Books the lines from before the move again, or those from after it."""
+    assert step.original.target_id is not None  # noqa: S101 - it is about a print
+    attempt = lock_attempt(session, step.original.target_id)
+    number = step.facts[SETTLEMENT_NUMBER_FACT] - (1 if step.is_undo else 0)
+    lines = _lines_at(session, attempt.attempt_id, number)
+
+    if set(lines) == {as_usage(line) for line in active_lines(session, attempt.attempt_id)}:
+        return
+
+    settle_now(
+        session,
+        # Not recorded: the entry of the undo says who.
+        OWNER,
+        Settlement(
+            attempt_id=attempt.attempt_id,
+            planned_run_id=None,
+            times=AttemptTimes(attempt.started_at, attempt.ended_after, attempt.effective_at),
+            lines=lines,
+            request_key="",
+            corrects=attempt.settlement_number,
+            simulated=attempt.simulated,
+            record_event=False,
+        ),
+    )
+
+
+def _lines_at(session: Session, attempt_id: UUID, number: int) -> tuple[UsageLine, ...]:
+    """The lines that counted after this settlement."""
+    numbers = {
+        row.id: row.number
+        for row in session.scalars(
+            select(SettlementRow).where(SettlementRow.attempt_id == attempt_id)
+        )
+    }
+    lines = session.scalars(
+        select(SettlementLine)
+        .where(SettlementLine.attempt_id == attempt_id)
+        .order_by(SettlementLine.id)
+    )
+
+    return tuple(
+        as_usage(line)
+        for line in lines
+        if numbers[line.settlement_id] <= number
+        and (line.superseded_by_id is None or numbers[line.superseded_by_id] > number)
+    )
+
+
+# Those that mark spools as used up again return the slots that these leave.
+TAKE_BACK: Mapping[str, Callable[[Session, UndoStep], TakenOut | None]] = {
+    "spool.weighed": _weigh_in,
+    "spool.amount_estimated": _weigh_in,
+    "ledger.adjusted": _adjustment,
+    "spool.tare_corrected": _tare,
+    "spool.updated": _description,
+    "spool.retired": _used_up,
+    "spool.restored": _in_use_again,
+    "slot.assigned": _slot_change,
+    "slot.cleared": _slot_change,
+    "slot.kept": _slot_colour,
+    "ledger.corrected": _moved_usage,
+}

@@ -21,6 +21,11 @@ CORRECTED_SINCE = "corrected"
 # --- The values that entries change, and that an undo needs unchanged ----------------------------
 
 
+def exists(spool_id: UUID) -> str:
+    """Ends when the spool is deleted for good."""
+    return f"spool.exists:{spool_id}"
+
+
 def anchor(spool_id: UUID) -> str:
     """The last absolute amount of the spool."""
     return f"spool.anchor:{spool_id}"
@@ -73,7 +78,7 @@ def entry_of_reading(session: Session, reading: WeighIn) -> ActivityEntry | None
     return _entry_with(
         session,
         reading.spool_id,
-        ("spool.weighed", "spool.amount_estimated"),
+        ("spool.weighed", "spool.amount_estimated", "ledger.adjusted"),
         "weigh_in_id",
         str(reading.id),
     )
@@ -83,7 +88,7 @@ def entry_of_settlement(session: Session, attempt_id: UUID, number: int) -> Acti
     return _entry_with(
         session,
         attempt_id,
-        ("ledger.consumed", "ledger.corrected", "ledger.simulated", "ledger.consumed_together"),
+        ("ledger.consumed", "ledger.corrected", "ledger.consumed_together"),
         SETTLEMENT_NUMBER_FACT,
         number,
     )

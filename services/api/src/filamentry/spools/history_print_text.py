@@ -50,9 +50,8 @@ class SettledPrint:
     left_after: Mapping[UUID, Decimal | None]
     # Reservations that ended on spools the print did not use after all.
     released: Sequence[HeldFilament]
-    # Reservations that stay, or came back, because it is unknown what the print used.
+    # Reservations that stay, because it is unknown what the print used.
     kept: Sequence[HeldFilament]
-    reopened: Sequence[HeldFilament]
 
     @property
     def called(self) -> Wording | LinkedItem:
@@ -63,15 +62,12 @@ class SettledPrint:
 
 
 def print_settled(actor: Actor, settled: SettledPrint) -> Words:
-    reserved = [
-        reserved_while_unknown(settled.kept),
-        reserved_while_unknown(settled.reopened, again=True),
-    ]
+    reserved = reserved_while_unknown(settled.kept)
 
     if settled.used_before is None:
         return Words(
             sentence=t"Saved the result of {settled.called}",
-            detail=joined([settled.also.result, t"{_used(settled.used_after)} used.", *reserved]),
+            detail=joined([settled.also.result, t"{_used(settled.used_after)} used.", reserved]),
             items=_print_items(actor, settled, t"saved the result of {settled.called}"),
         )
 
@@ -95,7 +91,7 @@ def print_settled(actor: Actor, settled: SettledPrint) -> Words:
             [
                 settled.also.result,
                 *_usage_change(settled, settled.used_before),
-                *reserved,
+                reserved,
             ]
         ),
         items=_print_items(actor, settled, t"corrected {corrected}"),
@@ -217,9 +213,6 @@ def _print_items(actor: Actor, settled: SettledPrint, own: Wording) -> tuple[Lin
     used = {line.spool.id: line.spool for line in lines if line.spool is not None}
     released = [held for held in settled.released if held.spool.id not in used]
     kept = [held for held in not_in(settled.kept, released) if held.spool.id not in used]
-    reopened = [
-        held for held in not_in(settled.reopened, [*released, *kept]) if held.spool.id not in used
-    ]
     own_sentence = t"{who(actor)} {own}"
 
     return (
@@ -230,7 +223,6 @@ def _print_items(actor: Actor, settled: SettledPrint, own: Wording) -> tuple[Lin
         ),
         *held_items(released, "Not used. Its {} is free again", own_sentence),
         *held_items(kept, "Its {} stays reserved", own_sentence),
-        *held_items(reopened, "Its {} is reserved again", own_sentence),
         *settled.also.items,
     )
 

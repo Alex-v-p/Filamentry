@@ -4,6 +4,7 @@ import atexit
 
 from filamentry.core.jobs import JobRegistry, LoopTask
 from filamentry.printer.config import get_printer_settings
+from filamentry.printer.filament_use import report_every_minute
 from filamentry.printer.observer import Observation
 
 
@@ -20,3 +21,5 @@ def register(registry: JobRegistry) -> None:
             run=observation.run,
         )
     )
+    # An estimate can become old while a print waits, and nothing else would tell its spool.
+    registry.loop(LoopTask(name="printer-filament-use", interval_s=60, run=report_every_minute))

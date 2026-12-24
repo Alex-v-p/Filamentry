@@ -19,50 +19,56 @@ from filamentry.spools.administration import (
     EntryKind,
     LedgerStep,
     NewAdjustment,
+    NewReading,
     SpoolReservation,
 )
-from filamentry.spools.balance import is_already_weighed, is_contained
-from filamentry.spools.contracts import AmountState, ReservationState
+from filamentry.spools.books import SpoolBook, counts, load_book
+from filamentry.spools.contracts import ReservationState
+from filamentry.spools.free_filament_order import Order
 from filamentry.spools.inputs import exact_grams, grams_change, grams_text, past_instant
-from filamentry.spools.models import LedgerEntry, SettlementLine, SettlementRow, WeighIn
-from filamentry.spools.stock import (
-    SpoolBook,
-    load_book,
-    lock_spool,
-    mark_stock_changed,
-    refuse_retired,
+from filamentry.spools.measuring import entry_order
+from filamentry.spools.models import (
+    AttemptUsage,
+    LedgerEntry,
+    SettlementLine,
+    SettlementRow,
+    Spool,
+    WeighIn,
 )
+from filamentry.spools.stock import lock_spool, mark_stock_changed, refuse_retired
+from filamentry.spools.weighing import checked_note, record_reading
 
 # --- Changes by hand ----------------------------------------------------------------------------
 
 
 def adjust_spool(session: Session, actor: Actor, spool_id: UUID, new: NewAdjustment) -> UUID:
-    """A receipt, a disposal or a manual correction, always with a reason.
+    """Filament added or thrown away, or "the number was wrong", with an optional note.
 
-    Unlike the usage of a real print, a change by hand cannot take more than is left.
+    Unlike the usage of a real print, a change by hand cannot take more than is left. Returns the
+    ledger entry, or the weigh-in of a corrected amount.
     """
+    if new.kind is EntryKind.CORRECTION:
+        return _correct_amount(session, actor, spool_id, new)
+
     change_g = _signed_change(new)
-    reason = new.reason.strip()
-
-    if not reason:
-        raise InvalidInputError("Give a reason, so the change makes sense later.")
-
+    note = checked_note(new.reason)
     spool = lock_spool(session, spool_id)
     refuse_retired(spool)
     before = load_book(session, spool_id)
+    left_g = before.free.net_g
 
-    if before.balance.net_g is None:
-        raise ConflictError(
-            f"Nobody knows how much is left on {spool.label}. Weigh it first.",
-            code="amount_unknown",
-        )
+    if left_g is None:
+        raise _amount_unknown(spool)
 
-    occurred_at = past_instant(new.occurred_at, utc_now())
-    counts = not is_contained(occurred_at, before.reading)
+    if new.place_at is not None and not spool.simulated:
+        raise InvalidInputError("Only a sample spool goes by the clock of the recording.")
 
-    if counts and change_g < 0 and before.balance.net_g + change_g < 0:
+    occurred_at = new.place_at or past_instant(new.occurred_at, utc_now())
+    counts = before.reading is None or occurred_at > before.reading.place_at
+
+    if counts and change_g < 0 and left_g + change_g < 0:
         raise InvalidInputError(
-            f"That is more than the {grams_text(before.balance.net_g)} left on {spool.label}.",
+            f"That is more than the {grams_text(max(left_g, Decimal(0)))} left on {spool.label}.",
             code="more_than_left",
         )
 
@@ -72,7 +78,7 @@ def adjust_spool(session: Session, actor: Actor, spool_id: UUID, new: NewAdjustm
         grams=change_g,
         occurred_at=occurred_at,
         provenance=Provenance.MANUAL,
-        reason=reason,
+        reason=note,
     )
     session.add(entry)
     mark_stock_changed(session, [spool_id])
@@ -81,6 +87,36 @@ def adjust_spool(session: Session, actor: Actor, spool_id: UUID, new: NewAdjustm
     _record_adjustment(session, actor, before, after, entry, counts=counts)
 
     return entry.id
+
+
+def _correct_amount(session: Session, actor: Actor, spool_id: UUID, new: NewAdjustment) -> UUID:
+    """A typed amount in place of the present one, so it counts from its own time on."""
+    spool = lock_spool(session, spool_id)
+
+    if load_book(session, spool_id).free.net_g is None:
+        raise _amount_unknown(spool)
+
+    result = record_reading(
+        session,
+        actor,
+        spool_id,
+        NewReading(
+            rough_net_g=new.grams,
+            measured_at=new.occurred_at,
+            place_at=new.place_at,
+            corrects_amount=True,
+            note=new.reason,
+        ),
+    )
+    assert result.weigh_in_id is not None  # noqa: S101 - it was saved
+
+    return result.weigh_in_id
+
+
+def _amount_unknown(spool: Spool) -> ConflictError:
+    return ConflictError(
+        f"Nobody knows how much is left on {spool.label}. Weigh it first.", code="amount_unknown"
+    )
 
 
 def _record_adjustment(
@@ -94,34 +130,21 @@ def _record_adjustment(
 ) -> None:
     spool = after.spool
     kind = EntryKind(entry.kind)
-    assert before.balance.net_g is not None  # noqa: S101 - an unknown amount was refused
-    assert after.balance.net_g is not None  # noqa: S101 - a change by hand never makes it unknown
+    assert before.free.net_g is not None  # noqa: S101 - an unknown amount was refused
+    assert after.free.net_g is not None  # noqa: S101 - a change by hand never makes it unknown
     words = history_text.amount_adjusted(
         actor,
         spool,
         history_text.AdjustedAmount(
             kind=kind,
             grams=entry.grams,
-            before_g=before.balance.net_g,
-            after_g=after.balance.net_g,
+            before_g=before.free.net_g,
+            after_g=after.free.net_g,
             counts=counts,
             note=entry.reason or "",
             occurred_at=entry.occurred_at,
         ),
     )
-
-    undo = history.while_unchanged()
-    ends_undo: dict[str, str] = {}
-    corrected = None
-
-    # Only a corrected amount says what is really left. Filament thrown away or added can still be
-    # taken back after a newer weighing.
-    if kind is EntryKind.CORRECTION and counts:
-        anchor = history.anchor(spool.id)
-        undo = history.while_unchanged(anchor)
-        ends_undo = {anchor: history.CORRECTED_SINCE}
-        assert before.reading is not None  # noqa: S101 - the amount is known
-        corrected = history.entry_of_reading(session, before.reading)
 
     activity.record(
         session,
@@ -134,11 +157,10 @@ def _record_adjustment(
             sentence=words.sentence,
             detail=words.detail,
             items=words.items,
-            changes={"net_g": grams_change(before.balance.net_g, after.balance.net_g)},
+            changes={"net_g": grams_change(before.free.net_g, after.free.net_g)},
             facts={"kind": kind.value, "ledger_entry_id": str(entry.id)},
-            corrects_event_id=corrected.id if corrected else None,
-            undo=undo,
-            ends_undo=ends_undo,
+            # Filament thrown away or added can still be taken back after a newer weighing.
+            undo=history.while_unchanged(history.exists(spool.id)),
         ),
     )
 
@@ -148,7 +170,7 @@ def _signed_change(new: NewAdjustment) -> Decimal:
 
     if new.kind is EntryKind.USAGE:
         raise InvalidInputError("The usage of a print is confirmed with the print.")
-    if grams == 0 or (grams < 0 and new.kind is not EntryKind.CORRECTION):
+    if grams <= 0:
         raise InvalidInputError("The amount must be more than 0 g.")
 
     return -grams if new.kind is EntryKind.DISPOSAL else grams
@@ -175,9 +197,9 @@ def explain_balance(session: Session, spool_id: UUID) -> BalanceExplanation:
 
     return BalanceExplanation(
         spool_id=spool_id,
-        net_g=book.balance.net_g,
-        reserved_g=book.balance.reserved_g,
-        available_g=book.balance.available_g,
+        net_g=book.free.net_g,
+        reserved_g=book.free.reserved_g,
+        available_g=book.free.new_plates_g,
         anchor=None if anchor_at is None else steps[anchor_at],
         counted=tuple(counted),
         contained=tuple(contained),
@@ -204,7 +226,11 @@ def _reservations(book: SpoolBook) -> Iterable[SpoolReservation]:
             reserved_g=hold.reserved_g,
             estimate_g=hold.estimate_g,
             state=ReservationState(hold.state),
-            already_weighed=is_already_weighed(hold, book.reading),
+            already_weighed=not any(
+                known.counts
+                for known in book.free.holds
+                if (known.planned_run_id, known.channel) == (hold.planned_run_id, hold.channel)
+            ),
         )
 
 
@@ -215,40 +241,50 @@ def _ledger_steps(session: Session, book: SpoolBook) -> list[LedgerStep]:
     depends on everything before it.
     """
     spool_id = book.spool.id
-    readings = session.scalars(select(WeighIn).where(WeighIn.spool_id == spool_id)).all()
+    readings = session.scalars(select(WeighIn).where(WeighIn.spool_id == spool_id, counts())).all()
     entries = session.execute(
-        select(LedgerEntry, SettlementRow)
+        select(LedgerEntry, SettlementRow, AttemptUsage)
         .outerjoin(SettlementLine, SettlementLine.id == LedgerEntry.settlement_line_id)
         .outerjoin(SettlementRow, SettlementRow.id == SettlementLine.settlement_id)
+        .outerjoin(AttemptUsage, AttemptUsage.attempt_id == SettlementLine.attempt_id)
         .where(LedgerEntry.spool_id == spool_id)
     ).all()
 
     # At the same instant an entry comes before the reading, because the reading contains it.
     ordered: list[tuple[tuple[datetime, bool, UUID], WeighIn | LedgerEntry]] = [
-        *(((row.measured_at, True, row.id), row) for row in readings),
-        *(((entry.occurred_at, False, entry.id), entry) for entry, _ in entries),
+        *(((row.place_at, True, row.id), row) for row in readings),
+        *(((entry.occurred_at, False, entry.id), entry) for entry, _, _ in entries),
     ]
     ordered.sort(key=lambda item: item[0])
-    settlement_of = {entry.id: settlement for entry, settlement in entries}
+    belongs_to = {entry.id: (settlement, attempt) for entry, settlement, attempt in entries}
 
     steps: list[LedgerStep] = []
     balance_g: Decimal | None = None
+    last: WeighIn | None = None
 
     for _, row in ordered:
         if isinstance(row, WeighIn):
             steps.append(_reading_step(row, book.reading, balance_g))
             balance_g = row.net_g
+            last = row
             continue
 
-        if balance_g is not None:
+        settlement, attempt = belongs_to[row.id]
+        comes_off = last is None or entry_order(row, attempt, last) is Order.AFTER_ANCHOR
+
+        if balance_g is not None and comes_off:
             balance_g += row.grams
-        steps.append(_entry_step(row, settlement_of[row.id], book.reading, balance_g))
+
+        is_since_latest = (
+            last is not None and book.reading is not None and last.id == book.reading.id
+        )
+        steps.append(_entry_step(row, settlement, balance_g, counts=is_since_latest and comes_off))
 
     return steps
 
 
 def _reading_step(row: WeighIn, latest: WeighIn | None, before_g: Decimal | None) -> LedgerStep:
-    measured = row.amount_state is AmountState.MEASURED
+    assert row.net_g is not None  # noqa: S101 - only readings that count are listed
 
     return LedgerStep(
         id=row.id,
@@ -258,7 +294,7 @@ def _reading_step(row: WeighIn, latest: WeighIn | None, before_g: Decimal | None
         grams=None if before_g is None else row.net_g - before_g,
         balance_g=row.net_g,
         counts=latest is not None and row.id == latest.id,
-        provenance=Provenance.MEASURED if measured else Provenance.MANUAL,
+        provenance=Provenance.MANUAL if row.is_rough else Provenance.MEASURED,
         gross_g=row.gross_g,
         tare_g=None if row.tare is None else row.tare.tare_g,
     )
@@ -267,8 +303,9 @@ def _reading_step(row: WeighIn, latest: WeighIn | None, before_g: Decimal | None
 def _entry_step(
     row: LedgerEntry,
     settlement: SettlementRow | None,
-    latest: WeighIn | None,
     balance_g: Decimal | None,
+    *,
+    counts: bool,
 ) -> LedgerStep:
     return LedgerStep(
         id=row.id,
@@ -277,7 +314,7 @@ def _entry_step(
         recorded_at=row.created_at,
         grams=row.grams,
         balance_g=balance_g,
-        counts=latest is not None and not is_contained(row.occurred_at, latest),
+        counts=counts,
         provenance=Provenance(row.provenance),
         reason=row.reason,
         attempt_id=None if settlement is None else settlement.attempt_id,

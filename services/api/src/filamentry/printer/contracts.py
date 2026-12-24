@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict
 from filamentry.alerts.contracts import CameraProblem
 from filamentry.core.quantities import Seconds, UtcInstant
 from filamentry.core.signals import Reading, SignalState
+from filamentry.spools.administration import ReadingResult
 
 
 class Capability(StrEnum):
@@ -325,3 +326,69 @@ class SourceState:
     channels: tuple[int, ...] = ()
     # It has slots, or may have, but never said which. What is in them is unknown then, not empty.
     has_unreported_slots: bool = False
+
+
+@dataclass(frozen=True)
+class ReportedSlot:
+    """A slot as the printer last reported it. It never proves which spool is in it."""
+
+    channel: int
+    colour_name: str | None  # None: it didn't say
+    is_active: bool
+
+
+@dataclass(frozen=True)
+class ReportedSlots:
+    """What the followed printer last said about its slots, and how old that is.
+
+    ``slots`` is empty while it never said. Only with ``is_fresh`` is the active slot the one in
+    use now; otherwise it was in use at ``observed_at``.
+    """
+
+    source: SourceState
+    # The present moment for slot changes: the furthest one of a recording, else the real time.
+    changes_now: datetime
+    slots: tuple[ReportedSlot, ...] = ()
+    observed_at: datetime | None = None
+    is_fresh: bool = False
+
+    @property
+    def active_channel(self) -> int | None:
+        return next((slot.channel for slot in self.slots if slot.is_active), None)
+
+
+# --- Weighing after a print -----------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PrintAnswers:
+    """What a weighing has to know about a print before it can say what the print used."""
+
+    attempt_id: UUID
+    name: str | None
+    is_running: bool
+    started_at: datetime | None
+    # False: the printer never said how it ended, and neither did the owner.
+    result_known: bool
+    # "Is it the same print?" waits for an answer.
+    same_print_open: bool
+    usage_confirmed: bool
+    simulated: bool
+    # Whether its printer says right now what it is doing. Only without that can the owner know
+    # better that a running print has ended.
+    status_is_fresh: bool
+
+
+@dataclass(frozen=True)
+class WeighedPrint:
+    """A weighing saved with "Yes, that print used it".
+
+    ``used_g`` None: the print was confirmed in the meantime, so only the weighing was saved.
+    ``is_complete`` False: another spool of the print still waits for its grams.
+    """
+
+    attempt_id: UUID
+    name: str | None
+    reading: ReadingResult
+    used_g: Decimal | None
+    is_complete: bool

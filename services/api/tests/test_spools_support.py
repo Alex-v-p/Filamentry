@@ -19,6 +19,7 @@ from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading, NewSpool, SpoolDescription
 from filamentry.spools.contracts import (
     AttemptTimes,
+    DemoSpool,
     ReservationLine,
     ReservationState,
     Settlement,
@@ -51,8 +52,9 @@ def add_spool(
     material: str = "PETG",
     price: str | None = None,
     bought_net_g: str | None = None,
+    sample_code: str | None = None,
 ) -> UUID:
-    """A spool weighed before the print, or one of unknown amount."""
+    """A spool weighed before the print, or one of unknown amount. ``sample_code``: a sample."""
     reading = None
 
     if net_g is not None:
@@ -71,6 +73,7 @@ def add_spool(
             ),
             reading=reading,
         ),
+        demo=None if sample_code is None else DemoSpool(sample_code, WEIGHED_AT),
     )
 
 

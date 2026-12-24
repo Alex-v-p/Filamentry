@@ -2,7 +2,7 @@
 
 Every module has the same entry points, so a module can grow without touching this file:
 ``routes.router``, ``jobs.register`` and ``models`` (imported here to fill the shared metadata).
-``catalogue`` only has routes: it joins what the others know and stores nothing.
+``catalogue`` and ``filament`` only have routes: they join what the others know and store nothing.
 """
 
 from fastapi import APIRouter
@@ -21,6 +21,7 @@ from filamentry.auth import models as auth_models
 from filamentry.auth import routes as auth_routes
 from filamentry.catalogue import routes as catalogue_routes
 from filamentry.core.jobs import JobRegistry
+from filamentry.filament import routes as filament_routes
 from filamentry.imports import jobs as imports_jobs
 from filamentry.imports import models as imports_models
 from filamentry.imports import routes as imports_routes
@@ -46,6 +47,7 @@ PROTECTED_ROUTERS: list[APIRouter] = [
     catalogue_routes.router,
     imports_routes.router,
     spools_routes.router,
+    filament_routes.router,
     planner_routes.router,
     printer_routes.router,
     alerts_routes.router,

@@ -279,7 +279,9 @@ def test_a15_an_unknown_amount_keeps_its_reservation(session: Session) -> None:
     assert result.lines[1].effect is LineEffect.UNKNOWN_GRAMS
     assert result.lines[1].grams is None
     assert balance(session, black_a) == (177, 0, 177)
-    assert balance(session, white) == (584, 9, 575)
+    # D4, "What confirming a print frees": neither the part nor the total is known, so new plates
+    # get nothing.
+    assert balance(session, white) == (584, 9, 0)
 
     completed = [used(black_a, 15, 1), used(white, 5, 2)]
     result = settle(session, attempt_id, completed, corrects=1)
@@ -297,7 +299,8 @@ def test_an_unknown_spool_keeps_the_reservation_until_it_is_named(
 
     assert not result.complete
     assert result.lines[0].effect is LineEffect.HISTORY_ONLY
-    assert balance(session, black_b) == (158, 150, 8)
+    # D6, route 7: every spool that may be the one is held until it is chosen.
+    assert balance(session, black_b) == (158, 150, 0)
 
     settle(session, attempt_id, [used(black_b, 44)], corrects=1)
 
@@ -382,15 +385,6 @@ def test_a_correction_can_move_the_usage_to_another_spool(
 
     assert balance(session, black_b) == (158, 0, 158)
     assert balance(session, black_c) == (132, 0, 132)
-
-
-def test_a_simulated_print_changes_no_spool_and_no_reservation(
-    session: Session, black_b: UUID, failed_run: UUID
-) -> None:
-    result = settle(session, uuid4(), [used(black_b, 44)], run_id=failed_run, simulated=True)
-
-    assert result.lines[0].effect is LineEffect.HISTORY_ONLY
-    assert balance(session, black_b) == (158, 150, 8)
 
 
 def test_a_print_without_a_known_end_counts_as_ended_by_now(session: Session) -> None:

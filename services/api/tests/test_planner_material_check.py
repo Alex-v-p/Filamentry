@@ -10,8 +10,10 @@ from itertools import count
 from uuid import UUID, uuid5
 
 import pytest
+from sqlalchemy.orm import Session
 
 from filamentry.imports.contracts import EstimateState
+from filamentry.planner import service as planner
 from filamentry.planner.contracts import (
     CannotJudgeCode,
     FilamentNeed,
@@ -32,6 +34,7 @@ from filamentry.planner.material_check import judge
 from filamentry.planner.on_hand import OnHand, SpoolOnHand
 from filamentry.printer.contracts import PrintEnd
 from filamentry.spools.contracts import SlotKind
+from tests.filament_scene import Scene, enclosure_scene
 
 FITS, CANNOT_JUDGE, DOES_NOT_FIT = (
     MaterialState.FITS,
@@ -685,3 +688,41 @@ def test_a_missing_estimate_goes_before_too_few_pieces() -> None:
     assert verdict.reason is not None
     assert verdict.reason.code is CannotJudgeCode.NO_ESTIMATE
     assert verdict.reason.plates == 1
+
+
+# --- What the spools give ------------------------------------------------------------------------
+
+
+def _black(scene: Scene, grams: str) -> MaterialVerdict:
+    needs = model(plate("1", black(grams)))
+    [verdict] = planner.check_needs(scene.session, [needs], loaded_only=False)
+
+    return verdict
+
+
+@pytest.mark.postgres
+def test_what_the_plan_reserved_is_not_there_for_another_model(session: Session) -> None:
+    """Black A has 18 g besides its plan, B 8 g and C 14 g. 13 g of filament takes 18 g."""
+    scene = enclosure_scene(session)
+
+    fitting = _black(scene, "13")
+    assert fitting.least_left is not None
+    assert (fitting.least_left.spool.label, fitting.least_left.left_g) == ("Black A", Decimal(0))
+    assert _black(scene, "14").state is DOES_NOT_FIT
+
+
+@pytest.mark.postgres
+def test_a_print_in_the_way_is_named_and_leaves_open_whether_it_fits(session: Session) -> None:
+    scene = enclosure_scene(session)
+    label = scene.start_print("Two-tone label", 1, 2)
+
+    reason = _black(scene, "13").reason
+    assert reason is not None and reason.print is not None
+    assert reason.code is CannotJudgeCode.SPOOL_IN_USE
+    assert (reason.print.attempt_id, reason.print.name) == (label.id, "Two-tone label")
+
+    scene.end(label)
+    scene.confirm(label, {"Black A": "3", "White": "3"})
+    # 15 g is left besides the plan.
+    assert _black(scene, "11").state is FITS
+    assert _black(scene, "12").state is DOES_NOT_FIT

@@ -17,7 +17,7 @@ from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundErr
 from filamentry.core.text import visible_text
 from filamentry.library import service as library
 from filamentry.library.contracts import RevisionRef
-from filamentry.printer import facts, history, history_text, matching, service
+from filamentry.printer import facts, filament_use, history, history_text, matching, service
 from filamentry.printer.answers import answers_of, contents_changes
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contents import contents_of, known_plate, replace_contents, used_channels
@@ -144,6 +144,13 @@ def log(session: Session, actor: Actor, new: NewAttempt) -> Attempt:
     )
     session.add(attempt)
     session.flush()
+    same_ids = filament_use.hold_same_prints(session, attempt)
+
+    if new.planned_run_id is not None:
+        # Before the first report, which can lock spools: planned runs go before those.
+        filament_use.lock_spools(session, new.planned_run_id)
+
+    filament_use.report(session, attempt)
 
     if plate is not None:
         matching.apply_match(
@@ -157,6 +164,8 @@ def log(session: Session, actor: Actor, new: NewAttempt) -> Attempt:
 
     if new.planned_run_id is not None:
         matching.link_run(session, attempt, new.planned_run_id)
+
+    filament_use.report_same_prints(session, same_ids)
 
     if new.imported:
         facts.report(session, attempt)

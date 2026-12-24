@@ -42,6 +42,22 @@ _CHANGES = {
     ("PUT", "/uploads/attempts/{attempt_id}/photo"),
 }
 
+# The Filament pages write down what the owner says about spools and slots. Which spool is in a
+# slot is his word about it: nothing of this is sent to a printer, or can load, unload or feed one.
+_FILAMENT_CHANGES = {
+    ("POST", "/api/v1/filament/labels/printed"),
+    ("PUT", "/api/v1/filament/slots"),
+    ("PUT", "/api/v1/filament/slots/colour-answer"),
+    ("POST", "/api/v1/filament/slots/late-swap"),
+    ("POST", "/api/v1/filament/slots/preview"),
+    ("POST", "/api/v1/filament/spools/{spool_id}/use-again"),
+    ("POST", "/api/v1/filament/spools/{spool_id}/weigh-ins"),
+    ("POST", "/api/v1/filament/spools/{spool_id}/weigh-ins/preview"),
+    ("POST", "/api/v1/filament/undo/{event_id}"),
+    ("POST", "/api/v1/filament/undo/{event_id}/preview"),
+    ("POST", "/api/v1/filament/used-up"),
+}
+
 # Whole words of a path, so that "remove" is not "move". Longer forms are listed one by one.
 _CONTROL_WORDS = re.compile(
     r"(?<![a-z])"
@@ -99,6 +115,9 @@ def test_no_route_can_tell_a_printer_to_do_anything(
     }
 
     assert {(method, path) for method, path in own if method != "GET"} == _CHANGES
+    assert {
+        (method, path) for method, path in elsewhere if path.startswith("/api/v1/filament")
+    } == _FILAMENT_CHANGES
     assert not any(_CONTROL_WORDS.search(path) for _, path in own)
     assert not {
         (method, path)

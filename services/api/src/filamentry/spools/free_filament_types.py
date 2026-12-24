@@ -116,9 +116,9 @@ class PrintOnSpool:
     is_estimated: bool = False
     estimates: tuple[LinkedEstimate, ...] = ()
     used: tuple[UsedStretch, ...] | None = None
-    # False: the print's spool is unknown and this is one of those it may be. It is then held whole.
-    # ASSUMPTION(unknown-spool-confirmed): that stays so after the print is confirmed without its
-    # spool. This spool's own figures don't become "At most", because it may not have been used.
+    # False: the print's spool is unknown and this is one of those it may be. It is then held whole,
+    # also once the print is confirmed without its spool, until the spool is chosen or this one is
+    # weighed after the print. Its own figures don't become "At most": it may not have been used.
     is_certain: bool = True
     # The owner's answer "After it ended" to the weighing that is now the anchor: its place.
     # It counts for this spool only.
@@ -246,3 +246,6 @@ class FreeFilament:
 
     amount_misses_waste: bool  # a slicer estimate that came off leaves out colour-change waste
     reserved_misses_waste: bool
+    # A print since the last amount uses or used such an estimate (D2, criterion 74). A plate that
+    # is only planned doesn't make it so; weighing the spool, or typing the grams, ends it.
+    prints_miss_waste: bool = False

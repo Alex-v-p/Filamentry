@@ -81,8 +81,8 @@ def test_an_unknown_slot_is_never_the_same_as_an_empty_one(session: Session) -> 
 
     assert states.slots == (
         SlotState(SlotKind.FEEDER, 1, SlotContent.UNKNOWN),
-        SlotState(SlotKind.FEEDER, 2, SlotContent.SPOOL, spool_id),
-        SlotState(SlotKind.FEEDER, 3, SlotContent.EMPTY),
+        SlotState(SlotKind.FEEDER, 2, SlotContent.SPOOL, spool_id, LOADED_AT),
+        SlotState(SlotKind.FEEDER, 3, SlotContent.EMPTY, None, LOADED_AT),
     )
     assert states.holder == SlotState(SlotKind.EXTERNAL, None, SlotContent.UNKNOWN)
 
@@ -94,7 +94,9 @@ def test_a_spool_in_an_unknown_place_is_in_the_printer(session: Session) -> None
 
     states = spools.slot_states(session, printer_id, channels=[1])
 
-    assert states.slots[-1] == SlotState(SlotKind.UNKNOWN, None, SlotContent.SPOOL, spool_id)
+    assert states.slots[-1] == SlotState(
+        SlotKind.UNKNOWN, None, SlotContent.SPOOL, spool_id, LOADED_AT
+    )
 
 
 def test_the_holder_is_there_without_a_printer(session: Session) -> None:
@@ -104,4 +106,6 @@ def test_the_holder_is_there_without_a_printer(session: Session) -> None:
     states = spools.slot_states(session, None)
 
     assert states.slots == ()
-    assert states.holder == SlotState(SlotKind.EXTERNAL, None, SlotContent.SPOOL, spool_id)
+    assert states.holder == SlotState(
+        SlotKind.EXTERNAL, None, SlotContent.SPOOL, spool_id, LOADED_AT
+    )

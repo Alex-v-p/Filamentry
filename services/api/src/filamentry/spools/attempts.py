@@ -20,6 +20,9 @@ def lock_attempt(session: Session, attempt_id: UUID) -> AttemptUsage:
             attempt_id=attempt_id,
             simulated=False,
             settlement_number=0,
+            is_voided=False,
+            is_removed=False,
+            same_print_open=False,
             created_at=now,
             updated_at=now,
         )
@@ -50,7 +53,3 @@ def entries_of(session: Session, line_ids: Iterable[UUID]) -> Sequence[LedgerEnt
         .where(LedgerEntry.settlement_line_id.in_(set(line_ids)), LedgerEntry.reverses_id.is_(None))
         .order_by(LedgerEntry.id)
     ).all()
-
-
-def is_complete(lines: Iterable[SettlementLine]) -> bool:
-    return all(line.grams is not None and line.spool_id is not None for line in lines)

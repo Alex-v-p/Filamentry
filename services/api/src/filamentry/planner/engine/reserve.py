@@ -1,22 +1,16 @@
-"""How much filament a plate holds back: ``ceil(grams x factor + fixed)`` per plate and channel."""
+"""How much filament a plate holds back per channel, by the formula in ``spools/margin.py``."""
 
 from decimal import Decimal
 
-from filamentry.core.quantities import ceil_grams
 from filamentry.planner.engine.types import ChannelNeed, FilamentMatch, ReservePolicy
+from filamentry.spools.margin import with_margin
 
 DEFAULT_RESERVE = ReservePolicy()
 
 
 def reserve_grams(grams: Decimal | None, policy: ReservePolicy = DEFAULT_RESERVE) -> Decimal | None:
     """Unknown grams give an unknown reserve. A channel that uses nothing holds nothing."""
-    if grams is None:
-        return None
-
-    if grams == 0:
-        return Decimal(0)
-
-    return ceil_grams(grams * policy.factor + policy.fixed_g)
+    return None if grams is None else with_margin(grams, policy.factor, policy.fixed_g)
 
 
 def channel_need(

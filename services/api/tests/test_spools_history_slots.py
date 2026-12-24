@@ -12,7 +12,7 @@ from filamentry.activity.sentences import moment
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SlotChange, SlotKind
 from tests.test_activity_sentences_support import check_entry
-from tests.test_spools_support import ENDED_AT, STARTED_AT, WEIGHED_AT, add_spool
+from tests.test_spools_support import STARTED_AT, WEIGHED_AT, add_spool
 
 pytestmark = pytest.mark.postgres
 
@@ -176,18 +176,3 @@ def test_used_up_names_the_slot_it_left(session: Session, white: UUID) -> None:
     [entry], _ = activity.list_events(session, ActivityFilter(actions=("spool.retired",)), limit=5)
 
     assert entry.summary == "Marked White W-01 as used up\n584 g left. Taken out of slot 2."
-
-
-def test_a_spool_replaced_only_in_the_past_keeps_the_undo_of_where_it_is_now(
-    session: Session, black: UUID, white: UUID
-) -> None:
-    _put(session, black, 2, since=STARTED_AT)
-    _put(session, None, 2, since=ENDED_AT)
-    _put(session, black, 1, since=ENDED_AT)
-    in_slot_1 = _entries(session)[0]
-    _put(session, white, 2, since=WEIGHED_AT)
-    replaced = _entries(session)[0]
-
-    assert black in {item.id for item in replaced.items}
-    state = activity.get_event(session, in_slot_1.id).undo
-    assert state.availability is UndoAvailability.POSSIBLE

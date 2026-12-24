@@ -29,6 +29,7 @@ from filamentry.planner.contracts import (
     ModelNeeds,
     PlateNeed,
 )
+from filamentry.printer import filament_use
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import (
     AttemptOrigin,
@@ -108,6 +109,10 @@ class Bench:
             lambda session, ids: {one: plate.plates[one] for one in ids if one in plate.plates},
         )
 
+    def report(self) -> None:
+        """What the app does by itself at every change of the print."""
+        filament_use.report_open_prints(self.session)
+
     def held(self) -> dict[str, bool]:
         """The spools that the label keeps, and for each whether that is certain."""
         names = {spool_id: name for name, spool_id in self.spools.items()}
@@ -134,6 +139,7 @@ class Bench:
     ) -> MaterialVerdict:
         """Whether one plate of a sample model fits."""
         need = FilamentNeed(1, material, colour, None, Decimal(grams))
+        self.report()
         plate = PlateNeed(None, False, (), (need,), GramsSource.ENTERED, None)
         needs = ModelNeeds(uuid4(), True, True, (plate,))
         [verdict] = planner.check_needs(self.session, [needs], loaded_only=loaded_only)

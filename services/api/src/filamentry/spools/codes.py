@@ -5,9 +5,10 @@ import re
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from filamentry.spools.books import load_book
 from filamentry.spools.contracts import SpoolStock
 from filamentry.spools.models import Spool
-from filamentry.spools.stock import load_book, to_stock
+from filamentry.spools.stock import to_stock
 
 _WHOLE_CODE = re.compile(r"([a-z]+)-?(\d{2,})", re.IGNORECASE | re.ASCII)
 
