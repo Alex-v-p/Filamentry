@@ -1,10 +1,16 @@
-"""What other modules may know about the planner: what a model needs, and whether it fits."""
+"""What other modules may know about the planner.
+
+What a model needs and whether it fits, and the owner's hours and planning settings.
+"""
 
 from dataclasses import dataclass, replace
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
+from typing import Any
 from uuid import UUID
 
+from filamentry.activity.contracts import ActorType
 from filamentry.core.quantities import Grams, UtcInstant
 from filamentry.imports.contracts import EstimateState
 from filamentry.printer.contracts import PrintEnd
@@ -261,3 +267,106 @@ class PlanFacts:
 
     next_start_at: UtcInstant  # of the next plate that hasn't started
     has_started: bool
+
+
+# --- Hours, dates, planning and filament values ---------------------------------------------------
+#
+# One record ("Behaviour: settings" in docs/design/D9.md). Times are local wall-clock times as
+# "HH:MM", without a zone: they are read in the time zone of the app.
+
+
+class HoursOwner(StrEnum):
+    OWNER = "owner"
+    # The sample hours of the demo data, which leave with it.
+    DEMO = "demo"
+
+
+@dataclass(frozen=True)
+class HourLine:
+    """An end at or before the start is on the next day. "24:00" is midnight, only as an end."""
+
+    start: str
+    end: str
+
+
+@dataclass(frozen=True)
+class PlannerValues:
+    """Everything that one save of the settings sets."""
+
+    # None: never set, for both at once. Empty: set, with no hours on those days.
+    weekday_hours: tuple[HourLine, ...] | None
+    weekend_hours: tuple[HourLine, ...] | None
+    sleep_hours: HourLine
+    prints_may_run_overnight: bool
+    avoid_night_ends: bool
+    fewer_loads: bool
+    avoid_leftovers: bool
+    finish_later_s: int
+    swap_time_s: int
+    # Spare filament: estimate x (1 + percent / 100) + grams.
+    extra_percent: Decimal
+    extra_g: Grams
+    weigh_old_after_days: int
+
+
+@dataclass(frozen=True)
+class PlannerSettings(PlannerValues):
+    version: int
+    hours_owner: HoursOwner | None  # None: nobody has set any hours
+    updated_at: datetime | None = None  # None: never saved
+    updated_by: ActorType | None = None
+
+
+class DateKind(StrEnum):
+    AWAY = "away"
+    HOME = "home"
+
+
+@dataclass(frozen=True)
+class DateValues:
+    """Away: from the first day and time to the last day and time, without a break.
+
+    Home at other times: every day from the first to the last one has these hours, which replace
+    the weekly ones that start on that day.
+    """
+
+    kind: DateKind
+    first_day: date
+    from_time: str
+    last_day: date
+    until_time: str
+
+
+@dataclass(frozen=True)
+class PlannerDate(DateValues):
+    id: UUID
+    is_demo: bool
+    version: int
+
+
+@dataclass(frozen=True)
+class SampleHoursLoaded:
+    """What loading the demo data left alone, to tell the owner what was different."""
+
+    own_hours_kept: bool
+    dates_skipped: int
+
+
+@dataclass(frozen=True)
+class DemoHours:
+    has_sample_hours: bool
+    sample_dates: int
+    has_own_hours: bool
+
+
+@dataclass(frozen=True)
+class PlannerUndo:
+    event_id: UUID | None  # None for a preview
+    # What it does to the values, in the form of ``ActivityEvent.changes``, and in words. This can
+    # differ from the entry: sample hours that are gone become "not set".
+    changes: dict[str, Any]
+    detail: str
+    # Hours before were the sample hours, which are gone: they become "not set".
+    sample_hours_removed: bool = False
+    # The dates before were sample dates, which are gone: they don't come back.
+    sample_dates_removed: bool = False
