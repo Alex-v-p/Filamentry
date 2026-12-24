@@ -23,6 +23,7 @@ import {
   SingleDefinition,
   choiceWords,
 } from './filter-catalogue';
+import { NOT_COUNTED } from './device-choices';
 import type { FilterDraft } from './filter-draft';
 import type { FilterCounts } from './filter-choices';
 import { SIZE_WORDS } from './filter-words';
@@ -171,7 +172,9 @@ export class FilterGroup {
     value: string,
   ): number | null | undefined {
     if (choices) {
-      return choices.find((choice) => choice.value === value)?.count ?? 0;
+      const count = choices.find((choice) => choice.value === value)?.count ?? 0;
+
+      return count === NOT_COUNTED ? null : count;
     }
 
     return this.counts().failed() ? null : undefined;

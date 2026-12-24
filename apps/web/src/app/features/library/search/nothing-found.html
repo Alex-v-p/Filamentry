@@ -1,16 +1,11 @@
-<div [class]="viewport.isPhone() ? 'col g12 items-start mb-6' : 'row sp g16 top mb-5'">
-  @if (viewport.isPhone()) {
+<!-- On a computer the title and "Clear search" stand above the chips, in the heading. -->
+@if (viewport.isPhone()) {
+  <div class="col g12 mb-6 items-start">
     <app-icon name="search" [size]="26" />
-  }
 
-  <h1 [class]="viewport.isPhone() ? 't2' : 't1'" class="[overflow-wrap:anywhere]" data-page-title>
-    Nothing matches “{{ words() }}”
-  </h1>
-
-  @if (!viewport.isPhone()) {
-    <button type="button" class="btn flex-none" (click)="clearSearch()">Clear search</button>
-  }
-</div>
+    <h1 class="t2 [overflow-wrap:anywhere]" data-page-title>Nothing matches “{{ words() }}”</h1>
+  </div>
+}
 
 <div class="flex flex-col gap-11 min-[1100px]:flex-row min-[1100px]:items-start">
   <div class="col g24 min-w-0 flex-1">

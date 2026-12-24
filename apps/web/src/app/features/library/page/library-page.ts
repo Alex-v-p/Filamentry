@@ -44,6 +44,9 @@ import { OfflineAnswers } from '../fits/offline-answers';
 import { GramRows } from '../grams/gram-rows';
 import { ModelTable } from '../list/model-table';
 import { EmptyList } from '../saved/empty-list';
+import { LostFilters } from '../saved/lost-filters';
+import { SearchAnswer } from '../search/search-answer';
+import { SearchHeading } from '../search/search-heading';
 import { SearchResults } from '../search/search-results';
 import { LibrarySelection } from '../select/library-selection';
 import { SelectionActions } from '../select/selection-actions';
@@ -82,6 +85,7 @@ const LARGE_FIRST_FROM = 4;
     LoadEmpty,
     LoadSkeleton,
     LoadState,
+    LostFilters,
     ModelTable,
     NgTemplateOutlet,
     NoModelsHere,
@@ -89,13 +93,14 @@ const LARGE_FIRST_FROM = 4;
     PhonePrinterBar,
     ProblemBlock,
     RouterLink,
+    SearchHeading,
     SearchResults,
     SelectionActions,
     ShellSearchField,
     ShowMore,
     TileGrid,
   ],
-  providers: [LibraryAddress, LibrarySelection],
+  providers: [LibraryAddress, LibrarySelection, SearchAnswer],
   templateUrl: './library-page.html',
   host: { class: 'block' },
 })

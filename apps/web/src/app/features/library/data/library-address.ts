@@ -18,13 +18,31 @@ import {
 } from './library-filters';
 import { LibraryOrder, LibraryQuestion, filtersFromSaved } from './library-query';
 import { LibraryStore } from './library-store';
-import { LibraryPlace, MODELS_AT_ONCE, SortOrder } from './library-types';
+import { LibraryPlace, MODELS_AT_ONCE, SavedSearch, SortOrder } from './library-types';
 
 export type LibraryView = 'grid' | 'list';
 
 const isView = (stored: unknown): stored is LibraryView => stored === 'grid' || stored === 'list';
 
 const isOrder = (stored: unknown): stored is SortOrder => SORT_ORDERS.includes(stored as SortOrder);
+
+/**
+ * A saved search whose tag or collection was deleted runs without it (board G52.9), so it isn't a
+ * filter of the page either.
+ */
+function withoutLost(filters: LibraryFilters, saved: SavedSearch): LibraryFilters {
+  if (saved.lost_filters.length === 0) {
+    return filters;
+  }
+
+  const lost = new Set(saved.lost_filters.map((one) => one.id));
+
+  return {
+    ...filters,
+    tag: filters.tag.filter((id) => !lost.has(id)),
+    collection: filters.collection.filter((id) => !lost.has(id)),
+  };
+}
 
 @Injectable()
 export class LibraryAddress {
@@ -91,13 +109,17 @@ export class LibraryAddress {
     const address = this.url.values();
     const saved = this.savedSearch();
 
-    if (!saved || address.changed) {
+    if (!saved) {
       return address;
+    }
+
+    if (address.changed) {
+      return withoutLost(address, saved);
     }
 
     const { view, shown } = address;
 
-    return { ...address, ...filtersFromSaved(saved.filters), view, shown };
+    return withoutLost({ ...address, ...filtersFromSaved(saved.filters), view, shown }, saved);
   });
 
   /** A filter is on, apart from the search words and the list itself. */
@@ -157,6 +179,8 @@ export class LibraryAddress {
     void this.url.tidy();
     this.store.open();
 
+    effect(() => this.takeLostFromAddress());
+
     effect(() => {
       const question = this.question();
       const place = this.place();
@@ -186,7 +210,28 @@ export class LibraryAddress {
 
     const base = this.url.values().changed ? {} : filtersFromSaved(saved.filters);
 
-    return this.url.set({ ...base, ...changes, ...dropped, changed: true });
+    // A deleted tag or collection never goes into the address: once the search is saved without
+    // it, the address would be the only thing that still names it, and it would filter again.
+    const { tag, collection } = this.filters();
+    const kept = saved.lost_filters.length > 0 ? { tag, collection } : {};
+
+    return this.url.set({ ...base, ...kept, ...changes, ...dropped, changed: true });
+  }
+
+  /** An address that already names a deleted tag or collection, such as a bookmarked one. */
+  private takeLostFromAddress(): void {
+    const saved = this.savedSearch();
+    const address = this.url.values();
+
+    if (!saved || !address.changed) {
+      return;
+    }
+
+    const { tag, collection } = withoutLost(address, saved);
+
+    if (tag.length < address.tag.length || collection.length < address.collection.length) {
+      untracked(() => void this.url.replace({ tag, collection }));
+    }
   }
 
   /** `was` stays while only filters change: an order is chosen or other words are searched. */

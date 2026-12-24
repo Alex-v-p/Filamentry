@@ -5,7 +5,7 @@
 <div class="row g12 top">
   <app-filter-chips class="grow" [applied]="applied()" />
 
-  @if (!viewport.isPhone() && !viewport.isCompact()) {
+  @if (!viewport.isPhone() && !viewport.isCompact() && hasSort()) {
     <app-sort-menu [viewOnly]="isRecent()" />
   }
 </div>
@@ -28,25 +28,51 @@
     </p>
 
     <div class="row g8 flex-none">
-      @if (canSave() && !viewport.isPhone()) {
-        <button type="button" class="btn sm" (click)="save($event)">Save this search</button>
+      @if (!viewport.isPhone()) {
+        @if (canSave()) {
+          <button type="button" class="btn sm" (click)="save($event)">Save this search</button>
+        } @else if (isChangedSearch()) {
+          <ng-container [ngTemplateOutlet]="changedSearch" />
+        }
       }
 
-      <app-sort-menu [viewOnly]="isRecent()" />
+      @if (hasSort()) {
+        <app-sort-menu [viewOnly]="isRecent()" />
+      }
     </div>
   </div>
 
-  @if (canSave() && viewport.isPhone()) {
-    <button type="button" class="btn sm mt-2" (click)="save($event)">Save this search</button>
+  @if (viewport.isPhone()) {
+    @if (canSave()) {
+      <button type="button" class="btn sm mt-2" (click)="save($event)">Save this search</button>
+    } @else if (isChangedSearch()) {
+      <div class="row g8 wrap mt-2">
+        <ng-container [ngTemplateOutlet]="changedSearch" />
+      </div>
+    }
   }
 } @else if (hasSecondLine()) {
   <div class="row g8 wrap mt-3.5">
-    <p class="b mr-1.5" role="status">{{ count() }}</p>
+    <p class="b mr-1.5" role="status" [class.sr]="!count()">{{ count() }}</p>
 
     <app-filters-in-use [applied]="applied()" />
 
     @if (canSave()) {
       <button type="button" class="btn sm ml-auto" (click)="save($event)">Save this search</button>
+    } @else if (isChangedSearch()) {
+      <div class="row g8 ml-auto">
+        <ng-container [ngTemplateOutlet]="changedSearch" />
+      </div>
     }
   </div>
 }
+
+<ng-template #changedSearch>
+  @if (!connection.isOffline()) {
+    <button type="button" class="btn sm" (click)="saveChanges()">Save changes</button>
+  }
+
+  <button type="button" class="btn sm quiet" (click)="address.restoreSaved()">
+    Go back to saved
+  </button>
+</ng-template>

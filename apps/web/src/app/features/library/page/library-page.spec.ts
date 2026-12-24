@@ -295,7 +295,14 @@ describe('LibraryPage', () => {
 
   it('keeps the sort of an open saved search to itself', async () => {
     const { list, answer, address, router } = await open('/searches/s1');
-    const saved = { id: 's1', name: 'PETG', filters: savedFilters(), models: 1, version: 1 };
+    const saved = {
+      id: 's1',
+      name: 'PETG',
+      filters: savedFilters(),
+      models: 1,
+      version: 1,
+      lost_filters: [],
+    };
 
     await answer('/api/v1/library/saved-searches', [saved]);
     await list([model()]);
@@ -591,6 +598,7 @@ describe('LibraryPage', () => {
     id: 's1',
     name: 'PETG',
     filters: savedFilters(),
+    lost_filters: [],
     models: 1,
     version: 1,
   });

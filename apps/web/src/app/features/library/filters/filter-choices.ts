@@ -1,14 +1,18 @@
 /**
  * The numbers behind the choices, asked 250 ms after a pick. Late or failed numbers never block a
- * choice: the list of choices stays, only its numbers are missing.
+ * choice: the list of choices stays, only its numbers are missing. Without a connection the choices
+ * and their numbers come from the models on this device.
  */
 import { Signal, computed, effect, inject, signal, untracked } from '@angular/core';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
+import { DeviceCopy } from '../data/device-copy';
 import type { LibraryAddress } from '../data/library-address';
 import type { LibraryFilters } from '../data/library-filters';
 import { CatalogueQuery, catalogueQuery } from '../data/library-query';
+import { LibraryStore } from '../data/library-store';
+import { deviceChoices } from './device-choices';
 import type { CatalogueChoices } from './filter-catalogue';
 
 export const COUNT_AFTER_MS = 250;
@@ -30,19 +34,42 @@ export function createFilterCounts(
 ): FilterCounts {
   const api = inject(ApiClient);
 
-  const query = computed(
-    () => catalogueQuery({ place: address.place(), filters: draft(), order: address.order() }),
-    { equal: (first, second) => JSON.stringify(first) === JSON.stringify(second) },
-  );
+  const store = inject(LibraryStore);
 
-  const asked = signal<CatalogueQuery>(untracked(query));
+  const deviceCopy = inject(DeviceCopy);
+
+  const question = computed(() => ({
+    place: address.place(),
+    filters: draft(),
+    order: address.order(),
+  }));
+
+  const query = computed(() => catalogueQuery(question()), {
+    equal: (first, second) => JSON.stringify(first) === JSON.stringify(second),
+  });
+
+  /** The picks as they were 250 ms ago: nothing is counted while the owner is still typing. */
+  const settled = signal(untracked(question));
 
   effect((onCleanup) => {
-    const next = query();
-    const timer = setTimeout(() => asked.set(next), COUNT_AFTER_MS);
+    query();
+
+    const timer = setTimeout(() => settled.set(untracked(question)), COUNT_AFTER_MS);
 
     onCleanup(() => clearTimeout(timer));
   });
+
+  const asked = computed(() => catalogueQuery(settled()), {
+    equal: (first, second) => JSON.stringify(first) === JSON.stringify(second),
+  });
+
+  const onDevice = computed(() => {
+    const copy = store.isOffline() ? deviceCopy.library() : null;
+
+    return copy ? deviceChoices(copy, settled()) : null;
+  });
+
+  const isWaiting = computed(() => JSON.stringify(asked()) !== JSON.stringify(query()));
 
   const resource = createResource<CatalogueQuery, CatalogueChoices>({
     params: asked,
@@ -50,14 +77,21 @@ export function createFilterCounts(
     keepPrevious: true,
   });
 
-  const isLate = computed(
-    () =>
-      resource.busy() || resource.outdated() || JSON.stringify(asked()) !== JSON.stringify(query()),
-  );
+  const isLate = computed(() => resource.busy() || resource.outdated() || isWaiting());
 
   return {
-    answer: resource.data,
-    current: computed(() => (isLate() || resource.problem() ? null : (resource.data() ?? null))),
-    failed: computed(() => !!resource.problem() && !isLate()),
+    answer: computed(() => (store.isOffline() ? onDevice()?.choices : resource.data())),
+    current: computed(() => {
+      if (store.isOffline()) {
+        const device = onDevice();
+
+        return device?.isCounted && !isWaiting() ? device.choices : null;
+      }
+
+      return isLate() || resource.problem() ? null : (resource.data() ?? null);
+    }),
+    failed: computed(() =>
+      store.isOffline() ? !onDevice()?.isCounted : !!resource.problem() && !isLate(),
+    ),
   };
 }
