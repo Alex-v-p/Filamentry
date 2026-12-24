@@ -70,7 +70,7 @@ from filamentry.library.prints import (
     record_imported_print,
     record_prints,
 )
-from filamentry.library.ranking import library_counts, ranked_models
+from filamentry.library.ranking import ModelCache, library_counts, ranked_models
 from filamentry.library.recent_searches import (
     clear_recent_searches,
     decline_name,
@@ -124,6 +124,7 @@ from filamentry.library.views import last_good_prints
 
 __all__ = [
     "DecidedSuggestion",
+    "ModelCache",
     "ModelDetails",
     "ModelMatch",
     "SuggestionOutcome",

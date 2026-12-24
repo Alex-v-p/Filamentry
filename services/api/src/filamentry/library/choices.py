@@ -27,7 +27,7 @@ from filamentry.library.contracts import (
 from filamentry.library.filters import filter_of
 from filamentry.library.models import Collection as CollectionRow
 from filamentry.library.models import TagName
-from filamentry.library.ranking import Library, open_library
+from filamentry.library.ranking import Library, ModelCache, open_library
 from filamentry.library.text import fold
 from filamentry.library.traits import NAME_ORDER, ModelTraits
 
@@ -35,10 +35,14 @@ type _Labels = Callable[[ModelTraits], Iterable[str | None]]
 
 
 def filter_choices(
-    session: Session, query: LibraryQuery, *, among: Collection[UUID] | None = None
+    session: Session,
+    query: LibraryQuery,
+    *,
+    among: Collection[UUID] | None = None,
+    cache: ModelCache | None = None,
 ) -> FilterChoices:
     """``among``: the models that pass the caller's own filters."""
-    library = open_library(session, query, among=among)
+    library = open_library(session, query, among=among, cache=cache)
     counter = _Counter(library)
 
     return FilterChoices(

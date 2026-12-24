@@ -105,11 +105,29 @@ class Library:
         return _in_order([model for model in self.models if model.id in chosen], self.query)
 
 
+class ModelCache:
+    """What the filters know about every model, read once: for a caller that asks many times,
+    such as the contents list with its saved searches. It lasts as long as one request."""
+
+    def __init__(self) -> None:
+        self._traits: list[ModelTraits] | None = None
+
+    def traits(self, session: Session) -> list[ModelTraits]:
+        if self._traits is None:
+            self._traits = load_traits(session)
+
+        return self._traits
+
+
 def open_library(
-    session: Session, query: LibraryQuery, *, among: Collection[UUID] | None = None
+    session: Session,
+    query: LibraryQuery,
+    *,
+    among: Collection[UUID] | None = None,
+    cache: ModelCache | None = None,
 ) -> Library:
     query = resolve_names(session, query)
-    models = load_traits(session)
+    models = (cache or ModelCache()).traits(session)
 
     if among is not None:
         allowed = set(among)
@@ -167,14 +185,18 @@ def _in_order(by_name: Sequence[ModelTraits], query: LibraryQuery) -> list[Model
 
 
 def ranked_models(
-    session: Session, query: LibraryQuery, *, among: Collection[UUID] | None = None
+    session: Session,
+    query: LibraryQuery,
+    *,
+    among: Collection[UUID] | None = None,
+    cache: ModelCache | None = None,
 ) -> Ranking:
     """The models that pass every filter, in the asked order.
 
     ``among`` leaves out others before the layout of search results is chosen: for a caller with
     filters that the library doesn't know.
     """
-    library = open_library(session, query, among=among)
+    library = open_library(session, query, among=among, cache=cache)
     shown = library.shown(library.passing())
     model_ids = tuple(model.id for model in shown.models)
 
