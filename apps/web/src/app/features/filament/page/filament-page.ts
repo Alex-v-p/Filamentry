@@ -1,12 +1,293 @@
-import { Component, input } from '@angular/core';
-import type { Params } from '@angular/router';
-
 /** The Filament page: slots and all spools (A12, A15). */
+import {
+  Component,
+  DestroyRef,
+  computed,
+  effect,
+  inject,
+  input,
+  linkedSignal,
+  signal,
+  untracked,
+} from '@angular/core';
+import { Router, RouterLink, type Params } from '@angular/router';
+
+import { Connection, OFFLINE_REASON_ID } from '../../../core/shell/connection';
+import { PageChrome } from '../../../core/shell/page-chrome';
+import { Viewport } from '../../../core/shell/viewport';
+import { LoadContent, LoadSkeleton, LoadState } from '../../../shared/ui/feedback';
+import { Icon } from '../../../shared/ui/icon/icon';
+import { createSelection } from '../../../shared/ui/lists';
+import { SurfaceHistory } from '../../../shared/ui/surface';
+import { filamentLinks } from '../data/filament-links';
+import { FilamentStore } from '../data/filament-store';
+import type { FilamentList } from '../data/filament-types';
+import {
+  EMPTY_VIEW,
+  isNarrowed,
+  serverView,
+  shownFromQuery,
+  viewFromQuery,
+} from '../data/list-address';
+import { SpoolList } from '../list/spool-list';
+import { FilamentSkeleton, FirstUse, SpoolsLoadFailed } from '../states/list-states';
+import { ListNavigation } from './list-navigation';
+import { SlotSection } from './slot-section';
+
 @Component({
   selector: 'app-filament-page',
-  template: '',
+  imports: [
+    FilamentSkeleton,
+    FirstUse,
+    Icon,
+    LoadContent,
+    LoadSkeleton,
+    LoadState,
+    RouterLink,
+    SlotSection,
+    SpoolList,
+    SpoolsLoadFailed,
+  ],
+  host: { class: 'page col g32' },
+  template: `
+    @if (!viewport.isPhone()) {
+      <div class="row g12 wrap">
+        <h1 class="t1 grow" tabindex="-1">Filament</h1>
+
+        @if (!isFirstUse()) {
+          <a
+            class="btn"
+            [routerLink]="connection.isOffline() ? null : links.addSpool"
+            [attr.tabindex]="connection.isOffline() ? 0 : null"
+            [attr.aria-disabled]="connection.isOffline() || null"
+            [attr.aria-describedby]="offlineReason()"
+          >
+            <app-icon name="plus" />
+            Add spool
+          </a>
+
+          <a
+            class="btn pri"
+            [routerLink]="connection.isOffline() ? null : weigh.path"
+            [attr.tabindex]="connection.isOffline() ? 0 : null"
+            [attr.aria-disabled]="connection.isOffline() || null"
+            [attr.aria-describedby]="offlineReason()"
+          >
+            <app-icon name="scale" />
+            Weigh a spool
+          </a>
+        }
+      </div>
+    } @else if (!isFirstUse() && !selection.selecting()) {
+      <a
+        class="btn pri w-full"
+        [routerLink]="connection.isOffline() ? null : weigh.path"
+        [attr.tabindex]="connection.isOffline() ? 0 : null"
+        [attr.aria-disabled]="connection.isOffline() || null"
+        [attr.aria-describedby]="offlineReason()"
+      >
+        <app-icon name="scale" />
+        Weigh a spool
+      </a>
+    }
+
+    @if (hasFailed()) {
+      <app-spools-load-failed (retry)="store.list.reload()" />
+    } @else {
+      <app-load-state
+        [resource]="store.list"
+        failedTitle="Your spools didn’t load"
+        safeText="Nothing is lost, your weights are safe."
+        what="Loading your spools"
+      >
+        <ng-template appLoadSkeleton>
+          <app-filament-skeleton />
+        </ng-template>
+
+        <ng-template appLoadContent>
+          @if (answer(); as answered) {
+            @if (isFirstUse()) {
+              <app-first-use [isOffline]="connection.isOffline()" />
+            } @else {
+              <!-- On a phone a filtered list stands above the slots, so that it is in sight. -->
+              <div class="flex flex-col gap-11">
+                @if (store.slots(); as slots) {
+                  @if (!(viewport.isPhone() && selection.selecting())) {
+                    <app-slot-section
+                      [class.order-2]="viewport.isPhone() && narrowed()"
+                      [slots]="slots"
+                      [offlineSince]="offlineSince()"
+                    />
+                  }
+                }
+
+                <app-spool-list
+                  [list]="answered.list"
+                  [everything]="store.everything.data()"
+                  [view]="view()"
+                  [answeredKey]="answered.key"
+                  [shown]="shown()"
+                  [selection]="selection"
+                  [offlineSince]="offlineSince()"
+                  (viewChanged)="navigation.change($event)"
+                  (shownChanged)="navigation.showMore(view(), $event)"
+                  (enter)="openWhenOne($event)"
+                />
+              </div>
+            }
+          }
+        </ng-template>
+      </app-load-state>
+    }
+  `,
 })
 export class FilamentPage {
   /** Filters and order. It stays while a drawer covers the page, so the list doesn't move. */
   readonly query = input.required<Params>();
+
+  protected readonly store = inject(FilamentStore);
+
+  protected readonly connection = inject(Connection);
+
+  protected readonly viewport = inject(Viewport);
+
+  private readonly router = inject(Router);
+
+  private readonly history = inject(SurfaceHistory);
+
+  protected readonly navigation = new ListNavigation();
+
+  protected readonly links = filamentLinks;
+
+  protected readonly weigh = filamentLinks.weigh();
+
+  protected readonly view = computed(() => viewFromQuery(this.query()), {
+    equal: (first, second) => JSON.stringify(first) === JSON.stringify(second),
+  });
+
+  protected readonly shown = computed(() => shownFromQuery(this.query()));
+
+  protected readonly narrowed = computed(() => isNarrowed(this.view()));
+
+  /** The order and the filters, without what only adds rows. */
+  private readonly viewKey = computed(() => JSON.stringify({ ...this.view(), usedup: false }));
+
+  /** The answer with the name of its question; the old one stays until the new one is there. */
+  protected readonly answer = linkedSignal<
+    { list: FilamentList | undefined; outdated: boolean; key: string },
+    { list: FilamentList; key: string } | null
+  >({
+    source: () => ({
+      list: this.store.list.data(),
+      outdated: this.store.list.outdated(),
+      key: this.viewKey(),
+    }),
+    computation: ({ list, outdated, key }, previous) => {
+      if (!list) {
+        return null;
+      }
+
+      if (outdated) {
+        return previous?.value ?? { list, key: '' };
+      }
+
+      return { list, key };
+    },
+  });
+
+  protected readonly selection = createSelection({ query: () => this.answer()?.key ?? '' });
+
+  /** Nothing was ever added: no slots, only the way to start (H20). */
+  protected readonly isFirstUse = computed(() => {
+    const list = this.answer()?.list;
+
+    return (
+      !!list &&
+      !this.narrowed() &&
+      list.total === 0 &&
+      list.used_up_count === 0 &&
+      list.spools_in_use === 0
+    );
+  });
+
+  protected readonly hasFailed = computed(() => {
+    const list = this.store.list;
+
+    return list.status() === 'failed' && !list.problem()?.isConnectionProblem;
+  });
+
+  /** When what the printer said about its slots was last read, while we can't ask. */
+  protected readonly offlineSince = computed(() =>
+    this.connection.isOffline() ? this.store.slotsReceivedAt() : null,
+  );
+
+  protected readonly offlineReason = computed(() =>
+    this.connection.isOffline() ? OFFLINE_REASON_ID : null,
+  );
+
+  /** The text that Enter was pressed on, until its answer is there. */
+  private readonly entered = signal<{ q: string; answeredAt: number | null } | null>(null);
+
+  constructor() {
+    this.store.watchList(() => serverView(this.view()));
+    this.store.watchEverything(() => {
+      const { q, sort } = this.view();
+
+      return this.narrowed() ? serverView({ ...EMPTY_VIEW, q, sort }) : undefined;
+    });
+    this.store.watchSlots();
+
+    inject(PageChrome).describe(() => ({
+      actions: [
+        { icon: 'plus', label: 'Add spool', link: filamentLinks.addSpool, needsConnection: true },
+      ],
+    }));
+
+    effect(() => this.openOnlyResult());
+
+    // On a phone, Back ends selecting before it leaves the page.
+    effect((onCleanup) => {
+      if (this.viewport.isPhone() && this.selection.selecting()) {
+        const release = untracked(() => this.history.hold(() => this.selection.end()));
+
+        onCleanup(release);
+      }
+    });
+
+    inject(DestroyRef).onDestroy(() => this.selection.end());
+  }
+
+  /** Enter in the search: opens the spool once the answer for the typed text has one row. */
+  protected openWhenOne(q: string): void {
+    const isAnswered =
+      q === this.view().q && !this.store.list.busy() && !this.store.list.outdated();
+
+    // With the answer already there, no new one comes to wait for.
+    this.entered.set({ q, answeredAt: isAnswered ? null : this.store.list.updatedAt() });
+  }
+
+  private openOnlyResult(): void {
+    const list = this.store.list;
+    const entered = this.entered();
+    const isWaiting =
+      !entered ||
+      entered.q !== this.view().q ||
+      list.busy() ||
+      list.outdated() ||
+      list.updatedAt() === entered.answeredAt;
+
+    if (isWaiting) {
+      return;
+    }
+
+    const items = list.data()?.items;
+
+    untracked(() => {
+      this.entered.set(null);
+
+      if (items?.length === 1) {
+        void this.router.navigateByUrl(filamentLinks.spool(items[0].spool.id));
+      }
+    });
+  }
 }

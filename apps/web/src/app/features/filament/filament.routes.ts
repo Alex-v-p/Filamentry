@@ -20,6 +20,7 @@ function drawer(path: string, kind: DrawerAddress['kind'], canMatch: CanMatchFn[
 export const filamentRoutes: Routes = [
   {
     path: 'labels',
+    canDeactivate: [leavePageGuard],
     data: {
       page: { title: 'Spool labels', kind: 'inside', destination: 'filament', up: '/filament' },
     },

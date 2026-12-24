@@ -38,6 +38,15 @@ export class FilamentStore {
     keepPrevious: true,
   });
 
+  private readonly everythingView = signal<FilamentView | undefined>(undefined);
+
+  /** The same spools without the filters, asked for only while a filter is on. */
+  readonly everything = createResource<FilamentView, FilamentList>({
+    params: () => this.everythingView(),
+    load: (view) => this.api.get('/api/v1/filament', { query: view }),
+    keepPrevious: true,
+  });
+
   private readonly slotsAnswer = signal<SlotsAnswer | null>(null);
 
   readonly slots = computed(() => this.slotsAnswer()?.data);
@@ -79,6 +88,17 @@ export class FilamentStore {
     });
   }
 
+  /** Call in an injection context, beside `watchList`; `undefined` while no filter is on. */
+  watchEverything(view: () => FilamentView | undefined): void {
+    effect(() => {
+      const wanted = view();
+
+      untracked(() => this.everythingView.set(wanted));
+    });
+
+    keepFresh(this.everything, { everyMs: REFRESH_MS });
+  }
+
   /** Reads the slots until the caller is destroyed. Call in an injection context. */
   watchSlots(): void {
     const poller = inject(Polling).watch<FilamentSlots>('filament-slots', {
@@ -104,6 +124,7 @@ export class FilamentStore {
   /** After a save: asks again for everything that is watched. */
   reload(): void {
     this.list.reload();
+    this.everything.reload();
     this.slotsPoller()?.refresh();
   }
 }
