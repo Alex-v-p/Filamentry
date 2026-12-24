@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.models import ActivityRecord
 from filamentry.core.jobs import JobReleased
-from filamentry.imports import watched, watched_moves
+from filamentry.imports import folder_reading, watched, watched_moves
 from filamentry.imports.models import ImportRecord, WatchedFile
 from tests.test_imports_folder_moves import missing, row_of
 from tests.test_imports_folder_unsure import answer_waiting_import, make_unreadable
@@ -106,20 +106,11 @@ def test_a_check_that_stops_halfway_counts_no_absence(
 
 
 def test_a_file_that_may_be_in_an_unreadable_part_is_not_missing(
-    folder: Folder,
-    session_factory: Factory,
-    client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
+    folder: Folder, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     add(folder, "part/knob.stl", "keep.3mf")
     (folder.root / "part" / "knob.stl").unlink()
-    folder.settle()
-    client.post("/api/v1/imports/watched/scan")
-
-    with session_factory() as session, session.begin():
-        row = session.scalars(select(WatchedFile).where(WatchedFile.path == "part/knob.stl")).one()
-        row.missing_since = None
-
+    folder.scan()
     make_unreadable(monkeypatch, "part/")
     folder.settle()
 
@@ -172,7 +163,7 @@ def test_moved_files_of_one_size_are_read_once_each(
     names = [f"model-{number}.stl" for number in range(6)]
     add(folder, *names)
     reads: list[str] = []
-    content_hash = watched_moves.content_hash
+    content_hash = folder_reading.content_hash
 
     def noted(*arguments: Any) -> str:
         reads.append(arguments[1])
