@@ -10,7 +10,25 @@ def reason_in_file(needs: ModelNeeds) -> CannotJudge | None:
     if not needs.has_file:
         return CannotJudge(CannotJudgeCode.NO_FILE)
 
-    return reason_on_plates(needs.needed_plates, needs.parts_without_plate)
+    # A part with too few pieces has figures, so it is no missing estimate.
+    without_any_piece = needs.parts_without_plate - len(needs.short_parts)
+
+    return reason_on_plates(needs.needed_plates, without_any_piece) or _too_few_pieces(needs)
+
+
+def _too_few_pieces(needs: ModelNeeds) -> CannotJudge | None:
+    """The last of the reasons in the files: the first part that is short."""
+    if not needs.short_parts:
+        return None
+
+    part = needs.short_parts[0]
+
+    return CannotJudge(
+        CannotJudgeCode.TOO_FEW_PIECES,
+        part_name=part.name,
+        pieces_held=part.pieces_held,
+        pieces_needed=part.pieces_needed,
+    )
 
 
 def reason_on_plates(

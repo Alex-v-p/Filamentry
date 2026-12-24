@@ -117,6 +117,7 @@ def _needed(needs: ModelNeeds) -> NeededGrams:
         known_g=total.known_g,
         is_complete=total.is_complete,
         unknown_plates=list(total.unknown_plates),
+        pieces_not_counted=total.pieces_not_counted,
         waste_missing=any(plate.waste_missing for plate in needs.needed_plates),
         source=max(sources, key=_SOURCES.index, default=None),
     )

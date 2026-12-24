@@ -173,6 +173,7 @@ class NeededGrams(BaseModel):
     known_g: Grams | None  # None: nothing is known
     is_complete: bool  # False with ``known_g``: "at least"
     unknown_plates: list[PlateRef]
+    pieces_not_counted: int  # "At least 25 g, 1 piece not counted"
     waste_missing: bool
     source: GramsSource | None  # the least certain one
 

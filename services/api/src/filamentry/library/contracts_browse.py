@@ -293,6 +293,12 @@ class WithoutFilter:
     models: int
 
 
+class SuggestionOrigin(StrEnum):
+    AI = "ai"
+    SAMPLE_AI = "sample_ai"  # canned output of the fake provider
+    RULE = "rule"  # size, material or colours; works without AI
+
+
 @dataclass(frozen=True)
 class SuggestedTagMatch:
     """A suggested tag that says one of the words. It isn't a match until it is accepted."""
@@ -302,6 +308,7 @@ class SuggestedTagMatch:
     model_name: str
     is_demo: bool
     tag: str
+    origin: SuggestionOrigin
     is_sample: bool  # from the sample AI
 
 

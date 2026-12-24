@@ -179,17 +179,21 @@ def set_tag_lock(session: SessionDep, model_id: UUID, body: TagLock, key: Idempo
 def decide_tag(
     session: SessionDep, proposal_id: UUID, body: TagDecision, key: IdempotencyKey
 ) -> Done:
-    change_once(
+    def operation() -> Done:
+        event_id = service.decide_tag(
+            session, OWNER, proposal_id, accept=body.accept, logged_by_ai_module=False
+        )
+
+        return Done(id=proposal_id, event_id=event_id)
+
+    return run_once(
         session,
         scope=f"library.decide_tag:{proposal_id}",
         key=key,
         request=body,
-        operation=lambda: service.decide_tag(
-            session, OWNER, proposal_id, accept=body.accept, logged_by_ai_module=False
-        ),
+        result_type=Done,
+        operation=operation,
     )
-
-    return Done(id=proposal_id)
 
 
 @router.get("/links/check")

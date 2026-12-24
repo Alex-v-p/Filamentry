@@ -47,7 +47,8 @@ class Incident(IdMixin, TimestampMixin, Base):
     started_at: Mapped[datetime] = mapped_column(index=True)
     last_observed_at: Mapped[datetime]
     resolved_at: Mapped[datetime | None]
-    # "problem" (it ended by itself), "owner" or "monitoring_paused"; empty while open.
+    # "problem" (it ended by itself), "owner", "monitoring_paused" or "no_longer_watched"; empty
+    # while open.
     closed_by: Mapped[str | None]
     # Empty handled_at is what "new" means: the dot and the number on the bell.
     new_since: Mapped[datetime]

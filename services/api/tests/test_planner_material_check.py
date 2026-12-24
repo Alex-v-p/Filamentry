@@ -23,6 +23,7 @@ from filamentry.planner.contracts import (
     PlateNeed,
     PlateRef,
     PrintRef,
+    ShortPart,
     SlotRef,
     SpoolRef,
 )
@@ -619,3 +620,68 @@ def test_a_hard_model_stops_when_the_clock_says_so() -> None:
 
     assert verdict.reason is not None
     assert verdict.reason.code is CannotJudgeCode.CHECK_RAN_OUT
+
+
+# --- Which copy, and too few pieces ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("free", "copy"), [("20", 2), ("35", 3)])
+def test_a_shortfall_says_which_copy_of_the_plate_falls_short(free: str, copy: int) -> None:
+    three_times = model(replace(plate("1", black("10")), times=3))
+    verdict = ask(three_times, OnHand((spool("Black A", free),)))
+
+    assert verdict.shortfall is not None
+    assert verdict.shortfall.copy == copy
+    assert (verdict.plates_total, verdict.distinct_plates) == (3, 1)
+
+
+def test_a_plate_that_is_printed_once_has_no_copy() -> None:
+    verdict = ask(model(plate("1", black("10"))), OnHand((spool("Black A", "1"),)))
+
+    assert verdict.shortfall is not None
+    assert verdict.shortfall.copy is None
+    assert (verdict.plates_total, verdict.distinct_plates) == (1, 1)
+
+
+def _two_rails_of_3() -> ModelNeeds:
+    """Two plates with one rail each, so nobody knows which one to print again."""
+    rails = ShortPart(named("rail"), "Drive rail", pieces_held=2, pieces_needed=3)
+    needs = model(plate("1", black("10")), plate("2", black("10")), without_plate=1)
+
+    return replace(needs, short_parts=(rails,), pieces_not_counted=1)
+
+
+def test_with_too_few_pieces_nobody_can_tell_and_the_part_is_named() -> None:
+    verdict = ask(_two_rails_of_3(), OnHand((spool("Black A", "900"),)))
+
+    assert verdict.state is CANNOT_JUDGE
+    assert verdict.plates_fitting is None
+    assert verdict.reason is not None
+    assert verdict.reason.code is CannotJudgeCode.TOO_FEW_PIECES
+    assert verdict.reason.part_name == "Drive rail"
+    assert (verdict.reason.pieces_held, verdict.reason.pieces_needed) == (2, 3)
+
+
+def test_with_too_few_pieces_it_does_not_fit_when_every_plate_once_has_not_enough() -> None:
+    # 2 x ceil(10 x 1.08 + 3) = 28 g
+    verdict = ask(_two_rails_of_3(), OnHand((spool("Black A", "27"),)))
+
+    assert verdict.state is DOES_NOT_FIT
+    assert verdict.shortfall is not None
+    assert verdict.shortfall.short_g == Decimal(1)
+
+
+def test_with_too_few_pieces_an_unweighed_spool_keeps_it_open() -> None:
+    verdict = ask(_two_rails_of_3(), OnHand((spool("Black A", None),)))
+
+    assert verdict.reason is not None
+    assert verdict.reason.code is CannotJudgeCode.TOO_FEW_PIECES
+
+
+def test_a_missing_estimate_goes_before_too_few_pieces() -> None:
+    needs = replace(_two_rails_of_3(), plates=(plate("1", black("10")), plate("2")))
+    verdict = ask(needs, OnHand((spool("Black A", "900"),)))
+
+    assert verdict.reason is not None
+    assert verdict.reason.code is CannotJudgeCode.NO_ESTIMATE
+    assert verdict.reason.plates == 1

@@ -22,6 +22,7 @@ class ClosedBy(StrEnum):
     PROBLEM = "problem"
     OWNER = "owner"
     MONITORING_PAUSED = "monitoring_paused"
+    NO_LONGER_WATCHED = "no_longer_watched"  # an own printer that left
 
 
 class AlertAnswer(StrEnum):

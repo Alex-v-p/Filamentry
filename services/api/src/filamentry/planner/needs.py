@@ -23,6 +23,7 @@ from filamentry.planner.contracts import (
     PartRef,
     PlateNeed,
     PlateRef,
+    ShortPart,
 )
 
 _GRAMS = Decimal("0.001")
@@ -135,9 +136,21 @@ def _needs(
 ) -> ModelNeeds:
     # A plate with a revision that isn't in use any more needs a new slice before it is printed.
     current = [plate for plate in facts.plates if not _holds_unused_revision(plate, parts)]
-    needed = {part.part_id for part in model.standing.in_use}
-    times, complete = _how_often(current, parts)
-    without_plate = len(needed - complete)
+    times, held = _how_often(current, parts)
+    needed = model.standing.in_use
+    missing = [part for part in needed if held.get(part.part_id, 0) < part.quantity]
+    short_parts = tuple(
+        ShortPart(
+            part_id=part.part_id,
+            name=part.part_name if len(needed) > 1 else None,
+            pieces_held=held[part.part_id],
+            pieces_needed=part.quantity,
+        )
+        for part in missing
+        if part.part_id in held
+    )
+    without_plate = len(missing)
+    not_counted = sum(part.quantity - held.get(part.part_id, 0) for part in missing)
     plates = [_plate_need(plate, parts, times[plate.plate_id]) for plate in current]
     has_no_estimate = all(plate.estimate_state is None for plate in plates)
 
@@ -145,8 +158,11 @@ def _needs(
         from_print = _need_from_last_print(model, last_print, plates[0] if plates else None)
 
         if from_print is not None:
+            # The grams of the print are those of all pieces.
             plates = [from_print]
+            short_parts = ()
             without_plate = 0
+            not_counted = 0
 
     return ModelNeeds(
         model_id=model.id,
@@ -154,6 +170,8 @@ def _needs(
         has_file=model.standing.has_file,
         plates=tuple(plates),
         parts_without_plate=without_plate,
+        short_parts=short_parts,
+        pieces_not_counted=not_counted,
     )
 
 
@@ -170,17 +188,15 @@ def _holds_unused_revision(plate: PlateFacts, parts: _PartsOnPlates) -> bool:
 
 def _how_often(
     plates: Sequence[PlateFacts], parts: _PartsOnPlates
-) -> tuple[Mapping[UUID, int], set[UUID]]:
-    """How often each plate is printed for one model, and the parts that then have all pieces.
+) -> tuple[Mapping[UUID, int], Mapping[UUID, int]]:
+    """How often each plate is printed for one model, and how many pieces of each part that gives.
 
-    A part that is on one plate only sets how often that one is printed. With too few pieces on
-    several plates there is more than one way, so nobody can tell. A test print is needed once.
+    A part that is on one plate only sets how often that one is printed, and a plate with several
+    parts follows the part that needs it most. With too few pieces on several plates there is more
+    than one way, so nobody can tell. A test print is needed once.
 
     When not everything on a plate is known, a missing part or piece may be there. Nobody knows, so
-    no plate is repeated for it, and its part doesn't count as having all pieces.
-
-    ASSUMPTION(pieces-on-plates): the plates are repeated as they are sliced now. D1 only says that
-    one model must be printable, and not what a set does whose plate holds fewer pieces.
+    no plate is repeated for it. A part that is on no plate is left out of the pieces.
     """
     times = {plate.plate_id: 1 for plate in plates}
     pieces: defaultdict[_PartOnPlate, dict[UUID, int]] = defaultdict(dict)
@@ -215,13 +231,12 @@ def _how_often(
         if is_repeated:
             times[plate_id] = max(times[plate_id], ceil(part.quantity / copies))
 
-    complete = {
-        part.part_id
+    held = {
+        part.part_id: sum(times[one] * copies for one, copies in on_plates.items())
         for part, on_plates in pieces.items()
-        if sum(times[one] * copies for one, copies in on_plates.items()) >= part.quantity
     }
 
-    return times, complete
+    return times, held
 
 
 def _plate_need(plate: PlateFacts, parts: _PartsOnPlates, times: int) -> PlateNeed:

@@ -28,7 +28,10 @@ from filamentry.core.clock import utc_now
 
 PROBLEM = "problem"
 OWNER = "owner"
-MONITORING_PAUSED = "monitoring_paused"  # nobody is looking any more, so the end is unknown
+# Nobody is looking any more, so the end is unknown: the owner paused it, or the printer left.
+MONITORING_PAUSED = "monitoring_paused"
+NO_LONGER_WATCHED = "no_longer_watched"
+END_UNSEEN = frozenset({MONITORING_PAUSED, NO_LONGER_WATCHED})
 
 # One lock for "something is about to become new", so a page read can wait for it.
 _NEW_ALERTS_LOCK = func.hashtextextended("alerts-new", 0)

@@ -198,8 +198,11 @@ def decide_tag(
     accept: bool,
     spelling: str | None = None,
     logged_by_ai_module: bool = True,
-) -> None:
+) -> UUID | None:
     """Applies a decision on a suggested tag. Repeating it changes nothing.
+
+    Returns the entry that this module wrote. Undoing it brings the suggestion back as suggested.
+    None: nothing on the model had to change, or the AI module writes the entry.
 
     ``spelling`` is how the owner writes the accepted tag; another tag is refused.
     An AI actor is an automatic acceptance: it only settles a suggestion that is still open.
@@ -227,7 +230,7 @@ def decide_tag(
 
     # A repeated request, for example from an old tab, must not undo what happened since.
     if proposal.accepted == accept or was_closed:
-        return
+        return None
 
     if tag is None:
         raise NotFoundError("This tag suggestion does not exist.")
@@ -235,7 +238,7 @@ def decide_tag(
     automatic = actor.type is ActorType.AI
 
     if automatic and (proposal.accepted is not None or tag.state != TagState.SUGGESTED):
-        return
+        return None
 
     is_logged_here = not (logged_by_ai_module and _is_from_ai(proposal.origin))
 
@@ -244,7 +247,8 @@ def decide_tag(
 
         if existing is not None:
             _accept_as_it_is(session, actor, model, proposal, spelling or tag.label, existing)
-            return
+            # Nothing on the model changed, so there is nothing to undo there (D9).
+            return None
 
     now = utc_now()
     # The owner's own and locked tags already are what "accept" asks for, and stay their own.
@@ -264,7 +268,7 @@ def decide_tag(
     proposal.decided_at = now
 
     if already_so or (not accept and _is_owners_choice(tag, proposal)):
-        return
+        return None
 
     before = snapshot(tag)
     old_labels = visible_labels(session, model.id)
@@ -283,8 +287,12 @@ def decide_tag(
 
     reindex(session, model.id)
 
-    if is_logged_here:
-        _log_decision(session, actor, model, tag, tag_change(tag, before), old_labels, rows_before)
+    if not is_logged_here:
+        return None
+
+    changed = tag_change(tag, before)
+
+    return _log_decision(session, actor, model, tag, changed, old_labels, rows_before)
 
 
 def close_suggestion(session: Session, proposal_id: UUID) -> None:
@@ -343,13 +351,12 @@ def _log_decision(
     changed: TagChange,
     old_labels: Sequence[str],
     before: Rows,
-) -> None:
+) -> UUID:
     is_accepted = tag.state == TagState.ACCEPTED
     facts = {changed.key: change(changed.before, changed.after)}
 
     if not is_accepted and not changed.was_visible:
-        log_rejected(session, actor, model, tag, facts)
-        return
+        return log_rejected(session, actor, model, tag, facts, before=before)
 
     # Turning down what was accepted before takes the tag off the model again.
     tags_change = TagsChange(
@@ -360,7 +367,8 @@ def _log_decision(
         new_labels=visible_labels(session, model.id),
     )
     item = model_item(model)
-    log_tag(
+
+    return log_tag(
         session,
         actor,
         "tag.accepted" if is_accepted else "tag.removed",
@@ -369,6 +377,5 @@ def _log_decision(
         history_text.tag_accepted(item, tag.label) if is_accepted else tags_change.words(item),
         changes=tags_change.changes(),
         facts=facts,
-        # An accepted suggestion is undone on the model.
-        before=None if is_accepted else before,
+        before=before,
     )

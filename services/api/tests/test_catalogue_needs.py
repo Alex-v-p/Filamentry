@@ -308,6 +308,54 @@ def test_the_pieces_on_the_plates_are_compared_with_the_set(
     assert total_needed(needs).is_complete is (parts_without_plate == 0)
 
 
+def test_a_plate_with_several_parts_counts_as_often_as_the_part_that_needs_it_most(
+    made_library: MadeLibrary, session: Session
+) -> None:
+    kit = made_library.add("Kit", BLACK, parts={"Rail": PartKind.NEEDED, "Cap": PartKind.NEEDED})
+    [rail] = [one for one in library.parts_of(session, kit.model_id) if one.name == "Rail"]
+    library.update_part(session, OWNER, rail.part_id, quantity=3)
+    made_library.plate(kit, "1", {BLACK: "10"}, "Rail", "Cap")
+
+    needs = needs_of(made_library, kit)
+
+    assert [plate.times for plate in needs.plates] == [3]
+    assert total_needed(needs).known_g == Decimal(30)
+    assert (needs.short_parts, needs.pieces_not_counted) == ((), 0)
+
+
+def test_too_few_pieces_on_several_plates_name_the_first_short_part_and_count_the_rest(
+    made_library: MadeLibrary, session: Session
+) -> None:
+    kit = made_library.add("Kit", BLACK, parts={"Rail": PartKind.NEEDED, "Cap": PartKind.NEEDED})
+
+    for one in library.parts_of(session, kit.model_id):
+        if one.name in ("Rail", "Cap"):
+            library.update_part(session, OWNER, one.part_id, quantity=3)
+
+    made_library.plate(kit, "1", {BLACK: "10"}, "Rail", "Cap")
+    made_library.plate(kit, "2", {BLACK: "10"}, "Rail", "Cap")
+
+    needs = needs_of(made_library, kit)
+
+    assert [(part.name, part.pieces_held, part.pieces_needed) for part in needs.short_parts] == [
+        ("Rail", 2, 3),
+        ("Cap", 2, 3),
+    ]
+    assert needs.pieces_not_counted == 2
+    total = total_needed(needs)
+    assert (total.known_g, total.pieces_not_counted, total.is_complete) == (Decimal(20), 2, False)
+
+
+def test_a_model_with_one_needed_part_gives_no_part_name(made_library: MadeLibrary) -> None:
+    feet = made_library.add("Plant pot feet", BLACK, quantity=3)
+    made_library.plate(feet, "1", {BLACK: "10"})
+    made_library.plate(feet, "2", {BLACK: "10"})
+
+    [short] = needs_of(made_library, feet).short_parts
+
+    assert (short.name, short.pieces_held, short.pieces_needed) == (None, 2, 3)
+
+
 def test_a_needed_plate_is_not_printed_again_for_an_optional_part(
     made_library: MadeLibrary, session: Session, rack: MadeModel
 ) -> None:

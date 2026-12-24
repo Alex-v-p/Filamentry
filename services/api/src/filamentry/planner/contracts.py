@@ -36,6 +36,16 @@ class PartRef:
 
 
 @dataclass(frozen=True)
+class ShortPart:
+    """A needed part whose plates hold fewer pieces than one model needs."""
+
+    part_id: UUID
+    name: str | None  # None for a model with one needed part
+    pieces_held: int  # on all plates together, each as often as it is printed
+    pieces_needed: int
+
+
+@dataclass(frozen=True)
 class FilamentNeed:
     """One filament of a plate, without the spare. None: nobody knows."""
 
@@ -93,6 +103,10 @@ class ModelNeeds:
     plates: tuple[PlateNeed, ...]
     # Needed parts that are on none of these plates, or with too few pieces.
     parts_without_plate: int = 0
+    # Those of them that are on a plate, in the order of the parts.
+    short_parts: tuple[ShortPart, ...] = ()
+    # Pieces of needed parts that no plate holds, so that no total counts them.
+    pieces_not_counted: int = 0
 
     @property
     def needed_plates(self) -> tuple[PlateNeed, ...]:
@@ -105,7 +119,14 @@ class ModelNeeds:
         """The same question about one print of one plate, or about one filament of it."""
         asked = replace(plate, is_optional=False, times=1)
 
-        return replace(self, plates=(asked,), parts_without_plate=0, has_file=True)
+        return replace(
+            self,
+            plates=(asked,),
+            parts_without_plate=0,
+            short_parts=(),
+            pieces_not_counted=0,
+            has_file=True,
+        )
 
 
 # --- "Fits filament on hand" ----------------------------------------------------------------------
@@ -127,6 +148,8 @@ class CannotJudgeCode(StrEnum):
     NOT_CONFIRMED = "not_confirmed"
     NO_ESTIMATE = "no_estimate"
     INCOMPLETE_ESTIMATE = "incomplete_estimate"
+    # The plates hold some pieces of a part, and nobody knows which plate to print again.
+    TOO_FEW_PIECES = "too_few_pieces"
     NEVER_WEIGHED = "never_weighed"
     SLOT_UNKNOWN = "slot_unknown"
     SPOOL_IN_USE = "spool_in_use"
@@ -169,6 +192,10 @@ class CannotJudge:
     # The lowest unknown one. Of the kind ``unknown`` when the printer never said which it has.
     slot: SlotRef | None = None
     print: PrintRef | None = None
+    # For too few pieces: of the first part that is short. The name is None with one needed part.
+    part_name: str | None = None
+    pieces_held: int | None = None
+    pieces_needed: int | None = None
 
 
 @dataclass(frozen=True)
@@ -193,6 +220,8 @@ class Shortfall:
     short_g: Grams | None = None  # None without a spool, and when it took too long to work out
     # The spool holds less than the figure it was compared with, so more can be missing.
     at_least: bool = False
+    # Which print of the plate falls short, from 1. None: the plate is printed once.
+    copy: int | None = None
 
 
 @dataclass(frozen=True)
@@ -203,6 +232,8 @@ class MaterialVerdict:
     state: MaterialState
     # A plate that is printed three times for one model counts as three.
     plates_total: int
+    # The different plates. 1 with ``plates_total`` 1: one plate, printed once.
+    distinct_plates: int
     # How many plates fit together, optional ones too, with every spool and not only the loaded
     # ones. None: it can't be told for one of them.
     plates_fitting: int | None
