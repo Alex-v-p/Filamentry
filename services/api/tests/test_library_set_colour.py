@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import OWNER, ActivityEntry, ActivityFilter
+from filamentry.activity.contracts import OWNER, ActivityEntry, ActivityFilter, TextPart
 from filamentry.core.errors import ConflictError
 from filamentry.core.signals import Provenance
 from filamentry.imports import filament_names, views
@@ -40,7 +40,7 @@ def current(session: Session, plate_id: UUID) -> Estimate:
 
 
 def detail_text(entry: ActivityEntry) -> str:
-    return "".join(part.text for part in entry.detail or ())
+    return "".join(part.text for part in entry.detail or () if isinstance(part, TextPart))
 
 
 @pytest.fixture
