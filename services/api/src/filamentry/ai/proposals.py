@@ -292,6 +292,7 @@ def decide(
     wanted = ProposalStatus.ACCEPTED if accept else ProposalStatus.REJECTED
     kind = ProposalKind(proposal.kind)
     chosen = _chosen_value(proposal, value if accept else None)
+    tag_closing.reopen_if_undone(session, proposal)
 
     is_waiting_tag = kind is ProposalKind.TAG and proposal.status == ProposalStatus.PENDING
 
@@ -354,6 +355,7 @@ def decide(
 def undo(session: Session, actor: Actor, proposal_id: UUID) -> Proposal:
     """Takes back a tag that was accepted, by hand or automatically."""
     proposal = get(session, proposal_id, lock=True)
+    tag_closing.reopen_if_undone(session, proposal)
 
     if proposal.status == ProposalStatus.UNDONE:
         return proposal

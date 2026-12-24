@@ -38,6 +38,7 @@ class NeededTotal:
 
     known_g: Decimal | None
     unknown_plates: tuple[PlateRef, ...]
+    pieces_not_counted: int  # pieces of needed parts that no plate holds
     is_complete: bool
 
 
@@ -117,6 +118,7 @@ def total_needed(needs: ModelNeeds) -> NeededTotal:
     return NeededTotal(
         known_g=sum(known, Decimal(0)) if known else None,
         unknown_plates=tuple(plate.plate for plate in unknown if plate.plate is not None),
+        pieces_not_counted=needs.pieces_not_counted,
         is_complete=bool(known) and not unknown and not needs.parts_without_plate,
     )
 
@@ -134,7 +136,7 @@ def estimate_choices_of(needs: ModelNeeds) -> set[EstimateChoice]:
         for plate in needs.needed_plates
     }
 
-    if not needs.needed_plates or needs.parts_without_plate:
+    if not needs.needed_plates or needs.parts_on_no_plate:
         found.add(EstimateChoice.NONE)
 
     return found

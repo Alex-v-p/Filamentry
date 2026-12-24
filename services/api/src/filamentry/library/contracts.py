@@ -38,6 +38,7 @@ from filamentry.library.contracts_browse import (
     SizeClass,
     SourceKind,
     SuggestedTagMatch,
+    SuggestionOrigin,
     Suggestions,
     TextRange,
     WithoutFilter,
@@ -380,12 +381,6 @@ class TagAppliedBy(StrEnum):
 
     OWNER = "owner"
     AUTOMATIC = "automatic"
-
-
-class SuggestionOrigin(StrEnum):
-    AI = "ai"
-    SAMPLE_AI = "sample_ai"  # canned output of the fake provider
-    RULE = "rule"  # size, material or colours; works without AI
 
 
 @dataclass(frozen=True)

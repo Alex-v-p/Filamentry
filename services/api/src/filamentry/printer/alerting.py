@@ -233,16 +233,19 @@ def track_outage(
     setattr(printer, open_field, True)
 
 
-def close_outages(session: Session, printer: Printer, at: datetime) -> None:
+def close_outages(
+    session: Session, printer: Printer, at: datetime, *, printer_removed: bool = False
+) -> None:
     """Monitoring stopped, by a pause or because the printer left the settings.
 
     Nobody sees any more whether a problem goes on. That holds for a pause and a temperature of
-    the running print too. A moved finish stays: it says what the printer expected, which is
-    still the last thing known.
+    the running print too. A moved finish stays during a pause: it says what the printer expected,
+    which is still the last thing known. With ``printer_removed``, for an own printer that is no
+    longer watched, it closes as well (D7).
     """
     for stream in (TELEMETRY, CAMERA):
         key = outage_key(stream, printer.id)
-        alerts.stop_watching(session, key, at)
+        alerts.stop_watching(session, key, at, printer_removed=printer_removed)
 
         # An outage the owner closed while it went on still has to be seen to end.
         setattr(printer, f"{stream}_outage_open", alerts.is_still_there(session, key))
@@ -259,9 +262,16 @@ def close_outages(session: Session, printer: Printer, at: datetime) -> None:
         )
     )
 
+    categories = [AlertCategory.NEEDS_ATTENTION, AlertCategory.TEMPERATURE]
+
+    if printer_removed:
+        categories.append(AlertCategory.FINISH_SHIFTED)
+        alerts.stop_watching_visits(session, printer.id, at)
+
     for attempt_id in running:
-        for category in (AlertCategory.NEEDS_ATTENTION, AlertCategory.TEMPERATURE):
-            alerts.stop_watching(session, f"{category}:{attempt_id}", at)
+        for category in categories:
+            key = f"{category}:{attempt_id}"
+            alerts.stop_watching(session, key, at, printer_removed=printer_removed)
 
 
 _ENDINGS = {

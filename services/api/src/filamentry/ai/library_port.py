@@ -9,7 +9,13 @@ from filamentry.library import service as library
 from filamentry.library.contracts import LibraryQuery, SearchHit
 from filamentry.library.service import DecidedSuggestion, SuggestionOutcome
 
-__all__ = ["DecidedSuggestion", "SuggestionOutcome", "all_models", "decided_tags"]
+__all__ = [
+    "DecidedSuggestion",
+    "SuggestionOutcome",
+    "all_models",
+    "decided_tags",
+    "open_tags",
+]
 
 PAGE_SIZE = 200
 
@@ -27,6 +33,11 @@ def all_models(session: Session, query: LibraryQuery | None = None) -> Iterator[
 
         if not hits or offset >= total:
             return
+
+
+def open_tags(session: Session, model_id: UUID | None = None) -> list[UUID]:
+    """The library's tag suggestions that wait for a decision."""
+    return library.open_suggestions(session, model_id)
 
 
 def decided_tags(session: Session, proposal_ids: Sequence[UUID]) -> dict[UUID, DecidedSuggestion]:

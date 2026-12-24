@@ -229,7 +229,10 @@ def _matching_suggested_tags(session: Session, text: str) -> tuple[SuggestedTagM
         said = set().union(*in_tag.values())
         says_every_word = bool(terms) and all(in_tag.values())
 
-        if tag.proposal_id is not None and (says_every_word or said == set(words(tag.label))):
+        matches = says_every_word or said == set(words(tag.label))
+
+        # A suggested tag always has both; the check is for the types.
+        if tag.proposal_id is not None and tag.origin is not None and matches:
             found.append(
                 SuggestedTagMatch(
                     proposal_id=tag.proposal_id,
@@ -237,6 +240,7 @@ def _matching_suggested_tags(session: Session, text: str) -> tuple[SuggestedTagM
                     model_name=model.name,
                     is_demo=model.is_demo,
                     tag=tag.label,
+                    origin=SuggestionOrigin(tag.origin),
                     is_sample=tag.origin == SuggestionOrigin.SAMPLE_AI,
                 )
             )

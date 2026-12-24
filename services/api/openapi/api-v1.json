@@ -2533,6 +2533,39 @@
             ],
             "title": "Needed G"
           },
+          "part_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Name"
+          },
+          "pieces_held": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pieces Held"
+          },
+          "pieces_needed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pieces Needed"
+          },
           "plate": {
             "anyOf": [
               {
@@ -2601,6 +2634,7 @@
           "not_confirmed",
           "no_estimate",
           "incomplete_estimate",
+          "too_few_pieces",
           "never_weighed",
           "slot_unknown",
           "spool_in_use",
@@ -3024,7 +3058,8 @@
         "enum": [
           "problem",
           "owner",
-          "monitoring_paused"
+          "monitoring_paused",
+          "no_longer_watched"
         ],
         "title": "ClosedBy",
         "type": "string"
@@ -6814,6 +6849,10 @@
             "title": "Colour Change Waste Missing",
             "type": "boolean"
           },
+          "distinct_plates": {
+            "title": "Distinct Plates",
+            "type": "integer"
+          },
           "least_left": {
             "anyOf": [
               {
@@ -6885,6 +6924,7 @@
           "model_id",
           "state",
           "plates_total",
+          "distinct_plates",
           "plates_fitting"
         ],
         "title": "MaterialVerdict",
@@ -8275,6 +8315,10 @@
             ],
             "title": "Known G"
           },
+          "pieces_not_counted": {
+            "title": "Pieces Not Counted",
+            "type": "integer"
+          },
           "source": {
             "anyOf": [
               {
@@ -8301,6 +8345,7 @@
           "known_g",
           "is_complete",
           "unknown_plates",
+          "pieces_not_counted",
           "waste_missing",
           "source"
         ],
@@ -15034,6 +15079,9 @@
             "title": "Model Name",
             "type": "string"
           },
+          "origin": {
+            "$ref": "#/components/schemas/SuggestionOrigin"
+          },
           "proposal_id": {
             "format": "uuid",
             "title": "Proposal Id",
@@ -15050,6 +15098,7 @@
           "model_name",
           "is_demo",
           "tag",
+          "origin",
           "is_sample"
         ],
         "title": "SuggestedTagMatch",
@@ -15074,6 +15123,15 @@
         ],
         "title": "SuggestedTagPart",
         "type": "object"
+      },
+      "SuggestionOrigin": {
+        "enum": [
+          "ai",
+          "sample_ai",
+          "rule"
+        ],
+        "title": "SuggestionOrigin",
+        "type": "string"
       },
       "Suggestions": {
         "description": "At most 4 models, 3 tags and 3 collections, each the best first.",
@@ -16570,6 +16628,17 @@
               }
             ],
             "title": "Colour Name"
+          },
+          "copy": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copy"
           },
           "material": {
             "anyOf": [

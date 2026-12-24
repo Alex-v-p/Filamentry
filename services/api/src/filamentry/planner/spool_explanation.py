@@ -218,6 +218,8 @@ class ExplainedDivision(SpoolDivision):
             material=failing.material,
             colour_name=failing.colour_name,
             needed_g=reserve_of(failing),
+            # The prints of one plate follow each other, so the last one tried says which it is.
+            copy=tried.count(plate) if plate.times > 1 else None,
         )
         on_spool = self._shortest(tried, world, failing)
 

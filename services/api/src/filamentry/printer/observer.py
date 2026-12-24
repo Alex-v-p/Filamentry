@@ -105,9 +105,9 @@ def _stop_watching(session: Session, printer: Printer) -> None:
     """A printer that left the settings: nobody will see how its outage or its print ends."""
     printer.configured = False
     at = signals.printer_now(printer)
-    # ASSUMPTION(removed-printer-wording): its alerts close with the reason of a pause, which is
-    # the only one there is for "nobody is looking any more".
-    alerting.close_outages(session, printer, at)
+    # Alerts of the recorded demo stay demo alerts (D9): only an own printer gets the reason
+    # "no longer watched".
+    alerting.close_outages(session, printer, at, printer_removed=not printer.simulated)
     tracking.end_unwatched(session, printer, at)
 
 

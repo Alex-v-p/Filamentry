@@ -57,6 +57,7 @@ def _undecided(needs: ModelNeeds) -> MaterialVerdict:
         model_id=needs.model_id,
         state=MaterialState.CANNOT_JUDGE,
         plates_total=sum(plate.times for plate in needs.plates),
+        distinct_plates=len(needs.plates),
         plates_fitting=None,
         colour_change_waste_missing=any(plate.waste_missing for plate in needs.needed_plates),
     )
@@ -67,7 +68,12 @@ def _judge_state(needs: ModelNeeds, on_hand: OnHand, meter: Meter) -> MaterialVe
     file_reason = reason_in_file(needs)
 
     if file_reason is not None:
-        return replace(verdict, reason=file_reason)
+        undecided = replace(verdict, reason=file_reason)
+
+        if file_reason.code is not CannotJudgeCode.TOO_FEW_PIECES:
+            return undecided
+
+        return _short_even_once(verdict, needs, ExplainedDivision(on_hand, meter)) or undecided
 
     if _takes_too_many_prints(needs):
         return ran_out(needs)
@@ -88,6 +94,25 @@ def _judge_state(needs: ModelNeeds, on_hand: OnHand, meter: Meter) -> MaterialVe
     if at_best is Fit.FITS:
         return replace(verdict, reason=check.reason(needed))
 
+    return _does_not_fit(verdict, needed, check)
+
+
+def _short_even_once(
+    verdict: MaterialVerdict, needs: ModelNeeds, check: ExplainedDivision
+) -> MaterialVerdict | None:
+    """With too few pieces: it doesn't fit when there isn't even filament for every plate once."""
+    once = [replace(plate, times=1) for plate in needs.needed_plates]
+
+    for luck in (Luck.NONE, Luck.ALL):
+        if check.fit(once, luck) is not Fit.IMPOSSIBLE:
+            return None
+
+    return _does_not_fit(verdict, once, check)
+
+
+def _does_not_fit(
+    verdict: MaterialVerdict, needed: list[PlateNeed], check: ExplainedDivision
+) -> MaterialVerdict:
     shortfall, other_spool_has_enough = check.shortfall(needed)
 
     return replace(

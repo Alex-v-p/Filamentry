@@ -218,6 +218,36 @@ def test_least_filament_first_uses_the_total_and_keeps_unknown_last(
     ]
 
 
+def test_a_total_with_too_few_pieces_sorts_last(
+    made_library: MadeLibrary, session: Session
+) -> None:
+    short = made_library.add("Short set", BLACK, quantity=3)
+    made_library.plate(short, "1", {BLACK: "1"})
+    made_library.plate(short, "2", {BLACK: "1"})
+    heavy = made_library.add("Heavy", BLACK)
+    made_library.plate(heavy, "1", {BLACK: "500"})
+
+    for reverse in (False, True):
+        page = CataloguePage(sort=SavedSort.LEAST_FILAMENT, reverse=reverse)
+
+        assert shown(session, page) == ["Heavy", "Short set"]
+
+
+def test_plates_with_too_few_pieces_are_no_missing_estimate(
+    made_library: MadeLibrary, session: Session
+) -> None:
+    short = made_library.add("Short set", BLACK, quantity=3)
+    made_library.plate(short, "1", {BLACK: "10"})
+    made_library.plate(short, "2", {BLACK: "10"})
+
+    assert shown(session, CataloguePage(estimates=(EstimateChoice.SLICER,))) == ["Short set"]
+    assert shown(session, CataloguePage(estimates=(EstimateChoice.NONE,))) == []
+
+    answer = catalogue.grams(session, CatalogueView(max_grams=Decimal(5)))
+
+    assert names(answer.matches) == names(answer.no_estimate) == []
+
+
 def test_the_grams_of_a_last_print_are_no_estimate(demo: MadeLibrary, session: Session) -> None:
     def having(choice: EstimateChoice) -> set[str]:
         return set(shown(session, CataloguePage(estimates=(choice,))))

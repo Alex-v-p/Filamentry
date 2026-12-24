@@ -141,10 +141,16 @@ def known_tag(session: Session, model: Model, label: str) -> Tag:
 
 
 def log_rejected(
-    session: Session, actor: Actor, model: Model, tag: Tag, facts: dict[str, Any]
-) -> None:
+    session: Session,
+    actor: Actor,
+    model: Model,
+    tag: Tag,
+    facts: dict[str, Any],
+    *,
+    before: Rows | None = None,
+) -> UUID:
     """The owner turned down a suggestion: the model never had the tag."""
-    log_tag(
+    return log_tag(
         session,
         actor,
         "tag.rejected",
@@ -153,6 +159,7 @@ def log_rejected(
         history_text.tag_rejected(model_item(model), tag.label),
         changes={},
         facts=facts,
+        before=before,
         outcome=ActivityOutcome.REJECTED,
     )
 
