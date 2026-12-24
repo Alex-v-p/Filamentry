@@ -2,6 +2,7 @@
 
 import dataclasses
 from decimal import Decimal
+from uuid import UUID
 
 import pytest
 from sqlalchemy.orm import Session
@@ -10,6 +11,7 @@ from filamentry.catalogue import service as catalogue
 from filamentry.catalogue.address import CatalogueView
 from filamentry.core.signals import SignalState
 from filamentry.imports import service as imports
+from filamentry.imports.contracts import ModelFileFacts
 from filamentry.imports.schemas import ChannelIn
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import PrintEnd
@@ -57,7 +59,7 @@ def test_the_delete_dialog_knows_that_a_file_is_still_being_read(
     box = made_library.add("Box")
     read = imports.model_facts
 
-    def being_read(session: Session, model_ids: list) -> dict:
+    def being_read(session: Session, model_ids: list[UUID]) -> dict[UUID, ModelFileFacts]:
         facts = read(session, model_ids)
 
         return {
