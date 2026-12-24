@@ -1,0 +1,165 @@
+"""Request and response bodies of the planner's routes."""
+
+from dataclasses import asdict
+from datetime import date, datetime
+from typing import Self
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict
+
+from filamentry.activity.contracts import ActorType
+from filamentry.core.quantities import Grams, SignedGrams
+from filamentry.planner.contracts import (
+    DateKind,
+    DateValues,
+    HourLine,
+    HoursOwner,
+    PlannerDate,
+    PlannerSettings,
+    PlannerValues,
+)
+
+# A percentage with one decimal travels as a string, like grams.
+Percent = SignedGrams
+
+
+class HourLineBody(BaseModel):
+    """Local times as "HH:MM". An end at or before the start is on the next day."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    start: str
+    end: str
+
+    def to_line(self) -> HourLine:
+        return HourLine(self.start, self.end)
+
+
+def _lines(bodies: list[HourLineBody] | None) -> tuple[HourLine, ...] | None:
+    return None if bodies is None else tuple(body.to_line() for body in bodies)
+
+
+class SettingsRequest(BaseModel):
+    """The whole record. The two switches of the planner's rules page may be left out."""
+
+    weekday_hours: list[HourLineBody] | None
+    weekend_hours: list[HourLineBody] | None
+    sleep_hours: HourLineBody
+    prints_may_run_overnight: bool
+    avoid_night_ends: bool
+    fewer_loads: bool | None = None
+    avoid_leftovers: bool | None = None
+    finish_later_s: int
+    swap_time_s: int
+    extra_percent: Percent
+    extra_g: SignedGrams
+    weigh_old_after_days: int
+    version: int
+
+    def to_values(self, current: PlannerValues) -> PlannerValues:
+        fewer_loads = current.fewer_loads if self.fewer_loads is None else self.fewer_loads
+        avoid_leftovers = (
+            current.avoid_leftovers if self.avoid_leftovers is None else self.avoid_leftovers
+        )
+
+        return PlannerValues(
+            weekday_hours=_lines(self.weekday_hours),
+            weekend_hours=_lines(self.weekend_hours),
+            sleep_hours=self.sleep_hours.to_line(),
+            prints_may_run_overnight=self.prints_may_run_overnight,
+            avoid_night_ends=self.avoid_night_ends,
+            fewer_loads=fewer_loads,
+            avoid_leftovers=avoid_leftovers,
+            finish_later_s=self.finish_later_s,
+            swap_time_s=self.swap_time_s,
+            extra_percent=self.extra_percent,
+            extra_g=self.extra_g,
+            weigh_old_after_days=self.weigh_old_after_days,
+        )
+
+
+class SettingsView(BaseModel):
+    weekday_hours: list[HourLineBody] | None
+    weekend_hours: list[HourLineBody] | None
+    sleep_hours: HourLineBody
+    prints_may_run_overnight: bool
+    avoid_night_ends: bool
+    fewer_loads: bool
+    avoid_leftovers: bool
+    finish_later_s: int
+    swap_time_s: int
+    extra_percent: Percent
+    extra_g: Grams
+    weigh_old_after_days: int
+    version: int
+    hours_owner: HoursOwner | None
+    updated_at: datetime | None
+    updated_by: ActorType | None
+    # Set at installation, only shown.
+    timezone: str
+    # On the planner's clock: the first day new dates can start.
+    today: date
+    # The first swap or plate of the accepted plan that no longer fits. Always null until there
+    # are plans.
+    plan_effect: None = None
+
+    @classmethod
+    def of(cls, settings: PlannerSettings, *, timezone: str, today: date) -> Self:
+        return cls.model_validate({**asdict(settings), "timezone": timezone, "today": today})
+
+
+class SettingsSaved(SettingsView):
+    event_id: UUID | None  # None: nothing differed, so there is nothing to undo
+
+
+class DatesRequest(BaseModel):
+    kind: DateKind
+    first_day: date
+    from_time: str
+    last_day: date
+    until_time: str
+
+    def to_values(self) -> DateValues:
+        return DateValues(self.kind, self.first_day, self.from_time, self.last_day, self.until_time)
+
+
+class DatesChange(DatesRequest):
+    version: int
+
+
+class DatesView(BaseModel):
+    id: UUID
+    kind: DateKind
+    first_day: date
+    from_time: str
+    last_day: date
+    until_time: str
+    is_demo: bool
+    version: int
+
+    @classmethod
+    def of(cls, dates: PlannerDate) -> Self:
+        return cls.model_validate(asdict(dates))
+
+
+class DatesSaved(DatesView):
+    event_id: UUID | None  # None: nothing differed
+
+
+class DatesRemoved(BaseModel):
+    event_id: UUID
+
+
+class UndoView(BaseModel):
+    event_id: UUID | None  # None for a preview
+    sample_hours_removed: bool
+
+
+# The fields a stored result of ``run_once`` needs.
+class SaveResult(BaseModel):
+    event_id: UUID | None
+
+
+class AddResult(BaseModel):
+    date_id: UUID
+    event_id: UUID
