@@ -37,6 +37,7 @@ from filamentry.library.outcomes import (
     good_pieces,
     has_open_failure,
     load_prints,
+    revisions_to_avoid,
     trouble_of,
 )
 from filamentry.library.schemas import PrintOut, SameFile
@@ -234,6 +235,7 @@ def _summary(model: Model, around: _Surroundings, reasons: Sequence[Reason]) -> 
         is_simple=only_part is not None,
         proven=model_is_proven(parts),
         standing=_standing(model.id, parts, files, prints, around),
+        avoid=revisions_to_avoid(needed_parts(parts)),
         set_quantity=only_part.part.quantity if only_part and only_part.part.quantity > 1 else None,
         revisions_with_file=_revisions_with_file(only_part, files) if only_part else None,
         filaments=[

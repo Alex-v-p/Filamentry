@@ -2213,6 +2213,36 @@
         "title": "AttemptView",
         "type": "object"
       },
+      "AvoidRevision": {
+        "description": "A revision that failed or fits poorly, also when a newer one fits (D1, \"Avoid\").",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/TroubleKind"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "revision_label": {
+            "title": "Revision Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision_label",
+          "kind",
+          "note"
+        ],
+        "title": "AvoidRevision",
+        "type": "object"
+      },
       "BackInSlot": {
         "description": "``is_back`` false: the spool is not in a slot now. ``left``: the slot it was taken out of,\nbecause undoing marks it as used up again.",
         "properties": {
@@ -9236,6 +9266,13 @@
               }
             ],
             "title": "Archived At"
+          },
+          "avoid": {
+            "items": {
+              "$ref": "#/components/schemas/AvoidRevision"
+            },
+            "title": "Avoid",
+            "type": "array"
           },
           "best_revisions": {
             "deprecated": true,

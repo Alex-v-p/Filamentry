@@ -95,9 +95,11 @@ class Design:
         unknown = UnknownContentsPrint(attempt_id, self.id, outcome, at)
         library.record_prints(self.session, attempt_id, [], unknown_contents=[unknown])
 
-    def fits(self, part: str, verdict: FitResult, revision: str = "1") -> None:
-        note = FitNote(self.revisions[part, revision], verdict, None, local_today())
-        library.record_fit(self.session, OWNER, note)
+    def fits(
+        self, part: str, verdict: FitResult, revision: str = "1", note: str | None = None
+    ) -> None:
+        fit_note = FitNote(self.revisions[part, revision], verdict, note, local_today())
+        library.record_fit(self.session, OWNER, fit_note)
 
     def attach(self, content: bytes, part: str | None = "", revision: str = "1") -> UUID:
         stored = library.store_file(self.session, BytesIO(content))
@@ -353,6 +355,36 @@ def test_a_poor_fit_stays_until_a_revision_fits(session: Session) -> None:
 
     case.fits("", FitResult.FIT_CONFIRMED, "b")
     assert case.standing.in_use[0].trouble is None
+
+
+def avoided(case: Design) -> list[tuple[str, TroubleKind, str | None]]:
+    return [(one.revision_label, one.kind, one.note) for one in case.summary.avoid]
+
+
+def test_a_newer_fit_hides_no_revision_to_avoid(session: Session) -> None:
+    case = Design(session, revisions=("a", "b"))
+    case.fits("", FitResult.POOR_FIT, "a", note="Lip did not sit flat")
+    case.fits("", FitResult.FIT_CONFIRMED, "b")
+
+    assert case.standing.in_use[0].trouble is None
+    assert avoided(case) == [("a", TroubleKind.POOR_FIT, "Lip did not sit flat")]
+
+
+def test_the_revisions_to_avoid_are_the_newest_few(session: Session) -> None:
+    case = Design(session, revisions=("a", "b", "c", "d"))
+
+    for label in ("a", "b", "c", "d"):
+        case.printed("", FAILED, on(1), revision=label)
+
+    assert avoided(case) == [(label, TroubleKind.FAILED, None) for label in ("d", "c", "b")]
+
+
+def test_a_revision_that_the_owner_says_fits_is_not_to_be_avoided(session: Session) -> None:
+    case = Design(session)
+    case.printed("", FAILED, on(1))
+    case.fits("", FitResult.FIT_CONFIRMED)
+
+    assert avoided(case) == []
 
 
 def test_a_print_with_an_unknown_result_is_not_counted_as_printed(session: Session) -> None:

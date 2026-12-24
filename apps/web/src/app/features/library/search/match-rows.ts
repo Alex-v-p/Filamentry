@@ -69,20 +69,19 @@ export function lastPrintText(
   return [formatDay(print.finished_at), what, formatGrams(print.grams)].filter(Boolean).join(', ');
 }
 
-/**
- * Revisions that failed or fit poorly.
- *
- * ASSUMPTION(avoid-note): D1 adds the owner's note, which the list's answer doesn't hold.
- */
+/** `Revision a: Lip did not sit flat`; without a note, what was wrong with it. */
 export function avoidText(model: ModelSummary): string | null {
-  const lines = model.standing.in_use.flatMap(({ trouble }) => {
-    if (!trouble) {
-      return [];
+  // Models that were kept on the device before the server sent this have no list.
+  const lines = (model.avoid ?? []).map(({ revision_label, kind, note }) => {
+    // The sentence gets its full stop from the page.
+    const words = note?.trim().replace(/\.+$/, '');
+    const name = `Revision ${revision_label}`;
+
+    if (words) {
+      return `${name}: ${words}`;
     }
 
-    const what = trouble.kind === 'failed' ? 'failed' : 'fits poorly';
-
-    return [`Revision ${trouble.revision_label} ${what}`];
+    return `${name} ${kind === 'failed' ? 'failed' : 'fits poorly'}`;
   });
 
   return lines.length > 0 ? [...new Set(lines)].join('. ') : null;

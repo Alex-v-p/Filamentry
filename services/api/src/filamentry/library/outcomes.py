@@ -13,10 +13,12 @@ from sqlalchemy.orm import Session
 from filamentry.core.settings import get_settings
 from filamentry.library.contracts import FitResult, PrintOutcome, PrintResult
 from filamentry.library.models import Model, PrintRecord
-from filamentry.library.schemas_browse import Trouble, TroubleKind
+from filamentry.library.schemas_browse import AvoidRevision, Trouble, TroubleKind
 from filamentry.library.standings import PartStanding, RevisionStanding, counts
 
 _LONG_AGO = datetime.min.replace(tzinfo=UTC)
+# The rows under a match stay short, also for a model that was reworked many times.
+_AVOID_AT_MOST = 3
 _RESULTS = {
     PrintOutcome.SUCCESS: PrintResult.GOOD,
     PrintOutcome.FAILED: PrintResult.FAILED,
@@ -167,6 +169,63 @@ def trouble_of(part: PartStanding) -> Trouble | None:
         newer.append(item)
 
     return None
+
+
+# --- Revisions to avoid -------------------------------------------------------------------------
+
+
+def revisions_to_avoid(parts: Sequence[PartStanding]) -> list[AvoidRevision]:
+    """The revisions of these parts that failed or fit poorly, the newest first.
+
+    A newer revision that fits doesn't hide them, unlike in ``trouble_of``.
+    """
+    found = [
+        (item.revision.created_at, item.revision.id, avoided)
+        for part in parts
+        for item in part.live_revisions
+        if (avoided := _avoided(item)) is not None
+    ]
+    newest_first = sorted(found, key=lambda one: one[:2], reverse=True)
+
+    return [avoided for _, _, avoided in newest_first[:_AVOID_AT_MOST]]
+
+
+def _avoided(item: RevisionStanding) -> AvoidRevision | None:
+    # The owner's verdict that it fits outweighs a print that failed once.
+    if item.fit is FitResult.FIT_CONFIRMED:
+        return None
+
+    if item.fit is FitResult.POOR_FIT:
+        kind = TroubleKind.POOR_FIT
+    elif item.has_failed:
+        kind = TroubleKind.FAILED
+    else:
+        return None
+
+    return AvoidRevision(revision_label=item.revision.label, kind=kind, note=_avoid_note(item))
+
+
+def _avoid_note(item: RevisionStanding) -> str | None:
+    """Why, as the owner wrote it: with the verdict, with the failed print, else on the revision.
+
+    ASSUMPTION(avoid-note-source): the notes of a revision say what was wrong with it when neither
+    its verdict nor its failed print has a note, as for the sample sleeve.
+    """
+    verdict = item.fit_records[-1] if item.fit_records else None
+
+    if verdict is not None and verdict.verdict == item.fit and verdict.note:
+        return verdict.note
+
+    of_failed_prints = [
+        record.notes
+        for record in item.counted_prints
+        if record.outcome == PrintOutcome.FAILED and record.notes
+    ]
+
+    if of_failed_prints and item.fit is not FitResult.POOR_FIT:
+        return of_failed_prints[-1]
+
+    return item.revision.notes
 
 
 def good_pieces(item: RevisionStanding) -> int:

@@ -86,6 +86,9 @@ def load_demo(session: Session) -> Loaded:
         for stored_file_id, name in library.model_files_of(session, model_ids):
             imports.queue_pictures(session, stored_file_id, name)
 
+        # For a demo from before the recording was configured; it keeps what was said since.
+        fill_recorded_slots(session)
+
         return Loaded.ALREADY_THERE
 
     for spool in _missing_spools(session):

@@ -1,4 +1,4 @@
-import { model, partInUse, standing } from '../data/library-testing';
+import { model } from '../data/library-testing';
 import { avoidText, lastPrintText, whyItMatches } from './match-rows';
 
 describe('the rows under a clear match', () => {
@@ -51,19 +51,17 @@ describe('the rows under a clear match', () => {
     ).toBe('12 January, black PETG');
   });
 
-  it('names each revision to avoid once', () => {
-    const trouble = {
-      kind: 'failed' as const,
-      revision_id: 'r1',
-      revision_label: 'a',
-      next_revision_label: null,
-    };
-    const failed = model({
-      standing: standing({
-        in_use: [partInUse({ trouble }), partInUse({ part_id: 'p2', trouble })],
-      }),
+  it('names a revision to avoid although a newer one fits', () => {
+    const sleeve = model({
+      avoid: [{ revision_label: 'a', kind: 'poor_fit', note: 'Lip did not sit flat.' }],
     });
 
-    expect(avoidText(failed)).toBe('Revision a failed');
+    expect(avoidText(sleeve)).toBe('Revision a: Lip did not sit flat');
+  });
+
+  it('names each revision to avoid once, also without a note', () => {
+    const failed = { revision_label: 'a', kind: 'failed' as const, note: null };
+
+    expect(avoidText(model({ avoid: [failed, failed] }))).toBe('Revision a failed');
   });
 });

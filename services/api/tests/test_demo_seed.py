@@ -166,6 +166,17 @@ def everything(session: Session) -> dict[str, int]:
 
 
 @pytest.mark.postgres
+def test_the_sleeve_warns_of_its_first_revision(demo: Session) -> None:
+    models = library.ranked_models(demo, LibraryQuery(today=DEMO_DAY)).model_ids
+    [sleeve] = [one for one in library.model_summaries(demo, models) if one.avoid]
+
+    assert sleeve.name == "Split Ethernet sleeve"
+    assert [(one.revision_label, one.note) for one in sleeve.avoid] == [
+        ("a", "Lip did not sit flat")
+    ]
+
+
+@pytest.mark.postgres
 def test_loading_twice_changes_nothing(session: Session) -> None:
     first = load_demo(session)
     before = everything(session)
@@ -248,6 +259,23 @@ def test_the_command_alone_fills_the_slots_of_the_recorded_printer(
 
     # Slot 4 is left out: nobody says what is in it. None without a number is the spool holder.
     assert slots == {1: "B-04", 2: "W-02", 3: None, None: None}
+
+
+@pytest.mark.postgres
+def test_a_demo_from_before_the_recording_gets_its_slots_once(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    load_demo(session)
+    monkeypatch.setenv("FILAMENTRY_REPLAY_URL", "http://replay.internal.test:8793")
+    get_settings.cache_clear()
+
+    load_demo(session)
+    _, slots = recorded_slots(session)
+    before = everything(session)
+    load_demo(session)
+
+    assert slots == {1: "B-04", 2: "W-02", 3: None, None: None}
+    assert everything(session) == before
 
 
 @pytest.mark.postgres
