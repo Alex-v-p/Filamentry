@@ -131,7 +131,8 @@ def _others_with(session: Session, reading: WeighIn) -> list[str]:
 def _undo_rule(spool: Spool, reading_id: UUID, result: ReadingResult) -> UndoRule:
     # A weighing that shows what a print used can be saved with that print ("Yes"). That can still
     # be undone after a newer weighing: the history is worked out again and the newest one counts
-    # (D4). Only a correction of this weighing stands in the way.
+    # (D4). Only a correction of this weighing stands in the way: that has to be undone first (D9,
+    # "Corrected later"), and it can't be any more once a newer weighing counts.
     # STOPGAP: a "No" gets the same rule, because the caller doesn't say which answer was given.
     if result.suggestion is not None:
         return history.while_unchanged(history.exists(spool.id), history.correction_of(reading_id))

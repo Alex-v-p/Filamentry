@@ -15,6 +15,8 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER, ActivityEntry
 from filamentry.core.clock import utc_now
+from filamentry.core.errors import ConflictError
+from filamentry.spools import history
 from filamentry.spools.administration import EntryKind
 from filamentry.spools.attempts import active_lines, lock_attempt
 from filamentry.spools.catalogue import save_with_unique_label
@@ -58,21 +60,38 @@ def _weigh_in(session: Session, step: UndoStep) -> None:
     reading = session.get_one(WeighIn, UUID(step.facts["weigh_in_id"]))
     reading.undone_at = utc_now() if step.is_undo else None
 
-    if (tare_id := step.facts.get("tare_id")) is None:
+    # The empty weight was changed while the weighing was undone, to more than the scale showed.
+    if not step.is_undo and reading.net_g is not None and reading.net_g < 0:
+        raise ConflictError(
+            "This can't be put back any more, because the weight is less than the empty spool.",
+            code="cannot_be_undone",
+            context={"reason": history.CORRECTED_SINCE},
+        )
+
+    _keep_or_drop_saved_tare(session, step.facts)
+
+
+def _keep_or_drop_saved_tare(session: Session, weighing_facts: Mapping[str, Any]) -> None:
+    """An empty weight that was saved with a weighing exists as long as that weighing does, or
+    longer when a newer weighing goes by it. ``weighing_facts``: of the entry of the weighing."""
+    if (tare_id := weighing_facts.get("tare_id")) is None:
         return
 
+    session.flush()
     tare = session.get_one(Tare, UUID(tare_id))
-    waited = [UUID(one) for one in step.facts.get("weighings_that_waited", [])]
+    reading = session.get_one(WeighIn, UUID(weighing_facts["weigh_in_id"]))
+    waited_ids = [UUID(one) for one in weighing_facts.get("weighings_that_waited", [])]
+    waited = session.scalars(select(WeighIn).where(WeighIn.id.in_(waited_ids))).all()
+    is_kept = reading.undone_at is None or _is_used_beside(session, tare, [reading.id, *waited_ids])
 
-    # A newer weighing may go by the empty weight that was saved here. Then it stays.
-    if step.is_undo and _is_used_beside(session, tare, [reading.id, *waited]):
-        return
+    tare.undone_at = None if is_kept else reading.undone_at
 
-    tare.undone_at = reading.undone_at
-    waiting = session.scalars(select(WeighIn).where(WeighIn.id.in_(waited)))
-
-    for other in waiting:
-        other.tare = None if step.is_undo else tare
+    # A weighing that got another empty weight since, by a correction, keeps that one.
+    for other in waited:
+        if is_kept and other.tare is None:
+            other.tare = tare
+        elif not is_kept and other.tare is tare:
+            other.tare = None
 
 
 def _is_used_beside(session: Session, tare: Tare, reading_ids: list[UUID]) -> bool:
@@ -120,6 +139,16 @@ def _tare(session: Session, step: UndoStep) -> None:
         reading = session.get_one(WeighIn, UUID(reading_id))
         earlier = None if tare_id is None else session.get_one(Tare, UUID(tare_id))
         reading.tare = earlier if step.is_undo else corrected
+
+    if not step.is_undo:
+        return
+
+    # The weighing that brought an earlier empty weight may be undone or put back since.
+    for tare_id in {one for one in step.facts["tares_before"].values() if one is not None}:
+        weighing = history.entry_that_saved_tare(session, corrected.spool_id, tare_id)
+
+        if weighing is not None:
+            _keep_or_drop_saved_tare(session, weighing.facts)
 
 
 def _description(session: Session, step: UndoStep) -> None:
