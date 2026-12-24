@@ -1,5 +1,4 @@
-import { LiveAnnouncer } from '@angular/cdk/a11y';
-import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, EnvironmentInjector, runInInjectionContext } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -11,7 +10,7 @@ import { sessionInterceptor } from '../api/interceptors';
 import { PendingSaves } from '../saves/pending-saves';
 import { redirectWhenSessionEnds } from './session-redirect';
 import { SessionInfo, SessionState, SessionStore } from './session-store';
-import { SIGN_IN_DIALOG_CODE, SignInAgain } from './sign-in-again';
+import { SignInAgain } from './sign-in-again';
 
 @Component({ template: '' })
 class Empty {}
@@ -30,7 +29,7 @@ function sessionInfo(state: SessionState): SessionInfo {
 }
 
 /** A signed-in tab with a real form in which a weight is typed and not saved. */
-async function openForm(providers: unknown[] = []) {
+async function openForm() {
   TestBed.configureTestingModule({
     providers: [
       provideHttpClient(withInterceptors([sessionInterceptor])),
@@ -39,7 +38,6 @@ async function openForm(providers: unknown[] = []) {
         { path: 'sign-in', component: Empty },
         { path: 'setup', component: Empty },
       ]),
-      ...(providers as []),
     ],
   });
 
@@ -153,70 +151,12 @@ describe('a form under "Sign in again"', () => {
     expect(localStorage.getItem(MARK)).toBe('earlier');
   });
 
-  it('stays usable when the dialog cannot be loaded', async () => {
-    const load = vi.fn(() => Promise.reject(new Error('synthetic: the file is gone')));
-    const { form, endSession } = await openForm([{ provide: SIGN_IN_DIALOG_CODE, useValue: load }]);
+  it('has the dialog at once, so it opens when no more files can be loaded', async () => {
+    const { endSession } = await openForm();
 
     await endSession();
 
-    await vi.waitFor(() => expect(document.body.textContent).toContain('Try again'));
-    expect(load.mock.calls.length).toBeGreaterThan(1);
-    expect(form.values().weight).toBe('356');
+    // No waiting: code that had to be fetched first could not be there yet.
+    expect(document.querySelector('app-sign-in-again')).not.toBeNull();
   });
-
-  it('sends nothing on Save while the dialog is missing, and shows the message again', async () => {
-    const load = () => Promise.reject(new Error('synthetic'));
-    const { http, endSession } = await openForm([{ provide: SIGN_IN_DIALOG_CODE, useValue: load }]);
-    const announced = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
-    const refused = vi.fn();
-
-    await endSession();
-    await vi.waitFor(() => expect(announced).toHaveBeenCalledTimes(1));
-    TestBed.inject(HttpClient).post('/api/v1/spools', {}).subscribe({ error: refused });
-    TestBed.tick();
-
-    http.expectNone('/api/v1/spools');
-    expect(refused).toHaveBeenCalledOnce();
-    expect(announced).toHaveBeenCalledTimes(2);
-    expect(document.activeElement?.closest('.toast')).not.toBeNull();
-    // Nothing on it closes it.
-    expect(document.querySelectorAll('.toast button')).toHaveLength(1);
-  });
-
-  it('does not speak of typed values when the password may have changed', async () => {
-    const load = () => Promise.reject(new Error('synthetic'));
-    const { endSession } = await openForm([{ provide: SIGN_IN_DIALOG_CODE, useValue: load }]);
-
-    TestBed.inject(SignInAgain).expectPasswordChange();
-    await endSession();
-
-    await vi.waitFor(() => expect(document.querySelector('.toast')).not.toBeNull());
-    expect(document.querySelector('.toast')!.textContent).toContain('password may have been');
-    expect(document.querySelector('.toast')!.textContent).not.toContain('still here');
-  });
-
-  it.each(['the dialog opens', 'the browser is signed in again'])(
-    'takes the message about the dialog away when %s',
-    async (ending) => {
-      let isThere = false;
-      const load = () =>
-        isThere ? import('./sign-in-again-dialog') : Promise.reject(new Error('synthetic'));
-      const { endSession, signIn } = await openForm([
-        { provide: SIGN_IN_DIALOG_CODE, useValue: load },
-      ]);
-      const message = () => document.querySelector('.toast');
-
-      await endSession();
-      await vi.waitFor(() => expect(message()).not.toBeNull());
-
-      if (ending === 'the dialog opens') {
-        isThere = true;
-        message()!.querySelector('button')!.click();
-      } else {
-        await signIn();
-      }
-
-      await vi.waitFor(() => expect(message()).toBeNull());
-    },
-  );
 });
