@@ -382,10 +382,8 @@ def attach_reference(
     # It couldn't be read before, so it was kept with the model as a whole; now it belongs to a
     # revision. The entry about this next read says that it was read.
     if record.revision_id is None and revision_id is not None:
-        # ASSUMPTION(retry-second-reference): the library can't move a reference to a revision
-        # yet, so the one of the failed read stays with the model as a whole. The model then lists
-        # the file twice, and the old reference of a watched file is never marked as missing.
-        return _refer_to_file(session, record, model_id, revision_id, actor, record_event=False)
+        library.move_file_to_revision(session, actor, record.model_file_id, revision_id)
+        record.revision_id = revision_id
 
     return record.model_file_id
 

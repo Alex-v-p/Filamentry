@@ -1,23 +1,21 @@
-""" "Try again" after a failed first read puts the file in its version (I420).
-
-These tests look at the files of the versions only. Unlike after a normal read, the reference of the
-failed read also stays with the model as a whole: see ASSUMPTION(retry-second-reference).
-"""
+""" "Try again" after a failed first read moves the file into its version (I420)."""
 
 from typing import Any
 from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.database import unit_of_work
 from filamentry.imports import decisions, intake
-from filamentry.imports.models import SlicerProject
+from filamentry.imports.models import ImportRecord, SlicerProject
 from filamentry.imports.parsing.types import ParsedFile, ParseRefused
 from tests.test_imports_support import (
     Importer,
+    LibraryNotes,
     described,
     fake_reader,
     importer,
@@ -25,9 +23,10 @@ from tests.test_imports_support import (
     plate,
     project,
 )
+from tests.test_imports_watched import Folder, folder
 
 pytestmark = pytest.mark.postgres
-__all__ = ["fake_reader", "importer", "library_notes"]
+__all__ = ["fake_reader", "folder", "importer", "library_notes"]
 
 REFUSED = ParseRefused("unreadable", "Couldn't read this file.")
 
@@ -50,7 +49,9 @@ def _one_shape() -> ParsedFile:
 
 
 def _files_of_versions(client: TestClient, model_id: UUID) -> list[list[str]]:
+    """The files per version, after checking that none is also with the model as a whole."""
     model = client.get(f"/api/v1/library/models/{model_id}").json()
+    assert model["files"] == []
 
     return [
         [file["id"] for file in revision["files"]]
@@ -71,6 +72,7 @@ def test_the_file_is_in_the_version_that_the_next_try_makes(
     assert record.status == "done"
     assert record.model_id == failed.model_id
     assert record.revision_id is not None
+    assert record.model_file_id == failed.model_file_id
     assert _files_of_versions(client, record.model_id) == [[str(record.model_file_id)]]
 
     with session_factory() as session:
@@ -101,3 +103,31 @@ def test_a_file_with_several_parts_stays_with_the_whole_model(
 
     assert record.question["kind"] == "parts"
     assert (record.model_file_id, record.revision_id) == (failed.model_file_id, None)
+
+
+def test_a_watched_file_keeps_one_reference_and_is_marked_missing_when_it_goes(
+    client: TestClient,
+    importer: Importer,
+    folder: Folder,
+    library_notes: LibraryNotes,
+    session_factory: Factory,
+) -> None:
+    path = folder.write("comb.3mf", b"comb")
+    # Without a second file the folder would look gone, and nothing is marked.
+    folder.write("keep.3mf", b"keep", shape="keep")
+    importer.reader.results[b"comb"] = REFUSED
+    folder.settle()
+    folder.accept_all()
+
+    with session_factory() as session:
+        statement = select(ImportRecord).where(ImportRecord.watched_path == "comb.3mf")
+        failed = session.scalars(statement).one()
+
+    record = _try_again(importer, failed.id, b"comb", _one_shape())
+
+    assert _files_of_versions(client, record.model_id) == [[str(failed.model_file_id)]]
+
+    path.unlink()
+    folder.settle()
+
+    assert library_notes.missing == {failed.model_file_id: True}

@@ -17,6 +17,7 @@ from filamentry.library.catalogue import (
     update_model,
 )
 from filamentry.library.context import model_context
+from filamentry.library.file_moves import move_file_to_revision
 from filamentry.library.files import (
     attach_file,
     hold_file,
@@ -103,6 +104,7 @@ __all__ = [
     "mark_opened",
     "merge_parts",
     "model_context",
+    "move_file_to_revision",
     "parts_of",
     "record_derivative",
     "record_fit",
