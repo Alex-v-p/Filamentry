@@ -83,11 +83,14 @@ interface Option {
         } @else if (findsNothing()) {
           <p class="b" role="status">No spool called “{{ typed().trim() }}”</p>
 
-          <p class="s m">Check the spelling, or add it now.</p>
+          <!-- A place for sample spools takes no spool of your own, so it offers none. -->
+          @if (surface.data.offers !== 'demo') {
+            <p class="s m">Check the spelling, or add it now.</p>
 
-          <button appButton small class="self-start" (click)="add()">
-            Add a spool called “{{ typed().trim() }}”
-          </button>
+            <button appButton small class="self-start" (click)="add()">
+              Add a spool called “{{ typed().trim() }}”
+            </button>
+          }
         } @else if (noneOfOwn()) {
           <p class="b">No spool of your own fits.</p>
 

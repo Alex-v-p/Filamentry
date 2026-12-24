@@ -26,7 +26,7 @@ describe('the words of a slot', () => {
       'Slot 1: Black C since 18:00',
     );
     expect(savedSlotText(3, { ...saved, content: 'spool', left: 1 }, nowMs)).toBe(
-      'Slot 3: Black C. Slot 1 is empty',
+      'Slot 3: Black C since 18:00. Slot 1 is empty',
     );
     expect(savedSlotText(4, { ...saved, content: 'unknown' }, nowMs)).toBe('Slot 4 set to Unknown');
   });

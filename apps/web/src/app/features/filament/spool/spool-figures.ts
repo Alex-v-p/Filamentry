@@ -5,7 +5,6 @@
 import { Component, computed, inject, input } from '@angular/core';
 
 import { DemoState } from '../../../core/demo/demo-state';
-import { Clock } from '../../../core/format/clock';
 import { Viewport } from '../../../core/shell/viewport';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { Figure, Hatch } from '../../../shared/ui/numbers';
@@ -15,6 +14,7 @@ import {
   reservedText,
   reservedWasteNote,
 } from '../text/amount-text';
+import { SampleClock } from '../data/sample-clock';
 import { expectedLeftText, freeText } from '../text/free-text';
 import { ShareBarView } from './share-bar';
 import { shareBar } from './share-parts';
@@ -92,9 +92,9 @@ import {
   `,
 })
 export class SpoolFigures {
-  private readonly clock = inject(Clock);
-
   private readonly demoState = inject(DemoState);
+
+  private readonly sampleClock = inject(SampleClock);
 
   protected readonly viewport = inject(Viewport);
 
@@ -113,7 +113,10 @@ export class SpoolFigures {
   protected readonly onSpoolNote = computed(() => {
     const fullDates = this.page().spool.is_demo && this.demoState.usesFullDates();
 
-    return onSpoolCaption(this.page(), this.clock.now(), fullDates);
+    const measuredAt = this.page().last_weighing?.measured_at;
+    const now = this.sampleClock.nowFor(this.page().spool.is_demo, measuredAt);
+
+    return onSpoolCaption(this.page(), now, fullDates);
   });
 
   protected readonly reserved = computed(() => reservedText(this.amount(), 1));

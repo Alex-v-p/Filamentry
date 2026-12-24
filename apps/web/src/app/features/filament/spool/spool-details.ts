@@ -1,12 +1,12 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-import { Clock } from '../../../core/format/clock';
 import { Viewport } from '../../../core/shell/viewport';
 import { FilamentDot } from '../../../shared/ui/filament';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { Surfaces } from '../../../shared/ui/surface';
 import { filamentLinks } from '../data/filament-links';
+import { SampleClock } from '../data/sample-clock';
 import { openEmptyWeightDialog } from '../forms/empty-weight-dialog';
 import { reservedText } from '../text/amount-text';
 import { freeText } from '../text/free-text';
@@ -141,7 +141,7 @@ const MOST_STAYS = 5;
   `,
 })
 export class SpoolDetailsList {
-  private readonly clock = inject(Clock);
+  private readonly sampleClock = inject(SampleClock);
 
   private readonly surfaces = inject(Surfaces);
 
@@ -183,11 +183,18 @@ export class SpoolDetailsList {
 
   protected readonly labels = computed(() => filamentLinks.labels([this.spool().id]));
 
-  protected readonly stays = computed(() => slotStays(this.page().slots, this.clock.now()));
+  protected readonly stays = computed(() => slotStays(this.page().slots, this.slotsNow()));
 
   protected readonly shownStays = computed(() =>
     this.showsAll() ? this.stays() : this.stays().slice(0, MOST_STAYS),
   );
+
+  /** "Now" for the slot history, whose first line is the newest. */
+  private slotsNow(): number {
+    const newest = this.page().slots[0]?.loaded_from;
+
+    return this.sampleClock.nowFor(this.page().spool.is_demo, newest);
+  }
 
   protected changeEmptyWeight(event: Event): void {
     const origin = event.currentTarget as HTMLElement;

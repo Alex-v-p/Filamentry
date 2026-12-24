@@ -103,14 +103,14 @@ type UsedUpRow = FilamentList['used_up'][number];
 
       <span class="min-w-0 grow wrap-anywhere">
         <span class="b">{{ view.row.spool.label }}</span>
-        <span class="m">{{ view.row.spool.code }}</span>
+        <span class="m"> {{ view.row.spool.code }}</span>
         <app-demo-mark [demo]="view.row.spool.is_demo" />
 
         <span class="s m block">{{ view.kind }}</span>
         <span class="s m block">{{ view.phoneState }}</span>
       </span>
 
-      <span class="r flex-none">
+      <span class="r max-w-[45%] flex-none">
         <span class="b">{{ view.onSpool }}</span>
 
         <span class="s m block">{{ view.phoneReserved }}</span>
