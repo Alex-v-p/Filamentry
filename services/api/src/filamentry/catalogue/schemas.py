@@ -211,6 +211,9 @@ class LoadedSpools(BaseModel):
     source: SourceKind
     has_printer: bool  # False: "No printer connected."
     slots: list[SlotOut]  # in slot order
+    # False: the printer never said which slots it has. ``slots`` are those that the owner filled
+    # in, and with none of them "All slots are unknown."
+    slots_known: bool
     holder: SlotOut
     # False: no printer and nothing on the holder, so there is nothing to choose.
     can_be_chosen: bool

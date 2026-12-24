@@ -5,10 +5,13 @@ The rule itself is in ``material_check``; here is what it goes by, read once for
 """
 
 import time
-from collections.abc import Collection, Mapping, Sequence
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import ROUND_CEILING, Decimal
+from functools import cached_property
+from math import ceil
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -16,11 +19,11 @@ from sqlalchemy.orm import Session
 from filamentry.core.clock import utc_now
 from filamentry.core.signals import Provenance
 from filamentry.imports import service as imports
-from filamentry.imports.contracts import ModelFileFacts, PlateFacts
+from filamentry.imports.contracts import ChannelRequirement, ModelFileFacts, PlateFacts
 from filamentry.library import service as library
 from filamentry.library.contracts import ImportedPrint, PartInfo, PartKind, PrintFact, PrintOutcome
 from filamentry.library.schemas import PrintOut
-from filamentry.library.schemas_browse import ModelSummary
+from filamentry.library.schemas_browse import ModelSummary, PartStandingOut
 from filamentry.planner.contracts import (
     FilamentNeed,
     GramsSource,
@@ -41,7 +44,6 @@ from filamentry.printer import service as printer
 from filamentry.printer.contracts import (
     PrintFilament,
     SourceKind,
-    SourceState,
     SpoolOfPrint,
     UnsettledPrint,
 )
@@ -56,7 +58,7 @@ from filamentry.spools.service import (
     UsedStretch,
 )
 
-# The page waits 15 s for an answer (D0). The rest of that is for reading the facts.
+# The page waits 15 s for an answer (D0). The rest of that is for reading and writing it.
 CHECK_ALL_WITHIN_S = 10.0
 # One hard model may not take the time of all others.
 _LEAST_PER_MODEL_S = 1.0
@@ -90,70 +92,95 @@ def model_needs(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, Model
     parts = _parts_on_plates(session, summaries, facts)
 
     return {
-        model.id: _needs(session, model, facts[model.id], parts.get(model.id, _PartsOnPlates()))
-        for model in summaries
+        model.id: _needs(session, model, facts[model.id], parts[model.id]) for model in summaries
     }
 
 
 @dataclass(frozen=True)
-class _PartsOnPlates:
-    """Of one model: which part each revision on its plates belongs to."""
+class _PartOnPlate:
+    """The part that a revision on a plate belongs to."""
 
-    by_revision: Mapping[UUID, PartInfo] | None = None  # None: only needed parts, all in use
+    part_id: UUID
+    name: str | None
+    kind: PartKind
+    quantity: int
+    revision_in_use: UUID | None
 
-    def part_of(self, revision_id: UUID) -> PartInfo | None:
-        return None if self.by_revision is None else self.by_revision.get(revision_id)
+
+# By the revision on the plate. One of which the part isn't known is left out.
+type _PartsOnPlates = Mapping[UUID, _PartOnPlate]
 
 
 def _parts_on_plates(
     session: Session, summaries: Sequence[ModelSummary], facts: Mapping[UUID, ModelFileFacts]
 ) -> dict[UUID, _PartsOnPlates]:
-    """Asks only about models with something else on a plate than a needed part in use.
+    """Per model, which part each revision on its plates belongs to.
 
-    The library has no question about the parts of several models at once, so this is one per such
-    model. Most models have one part, and need none.
+    STOPGAP: the library has no question about the parts of several models at once, so this asks
+    once per model with a test part or an optional part on a plate. The needed parts, also with an
+    older revision on a plate, come for all models together.
     """
-    others: dict[UUID, set[UUID]] = {}
+    on_plates = {
+        model.id: {one.revision_id for plate in facts[model.id].plates for one in plate.contents}
+        for model in summaries
+    }
+    in_use = {
+        model.id: {part.revision_id: part.part_id for part in model.standing.in_use}
+        for model in summaries
+    }
+    not_in_use = {
+        one for model_id in on_plates for one in on_plates[model_id] - in_use[model_id].keys()
+    }
+    refs = library.revision_refs(session, sorted(not_in_use)) if not_in_use else {}
+    found: dict[UUID, _PartsOnPlates] = {}
 
     for model in summaries:
-        in_use = {part.revision_id for part in model.standing.in_use}
-        on_plates = {one.revision_id for plate in facts[model.id].plates for one in plate.contents}
+        part_ids = {
+            revision_id: in_use[model.id].get(revision_id)
+            or (refs[revision_id].part_id if revision_id in refs else None)
+            for revision_id in on_plates[model.id]
+        }
+        parts = {part.part_id: _needed_part(part) for part in model.standing.in_use}
 
-        if on_plates - in_use:
-            others[model.id] = on_plates
+        if any(part_id is not None and part_id not in parts for part_id in part_ids.values()):
+            parts |= {part.part_id: _any_part(part) for part in library.parts_of(session, model.id)}
 
-    if not others:
-        return {}
-
-    refs = library.revision_refs(session, sorted(set().union(*others.values())))
-    found = {}
-
-    for model_id, revision_ids in others.items():
-        by_part = {part.part_id: part for part in library.parts_of(session, model_id)}
-        found[model_id] = _PartsOnPlates(
-            {
-                revision_id: by_part[refs[revision_id].part_id]
-                for revision_id in revision_ids
-                if revision_id in refs and refs[revision_id].part_id in by_part
-            }
-        )
+        found[model.id] = {
+            revision_id: parts[part_id]
+            for revision_id, part_id in part_ids.items()
+            if part_id in parts
+        }
 
     return found
+
+
+def _needed_part(part: PartStandingOut) -> _PartOnPlate:
+    return _PartOnPlate(part.part_id, part.part_name, part.kind, part.quantity, part.revision_id)
+
+
+def _any_part(part: PartInfo) -> _PartOnPlate:
+    best = part.best_revision
+
+    return _PartOnPlate(
+        part.part_id, part.name, part.kind, part.quantity, best.revision_id if best else None
+    )
 
 
 def _needs(
     session: Session, model: ModelSummary, facts: ModelFileFacts, parts: _PartsOnPlates
 ) -> ModelNeeds:
-    in_use = {part.revision_id for part in model.standing.in_use if part.revision_id is not None}
     # A plate with a revision that isn't in use any more needs a new slice before it is printed.
     current = [plate for plate in facts.plates if not _holds_older_version(plate, parts)]
-    plates = [_plate_need(plate, in_use, parts) for plate in current]
+    needed = {part.part_id for part in model.standing.in_use}
+    times: Mapping[UUID, int] = {}
+    without_plate = 0
 
-    on_plates = {one.revision_id for plate in current for one in plate.contents}
-    # A part that isn't found may be on a plate of which not everything is known.
-    is_everything_known = all(plate.contents_known for plate in current)
-    without_plate = len(in_use - on_plates) if is_everything_known else 0
+    # A part or a piece that isn't found may be on a plate of which not everything is known.
+    if all(plate.contents_known for plate in current):
+        times, on_plates = _how_often(current, parts)
+        without_plate = len(needed - on_plates)
 
+    plates = [_plate_need(plate, parts, times.get(plate.plate_id, 1)) for plate in current]
     has_no_estimate = all(plate.estimate_state is None for plate in plates)
 
     if model.is_simple and len(plates) <= 1 and has_no_estimate:
@@ -174,26 +201,69 @@ def _needs(
 
 def _holds_older_version(plate: PlateFacts, parts: _PartsOnPlates) -> bool:
     for content in plate.contents:
-        part = parts.part_of(content.revision_id)
+        part = parts.get(content.revision_id)
 
-        if part is None or part.best_revision is None:
+        if part is None or part.revision_in_use is None:
             continue
 
-        if part.best_revision.revision_id != content.revision_id:
+        if part.revision_in_use != content.revision_id:
             return True
 
     return False
 
 
-def _plate_need(plate: PlateFacts, in_use: Collection[UUID], parts: _PartsOnPlates) -> PlateNeed:
-    """Test prints are needed once. Only a plate with nothing but optional parts can be left out."""
-    of_model = [
-        part for one in plate.contents if (part := parts.part_of(one.revision_id)) is not None
-    ]
-    holds_needed = any(one.revision_id in in_use for one in plate.contents)
+def _how_often(
+    plates: Sequence[PlateFacts], parts: _PartsOnPlates
+) -> tuple[Mapping[UUID, int], set[UUID]]:
+    """How often each plate is printed for one model, and the parts that then have all pieces.
+
+    A part that is on one plate only sets how often that one is printed. With too few pieces on
+    several plates there is more than one way, so nobody can tell. A test print is needed once.
+
+    ASSUMPTION(pieces-on-plates): the plates are repeated as they are sliced now. D1 only says that
+    one model must be printable, and not what a set does whose plate holds fewer pieces.
+    """
+    times = {plate.plate_id: 1 for plate in plates}
+    pieces: defaultdict[_PartOnPlate, dict[UUID, int]] = defaultdict(dict)
+
+    for plate in plates:
+        for content in plate.contents:
+            part = parts.get(content.revision_id)
+
+            if part is not None:
+                pieces[part][plate.plate_id] = content.copies
+
+    has_needed = {
+        plate_id
+        for part, on_plates in pieces.items()
+        if part.kind is not PartKind.OPTIONAL
+        for plate_id in on_plates
+    }
+
+    for part, on_plates in pieces.items():
+        if len(on_plates) != 1 or part.kind is PartKind.TEST:
+            continue
+
+        [(plate_id, copies)] = on_plates.items()
+
+        # Nobody needs a plate again for more pieces of an optional part.
+        if part.kind is PartKind.NEEDED or plate_id not in has_needed:
+            times[plate_id] = max(times[plate_id], ceil(part.quantity / copies))
+
+    complete = {
+        part.part_id
+        for part, on_plates in pieces.items()
+        if sum(times[one] * copies for one, copies in on_plates.items()) >= part.quantity
+    }
+
+    return times, complete
+
+
+def _plate_need(plate: PlateFacts, parts: _PartsOnPlates, times: int) -> PlateNeed:
+    """Only a plate with nothing but optional parts can be left out."""
+    of_model = [part for one in plate.contents if (part := parts.get(one.revision_id)) is not None]
     is_optional = (
         plate.contents_known
-        and not holds_needed
         and bool(of_model)
         and all(part.kind is PartKind.OPTIONAL for part in of_model)
     )
@@ -210,6 +280,7 @@ def _plate_need(plate: PlateFacts, in_use: Collection[UUID], parts: _PartsOnPlat
         else None,
         estimate_state=plate.estimate_state,
         waste_missing=plate.waste_missing,
+        times=times,
     )
 
 
@@ -226,11 +297,18 @@ def _filaments(plate: PlateFacts) -> tuple[FilamentNeed, ...]:
             material=channel.material,
             colour_name=channel.colour_name,
             colour_hex=channel.colour_hex,
-            # The total of a plate with one filament is what that filament takes.
-            grams=plate.total_grams if channel.grams is None and len(used) == 1 else channel.grams,
+            grams=_only_grams(plate, channel) if len(used) == 1 else channel.grams,
         )
         for channel in used
     )
+
+
+def _only_grams(plate: PlateFacts, channel: ChannelRequirement) -> Decimal | None:
+    """The total of a plate with one filament is what that filament takes. Nobody knows which is
+    right when the two differ, so the higher one counts: too little filament ruins a print."""
+    known = [grams for grams in (plate.total_grams, channel.grams) if grams is not None]
+
+    return max(known, default=None)
 
 
 # --- The last Good print --------------------------------------------------------------------------
@@ -251,17 +329,17 @@ def _need_from_last_print(
     if part.revision_id is None:
         return None
 
+    # Grams of more colours are one total, and nobody knows how it is divided.
+    if len(model.filaments) > 1:
+        return None
+
     found = _last_good_print(session, model, part.revision_id)
 
     if found is None or found.grams is None or not found.copies:
         return None
 
-    # What the print was made of, else what the model is made of. Grams of more colours are one
-    # total, and nobody knows how it is divided.
-    only = model.filaments[0] if len(model.filaments) == 1 else None
-
-    if only is None and len(model.filaments) > 1:
-        return None
+    # What the print was made of, else what the model is made of.
+    only = model.filaments[0] if model.filaments else None
 
     # ASSUMPTION(set-from-print): a model that is a set of 3 takes three times the grams of a piece.
     grams = found.grams / found.copies * part.quantity
@@ -294,6 +372,7 @@ def _last_good_print(session: Session, model: ModelSummary, revision_id: UUID) -
         return newest
 
     # Rare: something came after the last Good print. Only the whole story of the model tells.
+    # STOPGAP: the library has no question about the last Good prints of several revisions at once.
     context = library.model_context(session, model.id)
     of_revision = [
         revision
@@ -337,46 +416,63 @@ def check_models(
 def check_needs(
     session: Session, needs: Sequence[ModelNeeds], *, loaded_only: bool
 ) -> list[MaterialVerdict]:
-    """One verdict per question, in the same order.
+    """For a request with one question. Others keep one ``SpoolCheck`` for all of them."""
+    return SpoolCheck(session).verdicts(needs, loaded_only=loaded_only)
 
-    Every question is about these spools alone: what one model takes isn't kept from the next. When
-    the time is up, only the models that were not done yet can't be told.
+
+class SpoolCheck:
+    """Checks models against the spools, for all questions of one request.
+
+    The spools are read once, and the time limit is for everything together: it starts when this
+    is made. When it is up, only the models that were not done yet can't be told.
     """
-    if not needs:
-        return []
 
-    source = printer.source_state(session)
-    shelf = _Shelf(session, source, loaded_only=loaded_only)
-    stop_at = time.monotonic() + CHECK_ALL_WITHIN_S
-    per_model_s = max(CHECK_ALL_WITHIN_S / len(needs), _LEAST_PER_MODEL_S)
-    verdicts: dict[int, MaterialVerdict] = {}
+    def __init__(self, session: Session) -> None:
+        self._session = session
+        self._stop_at = time.monotonic() + CHECK_ALL_WITHIN_S
 
-    # The small ones first, so that a hard one never keeps them waiting.
-    for index in sorted(range(len(needs)), key=lambda one: len(needs[one].plates)):
-        now = time.monotonic()
+    @cached_property
+    def _shelf(self) -> _Shelf:
+        return _Shelf(self._session)
 
-        if now >= stop_at:
-            verdicts[index] = ran_out(needs[index])
-            continue
+    def verdicts(self, needs: Sequence[ModelNeeds], *, loaded_only: bool) -> list[MaterialVerdict]:
+        """One verdict per question, in the same order.
 
-        meter = Meter(_STEPS, clock=time.monotonic, stop_at=min(now + per_model_s, stop_at))
-        # Spools don't mix (D0): a sample model uses sample spools while the recorded demo is the
-        # source. Every other new print uses the owner's own.
-        uses_samples = needs[index].is_demo and source.kind is SourceKind.DEMO
-        verdicts[index] = judge(needs[index], shelf.on_hand(samples=uses_samples), meter)
+        Every question is about these spools alone: what one model takes isn't kept from the next.
+        """
+        if not needs:
+            return []
 
-    return [verdicts[index] for index in range(len(needs))]
+        left_s = max(self._stop_at - time.monotonic(), 0)
+        per_model_s = max(left_s / len(needs), _LEAST_PER_MODEL_S)
+        verdicts: dict[int, MaterialVerdict] = {}
+
+        # The small ones first, so that a hard one never keeps them waiting.
+        for index in sorted(range(len(needs)), key=lambda one: len(needs[one].plates)):
+            asked = needs[index]
+            now = time.monotonic()
+
+            if now >= self._stop_at:
+                verdicts[index] = ran_out(asked)
+                continue
+
+            stop_at = min(now + per_model_s, self._stop_at)
+            meter = Meter(_STEPS, clock=time.monotonic, stop_at=stop_at)
+            on_hand = self._shelf.on_hand(for_sample=asked.is_demo, loaded_only=loaded_only)
+            verdicts[index] = judge(asked, on_hand, meter)
+
+        return [verdicts[index] for index in range(len(needs))]
 
 
 class _Shelf:
     """The spools of both kinds, with what new plates can get from each."""
 
-    def __init__(self, session: Session, source: SourceState, *, loaded_only: bool) -> None:
-        self._loaded_only = loaded_only
+    def __init__(self, session: Session) -> None:
+        self._source = printer.source_state(session)
         self._stock = spools.list_stock(session)
         self._prints = printer.unsettled_prints(session)
-        self._ready: dict[bool, OnHand] = {}
-        places = spools.slot_states(session, source.printer_id, source.channels)
+        self._ready: dict[tuple[bool, bool], OnHand] = {}
+        places = spools.slot_states(session, self._source.printer_id, self._source.channels)
         all_places = (*places.slots, places.holder)
         self._loaded = {place.spool_id for place in all_places if place.spool_id is not None}
         unknown = [
@@ -388,17 +484,23 @@ class _Shelf:
         placed_somewhere = sum(place.slot_kind is SlotKind.UNKNOWN for place in places.slots)
         self._unknown_slots = tuple(unknown[: max(len(unknown) - placed_somewhere, 0)])
 
-    def on_hand(self, *, samples: bool) -> OnHand:
-        if samples not in self._ready:
-            self._ready[samples] = OnHand(
+    def on_hand(self, *, for_sample: bool, loaded_only: bool) -> OnHand:
+        # Spools don't mix (D0): a sample model uses sample spools while the recorded demo is the
+        # source. Every other new print uses the owner's own.
+        uses_samples = for_sample and self._source.kind is SourceKind.DEMO
+        key = (uses_samples, loaded_only)
+
+        if key not in self._ready:
+            self._ready[key] = OnHand(
                 spools=tuple(
-                    self._spool(stock) for stock in self._stock if stock.simulated == samples
+                    self._spool(stock) for stock in self._stock if stock.simulated == uses_samples
                 ),
-                unknown_slots=self._unknown_slots if self._loaded_only else (),
-                loaded_only=self._loaded_only,
+                unknown_slots=self._unknown_slots if loaded_only else (),
+                has_unreported_slots=loaded_only and self._source.has_unreported_slots,
+                loaded_only=loaded_only,
             )
 
-        return self._ready[samples]
+        return self._ready[key]
 
     def _spool(self, stock: SpoolStock) -> SpoolOnHand:
         on_spool = [

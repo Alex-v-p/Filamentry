@@ -140,7 +140,7 @@ def grams(session: Session, view: CatalogueView) -> GramsAnswer:
         if one not in unknown and (plates := without_material(needs[one], view))
     }
 
-    builder = _GramRows(session, view, needs, [*found, *unknown, *no_material])
+    builder = _GramRows(browser, view, needs, [*found, *unknown, *no_material])
     matches = builder.rows(found)
 
     if view.sort in (None, SavedSort.LEAST_FILAMENT):
@@ -163,15 +163,15 @@ def _has_plate_without_figures(needs: ModelNeeds) -> bool:
 class _GramRows:
     def __init__(
         self,
-        session: Session,
+        browser: Browser,
         view: CatalogueView,
         needs: Mapping[UUID, ModelNeeds],
         model_ids: Sequence[UUID],
     ) -> None:
-        self._session = session
+        self._spool_check = browser.spool_check
         self._loaded_only = view.loaded_only and view.fits_on_hand is not None
         self._needs = needs
-        self._models = _model_rows(session, model_ids)
+        self._models = _model_rows(browser.session, model_ids)
 
     def rows(self, found: Mapping[UUID, Sequence[PlateGrams]]) -> list[GramRow]:
         verdicts = self._on_spools(found)
@@ -195,7 +195,7 @@ class _GramRows:
             and plates[0].grams is not None
             and plates[0].plate.estimate_state in (None, EstimateState.CURRENT)
         ]
-        verdicts = planner.check_needs(self._session, asked, loaded_only=self._loaded_only)
+        verdicts = self._spool_check.verdicts(asked, loaded_only=self._loaded_only)
 
         return {verdict.model_id: verdict for verdict in verdicts}
 

@@ -4,9 +4,8 @@ The sample label prints from Black A and White and nobody knows how much it take
 and slot 4 is unknown.
 """
 
-from datetime import datetime
 from decimal import Decimal
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from sqlalchemy.orm import Session
@@ -15,18 +14,20 @@ from filamentry.activity.contracts import OWNER
 from filamentry.catalogue import service as catalogue
 from filamentry.catalogue.address import CatalogueView
 from filamentry.catalogue.schemas import FitRow, FitsAnswer
+from filamentry.core.clock import utc_now
+from filamentry.core.settings import get_settings
+from filamentry.core.signals import SignalState
 from filamentry.demo.data import at
 from filamentry.demo.seed import load_demo
 from filamentry.library.saved_filters import SpoolScope
-from filamentry.printer import service as printer
 from filamentry.printer.contracts import (
-    PrintEnd,
-    PrintFilament,
-    SourceKind,
-    SourceState,
-    SpoolOfPrint,
-    UnsettledPrint,
+    AttemptOrigin,
+    AttemptState,
+    Capability,
+    CapabilitySupport,
+    PrinterStatus,
 )
+from filamentry.printer.models import Attempt, Job, Printer
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SlotChange, SlotKind
 
@@ -34,6 +35,7 @@ pytestmark = pytest.mark.postgres
 
 NOW = at("2026-01-15 18:16")
 STARTED = at("2026-01-15 17:30")
+LOADED = at("2026-01-15 08:00")
 
 
 def spool_id(session: Session, code: str) -> UUID:
@@ -43,39 +45,72 @@ def spool_id(session: Session, code: str) -> UUID:
     return found.spool_id
 
 
-def set_source(monkeypatch: pytest.MonkeyPatch, kind: SourceKind, printer_id: UUID) -> None:
-    source = SourceState(kind, printer_id, NOW, (1, 2, 3, 4))
-    monkeypatch.setattr(printer, "source_state", lambda session: source)
+def signal(value: object) -> dict[str, object]:
+    return {"value": value, "observed_at": NOW.isoformat(), "reported": SignalState.FRESH}
 
 
-def label_print(session: Session, started: datetime) -> UnsettledPrint:
-    """Two colours, from Black A and White, without a linked estimate."""
-    filaments = tuple(
-        PrintFilament(channel, (SpoolOfPrint(spool_id(session, code), True, started),), None)
-        for channel, code in enumerate(("B-04", "W-02"), start=1)
+def recorded_printer(session: Session) -> Printer:
+    """The recorded printer at the step of 18:16, with four slots."""
+    recorded = Printer(
+        key="replay-demo",
+        provider="replay",
+        display_name="Recorded printer",
+        simulated=True,
+        has_recording_clock=True,
+        verified_hardware=False,
+        capabilities=dict.fromkeys(Capability, CapabilitySupport.SUPPORTED),
+        clock_at=NOW,
+        clock_wall_at=utc_now(),
+        last_observed_at=NOW,
+        provider_state={},
+        diagnostics=[],
+        signals={
+            "status": signal(PrinterStatus.PRINTING),
+            "channels": signal([{"channel": number} for number in (1, 2, 3, 4)]),
+        },
     )
+    session.add(recorded)
+    session.flush()
 
-    return UnsettledPrint(
-        attempt_id=uuid4(),
-        name="Two-tone label",
-        end=PrintEnd.RUNNING,
-        is_demo=True,
-        planned_run_id=None,
-        plate_id=None,
-        revision_ids=(),
-        started_at=started,
-        seen_running_until=NOW,
-        ended_by=None,
-        usage_confirmed=False,
-        filaments=filaments,
+    return recorded
+
+
+def start_label(session: Session, printer_id: UUID) -> None:
+    """Prints from slots 1 and 2, without a linked estimate."""
+    job = Job(
+        printer_id=printer_id,
+        external_id="label",
+        occurrence=1,
+        label="Two-tone label",
+        channels=[1, 2],
+        first_seen_at=STARTED,
+        last_seen_at=NOW,
+        last_state=PrinterStatus.PRINTING,
     )
+    session.add(job)
+    session.flush()
+    session.add(
+        Attempt(
+            printer_id=printer_id,
+            observed_job_id=job.id,
+            origin=AttemptOrigin.OBSERVED,
+            state=AttemptState.RUNNING,
+            label="Two-tone label",
+            simulated=True,
+            started_at=STARTED,
+            usage_lines=[],
+        )
+    )
+    session.flush()
 
 
 @pytest.fixture
 def printer_id(session: Session, monkeypatch: pytest.MonkeyPatch) -> UUID:
+    """Everything is stored and read as in the app: the printer, its slots and the running print."""
+    monkeypatch.setenv("FILAMENTRY_REPLAY_URL", "http://replay.internal.test:8793")
+    get_settings.cache_clear()
     load_demo(session)
-    printer_id = uuid4()
-    set_source(monkeypatch, SourceKind.DEMO, printer_id)
+    printer_id = recorded_printer(session).id
 
     places = [
         (SlotKind.FEEDER, 1, spool_id(session, "B-04")),
@@ -85,10 +120,10 @@ def printer_id(session: Session, monkeypatch: pytest.MonkeyPatch) -> UUID:
     ]
 
     for kind, channel, loaded in places:
-        spools.assign_slot(session, OWNER, SlotChange(printer_id, kind, channel, loaded))
+        change = SlotChange(printer_id, kind, channel, loaded, LOADED)
+        spools.assign_slot(session, OWNER, change)
 
-    running = label_print(session, STARTED)
-    monkeypatch.setattr(printer, "unsettled_prints", lambda session: [running])
+    start_label(session, printer_id)
 
     return printer_id
 
@@ -156,7 +191,8 @@ def test_the_saved_search_of_the_demo_counts_its_four_models(
 def test_sample_models_use_sample_spools_only_while_the_demo_is_the_source(
     session: Session, printer_id: UUID, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The library has no spool of the owner's own, so with another source nothing fits."""
-    set_source(monkeypatch, SourceKind.OWN, printer_id)
+    """The library has no spool of the owner's own, so with the recording off nothing fits."""
+    monkeypatch.delenv("FILAMENTRY_REPLAY_URL")
+    get_settings.cache_clear()
 
     assert catalogue.fits(session, CatalogueView()).fits == []

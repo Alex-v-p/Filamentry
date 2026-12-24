@@ -71,7 +71,7 @@ ai      → every module's service functions          alerts → (nobody)
 auth    → library (only whether it is empty)
 ```
 
-`catalogue` exists because the library may not call the others, while its page filters by grams, estimates and filament on hand. It has routes and no tables, jobs or rules: a rule about a plate, a spool or a print belongs to the module that owns it. Nobody calls `catalogue`, except `ai`. Archiving and deleting for good go through it too, because only it can see that a model is printing now. The answers of the library that it passes on (`library/schemas_browse.py`, `schemas_names.py`, `saved_filters.py`) are part of the library's public contract.
+`catalogue` exists because the library may not call the others, while its page filters by grams, estimates and filament on hand. It has routes and no tables, jobs or rules: a rule about a plate, a spool or a print belongs to the module that owns it. Nobody calls `catalogue`, except `ai`. Archiving and deleting for good go through it too, because only it can see that a model is printing now. It locks the models and holds what running prints contain (`printer.service.hold_running_contents`) before it looks, so that no print is linked in between. The answers of the library that it passes on (`library/schemas_browse.py`, `schemas_names.py`, `saved_filters.py`) are part of the library's public contract.
 
 The library learns which materials and colours the slicer files of a model need because `imports` reports them (`library.service.record_filaments`, with every slicer estimate it writes).
 
@@ -148,12 +148,12 @@ These records stay apart, because each can exist without the others:
 
 Whether a model can be printed with the spools there are, without a schedule (`docs/design/D1.md`, "Fits filament on hand"). `planner.service.check_models` is the one answer; the page never adds up grams.
 
-- **What a model needs** (`planner.service.model_needs`): every plate with the revisions in use, once. A plate with only optional parts can be left out, a test print can't. Grams come from the slicer, else from the owner, else from the last Good print divided by its copies (one-part models only).
+- **What a model needs** (`planner.service.model_needs`): every plate with the revisions in use, once, or as often as its part needs: a plate with one piece of a set of 3 counts three times. A needed part without a revision, or with too few pieces on several plates, makes the total incomplete. A plate with only optional parts can be left out, a test print can't. Grams come from the slicer, else from the owner, else from the last Good print divided by its copies (one-part models only).
 - **Whether an estimate counts** is decided in `imports/estimate_state.py` alone: `current`, `old` or `not_confirmed` (read from a file without a shape, such as a plain `.gcode`). Only a current one can fit.
-- **What is free** is the rule of `spools.service.what_is_free`. `printer.service.unsettled_prints` says which spools a print outside the plan uses or may use, with the grams of its linked estimate; without those the whole spool is in use. A demo print holds sample spools only, any other print the owner's own.
+- **What is free** is the rule of `spools.service.what_is_free`. `printer.service.unsettled_prints` says which spools a print outside the plan uses or may use, with the grams of its linked estimate; without those the whole spool is in use. The number of a filament on a plate is never taken as a slot: while the printer doesn't say which slots a print uses, every spool that matches a filament of its plate may be the one. A demo print holds sample spools only, any other print the owner's own.
 - **Three answers.** Unknown things (a spool that was never weighed, an unknown slot, a print that isn't confirmed) first count as nothing. "Doesn't fit" is only said when the model wouldn't fit either if all of them turned out well; in between nobody can tell, and the first reason in D1's order is given.
-- **Time.** One request checks for 10 s at most. A model that isn't done by then can't be told (`check_ran_out`); the others keep their answer.
-- **Slots** (`spools.service.slot_states`): spool, empty or unknown, for the slots that the printer last reported and the spool holder. `printer.service.source_state` says which printer is followed and what time it is there.
+- **Time.** One request checks for 10 s at most, whatever it asks: `planner.service.SpoolCheck` holds the time limit and the spools, read once. A model that isn't done by then can't be told (`check_ran_out`); the others keep their answer.
+- **Slots** (`spools.service.slot_states`): spool, empty or unknown, for the slots that the printer last reported, those that the owner filled in and the spool holder. A printer that never reported its slots says so (`SourceState.has_unreported_slots`), and then any spool can be in one. `printer.service.source_state` says which printer is followed and what time it is there.
 
 ## Watched folder
 

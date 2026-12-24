@@ -49,11 +49,13 @@ class Browser:
     """Answers questions about one moment of the library.
 
     What a filter needs is read once for every model, and only when a filter asks for it: one page
-    asks the same about many models, and the contents list about many searches.
+    asks the same about many models, and the contents list about many searches. All checks of the
+    spools share one time limit, which starts here.
     """
 
     def __init__(self, session: Session) -> None:
         self.session = session
+        self.spool_check = planner.SpoolCheck(session)
         self._needs: dict[UUID, ModelNeeds] = {}
         self._verdicts: dict[bool, dict[UUID, MaterialVerdict]] = {False: {}, True: {}}
         self._days: tuple[date, date | None] | None = None
@@ -76,7 +78,7 @@ class Browser:
 
         if missing:
             needs = list(self.needs(missing).values())
-            checked = planner.check_needs(self.session, needs, loaded_only=loaded_only)
+            checked = self.spool_check.verdicts(needs, loaded_only=loaded_only)
             known |= {verdict.model_id: verdict for verdict in checked}
 
         return {one: known[one] for one in model_ids if one in known}

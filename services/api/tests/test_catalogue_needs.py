@@ -3,12 +3,17 @@
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from filamentry.activity.contracts import OWNER
+from filamentry.catalogue.gram_filter import total_needed
 from filamentry.core.signals import Provenance
 from filamentry.imports.contracts import PlateContent
+from filamentry.imports.models import Estimate
 from filamentry.library import service as library
-from filamentry.library.contracts import PartKind, PrintOutcome
+from filamentry.library.contracts import NewPart, PartKind, PrintOutcome
+from filamentry.library.models import Revision
 from filamentry.planner import service as planner
 from filamentry.planner.contracts import (
     CannotJudgeCode,
@@ -99,6 +104,95 @@ def test_a_plate_with_an_older_revision_does_not_count(
     assert needed_grams(needs_of(made_library, sleeve)) == [(GramsSource.SLICER, Decimal(12))]
 
 
+def test_a_needed_part_without_a_revision_is_not_left_out_silently(
+    made_library: MadeLibrary, session: Session
+) -> None:
+    box = made_library.add("Box", BLACK, parts={"Lid": PartKind.NEEDED})
+    library.add_part(session, OWNER, NewPart(box.model_id, "Bottom"))
+    made_library.plate(box, "1", {BLACK: "10"}, "Lid")
+    add_spool(session, "Black A", 500)
+
+    needs = needs_of(made_library, box)
+    [verdict] = planner.check_needs(session, [needs], loaded_only=False)
+
+    assert needs.parts_without_plate == 1
+    assert not total_needed(needs).is_complete
+    assert verdict.state is MaterialState.CANNOT_JUDGE
+
+
+def test_a_needed_part_of_which_the_only_revision_is_archived_has_no_plate(
+    made_library: MadeLibrary, session: Session
+) -> None:
+    box = made_library.add("Box", BLACK, parts={"Lid": PartKind.NEEDED, "Bottom": PartKind.NEEDED})
+    made_library.plate(box, "1", {BLACK: "10"}, "Lid")
+    revision = session.get_one(Revision, box.revisions["Bottom"])
+    library.update_revision(
+        session,
+        OWNER,
+        revision.id,
+        version=revision.version,
+        label=revision.label,
+        notes=None,
+        archived=True,
+    )
+
+    assert needs_of(made_library, box).parts_without_plate == 1
+
+
+# --- How many pieces ------------------------------------------------------------------------------
+
+
+def test_a_plate_with_one_piece_of_a_set_of_3_is_needed_three_times(
+    made_library: MadeLibrary, session: Session
+) -> None:
+    feet = made_library.add("Plant pot feet", BLACK, quantity=3)
+    made_library.plate(feet, "1", {BLACK: "10"})
+    add_spool(session, "Black A", 20)
+
+    needs = needs_of(made_library, feet)
+    [verdict] = planner.check_needs(session, [needs], loaded_only=False)
+
+    assert [plate.times for plate in needs.plates] == [3]
+    assert total_needed(needs).known_g == Decimal(30)
+    assert verdict.state is MaterialState.DOES_NOT_FIT
+
+
+@pytest.mark.parametrize(
+    ("copies", "times", "parts_without_plate"),
+    [
+        ((2,), [2], 0),
+        ((3,), [1], 0),
+        ((1, 2), [1, 1], 0),
+        # Which of the two is printed again isn't known.
+        ((1, 1), [1, 1], 1),
+    ],
+)
+def test_the_pieces_on_the_plates_are_compared_with_the_set(
+    made_library: MadeLibrary, copies: tuple[int, ...], times: list[int], parts_without_plate: int
+) -> None:
+    feet = made_library.add("Plant pot feet", BLACK, quantity=3)
+
+    for number, count in enumerate(copies, start=1):
+        contents = (PlateContent(feet.revisions[None], count),)
+        made_library.plate(feet, str(number), {BLACK: "10"}, contents=contents)
+
+    needs = needs_of(made_library, feet)
+
+    assert [plate.times for plate in needs.plates] == times
+    assert needs.parts_without_plate == parts_without_plate
+    assert total_needed(needs).is_complete is (parts_without_plate == 0)
+
+
+def test_a_needed_plate_is_not_printed_again_for_an_optional_part(
+    made_library: MadeLibrary, session: Session, rack: MadeModel
+) -> None:
+    [clip] = [one for one in library.parts_of(session, rack.model_id) if one.name == "Clip"]
+    library.update_part(session, OWNER, clip.part_id, quantity=2)
+    made_library.plate(rack, "1", {BLACK: "10"}, "Frame", "Clip")
+
+    assert [plate.times for plate in needs_of(made_library, rack).plates] == [1]
+
+
 # --- Where the grams come from --------------------------------------------------------------------
 
 
@@ -166,3 +260,15 @@ def test_a_listed_filament_with_0_g_is_not_needed(made_library: MadeLibrary) -> 
     [plate] = needs_of(made_library, comb).plates
 
     assert [one.colour_name for one in plate.filaments] == ["Black"]
+
+
+@pytest.mark.parametrize(("stated", "counts"), [("40", "40"), ("15", "20")])
+def test_the_higher_figure_counts_when_the_total_and_the_filament_disagree(
+    made_library: MadeLibrary, session: Session, stated: str, counts: str
+) -> None:
+    comb = made_library.add("Comb", BLACK)
+    made_library.plate(comb, "1", {BLACK: "20"})
+    session.scalars(select(Estimate)).one().total_grams = Decimal(stated)
+    session.flush()
+
+    assert needed_grams(needs_of(made_library, comb)) == [(GramsSource.SLICER, Decimal(counts))]

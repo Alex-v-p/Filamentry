@@ -13,11 +13,12 @@ when even that isn't enough, the model surely doesn't fit.
 """
 
 from collections import defaultdict
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from enum import Flag, auto
 from functools import cached_property
+from itertools import combinations
 
 from filamentry.imports.contracts import EstimateState
 from filamentry.planner.contracts import (
@@ -51,10 +52,17 @@ from filamentry.planner.engine.material import (
 from filamentry.planner.engine.meter import Meter
 from filamentry.planner.engine.reserve import channel_need, reserve_grams
 from filamentry.planner.engine.types import Spool
+from filamentry.spools.contracts import SlotKind
 
 # With less than this left on a spool the web app warns, so then another division is tried first.
 LITTLE_LEFT_G = Decimal(5)
 _DIVISIONS_TO_TRY = 50
+
+# How many sets of plates are tried to find the largest one that fits.
+_SETS_TO_TRY = 300
+
+# A model that takes more prints than this isn't worked out: nobody plans that in one go.
+_MOST_PRINTS = 200
 
 # A spool that was never weighed may hold enough for anything.
 _ENOUGH_FOR_ANYTHING = 10**12
@@ -90,6 +98,15 @@ class OnHand:
     # In slot order, the spool holder last.
     unknown_slots: tuple[SlotRef, ...] = ()
     loaded_only: bool = False
+    # The printer never said which slots it has, so any number of spools can be in one.
+    has_unreported_slots: bool = False
+
+    @property
+    def first_unknown_slot(self) -> SlotRef | None:
+        if self.has_unreported_slots:
+            return SlotRef(SlotKind.UNKNOWN, None)
+
+        return self.unknown_slots[0] if self.unknown_slots else None
 
 
 class _Luck(Flag):
@@ -114,9 +131,9 @@ def judge(needs: ModelNeeds, on_hand: OnHand, meter: Meter) -> MaterialVerdict:
     """The verdict for one model. ``meter`` bounds the work; when it runs out, nobody can tell."""
     verdict = _judge_state(needs, on_hand, meter)
     # The number of plates comes last, so that the answer itself has the budget first.
-    everywhere = _Check(replace(on_hand, loaded_only=False, unknown_slots=()), meter)
+    all_spools = OnHand(on_hand.spools)
 
-    return replace(verdict, plates_fitting=_plates_fitting(needs, everywhere))
+    return replace(verdict, plates_fitting=_plates_fitting(needs, _Check(all_spools, meter)))
 
 
 def ran_out(needs: ModelNeeds) -> MaterialVerdict:
@@ -130,7 +147,7 @@ def _undecided(needs: ModelNeeds) -> MaterialVerdict:
     return MaterialVerdict(
         model_id=needs.model_id,
         state=MaterialState.CANNOT_JUDGE,
-        plates_total=len(needs.plates),
+        plates_total=sum(plate.times for plate in needs.plates),
         plates_fitting=None,
         colour_change_waste_missing=any(plate.waste_missing for plate in needs.needed_plates),
     )
@@ -143,8 +160,11 @@ def _judge_state(needs: ModelNeeds, on_hand: OnHand, meter: Meter) -> MaterialVe
     if file_reason is not None:
         return replace(verdict, reason=file_reason)
 
+    if _takes_too_many_prints(needs):
+        return ran_out(needs)
+
     check = _Check(on_hand, meter)
-    needed = needs.needed_plates
+    needed = _every_print(needs.needed_plates)
     answer = check.fit(needed)
 
     if answer is Fit.FITS:
@@ -169,9 +189,18 @@ def _judge_state(needs: ModelNeeds, on_hand: OnHand, meter: Meter) -> MaterialVe
     )
 
 
+def _every_print(plates: Iterable[PlateNeed]) -> list[PlateNeed]:
+    """A plate that one model needs three times stands here three times."""
+    return [plate for plate in plates for _ in range(plate.times)]
+
+
+def _takes_too_many_prints(needs: ModelNeeds) -> bool:
+    return sum(plate.times for plate in needs.plates) > _MOST_PRINTS
+
+
 def _fits(verdict: MaterialVerdict, needs: ModelNeeds, check: _Check) -> MaterialVerdict:
     """All needed plates fit. An optional one that can't be told counts like one that doesn't."""
-    printed = list(needs.needed_plates)
+    printed = _every_print(needs.needed_plates)
     left_out: list[PartRef] = []
 
     for plate in needs.plates:
@@ -179,9 +208,10 @@ def _fits(verdict: MaterialVerdict, needs: ModelNeeds, check: _Check) -> Materia
             continue
 
         is_known = _reason_on_plates([plate]) is None
+        with_plate = [*printed, *_every_print([plate])]
 
-        if is_known and check.fit([*printed, plate]) is Fit.FITS:
-            printed.append(plate)
+        if is_known and check.fit(with_plate) is Fit.FITS:
+            printed = with_plate
         else:
             left_out += [part for part in plate.parts if part not in left_out]
 
@@ -194,15 +224,14 @@ def _fits(verdict: MaterialVerdict, needs: ModelNeeds, check: _Check) -> Materia
 
 
 def _plates_fitting(needs: ModelNeeds, check: _Check) -> int | None:
-    """How many plates fit together. None when that can't be told for one of them.
-
-    The lightest plates first: swapping a plate for a lighter one never makes it fit worse, so
-    this finds the most.
-    """
+    """How many plates fit together. None when that can't be told for one of them."""
     if not needs.has_file or needs.parts_without_plate or _reason_on_plates(needs.plates):
         return None
 
-    plates = sorted(needs.plates, key=lambda plate: plate.total_g or _heaviest(plate))
+    if _takes_too_many_prints(needs):
+        return None
+
+    plates = sorted(_every_print(needs.plates), key=lambda plate: plate.total_g or _heaviest(plate))
     surely = check.how_many(plates, _Luck.NONE)
 
     if surely is None or surely != check.how_many(plates, _Luck.ALL):
@@ -311,7 +340,12 @@ class _Check:
         return Fit.IMPOSSIBLE
 
     def how_many(self, plates: Sequence[PlateNeed], luck: _Luck) -> int | None:
-        """How many of these fit together, taken in this order. None: it took too long."""
+        """The most of these that fit together, the lightest one first. None: it took too long.
+
+        With one filament per plate, taking the lightest ones finds the most: swapping a plate for
+        a lighter one of the same filament never makes it fit worse. A plate of several colours can
+        take the place of one plate of each, so then larger sets are tried too.
+        """
         kept: list[PlateNeed] = []
 
         for plate in plates:
@@ -323,7 +357,34 @@ class _Check:
             if answer is Fit.FITS:
                 kept.append(plate)
 
-        return len(kept)
+        if len(kept) == len(plates) or all(len(plate.filaments) == 1 for plate in plates):
+            return len(kept)
+
+        return self._largest_set(plates, luck, at_least=len(kept))
+
+    def _largest_set(self, plates: Sequence[PlateNeed], luck: _Luck, at_least: int) -> int | None:
+        """Every subset of a set that fits also fits, so it stops at the first size that doesn't."""
+        by_itself = [plate for plate in plates if self.fit([plate], luck) is not Fit.IMPOSSIBLE]
+        tries_left = _SETS_TO_TRY
+
+        for size in range(at_least + 1, len(by_itself) + 1):
+            found = False
+
+            for chosen in combinations(by_itself, size):
+                tries_left -= 1
+                answer = self.fit(chosen, luck)
+
+                if answer is Fit.UNDECIDED or tries_left < 0:
+                    return None
+
+                if answer is Fit.FITS:
+                    found = True
+                    break
+
+            if not found:
+                return size - 1
+
+        return len(by_itself)
 
     # --- The spools under some luck ---
 
@@ -337,7 +398,7 @@ class _Check:
 
         loaded = frozenset(index for index in everything if self.spools[index].is_loaded)
 
-        if _Luck.SLOTS not in luck or not self.on_hand.unknown_slots:
+        if _Luck.SLOTS not in luck or self.on_hand.first_unknown_slot is None:
             yield _Try(loaded, stock)
             return
 
@@ -384,6 +445,11 @@ class _Check:
             for count in range(min(slots, len(filaments[0])) + 1):
                 for others in choose(filaments[1:], slots - count):
                     yield others | frozenset(filaments[0][:count])
+
+        # More spools never make it fit worse.
+        if self.on_hand.has_unreported_slots:
+            yield frozenset(index for matching in by_filament for index in matching)
+            return
 
         yield from choose(by_filament, len(self.on_hand.unknown_slots))
 
@@ -474,10 +540,30 @@ class _Check:
             return self.fit(plates, luck) is Fit.FITS
 
         possible = [luck for luck in _REASONS if self._has(luck)]
-        # Enough by itself, or nothing helps without it.
-        decisive = [luck for luck in possible if helps(luck) or not helps(_Luck.ALL & ~luck)]
-        luck = next(iter(decisive or possible))
-        plate, filament = self._first_open(plates, luck)
+        decisive = [
+            # Enough by itself, or nothing helps without it.
+            luck
+            for luck in possible
+            if helps(luck) or not helps(_Luck.ALL & ~luck)
+        ]
+
+        for luck in decisive:
+            found = self._first_open(plates, luck) or self._first_concerned(plates, luck)
+
+            if found is not None:
+                return self._because(luck, *found)
+
+        # Several together are enough and none is by itself: then it is about the first plate that
+        # fails, and what is unknown for that one.
+        for luck in possible:
+            found = self._first_open(plates, luck)
+
+            if found is not None:
+                return self._because(luck, *found)
+
+        return CannotJudge(CannotJudgeCode.CHECK_RAN_OUT)
+
+    def _because(self, luck: _Luck, plate: PlateNeed, filament: FilamentNeed) -> CannotJudge:
         found = CannotJudge(
             _REASONS[luck],
             plate=plate.plate,
@@ -487,24 +573,24 @@ class _Check:
         )
 
         if luck is _Luck.SLOTS:
-            return replace(found, slot=self.on_hand.unknown_slots[0])
+            return replace(found, slot=self.on_hand.first_unknown_slot)
 
-        matching = [self.spools[index] for index in self._accepts(filament)]
-        concerned = [
-            spool
-            for spool in matching
-            if (spool.is_never_weighed if luck is _Luck.WEIGHED else spool.used_by is not None)
-        ]
         # The loaded one, and then the one that could have the most.
-        spool = max(concerned, key=lambda one: (one.is_loaded, one.at_most_g or Decimal(0)))
+        spool = max(
+            self._concerned(filament, luck),
+            key=lambda one: (one.is_loaded, one.at_most_g or Decimal(0)),
+        )
 
         return replace(
-            found, spool=spool.ref, is_only_spool=len(matching) == 1, print=spool.used_by
+            found,
+            spool=spool.ref,
+            is_only_spool=len(self._accepts(filament)) == 1,
+            print=spool.used_by,
         )
 
     def _has(self, luck: _Luck) -> bool:
         if luck is _Luck.SLOTS:
-            return self.on_hand.loaded_only and bool(self.on_hand.unknown_slots)
+            return self.on_hand.loaded_only and self.on_hand.first_unknown_slot is not None
 
         if luck is _Luck.WEIGHED:
             return any(spool.is_never_weighed for spool in self.spools)
@@ -513,8 +599,11 @@ class _Check:
 
     def _first_open(
         self, plates: Sequence[PlateNeed], luck: _Luck
-    ) -> tuple[PlateNeed, FilamentNeed]:
-        """The first plate that depends on this luck, and its filament."""
+    ) -> tuple[PlateNeed, FilamentNeed] | None:
+        """The first plate that fails without this luck, and its filament that the luck is about.
+
+        None when that filament fails for another reason: plates can share the unknown slots.
+        """
         others = _Luck.ALL & ~luck
         without = _Luck.NONE if self.fit(plates, others) is Fit.FITS else others
         fitting = self._how_far(plates, without)
@@ -523,23 +612,36 @@ class _Check:
         for filament in plate.filaments:
             alone = [*plates[:fitting], replace(plate, filaments=(filament,))]
 
-            if self._concerns(filament, luck) and self.fit(alone, without) is not Fit.FITS:
+            if self._concerned(filament, luck) and self.fit(alone, without) is not Fit.FITS:
                 return plate, filament
 
-        concerned = [one for one in plate.filaments if self._concerns(one, luck)]
+        return None
 
-        return plate, (concerned or list(plate.filaments))[0]
+    def _first_concerned(
+        self, plates: Sequence[PlateNeed], luck: _Luck
+    ) -> tuple[PlateNeed, FilamentNeed] | None:
+        for plate in plates:
+            for filament in plate.filaments:
+                if self._concerned(filament, luck):
+                    return plate, filament
 
-    def _concerns(self, filament: FilamentNeed, luck: _Luck) -> bool:
+        return None
+
+    def _concerned(self, filament: FilamentNeed, luck: _Luck) -> list[SpoolOnHand]:
+        """The spools of this filament that this luck would change something about."""
         spools = [self.spools[index] for index in self._accepts(filament)]
 
+        if luck is _Luck.SLOTS:
+            return [spool for spool in spools if not spool.is_loaded]
+
+        # One that isn't in the printer, and can't be in an unknown slot either, gives no reason.
+        if self.on_hand.loaded_only and self.on_hand.first_unknown_slot is None:
+            spools = [spool for spool in spools if spool.is_loaded]
+
         if luck is _Luck.WEIGHED:
-            return any(spool.is_never_weighed for spool in spools)
+            return [spool for spool in spools if spool.is_never_weighed]
 
-        if luck is _Luck.PRINTS:
-            return any(spool.used_by is not None for spool in spools)
-
-        return any(not spool.is_loaded for spool in spools)
+        return [spool for spool in spools if spool.used_by is not None]
 
     def _how_far(self, plates: Sequence[PlateNeed], luck: _Luck) -> int:
         """How many of the first plates fit together."""
