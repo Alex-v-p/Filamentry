@@ -56,11 +56,13 @@ const WAYS: readonly Way[] = [
   host: { class: 'col g32 mx-auto max-w-[800px] pt-6 pb-10' },
   template: `
     <div class="col g8">
-      <h2 class="display">Add your first model</h2>
+      @if (viewport.isPhone()) {
+        <h2 class="display">Add your first model</h2>
+      } @else {
+        <h1 class="display" data-page-title>Add your first model</h1>
+      }
 
-      <p class="m">
-        {{ viewport.isPhone() ? 'Pick a way to start.' : intro }}
-      </p>
+      <p class="m">Pick a way to start.</p>
     </div>
 
     <ul class="panel px-4 py-1 sm:px-6">
@@ -87,9 +89,6 @@ const WAYS: readonly Way[] = [
 })
 export class FirstUse {
   protected readonly ways = WAYS;
-
-  protected readonly intro =
-    'Drop STL or 3MF files anywhere on this page, or pick another way to start.';
 
   protected readonly viewport = inject(Viewport);
 

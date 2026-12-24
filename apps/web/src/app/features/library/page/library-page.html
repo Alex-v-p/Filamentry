@@ -97,7 +97,7 @@
               }
 
               @case ('collection') {
-                <app-collection-empty [collectionId]="$any(place()).id" />
+                <app-collection-empty [collectionId]="collectionId()" />
               }
 
               @default {

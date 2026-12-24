@@ -1,0 +1,62 @@
+import { facts, model, standing } from '../data/library-testing';
+import { FactsOptions, factsLine } from './facts-line';
+
+const NOW = Date.parse('2026-01-15T17:16:00Z');
+
+const options = (changes: Partial<FactsOptions> = {}): FactsOptions => ({
+  nowMs: NOW,
+  context: 'normal',
+  ...changes,
+});
+
+const colour = (name: string) => ({ material: 'PETG', colour_name: name, colour_hex: null });
+
+describe('factsLine', () => {
+  it.each([
+    ['the size, halves rounded up', {}, 'Black, 25 × 27 × 12 mm'],
+    [
+      'the number of parts, never a size',
+      { filaments: [colour('White'), colour('Black')], standing: standing({ needed_parts: 7 }) },
+      'White and black, 7 parts',
+    ],
+    ['the set', { set_quantity: 3 }, 'Black, set of 3'],
+    ['revisions without a size', { size_mm: null, revisions_with_file: 3 }, 'Black, 3 revisions'],
+    ['an unknown size', { size_mm: null }, 'Black, size unknown'],
+    ['a file without a colour', { filaments: [] }, 'Colour unknown, 25 × 27 × 12 mm'],
+    [
+      'neither file nor licence',
+      { filaments: [], size_mm: null, standing: standing({ has_file: false }) },
+      'Size and licence unknown',
+    ],
+    [
+      'four colours',
+      { filaments: ['Red', 'Blue', 'White', 'Black'].map(colour) },
+      '4 colours, 25 × 27 × 12 mm',
+    ],
+  ])('shows %s', (_case, changes, expected) => {
+    expect(factsLine(model(changes), facts(), options())).toBe(expected);
+  });
+
+  it('tells two models of one name apart by their collection', () => {
+    const twin = model({ collections: [{ id: 'one', name: 'Incoming' }] });
+
+    expect(factsLine(twin, facts(), options({ hasNameTwin: true }))).toBe('Black, in Incoming');
+  });
+
+  it('shows the grams of the plates when they are asked for, unknown kept unknown', () => {
+    const state = facts();
+    const grams = {
+      known_g: null,
+      is_complete: false,
+      unknown_plates: [],
+      waste_missing: false,
+      source: null,
+    };
+
+    if (state.state === 'ready') {
+      state.facts.filament.value = { grams, on_hand: {} as never };
+    }
+
+    expect(factsLine(model(), state, options({ context: 'grams' }))).toBe('Black, grams unknown');
+  });
+});

@@ -13,7 +13,6 @@
           class="outline-none after:absolute after:inset-0"
           [routerLink]="link()"
           [attr.data-model-link]="model().id"
-          (click)="open($event)"
         >
           {{ model().name }}
         </a>
@@ -33,7 +32,7 @@
     </div>
 
     <p class="m" [class.s]="!large()">
-      <app-marked-text [text]="factsText()" [ranges]="marks()" />
+      <app-marked-text [text]="factsText()" [ranges]="shownMarks()" />
     </p>
 
     @if (status(); as state) {
@@ -42,6 +41,18 @@
       <span class="skel my-[3px] block h-3.5 w-1/2" aria-hidden="true"></span>
     }
   </div>
+
+  <!-- While something is selected, a click anywhere on the tile ticks it instead of opening. -->
+  @if (isSelecting()) {
+    <button
+      type="button"
+      class="absolute inset-0 z-[5] border-0 bg-transparent p-0"
+      tabindex="-1"
+      aria-hidden="true"
+      data-tile-tick
+      (click)="tick($event.shiftKey)"
+    ></button>
+  }
 
   <div
     class="relative order-1"

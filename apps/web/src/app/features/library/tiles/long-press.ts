@@ -1,5 +1,5 @@
 /** Press and hold for half a second on a touch screen (D1, "Tile"). */
-import { Directive, ElementRef, inject, output } from '@angular/core';
+import { DestroyRef, Directive, ElementRef, inject, output } from '@angular/core';
 
 const HOLD_MS = 500;
 
@@ -13,7 +13,6 @@ const SLIP_PX = 10;
     '(pointermove)': 'move($event)',
     '(pointerup)': 'stop()',
     '(pointercancel)': 'stop()',
-    '(click)': 'swallow($event)',
     '(contextmenu)': 'hideBrowserMenu($event)',
   },
 })
@@ -27,6 +26,17 @@ export class LongPress {
   private from = { x: 0, y: 0 };
 
   private wasHeld = false;
+
+  constructor() {
+    // Capture, so that it is stopped before the link below sees the click that ends a hold.
+    const swallow = (event: Event) => this.swallow(event);
+
+    this.element.addEventListener('click', swallow, true);
+    inject(DestroyRef).onDestroy(() => {
+      this.stop();
+      this.element.removeEventListener('click', swallow, true);
+    });
+  }
 
   protected start(event: PointerEvent): void {
     this.wasHeld = false;
@@ -55,7 +65,7 @@ export class LongPress {
   }
 
   /** Letting go after holding must not also open the model. */
-  protected swallow(event: Event): void {
+  private swallow(event: Event): void {
     if (this.wasHeld) {
       event.preventDefault();
       event.stopPropagation();

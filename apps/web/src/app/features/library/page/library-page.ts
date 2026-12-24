@@ -124,6 +124,13 @@ export class LibraryPage {
     listTitle(this.place(), this.store.contents(), this.address.savedSearch()),
   );
 
+  /** Empty on every other list. */
+  protected readonly collectionId = computed(() => {
+    const place = this.place();
+
+    return place.kind === 'collection' ? place.id : '';
+  });
+
   protected readonly words = computed(() => this.address.filters().q.trim());
 
   private readonly isQuestioned = computed(() => !!this.words() || this.address.isNarrowed());
@@ -136,7 +143,7 @@ export class LibraryPage {
       return 'fits';
     }
 
-    return filters.maxg || this.address.order().order === 'least_filament' ? 'grams' : 'models';
+    return filters.maxg ? 'grams' : 'models';
   });
 
   /** An address of a collection or saved search that was deleted. */
@@ -194,6 +201,8 @@ export class LibraryPage {
         return 'printed';
       case 'added':
         return 'added';
+      case 'least_filament':
+        return 'grams';
       default:
         return 'normal';
     }

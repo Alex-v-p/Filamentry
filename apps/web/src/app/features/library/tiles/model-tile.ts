@@ -57,6 +57,12 @@ export class ModelTile {
   /** The words of `line` that matched a search. */
   readonly marks = input<readonly TextRange[]>([]);
 
+  protected readonly shownMarks = computed<readonly TextRange[]>(() => {
+    const isReason = this.context() === 'search' && this.line() === null;
+
+    return isReason ? (this.model().reasons[0]?.ranges ?? []) : this.marks();
+  });
+
   private readonly address = inject(LibraryAddress, { optional: true });
 
   private readonly store = inject(LibraryStore);
@@ -128,14 +134,6 @@ export class ModelTile {
 
       onCleanup(untracked(() => this.libraryFacts.watch(modelId)));
     });
-  }
-
-  protected open(event: MouseEvent): void {
-    // While something is selected, a click ticks the tile.
-    if (this.isSelecting()) {
-      event.preventDefault();
-      this.tick(event.shiftKey);
-    }
   }
 
   protected tick(range: boolean): void {

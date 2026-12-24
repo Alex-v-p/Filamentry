@@ -2,13 +2,14 @@
  * The line under a tile's name (D1, "Tile"): colours, then one fact. Also the words for a preview
  * that isn't there, and the plate sentence of the large tile.
  */
+import { formatGrams } from '../../../core/format/grams';
 import type { FactsState } from '../data/library-facts';
 import type { ModelSummary } from '../data/library-types';
 import { isWholeModel } from './status-line';
 import { pastMoment, shortDate } from './tile-dates';
 
 /** Which line replaces the normal one: words searched, a sort order or a list. */
-export type TileContext = 'normal' | 'search' | 'recent' | 'printed' | 'added';
+export type TileContext = 'normal' | 'search' | 'grams' | 'recent' | 'printed' | 'added';
 
 export interface FactsOptions {
   nowMs: number;
@@ -112,7 +113,8 @@ function colourPart(model: ModelSummary): string | null {
 }
 
 export function factsLine(model: ModelSummary, facts: FactsState, options: FactsOptions): string {
-  const replaced = replacingLine(model, options);
+  const replaced =
+    options.context === 'grams' ? gramsLine(model, facts) : replacingLine(model, options);
 
   if (replaced !== null) {
     return replaced;
@@ -152,6 +154,39 @@ function replacingLine(model: ModelSummary, { context, nowMs }: FactsOptions): s
     default:
       return null;
   }
+}
+
+/** "Black, 12.7 g", "At least 12.50 g, plate 2 unknown", "White, grams unknown". */
+function gramsLine(model: ModelSummary, facts: FactsState): string | null {
+  const grams = facts.state === 'ready' ? facts.facts.filament.value?.grams : null;
+
+  // Until they arrive the normal line stands there.
+  if (!grams) {
+    return null;
+  }
+
+  const colours = colourPart(model) ?? 'Colour unknown';
+
+  if (grams.known_g === null) {
+    return `${colours}, grams unknown`;
+  }
+
+  const amount = formatGrams(grams.known_g);
+
+  if (grams.is_complete) {
+    return `${colours}, ${amount}`;
+  }
+
+  const numbers = grams.unknown_plates.map((plate) => plate.number);
+
+  if (numbers.length === 0) {
+    return `At least ${amount}`;
+  }
+
+  const last = numbers.pop();
+  const plates = numbers.length ? `plates ${numbers.join(', ')} and ${last}` : `plate ${last}`;
+
+  return `At least ${amount}, ${plates} unknown`;
 }
 
 /** "11 of 12 plates fit your filament." Null when it can't be told for even one plate. */

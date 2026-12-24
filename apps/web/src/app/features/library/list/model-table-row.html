@@ -1,0 +1,79 @@
+<th scope="row">
+  <span class="row g12">
+    <span class="relative h-12 w-[60px] flex-none">
+      <span class="tile absolute inset-0">
+        <app-model-preview [model]="model()" />
+      </span>
+
+      @if (selection && !connection.isOffline()) {
+        <label
+          class="absolute inset-0 grid cursor-pointer place-items-center rounded-m bg-[var(--surface)] opacity-0 group-hover:opacity-100 focus-within:opacity-100"
+          [class.!opacity-100]="isSelecting()"
+        >
+          <input
+            type="checkbox"
+            class="size-[18px] accent-[var(--ink)]"
+            [checked]="isSelected()"
+            [attr.aria-label]="'Select ' + model().name"
+            (click)="tick($event.shiftKey)"
+          />
+        </label>
+      }
+    </span>
+
+    <a
+      class="min-w-0 [overflow-wrap:anywhere]"
+      [routerLink]="link()"
+      [attr.data-model-link]="model().id"
+    >
+      {{ model().name }}
+    </a>
+
+    @if (model().favourite) {
+      <app-icon name="star" [size]="15" class="[&_svg]:fill-current" />
+
+      <span class="sr">Favourite</span>
+    }
+
+    <app-demo-mark [demo]="model().is_demo" />
+  </span>
+</th>
+
+<td class="min-[900px]:max-[1099px]:hidden">{{ collection() }}</td>
+
+<td>
+  <span class="row g6">
+    <span class="row g4" aria-hidden="true">
+      @for (colour of colours(); track $index) {
+        <app-filament-dot [colour]="colour.hex" />
+      }
+    </span>
+
+    {{ materials() }}
+  </span>
+</td>
+
+<td class="nw min-[900px]:max-[1099px]:hidden">{{ size() }}</td>
+
+<td>
+  @if (status(); as state) {
+    <app-status [kind]="state.kind" [icon]="state.icon" [words]="state.words" />
+  } @else {
+    <span class="skel block h-3.5 w-24" aria-hidden="true"></span>
+  }
+</td>
+
+<td class="nw">{{ lastPrint() }}</td>
+
+<td class="r nw">{{ grams() }}</td>
+
+<td>
+  <button
+    type="button"
+    class="btn quiet sm icon"
+    [attr.aria-label]="'More for ' + model().name"
+    (click)="openMenu($event)"
+  >
+    <app-icon name="more" />
+  </button>
+</td>

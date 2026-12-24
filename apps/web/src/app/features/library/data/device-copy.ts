@@ -69,6 +69,21 @@ export class DeviceCopy {
     return this.work;
   }
 
+  /** For a model that left the library here, such as one that was archived. */
+  drop(modelId: string): void {
+    this.work = this.work.then(async () => {
+      const previous = this.current();
+
+      if (previous) {
+        const models = previous.models.filter((model) => model.id !== modelId);
+        const library = { ...previous, models };
+
+        this.current.set(library);
+        await this.storage.write(library);
+      }
+    });
+  }
+
   /** A picture from the copy, or null. */
   preview(fileId: string): Promise<Blob | null> {
     return this.storage.readPreview(fileId);

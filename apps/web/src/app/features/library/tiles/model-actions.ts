@@ -8,6 +8,7 @@ import { readItemAnswers } from '../../../core/saves/item-answers';
 import { SaveAction, SaveActions } from '../../../core/saves/save-actions';
 import { Clipboard } from '../../../shared/ui/feedback';
 import { Toasts } from '../../../shared/ui/toast';
+import { DeviceCopy } from '../data/device-copy';
 import { libraryLinks } from '../data/library-links';
 import { LibraryStore } from '../data/library-store';
 import type { LibraryPlace, ModelSummary } from '../data/library-types';
@@ -23,6 +24,8 @@ export class ModelActions {
   private readonly clipboard = inject(Clipboard);
 
   private readonly store = inject(LibraryStore);
+
+  private readonly deviceCopy = inject(DeviceCopy);
 
   private readonly document = inject(DOCUMENT);
 
@@ -126,6 +129,7 @@ export class ModelActions {
 
         if (archived) {
           restore = this.store.remove(model.id);
+          this.deviceCopy.drop(model.id);
         } else {
           restore();
         }

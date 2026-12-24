@@ -5,7 +5,14 @@ import { TestBed } from '@angular/core/testing';
 import { NavigationEnd, Router, provideRouter, withRouterConfig } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
-import { flagFilter, pageFilter, textFilter, urlFilters } from './url-filters';
+import {
+  flagFilter,
+  oneFlag,
+  pageFilter,
+  shownFilter,
+  textFilter,
+  urlFilters,
+} from './url-filters';
 
 describe('urlFilters', () => {
   @Component({ template: '' })
@@ -206,5 +213,39 @@ describe('urlFilters', () => {
 
     expect(TestBed.inject(Router).url).toBe('/list');
     expect(filters.isFiltered()).toBe(false);
+  });
+});
+
+describe('urlFilters of a list that grows', () => {
+  @Component({ template: '' })
+  class Grid {
+    readonly filters = urlFilters({ proven: oneFlag(), shown: shownFilter(24) });
+  }
+
+  async function setup(url: string) {
+    TestBed.configureTestingModule({
+      providers: [provideRouter([{ path: 'grid', component: Grid }]), provideLocationMocks()],
+    });
+
+    const harness = await RouterTestingHarness.create();
+    const { filters } = await harness.navigateByUrl(url, Grid);
+
+    return { filters, router: TestBed.inject(Router) };
+  }
+
+  it('starts again from the first rows after a step, not after showing more', async () => {
+    const { filters, router } = await setup('/grid?shown=48');
+
+    await filters.set({ proven: true });
+
+    expect(router.url).toBe('/grid?proven=1');
+  });
+
+  it('takes names and values that say nothing out of the address', async () => {
+    const { filters, router } = await setup('/grid?proven=yes&shown=30&colour=red');
+
+    await filters.tidy();
+
+    expect(router.url).toBe('/grid?shown=48');
   });
 });
