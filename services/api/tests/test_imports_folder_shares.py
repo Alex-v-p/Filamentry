@@ -111,6 +111,25 @@ def test_nothing_of_a_share_that_is_not_there_goes_missing(
     assert count(session_factory, library_models.Model) == models
 
 
+def test_a_file_that_was_written_over_on_a_share_is_not_missing_while_that_is_away(
+    folder: Folder, share: Share, client: TestClient, library_notes: LibraryNotes
+) -> None:
+    (share.path / "knob.3mf").write_bytes((share.path / "deep" / "hook.3mf").read_bytes())
+    folder.settle()
+    share.unmount()
+
+    for _ in range(3):
+        assert folder.scan().available
+
+    assert client.get(FOLDER).json()["missing_files"] == []
+    assert library_notes.missing == {}
+
+    share.mount()
+    folder.settle()
+
+    assert client.get(FOLDER).json()["missing_files"] == ["shares/nas/knob.3mf"]
+
+
 def test_an_empty_share_counts_as_not_there(
     folder: Folder, share: Share, library_notes: LibraryNotes
 ) -> None:
@@ -195,7 +214,9 @@ def test_the_returned_share_is_checked_as_before(
     folder.scan()
     share.mount()
     folder.settle()
-    assert client.get(FOLDER).json()["missing_files"] == []
+    status = client.get(FOLDER).json()
+    # The other disk's files can't be reached, but the share the folder knows is back.
+    assert (status["missing_files"], status["skipped"]) == ([], [])
 
     (share.path / "knob.3mf").unlink()
     folder.settle()

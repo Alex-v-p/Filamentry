@@ -3,7 +3,6 @@
 from uuid import UUID
 
 from fastapi import APIRouter
-from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.database import SessionDep
@@ -26,16 +25,9 @@ from filamentry.imports.watched_states import file_name_of
 router = APIRouter()
 
 
-def _status(session: Session) -> WatchedOut:
-    status = views.watched_status(session)
-    status.disk_question_id = watched_preview.open_disk_question(session)
-
-    return status
-
-
 @router.get("/watched")
 def get_watched_folder(session: SessionDep) -> WatchedOut:
-    return _status(session)
+    return views.watched_status(session)
 
 
 @router.post("/watched/scan", status_code=202)
@@ -48,7 +40,7 @@ def scan_watched_folder(session: SessionDep, key: IdempotencyKey) -> WatchedOut:
         operation=lambda: watched_preview.request_scan(session),
     )
 
-    return _status(session)
+    return views.watched_status(session)
 
 
 @router.get("/watched/preview")
@@ -96,7 +88,7 @@ def trust_watched_folder(
     )
     session.flush()
 
-    return _status(session)
+    return views.watched_status(session)
 
 
 @router.get("/watched/missing")

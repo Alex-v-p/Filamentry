@@ -43,8 +43,10 @@ def copy_to(folder: Folder, name: str) -> Path:
 
 
 def row_of(session_factory: Factory, path: str) -> WatchedFile:
+    in_place = select(WatchedFile).where(~WatchedFile.is_displaced)
+
     with session_factory() as session:
-        return session.scalars(select(WatchedFile).where(WatchedFile.path == path)).one()
+        return session.scalars(in_place.where(WatchedFile.path == path)).one()
 
 
 def missing(client: TestClient) -> dict[str, list[str]]:
@@ -60,14 +62,19 @@ def missing_item(client: TestClient, path: str) -> Any:
 
 
 def second_file_with_the_same_bytes(folder: Folder) -> Path:
-    """The library has these bytes twice: this file was saved over with the content of the knob."""
+    """Two library files that were last seen with the bytes of the knob.
+
+    A check doesn't make such a pair (known bytes make no import), so what was last seen of the
+    second file is set here.
+    """
     path = folder.write("second.stl", b"other content", shape="second")
     folder.settle()
-    path = copy_to(folder, "second.stl")
-    folder.settle()
+    folder.scan()
 
-    # Whatever the import asked about the new version, the file belongs to its own model.
-    assert row_of(folder.importer.session_factory, "second.stl").model_file_id is not None
+    with folder.importer.session_factory() as session, session.begin():
+        rows = {row.path: row for row in session.scalars(select(WatchedFile))}
+        assert rows["second.stl"].model_file_id is not None
+        rows["second.stl"].sha256 = rows["knob.stl"].sha256
 
     return path
 

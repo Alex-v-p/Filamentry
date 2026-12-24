@@ -3,7 +3,6 @@
 ``docs/design/D3.md``, "Missing".
 """
 
-from collections import defaultdict
 from collections.abc import Sequence
 from uuid import UUID
 
@@ -14,7 +13,7 @@ from filamentry.activity.contracts import Actor
 from filamentry.activity.sentences import change
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.imports import history, history_text
-from filamentry.imports.models import WatchedFile
+from filamentry.imports.models import ImportRecord, WatchedFile
 from filamentry.imports.watched import lock_folder
 from filamentry.imports.watched_disk import FolderState
 from filamentry.imports.watched_moves import library_items, place_values, take_over
@@ -41,23 +40,48 @@ def missing_files(
 
 def new_places(session: Session, missing: Sequence[WatchedFile]) -> dict[UUID, list[WatchedFile]]:
     """Per missing file every place with the same bytes that no other file of the library uses."""
-    by_content: defaultdict[str | None, list[WatchedFile]] = defaultdict(list)
-    copies = session.scalars(
+    library_copies = _library_copies(session, missing)
+    places = session.scalars(
         select(WatchedFile)
         .where(
-            WatchedFile.sha256.in_([file.sha256 for file in missing if file.sha256]),
+            or_(
+                WatchedFile.sha256.in_([file.sha256 for file in missing if file.sha256]),
+                WatchedFile.stored_file_id.in_(set[UUID]().union(*library_copies.values())),
+            ),
             WatchedFile.state.in_([FileState.DUPLICATE, FileState.FORGOTTEN]),
             ~WatchedFile.is_gone,
             # Not the place of another file of the library, except one that nobody looks for.
             or_(WatchedFile.model_file_id.is_(None), WatchedFile.state == FileState.FORGOTTEN),
         )
         .order_by(WatchedFile.path)
-    )
+    ).all()
 
-    for copy in copies:
-        by_content[copy.sha256].append(copy)
+    return {
+        file.id: [
+            place
+            for place in places
+            if place.sha256 == file.sha256 or place.stored_file_id in library_copies[file.id]
+        ]
+        for file in missing
+    }
 
-    return {file.id: by_content[file.sha256] for file in missing}
+
+def _library_copies(session: Session, missing: Sequence[WatchedFile]) -> dict[UUID, set[UUID]]:
+    """What the library has of each file that was written over.
+
+    That can differ from its last bytes: those may be a newer save whose import still waits.
+    """
+    written_over = {file.model_file_id: file.id for file in missing if file.is_displaced}
+    copies: dict[UUID, set[UUID]] = {file.id: set() for file in missing}
+
+    for model_file_id, stored_file_id in session.execute(
+        select(ImportRecord.model_file_id, ImportRecord.stored_file_id).where(
+            ImportRecord.model_file_id.in_(written_over)
+        )
+    ):
+        copies[written_over[model_file_id]].add(stored_file_id)
+
+    return copies
 
 
 def use_place(session: Session, actor: Actor, missing_id: UUID, place_id: UUID) -> None:

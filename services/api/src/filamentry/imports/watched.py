@@ -20,7 +20,7 @@ from filamentry.core.database import unit_of_work
 from filamentry.core.errors import DomainError
 from filamentry.core.jobs import JobCancelled, JobReleased
 from filamentry.core.settings import get_settings
-from filamentry.imports import history, history_text, watched_acceptance
+from filamentry.imports import history, history_text, watched_acceptance, watched_known
 from filamentry.imports.folder_reading import Listing, identity_of, read_root
 from filamentry.imports.models import WatchedFile, WatchedFolder
 from filamentry.imports.watched_disk import (
@@ -115,10 +115,10 @@ def _scan(
             return summary
 
         offline = offline_files(session, listing)
-        listing.offline.update(*offline.values())
+        listing.offline.update(offline.paths)
         candidates = _observe(session, folder, listing, now)
         summary.skipped = [
-            *(offline_note(listing, mount) for mount in sorted(offline)),
+            *(offline_note(listing, mount) for mount in offline.told_mounts),
             *listing.skipped,
         ]
 
@@ -130,6 +130,14 @@ def _scan(
             _record_found_files(session)
 
         raise
+
+    # After every file was read, so that the order of the files doesn't matter.
+    if is_same_disk and listing.is_complete:
+        for path in watched_known.copies_to_follow(factory, summary.copied_to):
+            with unit_of_work(factory) as session:
+                lock_folder(session)
+                is_new_copy = path in summary.copied_to
+                summary.renamed += watched_known.follow_copy(session, root, path, is_new_copy)
 
     with unit_of_work(factory) as session:
         folder = lock_folder(session)
@@ -214,7 +222,8 @@ def _observe(session: Session, folder: WatchedFolder, listing: Listing, now: dat
 
     folder.root_identity = listing.identity
     ask_about_disk(folder, None)
-    rows = {row.path: row for row in session.scalars(select(WatchedFile))}
+    in_place = select(WatchedFile).where(~WatchedFile.is_displaced)
+    rows = {row.path: row for row in session.scalars(in_place)}
     ready = []
 
     for path, (size, mtime_ns) in listing.files.items():
@@ -270,6 +279,7 @@ def _start_afresh(row: WatchedFile) -> None:
     """Other content where a forgotten file was: a new file, not a new version of that one."""
     row.state = FileState.OBSERVED
     row.sha256 = None
+    row.stored_file_id = None
     row.seen_sha256 = None
     row.model_id = None
     row.model_file_id = None
@@ -279,23 +289,34 @@ def _note_missing(session: Session, listing: Listing, now: datetime, summary: Sc
     """Counts one absence per completed check, and only where the file could have been seen."""
     # An answer that is just being saved may give a file its place in the library. All of these are
     # locked before any row is read or changed, in the same order as that answer does.
+    displaced_ids = session.scalars(select(WatchedFile.id).where(WatchedFile.is_displaced)).all()
     waiting = lock_waiting_imports(
-        session, *(path for path in waiting_paths(session) if _is_absent(listing, path))
+        session,
+        *(path for path in waiting_paths(session) if _is_absent(listing, path)),
+        displaced_ids=displaced_ids,
     )
-    still_waiting = {record.watched_path for record in waiting}
+    still_waiting = {record.displaced_file_id or record.watched_path for record in waiting}
     looked_for = select(WatchedFile).where(WatchedFile.state != FileState.FORGOTTEN)
 
     for row in session.scalars(looked_for).all():
-        if row.path in listing.files:
-            if row.missing_since is not None and row.model_file_id is not None:
-                library.mark_file_missing(session, row.model_file_id, False)
-                row.missing_since = None
-                summary.returned += 1
+        if row.is_displaced:
+            # It is gone, whatever is at its path now, unless that part can't be looked at.
+            if listing.may_hold(row.path):
+                continue
+        else:
+            if row.path in listing.files:
+                # Other content that isn't read yet may be another file's.
+                is_read = row.state != FileState.OBSERVED
 
-            continue
+                if is_read and row.missing_since is not None and row.model_file_id is not None:
+                    library.mark_file_missing(session, row.model_file_id, False)
+                    row.missing_since = None
+                    summary.returned += 1
 
-        if not _is_absent(listing, row.path):
-            continue
+                continue
+
+            if not _is_absent(listing, row.path):
+                continue
 
         row.absent_scans += 1
 
@@ -306,7 +327,9 @@ def _note_missing(session: Session, listing: Listing, now: datetime, summary: Sc
             # Never added, so there is nothing to keep, unless something still needs it: the history
             # the model that was made for it, and a waiting import its file, which may turn up
             # elsewhere.
-            if row.added_model_id is None and row.path not in still_waiting:
+            place = row.id if row.is_displaced else row.path
+
+            if row.added_model_id is None and place not in still_waiting:
                 session.delete(row)
         elif row.missing_since is None:
             library.mark_file_missing(session, row.model_file_id, True)

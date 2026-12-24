@@ -13,8 +13,15 @@ from filamentry.activity.contracts import OWNER
 from filamentry.activity.models import ActivityRecord
 from filamentry.core.database import unit_of_work
 from filamentry.core.jobs import JobReleased
-from filamentry.imports import decisions, folder_reading, watched, watched_moves
+from filamentry.imports import (
+    decisions,
+    folder_reading,
+    open_questions,
+    watched,
+    watched_moves,
+)
 from filamentry.imports.models import ImportRecord
+from filamentry.imports.watched_states import FileState
 from tests.test_imports_folder_moves import missing, row_of
 from tests.test_imports_folder_unsure import answer_waiting_import, make_unreadable
 from tests.test_imports_support import fake_reader, importer, library_notes
@@ -133,6 +140,39 @@ def test_an_answer_during_the_check_keeps_the_file(
     folder.settle()
 
     assert missing(client) == {"twin.stl": []}
+
+
+def test_an_answer_about_an_unread_file_does_not_collide_with_a_move(
+    folder: Folder, session_factory: Factory
+) -> None:
+    """The check reads that file to see whether it is a copy of the moved one."""
+    waiting_file(folder)
+    folder.write("other.stl", b"other", shape="knob")
+    folder.settle()
+
+    with session_factory() as session:
+        other = session.scalars(
+            select(ImportRecord).where(ImportRecord.file_name == "other.stl")
+        ).one()
+
+    (folder.root / "twin.stl").rename(folder.root / "renamed.stl")
+    folder.scan()
+    # Saved just now, with the size of the moved file, so the next check doesn't take it in yet.
+    folder.write("other.stl", b"Twin", shape="knob")
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with unit_of_work(session_factory) as answering:
+            # What an answer locks first: every open question without a model.
+            open_questions.lock_questions(answering, None)
+            check = pool.submit(watched.scan, session_factory, folder.now + watched.STABLE_AFTER)
+            wait_until_blocked(session_factory)
+            decisions.choose_owner_of_file(
+                answering, OWNER, other.id, other.version, new_model_name="Other"
+            )
+
+        check.result(timeout=30)
+
+    assert row_of(session_factory, "renamed.stl").state == FileState.IMPORTED
 
 
 def stop_a_check(folder: Folder, session_factory: Factory) -> None:

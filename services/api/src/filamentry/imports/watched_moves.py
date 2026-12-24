@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, or_, select, update
+from sqlalchemy import ColumnElement, and_, exists, or_, select, update
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import APP, ActivityOutcome, LinkedItem
@@ -22,21 +22,57 @@ from filamentry.imports.watched_states import CURRENT_CONTENT, FileState, file_n
 from filamentry.library import service as library
 
 
-def follow(session: Session, root: Path, new: WatchedFile) -> bool:
-    """Whether the new file is the only one that is gone, in its new place."""
-    old = _only_gone_file(session, new)
+def follow(
+    session: Session,
+    root: Path,
+    new: WatchedFile,
+    *,
+    only_displaced: bool = False,
+    is_every_file_read: bool = False,
+) -> bool:
+    """Whether the new file is the only one that is gone, in its new place.
 
-    if old is None or _has_unread_copy(session, root, new, old):
+    ``only_displaced``: the place got these bytes in an earlier check, so only a file that was
+    written over since can have turned up there.
+
+    ``is_every_file_read``: a place with the last save of a file would be known by now, so the
+    earlier bytes of that file can tell where it is.
+    """
+    old = _only_gone_file(session, new, is_every_file_read)
+
+    if old is None or (only_displaced and not old.is_displaced):
+        return False
+
+    if _replaced_a_lost_import(session, new):
+        return False
+
+    unread = _unread_files(session, new)
+
+    # An answer locks its import and then the watched row. So every import that this can touch is
+    # locked before any row is changed.
+    lock_waiting_imports(
+        session, old.path, new.path, *(file.path for file in unread), displaced_ids=[old.id]
+    )
+
+    for row in (old, new, *unread):
+        session.refresh(row)
+
+    if _has_unread_copy(root, new, old, unread):
         return False
 
     old_path = old.path
     take_over(session, old, new)
-    _record_found(session, new, old_path)
+
+    # A file that was written over and got its bytes back didn't move.
+    if old_path != new.path:
+        _record_found(session, new, old_path)
 
     return True
 
 
-def _only_gone_file(session: Session, new: WatchedFile) -> WatchedFile | None:
+def _only_gone_file(
+    session: Session, new: WatchedFile, is_every_file_read: bool
+) -> WatchedFile | None:
     """The gone file with these bytes, unless another file, gone or in place, has them too.
 
     A file that changed since it was last read counts with its earlier bytes once it is gone: they
@@ -55,6 +91,9 @@ def _only_gone_file(session: Session, new: WatchedFile) -> WatchedFile | None:
         )
     ).all()
 
+    if not same_content and is_every_file_read:
+        return _only_file_with_these_library_bytes(session, new)
+
     if len(same_content) != 1:
         return None
 
@@ -67,9 +106,65 @@ def _only_gone_file(session: Session, new: WatchedFile) -> WatchedFile | None:
     return only if only.is_gone and is_import else None
 
 
-def _has_unread_copy(session: Session, root: Path, new: WatchedFile, old: WatchedFile) -> bool:
-    """Whether a file that wasn't taken in yet, or was left out, has the same bytes."""
-    unread = session.scalars(
+def _only_file_with_these_library_bytes(session: Session, new: WatchedFile) -> WatchedFile | None:
+    """A file that was written over while a newer save waited, and has its earlier bytes again.
+
+    Not when that newer save is in the folder too: the file is there then.
+    """
+    is_its_library_file = exists().where(
+        ImportRecord.model_file_id == WatchedFile.model_file_id,
+        ImportRecord.stored_file_id == new.stored_file_id,
+    )
+    same_content = session.scalars(
+        select(WatchedFile).where(
+            WatchedFile.is_displaced,
+            WatchedFile.state != FileState.FORGOTTEN,
+            is_its_library_file,
+        )
+    ).all()
+
+    if len(same_content) != 1:
+        return None
+
+    [only] = same_content
+
+    return None if _is_in_place(session, only.sha256) else only
+
+
+def _is_in_place(session: Session, sha256: str | None) -> bool:
+    """Whether a file in the folder has these bytes."""
+    is_there = exists().where(
+        WatchedFile.sha256 == sha256,
+        ~WatchedFile.is_gone,
+        WatchedFile.state.in_([*CURRENT_CONTENT, FileState.FORGOTTEN]),
+    )
+
+    return bool(session.scalar(select(is_there)))
+
+
+def _replaced_a_lost_import(session: Session, new: WatchedFile) -> bool:
+    """Whether this place held a file whose import still waits, and that is nowhere now.
+
+    Two files that swap names are both still there. But a file that was moved over the only copy of
+    one that has no place in the library yet is not followed: the owner says what it is.
+    """
+    replaced = session.scalars(
+        select(WatchedFile.sha256)
+        .join(ImportRecord, ImportRecord.displaced_file_id == WatchedFile.id)
+        .where(
+            WatchedFile.path == new.path,
+            WatchedFile.model_file_id.is_(None),
+            WatchedFile.sha256 != new.sha256,
+            _is_waiting(),
+        )
+    ).all()
+
+    return any(not _is_in_place(session, sha256) for sha256 in replaced)
+
+
+def _unread_files(session: Session, new: WatchedFile) -> Sequence[WatchedFile]:
+    """Files that weren't taken in, or were left out, and could hold the same bytes."""
+    return session.scalars(
         select(WatchedFile)
         .where(
             WatchedFile.id != new.id,
@@ -78,10 +173,20 @@ def _has_unread_copy(session: Session, root: Path, new: WatchedFile, old: Watche
             WatchedFile.state.not_in([*CURRENT_CONTENT, FileState.FORGOTTEN]),
         )
         .order_by(WatchedFile.path)
-    )
+    ).all()
+
+
+def _has_unread_copy(
+    root: Path, new: WatchedFile, old: WatchedFile, unread: Sequence[WatchedFile]
+) -> bool:
+    """Whether one of those files has the same bytes."""
     found = False
 
     for file in unread:
+        # An answer that we waited for can have given it its place in the library.
+        if file.state in CURRENT_CONTENT:
+            continue
+
         try:
             # Kept, so that many moved files of one size are read once each and not once per move.
             file.seen_sha256 = file.seen_sha256 or content_hash(root, file.path)
@@ -119,11 +224,20 @@ def waiting_paths(session: Session) -> set[str]:
     return {path for path in paths if path is not None}
 
 
-def lock_waiting_imports(session: Session, *paths: str) -> Sequence[ImportRecord]:
-    """The imports of these paths without a place in the library yet. They find their file by it."""
+def lock_waiting_imports(
+    session: Session, *paths: str, displaced_ids: Sequence[UUID] = ()
+) -> Sequence[ImportRecord]:
+    """The imports of these paths without a place in the library yet. They find their file by it.
+
+    ``displaced_ids``: files that were written over, which their imports find by ID.
+    """
+    is_of_these = or_(
+        ImportRecord.watched_path.in_(paths), ImportRecord.displaced_file_id.in_(displaced_ids)
+    )
+
     return session.scalars(
         select(ImportRecord)
-        .where(ImportRecord.watched_path.in_(paths), _is_waiting())
+        .where(is_of_these, _is_waiting())
         .order_by(ImportRecord.id)
         .with_for_update()
     ).all()
@@ -141,10 +255,20 @@ def release_path(session: Session, path: str, *, keep_stored_file_id: UUID | Non
 
 def take_over(session: Session, old: WatchedFile, new: WatchedFile) -> None:
     """The new row becomes the file of the old one, which goes away."""
+    lock_waiting_imports(session, old.path, new.path, displaced_ids=[old.id])
     release_path(session, new.path)
 
-    for record in lock_waiting_imports(session, old.path):
-        record.watched_path = new.path
+    if old.is_displaced:
+        # The imports at its path are about what is there now, so it has its own.
+        for record in lock_waiting_imports(session, displaced_ids=[old.id]):
+            record.displaced_file_id = None
+
+            # With its earlier bytes, the newer save that waits isn't in the folder any more.
+            if new.sha256 == old.sha256:
+                record.watched_path = new.path
+    else:
+        for record in lock_waiting_imports(session, old.path):
+            record.watched_path = new.path
 
     # An answer that was just being saved may have given it its place in the library.
     session.refresh(old)
@@ -157,11 +281,13 @@ def take_over(session: Session, old: WatchedFile, new: WatchedFile) -> None:
     new.group_key = old.group_key
     new.group_name = old.group_name
     new.added_model_id = old.added_model_id
-    new.note = f"Renamed from {old.path}"
+    new.note = None if old.path == new.path else f"Renamed from {old.path}"
+    new.replaced_library_file = False
 
     if old.missing_since is not None and old.model_file_id is not None:
-        # Its new place is the one entry about this.
-        library.mark_file_missing(session, old.model_file_id, False, record_event=False)
+        # A new place has an entry of its own; a return to the old one is told by the library.
+        is_back = old.path == new.path
+        library.mark_file_missing(session, old.model_file_id, False, record_event=is_back)
 
     session.delete(old)
     session.flush()
@@ -181,13 +307,16 @@ def _move_placed_imports(session: Session, old: WatchedFile, new_path: str) -> N
         )
         .values(watched_path=None)
     )
+    # Those of a file that was written over lost their path then, see ``watched_known.displace``.
+    had_its_place = (
+        ImportRecord.displaced_file_id == old.id
+        if old.is_displaced
+        else ImportRecord.watched_path == old.path
+    )
     session.execute(
         update(ImportRecord)
-        .where(
-            ImportRecord.watched_path == old.path,
-            ImportRecord.model_file_id == old.model_file_id,
-        )
-        .values(watched_path=new_path)
+        .where(had_its_place, ImportRecord.model_file_id == old.model_file_id)
+        .values(watched_path=new_path, displaced_file_id=None)
     )
 
 

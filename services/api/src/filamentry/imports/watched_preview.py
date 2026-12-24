@@ -15,7 +15,7 @@ from filamentry.core.ids import new_id
 from filamentry.core.jobs import enqueue
 from filamentry.core.text import visible_text
 from filamentry.imports import history, history_text, watched, watched_acceptance
-from filamentry.imports.models import WatchedFile, WatchedFolder
+from filamentry.imports.models import WatchedFile
 from filamentry.imports.values import file_stem, normalised_name
 from filamentry.imports.watched_disk import FolderState, ask_about_disk, set_state
 from filamentry.imports.watched_states import FileState
@@ -67,7 +67,9 @@ def accept_preview(session: Session, groups: Sequence[Group] | None = None) -> i
 
     rows = {
         row.path: row
-        for row in session.scalars(select(WatchedFile).where(WatchedFile.path.in_(paths)))
+        for row in session.scalars(
+            select(WatchedFile).where(WatchedFile.path.in_(paths), ~WatchedFile.is_displaced)
+        )
     }
     accepted = 0
     acceptance_id = new_id()
@@ -94,39 +96,22 @@ def accept_preview(session: Session, groups: Sequence[Group] | None = None) -> i
     return accepted
 
 
-def open_disk_question(session: Session) -> UUID | None:
-    folder = session.get(WatchedFolder, 1)
-
-    return folder.disk_question_id if folder else None
-
-
 def answer_disk_question(session: Session, actor: Actor, question_id: UUID) -> None:
     """The owner says yes to one question about another disk, and to no other.
 
     A check can find yet another disk, or the known one, while the page still shows the question.
+    Exactly the asked disk is confirmed: when yet another one is there at the next check,
+    Filamentry asks again. No file is touched here; the check that follows treats absent files
+    like any others.
     """
     folder = watched.lock_folder(session)
 
-    if folder.disk_question_id != question_id:
+    # Only an open question has an ID; it closes when the known disk is back.
+    if folder.disk_question_id != question_id or folder.other_identity is None:
         raise ConflictError(
             "The folder has changed since you were asked. Look at it again first.",
             code="disk_question_closed",
         )
-
-    trust_root(session, actor)
-
-
-def trust_root(session: Session, actor: Actor) -> None:
-    """Confirms the disk of the open question. ``answer_disk_question`` checks which one that is.
-
-    Exactly that disk: when yet another one is there at the next check, Filamentry asks again. No
-    file is touched here; the check that follows treats absent files like any others. Without an
-    open question, also because the known disk is back, there is nothing to confirm.
-    """
-    folder = watched.lock_folder(session)
-
-    if folder.state != FolderState.OTHER_DISK or folder.other_identity is None:
-        return
 
     folder.root_identity = folder.other_identity
     ask_about_disk(folder, None)

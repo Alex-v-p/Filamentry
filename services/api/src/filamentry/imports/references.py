@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import exists, select, update
+from sqlalchemy import and_, exists, select, update
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import APP, OWNER, Actor
@@ -94,7 +94,7 @@ def _refer_to_file(
             stored_file_id=record.stored_file_id,
             display_name=record.file_name,
             role=FileRole(record.role),
-            watched_path=record.watched_path,
+            watched_path=_place_in_folder(session, record),
         ),
         record_event=record_event,
     )
@@ -105,10 +105,26 @@ def _refer_to_file(
     return model_file_id
 
 
+def _place_in_folder(session: Session, record: ImportRecord) -> str | None:
+    """Where its file is, or was before it was written over, like any gone file."""
+    if record.displaced_file_id is None:
+        return record.watched_path
+
+    return session.scalar(
+        select(WatchedFile.path).where(WatchedFile.id == record.displaced_file_id)
+    )
+
+
 def _remember_watched(session: Session, record: ImportRecord) -> None:
-    if record.watched_path is not None:
-        session.execute(
-            update(WatchedFile)
-            .where(WatchedFile.path == record.watched_path)
-            .values(model_id=record.model_id, model_file_id=record.model_file_id)
-        )
+    if record.displaced_file_id is not None:
+        is_its_file = WatchedFile.id == record.displaced_file_id
+    elif record.watched_path is not None:
+        is_its_file = and_(WatchedFile.path == record.watched_path, ~WatchedFile.is_displaced)
+    else:
+        return
+
+    session.execute(
+        update(WatchedFile)
+        .where(is_its_file)
+        .values(model_id=record.model_id, model_file_id=record.model_file_id)
+    )
