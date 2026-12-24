@@ -292,6 +292,24 @@ def _closed_by_owner(session: Session, job: Job) -> bool:
     )
 
 
+def end_unwatched(session: Session, printer: Printer, at: datetime) -> None:
+    """The printer is not watched any more: its running print ends with an unknown result."""
+    attempt = open_attempt(session, printer.id)
+
+    if attempt is None:
+        return
+
+    job = session.get_one(Job, attempt.observed_job_id)
+    end = SeenEnd(
+        state=AttemptState.ENDED_UNKNOWN,
+        at=at,
+        last_printing_at=job.last_seen_at,
+        progress_pct=job.last_progress_pct,
+        had_contact=False,
+    )
+    _close(session, attempt, end, end_seen=False)
+
+
 def track(
     session: Session,
     printer: Printer,

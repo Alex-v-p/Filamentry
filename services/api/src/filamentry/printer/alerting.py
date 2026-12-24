@@ -234,10 +234,11 @@ def track_outage(
 
 
 def close_outages(session: Session, printer: Printer, at: datetime) -> None:
-    """The owner stopped monitoring: nobody sees any more whether a problem goes on.
+    """Monitoring stopped, by a pause or because the printer left the settings.
 
-    That holds for a pause and a temperature of the running print too. A moved finish stays: it
-    says what the printer expected, which is still the last thing known.
+    Nobody sees any more whether a problem goes on. That holds for a pause and a temperature of
+    the running print too. A moved finish stays: it says what the printer expected, which is
+    still the last thing known.
     """
     for stream in (TELEMETRY, CAMERA):
         key = outage_key(stream, printer.id)

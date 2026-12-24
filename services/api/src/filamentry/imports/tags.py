@@ -5,6 +5,7 @@ from uuid import UUID, uuid5
 
 from sqlalchemy.orm import Session
 
+from filamentry.core.text import visible_text
 from filamentry.imports.models import Plate
 from filamentry.imports.parsing.types import ParsedGeometry
 from filamentry.imports.queries import load_requirements
@@ -32,7 +33,13 @@ def suggest_tags(session: Session, model_id: UUID, geometry: ParsedGeometry | No
 
     plates = load_requirements(session, Plate.model_id == model_id)
     channels = [channel for plate in plates for channel in plate.channels]
-    materials = sorted({channel.material for channel in channels if channel.material})
+    materials = sorted(
+        {
+            channel.material
+            for channel in channels
+            if channel.material and visible_text(channel.material)
+        }
+    )
 
     for material in materials:
         found[material.lower()] = {"material_in_plates": material}

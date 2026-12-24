@@ -21,7 +21,7 @@ from filamentry.core.jobs import (
     is_lost_run,
 )
 from filamentry.core.settings import get_settings
-from filamentry.imports import attaching, filing, history, history_changes, history_text
+from filamentry.imports import attaching, filing, history, history_changes, history_text, references
 from filamentry.imports.contracts import ImportStatus, ImportTargetKind
 from filamentry.imports.history_format import found_in
 from filamentry.imports.models import ImportRecord
@@ -232,9 +232,9 @@ def fail_record(session: Session, record: ImportRecord, code: str, message: str)
 
     if record.target_kind == ImportTargetKind.REVISION and record.target_revision_id:
         ref = attaching.revision_ref(session, record.target_revision_id)
-        attaching.attach_reference(session, record, ref.model_id, record.target_revision_id, actor)
+        references.attach_reference(session, record, ref.model_id, record.target_revision_id, actor)
     elif model_id := record.model_id or record.target_model_id:
-        attaching.attach_reference(session, record, model_id, None, actor)
+        references.attach_reference(session, record, model_id, None, actor)
     else:
         attaching.attach_to_new_model(session, record, None, actor)
 

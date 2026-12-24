@@ -2,8 +2,9 @@
 
 import pytest
 
+from filamentry.core.errors import InvalidInputError
 from filamentry.library.matching import corrected, is_match, ranges_of
-from filamentry.library.text import search_terms, words
+from filamentry.library.text import clean_label, search_terms, words
 
 
 @pytest.mark.parametrize(
@@ -68,3 +69,13 @@ def test_a_found_word_is_marked_where_it_stands(text: str) -> None:
 
     assert text[name.start : name.end] == text.split()[0]
     assert text[number.start : number.end] == "25"
+
+
+@pytest.mark.parametrize("name", ["", "  ", "\u200b", "\u3164 \u200d"])
+def test_a_name_that_shows_nothing_is_refused(name: str) -> None:
+    with pytest.raises(InvalidInputError):
+        clean_label(name, "A name")
+
+
+def test_a_name_is_kept_as_typed_on_one_line() -> None:
+    assert clean_label(" Drive \n rail 👩\u200d🔧 ", "A name") == "Drive rail 👩\u200d🔧"

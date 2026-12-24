@@ -111,4 +111,20 @@ describe('NavigationMemory', () => {
 
     page.remove();
   });
+
+  it('moves the focus from a field that stays across pages to the title of the new page', async () => {
+    const header = document.body.appendChild(document.createElement('header'));
+    const page = document.body.appendChild(document.createElement('main'));
+
+    header.innerHTML = '<input type="search" />';
+    page.innerHTML = '<h1>Library</h1>';
+    header.querySelector('input')?.focus();
+    await router.navigateByUrl('/planner');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(document.activeElement?.textContent).toBe('Library');
+
+    header.remove();
+    page.remove();
+  });
 });

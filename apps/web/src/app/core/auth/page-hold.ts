@@ -12,9 +12,6 @@ export class PageHold {
 
   readonly isHeld = this.held.asReadonly();
 
-  /** Stopgap: `sessionInterceptor` still calls this, and nothing has to happen any more. */
-  refuseSave(): void {}
-
   keepWhen(check: () => boolean): void {
     this.hasSomethingToKeep = check;
   }

@@ -1,17 +1,17 @@
-"""Storing what a read file holds under a model: reference, project, objects, plates and slices."""
+"""Storing what a read file holds under a model: project, objects, plates and slices."""
 
 from collections.abc import Mapping
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import APP, OWNER, Actor
 from filamentry.core.errors import NotFoundError
 from filamentry.core.signals import Provenance
 from filamentry.core.text import visible_text
-from filamentry.imports import history_changes, parts, plates
+from filamentry.imports import parts, plates
 from filamentry.imports.contracts import ImportStatus, PlateContent
 from filamentry.imports.grouping import ObjectGroup, group_objects
 from filamentry.imports.known_parts import match_existing
@@ -26,7 +26,6 @@ from filamentry.imports.models import (
     Plate,
     ProjectObject,
     SlicerProject,
-    WatchedFile,
 )
 from filamentry.imports.objects import (
     file_objects,
@@ -37,6 +36,7 @@ from filamentry.imports.objects import (
 )
 from filamentry.imports.open_questions import lock_questions, settle_others
 from filamentry.imports.parsing.types import ParsedFile
+from filamentry.imports.references import attach_reference
 from filamentry.imports.tags import suggest_tags
 from filamentry.imports.values import file_stem
 from filamentry.library import service as library
@@ -44,7 +44,6 @@ from filamentry.library.contracts import (
     FileRole,
     GeometryFacts,
     NewModel,
-    NewModelFile,
     RevisionRef,
 )
 
@@ -354,79 +353,6 @@ def attach_to_new_model(
     else:
         rules = LinkRules(target_revision_id=record.target_revision_id, is_new_model=True)
         attach(session, record, parsed, created.model_id, rules=rules, actor=actor)
-
-
-def attach_reference(
-    session: Session,
-    record: ImportRecord,
-    model_id: UUID,
-    revision_id: UUID | None,
-    actor: Actor = APP,
-    *,
-    is_new_model: bool = False,
-) -> UUID:
-    """The record's own library reference to the bytes, made once per place.
-
-    ``is_new_model``: the model was made for this file.
-    """
-    record.model_id = model_id
-
-    if record.model_file_id is None:
-        model_file_id = _refer_to_file(
-            session, record, model_id, revision_id, actor, record_event=not record.starts_model
-        )
-        history_changes.record_same_file(session, OWNER, record, is_new_model=is_new_model)
-
-        return model_file_id
-
-    # It couldn't be read before, so it was kept with the model as a whole; now it belongs to a
-    # revision. The entry about this next read says that it was read.
-    if record.revision_id is None and revision_id is not None:
-        # ASSUMPTION(retry-second-reference): the library can't move a reference to a revision
-        # yet, so the one of the failed read stays with the model as a whole. The model then lists
-        # the file twice, and the old reference of a watched file is never marked as missing.
-        return _refer_to_file(session, record, model_id, revision_id, actor, record_event=False)
-
-    return record.model_file_id
-
-
-def _refer_to_file(
-    session: Session,
-    record: ImportRecord,
-    model_id: UUID,
-    revision_id: UUID | None,
-    actor: Actor,
-    *,
-    record_event: bool,
-) -> UUID:
-    """Puts the file under this revision, or with the model as a whole, and remembers where."""
-    model_file_id = library.attach_file(
-        session,
-        actor,
-        NewModelFile(
-            model_id=model_id,
-            revision_id=revision_id,
-            stored_file_id=record.stored_file_id,
-            display_name=record.file_name,
-            role=FileRole(record.role),
-            watched_path=record.watched_path,
-        ),
-        record_event=record_event,
-    )
-    record.revision_id = revision_id
-    record.model_file_id = model_file_id
-    _remember_watched(session, record)
-
-    return model_file_id
-
-
-def _remember_watched(session: Session, record: ImportRecord) -> None:
-    if record.watched_path is not None:
-        session.execute(
-            update(WatchedFile)
-            .where(WatchedFile.path == record.watched_path)
-            .values(model_id=record.model_id, model_file_id=record.model_file_id)
-        )
 
 
 def finish_record(session: Session, record: ImportRecord, actor: Actor = APP) -> None:

@@ -37,6 +37,7 @@ from filamentry.library.entered_facts import (
     set_part_filaments,
     set_revision_size,
 )
+from filamentry.library.file_moves import move_file_to_model, move_file_to_revision
 from filamentry.library.files import (
     attach_file,
     hold_file,
@@ -173,6 +174,8 @@ __all__ = [
     "merge_tags",
     "model_context",
     "model_summaries",
+    "move_file_to_model",
+    "move_file_to_revision",
     "name_offer",
     "near_misses",
     "parts_of",
