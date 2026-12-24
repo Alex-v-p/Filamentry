@@ -9,9 +9,10 @@ from uuid import UUID
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.activity.contracts import OWNER, ActivityEntry, UndoAvailability
+from filamentry.activity.contracts import OWNER, ActivityEntry, LinkedItem, UndoAvailability
+from filamentry.activity.sentences import write
 from filamentry.core.database import unit_of_work
-from filamentry.imports import decisions, linking, service
+from filamentry.imports import decisions, history_changes, linking, service
 from filamentry.imports.contracts import ChannelRequirement, NewPlate, PlateContent
 from filamentry.imports.history_format import duration, figures, found_in, grams
 from filamentry.imports.linking import PartChoice
@@ -195,10 +196,14 @@ def test_revisions_are_named_only_when_they_tell_the_sides_apart(
     contents = (PlateContent(kit.rail_1, 2), PlateContent(kit.frame_1, 1))
     plate_id = service.create_plate(session, OWNER, NewPlate(kit.model_id, "Plate 03", contents))
     rail_2 = library.add_revision(session, OWNER, NewRevision(kit.rail, "2"))
+    [plate] = service.plate_requirements(session, [plate_id]).values()
+    item = LinkedItem("plate", plate_id, plate.name)
 
-    set_contents(session, plate_id, PlateContent(rail_2, 2), PlateContent(kit.frame_1, 1))
+    [change] = history_changes.contents_in_words(session, [(item, contents, plate.contents)])
 
-    assert written_out(the_entry(session, "plate.contents_changed").detail) == (
+    # The plate holds the revision in use now (D3, E9); the library wrote the entry about that.
+    assert rail_2 in {content.revision_id for content in plate.contents}
+    assert written_out(write(t"{change.old} to {change.new}.", 500).parts) == (
         "1 × [Frame] and 2 × [Rail] (revision 1) to 1 × [Frame] and 2 × [Rail] (revision 2)."
     )
 
@@ -210,7 +215,8 @@ def test_revisions_are_named_only_when_they_tell_the_sides_apart(
 def test_the_same_estimate_again_changes_nothing_but_confirms_an_outdated_one(
     session: Session, kit: Kit
 ) -> None:
-    plate_id = service.create_plate(session, OWNER, NewPlate(kit.model_id, "Plate 03", ()))
+    contents = (PlateContent(kit.rail_1, 2),)
+    plate_id = service.create_plate(session, OWNER, NewPlate(kit.model_id, "Plate 03", contents))
 
     assert enter(session, plate_id) == enter(session, plate_id)
     entered = the_entry(session, "estimate.set")

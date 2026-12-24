@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import OWNER
 from filamentry.catalogue.gram_filter import total_needed
 from filamentry.core.signals import Provenance
-from filamentry.imports.contracts import PlateContent
+from filamentry.imports.contracts import EstimateState, PlateContent
 from filamentry.imports.models import Estimate, Plate
 from filamentry.library import service as library
 from filamentry.library.contracts import NewPart, PartKind, PrintOutcome
@@ -97,7 +97,7 @@ def test_a_needed_part_on_no_plate_has_no_estimate(
     assert verdict.reason.code is CannotJudgeCode.NO_ESTIMATE
 
 
-def test_a_plate_with_an_older_revision_does_not_count(
+def test_figures_for_an_older_revision_do_not_count(
     made_library: MadeLibrary, session: Session
 ) -> None:
     sleeve = made_library.add("Sleeve", BLACK)
@@ -105,11 +105,16 @@ def test_a_plate_with_an_older_revision_does_not_count(
     [only] = library.parts_of(session, sleeve.model_id)
     newer = made_library.revise(only.part_id, "2")
 
+    # The plate holds the revision in use (D3, E9), and its figures are from the one before.
     needs = needs_of(made_library, sleeve)
-    assert (needs.plates, needs.parts_without_plate) == ((), 1)
+    [plate] = needs.plates
+    assert (plate.estimate_state, needs.parts_without_plate) == (EstimateState.OLD, 0)
+    [verdict] = planner.check_needs(session, [needs], loaded_only=False)
+    assert verdict.reason is not None and verdict.reason.code is CannotJudgeCode.OLD_ESTIMATE
 
     made_library.plate(sleeve, "2", {BLACK: "12"}, contents=(PlateContent(newer, 1),))
-    assert needed_grams(needs_of(made_library, sleeve)) == [(GramsSource.SLICER, Decimal(12))]
+    states = [plate.estimate_state for plate in needs_of(made_library, sleeve).plates]
+    assert states == [EstimateState.OLD, EstimateState.CURRENT]
 
 
 def test_a_needed_part_without_a_revision_is_not_left_out_silently(

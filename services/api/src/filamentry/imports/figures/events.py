@@ -39,6 +39,11 @@ class ShapeGiven:
     # "Sliced again": one more accepted shape, the revision keeps its own.
     is_accepted_beside: bool = False
 
+    @property
+    def key(self) -> str:
+        """One file can hold the shape of the revision and an accepted one beside it."""
+        return f"{self.file}+" if self.is_accepted_beside else self.file
+
 
 @dataclass(frozen=True)
 class ContentsSet:
@@ -48,6 +53,8 @@ class ContentsSet:
     at: Moment
     # False: it was not known before, so it is filled in and nothing changed (E11).
     is_change: bool = False
+    # Which part each object of the files is, by its name; the copies don't count here.
+    links: tuple[PlateObject, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -63,6 +70,8 @@ class FileJoined:
     is_whole_project: bool = False
     # A new version of a project that the plate comes from, so its parts and copies can differ.
     is_same_project_again: bool = False
+    # The part of each revision in it, or that the owner named for it.
+    part_of: Mapping[str, str] = field(default_factory=dict)
     # The owner ticked "I sliced the plate as it is now" while adding it.
     is_confirmed: bool = False
 
@@ -103,6 +112,8 @@ class FiguresCompleted:
     lines: tuple[Line, ...]
     total_grams: Decimal | None
     duration_s: int | None
+    has_conflict: bool = False
+    has_time_conflict: bool = False
 
 
 @dataclass(frozen=True)
@@ -146,7 +157,9 @@ class FileReadAgain:
     """E17. The same content, in which more was found."""
 
     file: str
+    # As the project of the plate has it, and as its figures were made for.
     facts: PlateFacts
+    made_for: PlateFacts | None = None
     saved_at: Moment | None = None
     sliced_at: Moment | None = None
 

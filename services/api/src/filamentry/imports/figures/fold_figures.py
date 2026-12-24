@@ -18,8 +18,10 @@ from filamentry.imports.figures.facts import (
     Origin,
     PlateFacts,
     ShapeAnswer,
+    with_filaments,
 )
-from filamentry.imports.figures.fold_plate import Applied, join_project
+from filamentry.imports.figures.fill_in import in_all_facts, name_filaments
+from filamentry.imports.figures.fold_project import Applied, join_project
 from filamentry.imports.figures.place import ChoiceReason, Place, is_same_set, must_ask
 from filamentry.imports.figures.plate_state import (
     OpenChoice,
@@ -33,6 +35,7 @@ from filamentry.imports.figures.which_project import other_filaments
 
 def file_joined(state: PlateState, event: FileJoined, number: int) -> Applied:
     figures = event.figures
+    state = replace(state, part_of={**state.part_of, **event.part_of})
     for_filaments = None if event.is_whole_project else _for_other_filament(state, event)
 
     if event.project is not None and for_filaments is None:
@@ -47,7 +50,10 @@ def file_joined(state: PlateState, event: FileJoined, number: int) -> Applied:
     if figures.for_filaments is None and for_filaments is not None:
         figures = replace(figures, for_filaments=for_filaments)
 
-    figures = replace(figures, number=number, joined_with=_revisions_joined(state, figures))
+    figures = replace(
+        figures, number=number, given_to=figures.given_to or _not_in_use(state, figures)
+    )
+    figures = _joined(state, figures)
 
     if event.is_confirmed:
         plate = state.now(figures.given_to).facts
@@ -65,6 +71,28 @@ def _for_other_filament(state: PlateState, event: FileJoined) -> tuple[Filament,
     here = state.project
 
     return other_filaments(here.file.facts, event.project.facts) if here else None
+
+
+def _not_in_use(state: PlateState, figures: FigureSet) -> frozenset[str]:
+    """Figures for a revision that isn't in use wait for it, also when only the file says so."""
+    in_use = {one.part: one.revision for one in state.contents}
+
+    return frozenset(
+        revision
+        for part, revision in figures.made_for.revisions
+        if part in in_use and in_use[part] != revision
+    )
+
+
+def _joined(state: PlateState, figures: FigureSet) -> FigureSet:
+    """What the plate was when these figures came: its revisions, and whether it had a shape."""
+    objects = state.now(figures.given_to).facts.objects or ()
+
+    return replace(
+        figures,
+        joined_with=_revisions_joined(state, figures),
+        joined_without_shape=not any(one.shape or one.unread_in for one in objects),
+    )
 
 
 def _revisions_joined(state: PlateState, figures: FigureSet) -> frozenset[tuple[str, str]]:
@@ -117,14 +145,14 @@ def figures_typed(state: PlateState, event: FiguresTyped, number: int) -> Applie
     now = state.now(figures.given_to).facts
 
     if figures.for_filaments is not None:
-        now = replace(now, content=None)
+        now = with_filaments(now, figures.for_filaments)
 
     figures = replace(
         figures,
         number=number,
         made_for=now,
-        joined_with=_revisions_joined(state, figures),
     )
+    figures = _joined(state, figures)
     there = state.in_use(figures.for_filaments)
     state = replace(state, sets={**state.sets, figures.id: SetState(figures, chosen=number)})
 
@@ -201,13 +229,15 @@ def figures_completed(state: PlateState, event: FiguresCompleted, number: int) -
         lines=event.lines,
         total_grams=event.total_grams,
         duration_s=event.duration_s,
-        has_conflict=False,
+        has_conflict=event.has_conflict,
+        has_time_conflict=event.has_time_conflict,
     )
 
-    return (
-        replace(state, sets={**state.sets, event.figures: replace(entry, figures=figures)}),
-        event.figures if entry.place is Place.BESIDE else None,
-    )
+    state = replace(state, sets={**state.sets, event.figures: replace(entry, figures=figures)})
+    # A name that nobody knew is filled in on both sides, so the figures stay as current as before.
+    state = in_all_facts(state, name_filaments(event.lines))
+
+    return state, event.figures if entry.place is Place.BESIDE else None
 
 
 # --- "Is this the shape you sliced?" --------------------------------------------------------------

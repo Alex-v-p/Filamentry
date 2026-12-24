@@ -17,7 +17,6 @@ from filamentry.catalogue.address import CataloguePage, CatalogueView
 from filamentry.catalogue.schemas import FitRow, GramRow
 from filamentry.core.signals import Provenance
 from filamentry.imports.contracts import PlateContent
-from filamentry.imports.models import Estimate
 from filamentry.library import service as library
 from filamentry.library.contracts import Choice, LibraryQuery, PartKind, PrintOutcome, Ranking
 from filamentry.library.saved_filters import EstimateChoice, SavedFilters, SavedSort, SpoolScope
@@ -174,8 +173,10 @@ def test_an_old_estimate_matches_but_says_nothing_about_the_spools(
 ) -> None:
     model = made_library.add("Hook", BLACK)
     made_library.plate(model, "1", {BLACK: "12"})
-    session.query(Estimate).one().stale_reason = "The material changed."
-    session.flush()
+    [revision_id] = model.revisions.values()
+    part_id = library.revision_refs(session, [revision_id])[revision_id].part_id
+    # Another revision comes into use, so the figures are old (D3, E9).
+    made_library.revise(part_id, "2")
 
     [row] = catalogue.grams(session, BLACK_PETG).matches
 

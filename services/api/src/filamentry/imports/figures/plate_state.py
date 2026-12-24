@@ -8,6 +8,7 @@ from filamentry.imports.figures.compare_objects import same_shape
 from filamentry.imports.figures.facts import (
     FigureSet,
     Filament,
+    Origin,
     Placement,
     PlateFacts,
     PlateObject,
@@ -15,11 +16,11 @@ from filamentry.imports.figures.facts import (
 )
 from filamentry.imports.figures.findings import Difference
 from filamentry.imports.figures.place import ChoiceReason, Place
-from filamentry.imports.figures.state import PlateNow, Verdict, state_of
+from filamentry.imports.figures.state import PlateNow, Verdict, shape_keys, state_of
 from filamentry.imports.figures.which_project import ProjectFile, ProjectReason
 
-# Which revision with which shape of every part on the plate. A project belongs to one of these.
-type Combination = frozenset[tuple[str, str, str]]
+# Which revisions are on the plate, each with its shape. A project belongs to one of these.
+type Combination = frozenset[tuple[str, str]]
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,8 @@ class RevisionShapes:
     # The last one counts. An earlier one comes back when its file and all like it are gone.
     known: tuple[RevisionShape, ...] = ()
     accepted: frozenset[str] = frozenset()
+    # The key of every ``ShapeGiven`` that was applied, also of files that are gone.
+    given: frozenset[str] = frozenset()
     # The file that gave the shape is gone, and there is no other.
     is_file_gone: bool = False
 
@@ -60,6 +63,7 @@ class RevisionShapes:
 
 @dataclass(frozen=True)
 class ProjectHere:
+    combination: Combination
     file: ProjectFile
     reason: ProjectReason
 
@@ -110,7 +114,9 @@ class PlateState:
     # The parts on the plate: which revision is in use, and how many copies.
     contents: tuple[PlateObject, ...] = ()
     revisions: Mapping[str, RevisionShapes] = field(default_factory=dict)
-    projects: Mapping[Combination, ProjectHere] = field(default_factory=dict)
+    # Of every revision that was ever named here, also one without a shape.
+    part_of: Mapping[str, str] = field(default_factory=dict)
+    projects: tuple[ProjectHere, ...] = ()  # one per combination
     questions: tuple[ProjectQuestion, ...] = ()
     versions: tuple[Version, ...] = ()
     changes: Changes = Changes()
@@ -125,9 +131,7 @@ class PlateState:
     def contents_with(self, given_to: frozenset[str]) -> tuple[PlateObject, ...]:
         """The parts, with these revisions in place of the ones in use."""
         given_parts = {
-            shapes.part: revision
-            for revision, shapes in self.revisions.items()
-            if revision in given_to
+            part: revision for revision, part in self.part_of.items() if revision in given_to
         }
 
         return tuple(
@@ -138,9 +142,7 @@ class PlateState:
     def combination(self, contents: tuple[PlateObject, ...]) -> Combination:
         """What is linked to a part. Objects that nobody linked yet don't tell plates apart."""
         return frozenset(
-            (one.part, one.revision, self._shape_key(one.revision))
-            for one in contents
-            if one.part and one.revision
+            (one.revision, self._shape_key(one.revision)) for one in contents if one.revision
         )
 
     def _shape_key(self, revision: str | None) -> str:
@@ -149,7 +151,10 @@ class PlateState:
         return shapes.current.key if shapes and shapes.current else ""
 
     def project_of(self, contents: tuple[PlateObject, ...]) -> ProjectHere | None:
-        return self.projects.get(self.combination(contents))
+        return self.project_at(self.combination(contents))
+
+    def project_at(self, combination: Combination) -> ProjectHere | None:
+        return next((one for one in self.projects if one.combination == combination), None)
 
     @property
     def project(self) -> ProjectHere | None:
@@ -287,6 +292,26 @@ class PlateState:
 
         return self.now(entry.figures.given_to if waits else frozenset())
 
+    def asks_shape(self, set_id: str) -> bool:
+        """ "Is this the shape you sliced?" (E12): the shape came after the figures.
+
+        Typed figures and a last print only ask it about an STL. Of a 3MF they didn't know the
+        settings either, so those couldn't be compared.
+        """
+        entry = self.sets[set_id]
+        figures = entry.figures
+
+        if not figures.joined_without_shape or figures.origin is Origin.PROJECT_3MF:
+            return False
+
+        if figures.holds_shape and self.project is not None:
+            return False
+
+        now = self.plate_for(entry).facts
+        has_shape = any(one.shape or one.unread_in for one in now.objects or ())
+
+        return has_shape and not any(key in figures.shape_answers for key in shape_keys(now))
+
     @property
     def verdicts(self) -> dict[str, Verdict]:
         return {set_id: self.verdict(set_id) for set_id in self.sets}
@@ -307,6 +332,10 @@ class PlateState:
         chosen = key_of(figures.for_filaments)
 
         return None if chosen is not None and chosen == self._own_filaments() else chosen
+
+    def is_own_filament(self, filaments: tuple[Filament, ...] | None) -> bool:
+        """Also when the owner chose the filament that the plate has anyway."""
+        return filaments is None or key_of(filaments) == self._own_filaments()
 
     def _own_filaments(self) -> tuple[tuple[str, str], ...]:
         used = [one for one in self.now().facts.filaments or () if one.is_used]

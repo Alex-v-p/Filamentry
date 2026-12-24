@@ -21,13 +21,16 @@ from filamentry.auth import models as auth_models
 from filamentry.auth import routes as auth_routes
 from filamentry.catalogue import routes as catalogue_routes
 from filamentry.core.jobs import JobRegistry
+from filamentry.core.listeners import subscribe
 from filamentry.filament import routes as filament_routes
+from filamentry.imports import figure_catch_up as imports_figures
 from filamentry.imports import jobs as imports_jobs
 from filamentry.imports import models as imports_models
 from filamentry.imports import routes as imports_routes
 from filamentry.library import jobs as library_jobs
 from filamentry.library import models as library_models
 from filamentry.library import routes as library_routes
+from filamentry.library.in_use import RevisionInUse
 from filamentry.planner import jobs as planner_jobs
 from filamentry.planner import models as planner_models
 from filamentry.planner import routes as planner_routes
@@ -37,6 +40,9 @@ from filamentry.printer import routes as printer_routes
 from filamentry.spools import jobs as spools_jobs
 from filamentry.spools import models as spools_models
 from filamentry.spools import routes as spools_routes
+
+# The library announces which revision is in use; it may not call ``imports`` (core/listeners.py).
+subscribe(RevisionInUse, imports_figures.revision_in_use)
 
 # The auth routes decide per route whether a session is needed; all others always need one.
 PUBLIC_ROUTERS: list[APIRouter] = [auth_routes.router]

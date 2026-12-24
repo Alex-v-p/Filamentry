@@ -254,41 +254,148 @@ def upgrade() -> None:
         postgresql_where=sa.text("is_current"),
     )
     op.create_table(
-        "imports_estimates",
+        "imports_figures",
         sa.Column("plate_id", sa.Uuid(), nullable=False),
         sa.Column("slice_id", sa.Uuid(), nullable=True),
+        sa.Column("model_file_id", sa.Uuid(), nullable=True),
         sa.Column("source", sa.String(), nullable=False),
+        sa.Column("origin", sa.String(), nullable=False),
         sa.Column("channels", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("total_grams", sa.Numeric(precision=12, scale=3), nullable=True),
         sa.Column("duration_s", sa.Integer(), nullable=True),
         sa.Column("grams_include_waste", sa.Boolean(), nullable=True),
         sa.Column("conflicts", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
-        sa.Column("accepted_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("superseded_by_id", sa.Uuid(), nullable=True),
-        sa.Column("stale_reason", sa.String(), nullable=True),
+        sa.Column("colour_change_waste", sa.String(), nullable=True),
+        sa.Column("for_filaments", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("place", sa.String(), nullable=True),
+        sa.Column("is_in_use", sa.Boolean(), nullable=False),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.ForeignKeyConstraint(
-            ["plate_id"], ["imports_plates.id"], name=op.f("fk_imports_estimates_plate_id")
+            ["plate_id"], ["imports_plates.id"], name=op.f("fk_imports_figures_plate_id")
         ),
         sa.ForeignKeyConstraint(
-            ["slice_id"], ["imports_slices.id"], name=op.f("fk_imports_estimates_slice_id")
+            ["slice_id"], ["imports_slices.id"], name=op.f("fk_imports_figures_slice_id")
         ),
-        sa.ForeignKeyConstraint(
-            ["superseded_by_id"],
-            ["imports_estimates.id"],
-            name=op.f("fk_imports_estimates_superseded_by_id"),
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_imports_estimates")),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_imports_figures")),
     )
     op.create_index(
-        op.f("ix_imports_estimates_plate_id"), "imports_estimates", ["plate_id"], unique=False
+        op.f("ix_imports_figures_plate_id"), "imports_figures", ["plate_id"], unique=False
+    )
+    op.create_index(
+        op.f("ix_imports_figures_model_file_id"), "imports_figures", ["model_file_id"], unique=False
+    )
+    op.create_index(
+        "uq_imports_figures_in_use",
+        "imports_figures",
+        ["plate_id"],
+        unique=True,
+        postgresql_where=sa.text("is_in_use"),
+    )
+    op.create_table(
+        "imports_plate_events",
+        sa.Column("plate_id", sa.Uuid(), nullable=False),
+        sa.Column("number", sa.Integer(), nullable=False),
+        sa.Column("kind", sa.String(), nullable=False),
+        sa.Column("payload", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("actor", sa.String(), nullable=False),
+        sa.Column("task", sa.Uuid(), nullable=False),
+        sa.Column("at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("undone_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["plate_id"], ["imports_plates.id"], name=op.f("fk_imports_plate_events_plate_id")
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_imports_plate_events")),
+        sa.UniqueConstraint(
+            "plate_id", "number", name=op.f("uq_imports_plate_events_plate_id_number")
+        ),
+    )
+    op.create_index(
+        op.f("ix_imports_plate_events_task"), "imports_plate_events", ["task"], unique=False
+    )
+    op.create_table(
+        "imports_plate_states",
+        sa.Column("plate_id", sa.Uuid(), nullable=False),
+        sa.Column("state", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("last_number", sa.Integer(), nullable=False),
+        sa.Column("has_open_question", sa.Boolean(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["plate_id"], ["imports_plates.id"], name=op.f("fk_imports_plate_states_plate_id")
+        ),
+        sa.PrimaryKeyConstraint("plate_id", name=op.f("pk_imports_plate_states")),
+    )
+    op.create_index(
+        op.f("ix_imports_plate_states_has_open_question"),
+        "imports_plate_states",
+        ["has_open_question"],
+        unique=False,
+    )
+    op.create_table(
+        "imports_shapes",
+        sa.Column("fingerprint", sa.String(), nullable=False),
+        sa.Column("same_as", sa.String(), nullable=True),
+        sa.ForeignKeyConstraint(
+            ["same_as"], ["imports_shapes.fingerprint"], name=op.f("fk_imports_shapes_same_as")
+        ),
+        sa.PrimaryKeyConstraint("fingerprint", name=op.f("pk_imports_shapes")),
+    )
+    op.create_table(
+        "imports_revision_shapes",
+        sa.Column("revision_id", sa.Uuid(), nullable=False),
+        sa.Column("model_file_id", sa.Uuid(), nullable=False),
+        sa.Column("shapes", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("batch_id", sa.Uuid(), nullable=True),
+        sa.Column("added_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("has_save_date", sa.Boolean(), nullable=False),
+        sa.Column("is_accepted_beside", sa.Boolean(), nullable=False),
+        sa.Column("gone_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_imports_revision_shapes")),
+        sa.UniqueConstraint(
+            "revision_id",
+            "model_file_id",
+            "is_accepted_beside",
+            name=op.f("uq_imports_revision_shapes_file"),
+        ),
+    )
+    op.create_index(
+        op.f("ix_imports_revision_shapes_revision_id"),
+        "imports_revision_shapes",
+        ["revision_id"],
+        unique=False,
+    )
+    op.create_index(
+        op.f("ix_imports_revision_shapes_model_file_id"),
+        "imports_revision_shapes",
+        ["model_file_id"],
+        unique=False,
     )
 
 
 def downgrade() -> None:
-    op.drop_index(op.f("ix_imports_estimates_plate_id"), table_name="imports_estimates")
-    op.drop_table("imports_estimates")
+    op.drop_index(
+        op.f("ix_imports_revision_shapes_model_file_id"), table_name="imports_revision_shapes"
+    )
+    op.drop_index(
+        op.f("ix_imports_revision_shapes_revision_id"), table_name="imports_revision_shapes"
+    )
+    op.drop_table("imports_revision_shapes")
+    op.drop_table("imports_shapes")
+    op.drop_index(
+        op.f("ix_imports_plate_states_has_open_question"), table_name="imports_plate_states"
+    )
+    op.drop_table("imports_plate_states")
+    op.drop_index(op.f("ix_imports_plate_events_task"), table_name="imports_plate_events")
+    op.drop_table("imports_plate_events")
+    op.drop_index(
+        "uq_imports_figures_in_use",
+        table_name="imports_figures",
+        postgresql_where=sa.text("is_in_use"),
+    )
+    op.drop_index(op.f("ix_imports_figures_model_file_id"), table_name="imports_figures")
+    op.drop_index(op.f("ix_imports_figures_plate_id"), table_name="imports_figures")
+    op.drop_table("imports_figures")
     op.drop_index(
         "uq_imports_slices_current",
         table_name="imports_slices",

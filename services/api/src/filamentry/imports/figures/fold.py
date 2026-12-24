@@ -6,7 +6,7 @@ The result is worked out from the events alone, so taking one back is leaving it
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 
-from filamentry.imports.figures import fold_figures, fold_plate
+from filamentry.imports.figures import fold_figures, fold_plate, fold_project
 from filamentry.imports.figures.events import (
     ContentsSet,
     Event,
@@ -82,10 +82,10 @@ _HANDLERS: Mapping[type, Callable[..., tuple[PlateState, str | None]]] = {
     ContentsSet: fold_plate.contents_set,
     RevisionInUse: fold_plate.revision_in_use,
     PlateChanged: fold_plate.plate_changed,
-    ProjectAnswered: fold_plate.project_answered,
+    ProjectAnswered: fold_project.project_answered,
     UnitChanged: fold_plate.unit_changed,
-    FileReadAgain: fold_plate.file_read_again,
-    FileGone: fold_plate.file_gone,
+    FileReadAgain: fold_project.file_read_again,
+    FileGone: fold_project.file_gone,
     FileJoined: fold_figures.file_joined,
     FiguresTyped: fold_figures.figures_typed,
     LastPrintRecorded: fold_figures.last_print_recorded,

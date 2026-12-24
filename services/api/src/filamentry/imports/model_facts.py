@@ -16,27 +16,23 @@ from filamentry.core.colours import colour_name
 from filamentry.core.signals import Provenance
 from filamentry.imports.contracts import (
     ChannelRequirement,
+    EstimateState,
     ImportProgress,
     ImportStatus,
     ModelFileFacts,
     PlateContent,
     PlateFacts,
 )
-from filamentry.imports.estimate_state import (
-    JudgedEstimate,
-    counting_estimates,
-    judge_estimates,
-)
+from filamentry.imports.estimate_state import JudgedEstimate, judge_plates
+from filamentry.imports.figure_catch_up import present_states
+from filamentry.imports.figures.plate_state import PlateState
 from filamentry.imports.models import (
-    Estimate,
     ImportRecord,
     Plate,
-    PlateContentRow,
     WatchedFile,
     WatchedFolder,
 )
-from filamentry.imports.plates import content_of
-from filamentry.imports.values import channel_from_json, total_of
+from filamentry.imports.values import shown_figures
 from filamentry.imports.watched_disk import FolderState
 from filamentry.imports.watched_states import FileState
 
@@ -77,42 +73,29 @@ def _plates(session: Session, model_ids: Sequence[UUID]) -> Mapping[UUID, list[P
         .order_by(Plate.model_id, Plate.position, Plate.id)
     ).all()
     plate_ids = [plate.id for plate in plates]
-    contents = _contents(session, plate_ids)
-    estimates = counting_estimates(session, plate_ids)
-    judged = judge_estimates(session, list(estimates.values()))
+    states = present_states(session, plate_ids)
+    judged = judge_plates(session, plate_ids, states)
     by_model: defaultdict[UUID, list[PlateFacts]] = defaultdict(list)
 
     for plate in plates:
-        estimate = estimates.get(plate.id)
         by_model[plate.model_id].append(
-            _plate_facts(
-                plate,
-                tuple(contents.get(plate.id, ())),
-                estimate,
-                None if estimate is None else judged[estimate.id],
-            )
+            _plate_facts(plate, _contents(states[plate.id]), judged.get(plate.id))
         )
 
     return by_model
 
 
-def _contents(session: Session, plate_ids: Sequence[UUID]) -> Mapping[UUID, list[PlateContent]]:
-    by_plate: defaultdict[UUID, list[PlateContent]] = defaultdict(list)
+def _contents(state: PlateState) -> tuple[PlateContent, ...]:
+    contents = [
+        PlateContent(UUID(one.revision), one.copies) for one in state.contents if one.revision
+    ]
 
-    for row in session.scalars(
-        select(PlateContentRow)
-        .where(PlateContentRow.plate_id.in_(plate_ids))
-        .order_by(PlateContentRow.plate_id, PlateContentRow.revision_id)
-    ):
-        by_plate[row.plate_id].append(content_of(row))
-
-    return by_plate
+    return tuple(sorted(contents, key=lambda one: one.revision_id))
 
 
 def _plate_facts(
     plate: Plate,
     contents: tuple[PlateContent, ...],
-    estimate: Estimate | None,
     judged: JudgedEstimate | None,
 ) -> PlateFacts:
     facts = PlateFacts(
@@ -128,19 +111,27 @@ def _plate_facts(
         waste_missing=False,
     )
 
-    if estimate is None or judged is None:
+    if judged is None:
         return facts
 
-    channels = tuple(_named(channel_from_json(data)) for data in estimate.channels)
+    channels, total_grams, _ = shown_figures(judged.estimate)
 
     return replace(
         facts,
-        channels=channels,
-        total_grams=total_of(estimate.total_grams, channels),
-        estimate_provenance=Provenance(estimate.source),
-        estimate_state=judged.state,
-        waste_missing=judged.waste_missing(channels, estimate.grams_include_waste),
+        channels=tuple(_named(channel) for channel in channels),
+        total_grams=total_grams,
+        estimate_provenance=Provenance(judged.estimate.source),
+        estimate_state=_counts_as(judged.state_of_grams),
+        waste_missing=judged.entry.figures.misses_waste,
     )
+
+
+def _counts_as(state: EstimateState) -> EstimateState:
+    """Figures that couldn't be compared count as old, and the planner only knows that reason.
+
+    It is the state of the grams: that only the time is missing says nothing about filament (D1).
+    """
+    return EstimateState.OLD if state is EstimateState.COULDNT_COMPARE else state
 
 
 # --- Names of colours -----------------------------------------------------------------------------

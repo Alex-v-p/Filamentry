@@ -1,9 +1,11 @@
 """What the reader found about a plate, in the shape that the figures rule compares."""
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
 from decimal import Decimal
 from typing import NamedTuple
+from uuid import UUID
 
 from filamentry.core.colours import colour_name
 from filamentry.imports.figures.facts import (
@@ -17,6 +19,7 @@ from filamentry.imports.figures.facts import (
     PlateObject,
 )
 from filamentry.imports.parsing.types import (
+    ConflictKind,
     FileContainer,
     ImportKind,
     ParsedFilament,
@@ -66,6 +69,38 @@ def holds_shape(parsed: ParsedFile) -> bool:
 
 def shape_was_not_read(parsed: ParsedFile) -> bool:
     return any(problem.code == "too_complex_to_preview" for problem in parsed.problems)
+
+
+@dataclass(frozen=True)
+class JoiningFile:
+    """A file that was read, as far as a plate needs to know it."""
+
+    parsed: ParsedFile
+    model_file_id: UUID
+    stored_file_id: UUID
+    batch_id: UUID | None
+    links: Links  # which part and revision each of its objects is
+    # Revisions that the owner named for this file.
+    given_to: frozenset[UUID] = frozenset()
+    named_parts: Mapping[str, str] = field(default_factory=dict)  # their parts, by revision
+    # A new version of the project that the plate comes from.
+    is_same_project_again: bool = False
+    # The whole project came again, or the model has one part: changes made here go.
+    is_whole_project: bool = False
+
+    @property
+    def content(self) -> str:
+        return str(self.stored_file_id)
+
+    @property
+    def unread_in(self) -> str | None:
+        """Its content, when it has shapes that were too detailed to read."""
+        return self.content if shape_was_not_read(self.parsed) else None
+
+    @property
+    def part_of(self) -> dict[str, str]:
+        """The part of every revision that the file is about."""
+        return {**{link.revision: link.part for link in self.links.values()}, **self.named_parts}
 
 
 # --- A plate --------------------------------------------------------------------------------------
@@ -192,11 +227,12 @@ def _named_objects(plate: ParsedPlate, links: Links) -> tuple[PlateObject, ...] 
     )
 
 
-def shape_of_object(entry: ParsedObject) -> PlateObject:
+def shape_of_object(entry: ParsedObject, *, unread_in: str | None = None) -> PlateObject:
     """An object of a file without plates, such as an STL: its side isn't known."""
     return PlateObject(
         (Placement(1, entry.scale or (Decimal(1),) * 3, None, entry.fingerprint),),
         shape=entry.mesh_fingerprint or entry.fingerprint,
+        unread_in=unread_in if entry.fingerprint is None else None,
         name=entry.key,
     )
 
@@ -232,8 +268,10 @@ def figures_of(
         lines=lines,
         total_grams=plate.total_grams,
         duration_s=plate.duration_s,
-        has_conflict=bool(plate.conflicts),
+        has_conflict=any(one.kind is ConflictKind.PLATE_TOTAL for one in plate.conflicts),
+        has_time_conflict=any(one.kind is ConflictKind.DURATION for one in plate.conflicts),
         holds_shape=holds_shape(parsed),
+        misses_waste=plate.colour_change_waste is not None,
         sliced_at=None if is_in_future else sliced_at,
         is_sliced_later_than_now=is_in_future,
     )

@@ -13,6 +13,7 @@ from filamentry.activity.contracts import OWNER
 from filamentry.imports import decisions, intake, linking, service
 from filamentry.imports.attaching import QuestionKind
 from filamentry.imports.contracts import (
+    EstimateState,
     ExternalJobHint,
     ImportTarget,
     ImportTargetKind,
@@ -86,7 +87,7 @@ def proven_revision_and_newer_shape(
 def test_a_reslice_of_the_newer_shape_stays_on_it_even_if_an_older_one_is_best(
     importer: Importer, session_factory: sessionmaker[Session], session: Session, kind: str
 ) -> None:
-    first, _v1, v2 = proven_revision_and_newer_shape(importer, session_factory)
+    first, v1, v2 = proven_revision_and_newer_shape(importer, session_factory)
     sliced = plate("1", grams="9", seconds=90, objects=["a"], has_slice=True)
     parsed = project(sliced, shape="shape-2") if kind == "project" else export(sliced)
 
@@ -94,8 +95,10 @@ def test_a_reslice_of_the_newer_shape_stays_on_it_even_if_an_older_one_is_best(
     (only,) = service.plates_for_model(session, first.model_id)
 
     assert later.question is None
-    assert [c.revision_id for c in only.contents] == [v2]
-    assert only.total_grams == Decimal(9)
+    # D3: a plate holds the revision in use, and figures made for another one stand beside.
+    assert [c.revision_id for c in only.contents] == [v1]
+    assert only.estimate_id is None
+    assert [one.waits_for_revision_id for one in only.beside] == [v2]
 
 
 def test_a_part_whose_revisions_all_failed_gets_no_second_first_revision(
@@ -148,7 +151,11 @@ def test_a_plain_gcode_asks_which_plate_and_replaces_only_that_one(
 
     plates = service.plates_for_model(session, record.model_id)
 
-    assert [p.total_grams for p in plates] == [Decimal(11 if n == 4 else 10) for n in range(1, 13)]
+    # D3, chain 66: without the tick the new figures stand beside the ones that count.
+    assert [p.total_grams for p in plates] == [Decimal(10)] * 12
+    assert [[one.state for one in p.beside] for p in plates] == [
+        [EstimateState.NOT_CONFIRMED] if n == 4 else [] for n in range(1, 13)
+    ]
 
 
 def test_choosing_the_project_of_a_plain_gcode_still_asks_for_the_plate(
@@ -360,7 +367,7 @@ def test_grouped_files_of_different_shapes_are_asked_about_not_merged(
     assert [p.name for p in library.parts_of(session, frame.model_id)] == ["frame", "rail"]
 
 
-def test_a_new_slice_without_figures_makes_the_old_estimate_stale(
+def test_a_new_slice_without_figures_leaves_the_estimate_as_it_was(
     importer: Importer, session: Session
 ) -> None:
     record = importer.one(
@@ -374,8 +381,9 @@ def test_a_new_slice_without_figures_makes_the_old_estimate_stale(
     )
     (only,) = service.plates_for_model(session, record.model_id)
 
-    assert only.estimate_stale
-    assert only.readiness.value == "estimated"
+    # D3: a .gcode.3mf never changes the plate, it only brings figures.
+    assert not only.estimate_stale
+    assert (only.total_grams, only.beside) == (Decimal(10), ())
 
 
 def test_a_hand_made_plate_needs_an_existing_model(
@@ -501,14 +509,14 @@ def test_confirming_parts_unchanged_keeps_the_newer_shape_of_a_known_part(
     confirm_proposal(session_factory, with_lid)
 
     assert revision_of(session, kit.model_id, "rail") == v1
-    assert v1 not in before[1]
+    assert before[1] == {v1}  # the revision in use, because it fits
     assert on_plates(session, kit.model_id)[:2] == before
 
 
 def test_calling_everything_one_part_keeps_the_newer_shape(
     importer: Importer, session_factory: sessionmaker[Session], session: Session
 ) -> None:
-    first, _v1, v2 = proven_revision_and_newer_shape(importer, session_factory)
+    first, v1, _v2 = proven_revision_and_newer_shape(importer, session_factory)
     # The shape of "a" is not known in these files, so the owner first says it did not change.
     peg = importer.one(
         "a.3mf",
@@ -524,7 +532,8 @@ def test_calling_everything_one_part_keeps_the_newer_shape(
     assert peg.question["kind"] == QuestionKind.PARTS
     confirm_proposal(session_factory, peg, one_part=True)
 
-    assert on_plates(session, first.model_id) == [{v2}]
+    # The plate holds the revision in use (D3, E9), and that one fits.
+    assert on_plates(session, first.model_id) == [{v1}]
 
 
 def test_gcode_for_a_revision_that_is_on_no_plate_replaces_no_other_plate(
@@ -536,7 +545,7 @@ def test_gcode_for_a_revision_that_is_on_no_plate_replaces_no_other_plate(
     session.rollback()
 
     with session_factory() as writer, writer.begin():
-        rail_2 = library.add_revision(
+        rail_2 = library.add_older_revision(
             writer, OWNER, NewRevision(part_id=rail.part_id, label="rail v2")
         )
 
@@ -544,8 +553,10 @@ def test_gcode_for_a_revision_that_is_on_no_plate_replaces_no_other_plate(
     plates = service.plates_for_model(session, kit.model_id)
 
     assert later.question is None
-    assert on_plates(session, kit.model_id) == [*before, {rail_2}]
-    assert [p.total_grams for p in plates] == [None, None, Decimal(7)]
+    # The new plate holds the rail in use; its figures wait for the other one.
+    assert on_plates(session, kit.model_id) == [*before, before[1]]
+    assert [p.total_grams for p in plates] == [None, None, None]
+    assert [one.waits_for_revision_id for one in plates[2].beside] == [rail_2]
 
 
 def test_gcode_for_one_part_of_a_shared_plate_is_asked_about(

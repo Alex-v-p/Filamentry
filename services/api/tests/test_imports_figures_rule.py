@@ -12,6 +12,7 @@ from filamentry.imports.figures.events import (
     FiguresCompleted,
     FiguresTyped,
     FileJoined,
+    FileReadAgain,
     LastPrintRecorded,
     ShapeGiven,
     UnitChanged,
@@ -24,6 +25,7 @@ from filamentry.imports.figures.facts import (
     PlateFacts,
     PlateFilament,
     PlateObject,
+    ShapeAnswer,
 )
 from filamentry.imports.figures.place import ChoiceReason, Place
 from filamentry.imports.figures.rows import Row
@@ -292,6 +294,23 @@ def test_a_last_print_only_counts_while_nothing_else_is_current() -> None:
     assert without.of("print") is State.OLD
 
 
+def test_typed_figures_only_ask_about_the_shape_of_an_stl() -> None:
+    """E12: of a 3MF the settings weren't known then, so those couldn't be compared."""
+    story = PlateStory(None)
+    story.typed()
+    story.shape("a1", "round", "round.stl")
+    assert (story.of("typed"), story.state.asks_shape("typed")) == (State.COULDNT_COMPARE, True)
+
+    story.shape_answer("typed", ShapeAnswer.YES)
+    assert story.of("typed") is State.CURRENT
+
+    with_project = PlateStory(None)
+    with_project.typed()
+    with_project.project("a.3mf", saved=on(10))
+    assert with_project.of("typed") is State.COULDNT_COMPARE
+    assert not with_project.state.asks_shape("typed")
+
+
 # --- Events that fill in --------------------------------------------------------------------------
 
 
@@ -305,6 +324,17 @@ def test_the_first_colour_and_nozzle_set_here_are_filled_in() -> None:
 
     story.change(settings={"nozzle": "0.4"})
     assert story.in_use == ("typed", State.OLD)
+
+
+def test_typed_figures_when_the_project_is_read_again() -> None:
+    """E17: known on one side only."""
+    story = PlateStory()
+    story.project("a.3mf", facts(without=("infill",)), saved=on(10))
+    story.typed()
+    assert story.in_use == ("typed", State.CURRENT)
+
+    story.add(FileReadAgain("a.3mf", replace(facts(), content="content of a.3mf")))
+    assert story.in_use == ("typed", State.COULDNT_COMPARE)
 
 
 def test_linking_an_object_later_changes_nothing() -> None:

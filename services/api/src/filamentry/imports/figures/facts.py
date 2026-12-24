@@ -199,8 +199,9 @@ class FigureSet:
     lines: tuple[Line, ...] = ()
     total_grams: Decimal | None = None
     duration_s: int | None = None
-    # Two totals or two times disagree, and the owner didn't choose yet.
+    # Two totals, or two times, disagree, and the owner didn't choose yet.
     has_conflict: bool = False
+    has_time_conflict: bool = False
     # True: the comparison needs no confirmation. Typed figures hold the shape of the plate then.
     holds_shape: bool = True
     # Another filament that the owner chose this set for. None: the plate's own.
@@ -209,10 +210,14 @@ class FigureSet:
     given_to: frozenset[str] = frozenset()
     # The revisions on the plate when the figures joined it.
     joined_with: frozenset[tuple[str, str]] = frozenset()
+    # The plate had no shape then, so a shape that comes later is asked about (E12).
+    joined_without_shape: bool = False
     sliced_at: Moment | None = None
     is_sliced_later_than_now: bool = False
     file: str | None = None
     drop: str | None = None
+    # Two or more filaments, and the grams probably leave out what a colour change takes.
+    misses_waste: bool = False
     # The number of the event that brought it: "newest" is the moment of saving in the library.
     number: int = 0
     confirmations: tuple[Confirmation, ...] = ()
@@ -223,7 +228,11 @@ class FigureSet:
 
     @property
     def is_complete(self) -> bool:
-        if self.duration_s is None or self.has_conflict:
+        return self.duration_s is not None and not self.has_time_conflict and self.knows_grams
+
+    @property
+    def knows_grams(self) -> bool:
+        if self.has_conflict:
             return False
 
         if not self.lines:
@@ -236,8 +245,3 @@ class FigureSet:
     @property
     def used_filaments(self) -> int:
         return sum(not line.not_used and line.grams != 0 for line in self.lines)
-
-    @property
-    def misses_waste(self) -> bool:
-        """A ``.gcode`` with two or more filaments probably leaves out the colour-change waste."""
-        return self.origin is Origin.GCODE and self.used_filaments >= 2

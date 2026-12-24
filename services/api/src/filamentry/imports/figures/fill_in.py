@@ -5,6 +5,7 @@ from dataclasses import replace
 
 from filamentry.imports.figures.facts import (
     FigureSet,
+    Line,
     PlateFacts,
     PlateFilament,
     PlateObject,
@@ -51,10 +52,10 @@ def in_all_facts(state: PlateState, change: Change) -> PlateState:
     return replace(
         state,
         sets=sets,
-        projects={
-            combination: replace(here, file=replace(here.file, facts=change(here.file.facts)))
-            for combination, here in state.projects.items()
-        },
+        projects=tuple(
+            replace(here, file=replace(here.file, facts=change(here.file.facts)))
+            for here in state.projects
+        ),
         questions=tuple(
             replace(one, new=replace(one.new, facts=change(one.new.facts)))
             for one in state.questions
@@ -77,7 +78,8 @@ def link_objects(contents: Sequence[PlateObject]) -> Change:
 
         objects = tuple(
             replace(one, part=known.part, revision=known.revision)
-            if one.part is None and (known := by_name.get(one.name or "")) is not None
+            # Never another revision of the same part: that is a change, and not a link.
+            if (known := by_name.get(one.name or "")) is not None and known.part != one.part
             else one
             for one in facts.objects
         )
@@ -85,6 +87,30 @@ def link_objects(contents: Sequence[PlateObject]) -> Change:
         return replace(facts, objects=objects)
 
     return linked
+
+
+def name_filaments(lines: Sequence[Line]) -> Change:
+    """The material and colour of filaments that a file or the plate left unnamed."""
+    named = {line.channel: line for line in lines}
+
+    def with_names(facts: PlateFacts) -> PlateFacts:
+        if facts.filaments is None:
+            return facts
+
+        filaments = tuple(
+            replace(
+                one,
+                material=one.material or line.material,
+                colour=one.colour or line.colour,
+            )
+            if (line := named.get(one.channel or 0)) is not None
+            else one
+            for one in facts.filaments
+        )
+
+        return replace(facts, filaments=filaments)
+
+    return with_names
 
 
 def fill_in(facts: PlateFacts, before: PlateFacts, after: PlateFacts) -> PlateFacts:

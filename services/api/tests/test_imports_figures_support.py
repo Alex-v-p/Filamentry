@@ -287,6 +287,7 @@ class PlateStory:
             sliced_at=sliced,
             drop=drop,
             given_to=frozenset({given_to} if given_to else ()),
+            misses_waste=two_colours and not holds_shape,
         )
 
         return self.add(FileJoined(file, figures=figures, is_confirmed=ticked))

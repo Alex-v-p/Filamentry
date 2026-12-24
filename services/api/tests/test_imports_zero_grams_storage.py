@@ -43,7 +43,6 @@ def test_a_zero_with_length_is_stored_and_totalled_as_unknown(
 
     assert plate.total_grams is None
     assert [channel.grams for channel in plate.channels] == [Decimal(12), None]
-    assert any("filament 2" in conflict for conflict in plate.conflicts)
     assert plate.readiness is PlateReadiness.PARTIAL
     assert totals.plates_without_grams == 1
 

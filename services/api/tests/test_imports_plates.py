@@ -139,7 +139,7 @@ def test_a_manual_estimate_stands_beside_the_slicers_and_the_owner_can_go_back(
             before.plate_id,
             channels=(),
             total_grams=Decimal(12),
-            duration_s=None,
+            duration_s=60,
         )
         (manual_now,) = service.plates_for_model(session, record.model_id)
         assert before.estimate_id is not None
@@ -147,7 +147,7 @@ def test_a_manual_estimate_stands_beside_the_slicers_and_the_owner_can_go_back(
         (back,) = service.plates_for_model(session, record.model_id)
 
     assert manual_now.estimate_provenance is Provenance.MANUAL
-    assert (manual_now.total_grams, manual_now.duration_s) == (Decimal(12), None)
+    assert (manual_now.total_grams, manual_now.duration_s) == (Decimal(12), 60)
     assert (back.estimate_provenance, back.total_grams) == (Provenance.SLICER, Decimal(10))
 
 

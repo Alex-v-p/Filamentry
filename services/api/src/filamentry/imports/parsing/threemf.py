@@ -3,13 +3,10 @@
 import re
 from dataclasses import dataclass, field
 
-import numpy as np
-
 from filamentry.imports.parsing.archive import Archive
 from filamentry.imports.parsing.assembly import Assembly, assemble
 from filamentry.imports.parsing.config3mf import (
     MAX_PLATES,
-    PART_KIND,
     ModelSettings,
     ProjectSettings,
     SliceInfo,
@@ -18,29 +15,29 @@ from filamentry.imports.parsing.config3mf import (
     read_slice_info,
 )
 from filamentry.imports.parsing.container import container_of_3mf, is_plate_file
-from filamentry.imports.parsing.fingerprint import paint_fingerprint, shape_fingerprint
 from filamentry.imports.parsing.gcode import GcodeSummary, read_gcode
 from filamentry.imports.parsing.geometry import GroupShape, describe_geometry, measure_groups
 from filamentry.imports.parsing.model3mf import (
-    COLOURS,
-    SUPPORTS,
     Model,
-    ModelObject,
     read_model,
     resolve_part,
 )
 from filamentry.imports.parsing.moments import save_date
 from filamentry.imports.parsing.objects import Item, Objects, group_objects
-from filamentry.imports.parsing.orca_names import EXTRUDER
+from filamentry.imports.parsing.own_settings import (
+    OwnSettings,
+    object_numbers,
+    placed_items,
+    used_slots,
+)
 from filamentry.imports.parsing.plate_settings import (
     NONE,
-    named_settings,
     read_height_profiles,
     read_height_ranges,
 )
 from filamentry.imports.parsing.plates import PlateSources, build_plate
 from filamentry.imports.parsing.safe_xml import XmlBudget, stream_xml
-from filamentry.imports.parsing.scene import Instance, TooComplex, place
+from filamentry.imports.parsing.scene import Instance, TooComplex
 from filamentry.imports.parsing.thumbnail import MAX_SOURCE_BYTES
 from filamentry.imports.parsing.types import (
     ImportKind,
@@ -190,107 +187,8 @@ def _plate_sources(
     return sources
 
 
-@dataclass
-class _OwnSettings:
-    """What the package sets on its objects, by object id."""
-
-    layout: ModelSettings
-    # By the place of the object in the file, from 1.
-    profiles: dict[int, str]
-    ranges: dict[int, str]
-    numbers: dict[str, int] = field(default_factory=dict)
-
-    def profile(self, object_id: str) -> str:
-        return self.profiles.get(self.numbers.get(object_id, 0), NONE)
-
-
-def _items(assembly: Assembly, groups: dict[int, GroupShape], own: _OwnSettings) -> list[Item]:
-    items = []
-
-    for number, (key, name) in enumerate(zip(assembly.item_keys, assembly.item_names, strict=True)):
-        shape = groups.get(number)
-
-        if shape is None:
-            continue
-
-        members = assembly.item_members[number]
-        items.append(
-            Item(
-                key[1],
-                name,
-                shape,
-                target=f"{key[0]}#{key[1]}",
-                painted_supports=_painted(members, SUPPORTS),
-                painted_colours=_painted(members, COLOURS),
-                height_profile=own.profile(key[1]),
-                settings=own.layout.object_settings.get(key[1], {}),
-                extras=_extras(assembly, number, key[1], own.layout),
-            )
-        )
-
-    return items
-
-
-def _painted(members: list[ModelObject], kind: str) -> str:
-    painted = [
-        (
-            member.mesh,
-            np.frombuffer(paint.triangles, dtype=np.int32),
-            np.frombuffer(paint.strokes, dtype=np.uint64),
-        )
-        for member in members
-        if member.mesh is not None and (paint := member.painted.get(kind)) is not None
-    ]
-
-    return paint_fingerprint(painted) or NONE
-
-
-def _extras(
-    assembly: Assembly, number: int, object_id: str, layout: ModelSettings
-) -> dict[str, str]:
-    """Extra shapes that change settings, and settings of one part of the object."""
-    shapes = assembly.item_extras[number]
-    parts = {
-        part_id: settings
-        for (owner_id, part_id), settings in layout.part_settings.items()
-        if owner_id == object_id
-    }
-    found: list[str] = []
-
-    for part_id in {**parts, **shapes}:
-        settings = parts.get(part_id, {})
-        described = [f"{key}={value}" for key, value in sorted(named_settings(settings).items())]
-
-        if part_id in shapes:
-            mesh, local = shapes[part_id]
-            shape = shape_fingerprint([(mesh, local)], np.eye(4), None)
-            lower = place(mesh.vertices, local).min(axis=0).round(2) + 0.0
-            described = [settings.get(PART_KIND, ""), shape, str(lower.tolist()), *described]
-
-        if described:
-            found.append(" ".join(described))
-
-    return {f"part {place}": text for place, text in enumerate(sorted(found), start=1)}
-
-
-def _used_slots(layout: ModelSettings, object_ids: set[str]) -> set[int]:
-    """An object without a slot of its own is printed with the first one."""
-    slots = set()
-
-    for object_id in object_ids:
-        of_parts = [
-            settings[EXTRUDER]
-            for (owner_id, _), settings in layout.part_settings.items()
-            if owner_id == object_id and settings.get(EXTRUDER, "0") != "0"
-        ]
-        of_object = layout.object_settings.get(object_id, {}).get(EXTRUDER, "1")
-        slots |= {int(slot) for slot in (*of_parts, of_object) if slot.isdecimal()}
-
-    return {slot for slot in slots if slot} or {1}
-
-
 def _assign_objects(
-    sources: dict[str, PlateSources], items: list[Item], own: _OwnSettings, has_settings: bool
+    sources: dict[str, PlateSources], items: list[Item], own: OwnSettings, has_settings: bool
 ) -> Objects:
     """Puts the items on the plates, from the layout or else from the slice results."""
     named_only: list[Item] = []
@@ -320,7 +218,7 @@ def _assign_objects(
             numbers = [objects.number_of(*instance) for instance in instances]
             source.items = [number for number in numbers if number is not None]
             object_ids = {object_id for object_id, _ in instances}
-            source.used_slots = _used_slots(own.layout, object_ids)
+            source.used_slots = used_slots(own.layout, object_ids)
 
             if has_settings:
                 ranges = {own.ranges.get(own.numbers.get(one, 0), "") for one in object_ids}
@@ -379,13 +277,6 @@ def _kind(has_mesh: bool, has_slicer_data: bool, has_slices: bool) -> ImportKind
     return ImportKind.SLICED_EXPORT if has_slices else ImportKind.UNKNOWN
 
 
-def _object_numbers(assembly: Assembly) -> dict[str, int]:
-    """The slicer numbers the objects of its layer heights by their place in the file, from 1."""
-    object_ids = dict.fromkeys(object_id for _, object_id in assembly.item_keys)
-
-    return {object_id: number for number, object_id in enumerate(object_ids, start=1)}
-
-
 def _read_shapes(
     archive: Archive, root: str, layout: ModelSettings, budget: XmlBudget, limits: ParseLimits
 ) -> tuple[Model, Assembly, dict[int, GroupShape]]:
@@ -425,13 +316,13 @@ def read_3mf(archive: Archive, limits: ParseLimits, file_name: str = "") -> Thre
     gcodes = _read_gcode_members(archive, members, limits)
     has_sliced_plate = _has_sliced_plate(archive, gcodes, members, limits)
     sources = _plate_sources(layout, info, gcodes)
-    own = _OwnSettings(
+    own = OwnSettings(
         layout,
         read_height_profiles(archive),
         read_height_ranges(archive, budget),
-        _object_numbers(assembly),
+        object_numbers(assembly),
     )
-    items = _items(assembly, groups, own)
+    items = placed_items(assembly, groups, own)
 
     if too_complex:
         items = [Item(object_id, name) for object_id, name in layout.names.objects.items()]

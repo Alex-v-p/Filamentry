@@ -4,8 +4,11 @@ Files are told apart by their bytes, so a test declares what the reader "finds" 
 """
 
 import io
+import itertools
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -25,6 +28,7 @@ from filamentry.imports.parsing.types import (
     ParsedChannel,
     ParsedFile,
     ParsedGeometry,
+    ParsedMoment,
     ParsedObject,
     ParsedPlate,
     ParsedPlateObject,
@@ -50,13 +54,15 @@ def plate(
     name: str | None = None,
     *,
     grams: str | None = None,
-    seconds: int | None = None,
+    seconds: int | None = 3600,
     channels: Sequence[ParsedChannel] | None = None,
     objects: Sequence[str] = (),
     has_slice: bool = False,
     printable: bool = False,
     digest: str | None = None,
+    settings: dict[str, str] | None = None,
 ) -> ParsedPlate:
+    """``seconds`` only counts for a plate with grams: figures without a time are incomplete."""
     if channels is None:
         channels = [channel(grams)] if grams is not None else []
 
@@ -64,16 +70,32 @@ def plate(
         slicer_plate_id=plate_id,
         name=name,
         object_names=tuple(objects),
+        objects=tuple(
+            ParsedPlateObject(key=key, copies=copies) for key, copies in Counter(objects).items()
+        ),
         has_slice=has_slice,
         channels=tuple(channels),
         total_grams=None if grams is None else Decimal(grams),
-        duration_s=seconds,
+        duration_s=seconds if channels or grams is not None else None,
         has_printable_payload=printable,
         payload_sha256=digest,
+        settings=settings or {},
     )
 
 
+# Each project is saved later than the one before, so its save date says that it is the newest.
+_save_times = itertools.count()
+_FIRST_SAVE = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+def later_save() -> ParsedMoment:
+    at = _FIRST_SAVE + timedelta(seconds=next(_save_times))
+
+    return ParsedMoment(day=at.date(), at=at)
+
+
 def project(*plates: ParsedPlate, shape: str = "shape-1", **details: Any) -> ParsedFile:
+    details.setdefault("saved_at", later_save())
     geometry = ParsedGeometry(
         size_x=Decimal(25),
         size_y=Decimal(27),

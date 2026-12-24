@@ -1,20 +1,25 @@
 """What the history says about files: their shapes, their plates and which figures count."""
 
 from decimal import Decimal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER, ActorType
+from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
-from filamentry.core.signals import Provenance
-from filamentry.imports import decisions, plates, service
+from filamentry.imports import decisions, service
 from filamentry.imports.attaching import QuestionKind
-from filamentry.imports.contracts import ChannelRequirement, NewPlate
+from filamentry.imports.contracts import ChannelRequirement, LastPrint, NewPlate
 from filamentry.imports.decisions import RevisionAction
 from filamentry.imports.linking import PartChoice
-from filamentry.imports.parsing.types import ImportKind, ParsedFile, ParsedObject
+from filamentry.imports.parsing.types import (
+    FileContainer,
+    ImportKind,
+    ParsedFile,
+    ParsedObject,
+)
 from filamentry.library import service as library
 from filamentry.library.contracts import NewModel, NewPart, PartKind
 from tests.test_activity_sentences_support import check_entry, the_entry, written_out
@@ -23,7 +28,6 @@ from tests.test_imports_history_plates import can_undo, enter
 from tests.test_imports_support import (
     Importer,
     described,
-    export,
     fake_reader,
     importer,
     into_model,
@@ -46,17 +50,17 @@ def test_figures_that_are_not_the_slicers_and_not_typed_are_other_figures(
 
     with unit_of_work(session_factory) as session:
         (known,) = service.plates_for_model(session, record.model_id)
-        earlier_print = plates.add_estimate(
-            session,
-            known.plate_id,
-            source=Provenance.HISTORICAL,
-            channels=[ChannelRequirement(1, "PETG", "Black", None, Decimal("19"))],
-            total_grams=None,
-            duration_s=3600,
-        )
+        black = ChannelRequirement(1, "PETG", "Black", None, Decimal("19"))
+        printed = LastPrint(uuid4(), (black,), 3600, started_at=utc_now())
+        service.record_last_print(session, known.plate_id, printed)
+        [earlier_print] = [
+            one.summary.estimate_id
+            for one in service.figure_sets(session, [known.plate_id])[known.plate_id]
+            if one.summary.origin == "last_print"
+        ]
 
         for _ in range(2):
-            service.accept_estimate(session, OWNER, earlier_print.id)
+            service.accept_estimate(session, OWNER, earlier_print)
 
         chosen = the_entry(session, "estimate.accepted")
 
@@ -130,9 +134,15 @@ def test_a_plate_the_owner_picks_is_attached_by_him(
 def test_a_file_for_several_plates_says_it_per_plate(
     importer: Importer, session_factory: Factory
 ) -> None:
-    two_plates = project(plate("1", grams="20"), plate("2"))
+    # The sliced file holds the shapes and the same settings, so its figures count at once.
+    walls = {"walls": "3"}
+    two_plates = project(plate("1", grams="20", settings=walls), plate("2"))
     record = importer.one("comb.3mf", b"comb", two_plates)
-    sliced = export(plate("1", grams="22", has_slice=True), plate("2", has_slice=True))
+    sliced = project(
+        plate("1", grams="22", has_slice=True, settings=walls),
+        plate("2", has_slice=True),
+        container=FileContainer.SLICED_3MF,
+    )
     importer.one("comb.gcode.3mf", b"sliced", sliced, into_model(record.model_id))
 
     with session_factory() as session:
@@ -142,8 +152,7 @@ def test_a_file_for_several_plates_says_it_per_plate(
         "Attached **comb.gcode.3mf** to [Plate 1] and [Plate 2] of [comb]"
     )
     assert written_out(attached.detail) == (
-        "[Plate 1]: 20.00 g PETG, unknown time to 22.00 g PETG, unknown time. "
-        "[Plate 2]: no estimate yet."
+        "[Plate 1]: 20.00 g PETG, 1 h to 22.00 g PETG, 1 h. [Plate 2]: no estimate yet."
     )
 
 

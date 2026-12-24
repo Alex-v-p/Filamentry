@@ -2,13 +2,15 @@
 
 import re
 from collections.abc import Sequence
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import PurePosixPath
 from typing import Any
 
 from filamentry.core.quantities import format_decimal
 from filamentry.core.text import visible_text
-from filamentry.imports.contracts import ChannelRequirement
+from filamentry.imports.contracts import ChannelRequirement, ConflictValue, EstimateConflict
+from filamentry.imports.models import Estimate
 from filamentry.imports.parsing.types import ParsedPlate
 
 # Slicers round each channel on its own, so a total may differ slightly from their sum.
@@ -25,6 +27,52 @@ def channel_to_json(channel: ChannelRequirement) -> dict[str, Any]:
         "colour_hex": channel.colour_hex,
         "grams": None if channel.grams is None else format_decimal(channel.grams),
     }
+
+
+def conflicts_from_json(data: Sequence[dict[str, Any]]) -> tuple[EstimateConflict, ...]:
+    return tuple(
+        EstimateConflict(
+            kind=one["kind"],
+            values=tuple(
+                ConflictValue(Decimal(value["amount"]), value["origin"]) for value in one["values"]
+            ),
+        )
+        for one in data
+    )
+
+
+def open_conflicts(row: Estimate) -> dict[str, bool]:
+    """For the figures rule: about which of the two the file still disagrees with itself."""
+    kinds = {data["kind"] for data in row.conflicts}
+
+    return {
+        "has_conflict": "plate_total" in kinds,
+        "has_time_conflict": "duration" in kinds,
+    }
+
+
+def shown_figures(
+    row: Estimate, *, with_left_out: bool = False
+) -> tuple[tuple[ChannelRequirement, ...], Decimal | None, int | None]:
+    """Channels, total and seconds. What two places in the file disagree about is unknown.
+
+    A colour that the owner left out of the figures isn't a missing amount, so it is only given
+    ``with_left_out``.
+    """
+    kinds = {data["kind"] for data in row.conflicts}
+    counted = tuple(channel_from_json(one) for one in row.channels if not one.get("not_used"))
+    channels = tuple(channel_from_json(one) for one in row.channels) if with_left_out else counted
+    total = total_of(row.total_grams, counted)
+
+    # These amounts leave out what the colour changes take, so they are never added up.
+    if row.colour_change_waste is not None:
+        total = None
+
+    if "plate_total" in kinds:
+        channels = tuple(replace(one, grams=None) for one in channels)
+        total = None
+
+    return channels, total, None if "duration" in kinds else row.duration_s
 
 
 def channel_from_json(data: dict[str, Any]) -> ChannelRequirement:
@@ -51,6 +99,20 @@ def total_of(total: Decimal | None, channels: Sequence[ChannelRequirement]) -> D
 
     # A plate cannot use nothing: a total or a sum of 0 g is unknown, not a figure.
     return sum(known, Decimal(0)) or None
+
+
+def total_in_file(plate: ParsedPlate) -> Decimal | None:
+    """What the file says that the plate takes. Amounts that leave out the colour-change waste are
+    never added up."""
+    if plate.colour_change_waste is not None or plate.conflicts:
+        return None
+
+    channels = [
+        ChannelRequirement(one.channel, one.material, None, one.colour_hex, one.grams)
+        for one in plate.channels
+    ]
+
+    return total_of(plate.total_grams, channels)
 
 
 def total_conflict(total: Decimal | None, channels: Sequence[ChannelRequirement]) -> str | None:

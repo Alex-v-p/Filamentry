@@ -1,4 +1,5 @@
 from decimal import Decimal
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
@@ -10,16 +11,25 @@ from filamentry.core.jobs import Job, JobStatus
 from filamentry.imports import decisions, intake, service
 from filamentry.imports.attaching import QuestionKind
 from filamentry.imports.contracts import (
+    EstimateState,
     ImportStatus,
     ImportTarget,
     ImportTargetKind,
     PlateReadiness,
 )
 from filamentry.imports.models import ImportRecord, Slice, SlicerProject
-from filamentry.imports.parsing.types import ImportKind, ParsedFile, ParseProblem, ParseRefused
+from filamentry.imports.parsing.document import parse_document
+from filamentry.imports.parsing.types import (
+    ImportKind,
+    ParsedFile,
+    ParseLimits,
+    ParseProblem,
+    ParseRefused,
+)
 from filamentry.library import models as library_models
 from filamentry.library import service as library
 from filamentry.library.schemas_browse import PreviewState
+from tests import parsing_samples as samples
 from tests.test_imports_support import (
     FakeReader,
     Importer,
@@ -89,16 +99,20 @@ def test_a_complete_project_totals_every_material(importer: Importer, session: S
 
 
 def test_a_total_that_disagrees_with_its_materials_is_kept_for_review(
-    importer: Importer, session: Session
+    importer: Importer, session: Session, tmp_path: Path
 ) -> None:
-    record = importer.one(
-        "a.3mf", b"a", project(plate("1", grams="30", seconds=10, channels=[channel("12")]))
-    )
+    """D3, "Two totals": both stay visible, and neither counts."""
+    info = samples.slice_info({"1": samples.estimate("30.00", 600, ["12.00"])})
+    source = samples.one_object_project(tmp_path / "a.3mf", {"Metadata/slice_info.config": info})
+    parsed = parse_document(source, source.name, tmp_path, ParseLimits())
+    record = importer.one("a.3mf", b"a", parsed)
 
     (only,) = service.plates_for_model(session, record.model_id)
 
-    assert only.total_grams == Decimal(30)
-    assert only.conflicts
+    assert (only.total_grams, [one.grams for one in only.channels]) == (None, [None])
+    [conflict] = only.conflicts
+    assert [value.amount for value in conflict.values] == [Decimal(30), Decimal(12)]
+    assert only.state is not None and only.state.state is EstimateState.INCOMPLETE
 
 
 def test_an_unreadable_file_keeps_its_record_and_others_continue(
@@ -235,7 +249,7 @@ def test_an_export_without_meshes_asks_and_joins_the_project_dropped_with_it(
     assert count(session, library_models.Model) == 1
 
 
-def test_exporting_one_plate_of_twelve_changes_only_that_plate(
+def test_exporting_one_plate_of_twelve_brings_figures_to_only_that_plate(
     importer: Importer, session: Session
 ) -> None:
     all_plates = [
@@ -254,7 +268,9 @@ def test_exporting_one_plate_of_twelve_changes_only_that_plate(
 
     plates = service.plates_for_model(session, record.model_id)
 
-    assert [p.total_grams for p in plates] == [Decimal(11 if n == 4 else 10) for n in range(1, 13)]
+    # D3, chain 66: the file has no shape, so its figures wait beside the ones that count.
+    assert [p.total_grams for p in plates] == [Decimal(10)] * 12
+    assert [len(p.beside) for p in plates] == [int(n == 4) for n in range(1, 13)]
     assert count(session, Slice) == 13
 
 

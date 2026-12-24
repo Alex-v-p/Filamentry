@@ -96,7 +96,7 @@ def compare(
     ``other_material``: the owner chose another material than that of the project.
     """
     # Exactly the same content needs no shape and no setting to be the same.
-    if now.content is not None and now.content == made_for.content:
+    if _is_same_content(now, made_for):
         return Comparison(
             missing_in_both=_named_by_neither(now),
             is_same_content=True,
@@ -111,6 +111,14 @@ def compare(
     rows.findings.missing_in_both -= rows.compared
 
     return _result(rows.findings, now, made_for, shape, holds_shape, other_material)
+
+
+def _is_same_content(now: PlateFacts, made_for: PlateFacts) -> bool:
+    """The same file, unless "Read it again" found more in it than the figures were told."""
+    if now.content is None or now.content != made_for.content:
+        return False
+
+    return now.settings.items() <= made_for.settings.items()
 
 
 def _named_by_neither(plate: PlateFacts) -> tuple[Row, ...]:

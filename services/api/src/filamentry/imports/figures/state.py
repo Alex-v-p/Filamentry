@@ -50,6 +50,9 @@ class PlateNow:
 @dataclass(frozen=True)
 class Verdict:
     state: State
+    # Whether the grams count, also when only the time is missing: a question about filament alone
+    # ("Fits filament on hand", D1) needs no time.
+    state_of_grams: State = State.INCOMPLETE
     reason: Reason | None = None
     differences: tuple[Difference, ...] = ()
     # Listed values that are known on one side only.
@@ -75,8 +78,25 @@ def state_of(figures: FigureSet, plate: PlateNow, *, is_undecided: bool = False)
     )
     verdict = _judge(figures, plate, comparison, is_undecided)
 
+    if not figures.is_complete and figures.knows_grams:
+        complete = replace(figures, duration_s=1, has_time_conflict=False)
+        state_of_grams = _judge(complete, plate, comparison, is_undecided).state
+    else:
+        state_of_grams = verdict.state
+
+    reason = verdict.reason
+
+    if (
+        verdict.state is State.OLD
+        and reason is None
+        and _joined_another_revision(figures, plate.facts)
+    ):
+        reason = Reason.REVISION_BEFORE
+
     return replace(
         verdict,
+        reason=reason,
+        state_of_grams=state_of_grams,
         shape_not_checked=not figures.holds_shape,
         not_compared=comparison.not_compared,
         has_project=comparison.has_project,
@@ -105,13 +125,17 @@ def _judge(
         return Verdict(State.INCOMPLETE)
 
     if is_undecided:
-        return Verdict(State.COULDNT_COMPARE, Reason.PROJECT_QUESTION)
+        return Verdict(State.COULDNT_COMPARE, reason=Reason.PROJECT_QUESTION)
 
     if comparison.differences:
-        return Verdict(State.OLD, _why_old(comparison.differences), comparison.differences)
+        return Verdict(
+            State.OLD,
+            reason=_why_old(comparison.differences),
+            differences=comparison.differences,
+        )
 
     if _was_another_shape(figures, plate.facts):
-        return Verdict(State.OLD, Reason.SHAPE_NOT_CONFIRMED)
+        return Verdict(State.OLD, reason=Reason.SHAPE_NOT_CONFIRMED)
 
     if figures.holds_shape:
         return _judge_with_shape(comparison)
@@ -149,7 +173,7 @@ def _judge_with_shape(comparison: Comparison) -> Verdict:
 
     return Verdict(
         State.CURRENT if is_current else State.COULDNT_COMPARE,
-        reason,
+        reason=reason,
         not_checked=not_checked,
         missing_in_both=comparison.missing_in_both,
         shape=comparison.shape,
@@ -183,7 +207,7 @@ def _judge_without_shape(figures: FigureSet, plate: PlateNow, comparison: Compar
         since = _changed_since_confirming(now, figures, other_material=plate.other_material)
 
         if since:
-            return Verdict(State.OLD, _why_old(since), since)
+            return Verdict(State.OLD, reason=_why_old(since), differences=since)
 
         return Verdict(
             State.NOT_CONFIRMED, not_checked=not_checked, missing_in_both=comparison.missing_in_both
@@ -192,7 +216,7 @@ def _judge_without_shape(figures: FigureSet, plate: PlateNow, comparison: Compar
     if is_asked_again:
         by_date = None
     elif _joined_another_revision(figures, now):
-        return Verdict(State.OLD, Reason.REVISION_BEFORE)
+        return Verdict(State.OLD, reason=Reason.REVISION_BEFORE)
     else:
         by_date = judge_by_date(figures, now, plate.history)
 

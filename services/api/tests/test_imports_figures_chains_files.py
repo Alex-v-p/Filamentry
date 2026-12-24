@@ -1,6 +1,7 @@
 """The chains 91 to 101 of docs/design/D3.md: shapes, moves and gone files, on the rule."""
 
 from filamentry.imports.figures.by_date import DateOutcome
+from filamentry.imports.figures.events import FileReadAgain
 from filamentry.imports.figures.facts import Moment
 from filamentry.imports.figures.place import Place
 from filamentry.imports.figures.state import Reason, State
@@ -291,3 +292,26 @@ def test_chain_101_a_gcode_for_a_second_revision() -> None:
     assert story.in_use == ("one.gcode", CURRENT)
     assert story.of("two.gcode") is OLD
     assert story.verdict("two.gcode").reason is not Reason.PROJECT_QUESTION
+
+
+def test_a_save_date_that_is_found_later_decides_an_open_question() -> None:
+    """E17. An answer that was given stays."""
+
+    def asked() -> PlateStory:
+        story = PlateStory()
+        story.project("a.3mf", facts(infill="15"), saved=on(10), grams="13")
+        story.project("b.3mf", facts(infill="25"), grams="14")
+        assert story.asks_about == ["b.3mf"]
+
+        return story
+
+    found = FileReadAgain("b.3mf", facts(infill="25"), saved_at=on(12))
+    decided = asked()
+    decided.add(found)
+    assert (decided.asks_about, decided.project_file) == ([], "b.3mf")
+    assert decided.in_use == ("b.3mf", CURRENT)
+
+    answered = asked()
+    answered.answer("b.3mf", new=False)
+    answered.add(found)
+    assert (answered.asks_about, answered.project_file) == ([], "a.3mf")

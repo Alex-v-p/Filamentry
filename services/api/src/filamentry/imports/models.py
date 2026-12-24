@@ -142,21 +142,106 @@ class Slice(IdMixin, CreatedMixin, Base):
 
 
 class Estimate(IdMixin, CreatedMixin, Base):
-    """Grams and time for one plate from one source. It needs no slice."""
+    """A set of figures: the grams and time of one plate from one source. It needs no slice.
 
-    __tablename__ = "imports_estimates"
+    Whether they count is worked out at every read (``estimate_state.py``). Only their place is
+    stored, and that follows from the events of the plate (``figure_store.py``).
+    """
+
+    __tablename__ = "imports_figures"
+    __table_args__ = (
+        Index(
+            "uq_imports_figures_in_use",
+            "plate_id",
+            unique=True,
+            postgresql_where=text("is_in_use"),
+        ),
+    )
 
     plate_id: Mapped[UUID] = mapped_column(ForeignKey("imports_plates.id"), index=True)
     slice_id: Mapped[UUID | None] = mapped_column(ForeignKey("imports_slices.id"))
+    model_file_id: Mapped[UUID | None] = mapped_column(index=True)
     source: Mapped[str]  # a Provenance value
+    origin: Mapped[str]  # what kind of file or act: see ``figures/facts.py``
     channels: Mapped[list[Any]] = mapped_column(JSONB)  # one object per material channel
     total_grams: Mapped[Decimal | None]
     duration_s: Mapped[int | None]
     grams_include_waste: Mapped[bool | None]
-    conflicts: Mapped[list[str]]
-    accepted_at: Mapped[datetime | None]
-    superseded_by_id: Mapped[UUID | None] = mapped_column(ForeignKey("imports_estimates.id"))
-    stale_reason: Mapped[str | None]
+    # Two values for one thing, both kept, until the owner chooses or enters the split.
+    conflicts: Mapped[list[Any]] = mapped_column(JSONB)
+    # "probably_missing": colour changes take more than these grams.
+    colour_change_waste: Mapped[str | None]
+    # Another filament that the owner chose these for: a list of material and colour.
+    for_filaments: Mapped[list[Any] | None] = mapped_column(JSONB(none_as_null=True))
+    # "in_use", "beside" or "history"; None once another set took over or the file moved away.
+    place: Mapped[str | None]
+    # In use for the filament that the plate has now. At most one per plate.
+    is_in_use: Mapped[bool] = mapped_column(default=False)
+
+
+class PlateEvent(IdMixin, Base):
+    """Something that happened to a plate (E1 to E23 of D3). Never edited or deleted.
+
+    The state of a plate is what its events add up to, so taking one back is leaving it out.
+    """
+
+    __tablename__ = "imports_plate_events"
+    __table_args__ = (UniqueConstraint("plate_id", "number"),)
+
+    plate_id: Mapped[UUID] = mapped_column(ForeignKey("imports_plates.id"))
+    number: Mapped[int]  # their order on the plate
+    kind: Mapped[str]  # the name of the class in ``figures/events.py``
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    actor: Mapped[str]
+    task: Mapped[UUID] = mapped_column(index=True)  # one answer can be about several plates
+    at: Mapped[datetime]
+    undone_at: Mapped[datetime | None]
+
+
+class PlateStateRow(Base):
+    """What the events of a plate add up to: its project per combination of revisions, the open
+    questions, the changes made here and the place of every set of figures."""
+
+    __tablename__ = "imports_plate_states"
+
+    plate_id: Mapped[UUID] = mapped_column(ForeignKey("imports_plates.id"), primary_key=True)
+    state: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    last_number: Mapped[int]
+    has_open_question: Mapped[bool] = mapped_column(index=True)
+
+
+class Shape(Base):
+    """A shape by its fingerprint. ``same_as`` names the one that it turned out to be equal to."""
+
+    __tablename__ = "imports_shapes"
+
+    fingerprint: Mapped[str] = mapped_column(primary_key=True)
+    same_as: Mapped[str | None] = mapped_column(ForeignKey("imports_shapes.fingerprint"))
+
+
+class RevisionShapeRow(IdMixin, Base):
+    """A file that holds the shape of a revision. The newest other shape is the one that counts."""
+
+    __tablename__ = "imports_revision_shapes"
+    __table_args__ = (
+        # Named here, because the usual name is longer than PostgreSQL allows.
+        UniqueConstraint(
+            "revision_id",
+            "model_file_id",
+            "is_accepted_beside",
+            name="uq_imports_revision_shapes_file",
+        ),
+    )
+
+    revision_id: Mapped[UUID] = mapped_column(index=True)
+    model_file_id: Mapped[UUID] = mapped_column(index=True)
+    shapes: Mapped[list[Any]] = mapped_column(JSONB)
+    batch_id: Mapped[UUID | None]  # files that came together
+    added_at: Mapped[datetime]
+    has_save_date: Mapped[bool]
+    # "Sliced again": accepted beside the shape that the revision has.
+    is_accepted_beside: Mapped[bool] = mapped_column(default=False)
+    gone_at: Mapped[datetime | None]
 
 
 class WatchedFile(IdMixin, TimestampMixin, Base):

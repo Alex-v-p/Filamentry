@@ -1,17 +1,35 @@
 """Request and response shapes of the imports routes."""
 
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from filamentry.core.quantities import Grams, Seconds, UtcInstant
 from filamentry.core.signals import Provenance
 from filamentry.core.text import StorableText, VisibleName, visible_text
 from filamentry.imports.attaching import QuestionKind
-from filamentry.imports.contracts import ImportStatus, PlateReadiness
+from filamentry.imports.contracts import (
+    EstimateOrigin,
+    EstimateState,
+    FiguresPlace,
+    ImportStatus,
+    PlateReadiness,
+)
 from filamentry.imports.decisions import RevisionAction
+from filamentry.imports.figure_schemas import (
+    ComparedValueOut,
+    EstimateConflictOut,
+    EstimateVerdictOut,
+    FiguresChoiceOut,
+    FigureSummaryOut,
+    FilamentChoiceModel,
+    FromAttributes,
+    PlateProjectOut,
+    ProjectQuestionOut,
+    SliceFirstOut,
+)
 from filamentry.imports.grouping import Confidence, PartChange, ReasonCode
 from filamentry.imports.manual import MAX_DURATION_S
 from filamentry.imports.watched_disk import FolderState
@@ -22,23 +40,19 @@ Name = Annotated[VisibleName, Field(min_length=1, max_length=200)]
 Copies = Annotated[int, Field(ge=1, le=10_000)]
 
 
-class FromAttributes(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-
 class ParseProblemOut(FromAttributes):
     code: str
     message: str
 
 
 class FoundOut(BaseModel):
-    """What the file held. Unknown figures are counted, never added as zero."""
+    """What the file held. Unknown figures are counted, never added as zero. Null: none is known."""
 
     kind: str
     plates: int
-    known_grams: Grams
+    known_grams: Grams | None
     plates_without_grams: int
-    known_duration_s: Seconds
+    known_duration_s: Seconds | None
     plates_without_duration: int
     problems: list[ParseProblemOut]
     metadata: dict[str, str]
@@ -235,6 +249,17 @@ class EstimateIn(BaseModel):
         return value
 
 
+class ManualEstimateIn(EstimateIn):
+    # Channels that these figures leave out, which is not the same as unknown grams.
+    not_used: list[int] = []
+    # Another filament than the plate has. Null: the plate's own.
+    for_filaments: (
+        Annotated[list[FilamentChoiceModel], Field(min_length=1, max_length=16)] | None
+    ) = None
+    # "Do the grams include filament flushed between colours?" Null: don't know.
+    grams_include_waste: bool | None = None
+
+
 class PlateIn(EstimateIn):
     model_id: UUID
     name: Name
@@ -274,13 +299,26 @@ class PlateOut(FromAttributes):
     slice_id: UUID | None
     printer_model: str | None
     nozzle_mm: str | None
-    conflicts: list[str]
+    conflicts: list[EstimateConflictOut]
+    # Null: the plate has no figures.
+    state: EstimateVerdictOut | None
+    shape_not_checked: bool
+    estimate_origin: EstimateOrigin | None
+    colour_change_waste: Literal["probably_missing"] | None
+    beside: list[FigureSummaryOut]
+    project: PlateProjectOut | None
+    slice_first: SliceFirstOut | None
+    project_questions: list[ProjectQuestionOut]
+    choices: list[FiguresChoiceOut]
+    replaced_changes: list[ComparedValueOut]
 
 
 class TotalsOut(FromAttributes):
-    known_grams: Grams
+    """Figures that don't count are unknown. Null: nothing is known."""
+
+    known_grams: Grams | None
     plates_without_grams: int
-    known_duration_s: Seconds
+    known_duration_s: Seconds | None
     plates_without_duration: int
     complete: bool
 
@@ -296,11 +334,12 @@ class EstimateOut(BaseModel):
     channels: list[ChannelOut]
     total_grams: Grams | None
     duration_s: Seconds | None
-    conflicts: list[str]
-    accepted: bool
+    conflicts: list[EstimateConflictOut]
+    # In use on the plate, whether it counts or not.
     current: bool
-    replaced: bool
-    stale_reason: str | None
+    # Null: another set took its place, or its file moved away.
+    place: FiguresPlace | None
+    state: EstimateState | None
     created_at: UtcInstant
 
 

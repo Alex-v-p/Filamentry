@@ -123,7 +123,8 @@ EXPECTED_PLATES = {
     "estimated.3mf": [(["12.5"], 1800), (["15", "5"], 3600)],
 }
 EXPECTED_TOTALS = {
-    "unsliced.3mf": ("0", 0, 2, False),
+    # A sum of which nothing is known is unknown, never 0 (D3, criterion 2).
+    "unsliced.3mf": (None, None, 2, False),
     "partial.3mf": ("12.5", 1800, 1, False),
     "estimated.3mf": ("32.5", 5400, 0, True),
 }
