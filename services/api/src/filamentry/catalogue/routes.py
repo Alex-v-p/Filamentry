@@ -28,31 +28,34 @@ from filamentry.core.database import SessionDep
 from filamentry.core.idempotency import IdempotencyKey, run_once
 from filamentry.library.plain_text import Text
 from filamentry.library.saved_filters import LONGEST_SEARCH
+from filamentry.library.schemas import Done
 from filamentry.library.schemas_names import BulkAnswer
 
-router = APIRouter(prefix="/catalogue", tags=["catalogue"])
+catalogue_router = APIRouter(prefix="/catalogue", tags=["catalogue"])
+# Routes of the library that need what only the catalogue can see. The web finds them there.
+library_router = APIRouter(prefix="/library", tags=["library"])
 
 ViewDep = Annotated[CatalogueView, Query()]
 
 
-@router.get("/models")
+@catalogue_router.get("/models")
 def list_models(session: SessionDep, page: Annotated[CataloguePage, Query()]) -> CatalogueList:
     return service.list_models(session, page)
 
 
-@router.get("/choices")
+@catalogue_router.get("/choices")
 def get_choices(session: SessionDep, view: ViewDep) -> CatalogueChoices:
     """Every choice of the filters, with what it would leave of the list."""
     return service.choices(session, view)
 
 
-@router.get("/contents")
+@catalogue_router.get("/contents")
 def get_contents(session: SessionDep) -> CatalogueContents:
     """The contents list beside the grid, with all its numbers."""
     return service.contents(session)
 
 
-@router.get("/facts")
+@catalogue_router.get("/facts")
 def get_facts(
     session: SessionDep, model_ids: Annotated[list[UUID], Query(min_length=1, max_length=100)]
 ) -> list[ModelFacts]:
@@ -60,19 +63,19 @@ def get_facts(
     return service.facts(session, model_ids)
 
 
-@router.get("/grams")
+@catalogue_router.get("/grams")
 def get_grams(session: SessionDep, view: ViewDep) -> GramsAnswer:
     """The rows of the filter "Filament needed"."""
     return service.grams(session, view)
 
 
-@router.get("/fits")
+@catalogue_router.get("/fits")
 def get_fits(session: SessionDep, view: ViewDep) -> FitsAnswer:
     """ "Fits filament on hand" for the models that pass the other filters."""
     return service.fits(session, view)
 
 
-@router.post("/fits/check-again")
+@catalogue_router.post("/fits/check-again")
 def check_again(session: SessionDep, body: CheckAgain, key: IdempotencyKey) -> CheckedAgain:
     """Checks only these models, so each of them gets more time.
 
@@ -91,20 +94,20 @@ def check_again(session: SessionDep, body: CheckAgain, key: IdempotencyKey) -> C
     )
 
 
-@router.get("/slots")
+@catalogue_router.get("/slots")
 def get_slots(session: SessionDep) -> LoadedSpools:
     """What is in the printer now, for "Only spools in the printer"."""
     return service.loaded_spools(session)
 
 
-@router.get("/suggestions")
+@catalogue_router.get("/suggestions")
 def get_suggestions(
     session: SessionDep, text: Annotated[Text, Query(max_length=LONGEST_SEARCH)]
 ) -> CatalogueSuggestions:
     return service.suggest(session, text)
 
 
-@router.post("/archive")
+@catalogue_router.post("/archive")
 def archive(
     session: SessionDep, actor: OwnerDep, body: ArchiveRequest, key: IdempotencyKey
 ) -> BulkAnswer:
@@ -121,13 +124,13 @@ def archive(
     )
 
 
-@router.get("/models/{model_id}/deletion")
+@catalogue_router.get("/models/{model_id}/deletion")
 def get_deletion(session: SessionDep, model_id: UUID) -> DeletionOut:
     """What deleting it for good removes and what stays, and why it isn't possible now."""
     return service.deletion_of(session, model_id)
 
 
-@router.delete("/models/{model_id}")
+@catalogue_router.delete("/models/{model_id}")
 def delete_model(
     session: SessionDep, actor: OwnerDep, model_id: UUID, key: IdempotencyKey
 ) -> ModelDeleted:
@@ -146,3 +149,24 @@ def delete_model(
         result_type=ModelDeleted,
         operation=delete,
     )
+
+
+@library_router.post("/undo/{event_id}")
+def undo(session: SessionDep, actor: OwnerDep, event_id: UUID, key: IdempotencyKey) -> Done:
+    """Undoes one entry of the library, or an undo. The answer has the new entry, to put it back.
+
+    Refused as a whole when it would archive a model that can't be archived now.
+    """
+    return run_once(
+        session,
+        scope=f"library.undo:{event_id}",
+        key=key,
+        request={},
+        result_type=Done,
+        operation=lambda: Done(id=event_id, event_id=service.undo(session, actor, event_id)),
+    )
+
+
+router = APIRouter()
+router.include_router(catalogue_router)
+router.include_router(library_router)

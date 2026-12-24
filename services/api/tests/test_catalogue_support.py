@@ -156,6 +156,7 @@ class MadeLibrary:
         copies: int | None = 1,
         outcome: PrintOutcome = PrintOutcome.SUCCESS,
         copies_failed: int = 0,
+        finished_at: datetime = PRINTED_AT,
     ) -> None:
         """A print from before the app, of the only part, in the model's first filament."""
         filament = model.filaments[0] if model.filaments else Filament(None, None)
@@ -165,7 +166,7 @@ class MadeLibrary:
             ImportedPrint(
                 revision_id=model.revisions[None],
                 outcome=outcome,
-                finished_at=PRINTED_AT,
+                finished_at=finished_at,
                 material=filament.material,
                 colour_name=filament.colour_name,
                 grams=None if grams is None else Decimal(grams),

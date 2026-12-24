@@ -1,15 +1,16 @@
 """Puts the response bodies together from the library's tables."""
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from filamentry.core.errors import ConflictError
 from filamentry.library.catalogue import alias_labels
-from filamentry.library.contracts import FileRole, FitResult, TagState
+from filamentry.library.contracts import FileRole, FitResult, PrintOutcome, TagState
 from filamentry.library.files import file_facts, size_in_mm
 from filamentry.library.memberships import collection_names
 from filamentry.library.models import (
@@ -52,6 +53,36 @@ from filamentry.library.standings import (
 
 def print_out(record: PrintRecord) -> PrintOut:
     return PrintOut.model_validate(record, from_attributes=True)
+
+
+def last_good_prints(session: Session, revision_ids: Collection[UUID]) -> dict[UUID, PrintOut]:
+    """Per revision its newest print with the result Good; one without a date is the oldest.
+
+    A revision that never came out Good is left out. Partly good isn't Good, and a simulated print
+    only counts for a sample model.
+    """
+    records = session.scalars(
+        select(PrintRecord)
+        .join(Model, Model.id == PrintRecord.model_id)
+        .where(
+            PrintRecord.revision_id.in_(revision_ids),
+            PrintRecord.outcome == PrintOutcome.SUCCESS,
+            func.coalesce(PrintRecord.copies_failed, 0) == 0,
+            Model.is_demo | ~PrintRecord.simulated,
+        )
+        .ext(distinct_on(PrintRecord.revision_id))
+        .order_by(
+            PrintRecord.revision_id,
+            PrintRecord.finished_at.desc().nulls_last(),
+            PrintRecord.id.desc(),
+        )
+    )
+
+    return {
+        record.revision_id: print_out(record)
+        for record in records
+        if record.revision_id is not None
+    }
 
 
 def _size(facts: FileFacts | None) -> Size | None:

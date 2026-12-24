@@ -5,7 +5,7 @@ about a plate, a spool or a print belongs to the module that owns it.
 """
 
 from filamentry.catalogue.browsing import choices, contents, list_models
-from filamentry.catalogue.removal import archive, delete_model, deletion_of
+from filamentry.catalogue.removal import archive, delete_model, deletion_of, undo
 from filamentry.catalogue.rows import check_again, fits, grams
 from filamentry.catalogue.spools_on_hand import loaded_spools, suggest
 from filamentry.catalogue.tile_facts import facts
@@ -23,4 +23,5 @@ __all__ = [
     "list_models",
     "loaded_spools",
     "suggest",
+    "undo",
 ]
