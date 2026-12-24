@@ -15,8 +15,6 @@ from filamentry.catalogue import service as catalogue
 from filamentry.catalogue.schemas import ModelFacts
 from filamentry.core.signals import Reading, SignalState
 from filamentry.imports import service as imports
-from filamentry.library import service as library
-from filamentry.library.contracts import Suggestions
 from filamentry.planner.contracts import MaterialState
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import (
@@ -218,9 +216,8 @@ def test_c48_without_a_printer_only_a_spool_on_the_holder_can_be_chosen(
 
 
 def test_c32_a_whole_code_offers_its_spool_above_the_models(
-    client: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, session: Session
 ) -> None:
-    monkeypatch.setattr(library, "suggest", lambda session, text: Suggestions((), (), ()))
     add_spool(session, "Black A", None)
     session.commit()
 

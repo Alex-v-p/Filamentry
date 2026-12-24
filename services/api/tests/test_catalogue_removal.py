@@ -1,19 +1,17 @@
 """Archiving and deleting for good are refused while a model is printing (C13, C14)."""
 
-from collections.abc import Collection, Sequence
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import Actor
-from filamentry.core.errors import ConflictError
+from filamentry.activity.contracts import OWNER
 from filamentry.imports.models import Plate
 from filamentry.library import service as library
-from filamentry.library.contracts import BulkItem, BulkResult, DeletionPreview
+from filamentry.library.contracts import LibraryQuery
 from filamentry.printer.contents import contents_of, replace_contents
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
 from filamentry.printer.models import Attempt
@@ -26,27 +24,11 @@ pytestmark = pytest.mark.postgres
 URL = "/api/v1/catalogue"
 
 
-@pytest.fixture
-def archiving(made_library: MadeLibrary, monkeypatch: pytest.MonkeyPatch) -> MadeLibrary:
-    """The library's part of archiving and deleting, as its contract says it."""
+def archived_names(session: Session) -> set[str]:
+    session.expire_all()
+    found = library.ranked_models(session, LibraryQuery(archived_only=True)).model_ids
 
-    def bulk_archive(
-        session: Session, actor: Actor, model_ids: Sequence[UUID], archived: bool
-    ) -> BulkResult:
-        made_library.archived.append((list(model_ids), archived))
-        names = {one.model_id: one.name for one in made_library.models}
-
-        return BulkResult(tuple(BulkItem(one, names.get(one)) for one in model_ids), uuid4())
-
-    def deletion_preview(
-        session: Session, model_id: UUID, *, still_used: Collection[UUID] = ()
-    ) -> DeletionPreview:
-        return DeletionPreview(model_id, "Hook", 0, 1, 1, (), (), False)
-
-    monkeypatch.setattr(library, "bulk_archive", bulk_archive)
-    monkeypatch.setattr(library, "deletion_preview", deletion_preview)
-
-    return made_library
+    return {model.name for model in library.model_summaries(session, found)}
 
 
 def print_of(session: Session, model: MadeModel, state: AttemptState) -> Attempt:
@@ -68,9 +50,9 @@ def archive(client: TestClient, *model_ids: UUID, archived: bool = True, **optio
 
 
 def test_c13_only_the_model_that_is_printing_is_refused(
-    archiving: MadeLibrary, client: TestClient, session: Session
+    made_library: MadeLibrary, client: TestClient, session: Session
 ) -> None:
-    hook, comb, rail = (archiving.add(name, BLACK) for name in ("Hook", "Comb", "Rail"))
+    hook, comb, rail = (made_library.add(name, BLACK) for name in ("Hook", "Comb", "Rail"))
     print_of(session, hook, AttemptState.RUNNING)
     # A print that only waits for its result is no reason.
     print_of(session, comb, AttemptState.SUCCEEDED)
@@ -84,26 +66,27 @@ def test_c13_only_the_model_that_is_printing_is_refused(
         ("Rail", "done"),
     ]
     assert answer["items"][1]["problem"]["code"] == "printing_now"
-    assert archiving.archived == [([comb.model_id, rail.model_id], True)]
+    assert archived_names(session) == {"Comb", "Rail"}
 
 
 def test_when_none_can_be_archived_nothing_is_written(
-    archiving: MadeLibrary, client: TestClient, session: Session
+    made_library: MadeLibrary, client: TestClient, session: Session
 ) -> None:
-    hook = archiving.add("Hook", BLACK)
+    hook = made_library.add("Hook", BLACK)
     print_of(session, hook, AttemptState.RUNNING)
     session.commit()
 
     answer = archive(client, hook.model_id).json()
 
     assert (answer["items"][0]["state"], answer["event_id"]) == ("refused", None)
-    assert archiving.archived == []
+    assert archived_names(session) == set()
 
 
 def test_putting_back_is_never_refused_and_a_repeat_changes_nothing(
-    archiving: MadeLibrary, client: TestClient, session: Session
+    made_library: MadeLibrary, client: TestClient, session: Session
 ) -> None:
-    hook = archiving.add("Hook", BLACK)
+    hook = made_library.add("Hook", BLACK)
+    library.set_archived(session, OWNER, hook.model_id, True)
     print_of(session, hook, AttemptState.RUNNING)
     session.commit()
     headers = {"Idempotency-Key": "put-back-1"}
@@ -112,43 +95,35 @@ def test_putting_back_is_never_refused_and_a_repeat_changes_nothing(
     again = archive(client, hook.model_id, archived=False, headers=headers)
 
     assert first.json() == again.json()
-    assert archiving.archived == [([hook.model_id], False)]
+    assert first.json()["items"][0]["state"] == "done"
+    assert archived_names(session) == set()
 
 
 # --- Deleting for good ----------------------------------------------------------------------------
 
 
 def test_c14_a_model_goes_with_its_plates_and_its_print_keeps_the_names(
-    archiving: MadeLibrary,
-    client: TestClient,
-    session: Session,
-    monkeypatch: pytest.MonkeyPatch,
+    made_library: MadeLibrary, client: TestClient, session: Session
 ) -> None:
-    hook = archiving.add("Hook", BLACK)
-    archiving.plate(hook, "1", {BLACK: "10"})
+    hook = made_library.add("Hook", BLACK)
+    made_library.plate(hook, "1", {BLACK: "10"})
+    library.set_archived(session, OWNER, hook.model_id, True)
     attempt = print_of(session, hook, AttemptState.SUCCEEDED)
     session.commit()
-    deleted: list[UUID] = []
-    monkeypatch.setattr(
-        library,
-        "delete_model",
-        lambda session, actor, model_id, *, still_used=(): deleted.append(model_id),
-    )
 
     answer = client.delete(f"{URL}/models/{hook.model_id}")
 
     assert answer.json() == {"id": str(hook.model_id)}
-    assert deleted == [hook.model_id]
-    session.expire_all()
+    assert archived_names(session) == set()
     assert session.scalar(select(func.count()).select_from(Plate)) == 0
     [row] = contents_of(session, attempt.id)
     assert (row.model_name, row.revision_label) == ("Hook", "1")
 
 
 def test_a_printing_model_is_not_deleted_and_says_why(
-    archiving: MadeLibrary, client: TestClient, session: Session
+    made_library: MadeLibrary, client: TestClient, session: Session
 ) -> None:
-    hook = archiving.add("Hook", BLACK)
+    hook = made_library.add("Hook", BLACK)
     print_of(session, hook, AttemptState.RUNNING)
     session.commit()
 
@@ -160,34 +135,31 @@ def test_a_printing_model_is_not_deleted_and_says_why(
 
 
 def test_what_the_library_refuses_leaves_everything_as_it_was(
-    archiving: MadeLibrary,
-    client: TestClient,
-    session: Session,
-    monkeypatch: pytest.MonkeyPatch,
+    made_library: MadeLibrary, client: TestClient, session: Session
 ) -> None:
-    hook = archiving.add("Hook", BLACK)
-    archiving.plate(hook, "1", {BLACK: "10"})
+    """The library only deletes an archived model, and says so after the plates were removed."""
+    hook = made_library.add("Hook", BLACK)
+    made_library.plate(hook, "1", {BLACK: "10"})
     session.commit()
 
-    def refuse(*_: Any, **__: Any) -> None:
-        raise ConflictError("Archive this model first.", code="not_archived")
+    refused = client.delete(f"{URL}/models/{hook.model_id}")
 
-    monkeypatch.setattr(library, "delete_model", refuse)
-
-    assert client.delete(f"{URL}/models/{hook.model_id}").status_code == 409
+    assert (refused.status_code, refused.json()["code"]) == (409, "not_archived")
     session.expire_all()
     assert session.scalar(select(func.count()).select_from(Plate)) == 1
 
 
-def test_the_names_of_a_print_are_those_of_its_time_until_they_are_kept(
-    archiving: MadeLibrary, session: Session, monkeypatch: pytest.MonkeyPatch
+def test_the_names_of_a_print_stay_when_its_copies_are_corrected_after_the_deletion(
+    made_library: MadeLibrary, client: TestClient, session: Session
 ) -> None:
-    hook = archiving.add("Hook", BLACK)
-    attempt = print_of(session, hook, AttemptState.SUCCEEDED)
+    hook = made_library.add("Hook", BLACK)
     revision_id = hook.revisions[None]
-    monkeypatch.setattr(library, "revision_refs", lambda session, ids: {})
+    library.set_archived(session, OWNER, hook.model_id, True)
+    attempt = print_of(session, hook, AttemptState.SUCCEEDED)
+    session.commit()
+    client.delete(f"{URL}/models/{hook.model_id}")
+    session.expire_all()
 
-    # The model is gone, and the copies are corrected.
     replace_contents(session, attempt, {revision_id: 2}, known=True)
 
     [row] = contents_of(session, attempt.id)

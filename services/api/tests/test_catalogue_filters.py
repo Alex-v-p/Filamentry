@@ -11,15 +11,15 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
+from filamentry.activity.contracts import OWNER
 from filamentry.catalogue import service as catalogue
 from filamentry.catalogue.address import CataloguePage, CatalogueView
 from filamentry.catalogue.schemas import FitRow, GramRow
 from filamentry.core.signals import Provenance
 from filamentry.imports.models import Estimate
 from filamentry.library import service as library
-from filamentry.library.contracts import Choice, PartKind
+from filamentry.library.contracts import Choice, LibraryQuery, PartKind, Ranking
 from filamentry.library.saved_filters import EstimateChoice, SavedFilters, SavedSort, SpoolScope
-from filamentry.library.schemas_names import SavedSearchOut
 from filamentry.planner import service as planner
 from filamentry.planner.contracts import (
     CannotJudgeCode,
@@ -31,7 +31,7 @@ from filamentry.planner.contracts import (
 )
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import SourceKind, SourceState
-from tests.test_catalogue_support import BLACK, WHITE, MadeLibrary, MadeModel, made_library, printed
+from tests.test_catalogue_support import BLACK, WHITE, MadeLibrary, MadeModel, made_library
 from tests.test_spools_support import add_spool
 
 __all__ = ["made_library"]
@@ -59,10 +59,10 @@ def demo(made_library: MadeLibrary) -> MadeLibrary:
     made_library.plate(enclosure, "05", {BLACK: "133.14"}, "Rear sleeve")
     made_library.plate(enclosure, "04", {WHITE: "287.40"}, "Frame")
 
-    sleeve = made_library.add("Split Ethernet sleeve", BLACK, good_prints=1)
-    sleeve.last_print = printed(sleeve, "12.7")
+    sleeve = made_library.add("Split Ethernet sleeve", BLACK)
+    made_library.printed(sleeve, "12.7")
 
-    comb = made_library.add("Cable comb", ORANGE, good_prints=3)
+    comb = made_library.add("Cable comb", ORANGE)
     made_library.plate(comb, "1", {ORANGE: "18"}, source=Provenance.MANUAL)
 
     made_library.add("Four-bay gauge", WHITE)
@@ -254,8 +254,17 @@ def test_the_days_of_the_demo_and_of_own_prints_are_apart(
     monkeypatch.setattr(
         printer, "source_state", lambda session: SourceState(SourceKind.DEMO, uuid4(), now)
     )
+    queries: list[LibraryQuery] = []
+    ranked_models = library.ranked_models
+
+    def note(session: Session, query: LibraryQuery, **among: Any) -> Ranking:
+        queries.append(query)
+
+        return ranked_models(session, query, **among)
+
+    monkeypatch.setattr(library, "ranked_models", note)
     catalogue.list_models(session, CataloguePage())
-    asked = demo.asked[-1]
+    asked = queries[-1]
 
     assert asked.demo_today is not None and asked.today is not None
     assert str(asked.demo_today) == "2026-01-15"
@@ -325,14 +334,9 @@ def test_check_again_answers_for_the_asked_models(demo: MadeLibrary, session: Se
 # --- The contents list ----------------------------------------------------------------------------
 
 
-def test_a_saved_search_counts_what_its_list_shows(
-    demo: MadeLibrary, session: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_saved_search_counts_what_its_list_shows(demo: MadeLibrary, session: Session) -> None:
     filters = SavedFilters(**BLACK_PETG.model_dump(include=set(SavedFilters.model_fields)))
-    saved = SavedSearchOut(
-        id=uuid4(), name="Black PETG under 50 g", version=1, filters=filters, lost_filters=[]
-    )
-    monkeypatch.setattr(library, "list_saved_searches", lambda session: [saved])
+    library.create_saved_search(session, OWNER, "Black PETG under 50 g", filters)
 
     [search] = catalogue.contents(session).saved_searches
 
@@ -371,7 +375,6 @@ def test_the_queries_do_not_grow_with_the_models(
     made_library: MadeLibrary,
     session: Session,
     queries: Callable[[Callable[[], Any]], int],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     add_spool(session, "Black A", 192)
     view = CatalogueView(max_grams=Decimal(50), fits_on_hand=SpoolScope.FREE)
@@ -383,27 +386,13 @@ def test_the_queries_do_not_grow_with_the_models(
         catalogue.choices(session, view)
         catalogue.facts(session, [one.model_id for one in made_library.models][:100])
 
-    def without_the_library() -> int:
-        """The made-up summaries ask the database per model, which the real ones don't."""
-        ready = {
-            one.id: one
-            for one in made_library.model_summaries(
-                session, [made.model_id for made in made_library.models]
-            )
-        }
-        monkeypatch.setattr(
-            library, "model_summaries", lambda session, ids, reasons=None: [ready[i] for i in ids]
-        )
-
-        return queries(ask)
-
     _simple_model(made_library, 0)
-    for_one = without_the_library()
+    for_one = queries(ask)
 
     for number in range(1, 25):
         _simple_model(made_library, number)
 
-    assert without_the_library() == for_one
+    assert queries(ask) == for_one
 
 
 def test_500_models_are_checked_quickly(session: Session) -> None:

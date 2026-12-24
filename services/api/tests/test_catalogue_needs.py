@@ -16,7 +16,7 @@ from filamentry.planner.contracts import (
     MaterialState,
     ModelNeeds,
 )
-from tests.test_catalogue_support import BLACK, WHITE, MadeLibrary, MadeModel, made_library, printed
+from tests.test_catalogue_support import BLACK, WHITE, MadeLibrary, MadeModel, made_library
 from tests.test_spools_support import add_spool
 
 __all__ = ["made_library"]
@@ -103,8 +103,8 @@ def test_a_plate_with_an_older_revision_does_not_count(
 
 
 def test_the_estimate_of_a_plate_goes_before_a_print(made_library: MadeLibrary) -> None:
-    comb = made_library.add("Comb", ("PLA", "Orange"), good_prints=1)
-    comb.last_print = printed(comb, "17")
+    comb = made_library.add("Comb", ("PLA", "Orange"))
+    made_library.printed(comb, "17")
     made_library.plate(comb, "1", {("PLA", "Orange"): "18"}, source=Provenance.MANUAL)
 
     assert needed_grams(needs_of(made_library, comb)) == [(GramsSource.ENTERED, Decimal(18))]
@@ -114,8 +114,8 @@ def test_without_an_estimate_the_last_good_print_counts_per_copy(
     made_library: MadeLibrary,
 ) -> None:
     """12.7 g needs 17 g with its spare."""
-    sleeve = made_library.add("Sleeve", BLACK, good_prints=1)
-    sleeve.last_print = printed(sleeve, "25.4", copies=2)
+    sleeve = made_library.add("Sleeve", BLACK)
+    made_library.printed(sleeve, "25.4", copies=2)
     add_spool(made_library.session, "Black A", 17)
 
     needs = needs_of(made_library, sleeve)
@@ -126,8 +126,8 @@ def test_without_an_estimate_the_last_good_print_counts_per_copy(
 
 
 def test_a_set_takes_the_grams_of_all_its_pieces(made_library: MadeLibrary) -> None:
-    feet = made_library.add("Plant pot feet", ("PLA", "Sage"), quantity=3, good_prints=1)
-    feet.last_print = printed(feet, "10", copies=2)
+    feet = made_library.add("Plant pot feet", ("PLA", "Sage"), quantity=3)
+    made_library.printed(feet, "10", copies=2)
 
     assert needed_grams(needs_of(made_library, feet)) == [(GramsSource.LAST_PRINT, Decimal(15))]
 
@@ -146,15 +146,15 @@ def test_a_set_takes_the_grams_of_all_its_pieces(made_library: MadeLibrary) -> N
 def test_a_print_that_says_too_little_leaves_the_grams_unknown(
     made_library: MadeLibrary, details: dict[str, object]
 ) -> None:
-    rail = made_library.add("Drive rail", WHITE, good_prints=1)
-    rail.last_print = printed(rail, **details)  # type: ignore[arg-type]
+    rail = made_library.add("Drive rail", WHITE)
+    made_library.printed(rail, **details)  # type: ignore[arg-type]
 
     assert needs_of(made_library, rail).plates == ()
 
 
 def test_grams_of_two_colours_are_never_divided_by_guess(made_library: MadeLibrary) -> None:
-    label = made_library.add("Label", BLACK, WHITE, good_prints=1)
-    label.last_print = printed(label, "12")
+    label = made_library.add("Label", BLACK, WHITE)
+    made_library.printed(label, "12")
 
     assert needs_of(made_library, label).plates == ()
 
