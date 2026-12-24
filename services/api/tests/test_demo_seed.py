@@ -248,6 +248,22 @@ def test_the_command_alone_fills_the_slots_of_the_recorded_printer(
 
 
 @pytest.mark.postgres
+def test_the_slot_entries_of_the_demo_are_samples_that_cannot_be_undone(
+    session: Session, recording: None
+) -> None:
+    load_demo(session)
+
+    slots, total = activity.list_events(
+        session, ActivityFilter(actions=("slot.assigned",)), limit=10
+    )
+
+    loaded_since = datetime(2026, 1, 15, 7, tzinfo=UTC)
+    assert total == 4
+    assert all(entry.sample and entry.occurred_at == loaded_since for entry in slots)
+    assert {entry.undo.reason for entry in slots} <= {"sample_entry", "not_offered"}
+
+
+@pytest.mark.postgres
 def test_loading_again_keeps_what_the_owner_put_in_a_slot(
     session: Session, recording: None
 ) -> None:

@@ -58,7 +58,8 @@ def fill_recorded_slots(session: Session) -> None:
 
             spool_id = spool.spool_id
 
-        spools.assign_slot(session, OWNER, SlotChange(printer_id, kind, channel, spool_id, since))
+        change = SlotChange(printer_id, kind, channel, spool_id, since)
+        spools.assign_slot(session, OWNER, change, demo_at=since)
 
 
 def _recorded_printer(session: Session) -> UUID | None:

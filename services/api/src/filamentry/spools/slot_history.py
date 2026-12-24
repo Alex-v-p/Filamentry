@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor, LinkedItem, Wording
+from filamentry.activity.contracts import NO_UNDO, ActivityEvent, Actor, LinkedItem, Wording
 from filamentry.activity.sentences import change as value_change
 from filamentry.spools import history
 from filamentry.spools.contracts import SlotChange, SlotKind
@@ -100,10 +100,11 @@ def record_change(
     left: Sequence[SlotInterval] = (),
     facts: Mapping[str, str] | None = None,
     also_needs: Sequence[str] = (),
+    demo_at: datetime | None = None,
 ) -> None:
     """``moved``: the spools that are in another place now. ``left``: what was recorded for the
     spool in other slots. ``also_needs``: values that only the undo depends on. ``replaced`` is for
-    the undo."""
+    the undo. ``demo_at``: an entry of the sample data, from that moment and without undo."""
     before, after = move.before.spool, move.after.spool
     slot = history.slot_content(change.printer_id, change.slot_kind, change.channel)
     left_slots = [
@@ -138,7 +139,9 @@ def record_change(
                 "channel": change.channel,
                 **(facts or {}),
             },
-            undo=history.while_unchanged(*values, *also_needs),
+            undo=NO_UNDO if demo_at else history.while_unchanged(*values, *also_needs),
             ends_undo=history.changed(*values),
+            occurred_at=demo_at,
+            sample=demo_at is not None,
         ),
     )
