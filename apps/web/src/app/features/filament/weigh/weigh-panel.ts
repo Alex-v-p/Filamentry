@@ -115,6 +115,9 @@ export class WeighPanel implements OnInit {
   /** For an add from this panel's picker, see `SpoolAsker`. */
   private readonly askerKey = randomId();
 
+  /** The newest change that the panel has read, or made itself. */
+  private seenRevision = this.changes.revision();
+
   /** A surface that asks whether to discard puts its own buttons in place of these. */
   protected readonly isAsking = computed(() => this.surface?.asking() ?? false);
 
@@ -148,21 +151,19 @@ export class WeighPanel implements OnInit {
   }
 
   /**
-   * Reads the spool again after any save, such as an empty weight whose answer came after its
-   * dialog was closed. A change that arrives while the panel is locked waits until it isn't, so
-   * that nothing changes under its own save.
+   * Reads the spool again after a save from elsewhere, such as an empty weight whose answer came
+   * after its dialog was closed. A change that arrives while the panel is locked waits until it
+   * isn't, so that nothing changes under its own save.
    */
   private followChanges(): void {
-    let seen = this.changes.revision();
-
     effect(() => {
       const revision = this.changes.revision();
 
-      if (revision === seen || this.state.locked()) {
+      if (revision === this.seenRevision || this.state.locked()) {
         return;
       }
 
-      seen = revision;
+      this.seenRevision = revision;
 
       untracked(() => {
         this.state.spoolFacts()?.reload();
@@ -384,6 +385,10 @@ export class WeighPanel implements OnInit {
     this.state.isStored.set(true);
     this.weighed.push(result.spool.id);
     this.changes.changed();
+
+    // Its own save is no news. What waited from elsewhere is read anyway: after a save the panel
+    // closes, or reads the next spool from the start.
+    this.seenRevision = this.changes.revision();
     this.saved.emit(result);
 
     // In the form of a print the form itself shows the result.

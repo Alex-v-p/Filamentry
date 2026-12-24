@@ -4,6 +4,7 @@ import { inputBinding } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
+import { Toasts } from '../../../shared/ui/toast';
 import { amount } from '../text/test-amounts';
 import { SpoolPage } from './spool-page';
 import { spoolData } from './test-spool';
@@ -73,5 +74,19 @@ describe('the page of one spool', () => {
     await fixture.whenStable();
 
     http.expectOne('/api/v1/filament/undo/event-9');
+  });
+
+  it('says "Undone" after it, without a button', async () => {
+    const success = vi.spyOn(TestBed.inject(Toasts), 'success');
+
+    [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')]
+      .find((button) => button.textContent!.trim() === 'Undo the change')!
+      .click();
+    await fixture.whenStable();
+    http.expectOne('/api/v1/filament/undo/event-9').flush({});
+    await vi.waitFor(() => expect(success).toHaveBeenCalledOnce());
+
+    expect(success).toHaveBeenCalledWith('Undone', expect.anything());
+    expect(success.mock.calls[0][1]?.action).toBeUndefined();
   });
 });

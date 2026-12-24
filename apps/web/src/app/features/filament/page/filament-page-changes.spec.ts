@@ -257,7 +257,8 @@ describe('the Filament page after a change', () => {
     expect(labels()).toEqual(['Black C']);
     expect(text()).toContain('This was loaded at');
 
-    await goTo('/filament?q=b01&material=PLA');
+    // The order by when spools were added was never loaded, so the loaded rows can't give it.
+    await goTo('/filament?q=b01&sort=added');
 
     for (const request of http.match((one) => one.url === LIST)) {
       if (!request.cancelled) {

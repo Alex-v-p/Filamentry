@@ -1,11 +1,11 @@
 /**
- * Sorting and searching the rows that are already here, for while the server can't be reached (D0,
+ * Sorting, searching and filtering the rows that are already here, for while the server can't be reached (D0,
  * "Offline"). No grams are worked out: rows keep the server's figures, and what only the server can
  * tell (which spools are planned, when one was added) comes from an answer it gave in that order.
  */
 import type { FilamentList, FilamentView, ShownList } from './filament-types';
 import type { SpoolRow } from './held-rows';
-import { ListView, Sort, viewFromQuery } from './list-address';
+import { ListView, Sort, isNarrowed, viewFromQuery } from './list-address';
 
 /** An answer that holds every row of its question. */
 export interface LoadedList {
@@ -24,6 +24,14 @@ export interface LocalList {
   receivedAt: number;
 }
 
+/** Without a connection, or when the latest request didn't reach the server. */
+export function isUnreachable(
+  isOffline: boolean,
+  problem: { isConnectionProblem: boolean } | null,
+): boolean {
+  return isOffline || !!problem?.isConnectionProblem;
+}
+
 export function hasAllRows(list: FilamentList): boolean {
   return list.items.length === list.total;
 }
@@ -34,29 +42,43 @@ export function hasAllRows(list: FilamentList): boolean {
  */
 export function localList(wanted: ListView, loaded: readonly LoadedList[]): LocalList | null {
   const newestFirst = [...loaded].reverse();
-  const base = newestFirst.find(({ question }) => holdsRowsFor(viewFromQuery(question), wanted));
+  const base = newestFirst.find((one) => holdsRowsFor(one, wanted));
 
   if (!base) {
     return null;
   }
 
-  const rows = base.list.items.filter((row) => isFound(row, wanted.q));
+  const held = viewFromQuery(base.question);
+
+  // With the same filters the server has applied them already.
+  const isFilteredHere = !hasSameFilters(held, wanted);
+
+  const rows = base.list.items.filter(
+    (row) => isFound(row, wanted.q) && (!isFilteredHere || passesFilters(row, wanted)),
+  );
   const items = inOrder(rows, wanted.sort, newestFirst);
 
   if (!items) {
     return null;
   }
 
-  const usedUp = base.list.used_up.filter((row) => isFound(row, wanted.q));
+  // A used up spool has nothing free, needs no weighing and is in no slot.
+  const leavesNoUsedUp = wanted.free !== null || wanted.needs || wanted.loaded;
+  const usedUp = leavesNoUsedUp
+    ? []
+    : base.list.used_up.filter(
+        (row) => isFound(row, wanted.q) && (!isFilteredHere || isOfKind(row, wanted)),
+      );
   const samples = items.filter((row) => row.spool.is_demo).length;
-  const held = viewFromQuery(base.question);
-  const isSearched = held.q !== wanted.q;
+  const isNarrowedHere = isFilteredHere || held.q !== wanted.q;
 
-  // Which used up spools the search leaves is only known with their rows.
+  // Which used up spools a search or filter leaves is only known with their rows.
   const hasUsedUpRows = held.usedup || base.list.used_up_count === 0;
   let usedUpCount: number | null = base.list.used_up_count;
 
-  if (isSearched) {
+  if (leavesNoUsedUp) {
+    usedUpCount = 0;
+  } else if (isNarrowedHere) {
     usedUpCount = hasUsedUpRows ? usedUp.length : null;
   }
 
@@ -75,15 +97,62 @@ export function localList(wanted: ListView, loaded: readonly LoadedList[]): Loca
   return { list, receivedAt: base.receivedAt };
 }
 
-/** The same filters, and no search or the same one. */
-function holdsRowsFor(held: ListView, wanted: ListView): boolean {
+/** The same filters or none, and no search or the same one. */
+function holdsRowsFor({ question, list }: LoadedList, wanted: ListView): boolean {
+  const held = viewFromQuery(question);
+  const isUnfiltered = !isNarrowed({ ...held, q: '' });
+  const canFilter =
+    hasSameFilters(held, wanted) || (isUnfiltered && knowsColours(list, wanted.colour));
+
+  return canFilter && (held.q === '' || held.q === wanted.q) && (held.usedup || !wanted.usedup);
+}
+
+function hasSameFilters(first: ListView, second: ListView): boolean {
   const filtersOf = ({ material, colour, free, needs, loaded }: ListView) =>
     JSON.stringify({ material, colour, free, needs, loaded });
 
+  return filtersOf(first) === filtersOf(second);
+}
+
+/**
+ * The server names a colour that only has a code after the nearest swatch, and doesn't send that
+ * name with the row. A colour filter can't be worked out here while there is such a spool.
+ */
+function knowsColours(list: FilamentList, wantedColours: readonly string[]): boolean {
   return (
-    filtersOf(held) === filtersOf(wanted) &&
-    (held.q === '' || held.q === wanted.q) &&
-    (held.usedup || !wanted.usedup)
+    wantedColours.length === 0 ||
+    [...list.items, ...list.used_up].every(
+      ({ spool }) => !!spool.colour_name?.trim() || !spool.colour_hex,
+    )
+  );
+}
+
+/** As the server filters: one of the materials, and one of the colours, capitals ignored. */
+function isOfKind({ spool }: Pick<SpoolRow, 'spool'>, { material, colour }: ListView): boolean {
+  const isOneOf = (value: string | null, wanted: readonly string[]) => {
+    const written = (value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+    return wanted.length === 0 || wanted.some((one) => one.toLowerCase() === written);
+  };
+
+  return isOneOf(spool.material, material) && isOneOf(spool.colour_name, colour);
+}
+
+function passesFilters(row: SpoolRow, wanted: ListView): boolean {
+  const { free_g: freeGrams, short_g: shortGrams } = row.amount;
+
+  // Compared with the grams that are shown, rounded down; unknown and short spools are left out.
+  const hasEnoughFree =
+    wanted.free === null ||
+    (freeGrams !== null &&
+      !Number(shortGrams ?? 0) &&
+      Math.floor(Number(freeGrams)) >= Number(wanted.free));
+
+  return (
+    isOfKind(row, wanted) &&
+    hasEnoughFree &&
+    (!wanted.needs || row.needs_weighing) &&
+    (!wanted.loaded || row.slot !== null)
   );
 }
 

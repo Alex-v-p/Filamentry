@@ -69,6 +69,15 @@ describe('saving in the weigh panel', () => {
       expect(page.save('spool-c').request.body).toMatchObject({ gross_g: '300' });
     });
 
+    it('doesn’t read the saved spool again for its own save', async () => {
+      await saveAndGoOn();
+      nextSpool().flush({ spool: spoolRef({ id: 'spool-c', label: 'Black C' }) });
+      await page.settle();
+
+      // Only the read of when the panel opened.
+      expect(page.http.match('/api/v1/filament/spools/spool-b')).toHaveLength(1);
+    });
+
     it('is done when no spool is left', async () => {
       await saveAndGoOn();
       nextSpool().flush({ spool: null });

@@ -29,7 +29,7 @@ import {
   shownFromQuery,
   viewFromQuery,
 } from '../data/list-address';
-import { localList } from '../data/local-list';
+import { isUnreachable, localList } from '../data/local-list';
 import { SpoolList } from '../list/spool-list';
 import { FilamentSkeleton, FirstUse, SpoolsLoadFailed } from '../states/list-states';
 import { ListNavigation } from './list-navigation';
@@ -177,15 +177,16 @@ export class FilamentPage {
 
   protected readonly narrowed = computed(() => isNarrowed(this.view()));
 
+  private readonly isUnreachable = computed(() =>
+    isUnreachable(this.connection.isOffline(), this.store.list.problem()),
+  );
+
   /**
    * The rows for the address out of what was loaded before, while the server can't be reached and
    * the list on screen answers something else.
    */
   private readonly local = computed(() => {
-    const list = this.store.list;
-    const isUnreachable = this.connection.isOffline() || !!list.problem()?.isConnectionProblem;
-
-    if (!isUnreachable || !list.outdated()) {
+    if (!this.isUnreachable() || !this.store.list.outdated()) {
       return null;
     }
 
@@ -216,7 +217,10 @@ export class FilamentPage {
       : this.store.questionOf(this.store.list.data()!);
     const key = JSON.stringify({ ...question, usedup: undefined });
 
-    return { list, key };
+    // Only the server adds up grams, so without it no sum is shown, also not an earlier one.
+    const shownList = this.isUnreachable() ? { ...list, free_total: null } : list;
+
+    return { list: shownList, key };
   });
 
   protected readonly selection = createSelection({ query: () => this.answer()?.key ?? '' });
