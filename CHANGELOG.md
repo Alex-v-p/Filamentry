@@ -25,6 +25,16 @@ First version in progress. The library has its pages; the other parts below work
 - **Sample previews:** the demo's files get their pictures and 3D previews from the worker (load the demo again for one that was loaded earlier), and a file without a picture no longer says that one is being made.
 - **Other names in the list:** every model in a list answer carries its other names, so that the copy kept on a device holds them.
 - **Demo data:** the strip says which printer is shown, sample prints and alerts can be told apart from your own, and with your own printer the alert count leaves demo alerts out.
+- **Search title:** what a search found now stands above the filters.
+- **Filters without a connection:** the choices can still be opened and used.
+- **Saved searches:** a changed one offers "Save changes" and "Go back to saved", and one whose tag or collection was deleted says so.
+- **A clear match** lists the revisions to avoid.
+- **The kept library** appears quickly when the server can't be reached.
+- **Weighing:** it goes through one route, and a "Yes" can still be undone after a newer weighing.
+- **Shared folders:** a share inside a watched folder gets its own question, and an alert after 24 hours.
+- **Settings in the API:** hours, dates and planning values can be set there.
+- **New models from another device** wait behind "Show them", also on a filtered page or in a collection.
+- **Keyboard:** after a filter is removed or "Clear all", the focus stays near it, and "Show 24 more" no longer moves the page.
 - **Operations:** API, worker, database, web app and printer replay in Docker Compose.
 - Objects with one shape but different names are asked about instead of being merged into one part, and a part you split stays split after a later import.
 - Objects from a file only join a part by themselves when that is certain; for all others the app asks and keeps their names and copies.

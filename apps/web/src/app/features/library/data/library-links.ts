@@ -1,3 +1,5 @@
+import type { ModelSummary } from './library-types';
+
 /**
  * Every link that leads out of a library list, in one place, and so the one place that knows which
  * pages exist. A target whose page doesn't exist yet is null: its button or menu item is then left
@@ -37,3 +39,18 @@ export const libraryLinks = {
 
   watchFolder: null as string | null,
 };
+
+/**
+ * The one way to print a model: "Print again" once it was printed, else "Plan a print". Null
+ * without its page, and for a model with several needed parts (D10).
+ */
+export function printOffer(model: ModelSummary): { link: string; words: string } | null {
+  const isPrinted = model.print_count > 0;
+  const link = isPrinted ? libraryLinks.printAgain(model.id) : libraryLinks.planPrint(model.id);
+
+  if (!link || model.standing.needed_parts > 1) {
+    return null;
+  }
+
+  return { link, words: isPrinted ? 'Print again' : 'Plan a print' };
+}

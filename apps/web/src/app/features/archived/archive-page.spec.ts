@@ -84,6 +84,34 @@ describe('ArchivePage', () => {
     expect(toastText()).toContain('nut is back in the library');
   });
 
+  it('takes the message of a refused "Put back" away once it worked', async () => {
+    const putBack = async (answered: object) => {
+      (fixture.nativeElement as HTMLElement)
+        .querySelector<HTMLElement>('[aria-label="Put back nut"]')!
+        .click();
+      await settle();
+      http.expectOne('/api/v1/catalogue/archive').flush(answered);
+      await settle();
+    };
+
+    await putBack(bulkAnswer([{ id: 'nut', refusal: 'printing_now' }]));
+    expect(toastText()).toContain('Filamentry couldn’t save this one');
+
+    // The list is read again after the refusal.
+    await answer(http, LIST, {
+      items: [archived('nut', '02'), archived('clip', '09')],
+      total: 2,
+      limit: 200,
+      offset: 0,
+      search: null,
+    });
+
+    await putBack(bulkAnswer([{ id: 'nut' }]));
+
+    expect(toastText()).not.toContain('Filamentry couldn’t save this one');
+    expect(toastText()).toContain('nut is back in the library');
+  });
+
   it('says why a model that is printing cannot be deleted, without asking to delete', async () => {
     await openDelete({ code: 'printing_now', detail: 'It’s printing now.' });
 
