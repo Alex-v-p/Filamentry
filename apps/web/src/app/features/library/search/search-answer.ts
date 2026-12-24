@@ -75,13 +75,41 @@ export class SearchAnswer {
     return !!fits || !!maxg;
   });
 
-  /** How many models match the words, in whichever section they stand. Null while unknown. */
-  readonly total = computed(() => {
+  private readonly answeredTotal = computed(() => {
     if (this.hasOwnSections()) {
       return this.store.isOffline() ? this.totalInKeptSections() : this.totalInSections();
     }
 
     return this.exactShown() ? this.exact.data()!.total : this.store.total();
+  });
+
+  private readonly isSectionAnswerComing = computed(() => {
+    const { fits, maxg } = this.address.filters();
+    const needed = [...(fits ? [this.fits] : []), ...(maxg ? [this.grams] : [])];
+
+    // A failed answer isn't coming, so an old number would stand for a list that isn't shown.
+    return !this.store.isOffline() && needed.every((answer) => !answer.problem());
+  });
+
+  /**
+   * How many models match the words, in whichever section they stand. Null while unknown. Another
+   * filter or sort order keeps the number that is shown until its answer is there, so the title
+   * doesn't vanish; other words or another list start from nothing.
+   */
+  readonly total = linkedSignal<
+    { listed: string; answered: number | null; isComing: boolean },
+    number | null
+  >({
+    source: () => ({
+      listed: JSON.stringify([this.text(), this.address.place()]),
+      answered: this.answeredTotal(),
+      isComing: this.isSectionAnswerComing(),
+    }),
+    computation: ({ listed, answered, isComing }, previous) => {
+      const isSameList = previous?.source.listed === listed;
+
+      return answered === null && isComing && isSameList ? previous.value : answered;
+    },
   });
 
   readonly outcome = computed(() =>

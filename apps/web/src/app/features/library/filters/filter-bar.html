@@ -20,12 +20,19 @@
     </div>
   }
 
-  <div class="row g8 sp mt-3.5">
-    <p class="min-w-0" role="status">
-      @if (showsPlainCount() && count(); as words) {
-        <span [class]="applied().length > 0 ? 'b' : 'm'">{{ words }}</span>
+  <div class="row g8 sp mt-3.5" [class.top]="showsPhoneHeading()">
+    <div class="min-w-0">
+      <!-- D1, "Phone results": what was found stands here, below the chips. -->
+      @if (showsPhoneHeading()) {
+        <app-search-heading />
       }
-    </p>
+
+      <p role="status">
+        @if (showsPlainCount() && count(); as words) {
+          <span [class]="applied().length > 0 ? 'b' : 'm'">{{ words }}</span>
+        }
+      </p>
+    </div>
 
     <div class="row g8 flex-none">
       @if (!viewport.isPhone()) {
@@ -69,7 +76,9 @@
 
 <ng-template #changedSearch>
   @if (!connection.isOffline()) {
-    <button type="button" class="btn sm" (click)="saveChanges()">Save changes</button>
+    <button appButton small [saving]="isSavingChanges()" (click)="saveChanges()">
+      Save changes
+    </button>
   }
 
   <button type="button" class="btn sm quiet" (click)="address.restoreSaved()">

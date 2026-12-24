@@ -6,6 +6,7 @@ import type { StoredLibrary } from '../data/device-storage';
 import type { LibraryFilters } from '../data/library-filters';
 import { LibraryQuestion, NO_COLLECTION } from '../data/library-query';
 import type { ModelSummary } from '../data/library-types';
+import { filamentValues } from '../data/offline-search';
 import { OfflineView, offlineView } from '../data/offline-view';
 import type { CatalogueChoices, Choice } from './filter-catalogue';
 import {
@@ -62,14 +63,6 @@ function isUnsure({ missing, unchecked, fits }: OfflineView): boolean {
   );
 }
 
-/** A model without any known filament has an unknown material and colour, as on the server. */
-function filamentValues(
-  model: ModelSummary,
-  name: 'material' | 'colour_name',
-): readonly (string | null)[] {
-  return model.filaments.length > 0 ? model.filaments.map((filament) => filament[name]) : [null];
-}
-
 /** Never printed is known; only a print on a printer without a name is unknown. */
 function printersOf(models: readonly ModelSummary[]): Named[] {
   const printed = models.filter((model) => model.last_print);
@@ -86,14 +79,6 @@ function printersOf(models: readonly ModelSummary[]): Named[] {
   printers.splice(unknownAt < 0 ? printers.length : unknownAt, 0, never);
 
   return printers;
-}
-
-/*
- * data/offline-search.ts doesn't find "never printed" or a model without filament yet. Until it
- * does, such a choice counts 0 and is left out rather than shown as "none".
- */
-function withoutUnfound(choices: Choice[], value: string): Choice[] {
-  return choices.filter((choice) => choice.value !== value || choice.count !== 0);
 }
 
 function fixed(words: Record<string, string>): Named[] {
@@ -149,19 +134,13 @@ export function deviceChoices(copy: StoredLibrary, question: LibraryQuestion): D
     })),
     library: {
       total: view.models.length,
-      materials: withoutUnfound(
-        counted(
-          valuesOf(models, (model) => filamentValues(model, 'material')),
-          (value) => ({ material: [value] }),
-        ),
-        'unknown',
+      materials: counted(
+        valuesOf(models, (model) => filamentValues(model, 'material')),
+        (value) => ({ material: [value] }),
       ),
-      colours: withoutUnfound(
-        counted(
-          valuesOf(models, (model) => filamentValues(model, 'colour_name')),
-          (value) => ({ colour: [value] }),
-        ),
-        'unknown',
+      colours: counted(
+        valuesOf(models, (model) => filamentValues(model, 'colour_name')),
+        (value) => ({ colour: [value] }),
       ),
       // Two tags mean a model has both, so a tag is counted on top of the picked ones.
       tags: counted(tagsOf(copy), (value) => ({ tag: [...new Set([...picked.tag, value])] })),
@@ -182,10 +161,7 @@ export function deviceChoices(copy: StoredLibrary, question: LibraryQuestion): D
         fit: [value] as LibraryFilters['fit'],
         proven: false,
       })),
-      printers: withoutUnfound(
-        counted(printersOf(models), (value) => ({ printer: [value] })),
-        'never',
-      ),
+      printers: counted(printersOf(models), (value) => ({ printer: [value] })),
       last_results: counted(fixed(RESULT_WORDS), (value) => ({
         result: [value] as LibraryFilters['result'],
       })),

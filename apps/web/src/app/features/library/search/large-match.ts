@@ -5,7 +5,7 @@ import { RouterLink } from '@angular/router';
 import { Clock } from '../../../core/format/clock';
 import { DISPLAY_TIME_ZONE, parseInstant } from '../../../core/format/instant';
 import { ServerClock } from '../../../core/format/server-clock';
-import { Connection } from '../../../core/shell/connection';
+import { Connection, OFFLINE_REASON_ID } from '../../../core/shell/connection';
 import { Viewport } from '../../../core/shell/viewport';
 import { Status } from '../../../shared/ui/feedback';
 import { Icon } from '../../../shared/ui/icon/icon';
@@ -34,6 +34,10 @@ export class LargeMatch {
   protected readonly viewport = inject(Viewport);
 
   protected readonly connection = inject(Connection);
+
+  protected readonly offlineReasonId = OFFLINE_REASON_ID;
+
+  protected readonly offlineReason = 'Needs a connection';
 
   private readonly actions = inject(ModelActions);
 

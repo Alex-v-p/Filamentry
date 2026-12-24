@@ -56,6 +56,19 @@ function fitChoice(model: ModelSummary): string {
     : 'not_checked';
 }
 
+/** A model without any known filament has an unknown material and colour, as on the server. */
+export function filamentValues(
+  model: ModelSummary,
+  name: 'material' | 'colour_name',
+): readonly (string | null)[] {
+  return model.filaments.length > 0 ? model.filaments.map((filament) => filament[name]) : [null];
+}
+
+/** Never printed is known; only a print on a printer without a name is unknown. */
+function printerOf(model: ModelSummary): string {
+  return model.last_print ? (model.last_print.printer_name ?? 'unknown') : 'never';
+}
+
 function printedMatches(model: ModelSummary, within: string, now: number): boolean {
   const printedAt = model.last_print?.finished_at;
 
@@ -94,20 +107,14 @@ function matches(
       ids.some((id) => collections.includes(id)) ||
       (collections.includes(NO_COLLECTION) && ids.length === 0)) &&
     (filters.tag.length === 0 || filters.tag.every((id) => model.tags.includes(tags[id]))) &&
-    oneOf(
-      filters.material,
-      model.filaments.map((filament) => filament.material),
-    ) &&
-    oneOf(
-      filters.colour,
-      model.filaments.map((filament) => filament.colour_name),
-    ) &&
+    oneOf(filters.material, filamentValues(model, 'material')) &&
+    oneOf(filters.colour, filamentValues(model, 'colour_name')) &&
     oneOf(filters.maker, [model.creator]) &&
     oneOf(filters.source, [model.source_kind]) &&
     oneOf(filters.licence, [model.licence_group]) &&
     (!filters.proven || model.proven) &&
     oneOf(filters.fit, [fitChoice(model)]) &&
-    oneOf(filters.printer, [model.last_print?.printer_name]) &&
+    oneOf(filters.printer, [printerOf(model)]) &&
     oneOf(filters.result, [model.standing.last_result ?? 'never']) &&
     (!filters.printed || printedMatches(model, filters.printed, now)) &&
     oneOf(filters.size, [sizeClass(longest)]) &&

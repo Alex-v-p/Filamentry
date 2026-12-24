@@ -5,6 +5,7 @@ import { catchError, map, of, throwError } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { ApiProblem } from '../../../core/api/problem';
+import { SessionCache } from '../../../core/data/session-cache';
 import { SaveActions } from '../../../core/saves/save-actions';
 import { isStale } from '../../../core/saves/save-rules';
 import { Connection } from '../../../core/shell/connection';
@@ -39,10 +40,33 @@ export class SaveSearch {
   private readonly toasts = inject(Toasts);
 
   /** The saved searches that a save is on its way for. */
-  private readonly inFlight = new Set<string>();
+  private readonly inFlight = signal<ReadonlySet<string>>(new Set());
 
   /** The page's question while it changed the filters of its saved search, else null. */
   private readonly changedQuestion = signal<LibraryQuestion | null>(null);
+
+  constructor() {
+    // Signing out drops a running save without an answer, so nothing else would take it away.
+    inject(SessionCache).register(() => this.inFlight.set(new Set()));
+  }
+
+  isSaving(searchId: string): boolean {
+    return this.inFlight().has(searchId);
+  }
+
+  private setSaving(searchId: string, isSaving: boolean): void {
+    this.inFlight.update((ids) => {
+      const next = new Set(ids);
+
+      if (isSaving) {
+        next.add(searchId);
+      } else {
+        next.delete(searchId);
+      }
+
+      return next;
+    });
+  }
 
   followChanges(question: LibraryQuestion | null): void {
     this.changedQuestion.set(question);
@@ -108,6 +132,8 @@ export class SaveSearch {
 
     const changed = this.isOnPageOf(searchId) ? this.changedQuestion() : null;
     const offline = this.connection.isOffline() ? 'Needs a connection' : undefined;
+    const saving = this.isSaving(searchId) ? 'Saving' : undefined;
+    const unchanged = changed ? undefined : 'Nothing is changed';
     const entries: MenuEntry[] = [
       {
         text: 'Rename',
@@ -119,7 +145,7 @@ export class SaveSearch {
         text: 'Save my changes',
         hint: 'Uses the filters you see now',
         icon: 'check',
-        unavailable: offline ?? (changed ? undefined : 'Nothing is changed'),
+        unavailable: offline ?? saving ?? unchanged,
         run: () => changed && this.saveChanges(search, changed),
       },
       'separator',
@@ -181,7 +207,7 @@ export class SaveSearch {
     { doing, notDone, saved }: { doing: string; notDone: string; saved?: () => void },
   ): void {
     // A second click would send the same version again, which reads as "another device".
-    if (this.inFlight.has(search.id)) {
+    if (this.isSaving(search.id)) {
       return;
     }
 
@@ -189,7 +215,7 @@ export class SaveSearch {
       doing,
       notDone,
       send: (idempotencyKey) => {
-        this.inFlight.add(search.id);
+        this.setSaving(search.id, true);
 
         return (
           this.api
@@ -209,9 +235,9 @@ export class SaveSearch {
         );
       },
       readStored: (result) => of(result as unknown as Change),
-      refused: () => this.inFlight.delete(search.id),
+      refused: () => this.setSaving(search.id, false),
       done: (answer) => {
-        this.inFlight.delete(search.id);
+        this.setSaving(search.id, false);
 
         if (answer instanceof ApiProblem) {
           this.toasts.error('Changed on another device', {
