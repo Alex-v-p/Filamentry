@@ -78,6 +78,8 @@ auth    → library (only whether it is empty)
 
 `filament` is the same for the Filament page: routes, no tables and no rule about grams. It decides three things that need both a spool and its prints: which question comes with a weighing (`filament/questions.py`), what a slot change does to prints, and which prints stand in the way of new plates. Nobody calls it. What is only about a spool itself (adding, editing, its empty weight, thrown away) stays below `/spools`.
 
+A print that ended and waits for its result is not in the library yet. `catalogue` passes it in `LibraryQuery.unconfirmed`, so the filters count it as printed, with the result "Don't know yet", under its printer.
+
 The library learns which materials and colours the slicer files of a model need because `imports` reports them (`library.service.record_filaments`, with every slicer estimate it writes).
 
 The library learns about prints because `printer` reports them (`library.service.record_prints`, which replaces everything about one attempt); it never asks the printer. When not everything on the plate is known it is told that too (`unknown_contents`, for the plate's own model and for every other model with a known part on it), so such a print never reads as "never printed". A fit verdict given with a print goes the same way (`record_fit`); one from a simulated print stays on the attempt.
