@@ -19,6 +19,7 @@ from filamentry.catalogue.schemas import (
     PrintFacts,
     RunningPrint,
 )
+from filamentry.core.signals import Reading, SignalState
 from filamentry.imports import service as imports
 from filamentry.planner import service as planner
 from filamentry.planner.contracts import GramsSource, ModelNeeds, PlanFacts
@@ -86,11 +87,15 @@ def _prints(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, PrintFact
             if one.end is PrintEnd.ENDED:
                 # One that was confirmed with "Don't know yet" doesn't wait for a result any more.
                 to_confirm[model_id] += not one.usage_confirmed
-            elif one.attempt_id in active:
+            else:
+                # A print without a printer runs too; nobody knows how far it is.
+                followed = active.get(one.attempt_id)
                 running[model_id] = RunningPrint(
                     attempt_id=one.attempt_id,
                     name=one.name,
-                    progress_pct=active[one.attempt_id].progress_pct,
+                    progress_pct=followed.progress_pct
+                    if followed
+                    else Reading[float](state=SignalState.UNKNOWN),
                 )
 
     return {

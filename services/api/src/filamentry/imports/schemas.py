@@ -183,6 +183,20 @@ class ChannelIn(BaseModel):
     colour_hex: Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")] | None = None
     grams: Grams | None = None
 
+    # Spaces name no filament: stored as unknown, never as a material that nothing matches.
+    @field_validator("material", "colour_name")
+    @classmethod
+    def blank_is_unknown(cls, value: str | None) -> str | None:
+        return visible_text(value)
+
+
+class FilamentNameIn(ChannelIn):
+    grams: None = None  # the figures are not changed by naming a filament
+
+
+class FilamentNamesIn(BaseModel):
+    channels: Annotated[list[FilamentNameIn], Field(min_length=1, max_length=64)]
+
 
 class ChannelOut(FromAttributes):
     channel: int

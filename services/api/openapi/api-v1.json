@@ -4292,6 +4292,24 @@
         "title": "Done",
         "type": "object"
       },
+      "DoneSeveral": {
+        "description": "One new entry per undone one; sending these puts everything back.",
+        "properties": {
+          "event_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Event Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "event_ids"
+        ],
+        "title": "DoneSeveral",
+        "type": "object"
+      },
       "EntryKind": {
         "enum": [
           "usage",
@@ -4660,6 +4678,77 @@
           "on_hand"
         ],
         "title": "FilamentFacts",
+        "type": "object"
+      },
+      "FilamentNameIn": {
+        "properties": {
+          "channel": {
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Channel",
+            "type": "integer"
+          },
+          "colour_hex": {
+            "anyOf": [
+              {
+                "pattern": "^#[0-9A-Fa-f]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Hex"
+          },
+          "colour_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Name"
+          },
+          "grams": {
+            "title": "Grams",
+            "type": "null"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
+          }
+        },
+        "required": [
+          "channel"
+        ],
+        "title": "FilamentNameIn",
+        "type": "object"
+      },
+      "FilamentNamesIn": {
+        "properties": {
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/FilamentNameIn"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Channels",
+            "type": "array"
+          }
+        },
+        "required": [
+          "channels"
+        ],
+        "title": "FilamentNamesIn",
         "type": "object"
       },
       "FileFacts": {
@@ -15905,6 +15994,26 @@
         "title": "UndoAvailability",
         "type": "string"
       },
+      "UndoSeveral": {
+        "description": "The entries of one action that was made in several tries.",
+        "properties": {
+          "event_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Event Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "event_ids"
+        ],
+        "title": "UndoSeveral",
+        "type": "object"
+      },
       "UndoStateOut": {
         "properties": {
           "availability": {
@@ -21983,6 +22092,72 @@
         ]
       }
     },
+    "/api/v1/imports/plates/{plate_id}/filament-names": {
+      "post": {
+        "description": "\"Set colour\" and \"Set material\": only the names change, the figures stay whose they are.",
+        "operationId": "imports_set_filament_names",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plate_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plate Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilamentNamesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Set Filament Names",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
     "/api/v1/imports/progress": {
       "get": {
         "description": "How far the files of the watched folder are that are being added. Null when none are.",
@@ -27379,6 +27554,62 @@
           }
         },
         "summary": "Merge Tags",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/library/undo": {
+      "post": {
+        "description": "Undoes every try of one action at once, completely or not at all.",
+        "operationId": "library_undo_several",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoSeveral"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DoneSeveral"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Undo Several",
         "tags": [
           "library"
         ]

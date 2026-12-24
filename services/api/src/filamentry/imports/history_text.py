@@ -229,6 +229,33 @@ def estimate_entered(actor: Actor, model: LinkedItem, change: PlateChange) -> Wo
     )
 
 
+def filament_named(
+    actor: Actor,
+    model: LinkedItem,
+    plate: LinkedItem,
+    materials: Sequence[tuple[str | None, str | None]],
+    colours: Sequence[tuple[str | None, str | None]],
+) -> Words:
+    """No row in D9: the owner named a material or colour that the file doesn't.
+
+    The same name before and after: only the shade of that colour changed.
+    """
+    what = " and ".join(
+        name for name, changes in (("material", materials), ("colour", colours)) if changes
+    )
+    changes = [
+        f"the shade of {new}" if old == new else f"{old or 'unknown'} to {new}"
+        for old, new in [*materials, *colours]
+    ]
+    detail = f"{sentence_case(', '.join(changes))}."
+
+    return Words(
+        sentence=t"Entered the {what} of {plate} of {model}",
+        detail=detail,
+        items=(_own(model, t"{_who(actor)} entered the {what} of {plate}", detail),),
+    )
+
+
 def estimate_confirmed(
     actor: Actor, model: LinkedItem, plate: LinkedItem, detail: Wording
 ) -> Words:

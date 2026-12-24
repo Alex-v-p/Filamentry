@@ -48,6 +48,7 @@ from filamentry.library.files import (
     store_file,
     stored_file_path,
 )
+from filamentry.library.filters import is_chosen
 from filamentry.library.other_names import (
     add_other_name,
     delete_other_name,
@@ -70,7 +71,7 @@ from filamentry.library.prints import (
     record_imported_print,
     record_prints,
 )
-from filamentry.library.ranking import library_counts, ranked_models
+from filamentry.library.ranking import ModelCache, library_counts, ranked_models
 from filamentry.library.recent_searches import (
     clear_recent_searches,
     decline_name,
@@ -119,11 +120,12 @@ from filamentry.library.tag_suggestions import (
 )
 from filamentry.library.tags import add_tag, is_same_tag, remove_tag, set_tag_lock
 from filamentry.library.undo_values import description_value, revision_unused, tag_value
-from filamentry.library.undoing import undo
+from filamentry.library.undoing import undo, undo_several
 from filamentry.library.views import last_good_prints
 
 __all__ = [
     "DecidedSuggestion",
+    "ModelCache",
     "ModelDetails",
     "ModelMatch",
     "SuggestionOutcome",
@@ -159,6 +161,7 @@ __all__ = [
     "find_source",
     "hold_file",
     "is_as_accepted",
+    "is_chosen",
     "is_empty",
     "is_same_tag",
     "last_good_prints",
@@ -223,6 +226,7 @@ __all__ = [
     "suggest_tag",
     "tag_value",
     "undo",
+    "undo_several",
     "update_model",
     "update_part",
     "update_revision",

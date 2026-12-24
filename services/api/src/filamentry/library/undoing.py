@@ -127,6 +127,32 @@ def undo(
     return undone_id
 
 
+def undo_several(
+    session: Session,
+    actor: Actor,
+    event_ids: Sequence[UUID],
+    *,
+    check_archiving: ArchiveCheck | None = None,
+) -> list[UUID]:
+    """Undoes one action that was made in several tries, such as "Try again" after a change of
+    several models. Each entry gets its own undo, so each reads "Undone".
+
+    All or nothing: a refusal of one is raised, and the caller's transaction then keeps nothing.
+    Returns the entries about the undoing; giving those here again puts everything back.
+    """
+    # IDs are in the order of time, and the newest is taken back first.
+    newest_first = sorted(set(event_ids), reverse=True)
+
+    # Everything is locked up front, so two requests never wait for each other in a circle.
+    changes = [change for event_id in newest_first for change in kept(session, event_id)]
+    lock_models(session, model_ids_of(changes))
+    lock_named(session, changes)
+
+    return [
+        undo(session, actor, event_id, check_archiving=check_archiving) for event_id in newest_first
+    ]
+
+
 def _keep_tags_in_list(session: Session, changes: Sequence[RowChange]) -> None:
     """Every tag on a model is in the owner's list of tags, also after an undo.
 

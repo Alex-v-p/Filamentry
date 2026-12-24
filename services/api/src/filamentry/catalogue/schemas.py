@@ -251,3 +251,15 @@ class DeletionOut(BaseModel):
 
 class ModelDeleted(BaseModel):
     id: UUID
+
+
+class UndoSeveral(BaseModel):
+    """The entries of one action that was made in several tries."""
+
+    event_ids: Annotated[list[UUID], Field(min_length=1, max_length=100)]
+
+
+class DoneSeveral(BaseModel):
+    """One new entry per undone one; sending these puts everything back."""
+
+    event_ids: list[UUID]

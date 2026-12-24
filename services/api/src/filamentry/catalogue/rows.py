@@ -70,11 +70,14 @@ def fits(session: Session, view: CatalogueView) -> FitsAnswer:
     models = _model_rows(session, verdicts)
 
     in_order = browser.ranking(view.model_copy(update={"fits_on_hand": SpoolScope.FREE})).model_ids
-    cannot_judge = [
-        one
-        for one in asked
-        if one in verdicts and verdicts[one].state is MaterialState.CANNOT_JUDGE
-    ]
+
+    def section(state: MaterialState) -> list[UUID]:
+        """The search words are judged within each section."""
+        in_state = [one for one in asked if one in verdicts and verdicts[one].state is state]
+
+        return browser.worded(others, in_state)
+
+    cannot_judge = section(MaterialState.CANNOT_JUDGE)
     # Those that a print holds up come first; ``sorted`` keeps the others by last opened.
     cannot_judge = sorted(cannot_judge, key=lambda one: not _waits_for_print(verdicts[one]))
 
@@ -84,13 +87,7 @@ def fits(session: Session, view: CatalogueView) -> FitsAnswer:
     return FitsAnswer(
         fits=rows([one for one in in_order if one in verdicts]),
         cannot_judge=rows(cannot_judge),
-        does_not_fit=rows(
-            [
-                one
-                for one in asked
-                if one in verdicts and verdicts[one].state is MaterialState.DOES_NOT_FIT
-            ]
-        ),
+        does_not_fit=rows(section(MaterialState.DOES_NOT_FIT)),
     )
 
 
@@ -140,6 +137,10 @@ def grams(session: Session, view: CatalogueView) -> GramsAnswer:
         if one not in unknown and (plates := without_material(needs[one], view))
     }
 
+    # The search words are judged within each section.
+    unknown = _worded(browser, view, unknown)
+    no_material = _worded(browser, view, no_material)
+
     builder = _GramRows(browser, view, needs, [*found, *unknown, *no_material])
     matches = builder.rows(found)
 
@@ -151,6 +152,12 @@ def grams(session: Session, view: CatalogueView) -> GramsAnswer:
         no_estimate=builder.rows(unknown),
         material_unknown=builder.rows(no_material),
     )
+
+
+def _worded(
+    browser: Browser, view: CatalogueView, found: Mapping[UUID, list[PlateGrams]]
+) -> dict[UUID, list[PlateGrams]]:
+    return {one: found[one] for one in browser.worded(view, list(found))}
 
 
 def _has_plate_without_figures(needs: ModelNeeds) -> bool:

@@ -56,15 +56,18 @@ def resolve_names(session: Session, query: LibraryQuery) -> LibraryQuery:
 # --- The rules ----------------------------------------------------------------------------------
 
 
-def _is_chosen(value: str | None, chosen: Collection[str]) -> bool:
-    """ "Unknown" is a choice of its own; capitals and accents don't count."""
+def is_chosen(value: str | None, chosen: Collection[str]) -> bool:
+    """Whether the filter's choices have this name; without a choice every name passes.
+
+    "Unknown" is a choice of its own. Capitals, accents and extra spaces don't count.
+    """
     return not chosen or fold(value or UNKNOWN) in {fold(one) for one in chosen}
 
 
 def _has_filament(model: ModelTraits, query: LibraryQuery) -> bool:
     """Material and colour are about the same filament."""
     return any(
-        _is_chosen(one.material, query.materials) and _is_chosen(one.colour_name, query.colours)
+        is_chosen(one.material, query.materials) and is_chosen(one.colour_name, query.colours)
         for one in model.filaments or (Filament(None, None),)
     )
 
@@ -85,7 +88,7 @@ def _was_printed_on(model: ModelTraits, query: LibraryQuery) -> bool:
     if not model.printers:
         return NOT_PRINTED in query.printers
 
-    return any(_is_chosen(printer, query.printers) for printer in model.printers)
+    return any(is_chosen(printer, query.printers) for printer in model.printers)
 
 
 def _was_printed_within(model: ModelTraits, query: LibraryQuery) -> bool:
@@ -182,7 +185,7 @@ FILTERS = (
     Filter(("part_count",), _has_part_count),
     Filter(("tag_ids",), lambda model, query: model.tag_ids.issuperset(query.tag_ids)),
     Filter(("collection_ids", "without_collection"), _is_collected),
-    Filter(("creators",), lambda model, query: _is_chosen(model.creator, query.creators)),
+    Filter(("creators",), lambda model, query: is_chosen(model.creator, query.creators)),
     Filter(
         ("source_kinds",),
         lambda model, query: not query.source_kinds or model.source_kind in query.source_kinds,
