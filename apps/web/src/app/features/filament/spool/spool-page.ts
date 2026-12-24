@@ -149,8 +149,10 @@ export class SpoolPage {
       )
       .subscribe(() => this.spoolData.reload());
 
+    const revisionAtOpening = this.changes.revision();
+
     effect(() => {
-      if (this.changes.revision() > 0) {
+      if (this.changes.revision() > revisionAtOpening) {
         untracked(() => this.spoolData.reload());
       }
     });

@@ -322,6 +322,13 @@ export class CorrectAmountDialog {
       });
     });
 
+    // Refused because another question applies by now: ask the server again.
+    effect(() => {
+      if (this.form.problem()?.code === 'question_changed') {
+        untracked(() => this.preview.reload());
+      }
+    });
+
     // Threw away and added don't ask.
     effect(() => {
       if (!isNewAmount(this.form.values().kind)) {
