@@ -9324,6 +9324,13 @@
             "title": "Name",
             "type": "string"
           },
+          "other_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Other Names",
+            "type": "array"
+          },
           "preview_file_id": {
             "anyOf": [
               {

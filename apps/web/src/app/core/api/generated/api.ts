@@ -6598,6 +6598,8 @@ export interface components {
             };
             /** Name */
             name: string;
+            /** Other Names */
+            other_names?: string[];
             /** Preview File Id */
             preview_file_id: string | null;
             preview_state: components["schemas"]["PreviewState"];
