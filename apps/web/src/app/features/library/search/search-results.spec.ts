@@ -67,6 +67,18 @@ describe('the results of a search', () => {
   const names = (page: HTMLElement) =>
     [...page.querySelectorAll('[data-model-link]')].map((link) => link.textContent?.trim());
 
+  it('offers to save the search once', async () => {
+    const { page, list } = await open('/?q=comb');
+
+    await list([model()], 'all_words');
+
+    const offers = [...page().querySelectorAll('button')].filter(
+      (one) => one.textContent?.trim() === 'Save this search',
+    );
+
+    expect(offers).toHaveLength(1);
+  });
+
   it('tells the server which search led to the opened model', async () => {
     const { page, list, http } = await open('/?q=sleeve');
 

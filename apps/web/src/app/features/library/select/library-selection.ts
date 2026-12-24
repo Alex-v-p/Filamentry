@@ -50,6 +50,14 @@ export class LibrarySelection {
   readonly count = this.selection.count;
 
   constructor() {
+    effect(() => {
+      const gone = this.changes.gone();
+
+      if (gone.length > 0) {
+        untracked(() => this.drop(gone));
+      }
+    });
+
     let previous = '';
 
     // Another search, filter or list ends selecting; "Show 24 more" and sorting don't.

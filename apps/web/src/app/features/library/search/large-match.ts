@@ -3,13 +3,13 @@ import { Component, computed, effect, inject, input, untracked } from '@angular/
 import { RouterLink } from '@angular/router';
 
 import { Clock } from '../../../core/format/clock';
-import { formatGrams } from '../../../core/format/grams';
 import { DISPLAY_TIME_ZONE, parseInstant } from '../../../core/format/instant';
 import { ServerClock } from '../../../core/format/server-clock';
 import { Connection } from '../../../core/shell/connection';
 import { Viewport } from '../../../core/shell/viewport';
 import { Status } from '../../../shared/ui/feedback';
 import { Icon } from '../../../shared/ui/icon/icon';
+import { formatGramsAmount } from '../../../shared/ui/numbers/amounts';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { LibraryFacts } from '../data/library-facts';
 import { libraryLinks } from '../data/library-links';
@@ -19,6 +19,8 @@ import { ModelPreview } from '../tiles/model-preview';
 import { statusLine } from '../tiles/status-line';
 import { MarkedText } from '../tiles/marked-text';
 import { avoidText, lastPrintText, whyItMatches } from './match-rows';
+
+const usedGrams = (grams: string | null) => formatGramsAmount(grams, 'used');
 
 @Component({
   selector: 'app-large-match',
@@ -76,9 +78,7 @@ export class LargeMatch {
 
   protected readonly why = computed(() => whyItMatches(this.model().reasons));
 
-  protected readonly lastPrint = computed(() =>
-    lastPrintText(this.model(), formatDay, formatGrams),
-  );
+  protected readonly lastPrint = computed(() => lastPrintText(this.model(), formatDay, usedGrams));
 
   protected readonly avoid = computed(() => avoidText(this.model()));
 

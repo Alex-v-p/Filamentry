@@ -1,5 +1,5 @@
 import { facts, model, standing } from '../data/library-testing';
-import { FactsOptions, factsLine, platesSentence } from './facts-line';
+import { FactsOptions, factsLine, neededAmount, platesSentence } from './facts-line';
 
 const NOW = Date.parse('2026-01-15T17:16:00Z');
 
@@ -79,6 +79,22 @@ describe('factsLine', () => {
     expect(factsLine(model(), state, options({ context: 'grams' }))).toBe(
       'At least 25.00 g, 1 piece not counted',
     );
+  });
+});
+
+describe('grams from the last print', () => {
+  it('are written as they were, without zeros at the end', () => {
+    const grams = {
+      known_g: '12.700',
+      is_complete: true,
+      pieces_not_counted: 0,
+      source: 'last_print' as const,
+      unknown_plates: [],
+      waste_missing: false,
+    };
+
+    expect(neededAmount(grams)).toBe('12.7 g');
+    expect(neededAmount({ ...grams, source: 'slicer' })).toBe('12.70 g');
   });
 });
 

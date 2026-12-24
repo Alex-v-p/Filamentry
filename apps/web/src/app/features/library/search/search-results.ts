@@ -11,7 +11,6 @@ import { LibraryAddress } from '../data/library-address';
 import { catalogueQuery } from '../data/library-query';
 import { LibraryStore } from '../data/library-store';
 import { ModelTable } from '../list/model-table';
-import { SaveSearch } from '../saved/save-search';
 import { ModelTile } from '../tiles/model-tile';
 import { LargeMatch } from './large-match';
 import { NothingFound } from './nothing-found';
@@ -41,8 +40,6 @@ export class SearchResults {
   protected readonly viewport = inject(Viewport);
 
   private readonly api = inject(ApiClient);
-
-  private readonly saveSearch = inject(SaveSearch);
 
   private readonly openings = inject(SearchOpenings);
 
@@ -140,14 +137,6 @@ export class SearchResults {
 
   protected searchExactly(): void {
     this.exactWords.set(this.text());
-  }
-
-  protected save(event: Event): void {
-    const question = this.address.question();
-
-    if (question) {
-      this.saveSearch.save(question, event.currentTarget as HTMLElement);
-    }
   }
 
   /** A model opened from the results is remembered with the words that led there. */

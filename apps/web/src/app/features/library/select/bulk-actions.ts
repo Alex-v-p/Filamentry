@@ -55,6 +55,9 @@ function withAnswer(earlier: BulkTries | undefined, answer: BulkAnswer): BulkTri
   return { items, eventIds, changed: (earlier?.changed ?? 0) + answer.changed };
 }
 
+/** Refusals that mean the model isn't in the library any more. */
+const GONE_CODES = new Set(['not_found', 'model_archived']);
+
 @Injectable({ providedIn: 'root' })
 export class BulkActions {
   private readonly saves = inject(SaveActions);
@@ -123,6 +126,11 @@ export class BulkActions {
     }
 
     change.changed?.(doneIds);
+    this.changes.markGone(
+      answer.items
+        .filter((item) => GONE_CODES.has(item.problem?.code ?? ''))
+        .map((item) => item.id),
+    );
     this.changes.changed();
 
     const tries = withAnswer(change.earlier, answer);

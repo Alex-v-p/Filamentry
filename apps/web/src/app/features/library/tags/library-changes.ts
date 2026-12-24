@@ -47,6 +47,15 @@ export class LibraryChanges {
   /** Rises with every change, for pages that read their own lists. */
   readonly revision = this.revisionState.asReadonly();
 
+  private readonly goneState = signal<readonly string[]>([]);
+
+  /** Models that a change found archived or deleted meanwhile. */
+  readonly gone = this.goneState.asReadonly();
+
+  markGone(modelIds: readonly string[]): void {
+    this.goneState.set(modelIds);
+  }
+
   createCollection(name: string, idempotencyKey: string): Observable<Change> {
     return this.api.post('/api/v1/library/collections', { body: { name }, idempotencyKey });
   }

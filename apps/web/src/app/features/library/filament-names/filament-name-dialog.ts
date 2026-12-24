@@ -31,6 +31,9 @@ import {
 export interface FilamentNameData {
   plateId: string;
 
+  /** The model, with the plate when it has several: "NAS enclosure, plate 01". */
+  subject: string;
+
   fact: FilamentFact;
 
   reopen: () => void;
@@ -68,6 +71,8 @@ const FINAL_REFUSALS = new Set(['named_by_file', 'no_estimate']);
         [appEditForm]="form"
         [saveUnavailable]="!canSave()"
       >
+        <p class="b [overflow-wrap:anywhere]">{{ data.subject }}</p>
+
         @if (plate.data(); as loaded) {
           @for (filament of filaments(); track filament.channel) {
             <div class="col g8">

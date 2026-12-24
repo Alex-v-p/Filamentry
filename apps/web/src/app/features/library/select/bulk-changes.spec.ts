@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { PendingSaves } from '../../../core/saves/pending-saves';
 import { cleanUpPage, find, openPanes, settle } from '../../../shared/ui/surface/surface-testing';
 import { model } from '../data/library-testing';
+import { LibraryChanges } from '../tags/library-changes';
 import { TagDialog } from '../tags/tag-dialog';
 import {
   answer,
@@ -123,6 +124,17 @@ describe('changing the tags of several models', () => {
     expect(http.expectOne('/api/v1/library/undo').request.body).toEqual({
       event_ids: ['event-1', 'event-2'],
     });
+  });
+
+  it('takes a model that was archived meanwhile out of the selection', async () => {
+    await openAndAdd('workshop');
+    await answer(
+      http,
+      TAGS,
+      bulkAnswer([{ id: 'comb' }, { id: 'hook' }, { id: 'rail', refusal: 'model_archived' }]),
+    );
+
+    expect(TestBed.inject(LibraryChanges).gone()).toEqual(['rail']);
   });
 
   it('sends the same change again from a dialog that was opened after a reload', async () => {

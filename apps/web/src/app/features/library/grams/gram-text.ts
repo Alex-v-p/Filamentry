@@ -15,12 +15,20 @@ export function rowName({ model, plate, plates_total }: GramRow): string {
   return plate && plates_total > 1 ? `${model.name}, plate ${plate.number}` : model.name;
 }
 
+/** Nothing when the plate is only called by its number, which the row's name already says. */
+function ownPlateName({ plate }: GramRow): string {
+  const name = plate?.name ?? '';
+  const isNumberOnly = /^plate\s*0*(\d+)$/i.exec(name)?.[1] === String(Number(plate?.number));
+
+  return isNumberOnly ? '' : name;
+}
+
 /** The second line: what the plate is, and how many more match. */
 export function aboutPlate(row: GramRow): string | null {
   const start =
     row.source === 'last_print'
       ? 'No slicer estimate, so this is what the last print used.'
-      : (row.plate?.name ?? '');
+      : ownPlateName(row);
   const more = row.more_matching_plates;
 
   if (more === 0) {

@@ -1,4 +1,4 @@
-import { GramRow, gramsWords, rowName, spoolWords } from './gram-text';
+import { GramRow, aboutPlate, gramsWords, rowName, spoolWords } from './gram-text';
 
 function row(changes: Partial<GramRow> = {}): GramRow {
   return {
@@ -49,6 +49,12 @@ describe('a row of "Filament needed"', () => {
 
     expect(rowName(row({ plate }))).toBe('Sleeve');
     expect(rowName(row({ plate, plates_total: 12 }))).toBe('Sleeve, plate 01');
+  });
+
+  it('does not repeat a plate that is only called by its number', () => {
+    const plate = { plate_id: 'p', name: 'Plate 1', number: '1' };
+
+    expect(aboutPlate(row({ plate }))).toBeNull();
   });
 
   it('says nothing about the spools for an estimate without a verdict', () => {

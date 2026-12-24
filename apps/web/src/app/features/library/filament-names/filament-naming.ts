@@ -9,12 +9,12 @@ import { FACT_WORDS, FilamentFact } from './filament-name-words';
 export class FilamentNaming {
   private readonly surfaces = inject(Surfaces);
 
-  open(plateId: string, fact: FilamentFact, origin: HTMLElement): void {
+  open(plateId: string, fact: FilamentFact, subject: string, origin: HTMLElement): void {
     this.surfaces.open<FilamentNameDialog, FilamentNameData>(FilamentNameDialog, {
       kind: 'dialog',
       title: FACT_WORDS[fact].title,
       origin,
-      data: { plateId, fact, reopen: () => this.open(plateId, fact, origin) },
+      data: { plateId, fact, subject, reopen: () => this.open(plateId, fact, subject, origin) },
     });
   }
 }

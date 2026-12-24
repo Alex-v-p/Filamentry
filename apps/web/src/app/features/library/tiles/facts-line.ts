@@ -3,7 +3,7 @@
  * that isn't there, and the plate sentence of the large tile.
  */
 import type { components } from '../../../core/api/generated/api';
-import { formatGrams } from '../../../core/format/grams';
+import { formatGramsAmount } from '../../../shared/ui/numbers/amounts';
 import type { FactsState } from '../data/library-facts';
 import type { ModelSummary } from '../data/library-types';
 import { isWholeModel } from './status-line';
@@ -174,13 +174,18 @@ function gramsLine(model: ModelSummary, facts: FactsState): string | null {
     return `${colours}, grams unknown`;
   }
 
-  const amount = formatGrams(grams.known_g);
+  const amount = neededAmount(grams);
 
   if (grams.is_complete) {
     return `${colours}, ${amount}`;
   }
 
   return [`At least ${amount}`, ...missingFromTotal(grams)].join(', ');
+}
+
+/** A total from the last print is a used amount, any other an estimate (D0, "Numbers"). */
+export function neededAmount(grams: NeededGrams): string | null {
+  return formatGramsAmount(grams.known_g, grams.source === 'last_print' ? 'used' : 'exact');
 }
 
 /** What a total leaves out: "plate 2 unknown", "1 piece not counted". */

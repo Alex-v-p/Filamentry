@@ -124,7 +124,12 @@ export class FitRowView {
   protected readonly plateId = computed(() => this.row().verdict.reason?.plate?.plate_id);
 
   protected name(fact: FilamentFact, event: Event): void {
-    this.naming.open(this.plateId()!, fact, event.currentTarget as HTMLElement);
+    const { model, verdict } = this.row();
+    const plate = verdict.reason?.plate;
+    const hasPlates = verdict.plates_total > 1 && plate;
+    const subject = hasPlates ? `${model.name}, plate ${plate.number}` : model.name;
+
+    this.naming.open(this.plateId()!, fact, subject, event.currentTarget as HTMLElement);
   }
 
   protected readonly status = computed(() => {

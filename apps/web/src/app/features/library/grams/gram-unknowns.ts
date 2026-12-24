@@ -12,7 +12,7 @@ import { andList } from '../filters/filter-words';
 import { LibraryAddress } from '../data/library-address';
 import { LibraryStore } from '../data/library-store';
 import { ModelRow } from '../list/model-row';
-import { GramRow, gramsWords } from './gram-text';
+import { GramRow, gramsWords, rowName } from './gram-text';
 import type { GramsAnswer } from './gram-results';
 import { countingRules } from './counting-rules';
 
@@ -43,8 +43,10 @@ export class GramUnknowns {
     return [...matches, ...no_estimate, ...material_unknown].map((row) => row.model.id);
   });
 
-  protected setMaterial(plateId: string, event: Event): void {
-    this.naming.open(plateId, 'material', event.currentTarget as HTMLElement);
+  protected setMaterial(row: GramRow, event: Event): void {
+    const origin = event.currentTarget as HTMLElement;
+
+    this.naming.open(row.plate!.plate_id, 'material', rowName(row), origin);
   }
 
   protected filament(row: GramRow): string {

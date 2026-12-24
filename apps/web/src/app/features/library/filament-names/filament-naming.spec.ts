@@ -26,12 +26,19 @@ describe('naming the filament of a plate', () => {
   afterEach(cleanUpPage);
 
   async function chooseBlack(): Promise<void> {
-    TestBed.inject(FilamentNaming).open('plate-1', 'colour', find('#opener'));
+    TestBed.inject(FilamentNaming).open('plate-1', 'colour', 'Cable comb', find('#opener'));
     await answer(http, PLATE, plate);
     find('[role=radio]:nth-child(2)').click();
     await settle();
     await press('Save');
   }
+
+  it('names the model that it asks about', async () => {
+    TestBed.inject(FilamentNaming).open('plate-1', 'colour', 'Cable comb', find('#opener'));
+    await answer(http, PLATE, plate);
+
+    expect(dialogText()).toContain('Cable comb');
+  });
 
   it('sends the chosen name with its code, and no grams', async () => {
     await chooseBlack();
@@ -42,7 +49,7 @@ describe('naming the filament of a plate', () => {
   });
 
   it('keeps the dialog open while nothing is chosen', async () => {
-    TestBed.inject(FilamentNaming).open('plate-1', 'material', find('#opener'));
+    TestBed.inject(FilamentNaming).open('plate-1', 'material', 'Cable comb', find('#opener'));
     await answer(http, PLATE, { ...plate, channels: [] });
     await press('Save');
 
@@ -85,7 +92,7 @@ describe('naming the filament of a plate', () => {
   });
 
   it('asks before closing with a choice that isn’t saved', async () => {
-    TestBed.inject(FilamentNaming).open('plate-1', 'colour', find('#opener'));
+    TestBed.inject(FilamentNaming).open('plate-1', 'colour', 'Cable comb', find('#opener'));
     await answer(http, PLATE, plate);
     find('[role=radio]:nth-child(2)').click();
     await settle();
@@ -95,7 +102,7 @@ describe('naming the filament of a plate', () => {
   });
 
   it('reads the plate again after it didn’t load', async () => {
-    TestBed.inject(FilamentNaming).open('plate-1', 'colour', find('#opener'));
+    TestBed.inject(FilamentNaming).open('plate-1', 'colour', 'Cable comb', find('#opener'));
     await answer(http, PLATE, refusal('database_busy', 'The database is busy.', 503), 503);
     await press('Try again');
     await answer(http, PLATE, plate);
@@ -113,7 +120,7 @@ describe('naming the filament of a plate', () => {
       grams,
     });
 
-    TestBed.inject(FilamentNaming).open('plate-1', 'colour', find('#opener'));
+    TestBed.inject(FilamentNaming).open('plate-1', 'colour', 'Cable comb', find('#opener'));
     await answer(http, PLATE, {
       ...plate,
       channels: [channel(1, '12.50'), channel(2, '0.00'), channel(3, null)],
@@ -123,7 +130,7 @@ describe('naming the filament of a plate', () => {
   });
 
   it('can’t save a name for a plate without any figure', async () => {
-    TestBed.inject(FilamentNaming).open('plate-1', 'colour', find('#opener'));
+    TestBed.inject(FilamentNaming).open('plate-1', 'colour', 'Cable comb', find('#opener'));
     await answer(http, PLATE, { total_grams: null, channels: [] });
 
     expect(document.querySelectorAll('[role=radiogroup]')).toHaveLength(0);
@@ -131,7 +138,7 @@ describe('naming the filament of a plate', () => {
   });
 
   async function open(fact: 'colour' | 'material' = 'colour'): Promise<void> {
-    TestBed.inject(FilamentNaming).open('plate-1', fact, find('#opener'));
+    TestBed.inject(FilamentNaming).open('plate-1', fact, 'Cable comb', find('#opener'));
     await answer(http, PLATE, plate);
   }
 
@@ -171,7 +178,7 @@ describe('naming the filament of a plate', () => {
     http = await setUpOrganise(fakeSaving().providers);
 
     // The plate hasn't loaded yet.
-    TestBed.inject(FilamentNaming).open('plate-1', 'colour', find('#opener'));
+    TestBed.inject(FilamentNaming).open('plate-1', 'colour', 'Cable comb', find('#opener'));
     await settle();
     await press('Save');
 
