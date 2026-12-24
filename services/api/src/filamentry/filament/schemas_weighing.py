@@ -34,8 +34,10 @@ class WeighRequest(BaseModel):
     """Give ``gross_g`` (the weight on the scale) or ``stated_net_g`` (grams the owner types).
 
     ``corrects_amount``: "The number was wrong". ``seen_question`` is the one the page showed when
-    Save was pressed, and ``seen_attempt_id`` the print it was about. ``for_attempt_id``: opened
-    from the result form of this print, which then isn't asked about.
+    Save was pressed, and ``seen_attempt_id`` the print it was about. ``seen_attempt_ids``: every
+    print in ``WeighPreview.prints`` of the preview that the page showed; an ended print that isn't
+    among them is asked about first. ``for_attempt_id``: opened from the result form of this print,
+    which then isn't asked about.
     """
 
     gross_g: EnteredGrams | None = None
@@ -46,6 +48,7 @@ class WeighRequest(BaseModel):
 
     seen_question: WeighQuestion | None = None
     seen_attempt_id: UUID | None = None
+    seen_attempt_ids: list[UUID] = []
     when: WeighedWhen | None = None
     use_for_print: bool | None = None
     heavier_is_right: bool = False

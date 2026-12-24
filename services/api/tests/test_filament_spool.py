@@ -94,6 +94,16 @@ def test_c15_t17_what_the_last_print_cost(scene: Scene) -> None:
     assert cost is not None and cost.cost is None
 
 
+def test_t17_4_with_one_price_missing_the_cost_is_the_known_part(scene: Scene) -> None:
+    scene.add("Black E", 500, price="20.00")
+    scene.load(3, "Black E", "08:06")
+    label = scene.end(scene.start_print("Two-tone label", 2, 3))
+    scene.confirm(label, {"Black E": "44", "White": "6"})
+
+    cost = spools.attempt_costs(scene.session, [label.id])[label.id]
+    assert (cost.known_cost, cost.complete) == (Decimal("0.88"), False)
+
+
 def test_t7_a_repeated_form_stands_once_in_the_history(scene: Scene) -> None:
     clip = scene.end(scene.start_print("Test clip", 1))
     scene.confirm(clip, {"Black A": "9"})

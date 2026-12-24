@@ -7,7 +7,9 @@ open can never be passed by (D4, "The situation changed while the drawer was ope
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
+from functools import cached_property
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -58,8 +60,10 @@ def save_weighing(
     confirmed in the meantime is no question any more: the weighing is saved alone.
     """
     _check(request)
-    # What the prints say must be right now, and they are locked before the spools.
-    printer.report_open_prints(session)
+    named = [] if request.seen_attempt_id is None else [request.seen_attempt_id]
+    # What the prints say must be right now, and they are locked before the spools. The one that
+    # the owner said "Yes" to can be confirmed by now, so it isn't open any more.
+    printer.report_open_prints(session, also_hold=named)
     spools.lock_for_settlements(
         session, _planned_runs(session), [one.spool_id for one in spools.list_stock(session)]
     )
@@ -123,15 +127,22 @@ class _Weighing:
         self._demo_now = demo_age_clock(session, printer.reported_slots(session))
         self._details: SpoolDetails = spools.get_spool(session, spool_id, demo_now=self._demo_now)
         self._before = self._free()
-        holds = [hold for hold in self._before.holds if hold.print_id != request.for_attempt_id]
         self._running = self._prints(
-            [hold for hold in holds if hold.phase is HoldPhase.RUNNING], is_running=True
+            [
+                hold
+                for hold in self._holds_without_answers()
+                if hold.phase is HoldPhase.RUNNING and hold.print_id != request.for_attempt_id
+            ],
+            is_running=True,
         )
         self._waiting = self._prints(
             [
                 hold
-                for hold in holds
-                if hold.phase is HoldPhase.ENDED and hold.counts and hold.is_certain
+                for hold in self._before.holds
+                if hold.phase is HoldPhase.ENDED
+                and hold.counts
+                and hold.is_certain
+                and hold.print_id != request.for_attempt_id
             ],
             is_running=False,
         )
@@ -144,10 +155,7 @@ class _Weighing:
         if below_by_g is not None:
             return self._answer(WeighQuestion.BELOW_EMPTY, None, None, below_by_g)
 
-        with leaving_nothing(self._session):
-            plain = self._store(OWNER, None, "preview")
-
-        measured_id = self._measured_by(plain.reading)
+        plain, measured_id = self._saved_alone, self._measured_id
         weighed = Weighed(self._before, plain.after, self._running, self._waiting, measured_id)
         question = open_question(weighed, self._request)
 
@@ -171,7 +179,11 @@ class _Weighing:
         in_question: Sequence[PrintInQuestion] = self._running or self._waiting
 
         if measured_id is not None:
-            in_question = [one for one in self._waiting if one.attempt_id == measured_id]
+            # It can be partly confirmed already, with "Don't know yet" for this spool.
+            in_question = self._prints(
+                [hold for hold in self._before.holds if hold.print_id == measured_id],
+                is_running=False,
+            )
 
         return WeighPreview(
             spool=SpoolRefOut.of(self._details.stock),
@@ -234,9 +246,16 @@ class _Weighing:
             return None
 
         if self._request.seen_attempt_id is None:
-            return self._waiting[0].attempt_id if self._waiting else None
+            if self._measured_id is None:
+                # Never the weighing alone without a word: nobody can tell which print was meant.
+                raise ConflictError(
+                    "This weighing doesn't show what a print used.", code="print_not_measured"
+                )
 
-        # Merged into another record since: then there is nothing left to save it with.
+            return self._measured_id
+
+        # Merged into another record since, and that one is confirmed: an open one would have been
+        # asked about by its own ID. So there is nothing left to save the weighing with.
         known = printer.print_answers(self._session, [self._request.seen_attempt_id])
 
         return next(iter(known), None)
@@ -281,8 +300,7 @@ class _Weighing:
             tare_g=request.tare_g,
             when=when,
             during_attempt_id=None if during is None else during.attempt_id,
-            # Its place between the demo prints. The time that is shown stays the real one.
-            place_at=printer.demo_moment(self._session) if self._details.stock.simulated else None,
+            place_at=self._place_at(),
             corrects_amount=request.corrects_amount,
             note=request.note,
         )
@@ -294,14 +312,41 @@ class _Weighing:
             self._spool_id
         ]
 
-    def _measured_by(self, reading: ReadingResult) -> UUID | None:
+    def _holds_without_answers(self) -> Sequence[Hold]:
+        """What holds the spool once it has a newer amount than the last one.
+
+        The answer "After it ended" was about the last weighing only. Until the end is known, the
+        print can go on using the spool, but the last amount hides its hold. The amount that is
+        typed here is never kept, and says nothing by itself.
+        """
+        newer = NewReading(rough_net_g=Decimal(0), place_at=self._place_at())
+
+        with leaving_nothing(self._session):
+            spools.record_reading(self._session, OWNER, self._spool_id, newer)
+            self._session.flush()
+
+            return self._free().holds
+
+    def _place_at(self) -> datetime | None:
+        """Its place between the demo prints. The time that is shown stays the real one."""
+        return printer.demo_moment(self._session) if self._details.stock.simulated else None
+
+    @cached_property
+    def _saved_alone(self) -> _Saved:
+        """What the weighing does without a print."""
+        with leaving_nothing(self._session):
+            return self._store(OWNER, None, "preview")
+
+    @cached_property
+    def _measured_id(self) -> UUID | None:
         """The one print whose use this weighing shows. Not when the form of a print asks."""
         is_asked = self._request.for_attempt_id is None and not self._running
+        suggestion = self._saved_alone.reading.suggestion
 
-        if not is_asked or reading.suggestion is None:
+        if not is_asked or suggestion is None:
             return None
 
-        return reading.suggestion.prints[0].attempt_id
+        return suggestion.prints[0].attempt_id
 
     def _measures(self, attempt_id: UUID) -> MeasuredOut:
         found = spools.measured_by_weighing(self._session, attempt_id).get(self._spool_id)

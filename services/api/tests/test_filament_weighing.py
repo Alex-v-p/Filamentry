@@ -192,6 +192,46 @@ def test_what_each_answer_does(
     assert (saved.not_counted is not None) is (answer is WeighedWhen.NOT_SURE)
 
 
+@pytest.mark.parametrize(
+    ("again", "is_at_most", "new_plates_g"),
+    [(WeighedWhen.AFTER_END, False, 13), (WeighedWhen.AFTER_START, True, 0)],
+)
+def test_after_it_ended_is_asked_again_at_the_next_weighing(
+    scene: Scene, again: WeighedWhen, is_at_most: bool, new_plates_g: int
+) -> None:
+    """Nobody knows the end yet, and the answer was about the first weighing only."""
+    label = scene.start_print("Two-tone label", 1, 2)
+    save(scene, "Black A", 388, when=WeighedWhen.AFTER_END, seen_attempt_id=label.id)
+
+    preview = ask(scene, "Black A", 387)
+    assert preview.question is RUNNING
+    [asked] = preview.prints
+    assert (asked.attempt_id, asked.is_certain, asked.can_have_ended) == (label.id, True, True)
+    assert changed(scene, "Black A", 387) is RUNNING
+    assert scene.free("Black A").new_plates_g == 14
+
+    after = save(scene, "Black A", 387, when=again, seen_attempt_id=label.id).after
+    assert after.net_g == 187 and after.is_upper_bound is is_at_most
+    assert after.new_plates_g == new_plates_g
+
+
+def test_after_it_ended_is_asked_again_for_a_spool_that_may_be_in_use(scene: Scene) -> None:
+    clip = scene.start_print("Test clip", 4)
+    save(scene, "Black B", 356, when=WeighedWhen.AFTER_END, seen_attempt_id=clip.id)
+
+    preview = ask(scene, "Black B", 355)
+    assert preview.question is RUNNING
+    assert [(one.attempt_id, one.is_certain) for one in preview.prints] == [(clip.id, False)]
+
+
+def test_after_it_ended_is_not_asked_again_once_the_print_has_ended(scene: Scene) -> None:
+    label = scene.start_print("Two-tone label", 1, 2)
+    save(scene, "Black A", 388, when=WeighedWhen.AFTER_END, seen_attempt_id=label.id)
+    scene.end(label)
+
+    assert ask(scene, "Black A", 387).question is None
+
+
 def test_after_it_ended_is_no_answer_while_the_printer_says_it_prints(scene: Scene) -> None:
     label = scene.start_print("Two-tone label", 1, 2)
     scene.report_status(PrinterStatus.PRINTING)
@@ -268,6 +308,37 @@ def test_t7_confirming_the_same_print_again_changes_nothing(
     assert [line["grams"] for line in plate_06.usage_lines] == [line["grams"] for line in lines]
 
 
+@pytest.mark.parametrize("names_the_print", [True, False])
+def test_yes_completes_a_print_of_which_only_this_spool_was_open(
+    scene: Scene, names_the_print: bool
+) -> None:
+    label = scene.end(scene.start_print("Two-tone label", 1, 2))
+    scene.confirm(label, {"Black A": "9", "White": None})
+
+    preview = ask(scene, "White", 780)
+    assert (preview.question, preview.used_g) == (MEASURED, Decimal(6))
+    assert [(one.attempt_id, one.name) for one in preview.prints] == [(label.id, "Two-tone label")]
+
+    named = {"seen_attempt_id": label.id} if names_the_print else {}
+    saved = save(scene, "White", 780, seen_question=MEASURED, use_for_print=True, **named)
+    assert saved.saved_with is not None
+    assert (saved.saved_with.used_g, saved.saved_with.is_complete) == (Decimal(6), True)
+    assert sorted(str(line["grams"]) for line in label.usage_lines) == ["6", "9"]
+
+
+def test_yes_never_saves_the_weighing_alone_when_nobody_knows_which_print(
+    scene: Scene, plate_06: Attempt
+) -> None:
+    scene.confirm(plate_06, {"Black B": "40"})
+    before = weighings(scene)
+
+    with pytest.raises(ConflictError) as refused, scene.session.begin_nested():
+        save(scene, "Black B", 315, seen_question=MEASURED, use_for_print=True)
+
+    assert refused.value.code == "print_not_measured"
+    assert weighings(scene) == before
+
+
 def test_c7_no_and_the_grams_later_leave_the_amount(scene: Scene, plate_06: Attempt) -> None:
     save(scene, "Black B", 315, seen_question=MEASURED, use_for_print=False)
     assert not plate_06.usage_confirmed
@@ -286,7 +357,11 @@ def test_c23_after_a_rough_amount_the_difference_belongs_to_no_print(scene: Scen
     assert preview.before.certainty is AmountCertainty.ROUGH
     assert changed(scene, "Black E", 500, tare_g=200) is UNCONFIRMED
 
-    saved = save(scene, "Black E", 500, tare_g=200, seen_question=UNCONFIRMED)
+    # The page has to say which prints it named.
+    assert changed(scene, "Black E", 500, tare_g=200, seen_question=UNCONFIRMED) is UNCONFIRMED
+
+    seen = {"seen_question": UNCONFIRMED, "seen_attempt_ids": [hook.id]}
+    saved = save(scene, "Black E", 500, tare_g=200, **seen)
     assert (saved.after.net_g, saved.saved_with) == (Decimal(300), None)
     assert not hook.usage_confirmed
 
@@ -331,6 +406,20 @@ def test_a_print_that_started_meanwhile_is_asked_about_and_nothing_is_saved(scen
 
     assert changed(scene, "Black A", 388) is RUNNING
     assert weighings(scene) == before
+
+
+def test_an_ended_print_that_the_page_did_not_show_comes_before_a_later_question(
+    scene: Scene,
+) -> None:
+    scene.load(1, "Black B", "08:06")
+    assert ask(scene, "Black B", 559).question is HEAVIER
+    clip = scene.end(scene.start_print("Clip", 1))
+
+    answers = {"seen_question": HEAVIER, "heavier_is_right": True}
+    assert changed(scene, "Black B", 559, **answers) is UNCONFIRMED
+
+    save(scene, "Black B", 559, **answers, seen_attempt_ids=[clip.id])
+    assert net(scene, "Black B") == 358
 
 
 def test_a_print_that_ended_meanwhile_gets_the_question_of_an_ended_one(scene: Scene) -> None:

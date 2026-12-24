@@ -83,8 +83,11 @@ def _is_answered(question: WeighQuestion, weighed: Weighed, request: WeighReques
             return request.use_for_print is not None and _is_about(request, weighed.measured_id)
         case WeighQuestion.UNCONFIRMED_PRINTS:
             seen = request.seen_question
+            was_reached = seen is not None and _ORDER.index(seen) >= _ORDER.index(question)
+            waiting_ids = {one.attempt_id for one in weighed.waiting}
 
-            return seen is not None and _ORDER.index(seen) >= _ORDER.index(question)
+            # A later question passes this one only for the prints that the page showed.
+            return was_reached and waiting_ids <= set(request.seen_attempt_ids)
         case WeighQuestion.HEAVIER:
             return request.heavier_is_right
         case _:
