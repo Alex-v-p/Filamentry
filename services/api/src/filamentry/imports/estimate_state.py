@@ -34,7 +34,7 @@ def judge_estimates(session: Session, estimates: Sequence[Estimate]) -> dict[UUI
     has_shape = _shape_per_slice(session, [one.slice_id for one in estimates if one.slice_id])
 
     return {
-        one.id: _judge(one, has_shape=one.slice_id is None or has_shape.get(one.slice_id, True))
+        one.id: _judge(one, has_shape=one.slice_id is None or has_shape.get(one.slice_id, False))
         for one in estimates
     }
 
@@ -82,7 +82,8 @@ def _judge(estimate: Estimate, *, has_shape: bool) -> JudgedEstimate:
 
 
 def _shape_per_slice(session: Session, slice_ids: Sequence[UUID]) -> Mapping[UUID, bool]:
-    """Whether the sliced file holds a shape. A slice whose import is gone is left out."""
+    """Whether the sliced file holds a shape. A slice whose file can't be checked is left out,
+    and then nobody can say that its estimate fits."""
     rows = session.execute(
         select(Slice.id, ImportRecord.found["geometry"]["triangle_count"].as_string())
         .join(ImportRecord, ImportRecord.model_file_id == Slice.model_file_id)
