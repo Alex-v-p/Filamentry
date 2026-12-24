@@ -49,7 +49,10 @@ class FilamentNeed:
 
 @dataclass(frozen=True)
 class PlateNeed:
-    """One plate of a model, printed once. ``filaments`` leaves out those with a known 0 g."""
+    """One plate of a model. ``filaments`` leaves out those with a known 0 g.
+
+    Its figures are those of one print of it.
+    """
 
     # None: the grams of the last print, of which no plate is known.
     plate: PlateRef | None
@@ -62,6 +65,8 @@ class PlateNeed:
     estimate_state: EstimateState | None  # None: there is no estimate
     # Two or more colours from a plain .gcode: colour-change waste is probably not in the grams.
     waste_missing: bool = False
+    # How often it is printed for one model: three times when it holds one piece of a set of 3.
+    times: int = 1
 
     @property
     def has_any_grams(self) -> bool:
@@ -86,7 +91,7 @@ class ModelNeeds:
     is_demo: bool
     has_file: bool
     plates: tuple[PlateNeed, ...]
-    # Needed parts that are certainly on none of these plates.
+    # Needed parts that are on none of these plates, or with too few pieces.
     parts_without_plate: int = 0
 
     @property
@@ -97,10 +102,10 @@ class ModelNeeds:
         return needed or self.plates
 
     def only(self, plate: PlateNeed) -> ModelNeeds:
-        """The same question about one plate, or about one filament of it."""
-        return replace(
-            self, plates=(replace(plate, is_optional=False),), parts_without_plate=0, has_file=True
-        )
+        """The same question about one print of one plate, or about one filament of it."""
+        asked = replace(plate, is_optional=False, times=1)
+
+        return replace(self, plates=(asked,), parts_without_plate=0, has_file=True)
 
 
 # --- "Fits filament on hand" ----------------------------------------------------------------------
@@ -161,7 +166,8 @@ class CannotJudge:
     spool: SpoolRef | None = None
     # There is no other spool of this material and colour.
     is_only_spool: bool = False
-    slot: SlotRef | None = None  # the lowest unknown one
+    # The lowest unknown one. Of the kind ``unknown`` when the printer never said which it has.
+    slot: SlotRef | None = None
     print: PrintRef | None = None
 
 
@@ -195,6 +201,7 @@ class MaterialVerdict:
 
     model_id: UUID
     state: MaterialState
+    # A plate that is printed three times for one model counts as three.
     plates_total: int
     # How many plates fit together, optional ones too, with every spool and not only the loaded
     # ones. None: it can't be told for one of them.

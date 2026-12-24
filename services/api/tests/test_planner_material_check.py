@@ -260,6 +260,69 @@ def test_one_unknown_slot_cannot_hold_two_spools() -> None:
     assert (reason.code, reason.slot) == (CannotJudgeCode.SLOT_UNKNOWN, SLOT_4)
 
 
+BLUE_PLATE = plate("1", ("PETG", "Blue", "10"))
+RED_PLATE = plate("2", ("PETG", "Red", "10"))
+
+
+@pytest.mark.parametrize(
+    ("plates", "code", "colour"),
+    [
+        # Blue was weighed, so what is unknown about it is the slot, and the print that uses it.
+        ((BLUE_PLATE, RED_PLATE), CannotJudgeCode.SLOT_UNKNOWN, "Blue"),
+        ((RED_PLATE, BLUE_PLATE), CannotJudgeCode.NEVER_WEIGHED, "Red"),
+    ],
+)
+def test_the_reason_is_about_the_filament_of_the_plate_that_fails(
+    plates: tuple[PlateNeed, ...], code: CannotJudgeCode, colour: str
+) -> None:
+    """Any two of the three unknowns are enough here, and none of them is by itself."""
+    on_hand = OnHand(
+        (
+            spool("Red A", None, is_loaded=True),
+            spool("Blue A", "100", used_by=LABEL, is_loaded=True),
+            spool("Red B", "100"),
+            spool("Blue B", "100"),
+        ),
+        unknown_slots=(SLOT_4,),
+        loaded_only=True,
+    )
+
+    reason = ask(model(*plates), on_hand).reason
+
+    assert reason is not None
+    assert (reason.code, reason.colour_name) == (code, colour)
+
+
+def test_a_reason_about_another_plate_than_the_one_that_fails_first() -> None:
+    """The one unknown slot can help Red or Blue. Only weighing Red A solves both."""
+    on_hand = OnHand(
+        (spool("Red A", None, is_loaded=True), spool("Red B", "100"), spool("Blue B", "100")),
+        unknown_slots=(SLOT_4,),
+        loaded_only=True,
+    )
+
+    for plates in ((RED_PLATE, BLUE_PLATE), (BLUE_PLATE, RED_PLATE)):
+        reason = ask(model(*plates), on_hand).reason
+
+        assert reason is not None and reason.spool is not None
+        assert (reason.code, reason.spool.label) == (CannotJudgeCode.NEVER_WEIGHED, "Red A")
+
+
+def test_slots_that_the_printer_never_reported_can_hold_every_spool() -> None:
+    two_colours = model(plate("1", ("PLA", "Orange", "18"), black("100")))
+    unreported = OnHand(SPOOLS, loaded_only=True, has_unreported_slots=True)
+
+    reason = ask(two_colours, unreported).reason
+
+    assert reason is not None
+    assert (reason.code, reason.slot) == (
+        CannotJudgeCode.SLOT_UNKNOWN,
+        SlotRef(SlotKind.UNKNOWN, None),
+    )
+    # No slot can hold a spool that doesn't exist.
+    assert ask(HUB, unreported).state is DOES_NOT_FIT
+
+
 # --- Each spool is judged on its own ------------------------------------------------------------
 
 
@@ -402,6 +465,40 @@ def test_the_number_of_plates_counts_every_spool_also_with_only_the_loaded_ones(
     verdict = ask(ENCLOSURE, not_loaded)
 
     assert (verdict.state, verdict.plates_fitting) == (DOES_NOT_FIT, 11)
+
+
+def test_a_plate_of_two_colours_never_hides_two_plates_that_fit_together() -> None:
+    """The lightest plate takes from both spools, and then neither of the others fits."""
+    needs = model(
+        plate("1", black("8"), white("8")), plate("2", black("20")), plate("3", white("20"))
+    )
+
+    # 12 g and 25 g with their spare.
+    assert ask(needs, free(Black="25", White="25")).plates_fitting == 2
+    assert ask(needs, free(Black="37", White="37")).plates_fitting == 3
+    assert ask(needs, free(Black="12", White="12")).plates_fitting == 1
+
+
+def test_a_plate_that_is_needed_three_times_takes_its_grams_three_times() -> None:
+    # 10 g is 14 g with its spare.
+    set_of_3 = model(replace(plate("1", black("10")), times=3))
+
+    assert ask(set_of_3, free(Black="42")).state is FITS
+
+    verdict = ask(set_of_3, free(Black="41"))
+    assert verdict.state is DOES_NOT_FIT
+    assert (verdict.plates_fitting, verdict.plates_total) == (2, 3)
+    assert verdict.shortfall is not None and verdict.shortfall.short_g == 1
+
+    # Three prints of one plate still lack one estimate.
+    unknown = ask(model(replace(plate("1"), times=3))).reason
+    assert unknown is not None and unknown.plates == 1
+
+
+def test_a_model_of_very_many_prints_is_not_worked_out() -> None:
+    reason = ask(model(replace(plate("1", black("1")), times=10**9))).reason
+
+    assert reason is not None and reason.code is CannotJudgeCode.CHECK_RAN_OUT
 
 
 # --- What the file doesn't say ------------------------------------------------------------------

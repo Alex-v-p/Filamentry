@@ -3,14 +3,19 @@
 from collections.abc import Collection
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import ChannelRequirement, PlateRequirement
 from filamentry.library import service as library
 from filamentry.library.contracts import RevisionRef
+from filamentry.printer.contracts import AttemptState
 from filamentry.printer.models import Attempt, AttemptContentRow
+
+# Every change of what a running print holds shares this lock. Who needs to know that nothing of a
+# model is printing takes it alone.
+_RUNNING_CONTENTS_LOCK = 7_302_061
 
 
 def contents_of(session: Session, attempt_id: UUID) -> list[AttemptContentRow]:
@@ -21,6 +26,14 @@ def contents_of(session: Session, attempt_id: UUID) -> list[AttemptContentRow]:
             .order_by(AttemptContentRow.revision_id)
         )
     )
+
+
+def hold_running_contents(session: Session) -> None:
+    """Until this transaction ends, no running print gets other contents or another plate.
+
+    Lock the models first: a merge of two prints does that too before it comes here.
+    """
+    session.execute(select(func.pg_advisory_xact_lock(_RUNNING_CONTENTS_LOCK)))
 
 
 def replace_contents(
@@ -35,6 +48,9 @@ def replace_contents(
 
     ``keep_results`` keeps what the owner said about a part, as far as it still fits.
     """
+    if attempt.state == AttemptState.RUNNING:
+        session.execute(select(func.pg_advisory_xact_lock_shared(_RUNNING_CONTENTS_LOCK)))
+
     previous = {row.revision_id: row for row in contents_of(session, attempt.id)}
     names = library.revision_refs(session, list(copies)) if copies else {}
     rows = []

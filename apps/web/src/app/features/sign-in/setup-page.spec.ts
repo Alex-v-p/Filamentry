@@ -8,7 +8,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { sessionInterceptor } from '../../core/api/interceptors';
 import { loadSession, requireSignedOut } from '../../core/auth/guards';
 import { SessionInfo, SessionState, SessionStore } from '../../core/auth/session-store';
-import { focusPageTitle } from '../../core/shell/page-title-focus';
+import { NavigationMemory } from '../../core/shell/navigation-memory';
 import { Toasts } from '../../shared/ui/toast';
 import { SetupPage } from './setup-page';
 
@@ -30,7 +30,11 @@ function sessionInfo(state: SessionState): SessionInfo {
   };
 }
 
-async function openSetup(state: SessionState = 'setup_required', overrides = {}) {
+async function openSetup(
+  state: SessionState = 'setup_required',
+  overrides = {},
+  beforeOpening: (harness: RouterTestingHarness) => Promise<void> = async () => {},
+) {
   TestBed.configureTestingModule({
     providers: [
       provideHttpClient(withInterceptors([sessionInterceptor])),
@@ -52,6 +56,8 @@ async function openSetup(state: SessionState = 'setup_required', overrides = {})
     );
     await harness.fixture.whenStable();
   };
+
+  await beforeOpening(harness);
 
   const opening = harness.navigateByUrl('/setup');
 
@@ -178,13 +184,16 @@ describe('setup page', () => {
     expect(new Set(keys).size).toBe(2);
   });
 
-  it('keeps the focus, without a mistake, when the app moves it to the title', async () => {
-    const { inputs, harness } = await openSetup();
+  it('keeps the focus, without a mistake, when the owner comes from another page', async () => {
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    // As after a reset: the app is already running, and remembers where the focus goes.
+    const { inputs, harness } = await openSetup('setup_required', {}, async (running) => {
+      await running.navigateByUrl('/');
+      TestBed.inject(NavigationMemory).start();
+    });
 
-    await vi.waitFor(() => expect(document.activeElement).toBe(inputs()[0]));
-
-    // What happens after every navigation inside the app, such as to setup after a reset.
-    focusPageTitle(document);
+    // The title would get the focus a moment after the navigation.
+    await new Promise((resolve) => setTimeout(resolve, 20));
     await harness.fixture.whenStable();
 
     expect(document.activeElement).toBe(inputs()[0]);

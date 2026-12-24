@@ -109,8 +109,9 @@ def without_material(needs: ModelNeeds, view: SavedFilters) -> list[PlateGrams]:
 
 
 def total_needed(needs: ModelNeeds) -> NeededTotal:
+    """For one model, so a plate that it takes three times counts three times."""
     plates = needs.needed_plates
-    known = [plate.total_g for plate in plates if plate.total_g is not None]
+    known = [plate.total_g * plate.times for plate in plates if plate.total_g is not None]
     unknown = [plate for plate in plates if plate.total_g is None]
 
     return NeededTotal(

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from filamentry.core.errors import InvalidInputError
+from filamentry.core.text import visible_text
 
 # "25mm" and "25 mm" are the same thing.
 _UNITS = "mm|cm|kg|g|m"
@@ -75,10 +76,10 @@ def search_terms(query: str) -> list[str]:
 
 
 def clean_label(value: str, what: str) -> str:
-    """A name or tag on one line, as typed."""
+    """A name or tag on one line, as typed. It has to show something."""
     label = " ".join(value.split())
 
-    if not label:
+    if visible_text(label) is None:
         raise InvalidInputError(f"{what} cannot be empty.")
 
     return label

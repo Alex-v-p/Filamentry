@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event, func, select
+from sqlalchemy import event, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
@@ -208,6 +208,20 @@ def test_the_file_decides_whether_its_estimate_counts(
 
     assert (read.estimate_state, read.waste_missing) == (state, waste_missing)
     assert imports.estimate_states(session, [read.plate_id]) == {read.plate_id: state}
+
+
+@pytest.mark.postgres
+def test_an_estimate_of_which_the_file_cannot_be_checked_does_not_count(
+    importer: Importer, session: Session
+) -> None:
+    found = project(plate("1", grams="20", has_slice=True))
+    model_id = importer.one("sliced.3mf", b"content", found).model_id
+    [read] = facts_of(session, model_id).plates
+    session.execute(update(ImportRecord).values(found=None))
+
+    assert imports.estimate_states(session, [read.plate_id]) == {
+        read.plate_id: EstimateState.NOT_CONFIRMED
+    }
 
 
 @pytest.mark.postgres

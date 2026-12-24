@@ -9,12 +9,15 @@ import { focusPageTitle } from './page-title-focus';
 /** Our key in the history entry's state; the router keeps it when it returns to the entry. */
 const STEP_KEY = 'filamentryStep';
 
+/** What a page may put the focus in when it starts, instead of leaving it for the title. */
+const FIELDS = 'input, textarea, select, [contenteditable]';
+
 /** How long a restored page may take to grow back to its old height. */
 const RESTORE_PATIENCE_MS = 5_000;
 
 /**
  * Keeps the scroll place and the focused item per history step, and puts the focus on the title
- * of a newly opened page. A change of only the address parameters (filters, sorting) moves
+ * of a newly opened page, unless that page starts in a field. A change of only the address parameters (filters, sorting) moves
  * neither.
  */
 @Injectable({ providedIn: 'root' })
@@ -36,6 +39,9 @@ export class NavigationMemory {
 
   /** The key of the step that Back or Forward is going to. */
   private returningTo: string | null = null;
+
+  /** What had the focus when the navigation began, so it belongs to the page before. */
+  private focusedBefore: Element | null = null;
 
   private stopRestoring: () => void = () => {};
 
@@ -81,6 +87,7 @@ export class NavigationMemory {
     if (event instanceof NavigationStart) {
       this.remember();
       this.stopRestoring();
+      this.focusedBefore = this.document.activeElement;
       this.returningTo =
         event.navigationTrigger === 'popstate' ? stepOf(event.restoredState) : null;
     }
@@ -103,7 +110,7 @@ export class NavigationMemory {
     } else if (isNewPage) {
       this.document.defaultView!.scrollTo(0, 0);
       // After the new page has been drawn.
-      setTimeout(() => focusPageTitle(this.document));
+      setTimeout(() => this.focusTitle());
     }
   }
 
@@ -165,7 +172,7 @@ export class NavigationMemory {
     // The item did not come back, for example because it was archived.
     const giveUp = setTimeout(() => {
       if (isFocusDue) {
-        focusPageTitle(this.document, { preventScroll: true });
+        this.focusTitle({ preventScroll: true });
       }
 
       this.stopRestoring();
@@ -190,7 +197,7 @@ export class NavigationMemory {
   private focusItem(place: Place): boolean {
     if (!place.item) {
       // Nothing to come back to: the title, as for a newly opened page.
-      focusPageTitle(this.document, { preventScroll: true });
+      this.focusTitle({ preventScroll: true });
 
       return true;
     }
@@ -200,6 +207,17 @@ export class NavigationMemory {
     item?.focus({ preventScroll: true });
 
     return item !== null;
+  }
+
+  /** Not when the new page has already put the focus in one of its fields. */
+  private focusTitle(options?: FocusOptions): void {
+    const focused = this.document.activeElement;
+    // A field that stays across pages, such as the search in the header, is not the new page's.
+    const isInNewField = focused !== this.focusedBefore && !!focused?.matches(FIELDS);
+
+    if (!isInNewField) {
+      focusPageTitle(this.document, options);
+    }
   }
 }
 

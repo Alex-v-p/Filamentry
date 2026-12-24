@@ -25,7 +25,8 @@ def log_setup_code_at_start() -> None:
         # The API still has to start; reading the session makes the code then.
         logger.warning(
             "The database didn't answer at start. The setup code, if one is needed, is printed "
-            "when the setup page is opened."
+            "when the setup page is opened. If none appears, run python -m filamentry.auth.reset "
+            "in the API container: it prints a new one."
         )
         return
 

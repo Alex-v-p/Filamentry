@@ -55,3 +55,16 @@ First version in progress. No finished screens yet; the parts below work through
 - When the answer to a first setup or a new password gets lost, the API can look up whether it was saved, also before anybody is signed in. The API now tells a first password from one after a reset, and where to find the code.
 - A new password says how many other devices it signed out, and the history counts wrong passwords in one entry per series.
 - With `FILAMENTRY_HTTPS_ADDRESS` set, the server tells a page opened over http where the app can be opened safely.
+- The setup code is in the server log as soon as Filamentry starts for the first time, and the server itself no longer gets a warning about an unprotected sign-in.
+- Sign-in and setup keep the focus in their first field, with no "Fill in the setup code" before anything is typed and no spell check on the code. A slow start says that it is loading.
+- After a password reset the first "Sign in" goes to setup, and signing out yourself leads to the plain sign-in address.
+- "Sign in again" comes with the app's first page, so it also opens when no more files of the app can be loaded.
+- The setup guide has no stray spaces, and names of settings break between words.
+- A name that shows nothing is refused, and so is a plate that would use 0 g of filament.
+- When reading a file fails and a later try works, the file is where it would have been without the failure: in its version, or with the model when it holds several parts.
+- A note or a typed duration leaves the alert of a failed print new, a demo alert closes by the clock of the demo, and muting until a print ends is refused when that end can't be known.
+- When Filamentry was off during a printer outage, that time is left out of the outage's duration and named.
+- Files that were taken in before the watched folder stopped looking are still reported, once.
+- On a phone, one-line fields have large enough text to type in without the page zooming, and switches, tags and the filter cross are easier to tap.
+- Signing out also removes messages on screen and the hidden text for screen readers.
+- A printer that you remove from the settings no longer leaves its alerts and its running print open. The end of a print that was seen is kept, and only the worker gets the printer's address, access code and serial number.

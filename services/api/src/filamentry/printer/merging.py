@@ -270,12 +270,12 @@ def merge(
     if reported or survivor.reported_to_library:
         facts.report(session, survivor)
 
-        # Once the owner said how it ended, the alerts of both records are answered.
-        if survivor.state != AttemptState.RUNNING and _says_how_it_went(session, survivor):
-            changed_alerts = (
-                *alerting.print_result_noted(session, actor, survivor),
-                *alerting.print_result_noted(session, actor, absorbed),
-            )
+    # Once the owner said how it ended, the alerts of both records are answered.
+    if survivor.state != AttemptState.RUNNING and _says_how_it_went(session, survivor):
+        changed_alerts = (
+            *alerting.print_result_noted(session, actor, survivor),
+            *alerting.print_result_noted(session, actor, absorbed),
+        )
 
     _record_merged(session, actor, survivor, absorbed, before, changed_alerts)
 

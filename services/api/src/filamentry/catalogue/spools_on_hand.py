@@ -31,6 +31,7 @@ def loaded_spools(session: Session) -> LoadedSpools:
         source=source.kind,
         has_printer=has_printer,
         slots=[_slot(place, stock) for place in places.slots],
+        slots_known=not source.has_unreported_slots,
         holder=_slot(places.holder, stock),
         can_be_chosen=has_printer or places.holder.content is SlotContent.SPOOL,
     )

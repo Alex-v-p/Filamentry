@@ -195,6 +195,18 @@ def test_c47_the_slots_in_their_order_with_what_is_unknown(
     assert answer["can_be_chosen"]
 
 
+def test_slots_that_were_never_reported_are_said_to_be_unknown(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = SourceState(SourceKind.OWN, uuid4(), NOW, has_unreported_slots=True)
+    monkeypatch.setattr(printer, "source_state", lambda session: source)
+
+    answer = client.get(f"{URL}/slots").json()
+
+    assert (answer["slots"], answer["slots_known"]) == ([], False)
+    assert answer["can_be_chosen"]
+
+
 def test_c48_without_a_printer_only_a_spool_on_the_holder_can_be_chosen(
     client: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

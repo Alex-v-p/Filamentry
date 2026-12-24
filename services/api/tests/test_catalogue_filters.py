@@ -16,6 +16,7 @@ from filamentry.catalogue import service as catalogue
 from filamentry.catalogue.address import CataloguePage, CatalogueView
 from filamentry.catalogue.schemas import FitRow, GramRow
 from filamentry.core.signals import Provenance
+from filamentry.imports.contracts import PlateContent
 from filamentry.imports.models import Estimate
 from filamentry.library import service as library
 from filamentry.library.contracts import Choice, LibraryQuery, PartKind, Ranking
@@ -26,11 +27,15 @@ from filamentry.planner.contracts import (
     FilamentNeed,
     GramsSource,
     MaterialState,
+    MaterialVerdict,
     ModelNeeds,
     PlateNeed,
 )
+from filamentry.planner.engine.meter import Meter
+from filamentry.planner.material_check import OnHand, judge
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import SourceKind, SourceState
+from filamentry.spools import service as spools
 from tests.test_catalogue_support import BLACK, WHITE, MadeLibrary, MadeModel, made_library
 from tests.test_spools_support import add_spool
 
@@ -322,6 +327,64 @@ def test_c46_models_without_an_answer_in_time_leave_the_others_theirs(
     assert codes["Four-bay gauge"].code is CannotJudgeCode.NO_ESTIMATE
 
 
+class SlowChecks:
+    """A clock that only moves when a model is checked, by 4 s each time."""
+
+    SECONDS_PER_MODEL = 4.0
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+        self.shelves = 0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def judge(self, needs: ModelNeeds, on_hand: OnHand, meter: Meter) -> MaterialVerdict:
+        self.now += self.SECONDS_PER_MODEL
+
+        return judge(needs, on_hand, Meter(10**7))
+
+
+@pytest.mark.parametrize("question", ["grams", "contents", "choices", "fits"])
+def test_c46_all_checks_of_one_request_share_one_time_limit(
+    demo: MadeLibrary, session: Session, monkeypatch: pytest.MonkeyPatch, question: str
+) -> None:
+    slow = SlowChecks()
+    read_stock = spools.list_stock
+
+    def count_reads(session: Session, *ids: Any) -> Any:
+        slow.shelves += 1
+
+        return read_stock(session, *ids)
+
+    monkeypatch.setattr(planner, "time", slow)
+    monkeypatch.setattr(planner, "judge", slow.judge)
+    monkeypatch.setattr(spools, "list_stock", count_reads)
+    add_spool(session, "Black B", 158)
+    view = CatalogueView(max_grams=Decimal(300), fits_on_hand=SpoolScope.FREE)
+
+    for colour in ("Black", "White"):
+        for loaded_only in (False, True):
+            search = SavedFilters(
+                colours=(colour,), fits_on_hand=SpoolScope.FREE, loaded_only=loaded_only
+            )
+            library.create_saved_search(session, OWNER, f"{colour} {loaded_only}", search)
+
+    ask: dict[str, Callable[[], object]] = {
+        "grams": lambda: catalogue.grams(session, view),
+        "contents": lambda: catalogue.contents(session),
+        "choices": lambda: catalogue.choices(session, view),
+        "fits": lambda: catalogue.fits(session, view),
+    }
+    began = slow.now
+    ask[question]()
+
+    # The model that is being checked when the time is up is still finished.
+    assert 0 < slow.now - began <= planner.CHECK_ALL_WITHIN_S + slow.SECONDS_PER_MODEL
+    # The same for the spools: once for our own check, and never again per question.
+    assert slow.shelves == 1
+
+
 def test_check_again_answers_for_the_asked_models(demo: MadeLibrary, session: Session) -> None:
     add_spool(session, "Black B", 158)
     sleeve = demo.models[1]
@@ -351,6 +414,15 @@ def _simple_model(made_library: MadeLibrary, number: int) -> MadeModel:
     made_library.plate(model, "1", {BLACK: str(10 + number)})
 
     return model
+
+
+def _sliced_again(made_library: MadeLibrary, number: int) -> None:
+    """A set with a plate of its older revision, and one of the revision in use."""
+    model = made_library.add(f"Set {number}", BLACK, quantity=3)
+    made_library.plate(model, "1", {BLACK: "10"})
+    [part] = library.parts_of(made_library.session, model.model_id)
+    newer = made_library.revise(part.part_id, "2")
+    made_library.plate(model, "2", {BLACK: "12"}, contents=(PlateContent(newer, 1),))
 
 
 @pytest.fixture
@@ -387,12 +459,14 @@ def test_the_queries_do_not_grow_with_the_models(
         catalogue.facts(session, [one.model_id for one in made_library.models][:100])
 
     _simple_model(made_library, 0)
-    for_one = queries(ask)
+    _sliced_again(made_library, 0)
+    for_two = queries(ask)
 
-    for number in range(1, 25):
+    for number in range(1, 12):
         _simple_model(made_library, number)
+        _sliced_again(made_library, number)
 
-    assert queries(ask) == for_one
+    assert queries(ask) == for_two
 
 
 def test_500_models_are_checked_quickly(session: Session) -> None:

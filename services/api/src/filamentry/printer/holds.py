@@ -178,7 +178,9 @@ class _SpoolSearch:
         self._attempt = attempt
         self._printer = printer
         self._job = job
-        self._plate = around.plates.get(attempt.plate_id) if attempt.plate_id else None
+        plate = around.plates.get(attempt.plate_id) if attempt.plate_id else None
+        # The filaments of the linked plate. Empty: no plate, or one that doesn't say.
+        self._needed = [] if plate is None else used_channels(plate)
         self._has_current_estimate = (
             attempt.plate_id is not None
             and around.estimate_states.get(attempt.plate_id) is EstimateState.CURRENT
@@ -198,57 +200,53 @@ class _SpoolSearch:
         if self._attempt.usage_confirmed:
             return self._partly_confirmed()
 
+        slots = self._slots_used()
+
+        if slots:
+            return tuple(self._of_slot(slot, slots_used=len(slots)) for slot in slots)
+
+        # The plate says which filaments it needs, but never from which slots: the owner can put
+        # filament 1 of the slicer in slot 3. So each filament comes from an unknown slot.
+        wanted = [[need] for need in self._needed] or [[]]
+
         return tuple(
-            self._of_slot(slot, self._requirements_of(slot)) for slot in self._slots_used()
+            PrintFilament(
+                channel=None,
+                spools=tuple(self._candidates(_UNKNOWN_SLOT, needs, besides=())),
+                estimate_g=None,
+            )
+            for needs in wanted
         )
 
     def _slots_used(self) -> list[_Slot]:
-        """The slots it prints from; one unknown slot when nobody knows."""
+        """The slots it certainly prints from. Empty when nobody knows."""
         if self._printer is None:
-            return [_UNKNOWN_SLOT]
+            return []
 
         channels = self._channels()
 
         if channels:
             return [_Slot(SlotKind.FEEDER, channel) for channel in channels]
 
-        return [_UNKNOWN_SLOT if _has_slots(self._printer) else _Slot(SlotKind.EXTERNAL)]
+        return [] if has_slots(self._printer) else [_Slot(SlotKind.EXTERNAL)]
 
     def _channels(self) -> list[int]:
         if self._job is not None and self._job.channels:
             return sorted(set(self._job.channels))
 
-        reported = _reported_channels(self._printer, self._job)
+        return _reported_channels(self._printer, self._job)
 
-        if reported:
-            return reported
-
-        # As when its grams are suggested: filament 2 of the plate stands for slot 2.
-        return [channel.channel for channel in used_channels(self._plate)] if self._plate else []
-
-    def _requirements_of(self, slot: _Slot) -> list[ChannelRequirement]:
-        """What the linked plate says about this colour; everything it needs for an unknown slot."""
-        if self._plate is None:
-            return []
-
-        needed = used_channels(self._plate)
-
-        if slot.kind is not SlotKind.FEEDER:
-            return needed
-
-        return [one for one in needed if one.channel == slot.channel]
-
-    def _of_slot(self, slot: _Slot, wanted: Sequence[ChannelRequirement]) -> PrintFilament:
+    def _of_slot(self, slot: _Slot, *, slots_used: int) -> PrintFilament:
         certain, is_complete = self._loaded_in(slot)
         found = list(certain)
 
         if not is_complete:
-            found += self._candidates(slot, wanted, besides={one.spool_id for one in certain})
+            found += self._candidates(slot, self._needed, besides={one.spool_id for one in certain})
 
         return PrintFilament(
             channel=slot.channel,
             spools=tuple(found),
-            estimate_g=self._estimate(found, wanted) if is_complete else None,
+            estimate_g=self._estimate(found, slots_used) if is_complete else None,
         )
 
     def _loaded_in(self, slot: _Slot) -> tuple[list[SpoolOfPrint], bool]:
@@ -327,17 +325,19 @@ class _SpoolSearch:
     def _began_somewhere(self) -> datetime | None:
         return None if self._start is None else self._began(self._start)
 
-    def _estimate(
-        self, found: Sequence[SpoolOfPrint], wanted: Sequence[ChannelRequirement]
-    ) -> Decimal | None:
-        """Only for one spool during the whole print, and for the filament that is on it."""
-        if len(found) != 1 or len(wanted) != 1 or not self._has_current_estimate:
+    def _estimate(self, found: Sequence[SpoolOfPrint], slots_used: int) -> Decimal | None:
+        """Only for one spool during the whole print, and for the filament that is on it.
+
+        Which filament of the plate a slot has is known by its material and colour only. Two of
+        the same kind, or another number of slots than filaments, leave that open.
+        """
+        if len(found) != 1 or slots_used != len(self._needed) or not self._has_current_estimate:
             return None
 
-        [need] = wanted
         stock = self._stock[found[0].spool_id]
+        on_spool = [need for need in self._needed if _is_same_filament(stock, need)]
 
-        return need.grams if _is_same_filament(stock, need) else None
+        return on_spool[0].grams if len(on_spool) == 1 else None
 
     # --- Confirmed, but not completely ---
 
@@ -372,12 +372,12 @@ class _SpoolSearch:
             for one in self._attempt.usage_lines
             if one["spool_id"] is not None
         }
-        maybe = self._candidates(slot, self._requirements_of(slot), besides=known)
+        maybe = self._candidates(slot, self._needed, besides=known)
 
         return PrintFilament(channel, tuple(maybe), estimate_g=None, is_confirmed=True)
 
 
-def _has_slots(printer: Printer) -> bool:
+def has_slots(printer: Printer) -> bool:
     support = printer.capabilities.get(Capability.CHANNELS)
 
     return support not in (None, CapabilitySupport.UNSUPPORTED)
@@ -385,7 +385,8 @@ def _has_slots(printer: Printer) -> bool:
 
 def _reported_channels(printer: Printer | None, job: Job | None) -> list[int]:
     """STOPGAP: ``Job.channels`` isn't filled in yet, so this reads the job that the printer shows
-    now. Once another job stands there, or none, the slots of a print are unknown."""
+    now. Once another job stands there, or none, the slots of a print are unknown. So they are for
+    a printer that never names them, such as the Centauri Carbon 2."""
     shown = (printer.signals.get("job") or {}).get("value") if printer is not None else None
 
     if job is None or not shown:

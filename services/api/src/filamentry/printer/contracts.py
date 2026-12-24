@@ -323,3 +323,5 @@ class SourceState:
     now: datetime
     # The slots it last reported, also when it is offline. Empty: it has none, or never said.
     channels: tuple[int, ...] = ()
+    # It has slots, or may have, but never said which. What is in them is unknown then, not empty.
+    has_unreported_slots: bool = False

@@ -124,12 +124,19 @@ class Bench:
 
         return label
 
-    def asks(self, grams: str, colour: str = "Black", material: str = "PETG") -> MaterialVerdict:
+    def asks(
+        self,
+        grams: str,
+        colour: str = "Black",
+        material: str = "PETG",
+        *,
+        loaded_only: bool = False,
+    ) -> MaterialVerdict:
         """Whether one plate of a sample model fits."""
         need = FilamentNeed(1, material, colour, None, Decimal(grams))
         plate = PlateNeed(None, False, (), (need,), GramsSource.ENTERED, None)
         needs = ModelNeeds(uuid4(), True, True, (plate,))
-        [verdict] = planner.check_needs(self.session, [needs], loaded_only=False)
+        [verdict] = planner.check_needs(self.session, [needs], loaded_only=loaded_only)
 
         return verdict
 
@@ -381,6 +388,19 @@ def test_an_estimate_for_another_filament_holds_the_whole_spool(
     assert filament.estimate_g is None
 
 
+def test_the_filament_of_a_slot_is_found_by_its_kind_and_not_by_its_number(
+    bench: Bench, black_plate: UUID
+) -> None:
+    """The owner put filament 1 of the slicer in slot 3."""
+    bench.load(3, "Black C", LOADED_AT + timedelta(minutes=1))
+    bench.job.channels = [3]
+
+    [filament] = bench.the_label().filaments
+
+    assert bench.held() == {"Black C": True}
+    assert (filament.channel, filament.estimate_g) == (3, Decimal(9))
+
+
 # --- An unknown or changed slot -----------------------------------------------------------------
 
 
@@ -410,6 +430,22 @@ def test_i364_a_linked_plate_leaves_out_what_does_not_match(
 
     assert bench.held() == dict.fromkeys(["Black A", "Black B", "Black C", "Black D"], False)
     assert bench.the_label().filaments[0].estimate_g is None
+
+
+def test_the_number_of_a_filament_on_the_plate_is_never_taken_as_a_slot(
+    bench: Bench, black_plate: UUID
+) -> None:
+    """A printer that never names the slots of a print: black is filament 1, and is in slot 3."""
+    bench.job.channels = None
+    bench.load(1, "Orange 1", LOADED_AT + timedelta(minutes=1))
+    bench.load(3, "Black A", LOADED_AT + timedelta(minutes=1))
+
+    [filament] = bench.the_label().filaments
+
+    assert bench.held() == dict.fromkeys(["Black A", "Black B", "Black C", "Black D"], False)
+    assert (filament.channel, filament.estimate_g) == (None, None)
+    assert bench.asks("18", "Orange", "PLA").state is MaterialState.FITS
+    assert bench.asks("100").state is MaterialState.CANNOT_JUDGE
 
 
 def test_when_the_slot_is_not_known_either_every_spool_may_be_the_one(bench: Bench) -> None:
@@ -499,6 +535,51 @@ def test_the_source_state_is_that_of_the_recording(bench: Bench) -> None:
 
     assert (source.kind, source.printer_id) == (SourceKind.DEMO, bench.printer.id)
     assert (source.now, source.channels) == (NOW, (1, 2, 3, 4))
+
+
+@pytest.mark.parametrize(
+    ("reported", "is_unknown"),
+    [
+        ({"channels": signal([{"channel": 1}])}, False),
+        ({"channels": signal([])}, False),
+        ({}, True),
+        # The report couldn't be read so far.
+        (
+            {"channels": {"value": None, "observed_at": None, "reported": "unavailable"}},
+            True,
+        ),
+        (
+            {"channels": {"value": None, "observed_at": None, "reported": "unsupported"}},
+            False,
+        ),
+    ],
+)
+def test_a_printer_that_never_reported_its_slots_says_so(
+    bench: Bench, reported: dict[str, object], is_unknown: bool
+) -> None:
+    bench.printer.signals = {"status": bench.printer.signals["status"], **reported}
+
+    assert printer.source_state(bench.session).has_unreported_slots is is_unknown
+
+
+def test_what_the_owner_filled_in_counts_before_the_printer_reports_its_slots(
+    bench: Bench,
+) -> None:
+    bench.session.delete(bench.label)
+    bench.printer.signals = {"status": bench.printer.signals["status"]}
+    bench.session.flush()
+    places = spools.slot_states(bench.session, bench.printer.id, channels=())
+
+    assert [(one.channel, one.spool_id) for one in places.slots] == [
+        (1, bench.spools["Black A"]),
+        (2, bench.spools["White"]),
+        (3, None),
+    ]
+    assert bench.asks("100", "White", loaded_only=True).state is MaterialState.FITS
+
+    # Orange 1 can be in a slot that the printer didn't name yet.
+    reason = bench.asks("18", "Orange", "PLA", loaded_only=True).reason
+    assert reason is not None and reason.code is CannotJudgeCode.SLOT_UNKNOWN
 
 
 def test_a_sample_model_uses_no_sample_spool_once_the_source_is_off(

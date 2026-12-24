@@ -1,14 +1,16 @@
 """Archiving and deleting for good are refused while a model is printing (C13, C14)."""
 
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
+from filamentry.core.database import unit_of_work
 from filamentry.imports.models import Plate
 from filamentry.library import service as library
 from filamentry.library.contracts import LibraryQuery
@@ -16,6 +18,7 @@ from filamentry.printer.contents import contents_of, replace_contents
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
 from filamentry.printer.models import Attempt
 from tests.test_catalogue_support import BLACK, MadeLibrary, MadeModel, made_library
+from tests.test_library_parts import wait_until_blocked
 
 __all__ = ["made_library"]
 
@@ -164,3 +167,36 @@ def test_the_names_of_a_print_stay_when_its_copies_are_corrected_after_the_delet
 
     [row] = contents_of(session, attempt.id)
     assert (row.model_name, row.copies) == ("Hook", 2)
+
+
+# --- A print that starts at the same moment -------------------------------------------------------
+
+
+@pytest.mark.parametrize("change", ["archive", "delete"])
+def test_a_print_that_is_linked_meanwhile_still_stops_it(
+    made_library: MadeLibrary,
+    client: TestClient,
+    session: Session,
+    session_factory: sessionmaker[Session],
+    change: str,
+) -> None:
+    hook = made_library.add("Hook", BLACK)
+
+    if change == "delete":
+        library.set_archived(session, OWNER, hook.model_id, True)
+
+    session.commit()
+
+    def remove() -> Any:
+        if change == "delete":
+            return client.delete(f"{URL}/models/{hook.model_id}").json()
+
+        return archive(client, hook.model_id).json()["items"][0]["problem"]
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with unit_of_work(session_factory) as tracker:
+            print_of(tracker, hook, AttemptState.RUNNING)
+            removing = pool.submit(remove)
+            wait_until_blocked(session_factory)
+
+        assert removing.result(timeout=30)["code"] == "printing_now"
