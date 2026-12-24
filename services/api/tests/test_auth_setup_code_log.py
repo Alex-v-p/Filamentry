@@ -2,15 +2,22 @@
 
 import logging
 import re
+from collections.abc import Callable
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
+from filamentry.auth import service
+from filamentry.core.database import unit_of_work
 from filamentry.core.settings import get_settings
 from filamentry.main import create_app
+from tests.conftest import SavingClient
 
 PRINTED = re.compile(r"setup code to choose the password: (\S+)")
+
+FIXED_CODE = "synthetic-fixed-setup-code"
+PASSWORD = "synthetic test password"
 
 
 @pytest.fixture(autouse=True)
@@ -47,6 +54,49 @@ def test_the_code_is_printed_once_when_the_api_starts(
     _start()
 
     assert len(PRINTED.findall(log.text)) == 1
+
+
+def _fix_the_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FILAMENTRY_AUTH_SETUP_TOKEN", FIXED_CODE)
+    get_settings.cache_clear()
+
+
+def _store_a_password(monkeypatch: pytest.MonkeyPatch) -> None:
+    _fix_the_code(monkeypatch)
+
+    headers = {"Origin": "https://testserver"}
+
+    with SavingClient(create_app(), base_url="https://testserver", headers=headers) as client:
+        body = {"setup_token": FIXED_CODE, "password": PASSWORD}
+        answer = client.post("/api/v1/auth/setup", json=body)
+        assert answer.status_code == 200, answer.text
+
+    monkeypatch.setenv("FILAMENTRY_AUTH_SETUP_TOKEN", "")
+    get_settings.cache_clear()
+
+
+def _reset_the_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    """As the reset command does: it prints the new code itself."""
+    _store_a_password(monkeypatch)
+
+    with unit_of_work() as session:
+        assert service.reset_password(session)
+
+
+@pytest.mark.parametrize("prepare", [_fix_the_code, _store_a_password, _reset_the_database])
+def test_no_code_is_printed_when_the_start_creates_none(
+    session_factory: sessionmaker[Session],
+    log: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    prepare: Callable[[pytest.MonkeyPatch], None],
+) -> None:
+    prepare(monkeypatch)
+    log.clear()
+
+    _start()
+
+    assert not PRINTED.findall(log.text)
+    assert FIXED_CODE not in log.text
 
 
 def test_nothing_is_printed_with_sign_in_turned_off(
