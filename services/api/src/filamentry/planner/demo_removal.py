@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import APP
 from filamentry.core.errors import InvalidInputError
-from filamentry.planner import preferences
+from filamentry.planner import history_text, preferences, stored_dates
 from filamentry.planner.contracts import (
     DateKind,
     DateValues,
@@ -21,7 +21,7 @@ from filamentry.planner.contracts import (
     HoursOwner,
     SampleHoursLoaded,
 )
-from filamentry.planner.models import SETTINGS_ID, DateRow, SettingsRow
+from filamentry.planner.models import DateRow
 
 SAMPLE_WEEKDAY_HOURS = (HourLine("07:00", "08:00"), HourLine("18:00", "23:00"))
 SAMPLE_WEEKEND_HOURS = (HourLine("09:00", "23:00"),)
@@ -40,16 +40,17 @@ SAMPLE_DATES = {
 def load_sample_hours(session: Session) -> SampleHoursLoaded:
     """Never replaces hours the owner saved; sample dates that overlap other dates are left out."""
     row = preferences.lock_settings(session)
-    keeps_own_hours = row.hours_owner == HoursOwner.OWNER
+    current = preferences.settings_of(session, row)
 
-    if not keeps_own_hours and row.hours_owner != HoursOwner.DEMO:
-        current = preferences.settings_of(session, row)
+    if current.hours_owner is None:
         sample = replace(
             current,
             weekday_hours=SAMPLE_WEEKDAY_HOURS,
             weekend_hours=SAMPLE_WEEKEND_HOURS,
         )
-        preferences.write_values(session, row, APP, sample, HoursOwner.DEMO)
+        source = preferences.sample_source(row.sample_removals)
+        sources = dict.fromkeys(history_text.SWAP_HOURS, source)
+        preferences.write_values(session, row, APP, sample, sources)
 
     skipped = 0
 
@@ -58,29 +59,30 @@ def load_sample_hours(session: Session) -> SampleHoursLoaded:
             continue
 
         try:
-            preferences.check_date_shape(HourLine(row.sleep_from, row.sleep_until), wanted)
-            preferences.check_free_days(session, wanted, None)
+            stored_dates.check_fits(session, preferences.settings_of(session, row), wanted, None)
         except InvalidInputError:
             skipped += 1
             continue
 
         sample_row = DateRow(id=date_id)
-        preferences.write_date(sample_row, wanted, is_demo=True)
+        stored_dates.write_date(sample_row, wanted, is_demo=True)
         session.add(sample_row)
         session.flush()
 
-    return SampleHoursLoaded(own_hours_kept=keeps_own_hours, dates_skipped=skipped)
+    return SampleHoursLoaded(
+        own_hours_kept=current.hours_owner == HoursOwner.OWNER, dates_skipped=skipped
+    )
 
 
 def remove_sample_hours(session: Session) -> None:
     """Hours and dates the owner saved stay; sample hours become "not set" again."""
     row = preferences.lock_settings(session)
-    row.sample_removals += 1
+    preferences.count_removal(session, row)
 
-    if row.hours_owner == HoursOwner.DEMO:
+    if preferences.owner_of(row.hour_sources) == HoursOwner.DEMO:
         row.weekday_hours = None
         row.weekend_hours = None
-        row.hours_owner = None
+        row.hour_sources = {}
         row.updated_by = APP.type
 
     session.execute(delete(DateRow).where(DateRow.is_demo))
@@ -88,8 +90,7 @@ def remove_sample_hours(session: Session) -> None:
 
 
 def count_demo(session: Session) -> DemoHours:
-    row = session.get(SettingsRow, SETTINGS_ID, populate_existing=True)
-    owner = None if row is None else row.hours_owner
+    owner = preferences.owner_of(preferences.read_settings(session).hour_sources)
     dates = select(func.count()).select_from(DateRow).where(DateRow.is_demo)
 
     return DemoHours(

@@ -2,7 +2,7 @@
 
 from dataclasses import asdict
 from datetime import date, datetime
-from typing import Self
+from typing import Any, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -16,6 +16,7 @@ from filamentry.planner.contracts import (
     HoursOwner,
     PlannerDate,
     PlannerSettings,
+    PlannerUndo,
     PlannerValues,
 )
 
@@ -152,14 +153,17 @@ class DatesRemoved(BaseModel):
 
 class UndoView(BaseModel):
     event_id: UUID | None  # None for a preview
+    # Values before and after, in the form of an entry's ``changes``.
+    changes: dict[str, Any]
+    detail: str
     sample_hours_removed: bool
+    sample_dates_removed: bool
+
+    @classmethod
+    def of(cls, done: PlannerUndo) -> Self:
+        return cls.model_validate(asdict(done))
 
 
 # The fields a stored result of ``run_once`` needs.
 class SaveResult(BaseModel):
     event_id: UUID | None
-
-
-class AddResult(BaseModel):
-    date_id: UUID
-    event_id: UUID

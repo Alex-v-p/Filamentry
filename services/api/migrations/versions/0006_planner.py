@@ -31,7 +31,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Integer(), autoincrement=False, nullable=False),
         sa.Column("weekday_hours", JSONB(), nullable=True),
         sa.Column("weekend_hours", JSONB(), nullable=True),
-        sa.Column("hours_owner", sa.String(10), nullable=True),
+        sa.Column("hour_sources", JSONB(), nullable=False),
         sa.Column("sleep_from", sa.String(5), nullable=False),
         sa.Column("sleep_until", sa.String(5), nullable=False),
         sa.Column("prints_may_run_overnight", sa.Boolean(), nullable=False),
@@ -61,10 +61,6 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint(
             "extra_g BETWEEN 0 AND 50", name=op.f("ck_planner_settings_extra_g_in_range")
-        ),
-        sa.CheckConstraint(
-            "hours_owner IN ('owner', 'demo')",
-            name=op.f("ck_planner_settings_hours_owner_known"),
         ),
     )
     op.create_table(

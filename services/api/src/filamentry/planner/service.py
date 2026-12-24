@@ -25,11 +25,10 @@ from filamentry.activity.contracts import (
 )
 from filamentry.activity.sentences import change
 from filamentry.core.ids import new_id
-from filamentry.planner import history_text, preferences
+from filamentry.planner import history_text, preferences, stored_dates
 from filamentry.planner.contracts import (
     DateKind,
     DateValues,
-    HourLine,
     MaterialVerdict,
     ModelNeeds,
     PlanFacts,
@@ -43,14 +42,12 @@ from filamentry.planner.demo_removal import (
 )
 from filamentry.planner.engine.meter import Meter
 from filamentry.planner.material_check import judge, ran_out
-from filamentry.planner.models import DateRow
+from filamentry.planner.models import DateRow, SettingsRow
 from filamentry.planner.needs import model_needs
-from filamentry.planner.preferences import (
-    get_preferences,
-    save_preferences,
-    today,
-)
+from filamentry.planner.preferences import get_preferences, save_preferences
+from filamentry.planner.setting_rules import refusal
 from filamentry.planner.shelf import Shelf
+from filamentry.planner.stored_dates import today
 from filamentry.planner.undoing import preview_undo, undo
 
 __all__ = [
@@ -160,24 +157,23 @@ class SpoolCheck:
 
 def list_dates(session: Session) -> list[PlannerDate]:
     """Without the past ones, sorted by start."""
-    return preferences.current_dates(session)
+    return stored_dates.current_dates(session)
 
 
 def get_dates(session: Session, date_id: UUID) -> PlannerDate:
-    return preferences.date_of(preferences.date_row(session, date_id))
+    return stored_dates.date_of(stored_dates.date_row(session, date_id))
 
 
 def add_dates(session: Session, actor: Actor, wanted: DateValues) -> tuple[UUID, UUID]:
     """The new dates and the history entry."""
     settings = preferences.lock_settings(session)
-    sleep = HourLine(settings.sleep_from, settings.sleep_until)
-    _check_dates(session, sleep, wanted, current=None)
+    _check_dates(session, settings, wanted, current=None)
 
     row = DateRow(id=new_id())
-    preferences.write_date(row, wanted, is_demo=False)
+    stored_dates.write_date(row, wanted, is_demo=False)
     session.add(row)
     session.flush()
-    added = preferences.date_of(row)
+    added = stored_dates.date_of(row)
 
     event_id = _record_dates(
         session,
@@ -198,16 +194,15 @@ def change_dates(
 ) -> UUID | None:
     """None when nothing differs. Dates the owner changes are the owner's."""
     settings = preferences.lock_settings(session)
-    row = preferences.date_row(session, date_id)
+    row = stored_dates.date_row(session, date_id)
     row.check_version(version)
-    before = preferences.date_of(row)
+    before = stored_dates.date_of(row)
 
     if all(getattr(wanted, f.name) == getattr(before, f.name) for f in fields(DateValues)):
         return None
 
-    sleep = HourLine(settings.sleep_from, settings.sleep_until)
-    _check_dates(session, sleep, wanted, current=before)
-    preferences.write_date(row, wanted, is_demo=False)
+    _check_dates(session, settings, wanted, current=before)
+    stored_dates.write_date(row, wanted, is_demo=False)
     session.flush()
 
     return _record_dates(
@@ -217,15 +212,15 @@ def change_dates(
         date_id=date_id,
         sentence=history_text.dates_changed_sentence("Changed"),
         before=before,
-        after=preferences.date_of(row),
+        after=stored_dates.date_of(row),
         removals=settings.sample_removals,
     )
 
 
 def remove_dates(session: Session, actor: Actor, date_id: UUID) -> UUID:
     settings = preferences.lock_settings(session)
-    row = preferences.date_row(session, date_id)
-    before = preferences.date_of(row)
+    row = stored_dates.date_row(session, date_id)
+    before = stored_dates.date_of(row)
     session.delete(row)
     session.flush()
 
@@ -252,7 +247,7 @@ def _record_dates(
     after: PlannerDate | None,
     removals: int,
 ) -> UUID:
-    name = preferences.date_value_name(date_id)
+    name = stored_dates.date_value_name(date_id)
     shown = after or before
     assert shown is not None  # noqa: S101 - dates are added, changed or removed
 
@@ -261,19 +256,19 @@ def _record_dates(
         ActivityEvent(
             actor=actor,
             action=action,
-            target_type=preferences.DATE_TARGET,
+            target_type=stored_dates.DATE_TARGET,
             target_id=date_id,
             sentence=sentence,
             detail=history_text.dates_detail(shown),
             changes={
                 "dates": change(
-                    preferences.stored_date(before) if before else None,
-                    preferences.stored_date(after) if after else None,
+                    stored_dates.stored_date(before) if before else None,
+                    stored_dates.stored_date(after) if after else None,
                 )
             },
             facts={
-                "before": preferences.stored_date(before) if before else None,
-                "after": preferences.stored_date(after) if after else None,
+                "before": stored_dates.stored_date(before) if before else None,
+                "after": stored_dates.stored_date(after) if after else None,
                 "removals": removals,
             },
             undo=UndoRule(possible=True, depends_on=(name,)),
@@ -283,38 +278,34 @@ def _record_dates(
 
 
 def _check_dates(
-    session: Session, sleep: HourLine, wanted: DateValues, current: PlannerDate | None
+    session: Session, settings: SettingsRow, wanted: DateValues, current: PlannerDate | None
 ) -> None:
     """``current`` is what is stored when these dates are changed."""
-    preferences.check_date_shape(sleep, wanted)
-    now_day = preferences.today(session)
-    has_started = current is not None and current.first_day < now_day
+    values = preferences.settings_of(session, settings)
+    stored_dates.check_fits(session, values, wanted, current.id if current else None)
+    now_day = stored_dates.today(session)
 
-    if has_started:
-        assert current is not None  # noqa: S101 - it has started
-        start = (current.kind, current.first_day)
-        keeps_start = (wanted.kind, wanted.first_day) == start
+    if current is not None and stored_dates.has_started(session, current):
+        keeps_start = (wanted.kind, wanted.first_day) == (current.kind, current.first_day)
 
         # For days away the start has a time too; at home the time is the one of every day.
         if current.kind is DateKind.AWAY:
             keeps_start = keeps_start and wanted.from_time == current.from_time
 
         if not keeps_start:
-            raise preferences.refusal(
+            raise refusal(
                 "start_cannot_change",
                 "These dates have started: only the end changes.",
                 "first_day",
             )
     elif wanted.first_day < now_day:
-        raise preferences.refusal("date_in_past", "Start today at the earliest.", "first_day")
+        raise refusal("date_in_past", "Start today at the earliest.", "first_day")
 
     if wanted.last_day < now_day:
-        raise preferences.refusal("date_in_past", "End today at the earliest.", "last_day")
+        raise refusal("date_in_past", "End today at the earliest.", "last_day")
 
     # 29 February has no day a year later.
     day = 28 if (now_day.month, now_day.day) == (2, 29) else now_day.day
 
     if wanted.last_day > now_day.replace(year=now_day.year + 1, day=day):
-        raise preferences.refusal("date_too_far", "Choose dates up to 1 year ahead.", "last_day")
-
-    preferences.check_free_days(session, wanted, current.id if current else None)
+        raise refusal("date_too_far", "Choose dates up to 1 year ahead.", "last_day")

@@ -30,7 +30,6 @@ class SettingsRow(TimestampMixin, VersionMixin, Base):
         CheckConstraint("swap_time_s BETWEEN 0 AND 7200", name="swap_time_in_range"),
         CheckConstraint("extra_percent BETWEEN 0 AND 50", name="extra_percent_in_range"),
         CheckConstraint("extra_g BETWEEN 0 AND 50", name="extra_g_in_range"),
-        CheckConstraint("hours_owner IN ('owner', 'demo')", name="hours_owner_known"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
@@ -38,7 +37,9 @@ class SettingsRow(TimestampMixin, VersionMixin, Base):
     # Lists of {"start", "end"}. NULL: never set.
     weekday_hours: Mapped[list[dict[str, str]] | None] = mapped_column(JSONB(none_as_null=True))
     weekend_hours: Mapped[list[dict[str, str]] | None] = mapped_column(JSONB(none_as_null=True))
-    hours_owner: Mapped[str | None] = mapped_column(String(10))
+    # Per group of hours, also the sleep hours: "owner" or "sample:<removals at loading>". A group
+    # nobody set is left out. Undo needs it per group (see ``preferences.sample_source``).
+    hour_sources: Mapped[dict[str, str]] = mapped_column(JSONB, default=dict)
     sleep_from: Mapped[str] = mapped_column(_CLOCK_TIME, default="23:00")
     sleep_until: Mapped[str] = mapped_column(_CLOCK_TIME, default="07:00")
 
@@ -54,6 +55,7 @@ class SettingsRow(TimestampMixin, VersionMixin, Base):
     extra_g: Mapped[Decimal] = mapped_column(_ONE_DECIMAL, default=Decimal(3))
 
     # How often the demo data was removed: undo never brings back sample hours from before that.
+    # Counted outside the version (``preferences.count_removal``).
     sample_removals: Mapped[int] = mapped_column(default=0)
     # "owner", or "app" when the demo data changed the record.
     updated_by: Mapped[str | None] = mapped_column(String(10))

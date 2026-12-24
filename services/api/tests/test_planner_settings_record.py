@@ -86,6 +86,34 @@ def test_an_older_version_is_answered_with_what_is_there_now(client: TestClient)
     assert read(client)["swap_time_s"] == 600
 
 
+@pytest.mark.parametrize(
+    "allowed",
+    [
+        {
+            "finish_later_s": 0,
+            "swap_time_s": 0,
+            "extra_percent": "0",
+            "extra_g": "0",
+            "weigh_old_after_days": 1,
+        },
+        {
+            "finish_later_s": 240 * 60,
+            "swap_time_s": 120 * 60,
+            "extra_percent": "50",
+            "extra_g": "50",
+            "weigh_old_after_days": 365,
+        },
+    ],
+)
+def test_the_lowest_and_highest_values_are_kept(
+    client: TestClient, allowed: dict[str, Any]
+) -> None:
+    saved(client, **allowed)
+
+    settings = read(client)
+    assert {field: settings[field] for field in allowed} == allowed
+
+
 def _refused(client: TestClient, **changes: Any) -> tuple[str, str]:
     before = read(client)
     response = save(client, **changes)
@@ -117,6 +145,12 @@ def _refused(client: TestClient, **changes: Any) -> tuple[str, str]:
         ({"weekday_hours": [line("18:00", "18:00")]}, "same_start_and_end", "weekday_hours.0"),
         ({"weekday_hours": [line("24:00", "08:00")]}, "start_at_24", "weekday_hours.0"),
         ({"weekday_hours": [line("7", "08:00")]}, "invalid_time", "weekday_hours.0"),
+        # Digits of another script.
+        (
+            {"weekday_hours": [line("\u0661\u0668:\u0660\u0660", "20:00")]},
+            "invalid_time",
+            "weekday_hours.0",
+        ),
         ({"weekday_hours": [line("10:00", "11:00")] * 5}, "too_many_lines", "weekday_hours"),
         ({"sleep_hours": line("20:00", "12:30")}, "sleep_too_long", "sleep_hours"),
         ({"swap_time_s": 121 * 60}, "out_of_range", "swap_time_s"),

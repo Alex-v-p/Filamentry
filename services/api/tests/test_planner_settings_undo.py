@@ -1,12 +1,13 @@
 """Undo of a save, and the sample hours that come and go with the demo data."""
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.planner import service
+from filamentry.planner import preferences, service
 from tests.test_planner_settings_support import (
     DATES,
     UNDO,
@@ -169,3 +170,65 @@ def test_loading_twice_changes_nothing_and_removing_leaves_not_set(
 
     settings = read(client)
     assert (settings["weekday_hours"], settings["hours_owner"]) == (None, None)
+
+
+def test_undo_never_takes_the_last_hours_of_the_week(client: TestClient) -> None:
+    other_hours = [line("10:00", "12:00")]
+    saved(client, weekday_hours=OWN_WEEKDAY)
+    second = saved(client, weekend_hours=other_hours)
+    third = saved(client, weekday_hours=[])
+    before = read(client)
+
+    response = client.post(f"{UNDO}/{second['event_id']}")
+
+    assert response.json()["code"] == "cannot_be_undone"
+    assert read(client) == before
+
+    # The other undo still works, and so does this one after it.
+    undone_third = undo(client, third["event_id"])
+    undone_second = undo(client, second["event_id"])
+    assert read(client)["weekday_hours"] == OWN_WEEKDAY
+    assert read(client)["weekend_hours"] == []
+
+    # Emptying the weekdays again would now leave nothing.
+    refused = client.post(f"{UNDO}/{undone_third['event_id']}")
+    assert refused.json()["code"] == "cannot_be_undone"
+
+    undo(client, undone_second["event_id"])
+    undo(client, undone_third["event_id"])
+    assert (read(client)["weekday_hours"], read(client)["weekend_hours"]) == ([], other_hours)
+
+
+def test_the_first_hours_can_be_undone_and_put_back(client: TestClient) -> None:
+    first = saved(client, weekday_hours=OWN_WEEKDAY)
+    undone = undo(client, first["event_id"])
+    assert read(client)["weekday_hours"] is None
+
+    undo(client, undone["event_id"])
+
+    assert read(client)["weekday_hours"] == OWN_WEEKDAY
+    assert read(client)["hours_owner"] == "owner"
+
+
+def test_a_preview_has_the_values_and_changes_nothing(client: TestClient) -> None:
+    first = saved(client, swap_time_s=1200)
+    before = read(client)
+
+    preview = client.get(f"{UNDO}/{first['event_id']}").json()
+
+    assert preview["event_id"] is None
+    assert preview["changes"] == {"swap_time_s": {"from": 1200, "to": 900, "unit": "s"}}
+    assert preview["detail"]
+    assert read(client) == before
+    assert undo(client, first["event_id"])["changes"] == preview["changes"]
+
+
+def test_a_preview_does_not_wait_for_a_save(
+    client: TestClient, session_factory: sessionmaker[Session]
+) -> None:
+    first = saved(client, swap_time_s=1200)
+
+    with session_factory.begin() as saving, session_factory.begin() as looking:
+        preferences.lock_settings(saving)
+        looking.execute(text("SET LOCAL lock_timeout = '1s'"))
+        service.preview_undo(looking, UUID(first["event_id"]))

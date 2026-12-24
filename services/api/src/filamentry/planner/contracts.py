@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
+from typing import Any
 from uuid import UUID
 
 from filamentry.activity.contracts import ActorType
@@ -361,5 +362,11 @@ class DemoHours:
 @dataclass(frozen=True)
 class PlannerUndo:
     event_id: UUID | None  # None for a preview
-    # The hours before were the sample hours, which are gone: they become "not set".
-    sample_hours_removed: bool
+    # What it does to the values, in the form of ``ActivityEvent.changes``, and in words. This can
+    # differ from the entry: sample hours that are gone become "not set".
+    changes: dict[str, Any]
+    detail: str
+    # Hours before were the sample hours, which are gone: they become "not set".
+    sample_hours_removed: bool = False
+    # The dates before were sample dates, which are gone: they don't come back.
+    sample_dates_removed: bool = False

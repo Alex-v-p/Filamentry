@@ -11,7 +11,6 @@ from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.core.settings import get_settings as app_settings
 from filamentry.planner import service
 from filamentry.planner.schemas import (
-    AddResult,
     DatesChange,
     DatesRemoved,
     DatesRequest,
@@ -79,6 +78,7 @@ def list_dates(session: SessionDep, limit: Limit = 100, offset: Offset = 0) -> P
 
 
 def _dates_saved(session: SessionDep, date_id: UUID, event_id: UUID | None) -> DatesSaved:
+    """Stored as the answer: a repeat gets it too when the dates are gone by then."""
     dates = DatesView.of(service.get_dates(session, date_id))
 
     return DatesSaved(**dict(dates), event_id=event_id)
@@ -86,44 +86,38 @@ def _dates_saved(session: SessionDep, date_id: UUID, event_id: UUID | None) -> D
 
 @router.post("/dates", status_code=201)
 def add_dates(session: SessionDep, key: IdempotencyKey, request: DatesRequest) -> DatesSaved:
-    def add() -> AddResult:
-        date_id, event_id = service.add_dates(session, OWNER, request.to_values())
+    def add() -> DatesSaved:
+        return _dates_saved(session, *service.add_dates(session, OWNER, request.to_values()))
 
-        return AddResult(date_id=date_id, event_id=event_id)
-
-    added = run_once(
+    return run_once(
         session,
         scope="planner.dates.add",
         key=key,
         request=request,
-        result_type=AddResult,
+        result_type=DatesSaved,
         operation=add,
     )
-
-    return _dates_saved(session, added.date_id, added.event_id)
 
 
 @router.put("/dates/{date_id}")
 def change_dates(
     session: SessionDep, key: IdempotencyKey, date_id: UUID, request: DatesChange
 ) -> DatesSaved:
-    def save() -> SaveResult:
+    def save() -> DatesSaved:
         event_id = service.change_dates(
             session, OWNER, date_id, request.to_values(), version=request.version
         )
 
-        return SaveResult(event_id=event_id)
+        return _dates_saved(session, date_id, event_id)
 
-    saved = run_once(
+    return run_once(
         session,
         scope=f"planner.dates.change:{date_id}",
         key=key,
         request=request,
-        result_type=SaveResult,
+        result_type=DatesSaved,
         operation=save,
     )
-
-    return _dates_saved(session, date_id, saved.event_id)
 
 
 @router.delete("/dates/{date_id}")
@@ -144,25 +138,17 @@ def remove_dates(session: SessionDep, key: IdempotencyKey, date_id: UUID) -> Dat
 @router.get("/undo/{event_id}")
 def preview_undo(session: SessionDep, event_id: UUID) -> UndoView:
     """What undoing the entry would do, or why it can't be. Changes nothing."""
-    preview = service.preview_undo(session, event_id)
-
-    return UndoView(event_id=None, sample_hours_removed=preview.sample_hours_removed)
+    return UndoView.of(service.preview_undo(session, event_id))
 
 
 @router.post("/undo/{event_id}")
 def undo(session: SessionDep, key: IdempotencyKey, event_id: UUID) -> UndoView:
     """Undoes a save of the planner, or an undo. The answer has the new entry, to put it back."""
-
-    def undo_it() -> UndoView:
-        done = service.undo(session, OWNER, event_id)
-
-        return UndoView(event_id=done.event_id, sample_hours_removed=done.sample_hours_removed)
-
     return run_once(
         session,
         scope=f"planner.undo:{event_id}",
         key=key,
         request={},
         result_type=UndoView,
-        operation=undo_it,
+        operation=lambda: UndoView.of(service.undo(session, OWNER, event_id)),
     )
