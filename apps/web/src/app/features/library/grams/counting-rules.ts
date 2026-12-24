@@ -5,7 +5,9 @@ import { andList } from '../filters/filter-words';
 export function countingRules({ material, colour, maxg }: LibraryFilters): string[] {
   const colours = andList(colour.map((one) => one.toLowerCase())).replace(/ and /, ' or ');
   const materials = andList(material).replace(/ and /, ' or ');
-  const chosen = [colours, materials].filter(Boolean).join(' ');
+  // "Unknown" isn't a colour or material that a plate's grams can be of, so no rule names it.
+  const hasUnknown = [...colour, ...material].includes('unknown');
+  const chosen = hasUnknown ? '' : [colours, materials].filter(Boolean).join(' ');
 
   return [
     ...(chosen ? [`Only the ${chosen} of a plate counts, not its other colours.`] : []),

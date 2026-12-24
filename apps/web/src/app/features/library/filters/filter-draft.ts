@@ -19,6 +19,9 @@ const GRAMS_MISTAKE = 'Enter grams above 0.';
 
 const SIZE_MISTAKE = '“At most” is smaller than “At least”. Change one of them.';
 
+// ASSUMPTION(size-words): D1 has no words for a size that can't be used.
+const SIZE_UNUSABLE_MISTAKE = 'Enter a size from 0.1 to 10,000 mm, with one decimal at most.';
+
 const MOST_AMOUNT = 10_000;
 
 /** A comma or a point, as typed; the address writes a point. */
@@ -117,10 +120,15 @@ export class FilterDraft {
     const { maxg, minmm, maxmm } = this.filters();
     const least = amount(minmm, 1);
     const most = amount(maxmm, 1);
-    const mistakes = {
-      grams: maxg.trim() && !amount(maxg, 2) ? GRAMS_MISTAKE : null,
-      size: least && most && Number(most) < Number(least) ? SIZE_MISTAKE : null,
-    };
+    const isUnusable = (text: string) => !!text.trim() && !amount(text, 1);
+    const isTurnedAround = !!least && !!most && Number(most) < Number(least);
+    let size = isTurnedAround ? SIZE_MISTAKE : null;
+
+    if (isUnusable(minmm) || isUnusable(maxmm)) {
+      size = SIZE_UNUSABLE_MISTAKE;
+    }
+
+    const mistakes = { grams: maxg.trim() && !amount(maxg, 2) ? GRAMS_MISTAKE : null, size };
 
     this.mistakes.set(mistakes);
 

@@ -1,5 +1,15 @@
 /** The choices of one filter, the same in its popover, in the panel and in the phone sheet. */
-import { Component, computed, inject, input, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  input,
+  linkedSignal,
+  signal,
+} from '@angular/core';
 
 import { FilamentDot } from '../../../shared/ui/filament';
 import { ErrorText } from '../../../shared/ui/forms';
@@ -56,6 +66,10 @@ export class FilterGroup {
 
   private readonly store = inject(LibraryStore);
 
+  private readonly injector = inject(Injector);
+
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
   protected readonly swatches = HEX_BY_NAME;
 
   protected readonly search = signal('');
@@ -88,6 +102,15 @@ export class FilterGroup {
 
   protected readonly hasSearch = computed(() => this.allRows().length >= SEARCH_FROM);
 
+  /** Every value that was ticked while this was open, so that unticking doesn't hide its row. */
+  private readonly everTicked = linkedSignal<readonly string[], ReadonlySet<string>>({
+    source: () =>
+      this.allRows()
+        .filter((row) => row.ticked)
+        .map((row) => row.value),
+    computation: (ticked, previous) => new Set([...(previous?.value ?? []), ...ticked]),
+  });
+
   protected readonly rows = computed(() => {
     const wanted = plainText(this.search());
     const rows = this.allRows();
@@ -96,7 +119,13 @@ export class FilterGroup {
       return rows.filter((row) => plainText(row.words).includes(wanted));
     }
 
-    return this.hasSearch() && !this.showsAll() ? rows.slice(0, SHOWN_AT_FIRST) : rows;
+    if (!this.hasSearch() || this.showsAll()) {
+      return rows;
+    }
+
+    const kept = this.everTicked();
+
+    return rows.filter((row, place) => place < SHOWN_AT_FIRST || kept.has(row.value));
   });
 
   protected readonly hidden = computed(() =>
@@ -108,6 +137,22 @@ export class FilterGroup {
 
     return definition.kind === 'single' ? this.singleRows(definition) : [];
   });
+
+  /** The button goes away, so the focus moves to the first tick box it brought. */
+  protected showAll(): void {
+    const shown = new Set(this.rows().map((row) => row.value));
+    const firstNew = this.allRows().findIndex((row) => !shown.has(row.value) && !row.blocked);
+
+    this.showsAll.set(true);
+
+    afterNextRender(
+      () =>
+        this.element
+          .querySelectorAll<HTMLInputElement>('input[type="checkbox"]')
+          [firstNew]?.focus(),
+      { injector: this.injector },
+    );
+  }
 
   protected sizeCount(value: string): number | null | undefined {
     return this.countOf(this.counts().current()?.library.sizes, value);
@@ -155,13 +200,14 @@ export class FilterGroup {
     const picked = this.draft().filters()[definition.id];
     const current = this.counts().current();
     const counted = current ? definition.choices(current) : undefined;
-    const everything = counted
-      ? definition.everything.reduce((sum, value) => sum + (this.countOf(counted, value) ?? 0), 0)
-      : this.countOf(undefined, '');
+    // Some models are in none of the choices, such as one printed at an unknown time, so only the
+    // server's total is right. With a choice picked that total is of the choice.
+    const notCounted = this.counts().failed() ? null : undefined;
+    const total = current ? current.total : notCounted;
     const any = {
       value: '',
       words: definition.anyWords,
-      count: everything,
+      count: picked ? null : total,
       ticked: !picked,
       blocked: false,
     };

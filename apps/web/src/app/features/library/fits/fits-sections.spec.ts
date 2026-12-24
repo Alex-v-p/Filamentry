@@ -7,7 +7,9 @@ import { RouterTestingHarness } from '@angular/router/testing';
 
 import { PRINTER_STATUS_SOURCE } from '../../../core/shell/shell-sources';
 import { DEVICE_STORAGE } from '../data/device-storage';
+import { LibraryStore } from '../data/library-store';
 import { memoryStorage, model } from '../data/library-testing';
+import { onPhone, openFilteredPage, removeOverlays } from '../filters/filtered-page-testing';
 import { libraryRoutes } from '../library.routes';
 import type { FitRow } from './fit-results';
 
@@ -40,7 +42,10 @@ function fitRow(id: string, verdict: Partial<FitRow['verdict']>): FitRow {
 const late = { reason: { code: 'check_ran_out' as const, is_only_spool: false } };
 
 describe('Fits filament on hand', () => {
-  afterEach(() => localStorage.clear());
+  afterEach(() => {
+    localStorage.clear();
+    removeOverlays();
+  });
 
   async function open(url: string) {
     TestBed.configureTestingModule({
@@ -148,5 +153,100 @@ describe('Fits filament on hand', () => {
     await vi.waitFor(() =>
       expect(harness.routeNativeElement!.querySelector('app-filter-no-match')).not.toBeNull(),
     );
+  });
+
+  it('goes back to the rows on screen when the next question fails', async () => {
+    const page = await openFilteredPage('/?fits=free');
+    const fits = { fits: [], cannot_judge: [fitRow('hook', late)], does_not_fit: [] };
+
+    await page.list([]);
+    await page.answer('/api/v1/catalogue/fits', fits);
+    await vi.waitFor(() => expect(page.names('cannot-judge')).toEqual(['hook']));
+
+    await page.router.navigateByUrl('/?fits=free&colour=Red');
+    await page.fail('/api/v1/catalogue/fits');
+
+    await vi.waitFor(() => expect(page.address()).not.toContain('Red'));
+    expect(page.text()).toContain('The list didn’t load.');
+    expect(page.names('cannot-judge')).toEqual(['hook']);
+  });
+
+  it('keeps the newer answer when a late check arrives after it', async () => {
+    const page = await openFilteredPage('/?fits=free');
+
+    await page.list([]);
+    await page.contents();
+    await page.answer('/api/v1/catalogue/fits', {
+      fits: [],
+      cannot_judge: [fitRow('hook', late), fitRow('tray', late)],
+      does_not_fit: [],
+    });
+    await vi.waitFor(() => expect(page.names('cannot-judge')).toEqual(['hook', 'tray']));
+    [...page.harness.routeNativeElement!.querySelectorAll('button')]
+      .find((button) => button.textContent?.trim() === 'Check again')!
+      .click();
+
+    const check = await page.sent('/api/v1/catalogue/fits/check-again');
+
+    // "tray" was archived in the meantime.
+    TestBed.inject(LibraryStore).refreshContents();
+    await page.contents();
+    await page.answer('/api/v1/catalogue/fits', {
+      fits: [],
+      cannot_judge: [fitRow('hook', late)],
+      does_not_fit: [],
+    });
+    check.flush({
+      verdicts: [
+        fitRow('hook', { state: 'fits' }).verdict,
+        fitRow('tray', { state: 'does_not_fit' }).verdict,
+      ],
+    });
+    page.harness.detectChanges();
+
+    await vi.waitFor(() => expect(page.names('fits')).toEqual(['hook']));
+    expect(page.names('does-not-fit')).toEqual([]);
+  });
+
+  it('shows the fitting models while their grams are on the way', async () => {
+    const page = await openFilteredPage('/?fits=free', [onPhone]);
+
+    await page.list([]);
+    await page.answer('/api/v1/catalogue/fits', {
+      fits: [fitRow('comb', { state: 'fits' })],
+      cannot_judge: [],
+      does_not_fit: [],
+    });
+    await vi.waitFor(() => expect(page.names('fits')).toEqual(['comb']));
+
+    await page.router.navigateByUrl('/?fits=free&maxg=50');
+    const grams = await page.sent('/api/v1/catalogue/grams');
+
+    expect(page.names('fits')).toEqual(['comb']);
+
+    grams.flush({}, { status: 500, statusText: 'Server Error' });
+    page.harness.detectChanges();
+
+    await vi.waitFor(() => expect(page.address()).not.toContain('maxg'));
+    expect(page.text()).toContain('The list didn’t load.');
+  });
+
+  it('moves the focus to the first row that "Show all" brings', async () => {
+    const { answer, list, names, button, harness } = await open('/?fits=free');
+    const unknown = ['one', 'two', 'three', 'four', 'five', 'six'];
+
+    await list([]);
+    await answer('/api/v1/catalogue/fits', {
+      fits: [],
+      cannot_judge: unknown.map((id) => fitRow(id, late)),
+      does_not_fit: [],
+    });
+    await vi.waitFor(() => expect(names('cannot-judge')).toHaveLength(5));
+    document.body.append(harness.routeNativeElement!);
+    button('Show all 6')!.click();
+    harness.detectChanges();
+
+    await vi.waitFor(() => expect(document.activeElement?.textContent?.trim()).toBe('six'));
+    harness.routeNativeElement!.remove();
   });
 });

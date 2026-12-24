@@ -10,6 +10,7 @@ import { PRINTER_STATUS_SOURCE } from '../../../core/shell/shell-sources';
 import { DEVICE_STORAGE } from '../data/device-storage';
 import { memoryStorage, model } from '../data/library-testing';
 import { libraryRoutes } from '../library.routes';
+import { onPhone, openFilteredPage } from './filtered-page-testing';
 import type { CatalogueChoices } from './filter-catalogue';
 
 const choices: CatalogueChoices = {
@@ -179,5 +180,137 @@ describe('the filters of the library', () => {
       expect(address()).toContain('material=PETG');
       expect(address()).toContain('colour=Black');
     });
+  });
+
+  it('turns "Proven fit" on as the only fit result', async () => {
+    const { list, button, address } = await open('/?fit=not_checked');
+
+    await list([model()]);
+    (await button('Proven fit')).click();
+
+    await vi.waitFor(() => expect(address()).toContain('proven=1'));
+    expect(address()).not.toContain('fit=');
+  });
+
+  it('shows "Proven fit" as on when "A revision fits" is picked', async () => {
+    const { list, button, address } = await open('/?fit=fits');
+
+    await list([model()]);
+
+    const chip = await button('Proven fit');
+
+    expect(chip.getAttribute('aria-pressed')).toBe('true');
+    chip.click();
+
+    await vi.waitFor(() => expect(address()).toBe('/'));
+  });
+
+  it('applies the sheet’s picks and sort as one step, also without numbers', async () => {
+    const page = await openFilteredPage('/', [onPhone]);
+
+    const press = async (words: string) => {
+      const found = await vi.waitFor(() => {
+        page.harness.detectChanges();
+
+        const button = [...document.querySelectorAll('button')].find((one) =>
+          one.textContent?.replace(/\s+/g, ' ').trim().startsWith(words),
+        );
+
+        expect(button).toBeDefined();
+
+        return button!;
+      });
+
+      found.click();
+      page.harness.detectChanges();
+    };
+
+    const pick = (words: string) =>
+      vi.waitFor(() => {
+        page.harness.detectChanges();
+
+        const label = [...document.querySelectorAll('label')].find((one) =>
+          one.textContent?.includes(words),
+        );
+
+        expect(label).toBeDefined();
+
+        const input = label!.querySelector('input')!;
+
+        expect(input.disabled).toBe(false);
+        input.click();
+      });
+
+    await page.list([model()]);
+    await press('Filters');
+    await page.fail('/api/v1/catalogue/choices');
+
+    // The numbers failed, the choices stay usable.
+    await press('Estimate');
+    await pick('Entered by you');
+    await press('Sort by');
+    await pick('Name');
+    await press('Show models');
+
+    await vi.waitFor(() => expect(page.address()).toContain('sort=name'));
+    expect(page.address()).toContain('estimate=');
+
+    TestBed.inject(Location).back();
+
+    await vi.waitFor(() => expect(page.address()).not.toContain('estimate='));
+    expect(page.address()).not.toContain('sort=name');
+  });
+
+  it('keeps a ticked choice in view in a long list', async () => {
+    const tags = Array.from({ length: 11 }, (_, place) => ({
+      value: `tag-${place}`,
+      label: `Tag ${place}`,
+      count: 1,
+    }));
+    const { answer, list, button } = await open('/?tag=tag-9');
+
+    await list([model()]);
+    (await button('More filters, 1')).click();
+    await answer('/api/v1/catalogue/choices', {
+      ...choices,
+      library: { ...choices.library, tags },
+    });
+    (await button('Tags Tag 9')).click();
+
+    await vi.waitFor(() => {
+      const ticked = document.querySelector<HTMLInputElement>('app-filter-group input:checked');
+
+      expect(ticked?.closest('label')?.textContent).toContain('Tag 9');
+    });
+  });
+
+  it('counts "Any time" with the server’s total, and not at all once a choice is on', async () => {
+    const page = await openFilteredPage('/?printed=7');
+    const counted = { ...choices, total: 9 };
+
+    const anyTime = () =>
+      [...document.querySelectorAll('app-filter-group label')]
+        .find((label) => label.textContent?.includes('Any time'))
+        ?.textContent?.replace(/\s+/g, ' ')
+        .trim();
+
+    await page.list([model()]);
+
+    const chip = await vi.waitFor(() => {
+      const found =
+        page.harness.routeNativeElement!.querySelector<HTMLButtonElement>('app-filter-chip button');
+
+      expect(found).not.toBeNull();
+
+      return found!;
+    });
+
+    chip.click();
+    await page.answer('/api/v1/catalogue/choices', counted);
+    await vi.waitFor(() => expect(anyTime()).toBe('Any time'));
+
+    document.querySelector<HTMLInputElement>('app-filter-group input')!.click();
+    await page.answer('/api/v1/catalogue/choices', counted);
+    await vi.waitFor(() => expect(anyTime()).toBe('Any time9'));
   });
 });

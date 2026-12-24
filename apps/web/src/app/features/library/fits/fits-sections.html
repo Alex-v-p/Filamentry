@@ -1,10 +1,12 @@
 <p class="sr-only" role="status">{{ announcement() }}</p>
 
 <app-load-state
-  [resource]="answer"
+  [resource]="shownAnswer"
   failedTitle="Your library didn’t load"
   safeText="Your models and files are safe."
   what="Loading the library"
+  (loaded)="address.rowsLoaded()"
+  (stepFailed)="onStepFailed()"
 >
   <ng-template appLoadSkeleton>
     <app-library-skeleton />
@@ -15,10 +17,8 @@
       <app-filter-no-match />
     } @else {
       <div class="col g32">
-        @if (hasGrams()) {
-          @if (grams.data(); as rows) {
-            <app-gram-matches [rows]="rows.matches" />
-          }
+        @if (gramRows(); as rows) {
+          <app-gram-matches [rows]="rows.matches" />
         } @else {
           @if (!viewport.isPhone() && tiles().length > 0) {
             <div
@@ -81,10 +81,8 @@
           </div>
         }
 
-        @if (hasGrams()) {
-          @if (grams.data(); as rows) {
-            <app-gram-unknowns [answer]="rows" />
-          }
+        @if (gramRows(); as rows) {
+          <app-gram-unknowns [answer]="rows" />
         }
       </div>
     }

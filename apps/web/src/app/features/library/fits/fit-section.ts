@@ -1,5 +1,15 @@
 /** "Can't tell for 7 more" and "Doesn't fit, 4": five rows, then all. */
-import { Component, computed, input, output, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 
 import type { FitRow } from './fit-results';
 import { FitRowView } from './fit-row';
@@ -30,7 +40,7 @@ const SHOWN_AT_FIRST = 5;
       </ul>
 
       @if (shown().length < rows().length) {
-        <button type="button" class="btn sm quiet mt-2" (click)="showsAll.set(true)">
+        <button type="button" class="btn sm quiet mt-2" (click)="showAll()">
           Show all {{ rows().length }}
         </button>
       }
@@ -53,7 +63,23 @@ export class FitSection {
 
   protected readonly showsAll = signal(false);
 
+  private readonly injector = inject(Injector);
+
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
   protected readonly shown = computed(() =>
     this.showsAll() ? this.rows() : this.rows().slice(0, SHOWN_AT_FIRST),
   );
+
+  /** The button goes away, so the focus moves to the first row it brought. */
+  protected showAll(): void {
+    const firstNew = this.shown().length;
+
+    this.showsAll.set(true);
+
+    afterNextRender(
+      () => this.element.querySelectorAll<HTMLElement>('[data-model-link]')[firstNew]?.focus(),
+      { injector: this.injector },
+    );
+  }
 }

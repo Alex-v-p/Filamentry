@@ -19,6 +19,7 @@ import { FilterDraft } from './filter-draft';
 import { FilterGroup } from './filter-group';
 import { modelCount } from './filter-words';
 import { FitsChoice } from './fits-choice';
+import { isProven } from './proven';
 
 export interface PanelData {
   address: LibraryAddress;
@@ -46,6 +47,8 @@ export class FilterPanel {
   protected readonly draft = new FilterDraft(this.address.filters());
 
   protected readonly counts = createFilterCounts(this.address, () => this.draft.usable());
+
+  protected readonly isProvenPicked = computed(() => isProven(this.draft.filters()));
 
   protected readonly openGroups = signal<ReadonlySet<string>>(
     new Set(this.surface.data.filter ? [this.surface.data.filter] : []),

@@ -38,7 +38,7 @@
     </div>
 
     @if (hidden()) {
-      <button type="button" class="btn sm quiet" (click)="showsAll.set(true)">
+      <button type="button" class="btn sm quiet" (click)="showAll()">
         Show all {{ hidden() }} {{ $any(definition()).noun.many }}
       </button>
     }

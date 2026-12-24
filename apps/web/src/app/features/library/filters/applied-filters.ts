@@ -5,6 +5,7 @@
 import type { LibraryFilters } from '../data/library-filters';
 import type { LibraryPlace } from '../data/library-types';
 import { FILTERS, FilterId, FilterNames, clearedFilter, summaryOf } from './filter-catalogue';
+import { isProven } from './proven';
 
 export type AppliedId = FilterId | 'fits' | 'proven' | 'fav';
 
@@ -50,8 +51,11 @@ export function appliedFilters(
     });
   }
 
-  if (filters.proven) {
-    found.push(yesNo('proven', 'Proven fit', { proven: false }));
+  if (isProven(filters)) {
+    found.push({
+      ...yesNo('proven', 'Proven fit', { proven: false, fit: [] }),
+      addedAs: ['proven', 'fit'],
+    });
   }
 
   // On the Favourites page that is the list itself, not a filter.
@@ -60,6 +64,11 @@ export function appliedFilters(
   }
 
   for (const definition of FILTERS) {
+    // "Proven fit" stands by itself, and while it is on no other fit result counts.
+    if (definition.id === 'fit' && isProven(filters)) {
+      continue;
+    }
+
     const values = summaryOf(definition, filters, names);
 
     if (values.length > 0) {

@@ -57,7 +57,7 @@
         [hint]="
           viewport.isPhone() ? 'You confirmed that it fits' : 'You confirmed that a revision fits'
         "
-        [checked]="draft.filters().proven"
+        [checked]="isProvenPicked()"
         (checkedChange)="draft.setProven($event)"
       />
     </div>

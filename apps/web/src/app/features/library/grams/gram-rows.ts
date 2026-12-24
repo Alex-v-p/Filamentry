@@ -4,6 +4,8 @@ import { Component, computed, inject } from '@angular/core';
 import { LoadContent, LoadSkeleton, LoadState } from '../../../shared/ui/feedback';
 import { LibraryAddress } from '../data/library-address';
 import { FilterNoMatch } from '../filters/no-match';
+import { showAnswers } from '../filters/shown-answers';
+import { injectStepFailed } from '../filters/step-failed';
 import { LibrarySkeleton } from '../states/library-skeleton';
 import { GramMatches } from './gram-matches';
 import { askGrams } from './gram-results';
@@ -23,10 +25,12 @@ import { GramUnknowns } from './gram-unknowns';
   host: { class: 'block' },
   template: `
     <app-load-state
-      [resource]="answer"
+      [resource]="shownAnswer"
       failedTitle="Your library didn’t load"
       safeText="Your models and files are safe."
       what="Loading the library"
+      (loaded)="address.rowsLoaded()"
+      (stepFailed)="onStepFailed()"
     >
       <ng-template appLoadSkeleton>
         <app-library-skeleton />
@@ -49,7 +53,13 @@ import { GramUnknowns } from './gram-unknowns';
   `,
 })
 export class GramRows {
-  protected readonly answer = askGrams(inject(LibraryAddress));
+  protected readonly address = inject(LibraryAddress);
+
+  protected readonly answer = askGrams(this.address);
+
+  protected readonly shownAnswer = showAnswers(this.address, this.answer);
+
+  protected readonly onStepFailed = injectStepFailed(this.address);
 
   protected readonly isWithoutAny = computed(() => {
     const rows = this.answer.data();

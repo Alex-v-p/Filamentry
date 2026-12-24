@@ -5,8 +5,7 @@ import { Injectable, effect, inject, signal, untracked } from '@angular/core';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
-import type { Resource } from '../../../core/data/resource';
-import { createCatalogueAnswer } from '../filters/catalogue-answer';
+import { CatalogueAnswer, createCatalogueAnswer } from '../filters/catalogue-answer';
 import type { LibraryAddress } from '../data/library-address';
 import type { LibraryQuestion } from '../data/library-query';
 import { LibraryStore } from '../data/library-store';
@@ -27,7 +26,7 @@ export class GramResults {
 }
 
 /** Keeps the answer on the question of this page. Call in an injection context. */
-export function askGrams(address: LibraryAddress): Resource<GramsAnswer> {
+export function askGrams(address: LibraryAddress): CatalogueAnswer<GramsAnswer> {
   const results = inject(GramResults);
 
   effect(() => {

@@ -80,9 +80,6 @@ export interface SingleDefinition extends Described {
   words: Readonly<Record<string, string>>;
 
   choices: (answer: CatalogueChoices) => readonly Choice[];
-
-  /** The values that together are every model, for the number behind `anyWords`. */
-  everything: readonly string[];
 }
 
 export interface GramsDefinition extends Described {
@@ -108,7 +105,6 @@ export const FILTERS: readonly FilterDefinition[] = [
     anyWords: 'Any number',
     words: PART_WORDS,
     choices: (answer) => answer.library.part_counts,
-    everything: ['one', 'several'],
   },
   {
     ...list('tag', 'Tags', (answer) => answer.library.tags, 'tag', 'tags'),
@@ -156,7 +152,6 @@ export const FILTERS: readonly FilterDefinition[] = [
     anyWords: 'Any time',
     words: PRINTED_WORDS,
     choices: (answer) => answer.library.printed_within,
-    everything: ['30', 'older', 'never'],
   },
   list(
     'result',
@@ -196,7 +191,14 @@ export function choiceWords(definition: ListDefinition, value: string, label?: s
     return definition.words[value];
   }
 
-  return value === 'unknown' ? 'Unknown' : (label ?? value);
+  if (value === 'unknown') {
+    return 'Unknown';
+  }
+
+  // The address holds tags and collections by id, which is never shown.
+  const isById = definition.id === 'tag' || definition.id === 'collection';
+
+  return label ?? (isById ? definition.name : value);
 }
 
 /** `"Under 50 g"`; the sizes picked or typed, such as `"At least 20 mm"`. */
@@ -231,7 +233,6 @@ export function summaryOf(
       return value ? [definition.words[value]] : [];
     }
     case 'list': {
-      // "Proven fit" stands by itself, so it isn't said twice.
       const values: readonly string[] = filters[definition.id];
       const named = definition.id === 'tag' || definition.id === 'collection';
       const known = named ? names[definition.id as 'tag' | 'collection'] : undefined;

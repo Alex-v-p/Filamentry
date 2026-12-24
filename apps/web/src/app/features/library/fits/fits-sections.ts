@@ -18,6 +18,8 @@ import { Toasts } from '../../../shared/ui/toast';
 import { LibraryAddress } from '../data/library-address';
 import { LibraryStore } from '../data/library-store';
 import { FilterNoMatch } from '../filters/no-match';
+import { askedNow, showAnswers } from '../filters/shown-answers';
+import { injectStepFailed } from '../filters/step-failed';
 import { GramMatches } from '../grams/gram-matches';
 import { askGrams } from '../grams/gram-results';
 import { GramUnknowns } from '../grams/gram-unknowns';
@@ -67,6 +69,18 @@ export class FitsSections {
   protected readonly grams = askGrams(this.address);
 
   protected readonly hasGrams = computed(() => !!this.address.filters().maxg);
+
+  /** Both answers as one, so that the sections never mix a loaded and a failed one. */
+  protected readonly shownAnswer = showAnswers(this.address, this.answer, () =>
+    this.hasGrams() ? this.grams : null,
+  );
+
+  protected readonly onStepFailed = injectStepFailed(this.address);
+
+  /** Null while "Filament needed" is off or its first answer isn't there. */
+  protected readonly gramRows = computed(() =>
+    this.hasGrams() ? (this.grams.data() ?? null) : null,
+  );
 
   protected readonly isChecking = signal(false);
 
@@ -146,8 +160,7 @@ export class FitsSections {
     }
 
     const firstPlace = this.cannotJudge().indexOf(late[0]);
-    const store = this.answer.setter();
-    const data = this.answer.data()!;
+    const asked = askedNow(this.address);
     const body = {
       model_ids: late.map((row) => row.model.id),
       loaded_only: this.address.filters().loaded,
@@ -158,10 +171,18 @@ export class FitsSections {
       .post('/api/v1/catalogue/fits/check-again', { body, idempotencyKey: randomId() })
       .subscribe({
         next: ({ verdicts }) => {
-          const next = withVerdicts(data, verdicts);
-
           this.isChecking.set(false);
-          store(next);
+
+          // Another question by now: these verdicts answer the earlier one.
+          if (askedNow(this.address) !== asked || this.answer.loadedFor() !== asked) {
+            return;
+          }
+
+          // Into the answer as it is now, which may be newer than at the click.
+          this.answer.change((data) => withVerdicts(data, verdicts));
+
+          const next = this.answer.data()!;
+
           this.announce(next.fits.length, next.cannot_judge.length, next.does_not_fit.length);
           this.focusRow(firstPlace);
         },

@@ -26,6 +26,12 @@
       <app-status kind="warn" icon="q" words="Shape not checked" />
     }
 
+    @if (isButtonUnder() && (row().estimate_state === 'old' || print())) {
+      <div>
+        <ng-container [ngTemplateOutlet]="button" />
+      </div>
+    }
+
     <div rowEnd class="row g12 flex-none">
       @if (!viewport.isPhone()) {
         <div class="text-right">
@@ -37,13 +43,19 @@
         </div>
       }
 
-      @if (row().estimate_state === 'old') {
-        <a class="btn sm relative" [routerLink]="modelLink()">Open model</a>
-      } @else if (print(); as action) {
-        <a class="btn sm relative" [routerLink]="action.link">{{ action.words }}</a>
+      @if (!isButtonUnder()) {
+        <ng-container [ngTemplateOutlet]="button" />
       }
 
       <app-row-menu-button [model]="row().model" />
     </div>
   </app-model-row>
 </div>
+
+<ng-template #button>
+  @if (row().estimate_state === 'old') {
+    <a class="btn sm relative" [routerLink]="modelLink()">Open model</a>
+  } @else if (print(); as action) {
+    <a class="btn sm relative" [routerLink]="action.link">{{ action.words }}</a>
+  }
+</ng-template>

@@ -6,11 +6,10 @@ import { Injectable, effect, inject, signal, untracked } from '@angular/core';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
-import type { Resource } from '../../../core/data/resource';
 import type { LibraryAddress } from '../data/library-address';
 import type { LibraryQuestion } from '../data/library-query';
 import { LibraryStore } from '../data/library-store';
-import { createCatalogueAnswer } from '../filters/catalogue-answer';
+import { CatalogueAnswer, createCatalogueAnswer } from '../filters/catalogue-answer';
 import type { MaterialVerdict } from './fit-words';
 
 export type FitsAnswer = components['schemas']['FitsAnswer'];
@@ -31,7 +30,7 @@ export class FitResults {
 }
 
 /** Keeps the answer on the question of this page. Call in an injection context. */
-export function askFits(address: LibraryAddress): Resource<FitsAnswer> {
+export function askFits(address: LibraryAddress): CatalogueAnswer<FitsAnswer> {
   const results = inject(FitResults);
 
   effect(() => {

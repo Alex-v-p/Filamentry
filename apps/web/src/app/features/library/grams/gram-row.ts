@@ -1,4 +1,5 @@
 /** One model under "Filament needed", for its plate that needs the least (boards G36 and G37). */
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, input, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
@@ -12,7 +13,7 @@ import { RowMenuButton } from './row-menu-button';
 
 @Component({
   selector: 'app-gram-row',
-  imports: [LongPress, ModelRow, RouterLink, RowMenuButton, Status],
+  imports: [LongPress, ModelRow, NgTemplateOutlet, RouterLink, RowMenuButton, Status],
   templateUrl: './gram-row.html',
   host: { class: 'block' },
 })
@@ -23,6 +24,11 @@ export class GramRowView {
   readonly listedIds = input<readonly string[]>([]);
 
   protected readonly viewport = inject(Viewport);
+
+  /** Below 1100 px the row's button stands under the texts (D1). */
+  protected readonly isButtonUnder = computed(
+    () => this.viewport.isPhone() || this.viewport.isCompact(),
+  );
 
   private readonly menu = viewChild(RowMenuButton);
 

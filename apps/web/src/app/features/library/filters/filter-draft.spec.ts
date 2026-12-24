@@ -19,6 +19,17 @@ describe('FilterDraft', () => {
     expect(draft.usable().maxg).toBe('12.50');
   });
 
+  it('keeps a size that can’t be used on screen instead of dropping it', () => {
+    for (const size of ['12.55', 'abc', '0']) {
+      const draft = draftOf();
+
+      draft.typeSize('minmm', size);
+
+      expect(draft.check()).toBe(false);
+      expect(draft.mistakes().size).not.toBeNull();
+    }
+  });
+
   it('refuses an "At most" below "At least"', () => {
     const draft = draftOf({ minmm: '120', maxmm: '50' });
 

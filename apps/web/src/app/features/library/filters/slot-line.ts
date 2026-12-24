@@ -25,6 +25,13 @@ function unknownSentences({ slots, holder }: LoadedSpools): string[] {
   return sentences;
 }
 
+// ASSUMPTION(slot-words): D1's table has no words for slots that the printer never reported.
+function unreportedSentences({ holder }: LoadedSpools): string[] {
+  const holderSentence = holder.content === 'unknown' ? ['The spool holder is unknown.'] : [];
+
+  return ['The other slots are unknown.', ...holderSentence];
+}
+
 export function slotLine(loaded: LoadedSpools): string {
   const { slots, holder } = loaded;
 
@@ -49,7 +56,9 @@ export function slotLine(loaded: LoadedSpools): string {
     return 'All slots are unknown.';
   }
 
-  const unknown = unknownSentences(loaded);
+  // Without the printer's report a slot that nobody filled in isn't listed, and isn't empty.
+  const unknown =
+    loaded.slots_known === false ? unreportedSentences(loaded) : unknownSentences(loaded);
 
   if (unknown.length === 0) {
     return andList(names);

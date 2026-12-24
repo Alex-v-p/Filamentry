@@ -44,7 +44,8 @@ export class GramUnknowns {
   /** "12.50 g of black, but the file doesn't say it's PETG." */
   protected unsaidMaterial(row: GramRow): string {
     const colour = row.colour_name ? ` of ${row.colour_name.toLowerCase()}` : '';
-    const wanted = andList(this.address.filters().material).replace(/ and /, ' or ');
+    const materials = this.address.filters().material.filter((one) => one !== 'unknown');
+    const wanted = andList(materials).replace(/ and /, ' or ');
 
     return `${gramsWords(row)}${colour}, but the file doesn’t say it’s ${wanted}.`;
   }

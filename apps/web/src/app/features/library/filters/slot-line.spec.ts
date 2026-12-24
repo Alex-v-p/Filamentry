@@ -55,6 +55,17 @@ describe('slotLine', () => {
     expect(slotLine(loaded([], { slots_known: false }))).toBe('All slots are unknown.');
   });
 
+  it('never passes off slots that the printer didn’t report as empty', () => {
+    const unreported = { slots_known: false };
+
+    expect(slotLine(loaded([spool('Black A')], unreported))).toBe(
+      'Black A. The other slots are unknown.',
+    );
+    expect(slotLine(loaded([], { ...unreported, holder: spool('Black A', null) }))).toBe(
+      'Black A. The other slots are unknown.',
+    );
+  });
+
   it('counts only the spool holder without a printer', () => {
     const noPrinter = { has_printer: false };
 

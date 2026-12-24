@@ -13,6 +13,7 @@ import { LibraryAddress } from '../data/library-address';
 import { libraryLinks } from '../data/library-links';
 import { AppliedFilter, CHIP_FILTERS } from './applied-filters';
 import { OpenFilters } from './open-filters';
+import { isProven } from './proven';
 
 @Component({
   selector: 'app-filter-chips',
@@ -35,7 +36,7 @@ export class FilterChips {
 
   protected readonly isFits = computed(() => !!this.address.filters().fits);
 
-  protected readonly isProven = computed(() => this.address.filters().proven);
+  protected readonly isProven = computed(() => isProven(this.address.filters()));
 
   protected readonly isFavourites = computed(
     () => this.address.filters().fav || this.address.place().kind === 'favourites',
@@ -62,9 +63,11 @@ export class FilterChips {
   }
 
   protected toggleProven(): void {
-    const fit = this.address.filters().fit.filter((one) => one !== 'fits');
+    const isOn = this.isProven();
+    const others = this.address.filters().fit.filter((one) => one !== 'fits');
 
-    void this.address.set({ proven: !this.isProven(), fit });
+    // Turned on, it is the only fit result that is asked for.
+    void this.address.set({ proven: !isOn, fit: isOn ? others : [] });
   }
 
   protected toggleFavourites(): void {

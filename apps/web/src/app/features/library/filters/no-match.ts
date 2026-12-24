@@ -15,10 +15,9 @@ import { LibraryStore } from '../data/library-store';
 import { AppliedFilter, appliedFilters } from './applied-filters';
 import { modelCount } from './filter-words';
 
-interface Removal {
-  filter: AppliedFilter;
-
-  title: string;
+/** What taking one filter off brings. The filter is named later, when its words are known. */
+interface Found {
+  id: AppliedFilter['id'];
 
   brings: string;
 }
@@ -85,12 +84,27 @@ export class FilterNoMatch {
     );
   });
 
-  private readonly found = createResource<LibraryFilters, Removal[]>({
+  private readonly found = createResource<LibraryFilters, Found[]>({
     params: () => this.address.filters(),
     load: () => this.loadRemovals(),
   });
 
-  protected readonly removals = computed(() => this.found.data() ?? []);
+  protected readonly removals = computed(() => {
+    const applied = this.applied();
+
+    return (this.found.data() ?? []).flatMap(({ id, brings }) => {
+      const filter = applied.find((one) => one.id === id);
+
+      if (!filter) {
+        return [];
+      }
+
+      // A tag's name is only known to the row of filters in use.
+      const values = id === 'tag' ? [filter.name] : filter.values;
+
+      return [{ filter, title: `Remove “${values.join(', ')}”`, brings }];
+    });
+  });
 
   protected remove(filter: AppliedFilter): void {
     void this.address.set(filter.cleared);
@@ -104,7 +118,7 @@ export class FilterNoMatch {
     const applied = this.applied();
 
     if (applied.length === 0) {
-      return of<Removal[]>([]);
+      return of<Found[]>([]);
     }
 
     const without = applied.map((filter) => {
@@ -115,24 +129,20 @@ export class FilterNoMatch {
       });
 
       return this.api.get('/api/v1/catalogue/models', { query: { ...query, limit: 1 } }).pipe(
-        map((answer): Removal | null => {
+        map((answer): Found | null => {
           if (answer.total === 0) {
             return null;
           }
 
           const name = answer.total === 1 ? `: ${answer.items[0].name}` : '';
-          // A tag's name is only known to the row of filters in use.
-          const values = filter.id === 'tag' ? [filter.name] : filter.values;
-
           return {
-            filter,
-            title: `Remove “${values.join(', ')}”`,
+            id: filter.id,
             brings: `${modelCount(answer.total)}${name}`,
           };
         }),
       );
     });
 
-    return forkJoin(without).pipe(map((removals) => removals.filter((one) => one !== null)));
+    return forkJoin(without).pipe(map((found) => found.filter((one) => one !== null)));
   }
 }
