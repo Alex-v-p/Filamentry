@@ -36,7 +36,7 @@ from filamentry.spools.models import (
 )
 from filamentry.spools.settlements import as_usage, settle_now
 from filamentry.spools.stock import mark_stock_changed, refuse_retired
-from filamentry.spools.used_up import take_out_of_use
+from filamentry.spools.used_up import TakenOut, take_out_of_use
 
 
 @dataclass(frozen=True)
@@ -122,13 +122,12 @@ def _description(session: Session, step: UndoStep) -> None:
     mark_stock_changed(session, [spool.id])
 
 
-def _used_up(session: Session, step: UndoStep) -> None:
+def _used_up(session: Session, step: UndoStep) -> TakenOut | None:
     spools = [session.get_one(Spool, UUID(spool_id)) for spool_id in step.facts["spool_ids"]]
 
     # A lot can have happened since the undo, so this is the same as marking them again.
     if not step.is_undo:
-        take_out_of_use(session, spools, step.demo_now)
-        return
+        return take_out_of_use(session, spools, step.demo_now)
 
     for spool in spools:
         spool.retired_at = None
@@ -138,12 +137,15 @@ def _used_up(session: Session, step: UndoStep) -> None:
     _slot_rows(session, step, only_if_free=True)
     mark_stock_changed(session, [spool.id for spool in spools])
 
+    return None
 
-def _in_use_again(session: Session, step: UndoStep) -> None:
+
+def _in_use_again(session: Session, step: UndoStep) -> TakenOut | None:
     spool = session.get_one(Spool, UUID(step.facts["spool_ids"][0]))
+    taken_out = None
 
     if step.is_undo:
-        take_out_of_use(session, [spool], step.demo_now)
+        taken_out = take_out_of_use(session, [spool], step.demo_now)
     else:
         spool.retired_at = None
 
@@ -152,6 +154,8 @@ def _in_use_again(session: Session, step: UndoStep) -> None:
 
     save_with_unique_label(session, spool)
     mark_stock_changed(session, [spool.id])
+
+    return taken_out
 
 
 def _slot_change(session: Session, step: UndoStep) -> None:
@@ -299,7 +303,8 @@ def _lines_at(session: Session, attempt_id: UUID, number: int) -> tuple[UsageLin
     )
 
 
-TAKE_BACK: Mapping[str, Callable[[Session, UndoStep], None]] = {
+# Those that mark spools as used up again return the slots that these leave.
+TAKE_BACK: Mapping[str, Callable[[Session, UndoStep], TakenOut | None]] = {
     "spool.weighed": _weigh_in,
     "spool.amount_estimated": _weigh_in,
     "ledger.adjusted": _adjustment,

@@ -59,8 +59,13 @@ def test_undoing_use_again_takes_the_spool_out_of_its_slot(session: Session, bla
     spools.retire_spool(session, OWNER, black_a)
     spools.restore_spool(session, OWNER, black_a)
     load(session, black_a, 1, at("08:05"))
-    undone = _undo(session, the_entry(session, "spool.restored").id)
+    restored = the_entry(session, "spool.restored").id
+    expected = spools.preview_undo(session, restored)
+    undone = _undo(session, restored)
 
+    # Before and after, and in the history for good.
+    assert expected.back_in_slot == ((black_a, False),)
+    assert "out of slot 1" in activity.get_event(session, undone).summary
     assert stock_of(session, black_a).retired
     assert _in_slots(session) == [None, None]
 
@@ -91,7 +96,9 @@ def test_putting_used_up_back_empties_the_slot_the_spool_is_in_by_then(
     assert _in_slots(session) == [black_a, None]
 
     load(session, black_a, 2, at("09:00"), move=True)
-    _undo(session, undone)
+    put_back = _undo(session, undone)
+
+    assert "out of slot 2" in activity.get_event(session, put_back).summary
 
     assert stock_of(session, black_a).retired
     assert _in_slots(session) == [None, None]

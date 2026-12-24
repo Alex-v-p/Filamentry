@@ -19,8 +19,9 @@ from filamentry.spools import slots
 from filamentry.spools.administration import EntryKind
 from filamentry.spools.attempts import lock_attempt
 from filamentry.spools.books import load_books
+from filamentry.spools.contracts import SlotKind
 from filamentry.spools.history_contracts import UndoOutcome
-from filamentry.spools.history_format import balances, joined, spool_item
+from filamentry.spools.history_format import balances, joined, out_of_slot, spool_item
 from filamentry.spools.inputs import grams_change
 from filamentry.spools.models import (
     SlotInterval,
@@ -32,6 +33,7 @@ from filamentry.spools.savepoints import leaving_nothing
 from filamentry.spools.stock import lock_spools_in_use
 from filamentry.spools.stock_watch import StockWatch
 from filamentry.spools.undo_steps import TAKE_BACK, UndoStep
+from filamentry.spools.used_up import TakenOut
 
 
 def preview_undo(
@@ -39,7 +41,9 @@ def preview_undo(
 ) -> UndoOutcome:
     """What undoing this entry would do, or the refusal. Writes nothing."""
     with leaving_nothing(session):
-        return _take_back(session, _step(session, event_id, demo_now))
+        outcome, _ = _take_back(session, _step(session, event_id, demo_now))
+
+        return outcome
 
 
 def undo(
@@ -53,8 +57,8 @@ def undo(
     ``demo_now`` is the clock of the recorded demo, for the slots of sample spools.
     """
     step = _step(session, event_id, demo_now)
-    outcome = _take_back(session, step)
-    recorded = _record(session, actor, event_id, step, outcome)
+    outcome, taken_out = _take_back(session, step)
+    recorded = _record(session, actor, event_id, step, outcome, taken_out)
 
     return replace(outcome, event_id=recorded)
 
@@ -73,8 +77,11 @@ def _step(session: Session, event_id: UUID, demo_now: datetime | None) -> UndoSt
     return UndoStep(entry, is_undo, demo_now)
 
 
-def _take_back(session: Session, step: UndoStep) -> UndoOutcome:
-    """Prints and planned runs are locked before slots and spools, as everywhere."""
+def _take_back(session: Session, step: UndoStep) -> tuple[UndoOutcome, TakenOut | None]:
+    """Prints and planned runs are locked before slots and spools, as everywhere.
+
+    Also which slots were left by spools that are marked as used up again.
+    """
     if step.original.action == "ledger.corrected":
         assert step.original.target_id is not None  # noqa: S101 - it is about a print
         attempt = lock_attempt(session, step.original.target_id)
@@ -90,7 +97,7 @@ def _take_back(session: Session, step: UndoStep) -> UndoOutcome:
 
     try:
         with StockWatch(session):
-            TAKE_BACK[step.original.action](session, step)
+            taken_out = TAKE_BACK[step.original.action](session, step)
             session.flush()
     except NoResultFound as missing:
         # The history normally says so itself; this is for what it can't know.
@@ -102,7 +109,7 @@ def _take_back(session: Session, step: UndoStep) -> UndoOutcome:
 
     after = load_books(session, existing)
 
-    return UndoOutcome(
+    outcome = UndoOutcome(
         event_id=None,
         amounts=tuple(
             SpoolChange(spool_id, before[spool_id].free.net_g, after[spool_id].free.net_g)
@@ -110,8 +117,12 @@ def _take_back(session: Session, step: UndoStep) -> UndoOutcome:
         )
         if step.original.action in _CHANGES_AMOUNTS
         else (),
-        back_in_slot=_back_in_slot(session, step),
+        back_in_slot=_back_in_slot(session, step)
+        if taken_out is None
+        else tuple((spool_id, False) for spool_id, rows in taken_out.left_slots.items() if rows),
     )
+
+    return outcome, taken_out
 
 
 _CHANGES_AMOUNTS = {
@@ -159,13 +170,27 @@ def _back_in_slot(session: Session, step: UndoStep) -> tuple[tuple[UUID, bool], 
 
 
 def _record(
-    session: Session, actor: Actor, event_id: UUID, step: UndoStep, outcome: UndoOutcome
+    session: Session,
+    actor: Actor,
+    event_id: UUID,
+    step: UndoStep,
+    outcome: UndoOutcome,
+    taken_out: TakenOut | None,
 ) -> UUID:
     original = step.original
-    words = activity.undo_text(
-        session, event_id, thing=_thing(session, step), change=_amounts_text(session, outcome)
-    )
+    change = _amounts_text(session, outcome)
+
+    if taken_out is not None:
+        change = _left_slots_text(session, taken_out)
+
+    words = activity.undo_text(session, event_id, thing=_thing(session, step), change=change)
     changes = {}
+    subject = "spool"
+
+    if original.action.startswith("ledger."):
+        subject = "ledger"
+    elif original.action.startswith("slot."):
+        subject = "slot"
 
     if len(outcome.amounts) == 1:
         [amount] = outcome.amounts
@@ -175,7 +200,7 @@ def _record(
         session,
         ActivityEvent(
             actor=actor,
-            action=f"{original.action.split('.')[0]}.{'undone' if step.is_undo else 'put_back'}",
+            action=f"{subject}.{'undone' if step.is_undo else 'put_back'}",
             target_type=original.target_type,
             target_id=original.target_id,
             target_label=original.target_label,
@@ -202,6 +227,23 @@ def _thing(session: Session, step: UndoStep) -> Wording | None:
         return None
 
     return t"the {name} of {spool_item(session.get_one(Spool, step.original.target_id))}"
+
+
+def _left_slots_text(session: Session, taken_out: TakenOut) -> Wording | None:
+    """A spool that is used up again leaves the printer in the same step."""
+    left = [
+        (
+            session.get_one(Spool, spool_id),
+            out_of_slot(SlotKind(rows[-1].slot_kind), rows[-1].channel),
+        )
+        for spool_id, rows in taken_out.left_slots.items()
+        if rows
+    ]
+
+    if len(taken_out.left_slots) == 1:
+        return f"Taken {left[0][1]}." if left else None
+
+    return joined([t"{spool_item(spool)} taken {slot}." for spool, slot in left])
 
 
 def _amounts_text(session: Session, outcome: UndoOutcome) -> Wording | None:
