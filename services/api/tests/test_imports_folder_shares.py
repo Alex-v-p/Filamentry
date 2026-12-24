@@ -345,3 +345,18 @@ def test_a_folder_whose_files_are_all_on_a_missing_share_is_not_offline_itself(
 
     assert client.get(FOLDER).json()["state"] == "available"
     assert waiting(client) == [("shares/nas", "empty")]
+
+
+def test_an_empty_folder_with_another_identity_is_offline_although_its_files_are_on_a_share(
+    folder: Folder, share: Share, client: TestClient
+) -> None:
+    (folder.root / "keep.3mf").unlink()
+    folder.settle()
+    # What an unmounted disk leaves behind: an empty folder on another device.
+    shutil.rmtree(folder.root / "shares")
+    folder.change_disk()
+
+    assert not folder.scan().available
+
+    status = client.get(FOLDER).json()
+    assert (status["state"], status["disk_question_id"]) == ("unavailable", None)

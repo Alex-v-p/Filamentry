@@ -102,7 +102,10 @@ def _only_gone_file(
 
     # A copy that never became an import has nothing to follow, and what a file held that was
     # changed before it went is not certain.
-    is_import = only.state == FileState.IMPORTED
+    # A file of the library that went back to an earlier version is listed as a duplicate.
+    is_import = only.state == FileState.IMPORTED or (
+        only.state == FileState.DUPLICATE and only.model_file_id is not None
+    )
 
     return only if only.is_gone and is_import else None
 

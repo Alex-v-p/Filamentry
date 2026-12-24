@@ -13,7 +13,7 @@ from filamentry.core.clock import utc_now
 from filamentry.core.errors import DomainError
 from filamentry.core.ids import new_id
 from filamentry.core.settings import get_settings
-from filamentry.imports import pipeline, watched_known, watched_moves
+from filamentry.imports import pipeline, watched_known, watched_moves, watched_versions
 from filamentry.imports.contracts import ImportStatus, ImportTargetKind
 from filamentry.imports.folder_reading import Listing, open_inside
 from filamentry.imports.models import ImportRecord, WatchedFile, WatchedFolder
@@ -95,6 +95,7 @@ def take_in(
     session.refresh(row)
 
     previous_sha256 = row.sha256
+    previous_stored_file_id = row.stored_file_id
     row.sha256 = stored.sha256
     row.stored_file_id = stored.id
 
@@ -107,7 +108,13 @@ def take_in(
     is_known = watched_known.import_of(session, stored.id, row.model_id) is not None
 
     if row.model_file_id is not None:
-        if previous_sha256 == stored.sha256 or watched_known.is_back(session, row, stored.id):
+        if previous_sha256 == stored.sha256:
+            # Saved again without a change, also while it holds an earlier version.
+            is_earlier = watched_versions.is_earlier_version(session, row, stored.id)
+            row.state = FileState.DUPLICATE if is_earlier else FileState.IMPORTED
+            return
+
+        if watched_known.is_back(session, row, stored.id):
             row.state = FileState.IMPORTED
             return
 
@@ -116,6 +123,16 @@ def take_in(
             _queue(session, row, stored.id, stored.size_bytes, row.model_id)
             summary.new_versions += 1
             return
+
+        if previous_sha256 is not None and previous_stored_file_id is not None:
+            before = watched_versions.Content(previous_stored_file_id, previous_sha256)
+            now = watched_versions.Content(stored.id, stored.sha256)
+
+            if watched_versions.keeps_its_place(
+                session, root, listing, row, before, now, summary.copied_to
+            ):
+                watched_versions.keep_as_earlier_version(session, row, stored.id)
+                return
 
         # Bytes of another file: this place isn't that of the library file any more.
         watched_known.displace(session, row, previous_sha256)
@@ -126,11 +143,13 @@ def take_in(
     # In a part that could not be read there may be a second new file, or the old one after all.
     if listing.is_complete and watched_moves.follow(session, root, listing, row):
         summary.renamed += 1
-    else:
+    elif not watched_versions.take_back(session, row, stored.id):
         is_first_read = previous_sha256 is None
         _take_in_new(session, row, stored.id, stored.size_bytes, summary, is_first_read)
 
-    if row.state == FileState.DUPLICATE and previous_sha256 != stored.sha256:
+    is_copy = row.state == FileState.DUPLICATE and row.model_file_id is None
+
+    if is_copy and previous_sha256 != stored.sha256:
         summary.copied_to.add(path)
 
 

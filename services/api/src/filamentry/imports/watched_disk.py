@@ -36,12 +36,17 @@ def state_of(session: Session, folder: WatchedFolder, listing: Listing | None) -
 
     known = known_files(session)
 
+    is_known_identity = folder.root_identity in (None, listing.identity)
+
     # Also when all that is left are copies: they were in the folder, and now nothing is. A share
-    # inside the folder explains its own files, and has its own question.
-    if not listing.files and _are_unexplained(session, known, listing):
+    # inside the folder explains its own files, and has its own question. Not when the folder around
+    # it is another one too: then the folder itself is out of reach.
+    is_empty = not listing.files and bool(known)
+
+    if is_empty and (not is_known_identity or _are_unexplained(session, known, listing)):
         return FolderState.UNAVAILABLE
 
-    if folder.root_identity in (None, listing.identity):
+    if is_known_identity:
         return FolderState.AVAILABLE
 
     # The identity holds the device number, which some file systems hand out again at every mount.

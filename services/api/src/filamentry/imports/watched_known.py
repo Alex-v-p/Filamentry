@@ -137,6 +137,8 @@ def copies_to_follow(factory: sessionmaker[Session], copied_to: Collection[str])
                 select(WatchedFile.path)
                 .where(
                     WatchedFile.state == FileState.DUPLICATE,
+                    # One with a library file holds an earlier version of it, not a copy.
+                    WatchedFile.model_file_id.is_(None),
                     ~WatchedFile.is_gone,
                     WatchedFile.path.in_(copied_to) | WatchedFile.replaced_library_file,
                 )
@@ -158,6 +160,7 @@ def follow_copy(
             WatchedFile.path == path,
             ~WatchedFile.is_displaced,
             WatchedFile.state == FileState.DUPLICATE,
+            WatchedFile.model_file_id.is_(None),
         )
     )
 
