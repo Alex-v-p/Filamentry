@@ -50,8 +50,7 @@ def unconfirmed_prints(session: Session) -> tuple[UnconfirmedPrint, ...]:
             attempt_id=one.attempt_id,
             model_id=model_id,
             ended_at=one.ended_by or one.seen_running_until,
-            # An unsettled print doesn't say on which printer it was.
-            printer_name=None,
+            printer_name=one.printer_name,
             is_demo=one.is_demo,
         )
         for one in waiting

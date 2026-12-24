@@ -5,6 +5,7 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
@@ -14,6 +15,7 @@ from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import PrinterSource
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import InvalidInputError, NotFoundError
+from filamentry.core.settings import get_settings
 from filamentry.core.signals import Reading, SignalState
 from filamentry.printer import (
     alerting,
@@ -24,6 +26,7 @@ from filamentry.printer import (
     history_text,
     holds,
     print_filaments,
+    registry,
     same_print,
     signals,
     slots_reported,
@@ -379,6 +382,37 @@ def source_state(session: Session) -> SourceState:
 def reported_slots(session: Session) -> ReportedSlots:
     """What the followed printer last said about its slots, and what time it is for them."""
     return slots_reported.reported_slots(session, source_state(session))
+
+
+def ensure_recorded_printer(session: Session) -> UUID | None:
+    """The row of the recorded printer, made when the worker hasn't yet. None without a recording.
+
+    For loading the sample data. Unlike a look of the worker it leaves every other printer as it is.
+    """
+    specs = registry.configured_printers(get_settings(), get_printer_settings())
+    recorded = next((spec for spec in specs if spec.description.has_recording_clock), None)
+
+    if recorded is None:
+        return None
+
+    description = recorded.description
+    # What the settings say about it, as the worker stores it.
+    values = {
+        "provider": description.provider,
+        "display_name": description.display_name,
+        "simulated": description.simulated,
+        "has_recording_clock": description.has_recording_clock,
+        "verified_hardware": description.verified_hardware,
+        "capabilities": description.model_dump(mode="json")["capabilities"],
+        "configured": True,
+    }
+
+    return session.scalars(
+        insert(Printer)
+        .values(key=recorded.key, **values)
+        .on_conflict_do_update(index_elements=[Printer.key], set_=values)
+        .returning(Printer.id)
+    ).one()
 
 
 def followed_printer(session: Session, kind: SourceKind) -> Printer | None:

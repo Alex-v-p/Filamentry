@@ -131,6 +131,7 @@ def _unsettled(session: Session, attempt: Attempt, around: _Around) -> Unsettled
         ended_by=None if is_running else _ended_by(attempt),
         usage_confirmed=attempt.usage_confirmed,
         filaments=search.filaments(),
+        printer_name=None if printer is None else printer.display_name,
     )
 
 

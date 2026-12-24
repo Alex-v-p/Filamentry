@@ -41,13 +41,18 @@ def lock_slots(session: Session) -> None:
     session.execute(select(func.pg_advisory_xact_lock(_SLOTS_LOCK)))
 
 
-def assign_slot(session: Session, actor: Actor, change: SlotChange) -> SlotChangeResult:
+def assign_slot(
+    session: Session, actor: Actor, change: SlotChange, *, demo_at: datetime | None = None
+) -> SlotChangeResult:
     """Records what is in a slot since a moment, which may lie in the past.
 
     That moment can't lie before the last change of the slot. With ``move`` the spool leaves the
     slot it is recorded in. Saying the same again changes nothing. Which spools a running or
     unconfirmed print holds follows from this by itself. Settled prints that were charged to a
     spool that was not in that slot after all are returned for review, never changed.
+
+    ``demo_at`` is only for loading the sample data; no route gives it. The history entry then is
+    a sample from that moment of the recording and can't be undone.
     """
     _check_slot(change.slot_kind, change.channel)
 
@@ -158,6 +163,7 @@ def assign_slot(session: Session, actor: Actor, change: SlotChange) -> SlotChang
         left=elsewhere,
         facts=facts,
         also_needs=also_needs,
+        demo_at=demo_at,
     )
 
     return SlotChangeResult(

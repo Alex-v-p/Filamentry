@@ -117,7 +117,10 @@ def _is_confirmed_for(attempt: Attempt, spool_id: UUID) -> bool:
 
     of_spool = [line for line in attempt.usage_lines if line["spool_id"] == str(spool_id)]
 
-    return attempt.settlement_complete or any(line["grams"] is not None for line in of_spool)
+    # Two colours can come from one spool: while one of them is open, the spool isn't confirmed.
+    has_all_grams = bool(of_spool) and all(line["grams"] is not None for line in of_spool)
+
+    return attempt.settlement_complete or has_all_grams
 
 
 def _used_by(attempt: Attempt, suggestion: UsageSuggestion | None) -> Decimal:

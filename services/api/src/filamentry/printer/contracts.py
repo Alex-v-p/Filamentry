@@ -305,6 +305,8 @@ class UnsettledPrint:
     # The owner said how it ended and what it used, at least in part.
     usage_confirmed: bool
     filaments: tuple[PrintFilament, ...]
+    # None: the print was logged without a printer.
+    printer_name: str | None = None
 
 
 # --- The printer that the app follows -------------------------------------------------------------
