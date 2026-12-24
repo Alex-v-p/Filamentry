@@ -182,4 +182,26 @@ describe('Sign in again', () => {
     await vi.waitFor(() => expect(router.url).toBe('/setup'));
     http.expectNone('/api/v1/auth/sign-in');
   });
+
+  it('goes to setup on the first press when the reset is only found out by signing in', async () => {
+    const { http, router, endSession } = await openPage('You changed the name of A.');
+
+    await endSession();
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    submitPassword('synthetic-password');
+
+    http
+      .expectOne('/api/v1/auth/sign-in')
+      .flush(
+        { code: 'setup_required', detail: 'Choose a password first.' },
+        { status: 409, statusText: 'x' },
+      );
+    const read = await vi.waitFor(() => http.expectOne('/api/v1/auth/session'));
+
+    // The answer takes a while, as over a network.
+    await new Promise((resolve) => setTimeout(resolve));
+    read.flush(sessionInfo('setup_required'));
+
+    await vi.waitFor(() => expect(router.url).toBe('/setup'));
+  });
 });

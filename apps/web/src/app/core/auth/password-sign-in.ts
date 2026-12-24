@@ -20,7 +20,7 @@ export function createPasswordSignIn(options: {
   const wrongTries = signal(0);
   const wait = createWaitCountdown(options.waitIsOver);
 
-  function refuse(problem: ApiProblem): void {
+  async function refuse(problem: ApiProblem): Promise<void> {
     const seconds = waitSecondsOf(problem);
 
     if (seconds !== null) {
@@ -41,9 +41,10 @@ export function createPasswordSignIn(options: {
       return;
     }
 
-    // Such as a reset meanwhile: the state says where to go.
+    // Such as a reset meanwhile: the state says where to go. The dialog reads it right after this
+    // try, so the try isn't over before the state is in.
     if (problem.code === 'setup_required') {
-      void session.load();
+      await session.load();
     }
 
     mistake.set(problem.detail);
@@ -78,7 +79,7 @@ export function createPasswordSignIn(options: {
       try {
         await session.signIn(password());
       } catch (error) {
-        refuse(ApiProblem.from(error));
+        await refuse(ApiProblem.from(error));
       }
 
       busy.set(false);
