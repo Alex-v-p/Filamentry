@@ -16,7 +16,7 @@ The repository's copy of the approved design. Each destination has a spec (`D<n>
 | [D9](D9.md) | Sign-in, setup, activity, settings, storage |
 | [D10](D10.md), [data](D10-data.md) | Models with several parts |
 
-The version for the whole app is canvas 1798104858-20b6. Alex approved D0, D1, D2 and D10 himself, including minor changes. D3 to D9 were approved on his behalf after an independent review, as he asked; his later comments become fixes. Some specs have a table "Left out by build for now": those parts wait for an API that doesn't exist yet.
+The version for the whole app is canvas 1798105009-f9aa. Alex approved D0, D1, D2 and D10 himself, including minor changes. D3 to D9 were approved on his behalf after an independent review, as he asked; his later comments become fixes. Some specs have a table "Left out by build for now": those parts wait for an API that doesn't exist yet.
 
 - `kit/filamentry.css`, `kit/kit.mjs` and `kit/kit-ui.mjs` are the canvas sources of the tokens, icons and markup. The app's version lives in `apps/web/src/styles/` and `apps/web/src/app/shared/ui/`.
 - The pictures of the boards are too large for Git. They are on the canvas named in each spec.
