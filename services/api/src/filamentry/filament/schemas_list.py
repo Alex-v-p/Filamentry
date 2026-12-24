@@ -13,6 +13,7 @@ from filamentry.filament.schemas_amounts import (
     SlotRefOut,
     SpoolRefOut,
 )
+from filamentry.filament.schemas_spool import ObstacleOut
 from filamentry.filament.why_not_free import PrintInTheWay, WhyNotFree
 
 
@@ -57,6 +58,7 @@ class SpoolRow(BaseModel):
     brand: str | None
     amount: AmountOut
     reserved_plates: int
+    cannot_be_used_up: ObstacleOut | None
     last_weighing: LastWeighing | None
     needs_weighing: bool
     why_not_free: WhyNotFree | None
@@ -96,13 +98,14 @@ class NotCounted(BaseModel):
 class ListTotal(BaseModel):
     """Only when the filters leave one material and one colour. Whole grams, each rounded down.
 
-    ``is_about``: a rough, estimated or at most amount is in it.
+    ``free_g`` and ``most_on_one_g`` null: of no spool is a free amount known, because each is
+    unknown or can't be used now. ``is_about``: a rough, estimated or at most amount is in it.
     """
 
     material: str
     colour_name: str
-    free_g: Grams
-    most_on_one_g: Grams
+    free_g: Grams | None
+    most_on_one_g: Grams | None
     is_about: bool
     not_counted: list[NotCounted]
 

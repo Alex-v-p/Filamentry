@@ -6,8 +6,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from filamentry.core.colours import colour_name
 from filamentry.core.quantities import Grams, SignedGrams, UtcInstant
 from filamentry.core.text import StorableText
+from filamentry.printer.contracts import AttemptState
 from filamentry.spools.contracts import SlotKind, SpoolStock
 from filamentry.spools.free_filament_types import (
     AmountCertainty,
@@ -39,6 +41,9 @@ class SpoolRefOut(BaseModel):
     material: str
     colour_name: str | None
     colour_hex: str | None
+    # Only for a spool with a colour code and no name: the name of the nearest swatch, which is
+    # what colours are compared by.
+    derived_colour_name: str | None
     is_demo: bool
 
     @classmethod
@@ -50,6 +55,9 @@ class SpoolRefOut(BaseModel):
             material=stock.material,
             colour_name=stock.colour_name,
             colour_hex=stock.colour_hex,
+            derived_colour_name=None
+            if (stock.colour_name or "").strip()
+            else colour_name(None, stock.colour_hex),
             is_demo=stock.simulated,
         )
 
@@ -78,6 +86,9 @@ class AmountOut(FromService):
     short_g: Grams | None
     short_is_at_least: bool
     expected_left_g: SignedGrams | None
+    estimated_use_g: Grams | None
+    extra_held_g: SignedGrams | None
+    uncounted_weighing_is_reason: bool
     amount_misses_waste: bool
     reserved_misses_waste: bool
     prints_miss_waste: bool
@@ -107,6 +118,11 @@ class HoldOut(FromService):
     is_certain: bool
     waste_missing: bool
     other_spools: list[SpoolRefOut] = []
+    # Of the print of this hold. ``result``: what counts, only for a print of a plate of the plan.
+    # ``other_phase``: of a plate that prints from another spool, how far that print is.
+    started_at: UtcInstant | None = None
+    result: AttemptState | None = None
+    other_phase: HoldPhase | None = None
 
 
 class LastWeighing(BaseModel):

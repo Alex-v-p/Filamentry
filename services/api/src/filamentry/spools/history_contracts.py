@@ -66,6 +66,9 @@ class HistoryLine:
     previous_tare_g: Decimal | None = None
     # What a weighing said before the empty weight was corrected.
     previous_net_g: Decimal | None = None
+    # Grams the owner typed instead of weighing: a rough amount, or "The number was wrong".
+    stated_g: Decimal | None = None
+    corrects_amount: bool = False
     not_counted: NotCountedReason | None = None
     during_attempt_id: UUID | None = None
     # A print.

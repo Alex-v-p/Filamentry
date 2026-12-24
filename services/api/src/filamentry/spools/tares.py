@@ -1,6 +1,6 @@
 """The weight of the empty spool, in versions, and correcting a wrong one."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from uuid import UUID
 
@@ -85,9 +85,9 @@ def correct_tare(
         return done.correction
 
     mark_stock_changed(session, [spool_id])
-    _record_correction(session, actor, book, done)
+    event_id = _record_correction(session, actor, book, done)
 
-    return done.correction
+    return replace(done.correction, event_id=event_id)
 
 
 @dataclass(frozen=True)
@@ -125,13 +125,16 @@ def _correct(session: Session, book: SpoolBook, tare_g: Decimal, reason: str | N
 
         session.flush()
 
+    after = load_book(session, spool_id).free
     correction = TareCorrection(
         spool_id=spool_id,
         previous_tare_g=None if saved is None else saved.tare_g,
         tare_g=tare_g,
         readings=tuple(restated),
         previous_net_g=book.free.net_g,
-        net_g=load_book(session, spool_id).free.net_g,
+        net_g=after.net_g,
+        short_g=after.short_g,
+        free_unknown_until=after.free_unknown_until,
     )
 
     return _Corrected(correction, readings, tare_id, tares_before)
@@ -153,7 +156,7 @@ def _record_correction(
     actor: Actor,
     book: SpoolBook,
     done: _Corrected,
-) -> None:
+) -> UUID:
     spool = book.spool
     correction, readings = done.correction, done.readings
     weighed_at = None
@@ -175,7 +178,7 @@ def _record_correction(
         ends_undo[history.correction_of(book.reading.id)] = history.CORRECTED_SINCE
 
     words = history_text.empty_weight_corrected(actor, spool, correction, weighed_at)
-    activity.record(
+    return activity.record(
         session,
         ActivityEvent(
             actor=actor,

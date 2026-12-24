@@ -350,6 +350,14 @@ def move_late_swap(
     )
 
 
+def preview_late_swap(session: Session, request: LateSwapRequest) -> LateSwapResult:
+    """What moving these grams would do to both spools. It is the move itself, taken back."""
+    with leaving_nothing(session):
+        result = move_late_swap(session, OWNER, request, "preview")
+
+    return result.model_copy(update={"event_ids": []})
+
+
 def _still_applies(session: Session, attempt_id: UUID, number: int, from_spool_id: UUID) -> bool:
     """Not once the print was corrected, moved or taken back on another device."""
     try:

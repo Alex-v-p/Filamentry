@@ -5,8 +5,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from filamentry.core.quantities import SignedGrams
-from filamentry.filament.schemas_amounts import SlotRefOut, SpoolName, SpoolRefOut
+from filamentry.core.quantities import Grams, SignedGrams
+from filamentry.filament.schemas_amounts import AmountOut, SlotRefOut, SpoolName, SpoolRefOut
+from filamentry.spools.schemas import SpoolView
 
 SpoolIds = Annotated[list[UUID], Field(min_length=1, max_length=500)]
 
@@ -74,3 +75,26 @@ class UndoResult(BaseModel):
     event_ids: list[UUID]
     amounts: list[UndoneAmount]
     back_in_slot: list[BackInSlot]
+
+
+class AdjustedSpool(SpoolView):
+    """The spool after filament was added or thrown away, with the entry that Undo takes back."""
+
+    event_id: UUID
+
+
+class DeletedSpool(BaseModel):
+    spool_id: UUID
+
+
+class AmountPreview(BaseModel):
+    """What a change would do to one spool. Stores nothing."""
+
+    before: AmountOut
+    after: AmountOut
+
+
+class FilamentLeft(BaseModel):
+    """What the weights of a new spool give. Null: unknown, or less than the empty spool."""
+
+    net_g: Grams | None

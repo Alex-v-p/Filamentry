@@ -20,6 +20,7 @@ from filamentry.spools.administration import (
     SpoolDetails,
 )
 from filamentry.spools.contracts import AmountState, ReservationState, SlotKind
+from filamentry.spools.free_filament_types import FreeUnknownUntil
 
 Money = Annotated[
     Decimal,
@@ -204,6 +205,9 @@ class TareCorrectionView(_FromService):
     readings: list[RestatedReadingView]
     previous_net_g: SignedGrams | None
     net_g: SignedGrams | None
+    short_g: Grams | None
+    free_unknown_until: FreeUnknownUntil | None
+    event_id: UUID | None
 
 
 # --- Ledger -------------------------------------------------------------------------------------

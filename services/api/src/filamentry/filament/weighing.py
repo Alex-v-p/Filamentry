@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER, ActivityFilter, Actor
 from filamentry.core.errors import ConflictError, InvalidInputError
+from filamentry.filament.holds import holds_out
 from filamentry.filament.questions import Weighed, open_question
 from filamentry.filament.reading import demo_age_clock, place_in_history
 from filamentry.filament.schemas_amounts import AmountOut, SpoolRefOut
@@ -28,7 +29,6 @@ from filamentry.filament.schemas_weighing import (
     WeighRequest,
     WeighResult,
 )
-from filamentry.filament.spool_page import holds_out
 from filamentry.filament.trial import leaving_nothing
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import WeighedPrint

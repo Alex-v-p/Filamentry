@@ -29,6 +29,8 @@ class SlotOut(BaseModel):
     since_unknown: bool
     in_use: bool
     colour_note: str | None
+    # A running print uses the spool, and it was last weighed before that print started.
+    is_before_running_print: bool
 
 
 class FilamentSlots(BaseModel):
@@ -162,6 +164,12 @@ class LateSwapResult(BaseModel):
     moved: list[UUID]
     left_out: list[UUID]
     spools: list[SpoolAfter]
+
+
+class SlotColourKept(FilamentSlots):
+    """``event_id`` null: that was said already, so there is nothing to undo."""
+
+    event_id: UUID | None
 
 
 class ColourAnswerRequest(BaseModel):

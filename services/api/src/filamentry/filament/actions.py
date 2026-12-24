@@ -8,19 +8,28 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER, ActivityEntry, ActivityFilter, Actor
-from filamentry.filament.reading import FilamentNow, place_in_history, spool_refs
+from filamentry.filament.reading import (
+    FilamentNow,
+    demo_age_clock,
+    place_in_history,
+    spool_refs,
+)
 from filamentry.filament.schemas_actions import (
+    AdjustedSpool,
+    AmountPreview,
     BackInSlot,
+    DeletedSpool,
     UndoneAmount,
     UndoResult,
     UseAgainResult,
     UsedUpResult,
     UsedUpSpool,
 )
-from filamentry.filament.schemas_amounts import SpoolRefOut
+from filamentry.filament.schemas_amounts import AmountOut, SpoolRefOut
 from filamentry.filament.trial import leaving_nothing
 from filamentry.printer import service as printer
 from filamentry.spools import service as spools
+from filamentry.spools.free_filament_types import FreeFilament
 from filamentry.spools.history_contracts import UndoOutcome
 from filamentry.spools.schemas import AdjustmentRequest, SpoolView
 
@@ -29,12 +38,51 @@ from filamentry.spools.schemas import AdjustmentRequest, SpoolView
 
 def adjust_spool(
     session: Session, actor: Actor, spool_id: UUID, request: AdjustmentRequest
-) -> SpoolView:
+) -> AdjustedSpool:
     stock = spools.get_spool(session, spool_id).stock
     new = request.to_adjustment(place_at=place_in_history(session, stock))
-    spools.adjust_spool(session, actor, spool_id, new)
+    entry_id = spools.adjust_spool(session, actor, spool_id, new)
+    spool = SpoolView.of(spools.get_spool(session, spool_id))
 
-    return SpoolView.of(spools.get_spool(session, spool_id))
+    return AdjustedSpool(
+        **spool.model_dump(), event_id=_entry_of_change(session, spool_id, entry_id)
+    )
+
+
+def _entry_of_change(session: Session, spool_id: UUID, ledger_entry_id: UUID) -> UUID:
+    entries, _ = activity.list_events(
+        session, ActivityFilter(item_ids=(spool_id,), actions=("ledger.adjusted",)), limit=10
+    )
+
+    return next(
+        one.id for one in entries if one.facts.get("ledger_entry_id") == str(ledger_entry_id)
+    )
+
+
+def preview_adjustment(
+    session: Session, spool_id: UUID, request: AdjustmentRequest
+) -> AmountPreview:
+    """What adding or throwing away would leave. It is the save itself, taken back."""
+    age_clock = demo_age_clock(session, printer.reported_slots(session))
+
+    def free() -> FreeFilament:
+        return spools.free_filament(session, [spool_id], demo_now=age_clock)[spool_id]
+
+    spools.get_spool(session, spool_id)
+    before = free()
+
+    with leaving_nothing(session):
+        adjust_spool(session, OWNER, spool_id, request)
+        after = free()
+
+    return AmountPreview(before=AmountOut.of(before), after=AmountOut.of(after))
+
+
+def delete_spool(session: Session, actor: Actor, spool_id: UUID) -> DeletedSpool:
+    """For good: only a used up spool that no print used."""
+    spools.delete_spool(session, actor, spool_id)
+
+    return DeletedSpool(spool_id=spool_id)
 
 
 # --- Used up, and in use again --------------------------------------------------------------------

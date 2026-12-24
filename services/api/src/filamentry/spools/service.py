@@ -44,6 +44,7 @@ from filamentry.spools.tares import correct_tare, preview_tare_correction
 from filamentry.spools.undoing import preview_undo, undo
 from filamentry.spools.usage_report import attempt_costs, attempt_usage, last_print_cost
 from filamentry.spools.used_up import (
+    can_be_deleted,
     delete_spool,
     mark_labels_printed,
     restore_spool,
@@ -68,6 +69,7 @@ __all__ = [
     "attempt_costs",
     "attempt_usage",
     "await_settlement",
+    "can_be_deleted",
     "clear_slot",
     "correct_tare",
     "delete_spool",

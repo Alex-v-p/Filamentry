@@ -2,12 +2,14 @@
 
 import re
 import unicodedata
+from decimal import Decimal
 from itertools import count, product
 from string import ascii_uppercase
 
 from sqlalchemy.orm import Session
 
 from filamentry.filament.reading import MOST_SPOOLS
+from filamentry.filament.schemas_actions import FilamentLeft
 from filamentry.filament.schemas_spool import NewSpoolStart, SimilarEmptyWeight
 from filamentry.spools import service as spools
 from filamentry.spools.administration import SpoolDetails, SpoolFilter
@@ -27,6 +29,11 @@ def new_spool_start(
         expected_code=_expected_code(found, colour),
         empty_weight=_similar_empty_weight(found, material, brand),
     )
+
+
+def filament_left(gross_g: Decimal, tare_g: Decimal) -> FilamentLeft:
+    """The weight on the scale less the empty spool."""
+    return FilamentLeft(net_g=gross_g - tare_g if gross_g >= tare_g else None)
 
 
 def _free_name(found: list[SpoolDetails], colour: str | None) -> str | None:

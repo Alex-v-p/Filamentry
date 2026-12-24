@@ -4,7 +4,7 @@ from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, PlainSerializer, WithJsonSchema
+from pydantic import BaseModel, Field, PlainSerializer, WithJsonSchema
 
 from filamentry.core.quantities import Grams, SignedGrams, UtcInstant
 from filamentry.filament.schemas_amounts import (
@@ -43,6 +43,9 @@ class ObstacleOut(FromService):
     obstacle: UsedUpObstacle
     attempt_id: UUID | None
     print_label: str | None
+    # Only for ``open_reservations``: what is reserved on the spool, and for which plates.
+    reserved_g: Grams | None = None
+    plates: list[str] = Field(default_factory=list)
 
 
 class SlotStay(BaseModel):
@@ -72,6 +75,8 @@ class SpoolPage(BaseModel):
     slots: list[SlotStay]
     last_print: LastPrintOut | None
     cannot_be_used_up: ObstacleOut | None
+    # "Delete for good": a used up spool that no print used.
+    can_be_deleted: bool
     retired_at: UtcInstant | None
 
 
@@ -91,6 +96,8 @@ class HistoryLineOut(FromService):
     tare_is_guess: bool
     previous_tare_g: Grams | None
     previous_net_g: SignedGrams | None
+    stated_g: Grams | None
+    corrects_amount: bool
     not_counted: NotCountedReason | None
     during_attempt_id: UUID | None
     attempt_id: UUID | None
@@ -99,6 +106,8 @@ class HistoryLineOut(FromService):
     waste_missing: bool
     other_spool: SpoolRefOut | None = None
     note: str | None
+    # The entry in Activity that Undo takes back. Null: this line can't be undone.
+    undo_event_id: UUID | None = None
 
 
 class SimilarEmptyWeight(BaseModel):

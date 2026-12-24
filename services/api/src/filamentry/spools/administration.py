@@ -11,6 +11,7 @@ from uuid import UUID
 
 from filamentry.core.signals import Provenance
 from filamentry.spools.contracts import ReservationState, SpoolStock
+from filamentry.spools.free_filament_types import FreeUnknownUntil
 from filamentry.spools.history_contracts import NotCountedReason
 
 DEFAULT_WEIGHT_OLD_AFTER_DAYS = 30
@@ -227,6 +228,11 @@ class TareCorrection:
     readings: tuple[RestatedReading, ...]
     previous_net_g: Decimal | None
     net_g: Decimal | None
+    # What is short with the new amount, and why the free grams can't be told then, if so.
+    short_g: Decimal | None = None
+    free_unknown_until: FreeUnknownUntil | None = None
+    # The entry in the history, for Undo. None in a preview, and when nothing changed.
+    event_id: UUID | None = None
 
 
 # --- Ledger -------------------------------------------------------------------------------------
