@@ -66,3 +66,17 @@ def test_a_revision_of_another_model_is_refused(session_factory: Factory) -> Non
             library.move_file_to_revision(session, OWNER, file_id, foreign_revision_id)
 
         assert session.get_one(models.ModelFile, file_id).revision_id is None
+
+
+def test_a_move_to_another_model_happens_and_is_recorded_once(session_factory: Factory) -> None:
+    with session_factory() as session, session.begin():
+        model_id, _ = _model_with_revision(session, "Drive rail")
+        other_model_id, _ = _model_with_revision(session, "Hood")
+        file_id = _loose_file(session, model_id)
+        entries = _entries(session)
+
+        assert library.move_file_to_model(session, OWNER, file_id, other_model_id)
+        assert not library.move_file_to_model(session, OWNER, file_id, other_model_id)
+
+        assert session.get_one(models.ModelFile, file_id).model_id == other_model_id
+        assert _entries(session) == entries + 1

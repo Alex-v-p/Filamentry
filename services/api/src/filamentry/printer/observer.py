@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -16,8 +16,13 @@ from filamentry.core.settings import get_settings
 from filamentry.printer import alerting, ingest, registry, signals, tracking
 from filamentry.printer.bounded_http import AnswerTooLarge
 from filamentry.printer.config import get_printer_settings
-from filamentry.printer.contracts import PrinterObserver, PrinterStatus, ProviderDataError
-from filamentry.printer.models import Printer
+from filamentry.printer.contracts import (
+    AttemptState,
+    PrinterObserver,
+    PrinterStatus,
+    ProviderDataError,
+)
+from filamentry.printer.models import Attempt, Printer
 
 logger = logging.getLogger(__name__)
 
@@ -72,8 +77,25 @@ def sync_printers(session: Session, specs: list[registry.PrinterSpec]) -> None:
             .on_conflict_do_update(index_elements=[Printer.key], set_=values)
         )
 
-    keys = [spec.key for spec in specs]
-    removed = select(Printer).where(Printer.key.not_in(keys), Printer.configured)
+    _let_go_of_removed(session, [spec.key for spec in specs])
+
+
+def _let_go_of_removed(session: Session, configured_keys: list[str]) -> None:
+    """Also the printers removed before this was done, which still have something open."""
+    running = select(Attempt.printer_id).where(
+        Attempt.observed_job_id.is_not(None),
+        Attempt.state == AttemptState.RUNNING,
+        Attempt.merged_into_id.is_(None),
+    )
+    removed = select(Printer).where(
+        Printer.key.not_in(configured_keys),
+        or_(
+            Printer.configured,
+            Printer.telemetry_outage_open,
+            Printer.camera_outage_open,
+            Printer.id.in_(running),
+        ),
+    )
 
     for printer in session.scalars(removed.with_for_update()):
         _stop_watching(session, printer)
@@ -83,6 +105,8 @@ def _stop_watching(session: Session, printer: Printer) -> None:
     """A printer that left the settings: nobody will see how its outage or its print ends."""
     printer.configured = False
     at = signals.printer_now(printer)
+    # ASSUMPTION(removed-printer-wording): its alerts close with the reason of a pause, which is
+    # the only one there is for "nobody is looking any more".
     alerting.close_outages(session, printer, at)
     tracking.end_unwatched(session, printer, at)
 

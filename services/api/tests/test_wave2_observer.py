@@ -4,11 +4,14 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from filamentry.alerts.contracts import AlertCategory
+from filamentry.core.database import unit_of_work
 from filamentry.printer import ingest, registry
 from filamentry.printer.contracts import AttemptState, PrinterStatus
+from filamentry.printer.models import Printer
 from tests.test_printer_support import (
     Bench,
     Others,
@@ -76,8 +79,9 @@ def test_an_end_that_can_never_be_stored_does_not_stop_the_watching(
     assert _states(bench) == [AttemptState.ENDED_UNKNOWN]
 
 
+@pytest.mark.parametrize("was_let_go_before", [False, True])
 def test_removing_a_printer_closes_its_outage_and_its_running_print(
-    bench: Bench, others: Others, monkeypatch: pytest.MonkeyPatch
+    bench: Bench, others: Others, monkeypatch: pytest.MonkeyPatch, was_let_go_before: bool
 ) -> None:
     bench.see(look(0))
     bench.see(TimeoutError("synthetic"))
@@ -85,6 +89,11 @@ def test_removing_a_printer_closes_its_outage_and_its_running_print(
     bench.see(TimeoutError("synthetic"))
     [outage] = incidents_of(bench.factory, AlertCategory.TELEMETRY_INTERRUPTED)
     assert outage.resolved_at is None
+
+    if was_let_go_before:
+        # As an earlier version left a removed printer: only marked as not configured.
+        with unit_of_work(bench.factory) as session:
+            session.execute(update(Printer).values(configured=False))
 
     monkeypatch.setattr(registry, "PROVIDERS", ())
     bench.loop.run(bench.factory)

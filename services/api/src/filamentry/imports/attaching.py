@@ -379,13 +379,34 @@ def attach_reference(
 
         return model_file_id
 
-    # It couldn't be read before, so it was kept with the model as a whole; now it belongs to a
-    # revision. The entry about this next read says that it was read.
-    if record.revision_id is None and revision_id is not None:
-        library.move_file_to_revision(session, actor, record.model_file_id, revision_id)
-        record.revision_id = revision_id
+    model_file_id = record.model_file_id
+    _move_reference(session, record, model_file_id, model_id, revision_id, actor)
 
-    return record.model_file_id
+    return model_file_id
+
+
+def _move_reference(
+    session: Session,
+    record: ImportRecord,
+    model_file_id: UUID,
+    model_id: UUID,
+    revision_id: UUID | None,
+    actor: Actor,
+) -> None:
+    """Takes the reference of an earlier, failed read to where the file belongs now.
+
+    ``revision_id`` None: a file that stays with its model also stays in its revision.
+    """
+    if library.move_file_to_model(
+        session, actor, model_file_id, model_id, record_event=not record.starts_model
+    ):
+        record.revision_id = None
+        _remember_watched(session, record)
+
+    # Within the model no entry: the one about this next read says that the file was read.
+    if revision_id is not None and revision_id != record.revision_id:
+        library.move_file_to_revision(session, actor, model_file_id, revision_id)
+        record.revision_id = revision_id
 
 
 def _refer_to_file(

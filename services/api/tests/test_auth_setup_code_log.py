@@ -122,3 +122,6 @@ def test_the_api_starts_without_its_database(
 
     with TestClient(create_app()) as client:
         assert client.get("/health/live").status_code == 200
+
+    # A forgotten password can't wait for the next start, so the warning names the way out.
+    assert "filamentry.auth.reset" in log.text
