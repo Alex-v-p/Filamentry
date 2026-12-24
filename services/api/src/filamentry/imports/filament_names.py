@@ -3,10 +3,10 @@
 Only the names change. Grams, time, where the figures came from, the sliced file, whether they are
 old and the colour-change waste all stay: an estimate of the slicer stays the slicer's, and one of
 a file without a shape still waits to be confirmed. The stored channel says which names the owner
-entered.
+entered: those can change again, the names of the file can't.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import replace
 from typing import Any
 from uuid import UUID
@@ -24,6 +24,7 @@ from filamentry.imports.models import Estimate, Plate
 from filamentry.imports.values import channel_from_json, channel_to_json, total_conflict
 
 _ENTERED = "entered"
+_NAMES = ("material", "colour_name")
 
 
 def set_filament_names(
@@ -41,7 +42,7 @@ def set_filament_names(
         raise ConflictError("This plate has no estimate yet.", code="no_estimate")
 
     before = [channel_from_json(data) for data in current.channels]
-    after = _named(before, names)
+    after = _named(before, names, _names_of_the_file(current))
 
     if after == before:
         return current.id
@@ -52,8 +53,23 @@ def set_filament_names(
     return estimate.id
 
 
+def _names_of_the_file(estimate: Estimate) -> set[tuple[int, str]]:
+    """Channel and field of every name that the slicer gave, so not the owner."""
+    if estimate.source != Provenance.SLICER:
+        return set()
+
+    return {
+        (data["channel"], name)
+        for data in estimate.channels
+        for name in _NAMES
+        if data.get(name) is not None and name not in data.get(_ENTERED, ())
+    }
+
+
 def _named(
-    channels: Sequence[ChannelRequirement], names: Sequence[ChannelRequirement]
+    channels: Sequence[ChannelRequirement],
+    names: Sequence[ChannelRequirement],
+    of_the_file: Collection[tuple[int, str]],
 ) -> list[ChannelRequirement]:
     # A plate with only a total is printed in one filament, which nothing was said about yet.
     by_channel = {one.channel: one for one in channels} or {
@@ -66,17 +82,43 @@ def _named(
         if old is None:
             raise InvalidInputError("This plate has no filament with that number.")
 
-        has_colour = chosen.colour_name is not None or chosen.colour_hex is not None
-        by_channel[chosen.channel] = replace(
+        if chosen.colour_hex is not None and chosen.colour_name is None:
+            raise InvalidInputError("Choose the name of the colour too.")
+
+        new = replace(
             old,
             material=chosen.material or old.material,
-            colour_name=chosen.colour_name if has_colour else old.colour_name,
-            colour_hex=chosen.colour_hex if has_colour else old.colour_hex,
+            colour_name=chosen.colour_name or old.colour_name,
+            colour_hex=_hex_after(old, chosen),
         )
+
+        # The slicer worked the grams out for the filament that it names.
+        if any(
+            (old.channel, name) in of_the_file and getattr(new, name) != getattr(old, name)
+            for name in _NAMES
+        ):
+            raise ConflictError(
+                "The file already names this filament. Change it in the slicer, or enter your own"
+                " figures.",
+                code="named_by_file",
+            )
+
+        by_channel[chosen.channel] = new
 
     changed = list(by_channel.values())
 
     return changed if changed != [ChannelRequirement(1, None, None, None, None)] else []
+
+
+def _hex_after(old: ChannelRequirement, chosen: ChannelRequirement) -> str | None:
+    """A known value stays, unless it belongs to a name that is replaced."""
+    is_other_colour = (
+        chosen.colour_name is not None
+        and old.colour_name is not None
+        and chosen.colour_name != old.colour_name
+    )
+
+    return chosen.colour_hex or (None if is_other_colour else old.colour_hex)
 
 
 def _copy_with(
@@ -115,9 +157,7 @@ def _marked(
         data = channel_to_json(channel)
         was = old.get(channel.channel, {})
         entered = set(was.get(_ENTERED, ()))
-        entered |= {
-            name for name in ("material", "colour_name") if data[name] not in (None, was.get(name))
-        }
+        entered |= {name for name in _NAMES if data[name] not in (None, was.get(name))}
 
         if entered:
             data[_ENTERED] = sorted(entered)
@@ -157,7 +197,7 @@ def _record(
     colours = [
         (was.colour_name, now.colour_name)
         for was, now in changed
-        if was.colour_name != now.colour_name
+        if (was.colour_name, was.colour_hex) != (now.colour_name, now.colour_hex)
     ]
     words = history_text.filament_named(
         actor,

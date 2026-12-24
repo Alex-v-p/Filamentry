@@ -236,11 +236,18 @@ def filament_named(
     materials: Sequence[tuple[str | None, str | None]],
     colours: Sequence[tuple[str | None, str | None]],
 ) -> Words:
-    """No row in D9: the owner named a material or colour that the file doesn't."""
+    """No row in D9: the owner named a material or colour that the file doesn't.
+
+    The same name before and after: only the shade of that colour changed.
+    """
     what = " and ".join(
         name for name, changes in (("material", materials), ("colour", colours)) if changes
     )
-    detail = ", ".join(f"{old or 'Unknown'} to {new}" for old, new in [*materials, *colours]) + "."
+    changes = [
+        f"the shade of {new}" if old == new else f"{old or 'unknown'} to {new}"
+        for old, new in [*materials, *colours]
+    ]
+    detail = f"{sentence_case(', '.join(changes))}."
 
     return Words(
         sentence=t"Entered the {what} of {plate} of {model}",

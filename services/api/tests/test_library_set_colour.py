@@ -1,5 +1,6 @@
 """C45: after "Set colour" the grams are still the slicer's and the model is checked again."""
 
+from dataclasses import replace
 from decimal import Decimal
 from uuid import UUID
 
@@ -9,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER, ActivityFilter
+from filamentry.core.errors import ConflictError
 from filamentry.core.signals import Provenance
 from filamentry.imports import filament_names, views
 from filamentry.imports.contracts import ChannelRequirement
@@ -97,3 +99,68 @@ def test_through_the_route_a_filament_that_is_not_there_is_refused(
     assert saved.status_code == 200
     reason = planner.check_models(session, [model_id], loaded_only=False)[model_id].reason
     assert reason is None or reason.code is not CannotJudgeCode.NO_COLOUR
+
+
+def test_a_shade_without_the_name_of_its_colour_is_refused(
+    box: tuple[UUID, UUID], session: Session, client: TestClient
+) -> None:
+    _, plate_id = box
+    filament_names.set_filament_names(session, OWNER, plate_id, [black()])
+    session.commit()
+
+    refused = client.post(
+        f"/api/v1/imports/plates/{plate_id}/filament-names",
+        json={"channels": [{"channel": 1, "colour_hex": "#111111"}]},
+    )
+
+    assert refused.status_code == 422
+    assert current(session, plate_id).channels[0]["colour_name"] == "Black"
+
+
+def test_another_shade_of_the_same_colour_is_told_as_a_change_of_colour(
+    box: tuple[UUID, UUID], session: Session
+) -> None:
+    _, plate_id = box
+    filament_names.set_filament_names(session, OWNER, plate_id, [black()])
+    shade = replace(black(), colour_hex="#000000")
+
+    filament_names.set_filament_names(session, OWNER, plate_id, [shade])
+    [entry], _ = activity.list_events(session, ActivityFilter(), limit=1)
+
+    assert current(session, plate_id).channels[0]["colour_hex"] == "#000000"
+    assert entry.summary.startswith("Entered the colour of")
+    assert "Black" in entry.summary
+
+
+def test_the_known_shade_stays_until_the_colour_becomes_another_one(
+    box: tuple[UUID, UUID], session: Session
+) -> None:
+    _, plate_id = box
+    shade = replace(black(), colour_hex="#000000")
+    first = filament_names.set_filament_names(session, OWNER, plate_id, [shade])
+
+    assert filament_names.set_filament_names(session, OWNER, plate_id, [black()]) == first
+
+    white = replace(black(), colour_name="White")
+    filament_names.set_filament_names(session, OWNER, plate_id, [white])
+    channel = current(session, plate_id).channels[0]
+
+    assert (channel["colour_name"], channel["colour_hex"]) == ("White", None)
+
+
+def test_a_name_of_the_file_is_never_replaced(box: tuple[UUID, UUID], session: Session) -> None:
+    _, plate_id = box
+    other_material = ChannelRequirement(1, "PLA", "Black", None, None)
+
+    with pytest.raises(ConflictError) as refusal:
+        filament_names.set_filament_names(session, OWNER, plate_id, [other_material])
+
+    assert refusal.value.code == "named_by_file"
+    channel = current(session, plate_id).channels[0]
+    assert (channel["material"], channel["colour_name"]) == ("PETG", None)
+
+    # Saying what the file says too is fine.
+    filament_names.set_filament_names(
+        session, OWNER, plate_id, [replace(other_material, material="PETG")]
+    )
+    assert current(session, plate_id).channels[0]["entered"] == ["colour_name"]

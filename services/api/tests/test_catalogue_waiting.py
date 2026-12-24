@@ -4,6 +4,7 @@ from datetime import timedelta
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from filamentry.catalogue import service as catalogue
@@ -81,3 +82,44 @@ def test_a_sample_print_says_nothing_about_an_own_model(
     set_waiting(monkeypatch, waiting(box.revisions[None], is_demo=True))
 
     assert shown(session, last_results=[ResultChoice.NEVER]) == ["Names box"]
+
+
+def test_a_stored_print_of_a_plate_waits_and_then_has_its_real_result(
+    made_library: MadeLibrary, session: Session, client: TestClient
+) -> None:
+    box = made_library.add("Names box", BLACK)
+    plate_id = made_library.plate(box, "1", {BLACK: "12.5"})
+    session.commit()
+    attempts = "/api/v1/printer/attempts"
+
+    logged = client.post(
+        attempts, json={"status": "finished", "name": "Box", "plate_id": str(plate_id)}
+    )
+    assert logged.status_code == 201, logged.text
+    attempt = logged.json()
+    session.expire_all()
+
+    assert shown(session, last_results=[ResultChoice.UNKNOWN]) == ["Names box"]
+    assert shown(session, last_results=[ResultChoice.NEVER, ResultChoice.GOOD]) == []
+
+    confirmed = client.post(
+        f"{attempts}/{attempt['id']}/confirm",
+        json={
+            "version": attempt["version"],
+            "outcome": "succeeded",
+            "contents": [{"revision_id": str(box.revisions[None]), "good": 1, "failed": 0}],
+            "lines": [{"spool_id": None, "channel": 1, "grams": None}],
+        },
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    session.expire_all()
+
+    assert shown(session, last_results=[ResultChoice.GOOD]) == ["Names box"]
+    assert shown(session, last_results=[ResultChoice.UNKNOWN]) == []
+
+    # Its grams are still unknown, so the printer module keeps naming it as unsettled.
+    [unsettled] = printer.unsettled_prints(session)
+    assert unsettled.usage_confirmed
+    choices = catalogue.choices(session, CatalogueView()).library
+    counts = {choice.value: choice.count for choice in choices.last_results}
+    assert (counts[ResultChoice.GOOD], counts[ResultChoice.UNKNOWN]) == (1, 0)
