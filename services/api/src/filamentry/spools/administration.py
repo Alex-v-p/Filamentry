@@ -243,8 +243,7 @@ class EntryKind(StrEnum):
 class NewAdjustment:
     """A change by hand. ``grams`` is what was added (receipt) or thrown away (disposal).
 
-    For a correction, "The number was wrong", it is what is really on the spool. That is a new
-    absolute amount, so a print that ended before it doesn't come off again.
+    A correction is refused here: it is a new absolute amount (``NewReading.corrects_amount``).
     """
 
     kind: EntryKind

@@ -19,7 +19,6 @@ from filamentry.spools.administration import (
     EntryKind,
     LedgerStep,
     NewAdjustment,
-    NewReading,
     SpoolReservation,
 )
 from filamentry.spools.books import SpoolBook, counts, load_book
@@ -36,20 +35,17 @@ from filamentry.spools.models import (
     WeighIn,
 )
 from filamentry.spools.stock import lock_spool, mark_stock_changed, refuse_retired
-from filamentry.spools.weighing import checked_note, record_reading
+from filamentry.spools.weighing import checked_note
 
 # --- Changes by hand ----------------------------------------------------------------------------
 
 
 def adjust_spool(session: Session, actor: Actor, spool_id: UUID, new: NewAdjustment) -> UUID:
-    """Filament added or thrown away, or "the number was wrong", with an optional note.
+    """Filament added or thrown away, with an optional note. Returns the ledger entry.
 
-    Unlike the usage of a real print, a change by hand cannot take more than is left. Returns the
-    ledger entry, or the weigh-in of a corrected amount.
+    Unlike the usage of a real print, a change by hand cannot take more than is left. A wrong
+    number is not a change by hand but a new amount: ``record_reading`` with ``corrects_amount``.
     """
-    if new.kind is EntryKind.CORRECTION:
-        return _correct_amount(session, actor, spool_id, new)
-
     change_g = _signed_change(new)
     note = checked_note(new.reason)
     spool = lock_spool(session, spool_id)
@@ -87,30 +83,6 @@ def adjust_spool(session: Session, actor: Actor, spool_id: UUID, new: NewAdjustm
     _record_adjustment(session, actor, before, after, entry, counts=counts)
 
     return entry.id
-
-
-def _correct_amount(session: Session, actor: Actor, spool_id: UUID, new: NewAdjustment) -> UUID:
-    """A typed amount in place of the present one, so it counts from its own time on."""
-    spool = lock_spool(session, spool_id)
-
-    if load_book(session, spool_id).free.net_g is None:
-        raise _amount_unknown(spool)
-
-    result = record_reading(
-        session,
-        actor,
-        spool_id,
-        NewReading(
-            rough_net_g=new.grams,
-            measured_at=new.occurred_at,
-            place_at=new.place_at,
-            corrects_amount=True,
-            note=new.reason,
-        ),
-    )
-    assert result.weigh_in_id is not None  # noqa: S101 - it was saved
-
-    return result.weigh_in_id
 
 
 def _amount_unknown(spool: Spool) -> ConflictError:
@@ -170,6 +142,8 @@ def _signed_change(new: NewAdjustment) -> Decimal:
 
     if new.kind is EntryKind.USAGE:
         raise InvalidInputError("The usage of a print is confirmed with the print.")
+    if new.kind is EntryKind.CORRECTION:
+        raise InvalidInputError("Weigh the spool, or type what is left, to correct its number.")
     if grams <= 0:
         raise InvalidInputError("The amount must be more than 0 g.")
 

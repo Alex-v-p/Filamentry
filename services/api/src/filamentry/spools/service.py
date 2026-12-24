@@ -52,7 +52,7 @@ from filamentry.spools.used_up import (
     used_up_obstacles,
 )
 from filamentry.spools.voiding import move_usage, void_usage
-from filamentry.spools.weighing import preview_reading, record_reading
+from filamentry.spools.weighing import record_reading
 
 __all__ = [
     "Anchor",
@@ -87,7 +87,6 @@ __all__ = [
     "mark_labels_printed",
     "measured_by_weighing",
     "move_usage",
-    "preview_reading",
     "preview_tare_correction",
     "preview_undo",
     "record_reading",

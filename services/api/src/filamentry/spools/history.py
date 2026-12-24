@@ -31,6 +31,11 @@ def anchor(spool_id: UUID) -> str:
     return f"spool.anchor:{spool_id}"
 
 
+def correction_of(weigh_in_id: UUID) -> str:
+    """Ends when this weighing is corrected: its number or its empty weight."""
+    return f"weigh_in.corrected:{weigh_in_id}"
+
+
 def empty_weight(spool_id: UUID) -> str:
     return f"spool.tare:{spool_id}"
 
@@ -82,6 +87,11 @@ def entry_of_reading(session: Session, reading: WeighIn) -> ActivityEntry | None
         "weigh_in_id",
         str(reading.id),
     )
+
+
+def entry_that_saved_tare(session: Session, spool_id: UUID, tare_id: str) -> ActivityEntry | None:
+    """The weighing that this empty weight was entered with. None: it was entered another way."""
+    return _entry_with(session, spool_id, ("spool.weighed",), "tare_id", tare_id)
 
 
 def entry_of_settlement(session: Session, attempt_id: UUID, number: int) -> ActivityEntry | None:

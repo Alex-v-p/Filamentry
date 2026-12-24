@@ -30,6 +30,7 @@ def add_tare(
     """Saves the next version of the empty weight. Requires the lock on the spool.
 
     With the first one, the weighings that waited for it start to count, each from its own time.
+    An undone one gets it too, for when it is put back.
     ``copied_from``: it is a guess, taken from this similar spool.
     """
     not_negative_grams(tare_g, "empty weight")
@@ -49,7 +50,9 @@ def add_tare(
     if is_first:
         for reading in _scale_readings(session, spool_id):
             if reading.tare is None:
-                _refuse_above(reading, tare_g)
+                if reading.undone_at is None:
+                    _refuse_above(reading, tare_g)
+
                 reading.tare = tare
 
         session.flush()
@@ -89,7 +92,8 @@ def correct_tare(
 
 @dataclass(frozen=True)
 class _Corrected:
-    """``tare_id`` None: nothing changed. ``tares_before``: per restated reading, for an undo."""
+    """``tare_id`` None: nothing changed. ``readings`` are those that the owner sees restated.
+    ``tares_before``, for an undo, also has the undone ones."""
 
     correction: TareCorrection
     readings: list[WeighIn]
@@ -101,20 +105,22 @@ def _correct(session: Session, book: SpoolBook, tare_g: Decimal, reason: str | N
     not_negative_grams(tare_g, "empty weight")
     spool_id = book.spool.id
     saved = current_tares(session, [spool_id]).get(spool_id)
-    readings = _scale_readings(session, spool_id)
+    # Undone weighings go along, so that putting one back can't bring the wrong weight back.
+    all_readings = _scale_readings(session, spool_id)
+    readings = [reading for reading in all_readings if reading.undone_at is None]
     restated = [_restated(reading, tare_g) for reading in readings]
     is_unchanged = saved is not None and saved.tare_g == tare_g and not saved.is_guess
     tare_id = None
     tares_before = {
         str(reading.id): None if reading.tare is None else str(reading.tare.id)
-        for reading in readings
+        for reading in all_readings
     }
 
     if not is_unchanged:
         corrected = add_tare(session, spool_id, tare_g, reason)
         tare_id = corrected.id
 
-        for reading in readings:
+        for reading in all_readings:
             reading.tare = corrected
 
         session.flush()
@@ -132,15 +138,11 @@ def _correct(session: Session, book: SpoolBook, tare_g: Decimal, reason: str | N
 
 
 def _scale_readings(session: Session, spool_id: UUID) -> list[WeighIn]:
-    """Also those that don't count for another reason; not the ones that were undone."""
+    """Also those that don't count: undone, or for another reason."""
     return list(
         session.scalars(
             select(WeighIn)
-            .where(
-                WeighIn.spool_id == spool_id,
-                WeighIn.gross_g.is_not(None),
-                WeighIn.undone_at.is_(None),
-            )
+            .where(WeighIn.spool_id == spool_id, WeighIn.gross_g.is_not(None))
             .order_by(WeighIn.place_at, WeighIn.id)
         )
     )
@@ -170,6 +172,7 @@ def _record_correction(
         assert book.reading is not None  # noqa: S101 - it is one of them
         corrected = history.entry_of_reading(session, book.reading)
         ends_undo[anchor] = history.CORRECTED_SINCE
+        ends_undo[history.correction_of(book.reading.id)] = history.CORRECTED_SINCE
 
     words = history_text.empty_weight_corrected(actor, spool, correction, weighed_at)
     activity.record(

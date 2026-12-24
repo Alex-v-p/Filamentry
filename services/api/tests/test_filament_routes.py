@@ -8,8 +8,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.printer.models import Printer
-from tests.filament_scene import Scene, enclosure_scene, follow
+from filamentry.printer.contracts import PrinterStatus
+from filamentry.printer.models import Attempt, Printer
+from tests.filament_scene import Scene, at, empty_scene, enclosure_scene, follow
 
 pytestmark = pytest.mark.postgres
 
@@ -107,6 +108,37 @@ def test_t5_a_spool_in_two_slots_is_refused_until_it_is_moved(
         "White",
         None,
     ]
+
+
+def test_i442_a_sample_spool_stays_held_after_an_unconfirmed_print(
+    client: TestClient, session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    follow(monkeypatch, is_demo=True)
+
+    with session_factory.begin() as session:
+        demo = empty_scene(session, is_demo=True)
+        spool_id = demo.add("Black A", 192)
+        demo.load(1, "Black A")
+        label_id = demo.start_print("Two-tone label", 1).id
+        demo.report_status(PrinterStatus.PRINTING, at("18:16"))
+
+    weighing = {
+        "gross_g": "392",
+        "when": "after_start",
+        "seen_question": "print_running",
+        "seen_attempt_id": str(label_id),
+    }
+    saved = client.post(f"{URL}/spools/{spool_id}/weigh-ins", json=weighing, headers=keyed())
+    assert saved.status_code == 201, saved.text
+
+    with session_factory.begin() as session:
+        printer = session.scalars(select(Printer)).one()
+        printer.last_observed_at = printer.clock_at = at("18:36")
+        Scene(session, printer).end(session.get_one(Attempt, label_id), "18:36")
+
+    amount = client.get(f"{URL}/spools/{spool_id}").json()["amount"]
+
+    assert (amount["net_g"], amount["new_plates_g"]) == ("192", "0")
 
 
 @pytest.mark.parametrize(
