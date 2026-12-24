@@ -1,4 +1,4 @@
-import { DOCUMENT } from '@angular/common';
+import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import {
   Component,
   ElementRef,
@@ -33,10 +33,14 @@ let nextReasonId = 0;
  * Takes the place of the filters while selecting, and keeps their height. On a phone it sits
  * above the tabs and offers "Actions"; on desktop the action buttons are projected. With nothing
  * selected the actions stay, unavailable but reachable with Tab, and the bar says why.
+ *
+ * The `floating` form is for a long grid: it lies at the bottom of the window instead of among the
+ * filters. On a phone it is a bar with the count on top and the actions at the bottom. Content
+ * marked `selectionStart`, such as "Select all", stands next to the count.
  */
 @Component({
   selector: 'app-selection-bar',
-  imports: [Icon],
+  imports: [Icon, NgTemplateOutlet],
   providers: [{ provide: ActionsHold, useExisting: forwardRef(() => SelectionBar) }],
   templateUrl: './selection-bar.html',
   host: { class: 'block', '(document:keydown.escape)': 'escape($event)' },
@@ -48,7 +52,10 @@ export class SelectionBar implements ActionsHold {
   readonly label = input.required<string>();
 
   /** `auto` follows the window width. */
-  readonly form = input<'auto' | 'desktop' | 'phone'>('auto');
+  readonly form = input<'auto' | 'desktop' | 'phone' | 'floating'>('auto');
+
+  /** Floating form: why an action is grey, shown in the bar. The action points to `reasonId`. */
+  readonly reason = input<string | null>(null);
 
   /** On a phone: fixed above the tabs. */
   readonly docked = input(true);
@@ -58,10 +65,15 @@ export class SelectionBar implements ActionsHold {
 
   protected readonly isEmpty = computed(() => this.selection().count() === 0);
 
-  protected readonly reasonId = `selection-reason-${nextReasonId++}`;
+  readonly reasonId = `selection-reason-${nextReasonId++}`;
 
   /** Read by the `appButton` actions; the other buttons and links are marked below. */
   readonly waitReasonId = computed(() => (this.isEmpty() ? this.reasonId : null));
+
+  /** "Select something first" goes before the reason of one action. */
+  protected readonly shownReason = computed(() =>
+    this.isEmpty() ? 'Select something first' : this.reason(),
+  );
 
   private readonly document = inject(DOCUMENT);
 
@@ -73,8 +85,10 @@ export class SelectionBar implements ActionsHold {
 
   private readonly isNarrow = inject(PhoneForm).isPhone;
 
+  protected readonly isFloating = computed(() => this.form() === 'floating');
+
   protected readonly isPhone = computed(() =>
-    this.form() === 'auto' ? this.isNarrow() : this.form() === 'phone',
+    this.form() === 'auto' || this.isFloating() ? this.isNarrow() : this.form() === 'phone',
   );
 
   constructor() {

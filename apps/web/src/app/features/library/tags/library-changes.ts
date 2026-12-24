@@ -1,0 +1,102 @@
+/**
+ * A change of a tag, name, collection or saved search from a menu or a dialog that asks nothing
+ * more: the message, Undo, and telling the lists to read again.
+ */
+import { Injectable, inject, signal } from '@angular/core';
+import { Observable, of } from 'rxjs';
+
+import { ApiClient } from '../../../core/api/api-client';
+import type { components } from '../../../core/api/generated/api';
+import { SaveActions } from '../../../core/saves/save-actions';
+import { Toasts } from '../../../shared/ui/toast';
+import { LibraryStore } from '../data/library-store';
+
+export type Change = components['schemas']['Change'];
+
+export interface LibraryChange {
+  /** After "No answer about": "deleting the tag tools". */
+  doing: string;
+
+  /** "The tags weren’t merged." The reason follows it. */
+  notDone: string;
+
+  send: (idempotencyKey: string) => Observable<Change>;
+
+  /** The message once it worked. */
+  text: (change: Change) => string;
+
+  /** Instead of Undo, such as "Open" for a new saved search. */
+  action?: { label: string; run: (change: Change) => void };
+}
+
+@Injectable({ providedIn: 'root' })
+export class LibraryChanges {
+  private readonly api = inject(ApiClient);
+
+  private readonly saves = inject(SaveActions);
+
+  private readonly toasts = inject(Toasts);
+
+  private readonly store = inject(LibraryStore);
+
+  private readonly revisionState = signal(0);
+
+  /** Rises with every change, for pages that read their own lists. */
+  readonly revision = this.revisionState.asReadonly();
+
+  createCollection(name: string, idempotencyKey: string): Observable<Change> {
+    return this.api.post('/api/v1/library/collections', { body: { name }, idempotencyKey });
+  }
+
+  run(change: LibraryChange): void {
+    void this.saves.run<Change>({
+      doing: change.doing,
+      notDone: change.notDone,
+      send: change.send,
+      readStored: (result) => of(result as unknown as Change),
+      done: (answer) => {
+        if (answer) {
+          this.report(answer, change);
+        } else {
+          this.changed();
+        }
+      },
+    });
+  }
+
+  /** Also for the answer of a form that saved. Without an entry nothing changed: no message. */
+  report(answer: Change, { text, action }: Pick<LibraryChange, 'text' | 'action'>): void {
+    this.changed();
+
+    const eventId = answer.event_id;
+
+    if (!eventId) {
+      return;
+    }
+
+    this.toasts.success(text(answer), {
+      action: action
+        ? { label: action.label, run: () => action.run(answer) }
+        : { label: 'Undo', run: () => this.undo(eventId) },
+    });
+  }
+
+  /** Puts back what one entry of the history changed. */
+  undo(eventId: string): void {
+    void this.saves.run({
+      doing: 'undoing the change',
+      notDone: 'Couldn’t undo this.',
+      send: (idempotencyKey) =>
+        this.api.post('/api/v1/library/undo/{event_id}', {
+          path: { event_id: eventId },
+          idempotencyKey,
+        }),
+      done: () => this.changed(),
+    });
+  }
+
+  changed(): void {
+    this.revisionState.update((revision) => revision + 1);
+    this.store.refresh();
+  }
+}

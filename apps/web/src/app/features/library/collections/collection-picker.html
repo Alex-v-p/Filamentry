@@ -1,0 +1,96 @@
+<app-surface-frame [unsaved]="unsaved()">
+  <div class="col g12" [hidden]="step.isOpen()">
+    <label class="search">
+      <app-icon name="search" />
+
+      <input
+        #find
+        type="search"
+        aria-label="Find a collection"
+        placeholder="Find a collection"
+        [value]="search()"
+        (input)="search.set(find.value)"
+      />
+    </label>
+
+    @if (collections.problem()) {
+      <p class="s" role="alert">The collections didn’t load.</p>
+
+      <button type="button" class="btn sm self-start" (click)="collections.reload()">
+        Try again
+      </button>
+    } @else if (choices().length === 0 && search().trim()) {
+      <p class="s m">No collection called “{{ search().trim() }}”</p>
+    }
+
+    <div class="col">
+      @for (choice of choices(); track choice.id) {
+        <label class="check">
+          <input
+            type="checkbox"
+            [checked]="choice.isChecked"
+            [attr.aria-disabled]="choice.isFixed || form.noAnswer() || null"
+            (click)="$event.preventDefault(); toggle(choice)"
+          />
+
+          <span class="[overflow-wrap:anywhere]">
+            {{ choice.name }}
+
+            @if (choice.note) {
+              <span class="s m block">{{ choice.note }}</span>
+            }
+          </span>
+        </label>
+      }
+    </div>
+
+    <button #newButton type="button" class="btn sm self-start" (click)="step.open(newButton)">
+      <app-icon name="plus" />
+      New collection
+    </button>
+
+    <p class="s m">A model can be in several collections.</p>
+
+    <app-save-problem [form]="form" what="The collections" />
+  </div>
+
+  @if (step.isOpen()) {
+    <app-new-collection-fields (made)="made($event)" />
+  }
+
+  @if (step.isOpen()) {
+    <button surfaceOther type="button" class="btn" (click)="step.back()">Cancel</button>
+  }
+
+  @if (step.isOpen()) {
+    <button
+      surfaceMain
+      appButton
+      kind="primary"
+      busyText="Creating"
+      [saving]="newName()?.form.saving() ?? false"
+      (click)="newName()?.save()"
+    >
+      Create
+    </button>
+  }
+
+  @if (!step.isOpen()) {
+    <button surfaceOther type="button" class="btn" (click)="surface.requestClose()">
+      {{ form.noAnswer() ? 'Close' : 'Cancel' }}
+    </button>
+  }
+
+  @if (!step.isOpen()) {
+    <button
+      surfaceMain
+      appButton
+      kind="primary"
+      busyText="Saving"
+      [saving]="form.saving()"
+      (click)="save()"
+    >
+      {{ buttonText() }}
+    </button>
+  }
+</app-surface-frame>
