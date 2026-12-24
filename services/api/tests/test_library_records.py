@@ -23,11 +23,12 @@ from filamentry.library.contracts import (
     NewRevision,
     PrintFact,
     PrintOutcome,
+    ResultChoice,
     SuggestionOrigin,
     TagSuggestion,
 )
 from filamentry.library.revisions import local_today
-from filamentry.library.views import list_models, model_detail
+from filamentry.library.views import model_detail
 from tests.test_library_parts import wait_until_blocked
 
 pytestmark = pytest.mark.postgres
@@ -234,16 +235,20 @@ def test_simulated_prints_are_shown_but_prove_and_disprove_nothing(
     )
     library.record_prints(session, attempt_id, [fact])
 
-    [summary] = list_models(session, LibraryQuery(), limit=10, offset=0)[0]
+    [summary] = library.model_summaries(session, [model_id])
     [part] = model_detail(session, model_id).parts
     [revision] = part.revisions
 
-    assert (summary.print_count, summary.last_print) == (0, None)
+    assert (summary.standing.good_prints, summary.standing.last_result) == (0, None)
+    assert summary.last_print is None
     assert part.best_revision_id == revision_id
     assert [record.simulated for record in revision.prints] == [True]
     assert (revision.copies.failed, revision.copies.simulated_prints) == (0, 1)
 
-    for query in (LibraryQuery(last_outcome=PrintOutcome.FAILED), LibraryQuery(material="petg")):
+    for query in (
+        LibraryQuery(last_results=(ResultChoice.FAILED,)),
+        LibraryQuery(materials=("petg",)),
+    ):
         assert library.search(session, query) == ([], 0)
 
 

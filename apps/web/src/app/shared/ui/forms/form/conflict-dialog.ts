@@ -125,9 +125,19 @@ export function askConflictsInDialog(form: AnyEditForm, options: ConflictDialogO
 
     void ref.closed.then(() => {
       // Not when a newer question has its own dialog by now.
-      if (dialog === ref) {
-        dialog = null;
-        form.dismissQuestion();
+      if (dialog !== ref) {
+        return;
+      }
+
+      // Still asking: closed without an answer, so the form stays and the owner goes on typing. The
+      // surface has just given the focus back to the Save button, where Enter would ask again.
+      const isUnanswered = form.question() !== null;
+
+      dialog = null;
+      form.dismissQuestion();
+
+      if (isUnanswered) {
+        form.focusLastField();
       }
     });
   };

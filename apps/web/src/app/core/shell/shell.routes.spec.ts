@@ -50,6 +50,9 @@ describe('shell routes', () => {
     return {
       page: chrome.page(),
       text: harness.fixture.nativeElement.textContent as string,
+      links: [...(harness.fixture.nativeElement as HTMLElement).querySelectorAll('a')].map((link) =>
+        link.getAttribute('href'),
+      ),
       title: TestBed.inject(Title).getTitle(),
     };
   }
@@ -60,6 +63,13 @@ describe('shell routes', () => {
     expect(text).toContain('isn’t built yet');
     expect(title).toBe('Filament, Filamentry');
     expect(page?.destination).toBe('filament');
+  });
+
+  it.each([
+    ['/filament', ['/']],
+    ['/', []],
+  ])('offers no dead end on the stand-in for %s', async (url, offered) => {
+    expect((await open(url)).links).toEqual(offered);
   });
 
   it('opens the library at the root', async () => {

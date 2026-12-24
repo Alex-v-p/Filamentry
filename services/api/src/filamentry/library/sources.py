@@ -19,6 +19,7 @@ from filamentry.library.models import Alias, Model, ModelFile, SourceLink
 from filamentry.library.records import get_model, log, model_item
 from filamentry.library.text import check_url, fold, text_or_none, url_key
 from filamentry.library.text import words as words_of
+from filamentry.library.undo_rows import Rows, rows_of
 from filamentry.library.undo_values import link_value
 
 
@@ -99,6 +100,7 @@ def _log_source(
     link_id: UUID,
     words: Words,
     changes: dict[str, Any],
+    before: Rows,
 ) -> None:
     item = model_item(model)
     log(
@@ -109,6 +111,7 @@ def _log_source(
         words.sentence,
         words.detail,
         models=[item],
+        before=before,
         changes=changes,
         facts={"link_id": str(link_id)},
         changed_values=[link_value(link_id)],
@@ -144,6 +147,7 @@ def add_source(
     if existing is not None:
         return existing
 
+    before = rows_of(session, [model.id])
     label = text_or_none(label)
     link = save_link(session, model.id, url, label)
     _log_source(
@@ -155,6 +159,7 @@ def add_source(
         {"url": change(None, link.url), "label": change(None, label)}
         if label
         else {"url": change(None, link.url)},
+        before,
     )
 
     return link.id
@@ -187,6 +192,7 @@ def update_source(
     if clash is not None:
         raise ConflictError("This model already has that link.")
 
+    before = rows_of(session, [model.id])
     urls = (link.url, url)
     changes = {"url": change(*urls)} if link.url != url else {}
     label_change = None
@@ -199,7 +205,7 @@ def update_source(
     link.url_key = url_key(url)
     link.label = label
     words = history_text.link_changed(model_item(model), urls=urls, label=label_change)
-    _log_source(session, actor, model, link.id, words, changes)
+    _log_source(session, actor, model, link.id, words, changes, before)
 
 
 def remove_source(session: Session, actor: Actor, link_id: UUID) -> None:
@@ -209,6 +215,7 @@ def remove_source(session: Session, actor: Actor, link_id: UUID) -> None:
         return
 
     model, link = locked
+    before = rows_of(session, [model.id])
     words = history_text.link_removed(model_item(model), link.url)
     changes = {"url": change(link.url, None)}
 
@@ -217,4 +224,4 @@ def remove_source(session: Session, actor: Actor, link_id: UUID) -> None:
 
     session.delete(link)
     session.flush()
-    _log_source(session, actor, model, link_id, words, changes)
+    _log_source(session, actor, model, link_id, words, changes, before)

@@ -27,6 +27,7 @@ from filamentry.library.records import (
 )
 from filamentry.library.standings import load_standings, revision_ref
 from filamentry.library.text import clean_label
+from filamentry.library.undo_rows import Rows, rows_of
 from filamentry.library.undo_values import model_value, part_revisions, part_value, parts_joined
 
 
@@ -72,7 +73,13 @@ def next_position(session: Session, model_id: UUID) -> int:
 
 
 def _log_added(
-    session: Session, actor: Actor, model: Model, part: Part, first_part: Part | None
+    session: Session,
+    actor: Actor,
+    model: Model,
+    part: Part,
+    *,
+    first_part: Part | None,
+    before: Rows,
 ) -> None:
     """``first_part`` got its name in the same save, so that belongs to this entry."""
     item = part_item(model, part)
@@ -95,6 +102,7 @@ def _log_added(
         words.sentence,
         words.detail,
         models=[model_item(model)],
+        before=before,
         items=[item, *([first_item] if first_item else [])],
         changes=changes,
         changed_values=changed_values,
@@ -110,6 +118,7 @@ def _take_over_placeholder(
 
     An undo makes it the placeholder again instead of archiving it: a model keeps one part.
     """
+    before = rows_of(session, [model.id])
     placeholder = {"quantity": part.quantity, "kind": str(part.kind)}
     changes = {"name": change(None, name)}
 
@@ -133,6 +142,7 @@ def _take_over_placeholder(
         words.sentence,
         words.detail,
         models=[model_item(model)],
+        before=before,
         items=[item],
         changes=changes,
         facts={"placeholder": placeholder},
@@ -183,6 +193,8 @@ def add_part(session: Session, actor: Actor, new: NewPart) -> UUID:
 
         return unnamed.id
 
+    before = rows_of(session, [model.id])
+
     if unnamed is not None:
         if new.first_part_name is None:
             raise ConflictError(
@@ -209,7 +221,7 @@ def add_part(session: Session, actor: Actor, new: NewPart) -> UUID:
     )
     session.add(part)
     session.flush()
-    _log_added(session, actor, model, part, first_part=unnamed)
+    _log_added(session, actor, model, part, first_part=unnamed, before=before)
     reindex(session, model.id)
 
     return part.id
@@ -237,6 +249,7 @@ def update_part(
     if version is not None:
         part.check_version(version)
 
+    before = rows_of(session, [model.id])
     old_name = part.name
     changes: dict[str, dict[str, Any]] = {}
 
@@ -282,6 +295,7 @@ def update_part(
         words.detail,
         in_model=words.in_model,
         models=[model_item(model)],
+        before=before,
         items=[part_item(model, part)],
         changes=changes,
         changed_values=[part_value(part.id, field) for field in changes],
@@ -344,6 +358,8 @@ def reorder_parts(session: Session, actor: Actor, model_id: UUID, part_ids: Sequ
     if list(part_ids) == list(parts):
         return
 
+    before = rows_of(session, [model.id])
+
     for position, part_id in enumerate(part_ids):
         parts[part_id].position = position
 
@@ -358,6 +374,7 @@ def reorder_parts(session: Session, actor: Actor, model_id: UUID, part_ids: Sequ
         words.sentence,
         words.detail,
         models=[item],
+        before=before,
         items=in_new_order,
         changes={
             "order": change([str(part_id) for part_id in parts], [str(one) for one in part_ids])

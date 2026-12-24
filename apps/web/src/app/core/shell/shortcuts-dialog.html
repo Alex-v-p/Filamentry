@@ -29,12 +29,13 @@
 
   <hr class="rule" />
 
-  <div class="row sp">
-    <div>
-      <p class="b">Use single-key shortcuts</p>
+  <!-- A label, so that a tap on the words turns the switch too. -->
+  <label class="row sp min-h-11">
+    <span>
+      <span class="b block">Use single-key shortcuts</span>
 
-      <p class="s m">Turn off if you use speech input. Saved in this browser.</p>
-    </div>
+      <span class="s m block">Turn off if you use speech input. Saved in this browser.</span>
+    </span>
 
     <button
       type="button"
@@ -44,7 +45,7 @@
       [attr.aria-checked]="setting.enabled()"
       (click)="setting.set(!setting.enabled())"
     ></button>
-  </div>
+  </label>
 
   <p class="s m" role="status">
     @if (setting.enabled()) {

@@ -71,6 +71,9 @@ def imported_print(record: PrintRecord) -> ImportedPrint:
         grams=record.grams,
         notes=record.notes,
         simulated=record.simulated,
+        copies=record.copies,
+        copies_good=record.copies_good,
+        copies_failed=record.copies_failed,
     )
 
 

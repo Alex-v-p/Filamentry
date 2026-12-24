@@ -3,25 +3,34 @@
 import hashlib
 import re
 import unicodedata
+from dataclasses import dataclass
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from filamentry.core.errors import InvalidInputError
 
 # "25mm" and "25 mm" are the same thing.
-_NUMBER_AND_UNIT = re.compile(r"(\d)\s*(mm|cm|kg|g|m)\b")
-_WORD = re.compile(r"[^\W_]+")
+_UNITS = "mm|cm|kg|g|m"
+_NUMBER_AND_UNIT = re.compile(rf"(\d)\s*({_UNITS})\b")
+_UNIT_BEHIND_NUMBER = re.compile(rf"(?<=\d)(?:{_UNITS})$", re.IGNORECASE)
+# Letters and digits, each with the accents that are written behind it.
+_WORD = re.compile(r"(?:[^\W_][\u0300-\u036f]*)+")
 
-# English and Dutch words that say nothing about which model is meant.
+# The words that a search leaves out (D1, "What counts as a word").
 STOP_WORDS = frozenset(
     """
-    a an and are around as at be been but by can did do find for from get go goes going had has
-    have how i in into is it its me my of on one or our show that the their them then there these
-    thing things this those through to us use used was we were what when where which who will
-    with you your mm cm
-    aan al als bij dan dat de deze die dit door een en er het hier hoe ik in is je met mijn naar
-    niet nog of om onder ook op over te tot uit van voor wat we welke wie zijn zo ding
+    a an and or the for of in on to with through that this it go goes thing something
+    de het een en of voor van in op met door die dat iets ding
     """.split()  # noqa: SIM905 - one readable block of words
 )
+
+
+@dataclass(frozen=True)
+class WordAt:
+    """A folded word and where it stands in the text as it was written."""
+
+    word: str
+    start: int
+    end: int
 
 
 def fold(value: str) -> str:
@@ -32,17 +41,37 @@ def fold(value: str) -> str:
     return " ".join(_NUMBER_AND_UNIT.sub(r"\1 \2", plain).split())
 
 
+def words_at(value: str) -> list[WordAt]:
+    found = []
+
+    for match in _WORD.finditer(value):
+        start, end = match.span()
+        unit = _UNIT_BEHIND_NUMBER.search(match.group())
+        middle = start + unit.start() if unit else end
+
+        for part_start, part_end in ((start, middle), (middle, end)):
+            if part_start < part_end:
+                # A character such as ½ folds to more than one word; they share its place.
+                found += [
+                    WordAt(word, part_start, part_end)
+                    for word in _WORD.findall(fold(value[part_start:part_end]))
+                ]
+
+    return found
+
+
 def words(value: str) -> list[str]:
-    return _WORD.findall(fold(value))
+    return [found.word for found in words_at(value)]
 
 
 def search_terms(query: str) -> list[str]:
-    """The words of a query that are worth looking for, each once."""
-    meaningful = [word for word in words(query) if word not in STOP_WORDS]
-    # Single letters only count when there is nothing else to go on.
-    longer = [word for word in meaningful if len(word) > 1 or word.isdigit()]
+    """The words of a query that are worth looking for, each once.
 
-    return list(dict.fromkeys(longer or meaningful))
+    When only words such as "the" were typed, those are looked for.
+    """
+    typed = list(dict.fromkeys(words(query)))
+
+    return [word for word in typed if word not in STOP_WORDS] or typed
 
 
 def clean_label(value: str, what: str) -> str:

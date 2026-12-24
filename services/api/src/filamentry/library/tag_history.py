@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import ActivityOutcome, Actor, LinkedItem
+from filamentry.activity.contracts import CHANGED_SINCE, ActivityOutcome, Actor, LinkedItem
 from filamentry.activity.sentences import change
 from filamentry.library import history_text
 from filamentry.library.history_text import Words
@@ -16,7 +16,8 @@ from filamentry.library.indexing import VISIBLE_TAG_STATES
 from filamentry.library.models import Model, Tag
 from filamentry.library.records import log, model_item
 from filamentry.library.text import fold
-from filamentry.library.undo_values import tag_value
+from filamentry.library.undo_rows import Rows
+from filamentry.library.undo_values import tag_unused, tag_value
 
 
 def find_tag(session: Session, model_id: UUID, key: str) -> Tag | None:
@@ -102,11 +103,13 @@ def log_tag(
     *,
     changes: dict[str, Any],
     facts: dict[str, Any],
-    can_undo: bool,
+    before: Rows | None = None,
     outcome: ActivityOutcome = ActivityOutcome.SUCCEEDED,
-) -> None:
+) -> UUID:
+    """Without the rows ``before`` the entry can't be undone."""
     item = model_item(model)
-    log(
+
+    return log(
         session,
         actor,
         action,
@@ -114,10 +117,12 @@ def log_tag(
         words.sentence,
         words.detail,
         models=[item],
+        before=before,
         changes=changes,
         facts=facts,
         changed_values=[tag_value(model.id, tag.label)],
-        can_undo=can_undo,
+        ends_undo={tag_unused(tag.label): CHANGED_SINCE},
+        can_undo=before is not None,
         outcome=outcome,
         ai=(
             {"proposal_id": str(tag.proposal_id), "origin": tag.origin} if tag.proposal_id else None
@@ -145,7 +150,6 @@ def log_rejected(
         history_text.tag_rejected(model_item(model), tag.label),
         changes={},
         facts=facts,
-        can_undo=False,
         outcome=ActivityOutcome.REJECTED,
     )
 

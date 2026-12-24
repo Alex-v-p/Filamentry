@@ -1,0 +1,418 @@
+"""Undo puts back exactly what was there, for every kind of entry that offers it."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import timedelta
+from decimal import Decimal
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import OWNER, ActivityFilter, UndoAvailability
+from filamentry.core.errors import ConflictError
+from filamentry.library import service as library
+from filamentry.library.contracts import (
+    Filament,
+    FitNote,
+    FitResult,
+    LibraryQuery,
+    NewModel,
+    NewPart,
+    NewRevision,
+    SizeMm,
+    SuggestionOrigin,
+    TagSuggestion,
+)
+from filamentry.library.models import (
+    Alias,
+    Collection,
+    CollectionMember,
+    FitRecord,
+    Model,
+    Part,
+    Revision,
+    SavedSearch,
+    SourceLink,
+    Tag,
+    TagName,
+    TagProposal,
+)
+from filamentry.library.revisions import local_today
+from filamentry.library.saved_filters import SavedFilters
+from tests.test_activity_sentences_support import written_out
+
+pytestmark = pytest.mark.postgres
+
+MOVES_ON = {"version", "updated_at", "last_used_at", "last_opened_at"}
+TABLES = (
+    Alias,
+    Collection,
+    CollectionMember,
+    FitRecord,
+    Model,
+    Part,
+    Revision,
+    SavedSearch,
+    SourceLink,
+    Tag,
+    TagName,
+    TagProposal,
+)
+
+
+def state(session: Session) -> dict[str, list[Any]]:
+    """Every row of the library that the owner's changes can touch."""
+    session.flush()
+    rows = {}
+
+    for table in TABLES:
+        columns = [one for one in table.__table__.columns if one.name not in MOVES_ON]
+        rows[table.__tablename__] = sorted(map(tuple, session.execute(select(*columns))), key=str)
+
+    return rows
+
+
+@dataclass
+class Shelf:
+    """Two models, one with two parts, with something of everything on them."""
+
+    session: Session
+
+    def __post_init__(self) -> None:
+        session = self.session
+        comb = library.create_model(
+            session,
+            OWNER,
+            NewModel(
+                "Comb",
+                notes="In the hall.",
+                source_url="https://example.invalid/comb",
+                tags=("cable", "two halves"),
+                aliases=("kabelkam", "rake"),
+                collections=("Workshop",),
+            ),
+        )
+        self.comb, self.comb_part = comb.model_id, comb.part_id
+        self.comb_a = library.add_revision(session, OWNER, NewRevision(self.comb_part, "a"))
+        self.comb_b = library.add_revision(session, OWNER, NewRevision(self.comb_part, "b"))
+        library.set_preferred(session, OWNER, self.comb_a, True)
+
+        box = library.create_model(
+            session,
+            OWNER,
+            NewModel("Box", tags=("two plates",), collections=("Workshop", "Garden")),
+        )
+        self.box = box.model_id
+        self.lid = library.add_part(session, OWNER, NewPart(self.box, "Lid"))
+        self.base = library.add_part(session, OWNER, NewPart(self.box, "Base"))
+        self.lid_1 = library.add_revision(session, OWNER, NewRevision(self.lid, "1"))
+        self.base_1 = library.add_revision(session, OWNER, NewRevision(self.base, "1"))
+        self.base_2 = library.add_revision(session, OWNER, NewRevision(self.base, "2"))
+        library.set_preferred(session, OWNER, self.lid_1, True)
+
+        self.proposal = uuid4()
+        library.suggest_tag(
+            session,
+            TagSuggestion(SuggestionOrigin.RULE, self.box, "small", {}, self.proposal),
+        )
+        # A tag stays in the list, also when undoing takes it off its last model.
+        library.create_tag(session, OWNER, "desk")
+        library.create_tag(session, OWNER, "small")
+        self.collections = {one.name: one.id for one in library.list_collections(session)}
+        self.tags = {one.name: one.id for one in library.list_tags(session).tags}
+        filters = SavedFilters(
+            tag_ids=(self.tags["two halves"],), collection_ids=(self.collections["Workshop"],)
+        )
+        self.search = library.create_saved_search(session, OWNER, "Halves", filters).id
+        self.link = session.scalars(select(SourceLink.id)).one()
+        self.names = {
+            one.name: one.id for one in library.list_other_names(session, limit=9, offset=0)[0]
+        }
+
+
+@pytest.fixture
+def shelf(session: Session) -> Shelf:
+    return Shelf(session)
+
+
+def _edit(shelf: Shelf) -> None:
+    library.update_model(
+        shelf.session,
+        OWNER,
+        shelf.comb,
+        version=shelf.session.get_one(Model, shelf.comb).version,
+        details=library.ModelDetails("Rake", "A comb", "You", None, None, None, None),
+        aliases=("rake", "hark"),
+        collections=("Garden",),
+    )
+
+
+def _change_revision(shelf: Shelf) -> None:
+    library.update_revision(
+        shelf.session,
+        OWNER,
+        shelf.comb_b,
+        version=shelf.session.get_one(Revision, shelf.comb_b).version,
+        label="c",
+        notes="Longer teeth",
+        archived=False,
+    )
+
+
+def both(shelf: Shelf) -> list[UUID]:
+    return [shelf.comb, shelf.box]
+
+
+CHANGES: dict[str, Callable[[Shelf], object]] = {
+    "several details": _edit,
+    "favourite": lambda s: library.set_favourite(s.session, OWNER, s.comb, True),
+    "archived": lambda s: library.set_archived(s.session, OWNER, s.comb, True),
+    "tag added": lambda s: library.add_tag(s.session, OWNER, s.comb, "desk"),
+    "suggested tag typed": lambda s: library.add_tag(s.session, OWNER, s.box, "small"),
+    "tag removed": lambda s: library.remove_tag(s.session, OWNER, s.comb, "cable"),
+    "tag kept": lambda s: library.set_tag_lock(s.session, OWNER, s.comb, "cable", True),
+    "several tags": lambda s: library.bulk_tags(
+        s.session, OWNER, both(s), ["desk", "cable"], ["two halves"]
+    ),
+    "several collections": lambda s: library.bulk_collections(
+        s.session, OWNER, both(s), [s.collections["Garden"]], [s.collections["Workshop"]]
+    ),
+    "several favourites": lambda s: library.bulk_favourites(s.session, OWNER, both(s), True),
+    "several archived": lambda s: library.bulk_archive(s.session, OWNER, both(s), True),
+    "collection made": lambda s: library.create_collection(s.session, OWNER, "Attic"),
+    "collection renamed": lambda s: library.rename_collection(
+        s.session, OWNER, s.collections["Workshop"], "Shed", version=1
+    ),
+    "collections merged": lambda s: library.merge_collections(
+        s.session, OWNER, s.collections["Workshop"], s.collections["Garden"]
+    ),
+    "collection deleted": lambda s: library.delete_collection(
+        s.session, OWNER, s.collections["Workshop"]
+    ),
+    "tag made": lambda s: library.create_tag(s.session, OWNER, "attic"),
+    "tag renamed": lambda s: library.rename_tag(
+        s.session, OWNER, s.tags["cable"], "snoer", version=1
+    ),
+    "tags merged": lambda s: library.merge_tags(
+        s.session, OWNER, s.tags["two halves"], s.tags["two plates"]
+    ),
+    "doubles merged": lambda s: library.merge_tags(
+        s.session, OWNER, s.tags["two halves"], s.tags["cable"]
+    ),
+    "tag deleted": lambda s: library.delete_tag(s.session, OWNER, s.tags["cable"]),
+    "other name added": lambda s: library.add_other_name(s.session, OWNER, s.comb, "hark"),
+    "other name renamed": lambda s: library.rename_other_name(
+        s.session, OWNER, s.names["rake"], "hark", version=1
+    ),
+    "other names merged": lambda s: library.merge_other_names(
+        s.session, OWNER, s.names["rake"], s.names["kabelkam"]
+    ),
+    "other name deleted": lambda s: library.delete_other_name(s.session, OWNER, s.names["rake"]),
+    "search saved": lambda s: library.create_saved_search(
+        s.session, OWNER, "All", SavedFilters(text="comb")
+    ),
+    "search changed": lambda s: library.update_saved_search(
+        s.session, OWNER, s.search, "Both", SavedFilters(text="comb"), version=1
+    ),
+    "search deleted": lambda s: library.delete_saved_search(s.session, OWNER, s.search),
+    "link added": lambda s: library.add_source(
+        s.session, OWNER, s.box, "https://example.invalid/box"
+    ),
+    "link changed": lambda s: library.update_source(
+        s.session, OWNER, s.link, "https://example.invalid/rake", "Rake"
+    ),
+    "link removed": lambda s: library.remove_source(s.session, OWNER, s.link),
+    "part changed": lambda s: library.update_part(
+        s.session, OWNER, s.lid, name="Cover", quantity=2
+    ),
+    "part removed": lambda s: library.update_part(s.session, OWNER, s.lid, archived=True),
+    "parts merged": lambda s: library.merge_parts(s.session, OWNER, s.lid, s.base),
+    "parts reordered": lambda s: library.reorder_parts(s.session, OWNER, s.box, [s.base, s.lid]),
+    "revision changed": _change_revision,
+    "revision in use": lambda s: library.set_preferred(s.session, OWNER, s.comb_b, True),
+    "revision not in use": lambda s: library.set_preferred(s.session, OWNER, s.comb_a, False),
+    "fit": lambda s: library.record_fit(
+        s.session, OWNER, FitNote(s.comb_b, FitResult.POOR_FIT, "Loose", local_today())
+    ),
+    "older fit": lambda s: library.record_fit(
+        s.session,
+        OWNER,
+        FitNote(s.comb_b, FitResult.UNTESTED, None, local_today() - timedelta(days=3)),
+    ),
+    "filaments": lambda s: library.set_part_filaments(
+        s.session, OWNER, s.comb_part, [Filament("PLA", "Red")]
+    ),
+    "measured size": lambda s: library.set_revision_size(
+        s.session, OWNER, s.comb_a, SizeMm(Decimal("10.5"), Decimal(20), Decimal(30))
+    ),
+}
+
+
+def newest(session: Session) -> UUID:
+    entries, _ = activity.list_events(session, ActivityFilter(), limit=1)
+
+    return entries[0].id
+
+
+@pytest.mark.parametrize("name", CHANGES)
+def test_undo_and_put_back(shelf: Shelf, name: str) -> None:
+    session = shelf.session
+    before = state(session)
+
+    CHANGES[name](shelf)
+
+    entry_id = newest(session)
+    after = state(session)
+    assert after != before
+
+    undone_id = library.undo(session, OWNER, entry_id)
+    assert state(session) == before
+
+    library.undo(session, OWNER, undone_id)
+    assert state(session) == after
+
+    # Pressing twice makes one undo; the first entry can be undone again after putting it back.
+    with pytest.raises(ConflictError) as second:
+        library.undo(session, OWNER, undone_id)
+
+    assert second.value.code == "already_undone"
+    library.undo(session, OWNER, entry_id)
+    assert state(session) == before
+
+
+ADDED: dict[str, Callable[[Shelf], UUID]] = {
+    "part": lambda s: library.add_part(s.session, OWNER, NewPart(s.box, "Foot")),
+    "second part": lambda s: library.add_part(
+        s.session, OWNER, NewPart(s.comb, "Handle", first_part_name="Teeth")
+    ),
+    "split part": lambda s: library.split_part(s.session, OWNER, s.base, [s.base_2], "Foot"),
+}
+
+
+@pytest.mark.parametrize("name", ADDED)
+def test_an_added_part_is_removed_and_not_deleted(shelf: Shelf, name: str) -> None:
+    session = shelf.session
+    before = state(session)
+    part_id = ADDED[name](shelf)
+    after = state(session)
+
+    undone_id = library.undo(session, OWNER, newest(session))
+
+    assert session.get_one(Part, part_id).archived_at is not None
+    left = {
+        table: [row for row in rows if part_id not in row] for table, rows in state(session).items()
+    }
+    assert left == before
+
+    library.undo(session, OWNER, undone_id)
+    assert state(session) == after
+
+
+def test_an_added_revision_goes_out_of_use(shelf: Shelf) -> None:
+    session = shelf.session
+    library.set_preferred(session, OWNER, shelf.comb_a, False)
+    revision_id = library.add_revision(session, OWNER, NewRevision(shelf.comb_part, "c"))
+    in_use = library.parts_of(session, shelf.comb)[0].best_revision
+    assert in_use is not None
+    assert in_use.revision_id == revision_id
+
+    library.undo(session, OWNER, newest(session))
+
+    in_use = library.parts_of(session, shelf.comb)[0].best_revision
+    assert in_use is not None
+    assert in_use.revision_id == shelf.comb_b
+
+
+def test_an_undo_that_came_too_late_is_refused(shelf: Shelf) -> None:
+    session = shelf.session
+    event_id = library.set_favourite(session, OWNER, shelf.comb, True)
+    assert event_id is not None
+    # Without an entry in the history, so that only the value itself tells.
+    session.get_one(Model, shelf.comb, populate_existing=True).favourited_at = None
+    session.flush()
+
+    with pytest.raises(ConflictError) as refusal:
+        library.undo(session, OWNER, event_id)
+
+    assert (refusal.value.code, refusal.value.context["reason"]) == (
+        "cannot_be_undone",
+        "changed_since",
+    )
+
+
+def test_a_collection_can_be_taken_back_until_a_model_is_in_it(shelf: Shelf) -> None:
+    session = shelf.session
+    made = library.create_collection(session, OWNER, "Attic")
+    filled = library.bulk_collections(session, OWNER, [shelf.comb], [made.id], [])
+    assert made.event_id is not None
+    assert filled.event_id is not None
+
+    with pytest.raises(ConflictError):
+        library.undo(session, OWNER, made.event_id)
+
+    library.undo(session, OWNER, filled.event_id)
+    library.undo(session, OWNER, made.event_id)
+
+    assert "Attic" not in {one.name for one in library.list_collections(session)}
+
+
+def test_a_merge_can_be_undone_while_the_other_collection_exists(shelf: Shelf) -> None:
+    session = shelf.session
+    garden = shelf.collections["Garden"]
+    merged = library.merge_collections(session, OWNER, shelf.collections["Workshop"], garden)
+    assert merged.event_id is not None
+
+    renamed = library.rename_collection(session, OWNER, garden, "Outdoor", version=1)
+    entry = activity.get_event(session, merged.event_id)
+    assert entry.undo.availability is UndoAvailability.POSSIBLE
+    assert renamed.models == 2
+
+    library.delete_collection(session, OWNER, garden)
+
+    with pytest.raises(ConflictError) as refusal:
+        library.undo(session, OWNER, merged.event_id)
+
+    assert refusal.value.code == "cannot_be_undone"
+
+
+def test_a_name_that_was_used_again_stands_in_the_way(shelf: Shelf) -> None:
+    session = shelf.session
+    deleted = library.delete_collection(session, OWNER, shelf.collections["Garden"])
+    library.create_collection(session, OWNER, "garden")
+    assert deleted.event_id is not None
+
+    with pytest.raises(ConflictError) as refusal:
+        library.undo(session, OWNER, deleted.event_id)
+
+    assert refusal.value.code == "cannot_be_undone"
+
+
+def test_the_words_of_an_undo(shelf: Shelf) -> None:
+    session = shelf.session
+    event_id = library.add_tag(session, OWNER, shelf.comb, "desk")
+    assert event_id is not None
+
+    undone = activity.get_event(session, library.undo(session, OWNER, event_id))
+    back = activity.get_event(session, library.undo(session, OWNER, undone.id))
+
+    assert written_out(undone.sentence) == 'Undid the tag "desk" on [Comb]'
+    assert written_out(undone.detail).startswith(
+        "Tags cable, desk, two halves to cable, two halves. Undoes the entry of "
+    )
+    assert written_out(back.sentence) == 'Put back the tag "desk" on [Comb]'
+
+
+def test_the_search_follows_an_undo(shelf: Shelf) -> None:
+    session = shelf.session
+    merged = library.rename_tag(session, OWNER, shelf.tags["cable"], "snoer", version=1)
+    assert merged.event_id is not None
+    assert library.ranked_models(session, LibraryQuery(text="snoer")).model_ids == (shelf.comb,)
+
+    library.undo(session, OWNER, merged.event_id)
+
+    assert library.ranked_models(session, LibraryQuery(text="snoer")).model_ids == ()
+    assert library.ranked_models(session, LibraryQuery(text="cable")).model_ids == (shelf.comb,)

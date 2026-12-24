@@ -5,6 +5,8 @@ import { of, throwError } from 'rxjs';
 
 import { ApiProblem } from '../../../../core/api/problem';
 import { fakeSaving, forgetKeptSaves } from '../../../../core/saves/save-testing';
+import { cleanUpPage, press, settle, setUpSurfaces } from '../../surface/surface-testing';
+import { Surfaces } from '../../surface/surfaces';
 import { FakeSurfaces } from '../fake-surfaces';
 import { TextAreaField } from '../fields/text-area-field';
 import { TextField } from '../fields/text-field';
@@ -33,6 +35,8 @@ type Values = Record<(typeof KEYS)[number], string>;
           <app-text-field [label]="key" [formField]="$any(form.fields)[key]" />
         }
       }
+
+      <button type="submit">Save</button>
     </form>
   `,
 })
@@ -172,6 +176,36 @@ describe('EditFormDirective', () => {
     expect(form.question()).toBeNull();
     expect(document.activeElement).toBe(input);
     expect(form.fields.name().value()).toBe('Mine');
+  });
+
+  // With the real surfaces: they give the focus back to Save before the form hears of the closing.
+  it('goes to the last field when the question from Save is closed with Escape', async () => {
+    await setUpSurfaces({ providers: [{ provide: FORM_SURFACES, useExisting: Surfaces }] });
+
+    const { form, page } = await setup(['name']);
+    const input = page.querySelector('input')!;
+    const save = page.querySelector<HTMLButtonElement>('button[type=submit]')!;
+
+    Host.send = () =>
+      throwError(
+        () =>
+          new ApiProblem({ kind: 'problem', status: 409, code: 'changed_elsewhere', detail: '' }),
+      );
+    input.focus();
+    form.fields.name().value.set('Mine');
+    save.focus();
+
+    await form.save();
+    await settle();
+
+    press('Escape');
+    await settle();
+
+    expect(form.question()).toBeNull();
+    expect(document.activeElement).toBe(input);
+
+    page.remove();
+    cleanUpPage();
   });
 
   it('goes to the mistake when "Use mine" finds one', async () => {

@@ -1,9 +1,10 @@
 """Routes for browsing: the list with its filters, searching and what helps while typing."""
 
-from typing import Annotated
+from typing import Annotated, override
 from uuid import UUID
 
 from fastapi import APIRouter, Query
+from pydantic import Field
 
 from filamentry.core.database import SessionDep
 from filamentry.core.idempotency import IdempotencyKey, change_once
@@ -12,11 +13,14 @@ from filamentry.library import service
 from filamentry.library.contracts import (
     FilterChoices,
     LibraryCounts,
+    LibraryQuery,
     NameOffer,
     NearMisses,
+    PrintOutcome,
     RecentSearch,
     Suggestions,
 )
+from filamentry.library.old_answers import OldFacets, old_facets, with_old_names
 from filamentry.library.plain_text import Text
 from filamentry.library.saved_filters import LONGEST_SEARCH, LibraryView
 from filamentry.library.schemas_browse import ModelList, NameDecline, SearchText
@@ -29,6 +33,16 @@ class LibraryPage(LibraryView):
 
     limit: Limit = 50
     offset: Offset = 0
+
+    # See ``old_answers.py``.
+    material: Text | None = Field(None, deprecated=True)
+    last_outcome: PrintOutcome | None = Field(None, deprecated=True)
+
+    @override
+    def query(self) -> LibraryQuery:
+        values = self.model_dump(include={"material", "last_outcome"})
+
+        return with_old_names(super().query(), **values)
 
 
 ViewDep = Annotated[LibraryView, Query()]
@@ -52,6 +66,12 @@ def list_models(session: SessionDep, view: Annotated[LibraryPage, Query()]) -> M
 def get_choices(session: SessionDep, view: ViewDep) -> FilterChoices:
     """Every choice of the filters, with what it would leave of the list."""
     return service.filter_choices(session, view.query())
+
+
+@router.get("/facets", deprecated=True)
+def get_facets(session: SessionDep) -> OldFacets:
+    """See ``old_answers.py``."""
+    return old_facets(service.filter_choices(session, LibraryQuery()))
 
 
 @router.get("/counts")

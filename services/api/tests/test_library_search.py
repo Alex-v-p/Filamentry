@@ -14,6 +14,7 @@ from filamentry.library import service as library
 from filamentry.library.contracts import (
     FileRole,
     FitResult,
+    FitState,
     GeometryFacts,
     ImportedPrint,
     LibraryQuery,
@@ -21,6 +22,7 @@ from filamentry.library.contracts import (
     NewModelFile,
     NewRevision,
     PrintOutcome,
+    ResultChoice,
     SuggestionOrigin,
     TagSuggestion,
 )
@@ -199,8 +201,8 @@ def test_the_rail_has_no_proven_revision(session: Session, catalogue: dict[str, 
 
 
 def test_filters_combine(session: Session, catalogue: dict[str, uuid.UUID]) -> None:
-    failed_petg = LibraryQuery(material="petg", last_outcome=PrintOutcome.FAILED)
-    confirmed_in_storage = LibraryQuery(collection="Storage", fit=FitResult.FIT_CONFIRMED)
+    failed_petg = LibraryQuery(materials=("petg",), last_results=(ResultChoice.FAILED,))
+    confirmed_in_storage = LibraryQuery(collections=("Storage",), fits=(FitState.FITS,))
 
     hits, total = library.search(session, failed_petg)
 

@@ -1,0 +1,292 @@
+"""The sample data gives the numbers of docs/design/D1.md, and loading it twice changes nothing."""
+
+import csv
+import io
+import json
+from collections import Counter
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import OWNER, ActivityFilter
+from filamentry.core.database import Base
+from filamentry.core.errors import ConflictError
+from filamentry.demo.__main__ import main
+from filamentry.demo.data import DemoFile
+from filamentry.demo.files import open_file
+from filamentry.demo.library_data import ENCLOSURE_PLATES, MODELS
+from filamentry.demo.seed import Loaded, load_demo
+from filamentry.demo.spool_data import SPOOLS
+from filamentry.imports import service as imports
+from filamentry.library import service as library
+from filamentry.library.contracts import (
+    Choice,
+    LibraryQuery,
+    NewModel,
+    PrintedWithin,
+    TagAddedBy,
+)
+from filamentry.spools import service as spools
+from filamentry.spools.administration import NewSpool, SpoolDescription
+
+# The day of the recording.
+DEMO_DAY = date(2026, 1, 15)
+
+
+@pytest.fixture
+def demo(session: Session) -> Session:
+    load_demo(session)
+
+    return session
+
+
+def counted(choices: tuple[Choice, ...]) -> dict[str, int]:
+    return {choice.label: choice.count for choice in choices}
+
+
+@pytest.mark.postgres
+def test_every_number_behind_a_filter_is_the_one_of_the_design(demo: Session) -> None:
+    choices = library.filter_choices(demo, LibraryQuery(today=DEMO_DAY, demo_today=DEMO_DAY))
+
+    assert choices.total == 13
+    assert counted(choices.materials) == {"PETG": 7, "PLA": 5, "unknown": 1}
+    assert counted(choices.colours) == {
+        "White": 6,
+        "Black": 5,
+        "Sage": 2,
+        "Blue": 1,
+        "Orange": 1,
+        "Red": 1,
+        "unknown": 1,
+    }
+    assert counted(choices.collections) == {
+        "Apartment": 3,
+        "Incoming": 1,
+        "Parser tests": 1,
+        "Storage": 4,
+        "Workshop": 4,
+        "none": 0,
+    }
+    assert counted(choices.tags) == {
+        "PETG": 2,
+        "tools": 2,
+        **dict.fromkeys(["25 mm", "92 mm", "cable", "desk", "fit test", "plants", "sleeve"], 1),
+        "two halves": 1,
+        "two plates": 1,
+    }
+    assert list(counted(choices.tags))[:2] == ["PETG", "tools"]
+    assert counted(choices.sizes) == {"s": 3, "m": 3, "l": 3, "unknown": 4}
+    assert counted(choices.part_counts) == {"one": 12, "several": 1}
+    assert counted(choices.creators) == {"You": 7, "Noordwerk": 3, "unknown": 3}
+    assert counted(choices.source_kinds) == {
+        "own_design": 7,
+        "web_link": 4,
+        "file_only": 2,
+        "unknown": 0,
+    }
+    assert counted(choices.licence_groups) == {
+        "own_work": 7,
+        "credit_maker": 2,
+        "not_for_sale": 1,
+        "unknown": 3,
+    }
+    assert counted(choices.fits) == {"fits": 1, "poor_or_failed": 1, "not_checked": 11}
+    assert counted(choices.printers) == {"Centauri Carbon 2": 7, "never": 6}
+    assert counted(choices.printed_within) == {"7": 1, "30": 3, "older": 4, "never": 6}
+    assert counted(choices.last_results) == {
+        "good": 6,
+        "partly_good": 0,
+        "failed": 1,
+        "cancelled": 0,
+        "unknown": 0,
+        "never": 6,
+    }
+
+
+@pytest.mark.postgres
+def test_the_contents_list_has_the_numbers_of_the_design(demo: Session) -> None:
+    counts = library.library_counts(demo)
+    overview = library.list_tags(demo)
+    added_by = {tag.name: tag.added_by for tag in overview.tags}
+    names, _ = library.list_other_names(demo, limit=24, offset=0)
+    [search] = library.list_saved_searches(demo)
+
+    assert (counts.all_models, counts.favourites, counts.recently_opened) == (13, 3, 6)
+    assert (counts.archived, counts.tags, overview.suggestions_waiting) == (3, 11, 5)
+    assert added_by.pop("PETG") is TagAddedBy.YOU_AND_AI
+    assert added_by.pop("cable") is TagAddedBy.AI_AUTOMATIC
+    assert added_by.pop("plants") is TagAddedBy.AI_ACCEPTED
+    assert set(added_by.values()) == {TagAddedBy.YOU}
+    assert len(names) == 5
+    assert (search.name, search.filters.max_grams) == (
+        "Black PETG under 50 g",
+        Decimal(50),
+    )
+
+
+@pytest.mark.postgres
+def test_a_filter_narrows_the_choices_of_the_others_but_not_its_own(demo: Session) -> None:
+    with_white = library.filter_choices(demo, LibraryQuery(colours=("White",)))
+
+    assert counted(with_white.materials) == {"PETG": 6, "PLA": 0, "unknown": 0}
+    assert counted(with_white.colours)["Black"] == 5
+
+
+@pytest.mark.postgres
+def test_the_day_of_the_recording_counts_for_its_prints(demo: Session) -> None:
+    recent = LibraryQuery(printed_within=PrintedWithin.DAYS_7)
+
+    assert library.ranked_models(demo, recent).model_ids == ()
+
+    on_that_day = LibraryQuery(printed_within=PrintedWithin.DAYS_7, demo_today=DEMO_DAY)
+    [sleeve] = library.model_summaries(demo, library.ranked_models(demo, on_that_day).model_ids)
+
+    assert sleeve.name == "Split Ethernet sleeve"
+
+
+def everything(session: Session) -> dict[str, int]:
+    session.flush()
+
+    return {
+        table.name: session.scalar(select(func.count()).select_from(table)) or 0
+        for table in Base.metadata.sorted_tables
+    }
+
+
+@pytest.mark.postgres
+def test_loading_twice_changes_nothing(session: Session) -> None:
+    first = load_demo(session)
+    before = everything(session)
+    stock = spools.list_stock(session)
+
+    second = load_demo(session)
+
+    assert (first, second) == (Loaded.LOADED, Loaded.ALREADY_THERE)
+    assert everything(session) == before
+    assert spools.list_stock(session) == stock
+
+
+@pytest.mark.postgres
+def test_the_command_says_what_it_did(
+    session_factory: sessionmaker[Session], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert (main(), main()) == (0, 0)
+    assert capsys.readouterr().out.count("loaded") == 2
+
+    with session_factory.begin() as session:
+        assert library.library_counts(session).all_models == 13
+        library.create_model(session, OWNER, NewModel("Corner clip"))
+
+    assert main() == 1
+    assert "models of your own" in capsys.readouterr().err
+
+
+@pytest.mark.postgres
+def test_the_spools_have_their_codes_and_old_prints_took_nothing_off(demo: Session) -> None:
+    stock = {one.code: (one.label, one.net_g) for one in spools.list_stock(demo)}
+
+    assert stock == {
+        "B-04": ("Black A", Decimal(192)),
+        "B-05": ("Black B", Decimal(158)),
+        "B-06": ("Black C", Decimal(176)),
+        "B-07": ("Black D", Decimal(164)),
+        "W-02": ("White", Decimal(584)),
+        "O-01": ("Orange 1", Decimal(612)),
+        "S-01": ("Sage 1", None),
+    }
+    assert all(one.simulated for one in spools.list_stock(demo))
+
+    own_id = spools.add_spool(
+        demo, OWNER, NewSpool(SpoolDescription("Black E", "PETG", colour_name="Black"))
+    )
+    [own] = spools.list_stock(demo, [own_id])
+
+    assert (own.code, own.simulated) == ("B-08", False)
+
+
+@pytest.mark.postgres
+def test_a_library_with_own_models_is_refused_and_stays_as_it_is(session: Session) -> None:
+    library.create_model(session, OWNER, NewModel("Corner clip"))
+
+    with pytest.raises(ConflictError) as refusal:
+        load_demo(session)
+
+    assert refusal.value.code == "library_in_use"
+    assert library.library_counts(session).all_models == 1
+    assert spools.list_stock(session) == []
+
+
+@pytest.mark.postgres
+def test_every_entry_is_a_sample_from_the_time_of_the_recording(demo: Session) -> None:
+    entries, _ = activity.list_events(demo, ActivityFilter(), limit=500)
+
+    assert entries
+    assert all(entry.sample for entry in entries)
+    assert max(entry.occurred_at for entry in entries) < datetime(2026, 1, 15, 18, tzinfo=UTC)
+    assert {entry.undo.reason for entry in entries} <= {"sample_entry", "not_offered"}
+
+
+@pytest.mark.postgres
+def test_the_enclosure_has_its_parts_and_plates(demo: Session, handover_fixtures: Path) -> None:
+    [found] = library.ranked_models(demo, LibraryQuery(text="enclosure")).model_ids[:1]
+    [enclosure] = library.model_summaries(demo, [found])
+    plates = imports.plates_for_model(demo, found)
+    rows = list(csv.DictReader(io.StringIO((handover_fixtures / "plates.csv").read_text())))
+
+    assert (enclosure.standing.needed_parts, enclosure.is_simple) == (7, False)
+    assert sum(part.quantity for part in enclosure.standing.in_use) == 14
+    assert [one.colour_name for one in enclosure.filaments] == ["White", "Black"]
+    assert len(plates) == 12
+    assert [
+        (one.number, one.name, one.channels[0][1], one.channels[0][2], str(one.duration_s))
+        for one in ENCLOSURE_PLATES
+    ] == [
+        (row["plate"], row["name"], row["colour"], row["estimate_g"], row["duration_s"])
+        for row in rows
+    ]
+
+
+def test_the_packaged_data_is_that_of_the_handover(handover_fixtures: Path) -> None:
+    by_key = {model.key: model for model in MODELS}
+
+    for entry in json.loads((handover_fixtures / "catalogue.json").read_text()):
+        model = by_key[entry["id"]]
+        own_tags = {*model.tags, *model.accepted_from_ai}
+
+        assert (model.name, model.collection) == (entry["name"], entry["collection"])
+        assert (own_tags, set(model.aliases)) == (set(entry["tags"]), set(entry["aliases"]))
+        assert list(model.suggested) == entry["ai_proposals"]
+
+    for row in csv.DictReader(io.StringIO((handover_fixtures / "spools.csv").read_text())):
+        [spool] = [one for one in SPOOLS if one.label == row["spool"]]
+
+        assert (str(spool.gross_g), str(spool.tare_g)) == (row["gross_g"], row["tare_g"])
+
+
+def test_the_packaged_files_are_those_of_the_handover(handover_fixtures: Path) -> None:
+    packaged = {
+        file.packaged for model in MODELS for one in model.revisions for file in one.files
+    } - {None}
+    originals = {path.name: path for path in handover_fixtures.glob("*/*") if path.is_file()}
+
+    assert len(packaged) == 5
+
+    for name in packaged:
+        assert name is not None
+
+        with open_file(DemoFile(name, packaged=name), ()) as stream:
+            assert stream.read() == originals[name].read_bytes()
+
+
+def test_the_sizes_cover_every_choice() -> None:
+    sizes = Counter(
+        file.size is not None for model in MODELS for one in model.revisions for file in one.files
+    )
+
+    # Only the plant pot feet have a file that doesn't say its unit.
+    assert sizes[False] == 1

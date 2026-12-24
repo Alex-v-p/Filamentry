@@ -1,6 +1,6 @@
 """Small helpers shared by the library's own files: looking records up and writing history."""
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import replace
@@ -28,9 +28,18 @@ from filamentry.activity.contracts import (
     Wording,
 )
 from filamentry.activity.sentences import SENTENCE_LIMIT, write
+from filamentry.core.clock import utc_now
 from filamentry.core.errors import NotFoundError
 from filamentry.library.history_text import Words
-from filamentry.library.models import Collection, Model, ModelFile, Part, Revision
+from filamentry.library.models import (
+    Collection,
+    Model,
+    ModelFile,
+    Part,
+    Revision,
+    TagName,
+)
+from filamentry.library.undo_rows import Rows, changes_since, keep
 
 # --- Writing history ----------------------------------------------------------------------------
 
@@ -65,6 +74,11 @@ def is_demo_being_loaded() -> bool:
     return _demo_moment.get() is not None
 
 
+def moment_of_change() -> datetime:
+    """Now, or the moment on the recording's clock for what comes with the demo data."""
+    return _demo_moment.get() or utc_now()
+
+
 def log(
     session: Session,
     actor: Actor,
@@ -75,6 +89,7 @@ def log(
     *,
     in_model: Mapping[UUID, Words] | None = None,
     models: Sequence[LinkedItem],
+    before: Rows | None = None,
     items: Sequence[LinkedItem] = (),
     changes: dict[str, Any] | None = None,
     facts: dict[str, Any] | None = None,
@@ -85,14 +100,18 @@ def log(
     outcome: ActivityOutcome = ActivityOutcome.SUCCEEDED,
     ai: dict[str, Any] | None = None,
     sample: bool = False,
-) -> None:
+) -> UUID:
     """Writes one entry, found from every model in ``models`` and from the other ``items``.
+    Returns its ID, which Undo takes.
 
     The text comes from ``history_text.py``; ``in_model`` is only there for ``Words`` that have it.
     ``target`` is None for a change of several models. ``changed_values`` are names from
     ``undo_values.py``: the entry can be undone while they stay as it left them, and it ends the
     undo of older entries about them. ``undo_also_needs`` are values it did not change itself;
     ``ends_undo`` adds values with a reason of their own.
+
+    ``before`` are the rows as they were, from ``undo_rows.rows_of``. An entry that can be undone
+    needs them, so call this when all changes are made.
     """
     demo_moment = _demo_moment.get()
     is_sample = sample or demo_moment is not None
@@ -107,7 +126,7 @@ def log(
     own_models = [
         with_own_words(actor, model, (in_model or {}).get(model.id, same_words)) for model in models
     ]
-    activity.record(
+    event_id = activity.record(
         session,
         ActivityEvent(
             actor=actor,
@@ -128,6 +147,14 @@ def log(
             sample=is_sample,
         ),
     )
+
+    if undo.possible:
+        if before is None:
+            raise ValueError(f"{action} can be undone, so it needs the rows as they were.")
+
+        keep(session, event_id, changes_since(session, before))
+
+    return event_id
 
 
 def with_own_words(actor: Actor, model: LinkedItem, words: Words) -> LinkedItem:
@@ -191,6 +218,10 @@ def revision_item(model: Model, part: Part, revision: Revision) -> LinkedItem:
     return LinkedItem("revision", revision.id, f"{owner}, revision {revision.label}")
 
 
+def tag_item(tag: TagName) -> LinkedItem:
+    return LinkedItem("tag", tag.id, tag.label)
+
+
 def collection_item(collection: Collection) -> LinkedItem:
     return LinkedItem("collection", collection.id, collection.name)
 
@@ -213,6 +244,23 @@ def get_model(session: Session, model_id: UUID, *, lock: bool = False) -> Model:
         raise NotFoundError("This model does not exist.")
 
     return model
+
+
+def lock_models(session: Session, model_ids: Iterable[UUID]) -> dict[UUID, Model]:
+    """Locks these models in ID order, so that two changes of several can't wait for each other.
+
+    IDs that don't exist are left out.
+    """
+    session.flush()
+    models = session.scalars(
+        select(Model)
+        .where(Model.id.in_(list(model_ids)))
+        .order_by(Model.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+    return {model.id: model for model in models}
 
 
 def get_part(session: Session, part_id: UUID) -> Part:

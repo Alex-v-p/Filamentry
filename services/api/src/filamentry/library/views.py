@@ -251,7 +251,7 @@ def _compared_side(
         fit=item.fit,
         fit_note=item.fit_records[-1].note if item.fit_records else None,
         size_mm=sizes[0] if sizes else None,
-        materials=sorted({record.material for record in item.real_prints if record.material}),
+        materials=sorted({record.material for record in item.counted_prints if record.material}),
         prints=[print_out(record) for record in item.prints],
     )
 

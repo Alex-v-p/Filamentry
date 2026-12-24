@@ -26,6 +26,33 @@ def collection_value(model_id: UUID, collection_id: UUID) -> str:
     return f"model.collection:{model_id}:{collection_id}"
 
 
+def collection_itself(collection_id: UUID) -> str:
+    """Its name, and whether it is there."""
+    return f"collection.itself:{collection_id}"
+
+
+def collection_unused(collection_id: UUID) -> str:
+    """An added collection can be taken back until a model is in it."""
+    return f"collection.unused:{collection_id}"
+
+
+def tag_itself(tag_id: UUID) -> str:
+    return f"tag.itself:{tag_id}"
+
+
+def tag_unused(tag: str) -> str:
+    return f"tag.unused:{fold(tag)}"
+
+
+def saved_search_value(search_id: UUID) -> str:
+    return f"saved_search:{search_id}"
+
+
+def is_there(row_id: UUID) -> str:
+    """Of a tag or collection that others were merged into: renaming it stands in nobody's way."""
+    return f"library.is_there:{row_id}"
+
+
 def link_value(link_id: UUID) -> str:
     return f"model.link:{link_id}"
 

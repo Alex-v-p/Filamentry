@@ -19,5 +19,13 @@ ShortText = Annotated[Text, Field(max_length=300)]
 LongText = Annotated[Text, Field(max_length=20_000)]
 
 # Names as the owner types them in the library: spaces at both ends don't count (D1).
-TagLabel = Annotated[Text, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
-ListName = Annotated[Text, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+TagLabel = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=40),
+    AfterValidator(_refuse_nul),
+]
+ListName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=60),
+    AfterValidator(_refuse_nul),
+]

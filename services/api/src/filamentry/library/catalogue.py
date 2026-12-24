@@ -5,16 +5,16 @@ from dataclasses import asdict, dataclass
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import Actor, LinkedItem
+from filamentry.activity.contracts import CHANGED_SINCE, Actor, LinkedItem
 from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError
+from filamentry.core.ids import new_id
 from filamentry.library import history_text
 from filamentry.library.contracts import CreatedModel, NewModel, PartKind
-from filamentry.library.history_text import FieldChange
 from filamentry.library.indexing import reindex
 from filamentry.library.memberships import (
     collections_of,
@@ -23,18 +23,25 @@ from filamentry.library.memberships import (
     not_in,
 )
 from filamentry.library.models import Alias, Model, Part
+from filamentry.library.recent_searches import remember_opened
 from filamentry.library.records import (
     collection_item,
     get_model,
     is_demo_being_loaded,
     log,
     model_item,
+    moment_of_change,
     with_own_words,
 )
 from filamentry.library.sources import save_link
 from filamentry.library.tags import apply_tags
 from filamentry.library.text import clean_label, fold, text_or_none
-from filamentry.library.undo_values import collection_value, model_value
+from filamentry.library.undo_rows import MODEL_ROWS, rows_of, set_quietly
+from filamentry.library.undo_values import (
+    collection_unused,
+    collection_value,
+    model_value,
+)
 
 
 @dataclass(frozen=True)
@@ -50,6 +57,16 @@ class ModelDetails:
     notes: str | None
 
 
+# As many as fit on a page about one model (D1, "Names").
+MAX_NAMES = 50
+
+
+def too_many_names() -> ConflictError:
+    return ConflictError(
+        f"A model has at most {MAX_NAMES} other names. Remove one first.", code="too_many_names"
+    )
+
+
 def alias_labels(session: Session, model_id: UUID) -> list[str]:
     return list(
         session.scalars(select(Alias.label).where(Alias.model_id == model_id).order_by(Alias.key))
@@ -62,8 +79,23 @@ def _clean_aliases(labels: Sequence[str]) -> dict[str, str]:
 
 
 def _replace_aliases(session: Session, model_id: UUID, wanted: Mapping[str, str]) -> None:
-    session.execute(delete(Alias).where(Alias.model_id == model_id))
-    session.add_all(Alias(model_id=model_id, key=key, label=label) for key, label in wanted.items())
+    """A name that stays keeps its ID, because the page about names refers to it."""
+    present = {
+        alias.key: alias
+        for alias in session.scalars(select(Alias).where(Alias.model_id == model_id))
+    }
+
+    for key, alias in present.items():
+        if key not in wanted:
+            session.delete(alias)
+
+    for key, label in wanted.items():
+        if key not in present:
+            session.add(Alias(model_id=model_id, key=key, label=label))
+        elif present[key].label != label:
+            present[key].label = label
+
+    session.flush()
 
 
 def is_empty(session: Session) -> bool:
@@ -72,7 +104,12 @@ def is_empty(session: Session) -> bool:
 
 
 def create_model(
-    session: Session, actor: Actor, new: NewModel, *, record_event: bool = True
+    session: Session,
+    actor: Actor,
+    new: NewModel,
+    *,
+    record_event: bool = True,
+    demo_id: UUID | None = None,
 ) -> CreatedModel:
     """Adds a model with its first part, so a simple model needs no further step.
 
@@ -80,9 +117,15 @@ def create_model(
 
     ``record_event`` False: it is one of several models of one step, and the caller writes one entry
     about all of them. When it turns out to be the only one: ``record_model_added``.
+
+    ``demo_id`` is the fixed ID of a sample model; only loading the demo gives it.
     """
+    now = moment_of_change()
     model = Model(
+        id=demo_id or new_id(),
         is_demo=is_demo_being_loaded(),
+        created_at=now,
+        updated_at=now,
         name=clean_label(new.name, "A model name"),
         description=text_or_none(new.description),
         creator=text_or_none(new.creator),
@@ -167,29 +210,6 @@ def _record_added(
     )
 
 
-# What each field is called in the history, and how it reads when there is nothing in it.
-_FIELD_WORDS = {
-    "name": ("name", "none"),
-    "description": ("description", "none"),
-    "creator": ("maker", "unknown"),
-    "origin": ("source", "unknown"),
-    "licence": ("licence", "unknown"),
-    "attribution": ("credit line", "none"),
-    "notes": ("note", "none"),
-    "aliases": ("other names", "none"),
-    "collections": ("collections", "none"),
-}
-
-
-def _in_words(field: str, values: Mapping[str, Any]) -> FieldChange:
-    def text(value: str | list[str] | None) -> str | None:
-        return (", ".join(value) if isinstance(value, list) else value) or None
-
-    name, absent = _FIELD_WORDS[field]
-
-    return FieldChange(name, text(values["from"]), text(values["to"]), absent)
-
-
 def _change_collections(session: Session, model_id: UUID, names: Sequence[str]) -> None:
     wanted = {fold(name) for name in names}
 
@@ -210,22 +230,26 @@ def update_model(
     details: ModelDetails,
     aliases: Sequence[str],
     collections: Sequence[str],
-) -> None:
+) -> UUID | None:
     model = get_model(session, model_id, lock=True)
     model.check_version(version)
+    before = rows_of(session, [model.id], tables=("model", "alias", "member"))
     changes: dict[str, dict[str, Any]] = {}
     values = {field: text_or_none(value) for field, value in asdict(details).items()}
     values["name"] = clean_label(details.name, "A model name")
 
     for field, value in values.items():
-        before = text_or_none(getattr(model, field))
+        old_value = text_or_none(getattr(model, field))
 
-        if value != before:
-            changes[field] = change(before, value)
+        if value != old_value:
+            changes[field] = change(old_value, value)
             setattr(model, field, value)
 
     old_aliases = alias_labels(session, model.id)
     wanted_aliases = _clean_aliases(aliases)
+
+    if len(wanted_aliases) > max(MAX_NAMES, len(old_aliases)):
+        raise too_many_names()
 
     if sorted(wanted_aliases.values()) != sorted(old_aliases):
         _replace_aliases(session, model.id, wanted_aliases)
@@ -244,14 +268,14 @@ def update_model(
         )
 
     if not changes:
-        return
+        return None
 
     # Aliases and collections live in other tables; the model's version still has to move.
     model.updated_at = utc_now()
     item = model_item(model)
     joined_items = [collection_item(collection) for collection in joined]
     left_items = [collection_item(collection) for collection in left]
-    in_words = [_in_words(field, values) for field, values in changes.items()]
+    in_words = [history_text.field_change(field, values) for field, values in changes.items()]
 
     if len(changes) > 1:
         words = history_text.model_details_changed(item, in_words)
@@ -262,7 +286,7 @@ def update_model(
     else:
         words = history_text.model_field_changed(item, in_words[0])
 
-    log(
+    event_id = log(
         session,
         actor,
         "model.updated",
@@ -271,14 +295,18 @@ def update_model(
         words.detail,
         in_model=words.in_model,
         models=[item],
+        before=before,
         items=[*joined_items, *left_items],
         changes=changes,
         changed_values=[
             *[model_value(model.id, field) for field in changes if field != "collections"],
             *[collection_value(model.id, collection.id) for collection in (*joined, *left)],
         ],
+        ends_undo={collection_unused(one.id): CHANGED_SINCE for one in joined},
     )
     reindex(session, model.id)
+
+    return event_id
 
 
 def set_description(
@@ -303,24 +331,17 @@ def set_description(
     reindex(session, model.id)
 
 
-def _set_quietly(session: Session, model: Model, **values: object) -> None:
-    """Changes a marker without making an open edit form of the model stale."""
-    session.execute(
-        update(Model).where(Model.id == model.id).values(updated_at=Model.updated_at, **values)
-    )
-    session.expire(model)
-
-
-def set_favourite(session: Session, actor: Actor, model_id: UUID, favourite: bool) -> None:
+def set_favourite(session: Session, actor: Actor, model_id: UUID, favourite: bool) -> UUID | None:
     model = get_model(session, model_id, lock=True)
+    before = rows_of(session, [model.id], tables=MODEL_ROWS)
 
-    if favourite == (model.favourited_at is not None):
-        return
+    if not mark_favourite(session, model, favourite):
+        return None
 
     item = model_item(model)
-    _set_quietly(session, model, favourited_at=utc_now() if favourite else None)
     words = history_text.model_favourited(item, favourite)
-    log(
+
+    return log(
         session,
         actor,
         "model.favourited" if favourite else "model.unfavourited",
@@ -328,27 +349,48 @@ def set_favourite(session: Session, actor: Actor, model_id: UUID, favourite: boo
         words.sentence,
         words.detail,
         models=[item],
+        before=before,
         changes={"favourite": change(not favourite, favourite)},
         changed_values=[model_value(model_id, "favourite")],
     )
 
 
+def mark_favourite(session: Session, model: Model, favourite: bool) -> bool:
+    """Whether it changed. Without history, and an open edit form of the model stays valid."""
+    if favourite == (model.favourited_at is not None):
+        return False
+
+    set_quietly(session, model.id, favourited_at=moment_of_change() if favourite else None)
+
+    return True
+
+
 def mark_opened(session: Session, model_id: UUID, *, search_text: str | None = None) -> None:
-    """For the recently opened list. Looking is not history."""
-    _set_quietly(session, get_model(session, model_id), last_opened_at=utc_now())
+    """For the recently opened list. Looking is not history.
+
+    ``search_text`` are the words of the search whose results it was opened from.
+    """
+    set_quietly(session, get_model(session, model_id).id, last_opened_at=moment_of_change())
+
+    if search_text is not None:
+        remember_opened(session, search_text, model_id)
 
 
-def set_archived(session: Session, actor: Actor, model_id: UUID, archived: bool) -> None:
-    """Hides or restores a model. Its files and history always stay."""
+def set_archived(session: Session, actor: Actor, model_id: UUID, archived: bool) -> UUID | None:
+    """Hides or restores a model. Its files and history always stay.
+
+    Whether it may be archived now depends on plans and prints, which the caller has to check.
+    """
     model = get_model(session, model_id, lock=True)
+    before = rows_of(session, [model.id], tables=MODEL_ROWS)
 
-    if archived == (model.archived_at is not None):
-        return
+    if not mark_archived(model, archived):
+        return None
 
-    model.archived_at = utc_now() if archived else None
     item = model_item(model)
     words = history_text.model_archived(item, archived)
-    log(
+
+    return log(
         session,
         actor,
         "model.archived" if archived else "model.restored",
@@ -357,6 +399,17 @@ def set_archived(session: Session, actor: Actor, model_id: UUID, archived: bool)
         words.detail,
         in_model=words.in_model,
         models=[item],
+        before=before,
         changes={"archived": change(not archived, archived)},
         changed_values=[model_value(model.id, "archived")],
     )
+
+
+def mark_archived(model: Model, archived: bool) -> bool:
+    """Whether it changed. Without history."""
+    if archived == (model.archived_at is not None):
+        return False
+
+    model.archived_at = moment_of_change() if archived else None
+
+    return True
