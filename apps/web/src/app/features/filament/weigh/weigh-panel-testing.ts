@@ -8,6 +8,7 @@ import {
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
+import { expect, vi } from 'vitest';
 
 import { fakeSaving, forgetKeptSaves } from '../../../core/saves/save-testing';
 import { FakeSurfaces } from '../../../shared/ui/forms/fake-surfaces';
