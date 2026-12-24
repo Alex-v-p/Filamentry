@@ -23,6 +23,7 @@ First version in progress. The library has its pages; the other parts below work
 - **Library pages, on the server:** undo of one action on several models also when it took several tries; naming a material or colour that a file doesn't, while the figures stay the slicer's; a print that waits for confirmation counts as "Don't know yet" under its printer; and the demo starts with its spools in the slots, marked as sample data.
 - **Filament ledger and API:** what is free on each spool follows from its history, with filament held for running and unconfirmed prints, weighing with its questions, slot changes, spools used up and undo. The Filament pages aren't built yet.
 - **Sample previews:** the demo's files get their pictures and 3D previews from the worker (load the demo again for one that was loaded earlier), and a file without a picture no longer says that one is being made.
+- **Other names in the list:** every model in a list answer carries its other names, so that the copy kept on a device holds them.
 - **Demo data:** the strip says which printer is shown, sample prints and alerts can be told apart from your own, and with your own printer the alert count leaves demo alerts out.
 - **Operations:** API, worker, database, web app and printer replay in Docker Compose.
 - Objects with one shape but different names are asked about instead of being merged into one part, and a part you split stays split after a later import.

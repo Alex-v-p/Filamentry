@@ -21,6 +21,7 @@ from filamentry.library.filaments import needed_filaments
 from filamentry.library.files import file_facts, pictured_files
 from filamentry.library.indexing import VISIBLE_TAG_STATES
 from filamentry.library.models import (
+    Alias,
     Collection,
     CollectionMember,
     Derivative,
@@ -110,6 +111,7 @@ class _Surroundings:
                 )
             )
         }
+        self.other_names = _other_names(session, model_ids)
         self.tags = _tags(session, model_ids)
         self.collections = _collections(session, model_ids)
         self.older_with_same_file = _older_with_same_file(session, model_ids)
@@ -135,6 +137,17 @@ def _tags(session: Session, model_ids: Sequence[UUID]) -> Mapping[UUID, list[str
         select(Tag.model_id, Tag.label)
         .where(Tag.model_id.in_(model_ids), Tag.state.in_(VISIBLE_TAG_STATES))
         .order_by(Tag.key)
+    ):
+        by_model[model_id].append(label)
+
+    return by_model
+
+
+def _other_names(session: Session, model_ids: Sequence[UUID]) -> Mapping[UUID, list[str]]:
+    by_model: dict[UUID, list[str]] = defaultdict(list)
+
+    for model_id, label in session.execute(
+        select(Alias.model_id, Alias.label).where(Alias.model_id.in_(model_ids)).order_by(Alias.key)
     ):
         by_model[model_id].append(label)
 
@@ -210,6 +223,7 @@ def _summary(model: Model, around: _Surroundings, reasons: Sequence[Reason]) -> 
         is_demo=model.is_demo,
         collections=around.collections[model.id],
         tags=around.tags[model.id],
+        other_names=around.other_names[model.id],
         favourite=model.favourited_at is not None,
         archived_at=model.archived_at,
         added_at=model.created_at,
