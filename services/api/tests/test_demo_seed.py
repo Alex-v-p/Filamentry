@@ -10,13 +10,14 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER, ActivityFilter
 from filamentry.core.database import Base
 from filamentry.core.errors import ConflictError
+from filamentry.core.jobs import Job, JobRegistry, JobStatus, Lane, run_next_job
 from filamentry.core.settings import get_settings
 from filamentry.demo.__main__ import main
 from filamentry.demo.data import DemoFile
@@ -24,6 +25,7 @@ from filamentry.demo.files import open_file
 from filamentry.demo.library_data import ENCLOSURE_PLATES, MODELS
 from filamentry.demo.seed import Loaded, load_demo
 from filamentry.demo.spool_data import SPOOLS
+from filamentry.imports import jobs
 from filamentry.imports import service as imports
 from filamentry.library import service as library
 from filamentry.library.contracts import (
@@ -33,6 +35,7 @@ from filamentry.library.contracts import (
     PrintedWithin,
     TagAddedBy,
 )
+from filamentry.library.schemas_browse import PreviewState
 from filamentry.printer import service as printer
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewSpool, SpoolDescription
@@ -390,3 +393,59 @@ def test_the_sizes_cover_every_choice() -> None:
 
     # Only the plant pot feet have a file that doesn't say its unit.
     assert sizes[False] == 1
+
+
+@pytest.mark.postgres
+def test_the_worker_draws_the_files_that_the_command_loaded(
+    session_factory: sessionmaker[Session],
+) -> None:
+    main()
+
+    with session_factory() as session:
+        assert preview_states(session) == {
+            PreviewState.MAKING,
+            PreviewState.NO_FILE,
+            PreviewState.LINK_ONLY,
+        }
+
+    run_parsing_lane(session_factory)
+
+    with session_factory() as session:
+        assert preview_states(session) == {
+            PreviewState.READY,
+            PreviewState.NO_FILE,
+            PreviewState.LINK_ONLY,
+        }
+
+
+@pytest.mark.postgres
+def test_loading_again_draws_only_what_has_no_picture(
+    session_factory: sessionmaker[Session],
+) -> None:
+    main()
+    # As in a demo that was loaded before its files got pictures.
+    with session_factory.begin() as session:
+        session.execute(delete(Job))
+
+    main()
+    run_parsing_lane(session_factory)
+    main()
+
+    with session_factory() as session:
+        assert PreviewState.MAKING not in preview_states(session)
+        assert session.scalar(select(func.count()).where(Job.status == JobStatus.QUEUED)) == 0
+
+
+def preview_states(session: Session) -> set[PreviewState]:
+    everything = LibraryQuery(include_archived=True)
+    model_ids = library.ranked_models(session, everything).model_ids
+
+    return {one.preview_state for one in library.model_summaries(session, model_ids)}
+
+
+def run_parsing_lane(session_factory: sessionmaker[Session]) -> None:
+    registry = JobRegistry()
+    jobs.register(registry)
+
+    while run_next_job(session_factory, registry, Lane.PARSING):
+        pass

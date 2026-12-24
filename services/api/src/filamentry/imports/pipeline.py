@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -33,6 +34,10 @@ from filamentry.library.contracts import DerivativeKind
 logger = logging.getLogger(__name__)
 
 PARSE_JOB = "imports.parse"
+# Pictures only, for a file whose facts are known already, such as a sample file.
+PICTURES_JOB = "imports.pictures"
+# What the reader says when it couldn't draw a file that has a shape.
+PICTURE_PROBLEMS = frozenset({"preview_failed", "thumbnail_failed", "too_complex_to_preview"})
 # A file that fails twice is given up on. Runs that end with the worker do not count.
 MAX_ATTEMPTS = 2
 UNREADABLE = "Couldn't read this file. It is stored unchanged."
@@ -59,6 +64,61 @@ def queue_parsing(session: Session, record: ImportRecord, *, is_again: bool = Fa
         {"record_id": str(record.id), "is_again": is_again},
         max_attempts=MAX_ATTEMPTS,
     )
+
+
+def queue_pictures(session: Session, stored_file_id: UUID, file_name: str) -> None:
+    """Does nothing when the file was drawn, or found to have no picture, or is waiting for it."""
+    for kind in (DerivativeKind.THUMBNAIL, DerivativeKind.NO_THUMBNAIL):
+        if library.get_derivative(session, stored_file_id, kind) is not None:
+            return
+
+    enqueue(
+        session,
+        PICTURES_JOB,
+        {"stored_file_id": str(stored_file_id), "file_name": file_name},
+        dedupe_key=f"{PICTURES_JOB}:{stored_file_id}",
+        max_attempts=MAX_ATTEMPTS,
+    )
+
+
+def pictures_job(context: JobContext, payload: dict[str, Any]) -> None:
+    stored_file_id = UUID(payload["stored_file_id"])
+
+    try:
+        with unit_of_work(context.session_factory) as session:
+            path = library.stored_file_path(session, stored_file_id)
+
+        parsed = _read(context, stored_file_id, path, payload["file_name"])
+
+        with unit_of_work(context.session_factory) as session:
+            _record_derivatives(session, stored_file_id, parsed, _folder(stored_file_id))
+    except JobCancelled, JobReleased:
+        raise
+    except Exception as error:
+        if is_lost_run(error) or context.attempt < MAX_ATTEMPTS:
+            raise
+
+        logger.exception("No pictures of stored file %s", stored_file_id)
+
+        with unit_of_work(context.session_factory) as session:
+            _record_no_thumbnail(session, stored_file_id, _folder(stored_file_id), failed=True)
+
+
+def _folder(stored_file_id: UUID) -> str:
+    """Where the derived files of a stored file are, below the derived folder."""
+    return f"imports/{stored_file_id}"
+
+
+def _read(context: JobContext, stored_file_id: UUID, path: Path, file_name: str) -> ParsedFile:
+    output_dir = get_settings().derived_dir / _folder(stored_file_id)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    limits = ParseLimits(max_file_bytes=get_settings().max_upload_bytes)
+    parsed = reader.read_file(
+        path, file_name, output_dir, limits, while_waiting=context.report_progress
+    )
+    context.checkpoint()
+
+    return parsed
 
 
 def parse_job(context: JobContext, payload: dict[str, Any]) -> None:
@@ -93,15 +153,9 @@ def _parse_and_file(context: JobContext, record_id: UUID) -> None:
         record.status = ImportStatus.PARSING
         path = library.stored_file_path(session, record.stored_file_id)
         file_name = record.file_name
-        folder = f"imports/{record.stored_file_id}"
+        stored_file_id = record.stored_file_id
 
-    output_dir = get_settings().derived_dir / folder
-    output_dir.mkdir(parents=True, exist_ok=True)
-    limits = ParseLimits(max_file_bytes=get_settings().max_upload_bytes)
-    parsed = reader.read_file(
-        path, file_name, output_dir, limits, while_waiting=context.report_progress
-    )
-    context.checkpoint()
+    parsed = _read(context, stored_file_id, path, file_name)
 
     with unit_of_work(context.session_factory) as session:
         record = session.get(ImportRecord, record_id, with_for_update=True)
@@ -110,7 +164,7 @@ def _parse_and_file(context: JobContext, record_id: UUID) -> None:
             return
 
         record.found = parsed.model_dump(mode="json")
-        _record_derivatives(session, record.stored_file_id, parsed, folder)
+        _record_derivatives(session, stored_file_id, parsed, _folder(stored_file_id))
         before = history_changes.state_of(session, _known_model_id(session, record))
         filing.file_parsed(session, record, parsed)
         record.finished_at = utc_now()
@@ -210,6 +264,23 @@ def _record_derivatives(
             f"{folder}/{parsed.thumbnail_file}",
             "image/webp",
         )
+    else:
+        failed = any(problem.code in PICTURE_PROBLEMS for problem in parsed.problems)
+        _record_no_thumbnail(session, stored_file_id, folder, failed=failed)
+
+
+def _record_no_thumbnail(
+    session: Session, stored_file_id: UUID, folder: str, *, failed: bool
+) -> None:
+    """So that nobody waits for a picture that will not come."""
+    library.record_derivative(
+        session,
+        stored_file_id,
+        DerivativeKind.NO_THUMBNAIL,
+        f"{folder}/no-thumbnail",
+        "text/plain",
+        {"failed": failed},
+    )
 
 
 def _fail(factory: sessionmaker[Session], record_id: UUID, code: str, message: str) -> None:

@@ -12,6 +12,7 @@ from filamentry.imports import (
     history,
     manual,
     matching,
+    pipeline,
     queries,
     removal,
     undo_values,
@@ -35,6 +36,7 @@ accept_estimate = manual.accept_estimate
 
 # For loading demo data: everything in this block, also in the library, is marked as a sample.
 recorded_as_demo = history.recorded_as_demo
+queue_pictures = pipeline.queue_pictures
 
 # For ``ends_undo`` of an entry that plans or prints this plate for the first time.
 plate_unused = undo_values.plate_unused

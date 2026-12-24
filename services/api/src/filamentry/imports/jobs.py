@@ -30,6 +30,7 @@ def cleanup_loop(_: sessionmaker[Session]) -> None:
 
 def register(registry: JobRegistry) -> None:
     registry.handler(pipeline.PARSE_JOB, pipeline.parse_job, Lane.PARSING)
+    registry.handler(pipeline.PICTURES_JOB, pipeline.pictures_job, Lane.PARSING)
     registry.handler(SCAN_JOB, scan_job, Lane.BACKGROUND)
     registry.loop(
         LoopTask("imports.watched_scan", SCAN_INTERVAL_S, scan_loop, max_run_s=SCAN_MAX_RUN_S)

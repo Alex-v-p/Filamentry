@@ -100,6 +100,16 @@ class _Surroundings:
                 )
             )
         )
+        # Whether making it failed, for the files that were read and got no picture.
+        self.without_thumbnail = {
+            stored_id: details.get("failed", False)
+            for stored_id, details in session.execute(
+                select(Derivative.stored_file_id, Derivative.details).where(
+                    Derivative.stored_file_id.in_(stored_ids),
+                    Derivative.kind == DerivativeKind.NO_THUMBNAIL,
+                )
+            )
+        }
         self.tags = _tags(session, model_ids)
         self.collections = _collections(session, model_ids)
         self.older_with_same_file = _older_with_same_file(session, model_ids)
@@ -257,6 +267,15 @@ def _preview_state(
 
     if _is_unreadable(around.facts, stored_id):
         return PreviewState.UNREADABLE
+
+    if stored_id in around.without_thumbnail:
+        failed = around.without_thumbnail[stored_id]
+
+        return PreviewState.FAILED if failed else PreviewState.NO_PREVIEW
+
+    # Nothing draws a picture of an image, so none is coming.
+    if pictured[0].role != FileRole.MODEL:
+        return PreviewState.NO_PREVIEW
 
     facts = around.facts.get(stored_id)
 
