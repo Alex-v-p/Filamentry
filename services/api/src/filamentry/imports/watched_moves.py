@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from uuid import UUID
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import ColumnElement, and_, or_, select, update
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import APP, ActivityOutcome, LinkedItem
@@ -42,7 +42,7 @@ def _only_gone_file(session: Session, new: WatchedFile) -> WatchedFile | None:
     A file that changed since it was last read counts with its earlier bytes once it is gone: they
     are the last that is known of it. In its place its bytes are read, see ``_has_unread_copy``.
     """
-    is_in_place = WatchedFile.absent_scans == 0
+    is_in_place = ~WatchedFile.is_gone
     same_content = session.scalars(
         select(WatchedFile).where(
             WatchedFile.sha256 == new.sha256,
@@ -64,7 +64,7 @@ def _only_gone_file(session: Session, new: WatchedFile) -> WatchedFile | None:
     # changed before it went is not certain.
     is_import = only.state == FileState.IMPORTED
 
-    return only if only.absent_scans > 0 and is_import else None
+    return only if only.is_gone and is_import else None
 
 
 def _has_unread_copy(session: Session, root: Path, new: WatchedFile, old: WatchedFile) -> bool:
@@ -74,7 +74,7 @@ def _has_unread_copy(session: Session, root: Path, new: WatchedFile, old: Watche
         .where(
             WatchedFile.id != new.id,
             WatchedFile.size_bytes == new.size_bytes,
-            WatchedFile.absent_scans == 0,
+            ~WatchedFile.is_gone,
             WatchedFile.state.not_in([*CURRENT_CONTENT, FileState.FORGOTTEN]),
         )
         .order_by(WatchedFile.path)
@@ -83,13 +83,14 @@ def _has_unread_copy(session: Session, root: Path, new: WatchedFile, old: Watche
 
     for file in unread:
         try:
-            is_copy = content_hash(root, file.path) == new.sha256
+            # Kept, so that many moved files of one size are read once each and not once per move.
+            file.seen_sha256 = file.seen_sha256 or content_hash(root, file.path)
         except OSError:
             # It may be a copy, and then there is more than one answer.
             found = True
             continue
 
-        if not is_copy:
+        if file.seen_sha256 != new.sha256:
             continue
 
         found = True
@@ -107,15 +108,22 @@ def _has_unread_copy(session: Session, root: Path, new: WatchedFile, old: Watche
     return found
 
 
-def lock_waiting_imports(session: Session, path: str) -> Sequence[ImportRecord]:
-    """The imports of this path without a place in the library yet. They find their file by it."""
+def _is_waiting() -> ColumnElement[bool]:
+    return and_(ImportRecord.model_file_id.is_(None), ImportRecord.status != ImportStatus.CANCELLED)
+
+
+def waiting_paths(session: Session) -> set[str]:
+    """Where the files are, or were, of all imports without a place in the library yet."""
+    paths = session.scalars(select(ImportRecord.watched_path).where(_is_waiting()))
+
+    return {path for path in paths if path is not None}
+
+
+def lock_waiting_imports(session: Session, *paths: str) -> Sequence[ImportRecord]:
+    """The imports of these paths without a place in the library yet. They find their file by it."""
     return session.scalars(
         select(ImportRecord)
-        .where(
-            ImportRecord.watched_path == path,
-            ImportRecord.model_file_id.is_(None),
-            ImportRecord.status != ImportStatus.CANCELLED,
-        )
+        .where(ImportRecord.watched_path.in_(paths), _is_waiting())
         .order_by(ImportRecord.id)
         .with_for_update()
     ).all()
@@ -140,6 +148,7 @@ def take_over(session: Session, old: WatchedFile, new: WatchedFile) -> None:
 
     # An answer that was just being saved may have given it its place in the library.
     session.refresh(old)
+    _move_placed_imports(session, old, new.path)
 
     new.model_id = old.model_id
     new.model_file_id = old.model_file_id
@@ -156,6 +165,30 @@ def take_over(session: Session, old: WatchedFile, new: WatchedFile) -> None:
 
     session.delete(old)
     session.flush()
+
+
+def _move_placed_imports(session: Session, old: WatchedFile, new_path: str) -> None:
+    """Reading such an import again writes on the row at its path, so the path has to be true."""
+    if old.model_file_id is None:
+        return
+
+    # Another file was at the new path before.
+    session.execute(
+        update(ImportRecord)
+        .where(
+            ImportRecord.watched_path == new_path,
+            ImportRecord.model_file_id != old.model_file_id,
+        )
+        .values(watched_path=None)
+    )
+    session.execute(
+        update(ImportRecord)
+        .where(
+            ImportRecord.watched_path == old.path,
+            ImportRecord.model_file_id == old.model_file_id,
+        )
+        .values(watched_path=new_path)
+    )
 
 
 def _record_found(session: Session, row: WatchedFile, old_path: str) -> None:

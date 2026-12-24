@@ -5,6 +5,9 @@ from pathlib import PurePosixPath
 
 from filamentry.imports.models import WatchedFile
 
+# Missing only after it was gone in two scans in a row, so a rename in progress is not reported.
+ABSENT_SCANS_BEFORE_MISSING = 2
+
 
 class FileState(StrEnum):
     OBSERVED = "observed"  # waiting to stay unchanged

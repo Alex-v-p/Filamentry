@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter
+from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.database import SessionDep
@@ -16,6 +17,7 @@ from filamentry.imports.schemas import (
     MissingFileOut,
     NewPlaceIn,
     PreviewOut,
+    TrustFolderIn,
     WatchedOut,
     WatchedPlaceOut,
 )
@@ -24,9 +26,16 @@ from filamentry.imports.watched_states import file_name_of
 router = APIRouter()
 
 
+def _status(session: Session) -> WatchedOut:
+    status = views.watched_status(session)
+    status.disk_question_id = watched_preview.open_disk_question(session)
+
+    return status
+
+
 @router.get("/watched")
 def get_watched_folder(session: SessionDep) -> WatchedOut:
-    return views.watched_status(session)
+    return _status(session)
 
 
 @router.post("/watched/scan", status_code=202)
@@ -39,7 +48,7 @@ def scan_watched_folder(session: SessionDep, key: IdempotencyKey) -> WatchedOut:
         operation=lambda: watched_preview.request_scan(session),
     )
 
-    return views.watched_status(session)
+    return _status(session)
 
 
 @router.get("/watched/preview")
@@ -72,17 +81,22 @@ def accept_watched_preview(
 
 
 @router.post("/watched/trust-root")
-def trust_watched_folder(session: SessionDep, key: IdempotencyKey) -> WatchedOut:
+def trust_watched_folder(
+    session: SessionDep, key: IdempotencyKey, answer: TrustFolderIn
+) -> WatchedOut:
+    """Yes to one question about another disk; 409 when that question isn't open any more."""
     change_once(
         session,
         scope="imports.trust_folder",
         key=key,
-        request={},
-        operation=lambda: watched_preview.trust_root(session, OWNER),
+        request=answer,
+        operation=lambda: watched_preview.answer_disk_question(
+            session, OWNER, answer.disk_question_id
+        ),
     )
     session.flush()
 
-    return views.watched_status(session)
+    return _status(session)
 
 
 @router.get("/watched/missing")

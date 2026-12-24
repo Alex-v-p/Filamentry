@@ -176,6 +176,16 @@ class WatchedFile(IdMixin, TimestampMixin, Base):
     group_name: Mapped[str | None]
     # The model that was made when this file was copied, until that entry is written.
     added_model_id: Mapped[UUID | None]
+    # The content as it was read to compare it with a moved file, while size and time stay.
+    seen_sha256: Mapped[str | None]
+    # A new file that no entry in the history has told of yet.
+    is_untold: Mapped[bool] = mapped_column(default=False)
+    # Not in the last list of the folder, although its part of the folder could be looked at.
+    is_gone: Mapped[bool] = mapped_column(default=False)
+    # The folders above it that were on a file system of their own, each with a "/" at the end, and
+    # which file system that was.
+    mount_points: Mapped[dict[str, str]] = mapped_column(JSONB(none_as_null=True), default=dict)
+    # Checks that were completed without it.
     absent_scans: Mapped[int] = mapped_column(default=0)
     missing_since: Mapped[datetime | None]
     note: Mapped[str | None]
@@ -190,6 +200,8 @@ class WatchedFolder(Base):
     root_identity: Mapped[str | None]  # of the last good check, or the one the owner confirmed
     # The other disk that waits for the owner's answer, see ``watched_disk.py``.
     other_identity: Mapped[str | None]
+    # Which question that is: a new one for every other disk, so an old page answers nothing.
+    disk_question_id: Mapped[UUID | None]
     state: Mapped[str]
     state_since: Mapped[datetime | None]
     # The history says that it is out of reach, and not yet that it is back.

@@ -4,7 +4,7 @@ import hashlib
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import BinaryIO
 
@@ -22,6 +22,14 @@ class Listing:
     skipped: list[str]
     # Files, and folders with a "/" at the end, that are there but could not be looked at.
     unreadable: list[str]
+    # Every folder below the root, and those without any entry. All with a "/" at the end.
+    folders: set[str] = field(default_factory=set)
+    empty_folders: set[str] = field(default_factory=set)
+    # The folders on another file system than the folder around them, such as a mounted share, with
+    # the identity of that file system.
+    mounts: dict[str, str] = field(default_factory=dict)
+    # Known files whose own file system isn't there now; see ``watched_disk.offline_files``.
+    offline: set[str] = field(default_factory=set)
 
     @property
     def is_complete(self) -> bool:
@@ -29,10 +37,15 @@ class Listing:
 
     def may_hold(self, path: str) -> bool:
         """Whether the file can be there after all, in a part that could not be looked at."""
-        return any(
+        return path in self.offline or any(
             path.startswith(place) if place.endswith("/") else path == place
             for place in self.unreadable
         )
+
+    def mounts_around(self, path: str) -> dict[str, str]:
+        return {
+            mount: identity for mount, identity in self.mounts.items() if path.startswith(mount)
+        }
 
 
 def identity_of(root: Path) -> str | None:
@@ -57,6 +70,11 @@ def identity_of(root: Path) -> str | None:
     return f"{status.st_dev}:{status.st_ino}:{file_system_id}"
 
 
+def device_of(path: Path | str) -> int:
+    """The number of the file system that holds this folder."""
+    return Path(path).stat().st_dev
+
+
 def read_root(root: Path) -> Listing | None:
     """Every candidate file under the root, or None when the root itself cannot be read.
 
@@ -69,16 +87,17 @@ def read_root(root: Path) -> Listing | None:
 
     try:
         entries = list(os.scandir(root))
+        root_device = device_of(root)
     except OSError:
         return None
 
     listing = Listing(identity, {}, [], [])
-    _walk(entries, "", listing)
+    _walk(entries, "", root_device, listing)
 
     return listing if identity_of(root) == identity else None
 
 
-def _walk(entries: list[os.DirEntry[str]], prefix: str, listing: Listing) -> None:
+def _walk(entries: list[os.DirEntry[str]], prefix: str, device: int, listing: Listing) -> None:
     for entry in sorted(entries, key=lambda item: item.name):
         relative = f"{prefix}{entry.name}"
 
@@ -86,20 +105,75 @@ def _walk(entries: list[os.DirEntry[str]], prefix: str, listing: Listing) -> Non
             continue
 
         try:
-            if entry.is_symlink():
+            if not _is_text(entry.name):
+                _skip_odd_name(entry, relative, listing)
+            elif entry.is_symlink():
                 listing.skipped.append(f"{relative} (a link, not followed)")
             elif entry.is_dir(follow_symlinks=False):
-                _walk(list(os.scandir(entry.path)), f"{relative}/", listing)
-            elif entry.is_file(follow_symlinks=False) and entry.name.lower().endswith(
-                WATCHED_SUFFIXES
-            ):
+                _walk_folder(entry, f"{relative}/", device, listing)
+            elif entry.is_file(follow_symlinks=False) and _is_watched(entry.name):
                 status = entry.stat(follow_symlinks=False)
                 listing.files[relative] = (status.st_size, status.st_mtime_ns)
         except OSError:
-            listing.skipped.append(f"{relative} (cannot be read)")
+            safe_name = _safe_text(relative)
+            listing.skipped.append(f"{safe_name} (cannot be read)")
 
             is_folder = entry.is_dir(follow_symlinks=False)
             listing.unreadable.append(f"{relative}/" if is_folder else relative)
+
+
+def _walk_folder(
+    entry: os.DirEntry[str], relative: str, parent_device: int, listing: Listing
+) -> None:
+    device = device_of(entry.path)
+    listing.folders.add(relative)
+
+    if device != parent_device:
+        identity = identity_of(Path(entry.path))
+
+        if identity is None:
+            raise OSError("The file system of this folder went away.")
+
+        listing.mounts[relative] = identity
+
+    entries = list(os.scandir(entry.path))
+
+    if not entries:
+        listing.empty_folders.add(relative)
+
+    _walk(entries, relative, device, listing)
+
+
+def _is_watched(name: str) -> bool:
+    return name.lower().endswith(WATCHED_SUFFIXES)
+
+
+def _is_text(name: str) -> bool:
+    """False for a name whose bytes aren't valid UTF-8. The database can't store such a name."""
+    try:
+        name.encode()
+    except UnicodeEncodeError:
+        return False
+
+    return True
+
+
+def _safe_text(name: str) -> str:
+    """The name with a replacement sign for every byte that isn't text."""
+    return os.fsencode(name).decode(errors="replace")
+
+
+def _skip_odd_name(entry: os.DirEntry[str], relative: str, listing: Listing) -> None:
+    """Lists what can't be taken in because of its name.
+
+    It doesn't make the list incomplete: no file that is known can have such a path.
+    """
+    is_folder = entry.is_dir(follow_symlinks=False)
+
+    if is_folder or entry.is_symlink() or _is_watched(entry.name):
+        ending = "/" if is_folder else ""
+        note = "(cannot be read: the name is not valid text)"
+        listing.skipped.append(f"{_safe_text(relative)}{ending} {note}")
 
 
 @contextmanager

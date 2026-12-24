@@ -315,6 +315,8 @@ class WatchedOut(BaseModel):
     name: str  # of the folder itself, never where it is on the server
     state: FolderState
     state_since: UtcInstant | None  # how long it has been out of reach, or on another disk
+    # Goes back with the answer about another disk. Every other disk is a new question.
+    disk_question_id: UUID | None = None
     last_scan_at: UtcInstant | None
     last_successful_scan_at: UtcInstant | None
     preview_accepted_at: UtcInstant | None
@@ -322,6 +324,10 @@ class WatchedOut(BaseModel):
     missing_files: list[str]
     duplicate_files: list[str]
     skipped: list[str]
+
+
+class TrustFolderIn(BaseModel):
+    disk_question_id: UUID
 
 
 class WatchedPlaceOut(FromAttributes):

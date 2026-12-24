@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx import Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -28,6 +29,7 @@ __all__ = ["fake_reader", "importer", "library_notes"]
 pytestmark = pytest.mark.postgres
 
 START = datetime(2026, 1, 1, tzinfo=UTC)
+WATCHED = "/api/v1/imports/watched"
 
 
 class Folder:
@@ -52,6 +54,16 @@ class Folder:
             folder = session.get_one(WatchedFolder, 1)
             device, rest = str(folder.root_identity).split(":", maxsplit=1)
             folder.root_identity = f"{int(device) + 1}:{rest}"
+
+    def confirm_disk(self, client: TestClient) -> Response:
+        """Yes to the question about another disk that the page shows now."""
+        question_id = client.get(WATCHED).json()["disk_question_id"]
+
+        answer: Response = client.post(
+            f"{WATCHED}/trust-root", json={"disk_question_id": question_id}
+        )
+
+        return answer
 
     def scan(self) -> ScanSummary:
         self.now += timedelta(minutes=1)

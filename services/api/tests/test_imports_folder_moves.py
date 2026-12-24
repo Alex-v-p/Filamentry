@@ -318,11 +318,11 @@ def test_nothing_in_the_folder_is_changed(folder: Folder, knob: Path, client: Te
     copy_to(folder, "b/knob.stl")
     before = everything_in(folder.root)
 
-    folder.settle()
     folder.change_disk()
     folder.settle()
-    client.post("/api/v1/imports/watched/trust-root")
+    assert folder.confirm_disk(client).status_code == 200
     folder.settle()
+    folder.scan()
     item = missing_item(client, "knob.stl")
     client.post(f"{MISSING}/{item['id']}/use-place", json={"place_id": item["places"][0]["id"]})
     folder.settle()

@@ -36,8 +36,6 @@ class ScanSummary:
     skipped: list[str] = field(default_factory=list)
     # Paths that could not be opened or copied this time. The next scan tries them again.
     unreadable: set[str] = field(default_factory=set)
-    # Names of files seen for the first time. The ones the owner accepted were found before.
-    found: list[str] = field(default_factory=list)
 
 
 def take_in(
@@ -65,7 +63,7 @@ def take_in(
     # Until the owner accepted the first preview, new files are only proposed.
     if is_new and row.state != FileState.ACCEPTED and folder.preview_accepted_at is None:
         if row.state == FileState.OBSERVED:
-            summary.found.append(file_name_of(row))
+            row.is_untold = True
 
         row.state = FileState.PROPOSED
         summary.proposed += 1
@@ -84,6 +82,7 @@ def take_in(
         row.size_bytes = status.st_size
         row.mtime_ns = status.st_mtime_ns
         row.unchanged_since = utc_now()
+        row.seen_sha256 = None
         return
 
     # An answer that is just being saved may give this file its place in the library. Locked before
@@ -164,7 +163,7 @@ def _take_in_new(
 
     # Files from the preview were announced with it.
     if row.state == FileState.OBSERVED and is_first_read:
-        summary.found.append(file_name_of(row))
+        row.is_untold = True
 
     row.state = FileState.IMPORTED
     is_grouped = row.group_key is not None and is_first_read
