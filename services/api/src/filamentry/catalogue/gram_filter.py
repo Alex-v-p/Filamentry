@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 
+from filamentry.library import service as library
 from filamentry.library.contracts import UNKNOWN
 from filamentry.library.saved_filters import EstimateChoice, SavedFilters
 from filamentry.planner.contracts import (
@@ -45,11 +46,6 @@ class NeededTotal:
 # --- One filament of a plate ----------------------------------------------------------------------
 
 
-def _is_chosen(value: str | None, chosen: Sequence[str]) -> bool:
-    """Compared by name, without capitals. "Unknown" is a choice of its own."""
-    return not chosen or (value or UNKNOWN).casefold() in {one.casefold() for one in chosen}
-
-
 def plates_with(needs: ModelNeeds, view: SavedFilters) -> list[PlateGrams]:
     """The plates that use the chosen material and colour, both of the same filament."""
     found = []
@@ -58,8 +54,8 @@ def plates_with(needs: ModelNeeds, view: SavedFilters) -> list[PlateGrams]:
         filaments = tuple(
             one
             for one in plate.filaments
-            if _is_chosen(one.material, view.materials)
-            and _is_chosen(one.colour_name, view.colours)
+            if library.is_chosen(one.material, view.materials)
+            and library.is_chosen(one.colour_name, view.colours)
         )
 
         if filaments:

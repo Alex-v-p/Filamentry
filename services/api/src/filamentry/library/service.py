@@ -48,6 +48,7 @@ from filamentry.library.files import (
     store_file,
     stored_file_path,
 )
+from filamentry.library.filters import is_chosen
 from filamentry.library.other_names import (
     add_other_name,
     delete_other_name,
@@ -160,6 +161,7 @@ __all__ = [
     "find_source",
     "hold_file",
     "is_as_accepted",
+    "is_chosen",
     "is_empty",
     "is_same_tag",
     "last_good_prints",

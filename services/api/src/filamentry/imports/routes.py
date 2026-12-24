@@ -1,6 +1,6 @@
 """HTTP routes of the imports module. Thin: validation and calls to the service."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Annotated
 from uuid import UUID
 
@@ -304,7 +304,7 @@ def link_project_parts(
     )
 
 
-def _channels(channels: list[ChannelIn]) -> tuple[ChannelRequirement, ...]:
+def _channels(channels: Sequence[ChannelIn]) -> tuple[ChannelRequirement, ...]:
     return tuple(ChannelRequirement(**channel.model_dump()) for channel in channels)
 
 
@@ -419,9 +419,7 @@ def set_filament_names(
     """ "Set colour" and "Set material": only the names change, the figures stay whose they are."""
 
     def name() -> CreatedId:
-        channels = [
-            ChannelRequirement(**channel.model_dump(), grams=None) for channel in names.channels
-        ]
+        channels = _channels(names.channels)
 
         return CreatedId(id=filament_names.set_filament_names(session, OWNER, plate_id, channels))
 
