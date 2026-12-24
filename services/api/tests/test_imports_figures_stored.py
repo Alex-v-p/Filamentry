@@ -14,8 +14,9 @@ from filamentry.imports.contracts import (
     PlateChange,
     PlateContent,
 )
+from filamentry.imports.figure_catch_up import catch_up
 from filamentry.imports.figures.facts import ShapeAnswer
-from filamentry.imports.models import ImportRecord
+from filamentry.imports.models import ImportRecord, PlateStateRow
 from filamentry.library import service as library
 from filamentry.library.contracts import NewRevision
 from tests.test_imports_figures_story import (
@@ -217,6 +218,67 @@ def test_chain_97_the_project_is_moved_to_another_revision(story: Story) -> None
     assert story.plate.project.model_file_id == hub
     assert story.plate.project.gone is None
 
+    # Undo: as it was. The change of revision came later and still counts.
+    undone = story.undo_last("file.moved_to_revision")
+    assert story.do(service.shapes_of, [c]) == {}
+    story.use(b)
+    assert (story.in_use, story.state) == ("hub.3mf", CURRENT)
+    assert story.state_of("s.gcode.3mf") is OLD
+    assert story.plate.project is not None and story.plate.project.gone is None
+    assert story.do(service.shape_file, b) == story.files["s.gcode.3mf"].model_file_id
+    assert hub in story.do(service.shapes_of, [b])[b].model_file_ids
+
+    # Undoing the undo moves it again.
+    story.do(service.undo_event, OWNER, undone)
+    assert story.plate.project is not None and story.plate.project.gone == "moved"
+    assert story.do(service.shape_file, c) == hub
+    assert hub not in story.do(service.shapes_of, [b])[b].model_file_ids
+
+
+def test_a_file_that_moves_away_and_back_is_there_again(story: Story) -> None:
+    story.file("hub.3mf", three_mf(saved=on(15), grams="20"))
+    b = story.revision
+    part_id = story.do(library.revision_refs, [b])[b].part_id
+    c = story.do(library.add_older_revision, OWNER, NewRevision(part_id, "c"))
+    hub = story.files["hub.3mf"].model_file_id
+
+    story.do(service.file_moved, OWNER, hub, b, c)
+    assert story.do(service.shapes_of, [b])[b].is_file_gone
+    assert story.do(service.shape_file, c) == hub
+
+    story.do(service.file_moved, OWNER, hub, c, b)
+    assert story.do(service.shape_file, b) == hub
+    assert not story.do(service.shapes_of, [b])[b].is_file_gone
+    assert story.do(service.shapes_of, [c])[c].is_file_gone
+    assert (story.revision, story.in_use, story.state) == (b, "hub.3mf", CURRENT)
+    assert story.plate.project is not None and story.plate.project.gone is None
+    assert story.plate.slice_first is not None
+    assert story.plate.slice_first.model_file_id == hub
+
+    # Every later read and act finds nothing left to tell the plate.
+    with story.factory() as session, session.begin():
+        plate_id = story.plate.plate_id
+        [state] = catch_up(session, [plate_id]).values()
+        number = session.get_one(PlateStateRow, plate_id).last_number
+        assert catch_up(session, [plate_id])[plate_id] == state
+        assert session.get_one(PlateStateRow, plate_id).last_number == number
+
+
+def test_a_file_that_moves_on_to_a_third_revision_leaves_the_second(story: Story) -> None:
+    story.file("hub.3mf", three_mf(saved=on(15), grams="20"))
+    b = story.revision
+    part_id = story.do(library.revision_refs, [b])[b].part_id
+    c, d = (
+        story.do(library.add_older_revision, OWNER, NewRevision(part_id, label))
+        for label in ("c", "d")
+    )
+    hub = story.files["hub.3mf"].model_file_id
+    story.do(service.file_moved, OWNER, hub, b, c)
+    story.do(service.file_moved, OWNER, hub, c, d)
+
+    shapes = story.do(service.shapes_of, [b, c, d])
+    assert [shapes[one].is_file_gone for one in (b, c, d)] == [True, True, False]
+
 
 def test_chain_98_the_only_file_of_a_shape_is_deleted(story: Story) -> None:
     story.file("a.3mf", three_mf(saved=on(10), grams="13.10"))
@@ -230,6 +292,13 @@ def test_chain_98_the_only_file_of_a_shape_is_deleted(story: Story) -> None:
     assert (story.in_use, story.state) == ("a.3mf", CURRENT)
     assert story.do(service.shapes_of, [revision_id])[revision_id].fingerprints == ("round",)
     assert story.do(service.shape_file, revision_id) == story.files["a.3mf"].model_file_id
+
+    undone = story.undo_last("file.deleted")
+    assert story.state is OLD
+    assert story.do(service.shape_file, revision_id) == file_id
+
+    story.do(service.undo_event, OWNER, undone)
+    assert (story.in_use, story.state) == ("a.3mf", CURRENT)
 
 
 def test_chain_99_a_nozzle_set_here_until_the_whole_project_comes(story: Story) -> None:

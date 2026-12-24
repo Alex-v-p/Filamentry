@@ -161,3 +161,15 @@ def test_a_gcode_with_two_filaments_is_never_added_up(client: TestClient, story:
     assert client.post(url, json=entered).json()["colour_change_waste"] == "probably_missing"
     with_waste = client.post(url, json={**entered, "grams_include_waste": True}).json()
     assert (with_waste["colour_change_waste"], with_waste["total_grams"]) == (None, "13")
+
+
+def test_a_colour_that_is_not_used_has_to_be_one_of_the_figures(
+    client: TestClient, story: Story
+) -> None:
+    story.file("a.3mf", three_mf(saved=on(10)))
+    url = f"{API}/plates/{story.plate.plate_id}/estimates"
+    black = {"channel": 1, "material": "PETG", "colour_name": "Black", "grams": "10"}
+
+    for not_used in ([2], [0], list(range(1, 18))):
+        body = {"channels": [black], "duration_s": 60, "not_used": not_used}
+        assert client.post(url, json=body).status_code == 422
