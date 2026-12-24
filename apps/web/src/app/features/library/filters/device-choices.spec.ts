@@ -45,23 +45,24 @@ describe('the filter choices without a connection', () => {
     expect(choices.library.materials.map((choice) => choice.value)).toEqual(['PETG', 'PLA']);
   });
 
-  it('never calls a model that was never printed "Unknown", or a choice it can’t find "0"', () => {
-    const unprinted = model({ id: 'clip', filaments: [] });
-    const { choices } = deviceChoices({ ...copy, models: [unprinted] }, question());
-    const { printers, materials, colours } = choices.library;
-
-    expect(printers.map((choice) => choice.value)).not.toContain('unknown');
-    expect([...printers, ...materials, ...colours].map((choice) => choice.count)).not.toContain(0);
-  });
-
-  it('offers "Unknown" for a print on a printer without a name', () => {
+  it('tells a model that was never printed from a print without a printer name', () => {
+    const unprinted = model({ id: 'clip' });
     const printed = model({
-      id: 'clip',
+      id: 'comb',
       last_print: { finished_at: '2026-01-02T10:00:00Z', printer_name: null } as never,
     });
-    const { choices } = deviceChoices({ ...copy, models: [printed] }, question());
+    const both = { ...copy, models: [unprinted, printed] };
+    const { choices } = deviceChoices(both, question());
 
-    expect(numbers(choices.library.printers)).toEqual({ unknown: 1 });
+    expect(numbers(choices.library.printers)).toEqual({ never: 1, unknown: 1 });
+  });
+
+  it('finds a model without filament under an unknown material and colour', () => {
+    const bare = model({ id: 'clip', filaments: [] });
+    const { choices } = deviceChoices({ ...copy, models: [bare] }, question());
+
+    expect(numbers(choices.library.materials)).toEqual({ unknown: 1 });
+    expect(numbers(choices.library.colours)).toEqual({ unknown: 1 });
   });
 
   it('gives no number, rather than 0, while some models were never checked', () => {

@@ -47,13 +47,14 @@ export class GramRowView {
   /** One button: "Print again" after a Good print, else "Plan a print"; none without its page. */
   protected readonly print = computed(() => {
     const { model } = this.row();
-    const link = libraryLinks.printAgain(model.id);
+    const isPrinted = model.good_prints > 0;
+    const link = isPrinted ? libraryLinks.printAgain(model.id) : libraryLinks.planPrint(model.id);
 
     if (!link || !model.has_file || model.needed_parts > 1) {
       return null;
     }
 
-    return { link, words: model.good_prints > 0 ? 'Print again' : 'Plan a print' };
+    return { link, words: isPrinted ? 'Print again' : 'Plan a print' };
   });
 
   protected openMenu(origin: HTMLElement): void {

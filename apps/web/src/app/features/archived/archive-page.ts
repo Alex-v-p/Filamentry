@@ -130,8 +130,10 @@ export class ArchivePage {
       return;
     }
 
+    const doing = `putting back ${model.name}`;
+
     void this.saves.run<BulkAnswer>({
-      doing: `putting back ${model.name}`,
+      doing,
       notDone: `${model.name} isn’t put back.`,
       send: (idempotencyKey) =>
         this.api.post('/api/v1/catalogue/archive', {
@@ -145,7 +147,10 @@ export class ArchivePage {
         const refused = answer?.items.find((item) => item.state === 'refused');
 
         if (refused) {
-          this.toasts.error(refused.problem?.detail ?? `${model.name} isn’t put back.`);
+          // The subject lets a later success of the same action take this error away.
+          this.toasts.error(refused.problem?.detail ?? `${model.name} isn’t put back.`, {
+            subject: doing,
+          });
           return;
         }
 

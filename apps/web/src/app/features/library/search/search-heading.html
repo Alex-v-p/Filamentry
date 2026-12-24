@@ -1,8 +1,8 @@
 <p class="sr" role="status">{{ answer.title() }}</p>
 
 @if (isShown()) {
-  <div class="mb-4">
-    <div class="row sp g16 top">
+  <div [class.mb-4]="!viewport.isPhone()">
+    <div class="row sp g16 top wrap">
       <div class="col min-w-0">
         @if (viewport.isPhone()) {
           <h2 class="t2 [overflow-wrap:anywhere]" data-page-title>{{ answer.title() }}</h2>

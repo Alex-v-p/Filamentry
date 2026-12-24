@@ -43,7 +43,10 @@ export class TileMenu {
   entries(model: ModelSummary, origin: HTMLElement, context: TileMenuContext): MenuEntry[] {
     // Saving without a connection isn't offered; the banner and this line say why.
     const offline = this.connection.isOffline() ? OFFLINE : undefined;
-    const printLink = libraryLinks.printAgain(model.id);
+    const isPrinted = model.print_count > 0;
+    const printLink = isPrinted
+      ? libraryLinks.printAgain(model.id)
+      : libraryLinks.planPrint(model.id);
     const noFile = model.standing.has_file ? undefined : 'No file saved yet';
     const { selection } = context;
 
@@ -52,7 +55,7 @@ export class TileMenu {
       ...(printLink && model.standing.needed_parts <= 1
         ? [
             {
-              text: model.print_count > 0 ? 'Print again' : 'Plan a print',
+              text: isPrinted ? 'Print again' : 'Plan a print',
               icon: 'printer' as const,
               link: printLink,
             },

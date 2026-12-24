@@ -1,6 +1,7 @@
 /**
- * The title block of every search page, above the chips: what was found, the fields that matched
- * and the corrected word (boards A3, A5, G22, G23 and G75).
+ * The title block of every search page: what was found, the fields that matched and the corrected
+ * word (boards A3, A5, G22, G23 and G75). It stands above the chips; on a phone below them, beside
+ * the sort button.
  */
 import { DOCUMENT } from '@angular/common';
 import { Component, computed, inject } from '@angular/core';

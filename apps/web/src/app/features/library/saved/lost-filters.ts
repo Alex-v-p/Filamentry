@@ -2,6 +2,7 @@
 import { Component, computed, inject } from '@angular/core';
 
 import { Connection } from '../../../core/shell/connection';
+import { Button } from '../../../shared/ui/button/button';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { LibraryAddress } from '../data/library-address';
 import { SaveSearch } from './save-search';
@@ -14,7 +15,7 @@ const KIND_WORDS: Record<string, string> = {
 
 @Component({
   selector: 'app-lost-filters',
-  imports: [Icon],
+  imports: [Button, Icon],
   host: { class: 'block' },
   template: `
     @if (lost().length > 0) {
@@ -32,10 +33,11 @@ const KIND_WORDS: Record<string, string> = {
 
           <div class="row g12">
             <button
-              type="button"
-              class="btn sm"
-              [disabled]="connection.isOffline()"
-              [attr.aria-describedby]="connection.isOffline() ? 'lost-filter-reason' : null"
+              appButton
+              small
+              [saving]="isSaving()"
+              [unavailable]="connection.isOffline()"
+              reasonId="lost-filter-reason"
               (click)="save()"
             >
               Save without it
@@ -64,6 +66,12 @@ export class LostFilters {
       kind: KIND_WORDS[one.filter],
     })),
   );
+
+  protected readonly isSaving = computed(() => {
+    const search = this.address.savedSearch();
+
+    return !!search && this.saveSearch.isSaving(search.id);
+  });
 
   protected save(): void {
     const search = this.address.savedSearch();

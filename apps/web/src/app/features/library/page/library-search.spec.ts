@@ -2,8 +2,10 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
+import { SessionCache } from '../../../core/data/session-cache';
 import { model, savedFilters } from '../data/library-testing';
-import { openFilteredPage, removeOverlays } from '../filters/filtered-page-testing';
+import { onPhone, openFilteredPage, removeOverlays } from '../filters/filtered-page-testing';
+import { SaveSearch } from '../saved/save-search';
 
 const SEARCHES = '/api/v1/library/saved-searches';
 
@@ -89,6 +91,46 @@ describe('search pages of the library', () => {
       });
     },
   );
+
+  it('puts the title below the chips, with the sort button, on a phone', async () => {
+    const page = await openFilteredPage('/?q=comb', [onPhone]);
+
+    await page.list([model(), model({ id: 'b' })]);
+
+    await vi.waitFor(() => {
+      page.harness.detectChanges();
+
+      const titles = element(page).querySelectorAll('[data-page-title]');
+      const chips = element(page).querySelector('app-filter-chips')!;
+      const sort = element(page).querySelector('app-sort-menu')!;
+
+      expect(titles).toHaveLength(1);
+      expect(chips.compareDocumentPosition(titles[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(titles[0].compareDocumentPosition(sort)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+  });
+
+  it('keeps the title while another filter’s answer is on its way', async () => {
+    const page = await openFilteredPage('/?q=comb&fits=free');
+    const title = () => element(page).querySelector('[data-page-title]')?.textContent?.trim();
+
+    await page.list([]);
+    await page.answer('/api/v1/catalogue/fits', fitAnswer(['c']));
+    await vi.waitFor(() => {
+      page.harness.detectChanges();
+      expect(title()).toContain('1 model');
+    });
+
+    await page.router.navigateByUrl('/?q=comb&fits=free&proven=1');
+    page.harness.detectChanges();
+
+    expect(title()).toContain('1 model');
+
+    await page.router.navigateByUrl('/?q=hook&fits=free');
+    page.harness.detectChanges();
+
+    expect(title()).toBeUndefined();
+  });
 
   it('counts the models that can’t be judged in the title, when none fits', async () => {
     const page = await openFilteredPage('/?q=comb&fits=free');
@@ -194,6 +236,21 @@ describe('search pages of the library', () => {
     page.harness.detectChanges();
 
     expect(page.text()).toContain('the tag “bike”, which you deleted');
+  });
+
+  it('shows that a save is on its way, until it is answered or the owner signs out', async () => {
+    const page = await openSaved(savedSearch(), '/searches/s1?changed=1&material=PLA');
+    const save = () => element(page).querySelector<HTMLButtonElement>('button[appButton]')!;
+
+    save().click();
+    page.harness.detectChanges();
+
+    expect(save().getAttribute('aria-disabled')).toBe('true');
+
+    // Signing out drops the save without an answer.
+    TestBed.inject(SessionCache).clear();
+
+    expect(TestBed.inject(SaveSearch).isSaving('s1')).toBe(false);
   });
 
   it('sends one save for a double click', async () => {

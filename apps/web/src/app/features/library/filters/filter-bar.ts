@@ -10,6 +10,7 @@ import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { Connection } from '../../../core/shell/connection';
 import { Viewport } from '../../../core/shell/viewport';
+import { Button } from '../../../shared/ui/button/button';
 import { DeviceCopy } from '../data/device-copy';
 import { LibraryAddress } from '../data/library-address';
 import { LibraryStore } from '../data/library-store';
@@ -17,6 +18,7 @@ import { askFits } from '../fits/fit-results';
 import { askGrams } from '../grams/gram-results';
 import { SaveSearch } from '../saved/save-search';
 import { SearchAnswer } from '../search/search-answer';
+import { SearchHeading } from '../search/search-heading';
 import { SortMenu } from '../sort/sort-menu';
 import { LibraryChanges } from '../tags/library-changes';
 import { appliedFilters } from './applied-filters';
@@ -27,7 +29,7 @@ import { FiltersInUse } from './filters-in-use';
 
 @Component({
   selector: 'app-filter-bar',
-  imports: [FilterChips, FiltersInUse, NgTemplateOutlet, SortMenu],
+  imports: [Button, FilterChips, FiltersInUse, NgTemplateOutlet, SearchHeading, SortMenu],
   templateUrl: './filter-bar.html',
   host: { class: 'mb-5 block' },
 })
@@ -81,6 +83,8 @@ export class FilterBar {
   );
 
   private readonly hasWords = computed(() => !!this.address.filters().q.trim());
+
+  protected readonly showsPhoneHeading = computed(() => this.viewport.isPhone() && this.hasWords());
 
   protected readonly isRecent = computed(() => this.address.place().kind === 'recent');
 
@@ -149,6 +153,12 @@ export class FilterBar {
   protected readonly hasSecondLine = computed(
     () => this.applied().length > 0 || this.canSave() || this.isChangedSearch(),
   );
+
+  protected readonly isSavingChanges = computed(() => {
+    const search = this.address.savedSearch();
+
+    return !!search && this.saveSearch.isSaving(search.id);
+  });
 
   /** The number stands on a line of its own in the narrow forms, unless the title says it. */
   protected readonly showsPlainCount = computed(

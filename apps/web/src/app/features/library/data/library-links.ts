@@ -1,14 +1,18 @@
 /**
- * Every link that leads out of a library list, in one place. A target whose page doesn't exist
- * yet is null: the button is then left out.
+ * Every link that leads out of a library list, in one place, and so the one place that knows which
+ * pages exist. A target whose page doesn't exist yet is null: its button or menu item is then left
+ * out (D1, "Left out by build for now"). Give it its address to put them back.
  */
 export const libraryLinks = {
   model: (modelId: string): string => `/models/${modelId}`,
 
   part: (modelId: string, partId: string): string => `/models/${modelId}/parts/${partId}`,
 
-  // ASSUMPTION(print-again): the page comes with the model page (D2), so there is no button yet.
+  /** Comes with the model page (D2). */
   printAgain: (_modelId: string): string | null => null,
+
+  /** For a model without a Good print; needs D2 and the planner (D5). */
+  planPrint: (_modelId: string): string | null => null,
 
   allModels: '/',
 
@@ -26,8 +30,7 @@ export const libraryLinks = {
 
   archive: '/archive',
 
-  // ASSUMPTION(add-pages): "Add a model" and the watched folders have no page yet; the slice that
-  // builds one puts its address here ('/add', '/add', '/folders').
+  // "Add a model" ('/add'), its form for a link ('/add') and the folder picker ('/folders').
   addModel: null as string | null,
 
   saveLink: null as string | null,

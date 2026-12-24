@@ -1,6 +1,7 @@
 /**
  * The library before the first model: boards G3 and G74. A way whose page isn't built is left
- * out, and "Load demo data" waits for its window (D9).
+ * out; with no way left the page only says that the library is empty. "Load demo data" waits for
+ * its window (D9).
  */
 import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -25,30 +26,35 @@ interface Way {
   isFirst?: boolean;
 }
 
-const WAYS: readonly Way[] = [
-  {
-    icon: 'upload',
-    title: 'Upload files',
-    text: 'From this device. Your original files are kept as they are.',
-    action: 'Choose files',
-    link: libraryLinks.addModel,
-    isFirst: true,
-  },
-  {
-    icon: 'link',
-    title: 'Save a link',
-    text: 'For a model you found online and want to look at later. Nothing is downloaded.',
-    action: 'Add link',
-    link: libraryLinks.saveLink,
-  },
-  {
-    icon: 'folder',
-    title: 'Watch a folder',
-    text: 'New files in it are offered here by themselves. Filamentry only reads the folder.',
-    action: 'Add folder',
-    link: libraryLinks.watchFolder,
-  },
-];
+/** Read when the page is made: the links are the one place that knows which pages exist. */
+function waysToStart(): Way[] {
+  const ways: readonly Way[] = [
+    {
+      icon: 'upload',
+      title: 'Upload files',
+      text: 'From this device. Your original files are kept as they are.',
+      action: 'Choose files',
+      link: libraryLinks.addModel,
+      isFirst: true,
+    },
+    {
+      icon: 'link',
+      title: 'Save a link',
+      text: 'For a model you found online and want to look at later. Nothing is downloaded.',
+      action: 'Add link',
+      link: libraryLinks.saveLink,
+    },
+    {
+      icon: 'folder',
+      title: 'Watch a folder',
+      text: 'New files in it are offered here by themselves. Filamentry only reads the folder.',
+      action: 'Add folder',
+      link: libraryLinks.watchFolder,
+    },
+  ];
+
+  return ways.filter((way) => way.link);
+}
 
 @Component({
   selector: 'app-first-use',
@@ -57,14 +63,12 @@ const WAYS: readonly Way[] = [
   template: `
     <div class="col g8">
       @if (viewport.isPhone()) {
-        <h2 class="display">Add your first model</h2>
+        <h2 class="display">{{ title }}</h2>
       } @else {
-        <h1 class="display" data-page-title>Add your first model</h1>
+        <h1 class="display" data-page-title>{{ title }}</h1>
       }
 
-      @if (ways.length > 0) {
-        <p class="m">Pick a way to start.</p>
-      }
+      <p class="m">{{ ways.length > 0 ? 'Pick a way to start.' : 'Your library is empty.' }}</p>
     </div>
 
     @if (ways.length > 0) {
@@ -86,15 +90,15 @@ const WAYS: readonly Way[] = [
           </li>
         }
       </ul>
-    }
 
-    @if (ways.length > 0) {
       <p class="s m">You don’t need a printer or AI for any of this.</p>
     }
   `,
 })
 export class FirstUse {
-  protected readonly ways = WAYS.filter((way) => way.link);
+  protected readonly ways = waysToStart();
+
+  protected readonly title = this.ways.length > 0 ? 'Add your first model' : 'No models yet';
 
   protected readonly viewport = inject(Viewport);
 

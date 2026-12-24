@@ -24,6 +24,8 @@
       [attr.aria-pressed]="model().favourite"
       [attr.aria-label]="'Favourite: ' + model().name"
       [attr.aria-disabled]="connection.isOffline() || null"
+      [attr.aria-describedby]="connection.isOffline() ? offlineReasonId : null"
+      [attr.title]="connection.isOffline() ? offlineReason : null"
       (click)="connection.isOffline() || toggleStar($event)"
     >
       <app-icon name="star" />

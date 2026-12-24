@@ -37,7 +37,8 @@
         </div>
       }
 
-      @if (words()) {
+      <!-- On a phone the filter bar holds it. -->
+      @if (words() && !viewport.isPhone()) {
         <app-search-heading />
       }
 
