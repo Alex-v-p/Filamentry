@@ -153,6 +153,48 @@ def test_putting_back_is_no_answer_about_a_swap(workshop: Workshop) -> None:
     assert workshop.get(logged)["waiting_because"] == "changed"
 
 
+def remove_and_put_back(workshop: Workshop, logged: dict[str, Any]) -> None:
+    workshop.send(logged["id"], "remove")
+    workshop.send(logged["id"], "put-back")
+
+
+def undo_the_removal(workshop: Workshop, logged: dict[str, Any]) -> None:
+    removed = workshop.send(logged["id"], "remove").json()
+    assert workshop.undo(removed["undo_id"]).status_code == 200
+
+
+def undo_logging_and_put_back(workshop: Workshop, logged: dict[str, Any]) -> None:
+    assert workshop.undo(logged["undo_id"]).status_code == 200
+    workshop.send(logged["id"], "put-back")
+
+
+@pytest.mark.parametrize(
+    "away_and_back", [remove_and_put_back, undo_the_removal, undo_logging_and_put_back]
+)
+def test_a_print_that_was_away_is_booked_when_nothing_came_up(
+    workshop: Workshop, away_and_back: Callable[[Workshop, dict[str, Any]], None]
+) -> None:
+    observed = workshop.observed("Test clip", started="19:00", ended="19:30")
+    workshop.confirm(observed, lines=[workshop.line("Black A", "4")])
+    logged = workshop.log(
+        name="Hook",
+        started_at="19:20",
+        ended_at="19:50",
+        lines=[workshop.line("Black A", "5")],
+    )
+
+    away_and_back(workshop, logged)
+
+    assert workshop.net("Black A") == 179
+    assert workshop.get(logged["id"])["waiting_because"] == "same_print"
+
+    workshop.send(logged["id"], "not-the-same", other_attempt_id=str(observed))
+
+    assert workshop.net("Black A") == 174
+    booked = workshop.get(logged["id"])
+    assert (booked["waiting_because"], booked["owner_result"]) == (None, "good")
+
+
 def test_a_weighing_that_counts_only_later_stops_the_booking(workshop: Workshop) -> None:
     observed = plate_01_printed(workshop)
     logged = log_tests(workshop, "21:30", "22:30")

@@ -50,7 +50,7 @@ def record_reading(
     reading = save_reading(session, spool, new)
     result = _result(session, before, reading)
 
-    _record_event(session, actor, before, reading, result, tare_before)
+    _record_event(session, actor, before, new, reading, result, tare_before)
 
     return result
 
@@ -59,6 +59,7 @@ def _record_event(
     session: Session,
     actor: Actor,
     before: SpoolBook,
+    new: NewReading,
     reading: WeighIn,
     result: ReadingResult,
     tare_before: Tare | None,
@@ -115,7 +116,7 @@ def _record_event(
             changes=changes,
             facts=facts,
             corrects_event_id=corrected.id if corrected else None,
-            undo=_undo_rule(spool, reading.id, result),
+            undo=_undo_rule(spool, reading.id, result, saved_with_print=new.saved_with_print),
             ends_undo=ends_undo,
         ),
     )
@@ -128,14 +129,16 @@ def _others_with(session: Session, reading: WeighIn) -> list[str]:
     return [str(reading_id) for reading_id in session.scalars(others)]
 
 
-def _undo_rule(spool: Spool, reading_id: UUID, result: ReadingResult) -> UndoRule:
-    # A weighing that shows what a print used can be saved with that print ("Yes"). That can still
-    # be undone after a newer weighing: the history is worked out again and the newest one counts
-    # (D4). Only a correction of this weighing stands in the way: that has to be undone first (D9,
-    # "Corrected later"), and it can't be any more once a newer weighing counts.
-    # STOPGAP: a "No" gets the same rule, because the caller doesn't say which answer was given.
-    if result.suggestion is not None:
+def _undo_rule(
+    spool: Spool, reading_id: UUID, result: ReadingResult, *, saved_with_print: bool
+) -> UndoRule:
+    # A weighing that was saved with a print ("Yes") can still be undone after a newer weighing: the
+    # history is worked out again and the newest one counts (D4). Only a correction of this weighing
+    # stands in the way: that has to be undone first (D9, "Corrected later"), and it can't be any
+    # more once a newer weighing counts.
+    if saved_with_print:
         return history.while_unchanged(history.exists(spool.id), history.correction_of(reading_id))
+
     if result.is_latest:
         return history.while_unchanged(history.anchor(spool.id))
     if result.not_counted is None:
