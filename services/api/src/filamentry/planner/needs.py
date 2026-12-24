@@ -58,7 +58,7 @@ class _PartOnPlate:
     name: str | None
     kind: PartKind
     quantity: int
-    revision_in_use: UUID | None
+    revision_in_use: UUID | None  # None: every revision of the part is archived
 
 
 # By the revision on the plate. One of which the part isn't known is left out.
@@ -134,7 +134,7 @@ def _needs(
     last_print: PrintOut | None,
 ) -> ModelNeeds:
     # A plate with a revision that isn't in use any more needs a new slice before it is printed.
-    current = [plate for plate in facts.plates if not _holds_older_version(plate, parts)]
+    current = [plate for plate in facts.plates if not _holds_unused_revision(plate, parts)]
     needed = {part.part_id for part in model.standing.in_use}
     times, complete = _how_often(current, parts)
     without_plate = len(needed - complete)
@@ -157,17 +157,15 @@ def _needs(
     )
 
 
-def _holds_older_version(plate: PlateFacts, parts: _PartsOnPlates) -> bool:
-    for content in plate.contents:
-        part = parts.get(content.revision_id)
+def _holds_unused_revision(plate: PlateFacts, parts: _PartsOnPlates) -> bool:
+    """Whether a part is on the plate in a revision that isn't its one in use.
 
-        if part is None or part.revision_in_use is None:
-            continue
+    Also when the part has none in use, because all its revisions are archived. A revision of which
+    the part isn't known says nothing.
+    """
+    of_known_parts = [one.revision_id for one in plate.contents if one.revision_id in parts]
 
-        if part.revision_in_use != content.revision_id:
-            return True
-
-    return False
+    return any(parts[one].revision_in_use != one for one in of_known_parts)
 
 
 def _how_often(

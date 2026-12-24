@@ -128,14 +128,10 @@ def test_a_needed_part_without_a_revision_is_not_left_out_silently(
     assert verdict.state is MaterialState.CANNOT_JUDGE
 
 
-def test_a_needed_part_of_which_the_only_revision_is_archived_has_no_plate(
-    made_library: MadeLibrary, session: Session
-) -> None:
-    box = made_library.add("Box", BLACK, parts={"Lid": PartKind.NEEDED, "Bottom": PartKind.NEEDED})
-    made_library.plate(box, "1", {BLACK: "10"}, "Lid")
-    revision = session.get_one(Revision, box.revisions["Bottom"])
+def _archive_only_revision(made_library: MadeLibrary, model: MadeModel, part: str) -> None:
+    revision = made_library.session.get_one(Revision, model.revisions[part])
     library.update_revision(
-        session,
+        made_library.session,
         OWNER,
         revision.id,
         version=revision.version,
@@ -144,7 +140,54 @@ def test_a_needed_part_of_which_the_only_revision_is_archived_has_no_plate(
         archived=True,
     )
 
-    assert needs_of(made_library, box).parts_without_plate == 1
+
+@pytest.mark.parametrize("is_on_a_plate", [True, False])
+def test_a_needed_part_of_which_the_only_revision_is_archived_has_no_plate(
+    made_library: MadeLibrary, is_on_a_plate: bool
+) -> None:
+    box = made_library.add("Box", BLACK, parts={"Lid": PartKind.NEEDED, "Bottom": PartKind.NEEDED})
+    made_library.plate(box, "1", {BLACK: "10"}, "Lid")
+
+    if is_on_a_plate:
+        made_library.plate(box, "2", {BLACK: "10"}, "Bottom")
+
+    _archive_only_revision(made_library, box, "Bottom")
+
+    needs = needs_of(made_library, box)
+    verdict = _verdict_with_enough_filament(made_library, needs)
+
+    assert [plate.parts[0].name for plate in needs.plates] == ["Lid"]
+    assert needs.parts_without_plate == 1
+    assert not total_needed(needs).is_complete
+    assert (verdict.state, verdict.plates_fitting) == (MaterialState.CANNOT_JUDGE, None)
+
+
+@pytest.mark.parametrize("part", ["Gauge", "Clip"])
+def test_a_plate_with_an_archived_test_or_optional_part_is_not_printed(
+    made_library: MadeLibrary, rack: MadeModel, part: str
+) -> None:
+    """The model needs neither of them, so the rest can still be told."""
+    made_library.plate(rack, "1", {BLACK: "10"}, "Frame")
+    made_library.plate(rack, "2", {BLACK: "10"}, part)
+    _archive_only_revision(made_library, rack, part)
+
+    needs = needs_of(made_library, rack)
+    verdict = _verdict_with_enough_filament(made_library, needs)
+
+    assert [plate.parts[0].name for plate in needs.plates] == ["Frame"]
+    assert needs.parts_without_plate == 0
+    assert (verdict.state, verdict.plates_fitting) == (MaterialState.FITS, 1)
+
+
+def test_a_needed_part_beside_an_archived_optional_one_needs_a_new_slice(
+    made_library: MadeLibrary, rack: MadeModel
+) -> None:
+    made_library.plate(rack, "1", {BLACK: "10"}, "Frame", "Clip")
+    _archive_only_revision(made_library, rack, "Clip")
+
+    needs = needs_of(made_library, rack)
+
+    assert (needs.plates, needs.parts_without_plate) == ((), 1)
 
 
 # --- Plates of which not everything is known -----------------------------------------------------
