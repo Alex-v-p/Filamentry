@@ -134,60 +134,95 @@ function gramFigures(facts: KeptFacts, { material, colour }: LibraryFilters): bo
   return !!(facts.grams?.[filamentKey(material, colour)] ?? facts.grams?.[ANY_FILAMENT]);
 }
 
-type Filament = ModelSummary['filaments'][number];
-
-/** Whether this filament is certainly of the chosen material and colour. */
-function isChosen(filament: Filament, { material, colour }: LibraryFilters): boolean {
-  const isOneOf = (wanted: readonly string[], value: string | null) =>
-    wanted.length === 0 || wanted.includes(value ?? 'unknown');
-
-  return isOneOf(material, filament.material) && isOneOf(colour, filament.colour_name);
+/**
+ * "No estimate yet" and "Material unknown" say that no plate was under the limit that was asked.
+ * That says nothing about a higher limit. A match stays a figure for any limit.
+ */
+function isUsable({ section, limit }: KeptGramRow, asked: bigint): boolean {
+  return section === 'matches' || asked <= toThousandths(limit)!;
 }
 
-/** False only when every filament of the model is known to be another one. */
-function mayUseChosen(model: ModelSummary, filters: LibraryFilters): boolean {
-  const mayBe = (wanted: readonly string[], value: string | null) =>
-    wanted.length === 0 || value === null || wanted.includes(value);
+/** Whether the plate of this row is certainly of the chosen material and colour. */
+function isChosen({ row }: KeptGramRow, { material, colour }: LibraryFilters): boolean {
+  const isOneOf = (wanted: readonly string[], value: string | null) =>
+    wanted.length === 0 || (value !== null && wanted.includes(value));
+
+  return isOneOf(material, row.material) && isOneOf(colour, row.colour_name);
+}
+
+/** Only the material is missing. A plate of several colours names neither, so it isn't this. */
+function lacksOnlyMaterial({ row }: KeptGramRow, { material, colour }: LibraryFilters): boolean {
+  const isColourRight = colour.length === 0 || colour.includes(row.colour_name ?? '');
+
+  return material.length > 0 && row.material === null && row.colour_name !== null && isColourRight;
+}
+
+/** The only plate of the model is known to be of another filament. */
+function rulesOutChosen(
+  figure: KeptGramRow,
+  { material, colour }: LibraryFilters,
+  noEstimate: ReadonlySet<string>,
+): boolean {
+  const { row } = figure;
+  const isOther = (wanted: readonly string[], value: string | null) =>
+    wanted.length > 0 && value !== null && !wanted.includes(value);
 
   return (
-    model.filaments.length === 0 ||
-    model.filaments.some(
-      (filament) =>
-        mayBe(filters.material, filament.material) && mayBe(filters.colour, filament.colour_name),
-    )
+    row.plates_total === 1 &&
+    !mayMissPart(figure, noEstimate) &&
+    (isOther(material, row.material) || isOther(colour, row.colour_name))
   );
 }
 
-/**
- * The figure of one model for the chosen material and colour. The figure over all filament only
- * says it for a model with that one filament.
- */
+/** What is kept about one model for the chosen filament: a row, "none of it", or nothing. */
 function figureOf(
-  model: ModelSummary,
+  modelId: string,
   facts: KeptFacts,
   filters: LibraryFilters,
-): KeptGramRow | undefined {
-  const chosen = facts.grams?.[filamentKey(filters.material, filters.colour)]?.[model.id];
-  const isOnlyFilament = model.filaments.length === 1 && isChosen(model.filaments[0], filters);
+  asked: bigint,
+  noEstimate: ReadonlySet<string>,
+): KeptGramRow | 'ruled_out' | undefined {
+  const chosen = facts.grams?.[filamentKey(filters.material, filters.colour)]?.[modelId];
 
-  if (chosen || !isOnlyFilament) {
+  if (chosen && isUsable(chosen, asked)) {
     return chosen;
   }
 
-  return facts.grams?.[ANY_FILAMENT]?.[model.id];
+  // The figure over all filament is of one plate, so its own material and colour decide.
+  const overall = facts.grams?.[ANY_FILAMENT]?.[modelId];
+
+  if (!overall || !isUsable(overall, asked)) {
+    return undefined;
+  }
+
+  if (isChosen(overall, filters)) {
+    return overall;
+  }
+
+  const grams = toThousandths(overall.row.grams);
+
+  if (lacksOnlyMaterial(overall, filters) && grams !== null && grams < asked) {
+    return { ...overall, section: 'material_unknown' };
+  }
+
+  return rulesOutChosen(overall, filters, noEstimate) ? 'ruled_out' : undefined;
+}
+
+/** A needed part that is on no plate has no estimate either. */
+function mayMissPart({ row }: KeptGramRow, noEstimate: ReadonlySet<string>): boolean {
+  return row.source !== 'last_print' && noEstimate.has(row.model.id);
 }
 
 /**
  * For a model whose smallest known plate isn't under the limit: whether that rules it out. It
  * doesn't while another plate of it may have no estimate.
  */
-function isEveryPlateKnown({ row }: KeptGramRow, noEstimate: ReadonlySet<string>): boolean {
+function isEveryPlateKnown(figure: KeptGramRow, noEstimate: ReadonlySet<string>): boolean {
+  const { row } = figure;
   // Every plate was counted as under the limit of its answer, so every one has grams.
   const isEveryPlateCounted = row.more_matching_plates + 1 === row.plates_total;
-  // A needed part that is on no plate has no estimate either.
-  const mayMissPart = row.source !== 'last_print' && noEstimate.has(row.model.id);
 
-  return isEveryPlateCounted && !mayMissPart;
+  return isEveryPlateCounted && !mayMissPart(figure, noEstimate);
 }
 
 /** The kept row for the limit of now, without a count that belongs to another limit. */
@@ -206,13 +241,14 @@ function gramAnswer(models: ModelSummary[], { filters, order }: LibraryQuestion,
   const noEstimate = new Set(facts.estimates?.none);
 
   for (const model of models) {
-    const figure = figureOf(model, facts, filters);
+    const figure = figureOf(model.id, facts, filters, limit, noEstimate);
+
+    if (figure === 'ruled_out') {
+      continue;
+    }
 
     if (!figure) {
-      if (mayUseChosen(model, filters)) {
-        unchecked.push(model);
-      }
-
+      unchecked.push(model);
       continue;
     }
 

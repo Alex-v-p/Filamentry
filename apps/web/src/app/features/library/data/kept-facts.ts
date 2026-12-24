@@ -3,6 +3,7 @@
  * errors, connection"). Everything is as the server last said it; nothing is worked out here.
  */
 import type { components } from '../../../core/api/generated/api';
+import { toThousandths } from '../../../core/format/decimal';
 import type { CatalogueQuery } from './library-query';
 
 type Schemas = components['schemas'];
@@ -86,8 +87,21 @@ export function withGrams(
       (row) => [row.model.id, { section, row: { ...row, on_spools: null }, limit }] as const,
     ),
   );
-  const before = isWholeLibrary ? {} : facts.grams?.[filament];
-  const rows = { ...before, ...Object.fromEntries(fresh) };
+  const before: Record<string, KeptGramRow> = isWholeLibrary ? {} : (facts.grams?.[filament] ?? {});
+  const added = fresh.filter(([modelId, row]) => !saysLess(row, before[modelId]));
+  const rows = { ...before, ...Object.fromEntries(added) };
 
   return { ...facts, grams: { ...facts.grams, [filament]: rows } };
+}
+
+/**
+ * An answer without grams only speaks for limits up to its own, so it doesn't replace a row that
+ * was kept for a higher one. The next read of the whole library replaces both.
+ */
+function saysLess(fresh: KeptGramRow, kept: KeptGramRow | undefined): boolean {
+  return (
+    !!kept &&
+    fresh.section !== 'matches' &&
+    toThousandths(fresh.limit)! < toThousandths(kept.limit)!
+  );
 }

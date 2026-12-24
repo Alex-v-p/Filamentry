@@ -33,8 +33,17 @@ const verdict = (id: string, state: Schemas['MaterialState']): Schemas['Material
 const fitRow = (id: string, state: Schemas['MaterialState']) =>
   ({ model: { id }, verdict: verdict(id, state) }) as Schemas['FitRow'];
 
-const gramRow = (id: string, grams: string | null) =>
-  ({ model: { id }, grams, on_spools: verdict(id, 'fits') }) as Schemas['GramRow'];
+const gramRow = (id: string, grams: string | null, changes: Partial<Schemas['GramRow']> = {}) =>
+  ({
+    model: { id },
+    grams,
+    material: null,
+    colour_name: null,
+    plates_total: 1,
+    more_matching_plates: 0,
+    on_spools: verdict(id, 'fits'),
+    ...changes,
+  }) as Schemas['GramRow'];
 
 const grams = (matches: Schemas['GramRow'][], noEstimate: Schemas['GramRow'][] = []) => ({
   matches,
@@ -106,8 +115,8 @@ describe('the library without a connection', () => {
     expect(ids(view.grams!.no_estimate)).toEqual(['two']);
   });
 
-  it('never takes the figure of another filament for a model with two', () => {
-    const all = grams([gramRow('comb', '5'), gramRow('two', '5')]);
+  it('never takes the figure of a plate in another or an unnamed filament', () => {
+    const all = grams([gramRow('comb', '5', { colour_name: 'Black' }), gramRow('two', '5')]);
     const facts = withGrams({}, ANY_FILAMENT, all, '10000', true);
 
     const view = offlineView(copy(facts), question({ maxg: '50', colour: ['Black'] }));
@@ -158,7 +167,8 @@ describe('the library without a connection', () => {
       id: 'pla',
       filaments: [{ material: 'PLA', colour_name: 'White', colour_hex: null }],
     });
-    const any = withGrams({}, ANY_FILAMENT, grams([gramRow('pla', '5')]), '10000', true);
+    const other = gramRow('pla', '5', { material: 'PLA', colour_name: 'White' });
+    const any = withGrams({}, ANY_FILAMENT, grams([other]), '10000', true);
     const answered = { ...grams([]), material_unknown: [gramRow('plain', '5')] };
     const facts = withGrams(any, filamentKey(['PETG'], []), answered, '50');
     const stored = { ...copy(facts), models: [plain, pla] };
@@ -168,6 +178,47 @@ describe('the library without a connection', () => {
     expect(ids(view.grams!.material_unknown)).toEqual(['plain']);
     expect(view.grams!.matches).toEqual([]);
     expect(view.unchecked).toEqual([]);
+  });
+
+  it('doesn’t use "No estimate yet" for a higher limit than it was asked for', () => {
+    const all = withGrams({}, ANY_FILAMENT, grams([gramRow('comb', '60')]), '10000', true);
+    const unknown = grams([], [gramRow('comb', null)]);
+    const facts = withGrams(all, ANY_FILAMENT, unknown, '50');
+
+    const view = offlineView(copy(facts), question({ maxg: '100' }));
+
+    expect(ids(view.grams!.matches)).toEqual(['comb']);
+    expect(view.grams!.no_estimate).toEqual([]);
+  });
+
+  it('can’t tell from "No estimate yet" alone once the limit is raised', () => {
+    const facts = withGrams({}, ANY_FILAMENT, grams([], [gramRow('comb', null)]), '50');
+
+    const view = offlineView(copy(facts), question({ maxg: '100' }));
+
+    expect(view.grams!.no_estimate).toEqual([]);
+    expect(ids(view.unchecked)).toContain('comb');
+  });
+
+  it('puts a plate that doesn’t name the chosen material under "Material unknown"', () => {
+    const all = grams([gramRow('comb', '5', { colour_name: 'Black' })]);
+    const facts = withGrams({}, ANY_FILAMENT, all, '10000', true);
+
+    const view = offlineView(copy(facts), question({ maxg: '50', material: ['PETG'] }));
+
+    expect(ids(view.grams!.material_unknown)).toEqual(['comb']);
+    expect(view.grams!.matches).toEqual([]);
+  });
+
+  it('drops a model only when its only plate is of another filament', () => {
+    const pla = { material: 'PLA', colour_name: 'White' };
+    const rows = [gramRow('comb', '5', pla), gramRow('hook', '5', { ...pla, plates_total: 2 })];
+    const facts = withGrams({}, ANY_FILAMENT, grams(rows), '10000', true);
+
+    const view = offlineView(copy(facts), question({ maxg: '50', material: ['PETG'] }));
+
+    expect(ids(view.unchecked)).not.toContain('comb');
+    expect(ids(view.unchecked)).toContain('hook');
   });
 
   it('needs a connection for figures that were never kept', () => {
