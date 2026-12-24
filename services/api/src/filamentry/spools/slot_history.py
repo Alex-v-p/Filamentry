@@ -18,6 +18,9 @@ from filamentry.spools.history_format import spool_item
 from filamentry.spools.history_slot_text import SlotContent, SlotMove
 from filamentry.spools.models import SlotInterval, Spool
 
+# The slots that became empty because the spool of the entry left them.
+EMPTIED_INTERVALS_FACT = "emptied_intervals"
+
 
 @dataclass(frozen=True)
 class EndedInterval:
@@ -27,11 +30,15 @@ class EndedInterval:
 
 @dataclass
 class ReplacedIntervals:
-    """The rows that a change ended or voided, as they were, and the one it added."""
+    """The rows that a change ended or voided, as they were, and those it added.
+
+    ``added`` is the content of the slot itself, ``emptied`` the slots that its spool left.
+    """
 
     ended: dict[UUID, EndedInterval] = field(default_factory=dict)
     voided: list[UUID] = field(default_factory=list)
     added: UUID | None = None
+    emptied: list[UUID] = field(default_factory=list)
 
     def end(self, rows: Sequence[SlotInterval], since: datetime, now: datetime) -> None:
         """Ends these rows at ``since``. One that began then or later is voided."""
@@ -42,6 +49,11 @@ class ReplacedIntervals:
             else:
                 self.ended[row.id] = EndedInterval(row.loaded_until, since)
                 row.loaded_until = since
+
+    def void(self, rows: Sequence[SlotInterval], now: datetime) -> None:
+        for row in rows:
+            row.voided_at = now
+            self.voided.append(row.id)
 
     def start_later(
         self, row: SlotInterval, before: SlotInterval | None, until: datetime, now: datetime
@@ -57,6 +69,7 @@ class ReplacedIntervals:
     def as_facts(self) -> dict[str, Any]:
         return {
             "interval_id": None if self.added is None else str(self.added),
+            EMPTIED_INTERVALS_FACT: [str(row_id) for row_id in self.emptied],
             "voided_intervals": [str(row_id) for row_id in self.voided],
             "ended_intervals": {
                 str(row_id): {
@@ -116,8 +129,9 @@ def record_change(
     demo_at: datetime | None = None,
 ) -> None:
     """``moved``: the spools that are in another place now. ``left``: what was recorded for the
-    spool in other slots. ``also_needs``: values that only the undo depends on. ``replaced`` is for
-    the undo. ``demo_at``: an entry of the sample data, from that moment and without undo."""
+    spool in other slots, or the slots that it left. ``also_needs``: values that only the undo
+    depends on. ``replaced`` is for the undo. ``demo_at``: an entry of the sample data, from that
+    moment and without undo."""
     before, after = move.before.spool, move.after.spool
     slot = history.slot_content(change.printer_id, change.slot_kind, change.channel)
     left_slots = [

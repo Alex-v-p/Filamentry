@@ -39,6 +39,7 @@ from filamentry.spools.models import (
     WeighIn,
 )
 from filamentry.spools.settlements import as_usage, settle_now
+from filamentry.spools.slot_history import EMPTIED_INTERVALS_FACT
 from filamentry.spools.stock import current_tares, mark_stock_changed, refuse_retired
 from filamentry.spools.used_up import TakenOut, take_out_of_use
 
@@ -260,6 +261,12 @@ def _slot_rows(session: Session, step: UndoStep, *, only_if_free: bool) -> None:
     now = utc_now()
     added_id = step.facts.get("interval_id")
     added = None if added_id is None else session.get_one(SlotInterval, UUID(added_id))
+    # Entries from before moves emptied the other slot don't have this fact.
+    emptied = [
+        session.get_one(SlotInterval, UUID(row_id))
+        for row_id in step.facts.get(EMPTIED_INTERVALS_FACT, [])
+    ]
+    recorded = emptied if added is None else [added, *emptied]
 
     if (
         not step.is_undo
@@ -269,9 +276,10 @@ def _slot_rows(session: Session, step: UndoStep, *, only_if_free: bool) -> None:
         refuse_retired(session.get_one(Spool, added.spool_id))
 
     # First what must go, so that two rows of one slot never overlap.
-    if step.is_undo and added is not None:
-        added.voided_at = now
-    elif not step.is_undo:
+    if step.is_undo:
+        for row in recorded:
+            row.voided_at = now
+    else:
         for row_id in step.facts["voided_intervals"]:
             session.get_one(SlotInterval, UUID(row_id)).voided_at = now
 
@@ -299,8 +307,9 @@ def _slot_rows(session: Session, step: UndoStep, *, only_if_free: bool) -> None:
 
     session.flush()
 
-    if not step.is_undo and added is not None:
-        added.voided_at = None
+    if not step.is_undo:
+        for row in recorded:
+            row.voided_at = None
 
 
 def _would_hold_used_up(session: Session, row: SlotInterval, until: datetime | None) -> bool:

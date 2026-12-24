@@ -62,7 +62,10 @@ def test_t5_a_spool_is_in_one_slot_at_a_time_unless_it_is_moved(session: Session
     _load(session, white, 1, STARTED_AT, move=True)
 
     assert _loaded(session, WEIGHED_AT) == {(SlotKind.FEEDER, 2): white}
-    assert _loaded(session, STARTED_AT) == {(SlotKind.FEEDER, 1): white}
+    assert _loaded(session, STARTED_AT) == {
+        (SlotKind.FEEDER, 1): white,
+        (SlotKind.FEEDER, 2): None,
+    }
 
 
 @pytest.mark.parametrize("since", [None, WEIGHED_AT])
@@ -189,7 +192,10 @@ def test_a_change_from_before_the_last_change_is_refused_with_its_time(session: 
     # At the same moment the change saved last counts.
     _load(session, white, 1, ENDED_AT, move=True)
 
-    assert _loaded(session, AFTER_PRINT) == {(SlotKind.FEEDER, 1): white}
+    assert _loaded(session, AFTER_PRINT) == {
+        (SlotKind.FEEDER, 1): white,
+        (SlotKind.FEEDER, 2): None,
+    }
     assert _loaded(session, DURING_PRINT) == {(SlotKind.FEEDER, 1): black_b}
 
 

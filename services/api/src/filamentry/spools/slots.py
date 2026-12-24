@@ -16,6 +16,7 @@ from filamentry.spools.contracts import SlotChange, SlotChangeResult, SlotKind, 
 from filamentry.spools.history_format import slot_name
 from filamentry.spools.history_slot_text import SlotContent, SlotMove
 from filamentry.spools.inputs import past_instant
+from filamentry.spools.left_slots import emptied_with, leave_empty
 from filamentry.spools.models import SlotInterval, Spool
 from filamentry.spools.slot_history import (
     ReplacedIntervals,
@@ -47,9 +48,10 @@ def assign_slot(
     """Records what is in a slot since a moment, which may lie in the past.
 
     That moment can't lie before the last change of the slot. With ``move`` the spool leaves the
-    slot it is recorded in. Saying the same again changes nothing. Which spools a running or
-    unconfirmed print holds follows from this by itself. Settled prints that were charged to a
-    spool that was not in that slot after all are returned for review, never changed.
+    slot it is recorded in, which is empty from then on. Saying the same again changes nothing.
+    Which spools a running or unconfirmed print holds follows from this by itself. Settled prints
+    that were charged to a spool that was not in that slot after all are returned for review, never
+    changed.
 
     ``demo_at`` is only for loading the sample data; no route gives it. The history entry then is
     a sample from that moment of the recording and can't be undone.
@@ -100,7 +102,14 @@ def assign_slot(
     wrong_intervals = [row for row in later_here if row.spool_id != change.spool_id] + elsewhere
     attempts_to_review = charged_during(session, wrong_intervals, since, change.channel)
 
-    open_elsewhere = {row.id for row in elsewhere if row.loaded_until is None}
+    open_elsewhere = [row for row in elsewhere if row.loaded_until is None]
+    left_slots = [(SlotKind(row.slot_kind), row.channel) for row in open_elsewhere]
+
+    # Another start of the same content: the slots that the spool left became empty then too.
+    emptied_before = []
+
+    if is_new_start and current is not None:
+        emptied_before = emptied_with(session, current)
 
     # Its start was said too early, so what was in the slot before it stayed longer.
     before_it = None
@@ -126,6 +135,7 @@ def assign_slot(
         else:
             replaced.end([*later_here, *elsewhere], since, utc_now())
 
+        replaced.void(emptied_before, utc_now())
         session.flush()
 
         interval = SlotInterval(
@@ -139,6 +149,9 @@ def assign_slot(
         session.add(interval)
         session.flush()
         replaced.added = interval.id
+        leave_empty(
+            session, [*open_elsewhere, *emptied_before], since, _start_given(change), replaced
+        )
 
     recorded = [*later_here, *elsewhere, interval]
     called = spools_in(session, recorded if before_it is None else [*recorded, before_it])
@@ -149,9 +162,7 @@ def assign_slot(
         before=before,
         after=content_of(interval, called),
         since=since,
-        left_slots=[
-            (SlotKind(row.slot_kind), row.channel) for row in elsewhere if row.id in open_elsewhere
-        ],
+        left_slots=left_slots,
     )
 
     facts = {}
@@ -180,7 +191,7 @@ def assign_slot(
         items=(*with_others(words.items, called), *others),
         moved=[one for one in (before.spool, spool) if one is not None],
         replaced=replaced,
-        left=elsewhere,
+        left=[*elsewhere, *emptied_before],
         facts=facts,
         also_needs=also_needs,
         demo_at=demo_at,

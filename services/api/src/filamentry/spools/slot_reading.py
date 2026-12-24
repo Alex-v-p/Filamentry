@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, or_, select, true
+from sqlalchemy import ColumnElement, and_, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from filamentry.spools.contracts import (
@@ -88,8 +88,15 @@ def slot_states(
         if row.slot_kind != SlotKind.UNKNOWN
     }
 
+    unknown_since = _last_known_until(session, printer_id)
+
     def state(kind: SlotKind, channel: int | None) -> SlotState:
-        return _state(kind, channel, known.get((kind, channel)))
+        place = (kind, channel)
+
+        if place not in known:
+            return SlotState(*place, SlotContent.UNKNOWN, since=unknown_since.get(place))
+
+        return _state(*place, known[place])
 
     filled_in = {
         channel for kind, channel in known if kind is SlotKind.FEEDER and channel is not None
@@ -108,10 +115,24 @@ def slot_states(
     )
 
 
-def _state(kind: SlotKind, channel: int | None, row: SlotInterval | None) -> SlotState:
-    if row is None:
-        return SlotState(kind, channel, SlotContent.UNKNOWN)
+def _last_known_until(
+    session: Session, printer_id: UUID
+) -> dict[tuple[SlotKind, int | None], datetime]:
+    """When the last content of each place ended. A place that was never set isn't there."""
+    rows = session.execute(
+        select(SlotInterval.slot_kind, SlotInterval.channel, func.max(SlotInterval.loaded_until))
+        .where(
+            SlotInterval.printer_id == printer_id,
+            SlotInterval.voided_at.is_(None),
+            SlotInterval.loaded_until.is_not(None),
+        )
+        .group_by(SlotInterval.slot_kind, SlotInterval.channel)
+    )
 
+    return {(SlotKind(kind), channel): until for kind, channel, until in rows if until is not None}
+
+
+def _state(kind: SlotKind, channel: int | None, row: SlotInterval) -> SlotState:
     since = (row.loaded_from, row.since_unknown)
 
     if row.spool_id is None:

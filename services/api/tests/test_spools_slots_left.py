@@ -1,0 +1,193 @@
+"""The slot that a spool leaves by a move is empty from that moment (D4, "Slots", criterion 11)."""
+
+from datetime import datetime
+from uuid import UUID
+
+import pytest
+from sqlalchemy.orm import Session
+
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import OWNER, ActivityFilter
+from filamentry.spools import service as spools
+from filamentry.spools.contracts import SlotChange, SlotContent, SlotKind, SlotState
+from tests.test_spools_shelf_support import (
+    PRINTER,
+    WEIGHED_DURING,
+    at,
+    confirm,
+    free,
+    from_slot,
+    load,
+    name_now,
+    over,
+    running,
+    spool,
+    tell,
+    weigh_scale,
+)
+from tests.test_spools_support import used
+
+pytestmark = pytest.mark.postgres
+
+MOVED = at("18:10")
+NAMED = at("18:15")
+
+
+@pytest.fixture
+def black_a(session: Session) -> UUID:
+    """In slot 1 since 08:05."""
+    spool_id = spool(session, "Black A", 192)
+    load(session, spool_id, 1, at("08:05"))
+
+    return spool_id
+
+
+@pytest.fixture
+def black_b(session: Session) -> UUID:
+    return spool(session, "Black B", 158)
+
+
+def _slot(session: Session, channel: int) -> SlotState:
+    return spools.slot_states(session, PRINTER, [1, 2, 3, 4]).slots[channel - 1]
+
+
+def _shown(session: Session, channel: int) -> tuple[SlotContent, datetime | None]:
+    slot = _slot(session, channel)
+
+    return slot.content, slot.since
+
+
+def _undo_newest(session: Session) -> UUID:
+    """Returns the entry that puts it back."""
+    [entry], _ = activity.list_events(session, ActivityFilter(actions=("slot.assigned",)), limit=1)
+    undone = spools.undo(session, OWNER, entry.id)
+    assert undone.event_id is not None
+
+    return undone.event_id
+
+
+def _amount(session: Session, spool_id: UUID) -> tuple[object, bool]:
+    now = free(session, spool_id)
+
+    return now.net_g, now.is_upper_bound
+
+
+# --- The slots ------------------------------------------------------------------------------------
+
+
+# At 08:05 the spool leaves at the very moment that it went in, as on a recording that has ended.
+@pytest.mark.parametrize("moved_at", [at("08:05"), MOVED])
+def test_a_move_empties_the_slot_and_its_undo_fills_it_again(
+    session: Session, black_a: UUID, moved_at: datetime
+) -> None:
+    load(session, black_a, 4, moved_at, move=True)
+
+    assert _shown(session, 1) == (SlotContent.EMPTY, moved_at)
+    assert _shown(session, 4) == (SlotContent.SPOOL, moved_at)
+
+    put_back = _undo_newest(session)
+    assert _shown(session, 1) == (SlotContent.SPOOL, at("08:05"))
+    assert _shown(session, 4) == (SlotContent.UNKNOWN, None)
+
+    spools.undo(session, OWNER, put_back)
+    assert _shown(session, 1) == (SlotContent.EMPTY, moved_at)
+    assert _shown(session, 4) == (SlotContent.SPOOL, moved_at)
+
+
+def test_a_spool_can_move_there_and_back_at_one_moment(session: Session, black_a: UUID) -> None:
+    load(session, black_a, 4, MOVED, move=True)
+    load(session, black_a, 1, MOVED, move=True)
+
+    assert _shown(session, 1) == (SlotContent.SPOOL, MOVED)
+    assert _shown(session, 4) == (SlotContent.EMPTY, MOVED)
+
+
+def test_a_move_to_the_holder_empties_the_slot_and_back(session: Session, black_a: UUID) -> None:
+    def move(kind: SlotKind, channel: int | None, since: datetime) -> None:
+        change = SlotChange(PRINTER, kind, channel, black_a, since, move=True)
+        spools.assign_slot(session, OWNER, change)
+
+    move(SlotKind.EXTERNAL, None, MOVED)
+    assert _shown(session, 1) == (SlotContent.EMPTY, MOVED)
+
+    move(SlotKind.FEEDER, 1, NAMED)
+    assert spools.slot_states(session, PRINTER, [1]).holder.content is SlotContent.EMPTY
+
+
+def test_the_slot_is_empty_from_the_corrected_time_of_the_move(
+    session: Session, black_a: UUID
+) -> None:
+    load(session, black_a, 4, MOVED, move=True)
+
+    # Later, and then back to an earlier time.
+    for corrected in (at("18:20"), NAMED):
+        load(session, black_a, 4, corrected)
+        assert _shown(session, 1) == (SlotContent.EMPTY, corrected)
+
+    put_back = _undo_newest(session)
+    assert _shown(session, 1) == (SlotContent.EMPTY, at("18:20"))
+
+    spools.undo(session, OWNER, put_back)
+    assert _shown(session, 1) == (SlotContent.EMPTY, NAMED)
+
+
+@pytest.mark.parametrize("corrected", [NAMED, at("18:30")], ids=["before_it", "after_it"])
+def test_a_corrected_move_leaves_what_went_in_the_slot_since(
+    session: Session, black_a: UUID, black_b: UUID, corrected: datetime
+) -> None:
+    load(session, black_a, 4, MOVED, move=True)
+    load(session, black_b, 1, at("18:20"))
+    load(session, black_a, 4, corrected)
+
+    assert (_slot(session, 1).spool_id, _slot(session, 4).spool_id) == (black_b, black_a)
+
+    _undo_newest(session)
+    in_slot_1 = [
+        (row.spool_id, row.loaded_from)
+        for row in spools.slots_during(session, PRINTER, at("08:00"), None)
+        if row.channel == 1
+    ]
+    assert in_slot_1 == [(black_a, at("08:05")), (None, MOVED), (black_b, at("18:20"))]
+
+
+# --- Unknown --------------------------------------------------------------------------------------
+
+
+def test_set_to_unknown_has_a_time_and_never_set_has_none(session: Session, black_a: UUID) -> None:
+    spools.clear_slot(session, OWNER, SlotChange(PRINTER, SlotKind.FEEDER, 1, None, MOVED))
+
+    assert _shown(session, 1) == (SlotContent.UNKNOWN, MOVED)
+    assert _shown(session, 2) == (SlotContent.UNKNOWN, None)
+
+
+# --- A print that runs then -----------------------------------------------------------------------
+
+
+def test_a_print_from_the_slot_that_was_left_has_no_unknown_spool(
+    session: Session, black_a: UUID, black_b: UUID
+) -> None:
+    """The slot is empty, so no other spool on the shelf can be in it."""
+    report = running(from_slot(1), label="Clip")
+    tell(session, report)
+    load(session, black_a, 4, MOVED, move=True)
+
+    lines = spools.spools_of_print(session, report.attempt_id)
+    assert [line.spool_id for line in lines] == [black_a]
+    assert free(session, black_b).new_plates_g == 158
+
+
+def test_the_next_spool_in_the_slot_that_was_left_was_weighed_before_it_joined(
+    session: Session, black_a: UUID, black_b: UUID
+) -> None:
+    """It can't have been there before it was named, because the slot was known to be empty."""
+    report = running(from_slot(1), label="Clip")
+    tell(session, report)
+    load(session, black_a, 4, MOVED, move=True)
+    weigh_scale(session, black_b, 340, WEIGHED_DURING)
+    name_now(session, black_b, 1, NAMED)
+    assert _amount(session, black_b) == (140, False)
+
+    done = over(report)
+    tell(session, done)
+    confirm(session, done, used(black_a, 10), used(black_b, 20))
+    assert _amount(session, black_b) == (120, False)

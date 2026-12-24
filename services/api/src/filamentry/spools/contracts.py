@@ -366,7 +366,8 @@ class SlotState:
     channel: int | None
     content: SlotContent
     spool_id: UUID | None = None
-    since: datetime | None = None  # None while the content is unknown
+    # Of an unknown content: when that began. None: nobody ever said what was there.
+    since: datetime | None = None
     since_unknown: bool = False
 
 
