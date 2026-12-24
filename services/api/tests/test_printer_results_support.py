@@ -108,6 +108,36 @@ class Workshop:
 
         return UUID(response.json()["plate_id"])
 
+    def two_colour_plate(self, model: str, name: str) -> UUID:
+        """Black and white PETG, 2.1 g and 5.9 g."""
+        response = self.client.post(
+            "/api/v1/imports/plates",
+            json={
+                "model_id": str(self.models[model]),
+                "name": name,
+                "slicer_plate_id": name,
+                "contents": [{"revision_id": str(self.revisions[model]), "copies": 1}],
+                "channels": [
+                    {"channel": 1, "material": "PETG", "colour_name": "Black", "grams": "2.1"},
+                    {"channel": 2, "material": "PETG", "colour_name": "White", "grams": "5.9"},
+                ],
+            },
+            headers=key(),
+        )
+        assert response.status_code == 201, response.text
+
+        return UUID(response.json()["plate_id"])
+
+    def leave_out_waste(self, attempt_id: UUID) -> None:
+        """As if its estimate came from a plain .gcode that somebody confirmed, which the app can't
+        do yet (``ASSUMPTION(confirm-estimate)``)."""
+        with self.factory.begin() as session:
+            attempt = session.get_one(Attempt, attempt_id)
+            attempt.start_estimates = [
+                {**one, "provenance": "slicer", "waste_missing": True}
+                for one in attempt.start_estimates or []
+            ]
+
     # --- What the printer did ---
 
     def observed(

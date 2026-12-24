@@ -15,6 +15,7 @@ from filamentry.core.clock import local_timezone, utc_now
 from filamentry.core.errors import ConflictError
 from filamentry.printer import (
     completion,
+    facts,
     filament_use,
     history,
     history_record_text,
@@ -68,25 +69,16 @@ def remove(
     logged_at = (logged_at or attempt.created_at).astimezone(local_timezone())
 
     with undoable(session, UndoKind.REMOVED, [attempt]) as act:
-        kept, was_counted = saved_form(session, attempt), is_counted(attempt)
-        because = attempt.waiting_because
+        was_counted = is_counted(attempt)
         run_id = attempt.planned_run_id
         reserved = history.reserved_for(session, run_id)
         went_back = went_back_on(session, attempt)
-        completion.take_back(session, actor, attempt, f"remove:{request_key}", VoidReason.REMOVED)
-        attempt.removed_at = utc_now()
-        attempt.removed_from_run_id = run_id
-
-        if kept is not None:
-            # Without a reason: it was counted, and is booked again when it is put back.
-            still_waits = None if was_counted or because is None else WaitingBecause(because)
-            keep_form(attempt, kept, still_waits)
-
-        # The print holds nothing any more before the plate asks what is left for it.
-        filament_use.report(session, attempt)
-        matching.unlink_run(
+        hide(
             session,
+            actor,
             attempt,
+            f"remove:{request_key}",
+            VoidReason.REMOVED,
             ReturnReservation.IF_IT_FITS if was_counted else ReturnReservation.ALWAYS,
         )
         filament_use.report_same_prints(session, same_ids)
@@ -118,6 +110,37 @@ def remove(
         )
 
     return Done(attempt, act.undo_id)
+
+
+def hide(
+    session: Session,
+    actor: Actor,
+    attempt: Attempt,
+    request_key: str,
+    because: VoidReason,
+    reservation: ReturnReservation,
+) -> None:
+    """Nothing of it counts any more, and what it had said is kept with it for putting it back.
+
+    Requires the locks on the print, its planned run and every spool.
+    """
+    kept, was_counted = saved_form(session, attempt), is_counted(attempt)
+    waited_because = attempt.waiting_because
+    run_id = attempt.planned_run_id
+    completion.take_back(session, actor, attempt, request_key, because)
+    attempt.removed_at = utc_now()
+    attempt.removed_from_run_id = run_id
+
+    if kept is not None:
+        # Without a reason: it was counted, and is booked again when it is put back.
+        still_waits = (
+            None if was_counted or waited_because is None else WaitingBecause(waited_because)
+        )
+        keep_form(attempt, kept, still_waits)
+
+    # The print holds nothing any more before the plate asks what is left for it.
+    filament_use.report(session, attempt)
+    matching.unlink_run(session, attempt, reservation)
 
 
 def went_back_on(session: Session, attempt: Attempt) -> list[tuple[Decimal, LinkedItem]]:
@@ -160,13 +183,14 @@ def put_back(
         raise ConflictError("This print isn't removed.", code="not_removed")
 
     run_id = attempt.removed_from_run_id
-    filament_use.lock_spools(session, run_id)
     form, because = waiting_form(attempt), attempt.waiting_because
     attempt.removed_at = None
     attempt.removed_from_run_id = None
     drop_form(attempt)
     session.flush()
+    # Prints are locked before spools.
     same_ids = filament_use.hold_same_prints(session, attempt)
+    filament_use.lock_spools(session, run_id)
     filament_use.report(session, attempt)
 
     # A plate that another print filled meanwhile stays with that one.
@@ -175,6 +199,11 @@ def put_back(
 
     if form is not None:
         _give_back(session, actor, attempt, form, because, request_key)
+
+    if attempt.origin == AttemptOrigin.IMPORTED:
+        # History from before the app books nothing, but the library counts it.
+        facts.lock_models(session, [attempt])
+        facts.sync(session, actor, attempt)
 
     filament_use.report(session, attempt)
     filament_use.report_same_prints(session, same_ids)
@@ -195,7 +224,10 @@ def _give_back(
     has_to_wait = form.result is not None and waiting.has_to_wait(session, attempt)
 
     if has_to_wait:
-        waiting.keep_waiting(session, attempt, form, WaitingBecause.SAME_PRINT)
+        needs_owner = waiting.only_owner_can_book(session, attempt, form, because)
+        waiting.keep_waiting(
+            session, attempt, form, WaitingBecause.SAME_PRINT, needs_owner=needs_owner
+        )
     elif form.result is None or because is not None:
         # It wasn't counted before either: still printing, or it waited for an answer.
         keep_form(attempt, form, None if because is None else WaitingBecause(because))
@@ -207,13 +239,13 @@ def _give_back(
 def _record_put_back(session: Session, actor: Actor, attempt: Attempt) -> None:
     subject = subject_of(session, attempt)
     used = history.used(session, attempt)
-    facts: dict[str, Any] = {}
+    entry_facts: dict[str, Any] = {}
 
     if attempt.usage_confirmed:
-        facts[SETTLEMENT_NUMBER_FACT] = attempt.settlement_number
+        entry_facts[SETTLEMENT_NUMBER_FACT] = attempt.settlement_number
 
     if attempt.owner_result is not None:
-        facts[history.RESULT_FACT] = outcome_of(attempt).value
+        entry_facts[history.RESULT_FACT] = outcome_of(attempt).value
 
     history.log(
         session,
@@ -230,7 +262,7 @@ def _record_put_back(session: Session, actor: Actor, attempt: Attempt) -> None:
             history_record_text.why_not_counted(attempt.waiting_because),
         ),
         changes={"removed": change(True, False)},
-        facts=facts,
+        facts=entry_facts,
         ends_undo=history.changed(
             *history.everything_about(attempt.id), spools.usage_value(attempt.id)
         ),

@@ -17,6 +17,9 @@ from filamentry.printer.contracts import AttemptOrigin, AttemptState
 from filamentry.printer.models import Attempt, Printer, PrintPair
 from filamentry.printer.results import is_by_hand
 
+# Another request can have changed a print that this one read before it waited for a lock.
+_AS_SAVED_NOW = {"populate_existing": True}
+
 
 def merge_candidates(session: Session, attempt: Attempt) -> list[UUID]:
     """The prints about which "is it the same print?" waits for an answer, the longest overlap
@@ -110,7 +113,8 @@ def _overlapping(session: Session, attempt: Attempt) -> list[Attempt]:
             func.coalesce(Attempt.started_at, Attempt.ended_after, Attempt.ended_by, times[0])
             <= times[1],
             or_(Attempt.state == AttemptState.RUNNING, Attempt.ended_by >= times[0]),
-        )
+        ),
+        execution_options=_AS_SAVED_NOW,
     ).all()
     overlaps = [
         (other, overlap)
@@ -174,11 +178,15 @@ def _started_twice(session: Session, attempt: Attempt) -> list[Attempt]:
     if is_by_hand(attempt) or attempt.printer_id is None or attempt.started_at is None:
         return []
 
-    of_printer = select(Attempt).where(
-        Attempt.printer_id == attempt.printer_id,
-        Attempt.origin == AttemptOrigin.OBSERVED,
-        Attempt.merged_into_id.is_(None),
-        Attempt.id != attempt.id,
+    of_printer = (
+        select(Attempt)
+        .where(
+            Attempt.printer_id == attempt.printer_id,
+            Attempt.origin == AttemptOrigin.OBSERVED,
+            Attempt.merged_into_id.is_(None),
+            Attempt.id != attempt.id,
+        )
+        .execution_options(**_AS_SAVED_NOW)
     )
     found: list[Attempt] = []
 

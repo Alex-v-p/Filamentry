@@ -32,6 +32,8 @@ from filamentry.printer import (
     matching,
     removing,
     same_print,
+    start_estimates,
+    waiting,
 )
 from filamentry.printer.contracts import AttemptState
 from filamentry.printer.models import Attempt, AttemptJob, UndoStep
@@ -89,26 +91,56 @@ def undo(session: Session, actor: Actor, undo_id: UUID) -> list[UUID]:
     if any(left_behind(session, attempt) != after[str(attempt.id)] for attempt in attempts):
         raise _refusal(CHANGED_SINCE)
 
-    before = {UUID(one["id"]): one for one in step.before}
     filament_use.lock_spools(session, *_runs_of(attempts, step.before))
 
+    if step.kind == UndoKind.LOGGED:
+        for attempt in attempts:
+            removing.hide(
+                session,
+                actor,
+                attempt,
+                f"undo:{undo_id}",
+                VoidReason.UNDONE,
+                ReturnReservation.ALWAYS,
+            )
+    else:
+        _put_all_back(session, actor, step, attempts)
+
+    step.undone_at = utc_now()
+    _record(session, actor, step, attempts)
+
+    return [attempt.id for attempt in attempts]
+
+
+def _put_all_back(
+    session: Session, actor: Actor, step: UndoStep, attempts: Sequence[Attempt]
+) -> None:
+    before = {UUID(one["id"]): one for one in step.before}
+
     for attempt in attempts:
-        _let_go(session, attempt, before.get(attempt.id), undo_id)
+        _let_go(session, attempt, before[attempt.id], step.id)
 
     _restore_all(session, actor, step, attempts, before)
 
+    # Another print that may be the same one can be counted since. Every spool is locked, so no
+    # request can count one after this.
+    if any(
+        _was_counted(before[attempt.id]) and waiting.has_to_wait(session, attempt)
+        for attempt in attempts
+    ):
+        raise _refusal(CHANGED_SINCE)
+
     for attempt in attempts:
-        _book_as_before(session, actor, attempt, before.get(attempt.id), undo_id)
+        _book_as_before(session, actor, attempt, before[attempt.id], step.id)
 
     facts.lock_models(session, attempts)
 
     for attempt in attempts:
         facts.sync(session, actor, attempt)
 
-    step.undone_at = utc_now()
-    _record(session, actor, step, attempts)
 
-    return [attempt.id for attempt in attempts]
+def _was_counted(before: Snapshot) -> bool:
+    return before["owner_result"] is not None or before["usage_confirmed"]
 
 
 def _refusal(reason: str) -> ConflictError:
@@ -124,9 +156,9 @@ def _runs_of(attempts: Sequence[Attempt], before: Sequence[Snapshot]) -> list[UU
     return sorted(runs)
 
 
-def _let_go(session: Session, attempt: Attempt, before: Snapshot | None, undo_id: UUID) -> None:
+def _let_go(session: Session, attempt: Attempt, before: Snapshot, undo_id: UUID) -> None:
     """Takes back what the act booked, and the plate it linked."""
-    has_other_usage = before is None or (
+    has_other_usage = (
         attempt.settlement_number != before["settlement_number"]
         or attempt.usage_confirmed != before["usage_confirmed"]
     )
@@ -134,7 +166,7 @@ def _let_go(session: Session, attempt: Attempt, before: Snapshot | None, undo_id
     if has_other_usage:
         completion.take_back_usage(session, attempt, f"undo:{undo_id}", VoidReason.UNDONE)
 
-    run_before = None if before is None else before["planned_run_id"]
+    run_before = before["planned_run_id"]
 
     if attempt.planned_run_id is not None and str(attempt.planned_run_id) != run_before:
         matching.unlink_run(session, attempt, ReturnReservation.ALWAYS)
@@ -158,7 +190,7 @@ def _restore_all(
     with_other_pieces = [
         attempt
         for attempt in attempts
-        if before.get(attempt.id, {}).get("contents") != left_behind(session, attempt)["contents"]
+        if before[attempt.id]["contents"] != left_behind(session, attempt)["contents"]
     ]
 
     for attempt in with_other_pieces:
@@ -166,21 +198,13 @@ def _restore_all(
 
     # A print has its planned print and its job alone: first nobody has them.
     for attempt in attempts:
-        if attempt.id in before:
-            attempt.planned_run_id = None
-            attempt.observed_job_id = None
+        attempt.planned_run_id = None
+        attempt.observed_job_id = None
 
     session.flush()
 
     for attempt in attempts:
-        found = before.get(attempt.id)
-
-        if found is None:
-            # It was logged by this act: hidden again, as if it never was.
-            attempt.removed_at = utc_now()
-            continue
-
-        restore(session, attempt, {**found, "planned_run_id": None})
+        restore(session, attempt, {**before[attempt.id], "planned_run_id": None})
         # After a merge of two observed prints, its own job was kept as the earlier one.
         session.execute(
             delete(AttemptJob).where(
@@ -222,12 +246,9 @@ def _live_values(
 
 
 def _book_as_before(
-    session: Session, actor: Actor, attempt: Attempt, before: Snapshot | None, undo_id: UUID
+    session: Session, actor: Actor, attempt: Attempt, before: Snapshot, undo_id: UUID
 ) -> None:
     filament_use.report(session, attempt)
-
-    if before is None:
-        return
 
     if before["planned_run_id"] is not None:
         matching.link_run(session, attempt, UUID(before["planned_run_id"]))
@@ -240,7 +261,9 @@ def _book_as_before(
                 attempt_id=attempt.id,
                 planned_run_id=attempt.planned_run_id,
                 times=filament_use.times_of(attempt),
-                lines=as_usage(before["usage_lines"]),
+                lines=start_estimates.with_estimates(
+                    session, attempt, as_usage(before["usage_lines"])
+                ),
                 request_key=f"{attempt.id}:booked-again:{undo_id}",
                 simulated=attempt.simulated,
                 label=attempt.label,

@@ -19,6 +19,7 @@ from filamentry.core.clock import utc_now
 from filamentry.core.ids import new_id
 from filamentry.printer.contents import contents_of
 from filamentry.printer.models import Attempt, AttemptContentRow, Match, UndoStep
+from filamentry.printer.results import is_by_hand
 
 
 class UndoKind(StrEnum):
@@ -64,7 +65,8 @@ _PLAIN = (
 # What the usage was. It is taken back and booked again through the ledger, never written back.
 _USAGE = ("usage_confirmed", "usage_lines", "settlement_number")
 
-# What the printer can change by itself is no reason to refuse an undo.
+# What the printer can change by itself is no reason to refuse an undo. Of a print logged by hand
+# they are the owner's own.
 OF_THE_PRINTER = {
     "state",
     "started_at",
@@ -77,7 +79,7 @@ OF_THE_PRINTER = {
     "observed_job_id",
     "printer_id",
 }
-_NOT_COMPARED = {*OF_THE_PRINTER, "form_folded_at", "confirmed_at", "usage_lines"}
+_NEVER_COMPARED = {"form_folded_at", "confirmed_at", "usage_lines"}
 
 type Snapshot = dict[str, Any]
 
@@ -122,10 +124,12 @@ def snapshot(session: Session, attempt: Attempt) -> Snapshot:
 
 def left_behind(session: Session, attempt: Attempt) -> Snapshot:
     """What an undo needs unchanged."""
+    not_compared = _NEVER_COMPARED if is_by_hand(attempt) else _NEVER_COMPARED | OF_THE_PRINTER
+
     return {
         name: value
         for name, value in snapshot(session, attempt).items()
-        if name not in _NOT_COMPARED
+        if name not in not_compared
     }
 
 

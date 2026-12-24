@@ -46,7 +46,11 @@ def outcome_of(attempt: Attempt) -> AttemptState:
 
 
 def counts_for_library(attempt: Attempt) -> bool:
-    """Whether the library hears about it: only a result that the owner knows, or old history."""
+    """Whether the library hears about it: only a result that the owner knows, or old history.
+    Never a print that is hidden, whatever it says."""
+    if attempt.removed_at is not None or attempt.merged_into_id is not None:
+        return False
+
     if attempt.origin == AttemptOrigin.IMPORTED:
         return True
 

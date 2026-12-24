@@ -15,9 +15,17 @@ from filamentry.printer.saved_form import WaitingForm, keep_form, waiting_form
 from filamentry.printer.waiting import something_came_up
 
 
-def release(session: Session, actor: Actor, attempt: Attempt, request_key: str) -> Confirmed | None:
+def release(
+    session: Session,
+    actor: Actor,
+    attempt: Attempt,
+    request_key: str,
+    *,
+    record_event: bool = False,
+) -> Confirmed | None:
     """Books a result that waited for the answer. None: nothing is booked, now or at all.
 
+    ``record_event`` False: the caller names what was booked in its own entry.
     Requires the locks on the print, its planned run and every spool.
     """
     form = waiting_form(attempt)
@@ -33,18 +41,29 @@ def release(session: Session, actor: Actor, attempt: Attempt, request_key: str) 
         attempt.waiting_because = WaitingBecause.CHANGED
         return None
 
-    return book_kept_form(session, actor, attempt, form, request_key)
+    return book_kept_form(session, actor, attempt, form, request_key, record_event=record_event)
 
 
 def book_kept_form(
-    session: Session, actor: Actor, attempt: Attempt, form: WaitingForm, request_key: str
+    session: Session,
+    actor: Actor,
+    attempt: Attempt,
+    form: WaitingForm,
+    request_key: str,
+    *,
+    record_event: bool = False,
 ) -> Confirmed | None:
     """Confirms it as it was saved. When that is refused, nothing of it is booked and it waits for
     the owner: the app never guesses another answer."""
     try:
         with session.begin_nested():
             return completion.confirm(
-                session, actor, attempt, form.as_confirmation(), request_key, record_event=False
+                session,
+                actor,
+                attempt,
+                form.as_confirmation(),
+                request_key,
+                record_event=record_event,
             )
     except DomainError:
         session.refresh(attempt)

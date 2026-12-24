@@ -41,6 +41,7 @@ from filamentry.printer.contracts import (
 )
 from filamentry.printer.history_results import Answers
 from filamentry.printer.history_subject import subject_of
+from filamentry.printer.kept_lines import KeptLines, filled_in, why_it_waits
 from filamentry.printer.models import Attempt
 from filamentry.printer.photos import attach_photo
 from filamentry.printer.saved_form import (
@@ -50,7 +51,6 @@ from filamentry.printer.saved_form import (
     drop_form,
     is_same_form,
     saved_form,
-    waiting_form,
 )
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import PrintChanges, Settlement
@@ -98,18 +98,25 @@ def confirm(
     (``Confirmed.is_waiting``). ``record_event`` False: the caller writes one entry about several
     prints, from what this returns.
     """
+    if not form.is_only_an_addition or form.times is not None:
+        # Whoever books has every spool until its transaction ends, so two requests about what may
+        # be one print come after each other, and the second one sees what the first one did.
+        filament_use.lock_spools(session, attempt.planned_run_id)
+
     before = answers_of(session, attempt)
     was_waiting = attempt.waiting_result
     _refuse_what_cannot_be_saved(session, attempt, form)
 
+    kept = KeptLines.of(session, attempt, form)
     has_new_times = form.times is not None and print_times.change(session, attempt, form.times)
     says_how_it_went = not form.is_only_an_addition
-    has_only_new_times = has_new_times and form.lines is None
 
     if has_new_times:
         again = _saved_again(session, actor, attempt, form, request_key)
         says_how_it_went = again is not None
         form = again or form
+    elif kept is not None and says_how_it_went:
+        form = filled_in(form, kept.form)
 
     if form.notes is not None:
         # Only spaces is no note.
@@ -135,13 +142,17 @@ def confirm(
     result = pieces.result_of(session, attempt, form)
 
     if not results.is_counted(attempt):
-        because = _why_it_waits(session, attempt, has_only_new_times=has_only_new_times)
+        because = why_it_waits(session, attempt, kept)
 
         if because is not None:
             pieces.check(session, attempt, form.contents)
             _enter(session, attempt, result)
             waiting.keep_waiting(
-                session, attempt, WaitingForm(result, form.contents, form.lines), because
+                session,
+                attempt,
+                WaitingForm(result, form.contents, form.lines),
+                because,
+                needs_owner=kept is not None and kept.needs_owner,
             )
             not_counted = Confirmed(
                 before,
@@ -165,24 +176,6 @@ def confirm(
         record_event=record_event,
         has_new_times=has_new_times,
     )
-
-
-def _why_it_waits(
-    session: Session, attempt: Attempt, *, has_only_new_times: bool
-) -> WaitingBecause | None:
-    """Why this result can't be counted now. None: it can. ``has_only_new_times``: its grams are
-    those that were saved before."""
-    if waiting.has_to_wait(session, attempt):
-        return WaitingBecause.SAME_PRINT
-
-    kept = waiting_form(attempt)
-    waited = attempt.waiting_because == WaitingBecause.SAME_PRINT
-
-    # The new times made the question go away, but the spool was changed since it was saved.
-    if has_only_new_times and waited and kept and waiting.has_other_spools(session, attempt, kept):
-        return WaitingBecause.CHANGED
-
-    return None
 
 
 def _refuse_what_cannot_be_saved(session: Session, attempt: Attempt, form: Confirmation) -> None:
@@ -222,20 +215,12 @@ def _saved_again(
     Other times count as saving the print again: what it booked goes back first, and is booked at
     its new time, or not at all when the times raise the question about a print that is counted.
     """
-    filament_use.lock_spools(session, attempt.planned_run_id)
     kept = saved_form(session, attempt)
 
     if kept is None or kept.result is None:
         return None if form.is_only_an_addition else form
 
-    again = replace(
-        form,
-        result=form.result or kept.result,
-        lines=kept.lines if form.lines is None else form.lines,
-        contents=form.contents or kept.contents,
-        times=None,
-        corrects=None,
-    )
+    again = replace(filled_in(form, kept), times=None, corrects=None)
 
     if not results.is_counted(attempt):
         return again
@@ -356,8 +341,6 @@ def _book(
             record_event=record_event and not is_own_entry,
         )
     elif attempt.planned_run_id is not None and not attempt.usage_confirmed:
-        # The report below can change more spools than those of the plate.
-        filament_use.lock_spools(session, attempt.planned_run_id)
         spools.await_settlement(session, attempt.planned_run_id, filament_use.times_of(attempt))
 
     # After the usage, which already has the locks on its spools.

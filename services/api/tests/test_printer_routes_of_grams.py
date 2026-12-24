@@ -500,3 +500,23 @@ def test_route_42_undoing_the_weighing_that_settled_a_line(
 
     assert workshop.free("Black A").new_plates_g == 0
     assert workshop.to_confirm() == {str(printed): "spool_still_open"}
+
+
+# --- Nothing saved --------------------------------------------------------------------------------
+
+
+def test_route_36_a_form_that_is_not_saved_changes_nothing(
+    workshop: Workshop, printed: UUID
+) -> None:
+    """Looking at the form, its effect, "Later" and a refused save."""
+    before = amounts(workshop), workshop.to_confirm()
+    lines = [workshop.line("Black A", "21.54")]
+
+    workshop.form(printed)
+    workshop.send(printed, "confirm/preview", result="good", lines=lines)
+    workshop.send(printed, "folded", method="PUT", is_folded=True)
+    refused = workshop.send(printed, "confirm", result="partly_good", lines=lines)
+
+    assert refused.json()["code"] == "choose_parts"
+    assert (amounts(workshop), workshop.to_confirm()) == before
+    assert workshop.get(printed)["owner_result"] is None

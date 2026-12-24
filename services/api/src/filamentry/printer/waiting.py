@@ -34,10 +34,19 @@ def has_to_wait(session: Session, attempt: Attempt) -> bool:
 
 
 def keep_waiting(
-    session: Session, attempt: Attempt, form: WaitingForm, because: WaitingBecause
+    session: Session,
+    attempt: Attempt,
+    form: WaitingForm,
+    because: WaitingBecause,
+    *,
+    needs_owner: bool = False,
 ) -> None:
-    """Stores the result whole. Requires that nothing of the print is booked."""
-    kept = replace(form, saved_at=utc_now(), seen=None)
+    """Stores the result whole. Requires that nothing of the print is booked.
+
+    ``needs_owner``: what ``only_owner_can_book`` said about lines that were saved before. Without
+    it, a swap that came up since would be forgotten here, because the form is new.
+    """
+    kept = replace(form, saved_at=utc_now(), seen=None, needs_owner=needs_owner)
     # First the form itself, because its lines say which spools the print holds.
     keep_form(attempt, kept, because)
     keep_form(attempt, replace(kept, seen=_seen_now(session, attempt, kept)), because)
@@ -46,11 +55,25 @@ def keep_waiting(
 # --- Did something come up? -----------------------------------------------------------------------
 
 
+def only_owner_can_book(
+    session: Session, attempt: Attempt, form: WaitingForm | None, because: str | None
+) -> bool:
+    """Whether these saved lines wait for the owner, whatever becomes of the question about the
+    print. Other times, a removal and putting back are no answer to it."""
+    if form is None or because is None:
+        return False
+
+    return because != WaitingBecause.SAME_PRINT or something_came_up(session, attempt, form)
+
+
 def something_came_up(session: Session, attempt: Attempt, form: WaitingForm) -> bool:
     """A swap during the print, a weighing that counts now, or one it relied on that is gone.
 
     What the owner answered when saving stays answered, and other times alone are no reason.
     """
+    if form.needs_owner:
+        return True
+
     if form.seen is None:
         return False
 

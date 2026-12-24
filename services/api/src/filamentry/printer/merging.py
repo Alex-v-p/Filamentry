@@ -4,7 +4,7 @@ The observed record stays, with the printer's times; of two observed ones the fi
 booked goes back, and one saved result becomes the proposal in the form (D6, "Merging two records").
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from uuid import UUID
@@ -23,6 +23,7 @@ from filamentry.printer import (
     history,
     history_record_text,
     matching,
+    releasing,
     same_print,
     start_estimates,
 )
@@ -88,7 +89,10 @@ def merge(
     """Makes one print of two. ``keep_result``: of two results, the print whose result goes in the
     form; without it that is refused with ``choose_result``."""
     # Prints, then planned runs and spools, then models, each in ID order.
-    for print_id in sorted({attempt_id, other_id}):
+    pair = {attempt_id, other_id}
+    filament_use.hold_prints(session, pair | _waiting_for_an_answer(session, pair))
+
+    for print_id in sorted(pair):
         get_attempt(session, print_id, lock=True)
 
     attempt = for_edit(session, attempt_id, version)
@@ -102,10 +106,15 @@ def merge(
 
     survivor, absorbed = _who_stays(attempt, other)
     kept, not_kept = _records(session, survivor, absorbed, keep_result)
-    filament_use.lock_spools(session, survivor.planned_run_id, absorbed.planned_run_id)
-    facts.lock_models(session, [survivor, absorbed])
+    others = [
+        get_attempt(session, print_id, lock=True)
+        for print_id in sorted(_waiting_for_an_answer(session, pair))
+    ]
+    prints = sorted((survivor, absorbed, *others), key=_by_id)
+    filament_use.lock_spools(session, *(one.planned_run_id for one in prints))
+    facts.lock_models(session, prints)
 
-    with undoable(session, UndoKind.MERGED, sorted((survivor, absorbed), key=_by_id)) as act:
+    with undoable(session, UndoKind.MERGED, prints) as act:
         went_back = [line for one in (survivor, absorbed) for line in went_back_on(session, one)]
         spools_used = _spools_of(session, not_kept)
 
@@ -126,7 +135,27 @@ def merge(
             session, actor, survivor, absorbed, (kept, not_kept), went_back
         )
 
+        # The question about the print that is part of this one now is gone with it.
+        for one in others:
+            releasing.release(session, actor, one, f"merged:{request_key}", record_event=True)
+            filament_use.report(session, one)
+
     return Done(survivor, act.undo_id)
+
+
+def _waiting_for_an_answer(session: Session, pair: Collection[UUID]) -> set[UUID]:
+    """The prints with a saved result that waits for an answer about one of these two."""
+    asked_about = {
+        other.id: other
+        for print_id in pair
+        for other in same_print.open_questions(session, get_attempt(session, print_id))
+    }
+
+    return {
+        other.id
+        for other in asked_about.values()
+        if other.id not in pair and other.waiting_because == WaitingBecause.SAME_PRINT
+    }
 
 
 def _by_id(attempt: Attempt) -> UUID:

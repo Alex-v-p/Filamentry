@@ -103,6 +103,8 @@ class WaitingForm:
     # Entered while the print still ran, so its grams may be too low.
     before_the_end: bool = False
     seen: SeenThen | None = None
+    # Something came up since the owner saved these lines, so only the owner can book them.
+    needs_owner: bool = False
 
     def as_confirmation(self) -> Confirmation:
         return Confirmation(result=self.result, lines=self.lines, contents=self.contents)

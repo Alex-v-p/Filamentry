@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 import pytest
@@ -14,6 +15,7 @@ from filamentry.library.models import Model
 from filamentry.printer.contracts import AttemptState
 from filamentry.printer.models import Attempt, UndoStep
 from filamentry.printer.undoing import OFFERED_FOR
+from filamentry.spools import service as spools
 from tests.test_library_parts import wait_until_blocked
 from tests.test_printer_results_support import ATTEMPTS, Workshop, key, workshop
 
@@ -305,3 +307,30 @@ def test_accepting_beside_a_confirmation_with_a_fit_never_locks_in_a_circle(
     assert {answer.status_code for answer in answers} <= {200, 409}
     # Whoever came first, the comb came off once.
     assert workshop.net("Black A") in (Decimal("156.96"), Decimal("156.46"))
+
+
+def test_route_13_accepting_two_colours_without_the_waste(workshop: Workshop) -> None:
+    """Criteria 32 and 39: the note stands with both spools, from the form to the ledger."""
+    workshop.model("Label")
+    plate = workshop.two_colour_plate("Label", "01")
+    label = workshop.observed("Label", 1, 2, started="19:00", ended="20:00", plate_id=plate)
+    workshop.leave_out_waste(label)
+    expected = [("Black A", "2.1", True), ("White", "5.9", True)]
+    assert [_with_waste(one) for one in workshop.form(label)["lines"]] == expected
+    [row] = workshop.waiting()["with_estimate"]
+    assert [_with_waste(one) for one in row["lines"]] == expected
+
+    assert workshop.accept()["accepted"] == [str(label)]
+
+    assert (workshop.net("Black A"), workshop.net("White")) == (Decimal("180.9"), Decimal("578.1"))
+
+    with workshop.factory() as session:
+        booked = spools.attempt_usage(session, label).lines
+        assert [(one.grams, one.waste_missing) for one in booked] == [
+            (Decimal("2.1"), True),
+            (Decimal("5.9"), True),
+        ]
+
+
+def _with_waste(line: dict[str, Any]) -> tuple[str, str, bool]:
+    return line["spool"]["label"], line["suggested_g"], line["waste_missing"]
