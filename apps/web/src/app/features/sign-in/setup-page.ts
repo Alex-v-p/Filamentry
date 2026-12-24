@@ -144,6 +144,12 @@ export class SetupPage implements FormChecks {
   protected submit(event: Event): void {
     event.preventDefault();
 
+    // Set up and signed in while the form is still here: the app's page didn't load.
+    if (this.session.state() === 'signed_in') {
+      void this.router.navigateByUrl('/');
+      return;
+    }
+
     if (this.locked()) {
       return;
     }

@@ -1,3 +1,4 @@
+import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, computed, inject, signal, untracked } from '@angular/core';
 import { Observable, defer, finalize, firstValueFrom, tap } from 'rxjs';
 
@@ -9,6 +10,7 @@ import { SessionCache } from '../data/session-cache';
 import { withAnswerLimit } from '../saves/answer-limit';
 import { PageHold } from './page-hold';
 import { normalisedPassword } from './password-rules';
+import { TypingWatch, watchTyping } from './typing-watch';
 
 /** What every sign-in endpoint answers. */
 export type SessionInfo = components['schemas']['SessionState'];
@@ -25,6 +27,13 @@ export const SESSION_CHANNEL = 'filamentry-session';
 /** How often the server is asked again while it doesn't answer (docs/design/D9.md, F3.10). */
 const RETRY_MS = 10_000;
 
+interface UnansweredSignOut {
+  ending: SessionEnding;
+
+  /** Since the sign-out was asked: what was typed after that is not the owner's to lose. */
+  typing: TypingWatch;
+}
+
 /**
  * Who is signed in. Other tabs are only told that something changed; each one then asks the
  * server itself, so no token or state travels between tabs.
@@ -38,6 +47,8 @@ export class SessionStore {
   private readonly cache = inject(SessionCache);
 
   private readonly hold = inject(PageHold);
+
+  private readonly document = inject(DOCUMENT);
 
   private readonly channel =
     typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(SESSION_CHANNEL);
@@ -55,7 +66,7 @@ export class SessionStore {
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** A sign-out that got no answer. The next answer about the session shows whether it worked. */
-  private unansweredSignOut: SessionEnding | null = null;
+  private unansweredSignOut: UnansweredSignOut | null = null;
 
   private afterUnansweredSignOut: () => void = () => undefined;
 
@@ -87,6 +98,7 @@ export class SessionStore {
 
     inject(DestroyRef).onDestroy(() => {
       clearTimeout(this.retryTimer);
+      this.unansweredSignOut?.typing.stop();
       this.channel?.close();
     });
   }
@@ -230,12 +242,18 @@ export class SessionStore {
     request: Observable<SessionInfo>,
     ending: SessionEnding,
   ): Promise<void> {
+    const typing = watchTyping(this.document);
+
     try {
       await this.change(request, ending);
+      typing.stop();
     } catch (error) {
       if (isAnswerLost(ApiProblem.from(error))) {
-        this.unansweredSignOut = ending;
+        this.unansweredSignOut?.typing.stop();
+        this.unansweredSignOut = { ending, typing };
         void this.load();
+      } else {
+        typing.stop();
       }
 
       throw error;
@@ -298,9 +316,10 @@ export class SessionStore {
 
   private apply(info: SessionInfo, ending: SessionEnding = 'ended'): void {
     const previous = untracked(this.info)?.state;
-    const askedSignOut = this.unansweredSignOut;
+    const asked = this.unansweredSignOut;
 
     this.unansweredSignOut = null;
+    asked?.typing.stop();
 
     clearTimeout(this.retryTimer);
     this.csrf.value = info.csrf_token ?? null;
@@ -309,9 +328,13 @@ export class SessionStore {
     this.info.set(info);
 
     if (previous === 'signed_in' && info.state !== 'signed_in') {
-      this.endSession(askedSignOut ?? ending);
+      // Typed since the sign-out was asked: the page stays, as when a session ends by itself.
+      const isKept = asked?.typing.hasTyped() && untracked(() => this.hold.holdIfNeeded());
+      const signOut = isKept ? null : asked;
 
-      if (askedSignOut) {
+      this.endSession(signOut?.ending ?? ending);
+
+      if (signOut) {
         this.afterUnansweredSignOut();
       }
     }

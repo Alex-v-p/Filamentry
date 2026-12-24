@@ -7,11 +7,12 @@ import {
   requireSignedOut,
   stayWhileSigningIn,
 } from './core/auth/guards';
+import { markLoadFailures } from './core/page-load-failure';
 import { shellRoutes } from './core/shell/shell.routes';
 import { SetupPage } from './features/sign-in/setup-page';
 import { SignInPage } from './features/sign-in/sign-in-page';
 
-export const routes: Routes = [
+export const routes: Routes = markLoadFailures([
   // Sign-in and setup come with the app's first files, never lazy: when a session ends, the app's
   // other files may not load any more.
   {
@@ -46,4 +47,4 @@ export const routes: Routes = [
     loadComponent: () => import('./core/shell/shell').then((module) => module.Shell),
     children: shellRoutes,
   },
-];
+]);

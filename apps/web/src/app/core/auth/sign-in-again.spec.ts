@@ -153,6 +153,22 @@ describe('Sign in again', () => {
     expect(dialog()).toBeNull();
   });
 
+  it('keeps what was typed after a sign-out that got no answer, and asks to sign in', async () => {
+    const { http, store, discard } = await openPage('You changed the name of A.');
+
+    const signingOut = store.signOut().catch(() => 'lost');
+
+    http.expectOne('/api/v1/auth/sign-out').error(new ProgressEvent('error'));
+    await signingOut;
+    document.body.dispatchEvent(new Event('input', { bubbles: true }));
+    http.expectOne('/api/v1/auth/session').flush(sessionInfo('signed_out'));
+    await vi.waitFor(() => expect(store.state()).toBe('signed_out'));
+    TestBed.tick();
+
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    expect(discard).not.toHaveBeenCalled();
+  });
+
   it('keeps what was typed when a sign-out without an answer had not worked', async () => {
     const { http, store, discard, endSession } = await openPage('You changed the name of A.');
 
