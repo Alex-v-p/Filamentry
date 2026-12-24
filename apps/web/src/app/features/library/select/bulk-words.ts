@@ -16,8 +16,8 @@ export interface BulkItemAnswer {
   problem: { code: string; detail: string } | null;
 }
 
-/** Trying again can't help for these: the model is gone, or it is printing. */
-const NO_SECOND_TRY = new Set(['not_found', 'model_archived', 'printing_now']);
+/** Trying again can't help for these: the model is gone, printing or in the plan. */
+const NO_SECOND_TRY = new Set(['not_found', 'model_archived', 'printing_now', 'planned']);
 
 export function modelsText(count: number): string {
   return count === 1 ? '1 model' : `${count} models`;
@@ -95,10 +95,7 @@ function direction(action: BulkKind): Direction {
   }
 }
 
-/**
- * The title of G48.6 and G48.15. ASSUMPTION(G48.15): the design only words adding; taking away and
- * a change of both say what they did in the same way.
- */
+/** The title of G48.6 and G48.15 (D1, "Partly done for every action"). */
 export function partlyTitle(action: BulkKind, done: number, asked: number): string {
   const of = `${done} of ${asked} models`;
   const way = direction(action);
@@ -109,11 +106,10 @@ export function partlyTitle(action: BulkKind, done: number, asked: number): stri
         return `Tags changed on ${of}`;
       }
 
-      if (way === 'adds') {
-        return `${of} got the tag`;
-      }
+      const changed = way === 'adds' ? action.added : action.removed;
+      const tags = changed.length === 1 ? 'the tag' : 'the tags';
 
-      return `${of} lost the ${action.removed.length === 1 ? 'tag' : 'tags'}`;
+      return `${of} ${way === 'adds' ? 'got' : 'lost'} ${tags}`;
     }
 
     case 'collections': {
@@ -123,10 +119,9 @@ export function partlyTitle(action: BulkKind, done: number, asked: number): stri
 
       const [verb, names] =
         way === 'adds' ? ['added to', action.added] : ['removed from', action.removed];
+      const where = names.length === 1 ? names[0] : `${names.length} collections`;
 
-      return names.length === 1
-        ? `${of} ${verb} ${names[0]}`
-        : `${of} ${way === 'adds' ? 'added' : 'removed'}`;
+      return `${of} ${verb} ${where}`;
     }
 
     case 'favourite':
@@ -139,10 +134,12 @@ export function partlyTitle(action: BulkKind, done: number, asked: number): stri
 
 export function stateWord(action: BulkKind, isDone: boolean): string {
   const way = direction(action);
+  const takenOff =
+    action.kind === 'tags' && action.removed.length > 1 ? 'Tags taken off' : 'Tag taken off';
   const words = {
     tags: {
       adds: ['Tagged', 'Not tagged'],
-      removes: ['Tag taken off', 'Not taken off'],
+      removes: [takenOff, 'Not taken off'],
       both: ['Changed', 'Not changed'],
     },
     collections: {

@@ -19,7 +19,6 @@ const GRAMS_MISTAKE = 'Enter grams above 0.';
 
 const SIZE_MISTAKE = '“At most” is smaller than “At least”. Change one of them.';
 
-// ASSUMPTION(size-words): D1 has no words for a size that can't be used.
 const SIZE_UNUSABLE_MISTAKE = 'Enter a size from 0.1 to 10,000 mm, with one decimal at most.';
 
 const MOST_AMOUNT = 10_000;

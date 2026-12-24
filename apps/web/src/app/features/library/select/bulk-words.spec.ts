@@ -1,4 +1,4 @@
-import { partlyTitle, stateWord } from './bulk-words';
+import { partlyTitle, retryable, stateWord } from './bulk-words';
 
 describe('a change that only partly worked', () => {
   it('says that a star was taken away, not given', () => {
@@ -13,5 +13,13 @@ describe('a change that only partly worked', () => {
 
     expect(partlyTitle(action, 2, 3)).toContain('lost the tag');
     expect(stateWord(action, true)).toBe('Tag taken off');
+  });
+
+  it('offers no second try for a model that is in the plan', () => {
+    const planned = { code: 'planned', detail: 'It’s in your plan. Take it out first.' };
+
+    expect(retryable([{ id: 'comb', name: 'Comb', state: 'refused', problem: planned }])).toEqual(
+      [],
+    );
   });
 });

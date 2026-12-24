@@ -212,6 +212,7 @@ describe('the results of a search', () => {
           model_name: 'NAS drive rail',
           is_demo: false,
           is_sample: false,
+          origin: 'ai',
           tag: 'bracket',
         },
       ],
@@ -232,10 +233,12 @@ describe('the results of a search', () => {
       });
 
       action.run();
-      http.expectOne('/api/v1/library/tag-proposals/p1/decision').flush({ id: 'p1' });
+      http.expectOne('/api/v1/library/undo/event-1').flush({ id: 'a' });
     };
     const decide = () =>
-      http.expectOne('/api/v1/library/tag-proposals/p1/decision').flush({ id: 'p1' });
+      http
+        .expectOne('/api/v1/library/tag-proposals/p1/decision')
+        .flush({ id: 'a', event_id: 'event-1' });
 
     return { ...view, decide, undo };
   }

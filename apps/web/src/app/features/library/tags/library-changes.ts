@@ -8,11 +8,13 @@ import { Observable, catchError, of, throwError } from 'rxjs';
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { ApiProblem } from '../../../core/api/problem';
-import { SaveActions } from '../../../core/saves/save-actions';
+import { SaveAction, SaveActions } from '../../../core/saves/save-actions';
 import { Toasts } from '../../../shared/ui/toast';
 import { LibraryStore } from '../data/library-store';
 
 export type Change = components['schemas']['Change'];
+
+const FINAL_REFUSALS = new Set(['cannot_be_undone', 'planned', 'printing_now']);
 
 export interface LibraryChange {
   /** After "No answer about": "deleting the tag tools". */
@@ -84,34 +86,63 @@ export class LibraryChanges {
 
   /** Puts back what one entry of the history changed. */
   undo(eventId: string): void {
-    void this.saves.run<unknown>({
+    void this.saves.run(this.undoAction(eventId));
+  }
+
+  /** Every try of one action at once, all or nothing. */
+  undoSeveral(eventIds: readonly string[]): void {
+    void this.saves.run(
+      this.undoRequest((idempotencyKey) =>
+        this.api.post('/api/v1/library/undo', {
+          body: { event_ids: [...eventIds] },
+          idempotencyKey,
+        }),
+      ),
+    );
+  }
+
+  /** `undone` also puts back what the page itself changed, such as filters it took off. */
+  undoAction(eventId: string, undone?: () => void): SaveAction<unknown> {
+    return this.undoRequest(
+      (idempotencyKey) =>
+        this.api.post('/api/v1/library/undo/{event_id}', {
+          path: { event_id: eventId },
+          idempotencyKey,
+        }),
+      undone,
+    );
+  }
+
+  private undoRequest(
+    send: (idempotencyKey: string) => Observable<unknown>,
+    undone?: () => void,
+  ): SaveAction<unknown> {
+    return {
       doing: 'undoing the change',
       notDone: 'Couldn’t undo this.',
       send: (idempotencyKey) =>
-        this.api
-          .post('/api/v1/library/undo/{event_id}', {
-            path: { event_id: eventId },
-            idempotencyKey,
-          })
-          .pipe(catchError((error) => this.finalRefusal(error))),
+        send(idempotencyKey).pipe(catchError((error) => this.finalRefusal(error))),
       done: (answer) => {
         if (answer instanceof ApiProblem) {
           this.toasts.error(`Couldn’t undo this. ${answer.detail}`);
-        } else {
-          this.changed();
+          return;
         }
+
+        undone?.();
+        this.changed();
       },
-    });
+    };
   }
 
   /**
-   * Something changed since, so trying again can't work. Handled here because the shared message
-   * would offer "Try again"; "Open Activity" (flows/D0) has no page yet.
+   * Something changed since, or a model may not be archived again now, so trying again can't work.
+   * Handled here because the shared message would offer "Try again"; "Open Activity" (flows/D0) and
+   * the planner have no page yet.
    */
   private finalRefusal(error: unknown): Observable<ApiProblem> {
     const problem = ApiProblem.from(error);
 
-    return problem.code === 'cannot_be_undone' ? of(problem) : throwError(() => error);
+    return FINAL_REFUSALS.has(problem.code) ? of(problem) : throwError(() => error);
   }
 
   changed(): void {

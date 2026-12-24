@@ -11,7 +11,7 @@ import { Surfaces } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { DeviceCopy } from '../data/device-copy';
 import { LibraryChanges } from '../tags/library-changes';
-import { BulkKind, doneText, modelsText, partlyTitle } from './bulk-words';
+import { BulkItemAnswer, BulkKind, doneText, modelsText, partlyTitle } from './bulk-words';
 import { PartlyDoneData, PartlyDoneDialog } from './partly-done-dialog';
 
 export type BulkAnswer = components['schemas']['BulkAnswer'];
@@ -25,6 +25,32 @@ export interface BulkChange {
 
   /** The models that really changed, such as to take archived ones out of the selection. */
   changed?: (modelIds: string[]) => void;
+
+  /** What the tries before this one did, when this is "Try again". */
+  earlier?: BulkTries;
+}
+
+/** One action over all its tries: every model with its latest result, and what Undo takes. */
+export interface BulkTries {
+  items: readonly BulkItemAnswer[];
+
+  eventIds: readonly string[];
+
+  /** How many models really changed; 0 means there is nothing to say or undo. */
+  changed: number;
+}
+
+function withAnswer(earlier: BulkTries | undefined, answer: BulkAnswer): BulkTries {
+  const latest = new Map(answer.items.map((item) => [item.id, item]));
+  const before = earlier?.items ?? [];
+  const asked = new Set(before.map((item) => item.id));
+  const items = [
+    ...before.map((item) => latest.get(item.id) ?? item),
+    ...answer.items.filter((item) => !asked.has(item.id)),
+  ];
+  const eventIds = [...(earlier?.eventIds ?? []), ...(answer.event_id ? [answer.event_id] : [])];
+
+  return { items, eventIds, changed: (earlier?.changed ?? 0) + answer.changed };
 }
 
 @Injectable({ providedIn: 'root' })
@@ -55,13 +81,21 @@ export class BulkActions {
           this.changes.changed();
         }
       },
+      // The earlier tries did change models, so their Undo isn't lost with this one.
+      refused: () => {
+        if (change.earlier) {
+          this.announce(change.action, change.earlier);
+        }
+      },
     });
   }
 
-  /** After the answer, also the one of a form that closed by itself. */
+  /**
+   * After the answer, also the one of a form that closed by itself. While some models aren't done
+   * only the dialog shows; the message comes when it is left, or when "Try again" did them all.
+   */
   report(change: BulkChange, answer: BulkAnswer): void {
     const doneIds = answer.items.filter((item) => item.state === 'done').map((item) => item.id);
-    const isPartly = doneIds.length < answer.items.length;
 
     if (change.action.kind === 'archive') {
       doneIds.forEach((id) => this.deviceCopy.drop(id));
@@ -70,34 +104,58 @@ export class BulkActions {
     change.changed?.(doneIds);
     this.changes.changed();
 
-    const firstName = answer.items.find((item) => item.state === 'done')?.name ?? null;
-    const text = doneText(change.action, answer.changed, firstName);
-    const eventId = answer.event_id;
+    const tries = withAnswer(change.earlier, answer);
 
-    if (text) {
-      this.toasts.success(text, {
-        action: eventId ? { label: 'Undo', run: () => this.changes.undo(eventId) } : undefined,
-      });
+    if (tries.items.some((item) => item.state !== 'done')) {
+      this.showPartly(change, tries);
+      return;
     }
 
-    if (isPartly) {
-      this.showPartly(change, answer);
-    }
+    // At the first go the server says how many it changed; else every model that is done counts.
+    this.announce(change.action, tries, change.earlier ? tries.items.length : answer.changed);
   }
 
-  private showPartly(change: BulkChange, answer: BulkAnswer): void {
-    this.surfaces.open<PartlyDoneDialog, PartlyDoneData>(PartlyDoneDialog, {
+  private announce(action: BulkKind, tries: BulkTries, count = doneItems(tries).length): void {
+    const firstName = doneItems(tries)[0]?.name ?? null;
+    const text = doneText(action, tries.changed ? count : 0, firstName);
+    const eventIds = [...tries.eventIds];
+
+    if (!text) {
+      return;
+    }
+
+    this.toasts.success(text, {
+      action: eventIds.length
+        ? { label: 'Undo', run: () => this.changes.undoSeveral(eventIds) }
+        : undefined,
+    });
+  }
+
+  private showPartly(change: BulkChange, tries: BulkTries): void {
+    let isTryingAgain = false;
+
+    const dialog = this.surfaces.open<PartlyDoneDialog, PartlyDoneData>(PartlyDoneDialog, {
       kind: 'dialog',
-      title: partlyTitle(change.action, doneCount(answer), answer.items.length),
+      title: partlyTitle(change.action, doneItems(tries).length, tries.items.length),
       data: {
         action: change.action,
-        items: answer.items,
-        retry: (modelIds) => this.run({ ...change, modelIds }),
+        items: tries.items,
+        retry: (modelIds) => {
+          isTryingAgain = true;
+          this.run({ ...change, modelIds, earlier: tries });
+        },
       },
+    });
+
+    // "Leave it" or Escape: the message for what is done.
+    void dialog.closed.then(() => {
+      if (!isTryingAgain) {
+        this.announce(change.action, tries);
+      }
     });
   }
 }
 
-function doneCount(answer: BulkAnswer): number {
-  return answer.items.filter((item) => item.state === 'done').length;
+function doneItems(tries: BulkTries): BulkItemAnswer[] {
+  return tries.items.filter((item) => item.state === 'done');
 }

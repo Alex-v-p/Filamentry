@@ -39,23 +39,47 @@ describe('changing the tags of several models', () => {
     await press('Save tags');
   }
 
-  it('names the model that was not saved and tries only that one again', async () => {
+  async function addToAllButRail(): Promise<void> {
     await openAndAdd('workshop');
     await answer(
       http,
       TAGS,
       bulkAnswer([{ id: 'comb' }, { id: 'hook' }, { id: 'rail', refusal: 'database_busy' }]),
     );
+  }
+
+  it('shows only the dialog while a model isn’t done, and the message once it is left', async () => {
+    await addToAllButRail();
 
     expect(dialogText()).toContain('rail');
-    expect(toastText()).toContain('2 models tagged');
+    expect(toastText()).toBe('');
 
+    await press('Leave it');
+    await settle();
+
+    expect(toastText()).toContain('2 models tagged');
+  });
+
+  it('tries only the failed one again, then counts and undoes every try at once', async () => {
+    await addToAllButRail();
     await press('Try again for 1');
     await settle();
 
     const second = http.expectOne(TAGS);
 
     expect(second.request.body).toEqual({ model_ids: ['rail'], add: ['workshop'], remove: [] });
+    expect(toastText()).toBe('');
+
+    second.flush({ ...bulkAnswer([{ id: 'rail' }]), event_id: 'event-2' });
+    await settle();
+
+    expect(toastText()).toContain('3 models tagged');
+
+    await press('Undo');
+
+    expect(http.expectOne('/api/v1/library/undo').request.body).toEqual({
+      event_ids: ['event-1', 'event-2'],
+    });
   });
 
   it('claims no change when nothing changed', async () => {

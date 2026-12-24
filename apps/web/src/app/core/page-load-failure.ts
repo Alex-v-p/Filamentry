@@ -135,7 +135,6 @@ interface PageLoadData {
           network or VPN.
         </p>
       } @else {
-        <!-- ASSUMPTION(app-updated): the design has no words for a page whose file is gone. -->
         <p>Your library is safe.</p>
       }
 

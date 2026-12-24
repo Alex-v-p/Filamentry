@@ -21,6 +21,8 @@ import { LibraryAddress } from '../data/library-address';
 import { libraryLinks } from '../data/library-links';
 import { catalogueQuery } from '../data/library-query';
 import { LibraryStore } from '../data/library-store';
+import { appliedFilters } from '../filters/applied-filters';
+import { LibraryChanges } from '../tags/library-changes';
 import { FilterRemoval, filterRemoval, withoutFilterText } from './search-words';
 
 type Schemas = components['schemas'];
@@ -28,6 +30,8 @@ type Schemas = components['schemas'];
 type SuggestedTag = Schemas['SuggestedTagMatch'];
 
 type Archived = Schemas['ArchivedMatch'];
+
+type Done = Schemas['Done'];
 
 /** At most this many buttons that remove one filter; then "Remove all filters". */
 const MOST_REMOVALS = 3;
@@ -57,6 +61,8 @@ export class NothingFound {
   private readonly saves = inject(SaveActions);
 
   private readonly toasts = inject(Toasts);
+
+  private readonly changes = inject(LibraryChanges);
 
   private readonly document = inject(DOCUMENT);
 
@@ -111,7 +117,9 @@ export class NothingFound {
     const misses = this.misses();
 
     if (this.hasEstimateFilter()) {
-      return 'You only looked in models with these filters.';
+      return this.hasOtherFilters()
+        ? 'You only looked in models with these filters.'
+        : 'You only looked in models with this filter.';
     }
 
     if (!misses || misses.without_filters.length === 0) {
@@ -137,8 +145,16 @@ export class NothingFound {
       .map((one) => filterRemoval(one, this.address.filters(), this.near.data()?.choices ?? null));
   });
 
-  protected readonly hasMoreFilters = computed(
-    () => this.hasEstimateFilter() || this.filtersOn().length > 1,
+  /** Besides the estimate filter, which the near misses can't count. */
+  private readonly hasOtherFilters = computed(() => {
+    const names = { tag: {}, collection: {} };
+    const applied = appliedFilters(this.address.filters(), names, [], this.address.place().kind);
+
+    return applied.some((filter) => filter.id !== 'estimate');
+  });
+
+  protected readonly hasMoreFilters = computed(() =>
+    this.hasEstimateFilter() ? this.hasOtherFilters() : this.filtersOn().length > 1,
   );
 
   /** Said without a filter, once it is known what else there is. */
@@ -175,18 +191,18 @@ export class NothingFound {
     const filteredUrl = this.router.url;
     const wasFiltered = this.isFiltered();
     let clearedUrl: string | null = null;
-    const decide = (accept: boolean, idempotencyKey: string) =>
-      this.api.post('/api/v1/library/tag-proposals/{proposal_id}/decision', {
-        path: { proposal_id: tag.proposal_id },
-        body: { accept },
-        idempotencyKey,
-      });
 
-    void this.saves.run({
+    void this.saves.run<Done>({
       doing: `the tag of ${tag.model_name}`,
       notDone: 'The tag isn’t saved.',
-      send: (idempotencyKey) => decide(true, idempotencyKey),
-      done: () => {
+      send: (idempotencyKey) =>
+        this.api.post('/api/v1/library/tag-proposals/{proposal_id}/decision', {
+          path: { proposal_id: tag.proposal_id },
+          body: { accept: true },
+          idempotencyKey,
+        }),
+      readStored: (result) => of(result as unknown as Done),
+      done: (answer) => {
         // A late answer must not change the filters of a page or a search opened since.
         if (wasFiltered && this.isSameSearch(filteredUrl)) {
           void this.address.clearFilters().then(() => (clearedUrl = this.router.url));
@@ -194,20 +210,17 @@ export class NothingFound {
 
         this.store.refresh();
 
+        // Without an entry nothing changed on the model, so there is nothing to undo.
+        const eventId = answer?.event_id;
+        const undone = () => {
+          if (clearedUrl) {
+            this.putFiltersBack(filteredUrl, clearedUrl);
+          }
+        };
+
         return {
           text: 'Tag added',
-          undo: {
-            doing: `removing the tag of ${tag.model_name}`,
-            notDone: 'Couldn’t undo this.',
-            send: (idempotencyKey) => decide(false, idempotencyKey),
-            done: () => {
-              if (clearedUrl) {
-                this.putFiltersBack(filteredUrl, clearedUrl);
-              }
-
-              this.store.refresh();
-            },
-          },
+          undo: eventId ? this.changes.undoAction(eventId, undone) : undefined,
         };
       },
     });

@@ -21,7 +21,6 @@ function unknownSentences({ slots, holder }: LoadedSpools): string[] {
   return sentences;
 }
 
-// ASSUMPTION(slot-words): D1's table has no words for slots that the printer never reported.
 function unreportedSentences({ holder }: LoadedSpools): string[] {
   const holderSentence = holder.content === 'unknown' ? ['The spool holder is unknown.'] : [];
 
