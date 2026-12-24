@@ -90,6 +90,19 @@ describe('saving in the weigh panel', () => {
       expect(page.finished).toBe(1);
     });
 
+    it('asks for the empty weight that is open, and still goes on to the next spool', async () => {
+      await page.weigh('640');
+      await page.press('Save and weigh next');
+      page.save().flush(result({ not_counted: 'empty_weight_unknown' }));
+      await page.settle();
+      nextSpool().flush({ spool: spoolRef({ id: 'spool-c', label: 'Black C' }) });
+      await page.settle();
+
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toContain('640 g saved');
+      expect(page.weight.value).toBe('');
+    });
+
     it('names the typed grams when the next spool can’t be read', async () => {
       await page.weigh('640');
       await page.press('Save and weigh next');

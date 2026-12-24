@@ -62,7 +62,7 @@ export const ADD_FIELDS: FieldDescriptions<AddValues> = {
   howMuch: { label: 'How much is on it?', noun: 'how much is on it' },
   gross: { label: 'Weight on the scale', noun: 'the weight' },
   tareAnswer: { label: 'Empty spool', noun: 'the empty weight' },
-  tare: { label: 'Empty weight', noun: 'the empty weight' },
+  tare: { label: 'Empty spool', noun: 'the empty weight' },
   tareCopiedFrom: { label: 'Copied from', noun: 'the empty weight' },
   copiedTare: { label: 'Copied weight', noun: 'the empty weight' },
   rough: { label: 'About how much?', noun: 'the amount' },

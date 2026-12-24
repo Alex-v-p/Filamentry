@@ -46,6 +46,13 @@ export class AfterWeighing {
 
     return withAnswerLimit(next).pipe(
       switchMap(({ spool }) => {
+        // A weighing that waits for the empty weight says so, also on the way to the next spool.
+        if (result.not_counted === 'empty_weight_unknown') {
+          this.tell(result, typed);
+
+          return of(spool);
+        }
+
         if (spool) {
           this.toasts.success(`Saved. Next: ${spool.label}`, { action });
 

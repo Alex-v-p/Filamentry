@@ -15,7 +15,6 @@ import {
 import { RouterLink } from '@angular/router';
 
 import { DemoState } from '../../../core/demo/demo-state';
-import { Clock } from '../../../core/format/clock';
 import { Connection, OFFLINE_REASON_ID } from '../../../core/shell/connection';
 import { Viewport } from '../../../core/shell/viewport';
 import { Selection, ShowMore } from '../../../shared/ui/lists';
@@ -23,6 +22,7 @@ import { filamentLinks } from '../data/filament-links';
 import type { FilamentList, ShownList, SpoolRef } from '../data/filament-types';
 import { SpoolRow, heldRows } from '../data/held-rows';
 import { ListView, SHOWN_STEP, isNarrowed, withoutFilters } from '../data/list-address';
+import { SampleClock } from '../data/sample-clock';
 import { ListTools } from '../filters/list-tools';
 import { UsedUp } from '../forms/used-up';
 import { SelectedBar } from '../select/selected-bar';
@@ -177,9 +177,9 @@ export class SpoolList {
 
   private readonly used = inject(UsedUp);
 
-  private readonly clock = inject(Clock);
-
   private readonly demo = inject(DemoState);
+
+  private readonly sampleClock = inject(SampleClock);
 
   private readonly injector = inject(Injector);
 
@@ -213,14 +213,13 @@ export class SpoolList {
   readonly rows = computed(() => this.held().rows);
 
   protected readonly shownRows = computed(() => {
-    const now = this.clock.now();
     const fullDates = this.demo.usesFullDates();
 
     return this.rows()
       .slice(0, this.shown())
       .map((row) =>
         rowView(row, {
-          nowMs: now,
+          nowMs: this.sampleClock.nowFor(row.spool.is_demo, row.last_weighing?.measured_at),
           fullDates: row.spool.is_demo && fullDates,
           offlineSince: this.offlineSince(),
         }),

@@ -12,12 +12,12 @@ import {
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
-import { Clock } from '../../../core/format/clock';
 import { FilamentDot } from '../../../shared/ui/filament';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { Surfaces } from '../../../shared/ui/surface';
 import type { SpoolRef } from '../data/filament-types';
+import { SampleClock } from '../data/sample-clock';
 import { openSpoolList } from './spool-list';
 import { OfferedSpools, SpoolRow, slotDetail, weighDetail } from './spool-options';
 
@@ -89,7 +89,7 @@ export class SpoolPicker {
 
   private readonly api = inject(ApiClient);
 
-  private readonly clock = inject(Clock);
+  private readonly sampleClock = inject(SampleClock);
 
   private readonly surfaces = inject(Surfaces);
 
@@ -155,6 +155,9 @@ export class SpoolPicker {
   protected detailOf(row: SpoolRow, inField: boolean): string {
     return this.offersSlotContents()
       ? slotDetail(row, inField)
-      : weighDetail(row, this.clock.now());
+      : weighDetail(
+          row,
+          this.sampleClock.nowFor(row.spool.is_demo, row.last_weighing?.measured_at),
+        );
   }
 }

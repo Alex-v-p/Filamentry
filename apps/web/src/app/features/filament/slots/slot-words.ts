@@ -56,11 +56,8 @@ export function savedSlotText(slot: SlotAddress, saved: SlotMessage, nowMs: numb
     return `${name} set to Unknown`;
   }
 
-  if (saved.left !== null) {
-    return `${name}: ${saved.spoolName}. ${slotName(saved.left)} is empty`;
-  }
-
   const since = saved.since === null ? '' : ` since ${shortMoment(saved.since, nowMs)}`;
+  const loaded = `${name}: ${saved.spoolName}${since}`;
 
-  return `${name}: ${saved.spoolName}${since}`;
+  return saved.left === null ? loaded : `${loaded}. ${slotName(saved.left)} is empty`;
 }

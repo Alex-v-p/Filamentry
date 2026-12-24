@@ -127,6 +127,21 @@ describe('the line above the list', () => {
   });
 });
 
+describe('the line above the list, when only sample spools match', () => {
+  it('leaves out a count of 0 that would stand above their rows', () => {
+    const onlySamples = {
+      counts_own_only: true,
+      items: [],
+      matching: 0,
+      matching_samples: 1,
+      spools_in_use: 2,
+      free_total: null,
+    } as unknown as FilamentList;
+
+    expect(totalSentences(onlySamples)).toEqual([]);
+  });
+});
+
 describe('the sentences under the list', () => {
   it('names every spool of the running print', () => {
     const sentence = under({ spools: [spool('Black A'), spool('Black C'), spool('White')] });
