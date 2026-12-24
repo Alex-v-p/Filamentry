@@ -31,7 +31,6 @@ from filamentry.printer import (
     print_times,
     service,
     slots_reported,
-    undo_steps,
 )
 from filamentry.printer.answers import answers_of, contents_changes
 from filamentry.printer.contents import contents_of, known_plate, replace_contents, used_channels
@@ -124,13 +123,7 @@ def for_edit(
 # --- Logging --------------------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class Logged:
-    attempt: Attempt
-    undo_id: UUID | None
-
-
-def log(session: Session, actor: Actor, new: NewAttempt, request_key: str = "log") -> Logged:
+def log(session: Session, actor: Actor, new: NewAttempt, request_key: str = "log") -> Attempt:
     """Records a print by hand, with its result in the same step.
 
     A print that overlaps it is proposed for merging, never merged; when that one is counted
@@ -177,12 +170,9 @@ def log(session: Session, actor: Actor, new: NewAttempt, request_key: str = "log
     if new.imported:
         facts.report(session, attempt)
 
-    event_id = _record_logged(session, actor, attempt)
-    # Undoing it hides the print again, as if it was never logged.
-    act = undo_steps.Act(undo_steps.UndoKind.LOGGED, event_id=event_id)
-    undo_steps.keep_step(session, act, [attempt])
+    _record_logged(session, actor, attempt)
 
-    return Logged(attempt, act.undo_id)
+    return attempt
 
 
 def _check_new(new: NewAttempt) -> None:
@@ -278,7 +268,7 @@ def _save_form(
         filament_use.report(session, attempt)
 
 
-def _record_logged(session: Session, actor: Actor, attempt: Attempt) -> UUID:
+def _record_logged(session: Session, actor: Actor, attempt: Attempt) -> None:
     """One entry for the print, its result, its link and its planned print, given in one form."""
     subject = subject_of(session, attempt)
     planned = history.planned_run(session, attempt)
@@ -319,7 +309,7 @@ def _record_logged(session: Session, actor: Actor, attempt: Attempt) -> UUID:
             reservations,
         )
 
-    return history.log(
+    history.log(
         session,
         actor,
         "attempt.logged",

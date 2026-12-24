@@ -304,9 +304,19 @@ def undo_match(session: Session, actor: Actor, attempt: Attempt) -> UUID | None:
 
 def exact_match(session: Session, attempt: Attempt) -> MatchCandidate | None:
     """Only one exact, identical payload is certain enough. Anything else waits for the owner."""
-    exact = [candidate for candidate in candidates(session, attempt) if candidate.exact]
+    exact = [
+        candidate
+        for candidate in candidates(session, attempt)
+        if candidate.exact and not _is_of_other_kind(session, attempt, candidate.plate_id)
+    ]
 
     return exact[0] if len(exact) == 1 else None
+
+
+def _is_of_other_kind(session: Session, attempt: Attempt, plate_id: UUID) -> bool:
+    plate = known_plate(session, plate_id)
+
+    return plate is None or print_kind.is_of_other_kind(session, attempt, plate.model_id)
 
 
 def match_automatically(

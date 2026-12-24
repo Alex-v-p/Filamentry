@@ -12,13 +12,16 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.activity.contracts import OWNER
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import OWNER, ActivityFilter
 from filamentry.core.settings import get_settings
 from filamentry.library import service as library
 from filamentry.library.contracts import NewModel, NewPart, NewRevision
 from filamentry.library.records import recorded_as_demo
+from filamentry.printer import service as printer
 from filamentry.printer.contracts import AttemptState
 from filamentry.printer.models import Attempt, Printer
 from filamentry.spools import service as spools
@@ -75,7 +78,14 @@ class Workshop:
         return created.model_id
 
     def plate(
-        self, model: str, name: str, grams: str | None, *parts: str, copies: int = 1, **more: Any
+        self,
+        model: str,
+        name: str,
+        grams: str | None,
+        *parts: str,
+        copies: int = 1,
+        colour: str = "Black",
+        **more: Any,
     ) -> UUID:
         """A plate in black PETG, with the owner's own estimate, which is a current one."""
         response = self.client.post(
@@ -90,7 +100,7 @@ class Workshop:
                 ],
                 "channels": []
                 if grams is None
-                else [{"channel": 1, "material": "PETG", "colour_name": "Black", "grams": grams}],
+                else [{"channel": 1, "material": "PETG", "colour_name": colour, "grams": grams}],
                 **more,
             },
             headers=key(),
@@ -162,9 +172,31 @@ class Workshop:
         if "version" not in body and action != "folded":
             body["version"] = self.get(attempt_id)["version"]
 
-        return self.client.request(
-            method, f"{ATTEMPTS}/{attempt_id}/{action}", json=body, headers=headers or key()
+        return self._twice(method, f"{ATTEMPTS}/{attempt_id}/{action}", body, headers or key())
+
+    def _twice(self, method: str, url: str, body: dict[str, Any], headers: dict[str, str]) -> Any:
+        """Sends every request a second time, which never changes anything."""
+        first = self.client.request(method, url, json=body, headers=headers)
+        after = self.everything()
+        again = self.client.request(method, url, json=body, headers=headers)
+
+        assert (again.status_code, again.json().get("code")) == (
+            first.status_code,
+            first.json().get("code"),
         )
+        assert self.everything() == after
+
+        return first
+
+    def everything(self) -> object:
+        """All that a repeat could change: every spool, and every print with its version."""
+        with self.factory() as session:
+            free = spools.free_filament(session, self.spools.values())
+            prints = session.execute(
+                select(Attempt.id, Attempt.version, Attempt.settlement_number).order_by(Attempt.id)
+            ).all()
+
+        return free, [tuple(one) for one in prints]
 
     def _saved(self, response: Any) -> dict[str, Any]:
         assert response.status_code in (200, 201), response.text
@@ -192,12 +224,39 @@ class Workshop:
             if name in body:
                 body[name] = at(body[name]).isoformat()
 
-        return self._saved(
-            self.client.post(ATTEMPTS, json={"result": result, **body}, headers=key())
-        )
+        return self._saved(self._twice("POST", ATTEMPTS, {"result": result, **body}, key()))
 
     def undo(self, undo_id: str) -> Any:
-        return self.client.post(UNDO, json={"undo_id": undo_id}, headers=key())
+        return self._twice("POST", UNDO, {"undo_id": undo_id}, key())
+
+    def merge(self, attempt_id: UUID | str, other_id: UUID | str, **body: Any) -> dict[str, Any]:
+        return self._saved(self.send(attempt_id, "merge", other_attempt_id=str(other_id), **body))
+
+    def waiting(self) -> dict[str, Any]:
+        found: dict[str, Any] = self.client.get(f"{ATTEMPTS}/to-confirm").json()
+
+        return found
+
+    def accept(self, *rows: dict[str, Any]) -> dict[str, Any]:
+        """The first group as it is now, or these rows of an older list."""
+        prints = [
+            {
+                "attempt_id": row["attempt"]["id"],
+                "version": row["attempt"]["version"],
+                "basis": row["basis"],
+            }
+            for row in rows or self.waiting()["with_estimate"]
+        ]
+        url = f"{ATTEMPTS}/accept-estimates"
+
+        return self._saved(self._twice("POST", url, {"prints": prints}, key()))
+
+    def form(self, attempt_id: UUID | str) -> dict[str, Any]:
+        response = self.client.get(f"{ATTEMPTS}/{attempt_id}/form")
+        assert response.status_code == 200, response.text
+        found: dict[str, Any] = response.json()
+
+        return found
 
     def line(self, spool: str | None, grams: str | None, **more: Any) -> dict[str, Any]:
         return {
@@ -224,13 +283,35 @@ class Workshop:
             else:
                 spools.assign_slot(session, OWNER, change)
 
-    def weigh(self, spool: str, net_g: int, clock: str) -> None:
+    def weigh(self, spool: str, net_g: int, clock: str) -> UUID:
+        """The weighing of Filament. Returns its entry in the history."""
         with self.factory.begin() as session:
             place_at = at(clock) if self.is_demo else None
             reading = NewReading(
                 gross_g=Decimal(net_g) + 200, measured_at=at(clock), place_at=place_at
             )
             spools.record_reading(session, OWNER, self.spools[spool], reading)
+
+            return self._entry_of_weighing(session, self.spools[spool])
+
+    def weigh_now(self, session: Session, spool: str, net_g: int) -> None:
+        reading = NewReading(gross_g=Decimal(net_g) + 200)
+        spools.record_reading(session, OWNER, self.spools[spool], reading)
+
+    def _entry_of_weighing(self, session: Session, spool_id: UUID) -> UUID:
+        wanted = ActivityFilter(item_ids=(spool_id,), actions=("spool.weighed",))
+        [entry], _ = activity.list_events(session, wanted, limit=1)
+
+        return entry.id
+
+    def undo_weighing(self, event_id: UUID) -> None:
+        with self.factory.begin() as session:
+            spools.undo(session, OWNER, event_id)
+
+    def read_usage_again(self, *attempt_ids: UUID) -> None:
+        """What Filament does after a weighing, a slot change or an undo there."""
+        with self.factory.begin() as session:
+            printer.read_open_usage(session, attempt_ids)
 
     # --- What is left ---
 

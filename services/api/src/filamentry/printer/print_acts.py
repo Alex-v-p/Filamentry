@@ -15,6 +15,7 @@ from filamentry.activity.kept_values import KeptValue, record_kept_values
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError
 from filamentry.printer import (
+    attempts,
     completion,
     filament_use,
     history,
@@ -23,13 +24,13 @@ from filamentry.printer import (
     releasing,
     same_print,
 )
-from filamentry.printer.attempts import for_edit, get_attempt
+from filamentry.printer.attempts import NewAttempt, for_edit, get_attempt
 from filamentry.printer.history import About
 from filamentry.printer.history_subject import print_item, subject_of
 from filamentry.printer.models import Attempt
 from filamentry.printer.results import outcome_of
 from filamentry.printer.saved_form import Confirmation
-from filamentry.printer.undo_steps import UndoKind, undoable
+from filamentry.printer.undo_steps import Act, UndoKind, keep_step, undoable
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SETTLEMENT_NUMBER_FACT
 
@@ -40,6 +41,15 @@ class Done:
 
     attempt: Attempt
     undo_id: UUID | None
+
+
+def log(session: Session, actor: Actor, new: NewAttempt, request_key: str) -> Done:
+    """Undoing it hides the print again, as if it was never logged."""
+    attempt = attempts.log(session, actor, new, request_key)
+    act = Act(UndoKind.LOGGED, event_id=_newest_entry_id(session, attempt))
+    keep_step(session, act, [attempt])
+
+    return Done(attempt, act.undo_id)
 
 
 def save_result(
@@ -54,10 +64,15 @@ def save_result(
 
     with undoable(session, UndoKind.CONFIRMED, [attempt]) as act:
         completion.confirm(session, actor, attempt, form, request_key)
-        newest = history.newest_entry(session, attempt.id)
-        act.event_id = None if newest is None else newest.id
+        act.event_id = _newest_entry_id(session, attempt)
 
     return Done(attempt, act.undo_id)
+
+
+def _newest_entry_id(session: Session, attempt: Attempt) -> UUID | None:
+    newest = history.newest_entry(session, attempt.id)
+
+    return None if newest is None else newest.id
 
 
 def note_kept_values(

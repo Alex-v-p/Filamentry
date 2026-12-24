@@ -90,9 +90,9 @@ def log_attempt(
     session: SessionDep, actor: OwnerDep, key: IdempotencyKey, request: LogAttemptRequest
 ) -> AttemptView:
     def operation() -> AttemptReference:
-        logged = attempts.log(session, actor, new_attempt_of(session, request), key)
+        done = print_acts.log(session, actor, new_attempt_of(session, request), key)
 
-        return AttemptReference(id=logged.attempt.id, undo_id=logged.undo_id)
+        return AttemptReference(id=done.attempt.id, undo_id=done.undo_id)
 
     reference = run_once(
         session,

@@ -12,10 +12,11 @@ from decimal import Decimal
 from filamentry.activity.contracts import Actor, LinkedItem, Wording
 from filamentry.activity.sentences import amount
 from filamentry.core.clock import utc_now
+from filamentry.library.contracts import FitResult
 from filamentry.printer.contracts import OwnerResult, WaitingBecause
 from filamentry.printer.history_format import clock, joined, who
 from filamentry.printer.history_reservations import Reservations
-from filamentry.printer.history_results import Answers, outcome_line
+from filamentry.printer.history_results import Answers, fit_word, outcome_line
 from filamentry.printer.history_subject import PrintSubject
 from filamentry.printer.history_text import Words
 from filamentry.printer.saved_form import WaitingForm
@@ -148,7 +149,7 @@ def prints_merged(
         detail=joined(
             [
                 f"{first[:1].upper()}{first[1:]} and {second}.",
-                f"To confirm: {result_word(to_confirm)}." if has_result else None,
+                f"To confirm: {_result_and_fit(to_confirm)}." if has_result else None,
                 None if not_kept is None else t"Not kept: {not_kept}.",
                 *(t"{amount(grams)} went back on {spool}." for grams, spool in went_back),
                 *reservations.lines,
@@ -168,6 +169,16 @@ def _times(record: MergedRecord, entry_at: datetime) -> str:
 
 def result_word(form: WaitingForm | None) -> str:
     return _RESULT_WORDS[OwnerResult.UNKNOWN if not form or not form.result else form.result]
+
+
+def _result_and_fit(form: WaitingForm | None) -> str:
+    """ "Partly good, poor fit". With several parts the fit isn't about the print."""
+    fits = [] if form is None else [one.fit for one in form.contents]
+
+    if len(fits) != 1 or fits[0] in (None, FitResult.UNTESTED):
+        return result_word(form)
+
+    return f"{result_word(form)}, {fit_word(fits[0]).lower()}"
 
 
 def not_kept_words(form: WaitingForm) -> Wording:

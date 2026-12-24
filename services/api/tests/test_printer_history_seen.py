@@ -20,11 +20,19 @@ from filamentry.imports.contracts import MatchCandidate
 from filamentry.printer.contracts import PrinterStatus
 from filamentry.printer.models import Printer
 from tests.test_printer_fixes_support import ATTEMPTS, black_b, line, plates
-from tests.test_printer_history_support import Comb, change, comb, history_of, last_of, reads
+from tests.test_printer_history_support import (
+    Comb,
+    change,
+    comb,
+    history_of,
+    last_of,
+    reads,
+    sample_comb,
+)
 from tests.test_printer_support import Bench, attempts_of, bench, look, printer_settings
 
 pytestmark = pytest.mark.postgres
-__all__ = ["bench", "black_b", "comb", "plates", "printer_settings"]
+__all__ = ["bench", "black_b", "comb", "plates", "printer_settings", "sample_comb"]
 
 type Factory = sessionmaker[Session]
 
@@ -124,9 +132,9 @@ def test_an_end_nobody_saw_stands_at_the_first_report_after_it(
 
 
 def test_an_exact_match_is_linked_by_filamentry_on_the_printers_clock(
-    bench: Bench, comb: Comb, monkeypatch: pytest.MonkeyPatch
+    bench: Bench, sample_comb: Comb, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    candidate = MatchCandidate(comb.plate, None, (comb.revision,), 1, True, ())
+    candidate = MatchCandidate(sample_comb.plate, None, (sample_comb.revision,), 1, True, ())
     monkeypatch.setattr(imports, "match_candidates", lambda session, hint: [candidate])
     bench.printer.simulated = True
     bench.see(look(0, progress=40, label=None))
@@ -144,7 +152,7 @@ def test_an_exact_match_is_linked_by_filamentry_on_the_printers_clock(
     assert linked.undo.reason == "not_offered"
     # All of it came from the recording, and all of it is found under the model.
     assert all(entry.sample for entry in (started, linked, finished))
-    assert [entry.id for entry in history_of(bench.factory, comb.model)[-3:]] == [
+    assert [entry.id for entry in history_of(bench.factory, sample_comb.model)[-3:]] == [
         started.id,
         linked.id,
         finished.id,
@@ -152,13 +160,13 @@ def test_an_exact_match_is_linked_by_filamentry_on_the_printers_clock(
 
 
 def test_what_the_owner_says_about_a_recorded_print_is_no_sample(
-    bench: Bench, client: TestClient, comb: Comb
+    bench: Bench, client: TestClient, sample_comb: Comb
 ) -> None:
     bench.printer.simulated = True
     bench.see(look(0, progress=0.5))
     bench.see(look(60, PrinterStatus.FINISHED, progress=100))
     [seen] = client.get(ATTEMPTS).json()["items"]
-    change(client, seen, "match", plate_id=str(comb.plate))
+    change(client, seen, "match", plate_id=str(sample_comb.plate))
     entry = last_of(bench.factory, seen)
 
     assert (entry.actor_type, entry.sample) == (ActorType.OWNER, False)
@@ -174,7 +182,7 @@ def test_two_records_of_one_print_become_one_entry(
     logged: dict[str, Any] = client.post(
         ATTEMPTS,
         json={
-            "status": "failed",
+            "result": "failed",
             "plate_id": str(comb.plate),
             "started_at": "2026-01-15T17:00:00Z",
             "ended_at": "2026-01-15T17:31:00Z",
@@ -185,7 +193,7 @@ def test_two_records_of_one_print_become_one_entry(
 
     assert reads(entry)[0] == "Merged two prints of [Cable comb]"
     assert "18:00 to " in reads(entry)[1]
-    assert reads(entry)[1].endswith("Not kept: Failed.")
+    assert reads(entry)[1].endswith("To confirm: Failed.")
     # Taking over the link is part of merging.
     assert [one.action for one in history_of(bench.factory, merged)] == [
         "attempt.observed",
@@ -194,7 +202,7 @@ def test_two_records_of_one_print_become_one_entry(
     ]
     assert last_of(bench.factory, logged).id == entry.id
 
-    change(client, merged, "confirm", lines=[line(black_b, "10")])
+    change(client, merged, "confirm", result="failed", lines=[line(black_b, "10")])
     assert last_of(bench.factory, black_b).target_id == UUID(merged["id"])
 
 

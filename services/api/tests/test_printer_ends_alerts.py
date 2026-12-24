@@ -9,10 +9,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.alerts.contracts import AlertCategory
-from filamentry.printer import attempts
-from filamentry.printer.contents import contents_of, replace_contents
+from filamentry.printer import print_times
 from filamentry.printer.contracts import PrinterStatus
-from filamentry.printer.models import Attempt
 from filamentry.printer.observer import Observation
 from tests.test_printer_fixes_support import ATTEMPTS, confirm, log_print
 from tests.test_printer_support import (
@@ -43,7 +41,7 @@ def _pause(bench: Bench) -> None:
     bench.see(look(10, PrinterStatus.PAUSED))
 
 
-def test_i268_a_paused_printer_asks_for_attention_until_the_owner_says_how_it_ended(
+def test_i268_a_paused_printer_asks_for_attention_until_it_goes_on_or_ends(
     client: TestClient, bench: Bench, others: Others
 ) -> None:
     _pause(bench)
@@ -53,9 +51,9 @@ def test_i268_a_paused_printer_asks_for_attention_until_the_owner_says_how_it_en
         _newest(client)["id"],
     )
 
-    saved = confirm(client, _newest(client), outcome="cancelled")
-
-    assert saved.status_code == 200, saved.text
+    # Only the printer knows that a print it still shows has ended.
+    assert confirm(client, _newest(client), result="cancelled").status_code == 409
+    bench.see(look(20, PrinterStatus.CANCELLED))
     [paused] = incidents_of(bench.factory, AlertCategory.NEEDS_ATTENTION)
     assert paused.resolved_at is not None
 
@@ -128,31 +126,10 @@ def test_counting_the_copies_answers_how_it_went(
     assert answered.handled_at is not None
 
 
-def test_accepting_all_estimates_handles_the_finished_alerts(
+def test_merging_with_a_confirmed_print_leaves_what_the_observed_one_raised(
     client: TestClient, bench: Bench, others: Others
 ) -> None:
-    plate = others.add_plate((uuid4(), 2), grams=("41.71",))
-    others.slots = {1: uuid4()}
-    bench.see(look(0))
-    bench.see(look(10, PrinterStatus.FINISHED))
-    attempt = _newest(client)
-    client.put(
-        f"{ATTEMPTS}/{attempt['id']}/match",
-        json={"version": attempt["version"], "plate_id": str(plate)},
-    )
-
-    result = client.post(
-        f"{ATTEMPTS}/accept-estimates", headers={"Idempotency-Key": str(uuid4())}
-    ).json()
-
-    assert result["accepted"] == [attempt["id"]]
-    [finished] = incidents_of(bench.factory, AlertCategory.PRINT_FINISHED)
-    assert finished.handled_at is not None
-
-
-def test_merging_with_a_confirmed_print_closes_what_the_observed_one_raised(
-    client: TestClient, bench: Bench, others: Others
-) -> None:
+    """A merge confirms nothing, and the printer still says that it is paused."""
     _pause(bench)
     observed = _newest(client)
     manual = log_print(
@@ -173,49 +150,24 @@ def test_merging_with_a_confirmed_print_closes_what_the_observed_one_raised(
     assert merged.status_code == 200, merged.text
     [paused] = incidents_of(bench.factory, AlertCategory.NEEDS_ATTENTION)
     assert paused.attempt_id == UUID(observed["id"])
-    assert paused.resolved_at is not None
+    assert paused.resolved_at is None
 
 
-@pytest.mark.parametrize("is_counted", [False, True])
-def test_merging_a_noted_print_with_a_running_one_still_asks_how_it_went(
-    client: TestClient,
-    bench: Bench,
-    others: Others,
-    monkeypatch: pytest.MonkeyPatch,
-    is_counted: bool,
+def test_merging_with_a_running_record_still_asks_how_it_went(
+    client: TestClient, bench: Bench, others: Others, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(attempts, "utc_now", bench.server_now)
-    revision = uuid4()
-    plate = others.add_plate((revision, 1), grams=("41.71",))
+    monkeypatch.setattr(print_times, "utc_now", bench.server_now)
     bench.see(look(0))
     bench.see(look(300, PrinterStatus.IDLE))
-    ended = _newest(client)
-    matched = client.put(
-        f"{ATTEMPTS}/{ended['id']}/match",
-        json={"version": ended["version"], "plate_id": str(plate)},
-    ).json()
-    noted = confirm(client, matched, notes="Was not at home").json()
+    noted = confirm(client, _newest(client), notes="Was not at home").json()
     started = log_print(
         client,
         name="Bracket",
         status="started",
-        printer_id=ended["printer_id"],
+        printer_id=noted["printer_id"],
         started_at=look(0).observed_at.isoformat(),
         ended_at=None,
     )
-
-    if is_counted:
-        # Said about the record that disappears, so only the merge brings the answer along.
-        with bench.factory.begin() as session:
-            replace_contents(
-                session,
-                session.get_one(Attempt, UUID(started["id"])),
-                {revision: 1},
-                known=True,
-                keep_results=False,
-            )
-            [row] = contents_of(session, UUID(started["id"]))
-            row.good = 1
 
     merged = client.post(
         f"{ATTEMPTS}/{noted['id']}/merge",
@@ -225,7 +177,7 @@ def test_merging_a_noted_print_with_a_running_one_still_asks_how_it_went(
     assert merged.status_code == 200, merged.text
     assert merged.json()["state"] == "ended_unknown"
     [asking] = incidents_of(bench.factory, AlertCategory.PRINT_ENDED_UNKNOWN)
-    assert (asking.handled_at is not None) == is_counted
+    assert asking.handled_at is None
 
 
 def _end(attempt: dict[str, Any]) -> tuple[bool, str | None, str | None]:

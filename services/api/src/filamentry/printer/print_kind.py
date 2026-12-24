@@ -25,15 +25,17 @@ def is_demo_when_logged(session: Session, model_id: UUID | None) -> bool:
     return model_id is not None and _is_sample_now(session, model_id)
 
 
+def is_of_other_kind(session: Session, attempt: Attempt, model_id: UUID) -> bool:
+    if attempt.simulated:
+        return not is_sample_model(session, model_id)
+
+    # With an own printer a sample model is printed for real, and that print is the owner's.
+    return _is_sample_now(session, model_id)
+
+
 def refuse_other_kind(session: Session, attempt: Attempt, model_id: UUID) -> None:
     """A demo print says nothing about a model of the owner, and never the other way round."""
-    if attempt.simulated:
-        is_other = not is_sample_model(session, model_id)
-    else:
-        # With an own printer a sample model is printed for real, and that print is the owner's.
-        is_other = _is_sample_now(session, model_id)
-
-    if is_other:
+    if is_of_other_kind(session, attempt, model_id):
         raise ConflictError(
             "This is a demo print. It can only be of a sample model."
             if attempt.simulated

@@ -44,13 +44,14 @@ from filamentry.printer.observer import Observation
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import (
     LineEffect,
+    ReservationNote,
     SettledLine,
     Settlement,
     SettlementResult,
     SlotAssignment,
     SlotKind,
 )
-from filamentry.spools.print_contracts import PrintReport
+from filamentry.spools.print_contracts import PrintReport, VoidedUsage, VoidReason
 from tests.conftest import HANDOVER_FIXTURES
 
 START = datetime(2026, 1, 15, 17, tzinfo=UTC)
@@ -243,6 +244,7 @@ class Others:
     awaiting: list[UUID] = field(default_factory=list)
     linked: list[tuple[UUID, UUID]] = field(default_factory=list)
     unlinked: list[tuple[UUID, UUID]] = field(default_factory=list)
+    voided: list[tuple[UUID, VoidReason]] = field(default_factory=list)
     facts: dict[UUID, list[Any]] = field(default_factory=dict)
     unknown_contents: dict[UUID, list[Any]] = field(default_factory=dict)
     fits: list[FitNote] = field(default_factory=list)
@@ -314,6 +316,16 @@ def others(monkeypatch: pytest.MonkeyPatch) -> Others:
 
         return SettlementResult(len(fake.settlements), True, complete, lines)
 
+    def unlink(session: Session, attempt: UUID, run: UUID, reservation: Any) -> ReservationNote:
+        fake.unlinked.append((attempt, run))
+
+        return ReservationNote()
+
+    def void(session: Session, attempt: UUID, key: str, *, because: VoidReason) -> VoidedUsage:
+        fake.voided.append((attempt, because))
+
+        return VoidedUsage(changed=True, number=len(fake.settlements) + 1)
+
     def report_print(session: Session, report: PrintReport) -> bool:
         fake.reports.append(report)
 
@@ -340,9 +352,8 @@ def others(monkeypatch: pytest.MonkeyPatch) -> Others:
     monkeypatch.setattr(
         spools, "link_run", lambda session, attempt, run: fake.linked.append((attempt, run))
     )
-    monkeypatch.setattr(
-        spools, "unlink_run", lambda session, attempt, run: fake.unlinked.append((attempt, run))
-    )
+    monkeypatch.setattr(spools, "unlink_run", unlink)
+    monkeypatch.setattr(spools, "void_usage", void)
     monkeypatch.setattr(spools, "report_print", report_print)
     monkeypatch.setattr(library, "record_prints", record_prints)
     monkeypatch.setattr(library, "revision_refs", lambda session, ids: {})

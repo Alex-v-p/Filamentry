@@ -68,6 +68,12 @@ def result_of(session: Session, attempt: Attempt, form: Confirmation) -> OwnerRe
     if chosen is None:
         chosen = results.RESULT_OF_STATE[AttemptState(attempt.state)]
 
+    has_answer = any(None not in (answer.good, answer.failed) for answer in form.contents)
+
+    # "Don't know yet" goes when the pieces have an answer.
+    if form.result is None and chosen is OwnerResult.UNKNOWN and has_answer:
+        chosen = OwnerResult.GOOD
+
     has_good = any(answer.good for answer in form.contents)
     has_failed = any(answer.failed for answer in form.contents)
 

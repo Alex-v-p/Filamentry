@@ -64,7 +64,7 @@ def _draft(session: Session, request: LogAttemptRequest) -> Attempt:
     has_name = visible_text(new.name) or new.plate_id or new.revision_id
 
     # The form shows its lines before anything is filled in.
-    return attempts.log(session, OWNER, new if has_name else replace(new, name="-")).attempt
+    return attempts.log(session, OWNER, new if has_name else replace(new, name="-"))
 
 
 @router.post("/attempts/draft-form", response_model=ResultFormFacts)

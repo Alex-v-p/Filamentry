@@ -260,6 +260,8 @@ def suggestion(session: Session, attempt: Attempt) -> list[SuggestedLine]:
             estimate_stale=line.estimate is not None and line.estimate.state is EstimateState.OLD,
         )
         for line in draft_lines(session, attempt)
+        # "Unknown spool" alone suggests nothing.
+        if line.stock is not None or line.estimate is not None
     ]
 
 

@@ -193,7 +193,8 @@ class UsageLineView(BaseModel):
 class SuggestedLineView(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    channel: int
+    # None: nobody knows which slot.
+    channel: int | None
     spool_id: UUID | None
     estimate_g: Grams | None
     suggested_g: Grams | None
