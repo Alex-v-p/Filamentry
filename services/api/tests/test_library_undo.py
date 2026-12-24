@@ -1,6 +1,6 @@
 """Undo puts back exactly what was there, for every kind of entry that offers it."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
@@ -122,6 +122,16 @@ class Shelf:
         # A tag stays in the list, also when undoing takes it off its last model.
         library.create_tag(session, OWNER, "desk")
         library.create_tag(session, OWNER, "small")
+        # Words that a model refused or was only offered: "gone" and "tiny" aren't in the list.
+        for refused in ("spare", "gone"):
+            library.add_tag(session, OWNER, self.comb, refused)
+            library.remove_tag(session, OWNER, self.comb, refused)
+
+        [gone] = [one.id for one in library.list_tags(session).tags if one.name == "gone"]
+        library.delete_tag(session, OWNER, gone)
+        library.suggest_tag(
+            session, TagSuggestion(SuggestionOrigin.RULE, self.box, "tiny", {}, uuid4())
+        )
         self.collections = {one.name: one.id for one in library.list_collections(session)}
         self.tags = {one.name: one.id for one in library.list_tags(session).tags}
         filters = SavedFilters(
@@ -203,6 +213,21 @@ CHANGES: dict[str, Callable[[Shelf], object]] = {
     "doubles merged": lambda s: library.merge_tags(
         s.session, OWNER, s.tags["two halves"], s.tags["cable"]
     ),
+    "tag merged into a refused one": lambda s: library.merge_tags(
+        s.session, OWNER, s.tags["cable"], s.tags["spare"]
+    ),
+    "tag merged into a suggested one": lambda s: library.merge_tags(
+        s.session, OWNER, s.tags["two plates"], s.tags["small"]
+    ),
+    "tag renamed to a refused one": lambda s: library.rename_tag(
+        s.session, OWNER, s.tags["cable"], "gone", version=1
+    ),
+    "tag renamed to a suggested one": lambda s: library.rename_tag(
+        s.session, OWNER, s.tags["two plates"], "tiny", version=1
+    ),
+    "refused tag renamed": lambda s: library.rename_tag(
+        s.session, OWNER, s.tags["spare"], "extra", version=1
+    ),
     "tag deleted": lambda s: library.delete_tag(s.session, OWNER, s.tags["cable"]),
     "other name added": lambda s: library.add_other_name(s.session, OWNER, s.comb, "hark"),
     "other name renamed": lambda s: library.rename_other_name(
@@ -252,6 +277,11 @@ CHANGES: dict[str, Callable[[Shelf], object]] = {
 }
 
 
+def undo(session: Session, event_id: UUID) -> UUID:
+    """As a caller that found nothing against archiving the models."""
+    return library.undo(session, OWNER, event_id, check_archiving=lambda model_ids: None)
+
+
 def newest(session: Session) -> UUID:
     entries, _ = activity.list_events(session, ActivityFilter(), limit=1)
 
@@ -269,18 +299,18 @@ def test_undo_and_put_back(shelf: Shelf, name: str) -> None:
     after = state(session)
     assert after != before
 
-    undone_id = library.undo(session, OWNER, entry_id)
+    undone_id = undo(session, entry_id)
     assert state(session) == before
 
-    library.undo(session, OWNER, undone_id)
+    undo(session, undone_id)
     assert state(session) == after
 
     # Pressing twice makes one undo; the first entry can be undone again after putting it back.
     with pytest.raises(ConflictError) as second:
-        library.undo(session, OWNER, undone_id)
+        undo(session, undone_id)
 
     assert second.value.code == "already_undone"
-    library.undo(session, OWNER, entry_id)
+    undo(session, entry_id)
     assert state(session) == before
 
 
@@ -344,6 +374,28 @@ def test_an_undo_that_came_too_late_is_refused(shelf: Shelf) -> None:
     )
 
 
+def test_an_undo_that_archives_needs_a_check(shelf: Shelf) -> None:
+    session = shelf.session
+    library.bulk_archive(session, OWNER, both(shelf), True)
+    put_back = library.bulk_archive(session, OWNER, both(shelf), False).event_id
+    assert put_back is not None
+    asked: list[UUID] = []
+
+    def is_printing(model_ids: Sequence[UUID]) -> None:
+        asked.extend(model_ids)
+        raise ConflictError("It's printing now.", code="printing")
+
+    with pytest.raises(ConflictError) as unchecked:
+        library.undo(session, OWNER, put_back)
+
+    with pytest.raises(ConflictError) as refused:
+        library.undo(session, OWNER, put_back, check_archiving=is_printing)
+
+    assert (unchecked.value.code, refused.value.code) == ("archiving_not_checked", "printing")
+    assert set(asked) == set(both(shelf))
+    assert library.library_counts(session).archived == 0
+
+
 def test_a_collection_can_be_taken_back_until_a_model_is_in_it(shelf: Shelf) -> None:
     session = shelf.session
     made = library.create_collection(session, OWNER, "Attic")
@@ -377,6 +429,17 @@ def test_a_merge_can_be_undone_while_the_other_collection_exists(shelf: Shelf) -
         library.undo(session, OWNER, merged.event_id)
 
     assert refusal.value.code == "cannot_be_undone"
+
+
+def test_a_collection_that_a_new_model_joined_cannot_be_taken_back(shelf: Shelf) -> None:
+    session = shelf.session
+    made = library.create_collection(session, OWNER, "Attic")
+    library.create_model(session, OWNER, NewModel("Lamp", collections=("Attic",)))
+    assert made.event_id is not None
+
+    entry = activity.get_event(session, made.event_id)
+
+    assert entry.undo.availability is UndoAvailability.IMPOSSIBLE
 
 
 def test_a_name_that_was_used_again_stands_in_the_way(shelf: Shelf) -> None:

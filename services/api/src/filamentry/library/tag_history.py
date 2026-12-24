@@ -121,7 +121,10 @@ def log_tag(
         changes=changes,
         facts=facts,
         changed_values=[tag_value(model.id, tag.label)],
-        ends_undo={tag_unused(tag.label): CHANGED_SINCE},
+        # A suggested or removed tag is no use of its name.
+        ends_undo=(
+            {tag_unused(tag.label): CHANGED_SINCE} if tag.state in VISIBLE_TAG_STATES else None
+        ),
         can_undo=before is not None,
         outcome=outcome,
         ai=(

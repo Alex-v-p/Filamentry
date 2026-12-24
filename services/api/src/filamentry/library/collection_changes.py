@@ -15,7 +15,13 @@ from filamentry.library import history_names_text
 from filamentry.library.contracts import CollectionInfo, SavedChange
 from filamentry.library.memberships import join, mark_used
 from filamentry.library.models import Collection, CollectionMember, Model
-from filamentry.library.records import collection_item, lock_models, log, model_item
+from filamentry.library.records import (
+    check_all_locked,
+    collection_item,
+    lock_models,
+    log,
+    model_item,
+)
 from filamentry.library.saved_searches import replace_in_searches, searches_with
 from filamentry.library.text import clean_label, fold
 from filamentry.library.traits import NAME_ORDER
@@ -123,6 +129,7 @@ def merge_collections(
     models = _lock_members(session, [collection_id])
     # Both in one order, so that two merges can't wait for each other.
     locked = {one: _get(session, one, lock=True) for one in sorted((collection_id, into_id))}
+    _check_members_locked(session, collection_id, models)
     collection, into = locked[collection_id], locked[into_id]
     search_ids = searches_with(session, collection_id)
     before = rows_of(
@@ -162,7 +169,10 @@ def merge_collections(
             *[saved_search_value(search_id) for search_id in search_ids],
         ],
         undo_also_needs=[is_there(into_id)],
-        ends_undo={is_there(collection_id): CHANGED_SINCE},
+        ends_undo={
+            is_there(collection_id): CHANGED_SINCE,
+            **({collection_unused(into_id): CHANGED_SINCE} if models else {}),
+        },
     )
 
     return SavedChange(into_id, event_id, len(models))
@@ -172,6 +182,7 @@ def delete_collection(session: Session, actor: Actor, collection_id: UUID) -> Sa
     """The models stay. A saved search that uses it says that the filter is gone."""
     models = _lock_members(session, [collection_id])
     collection = _get(session, collection_id, lock=True)
+    _check_members_locked(session, collection_id, models)
     before = rows_of(
         session,
         [model.id for model in models],
@@ -228,6 +239,13 @@ def _lock_members(session: Session, collection_ids: Sequence[UUID]) -> list[Mode
     )
 
     return list(lock_models(session, session.scalars(members)).values())
+
+
+def _check_members_locked(session: Session, collection_id: UUID, models: Sequence[Model]) -> None:
+    members = session.scalars(
+        select(CollectionMember.model_id).where(CollectionMember.collection_id == collection_id)
+    )
+    check_all_locked({model.id: model for model in models}, members)
 
 
 def _check_name_is_free(session: Session, name: str, own_id: UUID | None) -> None:

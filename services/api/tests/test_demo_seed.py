@@ -222,6 +222,32 @@ def test_a_library_with_own_models_is_refused_and_stays_as_it_is(session: Sessio
 
 
 @pytest.mark.postgres
+def test_the_demo_comes_back_beside_the_sample_spools_that_stayed(demo: Session) -> None:
+    stock = spools.list_stock(demo)
+    spools.retire_spool(demo, OWNER, stock[0].spool_id)
+
+    for model_id in library.ranked_models(demo, LibraryQuery(include_archived=True)).model_ids:
+        library.set_archived(demo, OWNER, model_id, True)
+        library.delete_model(demo, OWNER, model_id)
+
+    assert load_demo(demo) is Loaded.LOADED
+    assert library.library_counts(demo).all_models == 13
+    assert spools.list_stock(demo) == stock[1:]
+
+
+@pytest.mark.postgres
+def test_an_own_spool_with_a_sample_name_is_told(session: Session) -> None:
+    own_id = spools.add_spool(session, OWNER, NewSpool(SpoolDescription("black a", "PETG")))
+
+    with pytest.raises(ConflictError) as refusal:
+        load_demo(session)
+
+    assert refusal.value.code == "label_in_use"
+    assert "Rename yours" in refusal.value.detail
+    assert [one.spool_id for one in spools.list_stock(session)] == [own_id]
+
+
+@pytest.mark.postgres
 def test_every_entry_is_a_sample_from_the_time_of_the_recording(demo: Session) -> None:
     entries, _ = activity.list_events(demo, ActivityFilter(), limit=500)
 

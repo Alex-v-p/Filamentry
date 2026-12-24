@@ -1,9 +1,12 @@
 """Undoing an entry of the library, and putting it back (D9, "Undo")."""
 
+from collections.abc import Callable, Sequence
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import (
@@ -19,10 +22,20 @@ from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError
 from filamentry.library import history_text
-from filamentry.library.indexing import reindex, reindex_tags
-from filamentry.library.models import Model
+from filamentry.library.indexing import VISIBLE_TAG_STATES, reindex, reindex_tags
+from filamentry.library.models import Model, Tag, TagName
+from filamentry.library.naming import keep_tag_name
 from filamentry.library.records import lock_models
-from filamentry.library.undo_rows import RowChange, is_as_left, keep, kept, model_ids_of, put_back
+from filamentry.library.undo_rows import (
+    RowChange,
+    is_as_left,
+    keep,
+    kept,
+    lock_named,
+    model_ids_of,
+    models_to_archive,
+    put_back,
+)
 
 # These say nothing that a search looks for, so the index stays as it is.
 _NOT_SEARCHED = {"member", "collection", "tag_name", "saved_search"}
@@ -32,16 +45,30 @@ _ABOUT_TAGS = {"tag", "tag_proposal"}
 _FIRST_ACTION = "first_action"
 
 
-def undo(session: Session, actor: Actor, event_id: UUID) -> UUID:
+# Raises when one of these models, which are locked, may not be archived now.
+type ArchiveCheck = Callable[[Sequence[UUID]], None]
+
+
+def undo(
+    session: Session,
+    actor: Actor,
+    event_id: UUID,
+    *,
+    check_archiving: ArchiveCheck | None = None,
+) -> UUID:
     """Puts back exactly what the entry changed, and returns the entry about that.
 
     Undoing that one puts it back again. Refused when a value was changed since, also when no
     entry says so. A model that was deleted for good meanwhile is left out: the others still get
     back what they had.
+
+    Undoing "Put back" archives models again. Whether they may be archived depends on plans and
+    prints, which the library doesn't know: without ``check_archiving`` such an undo is refused.
     """
     # The rows of a deleted model went with it.
     changes = kept(session, event_id)
     models = lock_models(session, model_ids_of(changes))
+    lock_named(session, changes)
     entry = activity.require_undoable(session, event_id)
 
     if not changes:
@@ -50,10 +77,22 @@ def undo(session: Session, actor: Actor, event_id: UUID) -> UUID:
     if not all(is_as_left(session, one) for one in changes):
         raise _refusal(CHANGED_SINCE)
 
+    to_archive = models_to_archive(changes)
+
+    if to_archive:
+        if check_archiving is None:
+            raise ConflictError(
+                "Undoing this would archive a model. Archive it in the library instead.",
+                code="archiving_not_checked",
+            )
+
+        check_archiving(to_archive)
+
     try:
         with session.begin_nested():
             put_back(session, changes)
-    except IntegrityError as error:
+            _keep_tags_in_list(session, changes)
+    except (IntegrityError, StaleDataError) as error:
         # Something new has the name, or refers to what would go.
         raise _refusal(CHANGED_SINCE) from error
 
@@ -86,6 +125,42 @@ def undo(session: Session, actor: Actor, event_id: UUID) -> UUID:
     _follow(session, changes, models)
 
     return undone_id
+
+
+def _keep_tags_in_list(session: Session, changes: Sequence[RowChange]) -> None:
+    """Every tag on a model is in the owner's list of tags, also after an undo.
+
+    An undo that takes a name out of the list is refused while a model still uses it. One that
+    gives a model its tag back also gives the list its name back, when that was deleted since.
+    """
+    names_taken = [
+        one.after["key"]
+        for one in changes
+        if one.row.table == "tag_name" and one.after and "key" in one.after
+    ]
+    still_used = session.scalar(
+        select(Tag.id)
+        .where(
+            Tag.key.in_(names_taken),
+            Tag.state.in_(VISIBLE_TAG_STATES),
+            ~select(TagName.id).where(TagName.key == Tag.key).exists(),
+        )
+        .limit(1)
+    )
+
+    if still_used is not None:
+        raise _refusal(CHANGED_SINCE)
+
+    tag_ids = [UUID(one.row.key[0]) for one in changes if one.row.table == "tag"]
+    labels = session.scalars(
+        select(Tag.label)
+        .where(Tag.id.in_(tag_ids), Tag.state.in_(VISIBLE_TAG_STATES))
+        .distinct()
+        .order_by(Tag.label)
+    ).all()
+
+    for label in labels:
+        keep_tag_name(session, label)
 
 
 def _refusal(reason: str) -> ConflictError:

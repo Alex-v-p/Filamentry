@@ -90,7 +90,10 @@ def bulk_favourites(session: SessionDep, body: BulkFavourites, key: IdempotencyK
 
 @router.post("/undo/{event_id}")
 def undo(session: SessionDep, event_id: UUID, key: IdempotencyKey) -> Done:
-    """Undoes one entry of the library, or an undo. The answer has the new entry, to put it back."""
+    """Undoes one entry of the library, or an undo. The answer has the new entry, to put it back.
+
+    One that would archive a model is refused here: the library can't see plans and prints.
+    """
     return run_once(
         session,
         scope=f"library.undo:{event_id}",

@@ -34,6 +34,7 @@ from filamentry.library.records import (
     with_own_words,
 )
 from filamentry.library.sources import save_link
+from filamentry.library.tag_history import visible_labels
 from filamentry.library.tags import apply_tags
 from filamentry.library.text import clean_label, fold, text_or_none
 from filamentry.library.undo_rows import MODEL_ROWS, rows_of, set_quietly
@@ -41,6 +42,7 @@ from filamentry.library.undo_values import (
     collection_unused,
     collection_value,
     model_value,
+    tag_unused,
 )
 
 
@@ -205,6 +207,11 @@ def _record_added(
             "tags": list(tags),
             "collections": [collection.name for collection in collections],
             "url": url,
+        },
+        # A tag or collection that was made before can't be taken back while this model has it.
+        ends_undo={
+            **{tag_unused(tag): CHANGED_SINCE for tag in visible_labels(session, model.id)},
+            **{collection_unused(collection.id): CHANGED_SINCE for collection in collections},
         },
         can_undo=False,
     )

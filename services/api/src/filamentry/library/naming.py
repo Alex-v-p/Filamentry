@@ -16,18 +16,23 @@ def keep_tag_name(session: Session, label: str) -> TagName:
     It stays locked, so that the tag isn't renamed or deleted while a model gets it.
     """
     label = clean_label(label, "A tag")
-    now = utc_now()
-    session.execute(
-        insert(TagName)
-        .values(
-            id=new_id(), key=fold(label), label=label, version=1, created_at=now, updated_at=now
-        )
-        .on_conflict_do_nothing(index_elements=[TagName.key])
-    )
 
-    return session.scalars(
-        select(TagName)
-        .where(TagName.key == fold(label))
-        .with_for_update(read=True)
-        .execution_options(populate_existing=True)
-    ).one()
+    while True:
+        now = utc_now()
+        session.execute(
+            insert(TagName)
+            .values(
+                id=new_id(), key=fold(label), label=label, version=1, created_at=now, updated_at=now
+            )
+            .on_conflict_do_nothing(index_elements=[TagName.key])
+        )
+        name = session.scalar(
+            select(TagName)
+            .where(TagName.key == fold(label))
+            .with_for_update(read=True)
+            .execution_options(populate_existing=True)
+        )
+
+        # None: it was renamed or deleted while we waited for the lock, so the name is free now.
+        if name is not None:
+            return name

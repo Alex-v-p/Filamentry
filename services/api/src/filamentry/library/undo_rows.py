@@ -74,6 +74,9 @@ TABLES: Mapping[str, _Table] = {
     "fit_record": _Table(FitRecord, Part.__table__.c.model_id),
 }
 
+# These have a lock of their own; the rows of a model are covered by the lock on the model.
+_LOCKED_BY_THEMSELVES = ("collection", "tag_name", "saved_search")
+
 # What a change of several models can touch, so that it doesn't read everything about all of them.
 TAG_ROWS = ("tag", "tag_proposal")
 COLLECTION_ROWS = ("member",)
@@ -233,6 +236,34 @@ def set_quietly(session: Session, model_id: UUID, **values: object) -> None:
 # --- Putting them back --------------------------------------------------------------------------
 
 
+def lock_named(session: Session, changes: Iterable[RowChange]) -> None:
+    """Locks the collections, tags and saved searches in it, in the order that a merge uses.
+
+    The caller locked the models first.
+    """
+    keys = [one.row for one in changes]
+
+    for table in _LOCKED_BY_THEMSELVES:
+        ids = [UUID(row.key[0]) for row in keys if row.table == table]
+
+        if not ids:
+            continue
+
+        own_id = TABLES[table].row.__table__.c.id
+        session.execute(
+            select(own_id).where(own_id.in_(ids)).order_by(own_id).with_for_update()
+        ).all()
+
+
+def models_to_archive(changes: Iterable[RowChange]) -> list[UUID]:
+    """The models that putting these rows back would archive."""
+    return [
+        UUID(one.row.key[0])
+        for one in changes
+        if one.row.table == "model" and one.before and one.before.get("archived_at") is not None
+    ]
+
+
 def is_as_left(session: Session, change: RowChange) -> bool:
     """Whether the row still is what the change made of it."""
     row = _load(session, change.row)
@@ -278,9 +309,20 @@ def put_back(session: Session, changes: Sequence[RowChange]) -> None:
 
 
 def _make_room(session: Session, changes: Sequence[RowChange]) -> None:
-    """Revisions may swap parts, names and the mark "in use", which are unique at every moment."""
+    """Frees values that are unique at every moment, before other rows get them back.
+
+    Revisions may swap parts, names and the mark "in use". A merged or renamed tag has the key of
+    the refused or suggested one that it replaced on the model.
+    """
     for one in changes:
-        if one.row.table != "revision" or one.before is None or one.after is None:
+        if one.before is None or one.after is None:
+            continue
+
+        if one.row.table == "tag" and "key" in one.before:
+            tag = session.get_one(Tag, UUID(one.row.key[0]))
+            tag.key = f"undo {tag.id}"
+
+        if one.row.table != "revision":
             continue
 
         revision = session.get_one(Revision, UUID(one.row.key[0]))

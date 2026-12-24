@@ -5,6 +5,7 @@ running print: the plan needs the planner, and "Two-tone label" comes from the r
 """
 
 from collections.abc import Mapping
+from contextlib import suppress
 from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
@@ -47,7 +48,12 @@ from filamentry.library.contracts import (
 )
 from filamentry.library.saved_filters import SavedFilters, SavedSort
 from filamentry.spools import service as spools
-from filamentry.spools.administration import NewReading, NewSpool, SpoolDescription
+from filamentry.spools.administration import (
+    NewReading,
+    NewSpool,
+    SpoolDescription,
+    SpoolFilter,
+)
 from filamentry.spools.contracts import DemoSpool
 
 SAMPLE_AI = Actor(ActorType.AI, "sample AI")
@@ -77,14 +83,21 @@ def load_demo(session: Session) -> Loaded:
     if present:
         return Loaded.ALREADY_THERE
 
-    for spool in SPOOLS:
+    for spool in _missing_spools(session):
         _add_spool(session, spool)
 
     # The oldest first, so that the history and the IDs are in the order in which it happened.
     for model in sorted((*MODELS, *ARCHIVED), key=lambda one: one.added):
         _add_model(session, model)
 
-    with library.recorded_as_demo(at("2026-01-13 21:00")):
+    _add_saved_search(session)
+
+    return Loaded.LOADED
+
+
+def _add_saved_search(session: Session) -> None:
+    # Refused when the name is there: his own, or that of an earlier time, which stays as it is.
+    with library.recorded_as_demo(at("2026-01-13 21:00")), suppress(ConflictError):
         library.create_saved_search(
             session,
             OWNER,
@@ -97,10 +110,37 @@ def load_demo(session: Session) -> Loaded:
             ),
         )
 
-    return Loaded.LOADED
-
 
 # --- Spools -------------------------------------------------------------------------------------
+
+
+def _missing_spools(session: Session) -> list[DemoSpoolData]:
+    """The sample spools that aren't there. They stay when the sample models are deleted.
+
+    Refused when a spool of the owner has the name of a missing one: two in use can't share it.
+    """
+    everything = SpoolFilter(include_retired=True)
+    _, total = spools.find_spools(session, everything, limit=0, offset=0)
+    found, _ = spools.find_spools(session, everything, limit=total, offset=0)
+    stock = [spool.stock for spool in found]
+
+    # By both, because the owner can rename a sample spool and its code can be another one.
+    codes = {one.code for one in stock if one.simulated}
+    labels = {one.label for one in stock if one.simulated}
+    missing = [one for one in SPOOLS if one.code not in codes and one.label not in labels]
+    own_labels = {
+        one.label.lower(): one.label for one in stock if not one.simulated and not one.retired
+    }
+
+    for spool in missing:
+        if spool.label.lower() in own_labels:
+            raise ConflictError(
+                f"You have a spool called {own_labels[spool.label.lower()]}, and the demo has one"
+                " with that name too. Rename yours, then load the demo again.",
+                code="label_in_use",
+            )
+
+    return missing
 
 
 def _add_spool(session: Session, data: DemoSpoolData) -> None:

@@ -29,7 +29,7 @@ from filamentry.activity.contracts import (
 )
 from filamentry.activity.sentences import SENTENCE_LIMIT, write
 from filamentry.core.clock import utc_now
-from filamentry.core.errors import NotFoundError
+from filamentry.core.errors import ChangedElsewhereError, NotFoundError
 from filamentry.library.history_text import Words
 from filamentry.library.models import (
     Collection,
@@ -261,6 +261,16 @@ def lock_models(session: Session, model_ids: Iterable[UUID]) -> dict[UUID, Model
     )
 
     return {model.id: model for model in models}
+
+
+def check_all_locked(models: Mapping[UUID, Model], wanted: Iterable[UUID]) -> None:
+    """Refuses when a model joined a tag or collection after ``models`` were locked.
+
+    Models are locked before the tag or collection itself, so call this with the models it has
+    once that one is locked too. Locking the new one now could deadlock; a second try works.
+    """
+    if any(model_id not in models for model_id in wanted):
+        raise ChangedElsewhereError()
 
 
 def get_part(session: Session, part_id: UUID) -> Part:

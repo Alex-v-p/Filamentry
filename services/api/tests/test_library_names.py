@@ -146,16 +146,37 @@ def test_merging_tags_makes_one_of_doubles_and_reaches_archived_models(session: 
 
 
 def test_a_suggestion_that_was_refused_stays_refused_after_a_rename(session: Session) -> None:
+    add(session, "Clip", "cable")
     comb = add(session, "Comb")
     proposal = TagSuggestion(SuggestionOrigin.SAMPLE_AI, comb, "cable", {}, uuid4())
     library.suggest_tag(session, proposal)
-    library.decide_tag(session, OWNER, proposal.proposal_id, accept=True)
-    library.rename_tag(session, OWNER, tag_named(session, "cable").id, "cord", version=1)
+    library.decide_tag(session, OWNER, proposal.proposal_id, accept=False)
+
+    renamed = library.rename_tag(session, OWNER, tag_named(session, "cable").id, "cord", version=1)
 
     again = TagSuggestion(SuggestionOrigin.SAMPLE_AI, comb, "cord", {}, uuid4())
-
+    # Only the model that has the tag was changed.
+    assert renamed.models == 1
     assert not library.suggest_tag(session, again)
-    assert library.decided_suggestions(session, [proposal.proposal_id])
+    decided = library.decided_suggestions(session, [proposal.proposal_id])
+    assert decided[proposal.proposal_id].outcome is library.SuggestionOutcome.REJECTED
+
+
+def test_a_refused_tag_stays_refused_after_a_merge(session: Session) -> None:
+    add(session, "Clip", "cable", "cord")
+    comb, hook = add(session, "Comb", "cable"), add(session, "Hook", "cable", "cord")
+    library.remove_tag(session, OWNER, comb, "cable")
+    library.remove_tag(session, OWNER, hook, "cable")
+
+    merged = library.merge_tags(
+        session, OWNER, tag_named(session, "cable").id, tag_named(session, "cord").id
+    )
+
+    assert merged.models == 1
+    again = TagSuggestion(SuggestionOrigin.SAMPLE_AI, comb, "cord", {}, uuid4())
+    assert not library.suggest_tag(session, again)
+    # Its own answer to the other word wins.
+    assert [tag.tag for tag in model_detail(session, hook).tags] == ["cord"]
 
 
 def test_a_model_has_at_most_50_tags(session: Session) -> None:

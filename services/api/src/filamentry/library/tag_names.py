@@ -24,7 +24,13 @@ from filamentry.library.contracts import (
 )
 from filamentry.library.indexing import VISIBLE_TAG_STATES, reindex_tags
 from filamentry.library.models import Model, Tag, TagName, TagProposal
-from filamentry.library.records import lock_models, log, model_item, tag_item
+from filamentry.library.records import (
+    check_all_locked,
+    lock_models,
+    log,
+    model_item,
+    tag_item,
+)
 from filamentry.library.saved_searches import replace_in_searches, searches_with
 from filamentry.library.text import clean_label, fold
 from filamentry.library.traits import NAME_ORDER
@@ -36,6 +42,9 @@ from filamentry.library.undo_values import (
     tag_unused,
     tag_value,
 )
+
+# The states in which the owner decided about the tag. A suggestion has no name in the list yet.
+_DECIDED_STATES = (*VISIBLE_TAG_STATES, TagState.REJECTED)
 
 
 def list_tags(session: Session) -> TagOverview:
@@ -129,19 +138,20 @@ def rename_tag(
 ) -> SavedChange:
     """On every model, archived ones too. A name in use is refused; the page offers to merge."""
     name = clean_label(name, "A tag")
-    models = _lock_tagged(session, tag_id)
+    locked = _lock_decided(session, tag_id)
     tag = _get(session, tag_id, lock=True)
+    models = _with_tag(session, locked, tag.key)
     tag.check_version(version)
 
     if tag.label == name:
         return SavedChange(tag_id)
 
     _check_name_is_free(session, name, tag_id)
-    before = rows_of(session, models, tables=TAG_ROWS, tag_names=[tag_id])
+    before = rows_of(session, locked, tables=TAG_ROWS, tag_names=[tag_id])
     old_key, old_name = tag.key, tag.label
     tag.label = name
     tag.key = fold(name)
-    _give_other_tag(session, models, old_key, tag)
+    _give_other_tag(session, locked, old_key, tag)
     item = tag_item(tag)
     words = history_names_text.named_renamed(item, old_name)
     event_id = log(
@@ -156,8 +166,10 @@ def rename_tag(
         changes={"name": change(old_name, name)},
         changed_values=[
             tag_itself(tag_id),
-            *_values(models, old_name, name),
+            *_values(locked, old_name, name),
         ],
+        # A model that got either name since would be left with a tag that isn't in the list.
+        undo_also_needs=[tag_unused(old_name), tag_unused(name)],
     )
 
     return SavedChange(tag_id, event_id, len(models))
@@ -168,17 +180,18 @@ def merge_tags(session: Session, actor: Actor, tag_id: UUID, into_id: UUID) -> S
     if tag_id == into_id:
         raise ConflictError("Pick another tag to merge into.", code="same_name")
 
-    models = _lock_tagged(session, tag_id)
+    locked = _lock_decided(session, tag_id)
     # Both in one order, so that two merges can't wait for each other.
-    locked = {one: _get(session, one, lock=True) for one in sorted((tag_id, into_id))}
-    tag, into = locked[tag_id], locked[into_id]
+    both = {one: _get(session, one, lock=True) for one in sorted((tag_id, into_id))}
+    tag, into = both[tag_id], both[into_id]
+    models = _with_tag(session, locked, tag.key)
     search_ids = searches_with(session, tag_id)
     before = rows_of(
-        session, models, tables=TAG_ROWS, tag_names=[tag_id], saved_searches=search_ids
+        session, locked, tables=TAG_ROWS, tag_names=[tag_id], saved_searches=search_ids
     )
     item, into_item = tag_item(tag), tag_item(into)
     session.delete(tag)
-    _give_other_tag(session, models, tag.key, into)
+    _give_other_tag(session, locked, tag.key, into)
     replace_in_searches(session, search_ids, tag_id, into_id, into.label)
     words = history_names_text.named_merged(item, into_item, len(models))
     event_id = log(
@@ -193,7 +206,7 @@ def merge_tags(session: Session, actor: Actor, tag_id: UUID, into_id: UUID) -> S
         items=[item, into_item],
         changed_values=[
             tag_itself(tag_id),
-            *_values(models, tag.label, into.label),
+            *_values(locked, tag.label, into.label),
             *[saved_search_value(search_id) for search_id in search_ids],
         ],
         undo_also_needs=[is_there(into_id)],
@@ -205,12 +218,13 @@ def merge_tags(session: Session, actor: Actor, tag_id: UUID, into_id: UUID) -> S
 
 def delete_tag(session: Session, actor: Actor, tag_id: UUID) -> SavedChange:
     """Takes it off every model, as if the owner removed it there: AI doesn't add it again."""
-    models = _lock_tagged(session, tag_id)
+    locked = _lock_decided(session, tag_id)
     tag = _get(session, tag_id, lock=True)
+    models = _with_tag(session, locked, tag.key)
     before = rows_of(session, models, tables=TAG_ROWS, tag_names=[tag_id])
     item = tag_item(tag)
 
-    for one in _on_models(session, models, tag.key):
+    for one in _on_models(session, models, tag.key, VISIBLE_TAG_STATES):
         one.state = TagState.REJECTED
         one.applied_by = None
         one.owner_changed_at = utc_now()
@@ -249,29 +263,50 @@ def _get(session: Session, tag_id: UUID, *, lock: bool = False) -> TagName:
     return tag
 
 
-def _lock_tagged(session: Session, tag_id: UUID) -> dict[UUID, Model]:
-    """The models that have the tag, also archived ones, locked before the tag itself."""
-    tagged = (
+def _lock_decided(session: Session, tag_id: UUID) -> dict[UUID, Model]:
+    """The models that have the tag or refused it, also archived ones, locked before the tag."""
+    decided = (
         select(Tag.model_id)
         .join(TagName, TagName.key == Tag.key)
-        .where(TagName.id == tag_id, Tag.state.in_(VISIBLE_TAG_STATES))
+        .where(TagName.id == tag_id, Tag.state.in_(_DECIDED_STATES))
     )
 
-    return lock_models(session, session.scalars(tagged))
+    return lock_models(session, session.scalars(decided))
 
 
-def _on_models(session: Session, models: dict[UUID, Model], key: str) -> Sequence[Tag]:
+def _with_tag(session: Session, locked: dict[UUID, Model], key: str) -> dict[UUID, Model]:
+    """Those of the locked models that have the tag: only these count as changed.
+
+    Call it when the tag is locked too. Refused when another model got or refused it meanwhile.
+    """
+    decided = session.execute(
+        select(Tag.model_id, Tag.state).where(Tag.key == key, Tag.state.in_(_DECIDED_STATES))
+    )
+    states = {row.model_id: row.state for row in decided}
+    check_all_locked(locked, states)
+
+    return {
+        model_id: model
+        for model_id, model in locked.items()
+        if states.get(model_id) in VISIBLE_TAG_STATES
+    }
+
+
+def _on_models(
+    session: Session, models: dict[UUID, Model], key: str, states: Sequence[TagState]
+) -> Sequence[Tag]:
     return session.scalars(
-        select(Tag).where(
-            Tag.model_id.in_(models), Tag.key == key, Tag.state.in_(VISIBLE_TAG_STATES)
-        )
+        select(Tag).where(Tag.model_id.in_(models), Tag.key == key, Tag.state.in_(states))
     ).all()
 
 
 def _give_other_tag(
     session: Session, models: dict[UUID, Model], old_key: str, new: TagName
 ) -> None:
-    """Turns the tag with ``old_key`` into ``new`` on each of these models."""
+    """Turns the tag with ``old_key`` into ``new`` on each of these models.
+
+    A model that refused the old word refuses the new one, unless it has its own answer to that.
+    """
     now = utc_now()
     new_key, new_label = new.key, new.label
     present = {
@@ -279,9 +314,16 @@ def _give_other_tag(
         for tag in session.scalars(select(Tag).where(Tag.model_id.in_(models), Tag.key == new_key))
         if new_key != old_key
     }
+    changed = set()
 
-    for tag in _on_models(session, models, old_key):
+    for tag in _on_models(session, models, old_key, _DECIDED_STATES):
         other = present.get(tag.model_id)
+        is_refused = tag.state == TagState.REJECTED
+
+        if is_refused and other is not None:
+            continue
+
+        changed.add(tag.model_id)
 
         if other is not None and other.state in VISIBLE_TAG_STATES:
             # It has both: the doubles become one.
@@ -295,12 +337,14 @@ def _give_other_tag(
 
         tag.key = new_key
         tag.label = new_label
-        tag.owner_changed_at = now
+
+        if not is_refused:
+            tag.owner_changed_at = now
 
     # What was decided about the old word was about this tag.
     session.execute(
         update(TagProposal)
-        .where(TagProposal.model_id.in_(models), TagProposal.key == old_key)
+        .where(TagProposal.model_id.in_(changed), TagProposal.key == old_key)
         .values(key=new_key)
         .execution_options(synchronize_session="fetch")
     )
