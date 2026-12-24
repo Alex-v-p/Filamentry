@@ -5,9 +5,11 @@
  */
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, Signal, computed, inject, signal } from '@angular/core';
+import { timeout } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { SessionCache } from '../../../core/data/session-cache';
+import { Connection } from '../../../core/shell/connection';
 import { DeviceCopy } from './device-copy';
 import type { ModelFacts } from './library-types';
 
@@ -21,11 +23,18 @@ const IDS_PER_REQUEST = 100;
 
 const LOADING: FactsState = { state: 'loading' };
 
+const FAILED: FactsState = { state: 'failed' };
+
+/** After this long a part counts as not loaded (D0, "Loading"). */
+export const FACTS_ANSWER_WITHIN_MS = 30_000;
+
 @Injectable({ providedIn: 'root' })
 export class LibraryFacts {
   private readonly api = inject(ApiClient);
 
   private readonly document = inject(DOCUMENT);
+
+  private readonly connection = inject(Connection);
 
   private readonly deviceCopy = inject(DeviceCopy);
 
@@ -59,7 +68,12 @@ export class LibraryFacts {
   }
 
   of(modelId: Signal<string>): Signal<FactsState> {
-    return computed(() => this.states().get(modelId()) ?? LOADING);
+    return computed(() => {
+      // Without a connection nothing is on its way, so what never arrived is unknown.
+      const missing = this.connection.isOffline() ? FAILED : LOADING;
+
+      return this.states().get(modelId()) ?? missing;
+    });
   }
 
   /** Call the result when the tile is gone. */
@@ -104,7 +118,9 @@ export class LibraryFacts {
   private loadBatch(ids: string[]): void {
     const generation = this.generation;
 
-    this.api.get('/api/v1/catalogue/facts', { query: { model_ids: ids } }).subscribe({
+    const request = this.api.get('/api/v1/catalogue/facts', { query: { model_ids: ids } });
+
+    request.pipe(timeout(FACTS_ANSWER_WITHIN_MS)).subscribe({
       next: (answers) => {
         if (generation === this.generation) {
           this.store(answers.map((facts) => [facts.model_id, { state: 'ready', facts }]));

@@ -7,6 +7,7 @@ import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 import { SessionCache } from '../../../core/data/session-cache';
+import { Connection } from '../../../core/shell/connection';
 import { DEVICE_STORAGE, StoredLibrary } from './device-storage';
 import type { KeptFacts } from './kept-facts';
 import type { CatalogueContents, ModelSummary } from './library-types';
@@ -22,6 +23,8 @@ export class DeviceCopy {
   private readonly storage = inject(DEVICE_STORAGE);
 
   private readonly http = inject(HttpClient);
+
+  private readonly connection = inject(Connection);
 
   private readonly current = signal<StoredLibrary | null>(null);
 
@@ -149,6 +152,7 @@ export class DeviceCopy {
   forget(): Promise<void> {
     this.generation++;
     this.current.set(null);
+    this.connection.keptFrom(null);
     this.work = this.work.then(() => this.storage.clear());
 
     return this.work;
@@ -160,6 +164,7 @@ export class DeviceCopy {
 
     if (generation === this.generation && stored) {
       this.current.set(stored);
+      this.connection.keptFrom(stored.savedAt);
     }
   }
 

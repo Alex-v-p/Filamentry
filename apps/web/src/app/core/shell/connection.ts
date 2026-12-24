@@ -37,6 +37,9 @@ export class Connection {
 
   private readonly loaded = signal<number | null>(null);
 
+  /** When the data kept on this device arrived, for a page that was opened without the server. */
+  private readonly kept = signal<number | null>(null);
+
   private readonly restoreCount = signal(0);
 
   /** For `PendingSaves`, which uses HTTP and so can't be injected up front. */
@@ -59,7 +62,7 @@ export class Connection {
   readonly isOffline = computed(() => this.current() === 'offline');
 
   /** When data last arrived, in milliseconds since 1970. */
-  readonly loadedAt = this.loaded.asReadonly();
+  readonly loadedAt = computed(() => this.loaded() ?? this.kept());
 
   /** Raised each time the connection comes back, so that pages can refresh in place. */
   readonly restored = this.restoreCount.asReadonly();
@@ -69,6 +72,11 @@ export class Connection {
       clearTimeout(this.backTimer);
       this.probe?.unsubscribe();
     });
+  }
+
+  /** Null when the copy on the device is gone. */
+  keptFrom(savedAt: number | null): void {
+    this.kept.set(savedAt);
   }
 
   answered(isData: boolean): void {

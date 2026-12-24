@@ -23,8 +23,10 @@ function searchedText(model: ModelSummary): string {
     filament.colour_name,
   ]);
   const collections = model.collections.map((collection) => collection.name);
+  // Not in every server's answer yet; search by them as soon as they are there.
+  const { other_names = [] } = model as ModelSummary & { other_names?: readonly string[] };
 
-  return plain([model.name, ...model.tags, ...collections, ...filaments].join(' '));
+  return plain([model.name, ...other_names, ...model.tags, ...collections, ...filaments].join(' '));
 }
 
 /** The longest side decides: up to 50 mm, up to 100 mm, larger. */

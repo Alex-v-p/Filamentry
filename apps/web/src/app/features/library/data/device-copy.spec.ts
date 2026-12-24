@@ -3,6 +3,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
 import { SessionCache } from '../../../core/data/session-cache';
+import { Connection } from '../../../core/shell/connection';
 import { DeviceCopy, MOST_MODELS_KEPT } from './device-copy';
 import { DEVICE_STORAGE } from './device-storage';
 import { memoryStorage, model } from './library-testing';
@@ -32,6 +33,21 @@ describe('DeviceCopy', () => {
 
     expect(memory.stored()?.models.length).toBe(MOST_MODELS_KEPT);
     expect(memory.stored()?.models[0].id).toBe('1000');
+  });
+
+  it('dates the offline banner from what it kept, after the app was opened anew', async () => {
+    const stored = { models: [model()], contents: null, tags: {}, savedAt: 1000 };
+
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: DEVICE_STORAGE, useValue: memoryStorage(stored).storage },
+      ],
+    });
+    TestBed.inject(DeviceCopy);
+
+    await vi.waitFor(() => expect(TestBed.inject(Connection).loadedAt()).toBe(1000));
   });
 
   it('is emptied by signing out, and nothing under way is written back', async () => {

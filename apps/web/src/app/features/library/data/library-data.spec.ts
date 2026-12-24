@@ -32,6 +32,12 @@ describe('catalogueQuery', () => {
 });
 
 describe('searchCopy', () => {
+  it('finds a model by one of its other names', () => {
+    const sleeve = { ...model({ name: 'Split sleeve' }), other_names: ['network cable'] };
+
+    expect(searchCopy([sleeve], question({ q: 'cable' }), {})).toEqual([sleeve]);
+  });
+
   const comb = model({ id: 'comb', name: 'Cable comb', tags: ['Café'], favourite: true });
   const hook = model({
     id: 'hook',
