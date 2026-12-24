@@ -20,6 +20,7 @@ from filamentry.core.signals import SignalState
 from filamentry.demo.data import at
 from filamentry.demo.seed import load_demo
 from filamentry.library.saved_filters import SpoolScope
+from filamentry.printer import service as printer
 from filamentry.printer.contracts import (
     AttemptOrigin,
     AttemptState,
@@ -101,7 +102,7 @@ def start_label(session: Session, printer_id: UUID) -> None:
             usage_lines=[],
         )
     )
-    session.flush()
+    printer.report_open_prints(session)
 
 
 @pytest.fixture
