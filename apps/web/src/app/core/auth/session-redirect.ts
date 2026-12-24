@@ -5,7 +5,7 @@ import { filter } from 'rxjs';
 
 import { requireSignedIn, signInUrl } from './guards';
 import { PageHold } from './page-hold';
-import { SETUP_PATH } from './return-url';
+import { SETUP_PATH, SIGN_IN_PATH } from './return-url';
 import { SessionStore } from './session-store';
 import { SignInAgain } from './sign-in-again';
 
@@ -34,9 +34,15 @@ export function redirectWhenSessionEnds(): void {
       return;
     }
 
-    const target = state === 'signed_out' ? signInUrl(router, router.url) : SETUP_PATH;
+    void router.navigateByUrl(state === 'signed_out' ? signInTarget() : SETUP_PATH);
+  };
 
-    void router.navigateByUrl(target);
+  // After the owner signed out there is no page to come back to, such as the phone's "More".
+  const signInTarget = () => {
+    const ending = store.endedHow();
+    const wasOwnChoice = ending === 'signed_out' || ending === 'signed_out_everywhere';
+
+    return wasOwnChoice ? SIGN_IN_PATH : signInUrl(router, router.url);
   };
 
   effect(() => {
