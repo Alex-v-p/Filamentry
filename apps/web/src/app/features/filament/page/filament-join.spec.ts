@@ -15,6 +15,7 @@ import { cleanUpPage, openPanes, setUpSurfaces } from '../../../shared/ui/surfac
 import { filamentRoutes } from '../filament.routes';
 import { SpoolChanges } from '../forms/spool-changes';
 import { spoolData } from '../spool/test-spool';
+import { amount } from '../text/test-amounts';
 import { preview, result, spoolRef } from '../weigh/weigh-testing';
 import { list, row } from './test-list';
 
@@ -75,7 +76,9 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
         return { leaves: null, prints: [], spools: [] };
       }
 
-      return url.endsWith('/tare/preview') ? { readings: [], net_g: '182' } : null;
+      return url.endsWith('/tare/preview')
+        ? { readings: [], net_g: '182', after: amount({ net_g: '182' }) }
+        : null;
     }
 
     if (method !== 'GET') {

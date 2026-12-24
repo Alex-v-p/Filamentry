@@ -1,9 +1,12 @@
 /** What a new amount means for the plan and the running print (H18.6, H18.8, H18.15). */
 import type { components } from '../../../core/api/generated/api';
-import { roundedGrams } from '../text/amount-text';
+import { onSpoolText, roundedGrams } from '../text/amount-text';
 import { isLess, isPositive } from '../text/compare-grams';
+import { freeText } from '../text/free-text';
 
 export type SpoolPageData = components['schemas']['SpoolPage'];
+
+type Amount = SpoolPageData['amount'];
 
 /** The plates that reserve filament on this spool and still count. */
 function plates(page: SpoolPageData): string[] {
@@ -43,6 +46,11 @@ function butPrinting(page: SpoolPageData): string | null {
     : null;
 }
 
+/** Whether the plan fits can't be said: what is on the spool is only a bound, or not known. */
+function leavesPlanOpen(amount: Amount): boolean {
+  return amount.net_g === null || amount.is_upper_bound || amount.free_unknown_until !== null;
+}
+
 /**
  * "Your plan needs 174 g and still fits." Null without a plan, when it no longer fits, and while
  * a print that was weighed halfway leaves open what is free. `plan` has the figures that count
@@ -51,12 +59,16 @@ function butPrinting(page: SpoolPageData): string | null {
 export function stillFitsSentence(
   page: SpoolPageData,
   newNetG: string | null,
-  plan: SpoolPageData['amount'] = page.amount,
+  plan: Amount = page.amount,
 ): string | null {
   const reserved = plan.reserved_g;
-  const isOpen = plan.free_unknown_until !== null;
 
-  if (isOpen || !isPositive(reserved) || newNetG === null || isLess(newNetG, reserved)) {
+  if (
+    leavesPlanOpen(plan) ||
+    !isPositive(reserved) ||
+    newNetG === null ||
+    isLess(newNetG, reserved)
+  ) {
     return null;
   }
 
@@ -70,6 +82,37 @@ export function stillFitsSentence(
   return but ? `${start}, ${but}` : `${start}.`;
 }
 
+/**
+ * "Still fits, Black C needs 162 g" or "12 g short on Black C", for a spool that gets the grams of
+ * another one. `after` is its amount then. Null without a plan, and when it can't be said.
+ */
+export function planAfterMoveText(page: SpoolPageData, after: Amount): string | null {
+  const label = page.spool.label;
+
+  if (!isPositive(after.reserved_g)) {
+    return null;
+  }
+
+  const free = freeText(after);
+
+  if (free.isShort) {
+    return `${free.text} on ${label}`;
+  }
+
+  if (leavesPlanOpen(after)) {
+    return null;
+  }
+
+  if (after.reserved_misses_waste) {
+    return `${FITS_WITHOUT_WASTE} ${WEIGH_AFTER}`;
+  }
+
+  const start = `Still fits, ${label} needs ${roundedGrams(after.reserved_g, 'reserved')}`;
+  const but = butPrinting(page);
+
+  return but ? `${start}, ${but}` : start;
+}
+
 export interface PlanNote {
   kind: 'ok' | 'info' | 'warn';
 
@@ -78,52 +121,62 @@ export interface PlanNote {
   text: string;
 }
 
-/** What the server says a new empty weight leaves. */
-export type NewEmptyWeight = Pick<
-  components['schemas']['TareCorrectionView'],
-  'net_g' | 'short_g' | 'free_unknown_until'
->;
-
-/** The note under a new empty weight. */
-export function emptyWeightNote(page: SpoolPageData, change: NewEmptyWeight): PlanNote | null {
-  const reserved = page.amount.reserved_g;
-  const { net_g: newNetG, short_g: shortG } = change;
-
-  if (!isPositive(reserved) || newNetG === null) {
+/** The note under a new empty weight. `after` is what the server says that it leaves. */
+export function emptyWeightNote(page: SpoolPageData, after: Amount): PlanNote | null {
+  if (!isPositive(after.reserved_g)) {
     return null;
   }
 
-  const needed = roundedGrams(reserved, 'reserved');
-
-  if (shortG === null || !isPositive(shortG)) {
-    // The print that was weighed halfway leaves open whether the plan fits.
-    if (change.free_unknown_until !== null) {
-      return null;
-    }
-
-    // Never the green note: the plan may need more than its estimates say.
-    if (page.amount.reserved_misses_waste) {
-      return { kind: 'info', title: FITS_WITHOUT_WASTE, text: WEIGH_AFTER };
-    }
-
-    const but = butPrinting(page);
-
-    return {
-      kind: 'ok',
-      title: 'Your plan still fits',
-      text: but ? `It needs ${needed}, ${but}` : `It needs ${needed}.`,
-    };
+  if (freeText(after).isShort) {
+    return shortNote(page, after);
   }
 
-  const left = roundedGrams(newNetG, 'onSpool');
-  const short = roundedGrams(shortG, 'short');
-  const labels = plates(page);
-  const verb = labels.length > 1 ? 'need' : 'needs';
-  const together = labels.length > 1 ? ' together' : '';
+  if (leavesPlanOpen(after)) {
+    return null;
+  }
+
+  // Never the green note: the plan may need more than its estimates say.
+  if (after.reserved_misses_waste) {
+    return { kind: 'info', title: FITS_WITHOUT_WASTE, text: WEIGH_AFTER };
+  }
+
+  const needed = roundedGrams(after.reserved_g, 'reserved');
+  const but = butPrinting(page);
+
+  return {
+    kind: 'ok',
+    title: 'Your plan still fits',
+    text: but ? `It needs ${needed}, ${but}` : `It needs ${needed}.`,
+  };
+}
+
+/** "138 g left, 12 g short for your plan", "At most 18 g left, at least 9 g short for your plan". */
+function shortNote(page: SpoolPageData, after: Amount): PlanNote {
+  const isEmpty = after.certainty === 'probably_empty';
+  const left = isEmpty ? onSpoolText(after) : `${onSpoolText(after)} left`;
+  const short = freeText(after).text.replace('At least', 'at least');
 
   return {
     kind: 'warn',
-    title: `${left} left, ${short} for your plan`,
-    text: labels.length ? `${names(labels)} ${verb} ${needed}${together}.` : '',
+    title: `${left}, ${short} for your plan`,
+    text: neededText(page, after),
   };
+}
+
+/**
+ * "Plate 01 and Rear sleeve need 174 g together." Empty for a bound: a print that already took a
+ * part of its filament is still in the reserved grams, but not in the shortage.
+ */
+function neededText(page: SpoolPageData, after: Amount): string {
+  const labels = plates(page);
+
+  if (labels.length === 0 || leavesPlanOpen(after)) {
+    return '';
+  }
+
+  const needed = roundedGrams(after.reserved_g, 'reserved');
+
+  return labels.length > 1
+    ? `${names(labels)} need ${needed} together.`
+    : `${names(labels)} needs ${needed}.`;
 }

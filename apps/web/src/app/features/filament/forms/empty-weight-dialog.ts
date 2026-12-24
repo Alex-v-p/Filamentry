@@ -244,7 +244,7 @@ export class EmptyWeightDialog {
     const page = this.page.data();
     const change = this.preview.data();
 
-    return page && change ? emptyWeightNote(page, change) : null;
+    return page && change ? emptyWeightNote(page, change.after) : null;
   });
 
   protected readonly buttonText = computed(() => {

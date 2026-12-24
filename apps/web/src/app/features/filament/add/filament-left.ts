@@ -23,6 +23,12 @@ type SimilarEmptyWeight = components['schemas']['SimilarEmptyWeight'];
         <p class="s m">Filament left</p>
 
         <p class="t2" role="status">{{ text() }}</p>
+
+        @if (hasFailed()) {
+          <p class="s m" role="alert">Couldn’t work this out. You can still add the spool.</p>
+
+          <button type="button" class="btn sm mt-2" (click)="weighed.reload()">Try again</button>
+        }
       </div>
     </div>
 
@@ -62,10 +68,13 @@ export class FilamentLeft {
     return isLess(gross, tare) ? undefined : { gross_g: gross, tare_g: tare };
   });
 
-  private readonly weighed = createResource({
+  protected readonly weighed = createResource({
     params: () => this.weights(),
     load: (query) => this.api.get('/api/v1/filament/new-spool/filament-left', { query }),
   });
+
+  /** No answer: the weights themselves are fine, so nothing stops the form. */
+  protected readonly hasFailed = computed(() => this.weighed.problem() !== null);
 
   protected readonly left = computed(() => {
     const { howMuch, rough } = this.values();

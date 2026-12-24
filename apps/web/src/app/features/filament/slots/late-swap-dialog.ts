@@ -13,10 +13,10 @@ import {
   Surfaces,
   injectSurface,
 } from '../../../shared/ui/surface';
+import { planAfterMoveText } from '../forms/plan-words';
 import { SpoolChanges } from '../forms/spool-changes';
 import type { SpoolRef } from '../data/filament-types';
-import { onSpoolText, roundedGrams } from '../text/amount-text';
-import { isPositive } from '../text/compare-grams';
+import { onSpoolText } from '../text/amount-text';
 import type { ConfirmedPrint } from './slot-types';
 
 export interface LateSwapData {
@@ -87,6 +87,12 @@ export class LateSwapDialog {
       }),
   });
 
+  /** Which print is using the spool that gets the grams. */
+  private readonly page = createResource({
+    params: () => this.surface.data.toSpool.id,
+    load: (id) => this.api.get('/api/v1/filament/spools/{spool_id}', { path: { spool_id: id } }),
+  });
+
   protected readonly amounts = computed(() =>
     (this.preview.data()?.spools ?? []).map(
       ({ spool, before, after }) =>
@@ -99,23 +105,9 @@ export class LateSwapDialog {
     const { toSpool } = this.surface.data;
     const after = this.preview.data()?.spools.find((one) => one.spool.id === toSpool.id)?.after;
 
-    if (!after || !isPositive(after.reserved_g)) {
-      return null;
-    }
+    const page = this.page.data();
 
-    if (after.short_g !== null && isPositive(after.short_g)) {
-      return `${roundedGrams(after.short_g, 'short')} short on ${toSpool.label}`;
-    }
-
-    if (after.free_unknown_until !== null) {
-      return null;
-    }
-
-    if (after.reserved_misses_waste) {
-      return 'Still fits, without colour-change waste. Weigh it after the print.';
-    }
-
-    return `Still fits, ${toSpool.label} needs ${roundedGrams(after.reserved_g, 'reserved')}`;
+    return page && after ? planAfterMoveText(page, after) : null;
   });
 
   protected readonly moveWords = computed(() => {
