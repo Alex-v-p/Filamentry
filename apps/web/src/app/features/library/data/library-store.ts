@@ -57,6 +57,15 @@ interface Wanted {
   visit: number;
 }
 
+type ItemsChange = (items: ModelSummary[]) => ModelSummary[];
+
+/** The total moves with the models that the change takes off or puts back. */
+function withChange<List extends CatalogueList>(list: List, change: ItemsChange): List {
+  const items = change(list.items);
+
+  return { ...list, items, total: list.total + items.length - list.items.length };
+}
+
 @Injectable({ providedIn: 'root' })
 export class LibraryStore {
   private readonly api = inject(ApiClient);
@@ -68,6 +77,9 @@ export class LibraryStore {
   private readonly document = inject(DOCUMENT);
 
   private readonly wanted = signal<Wanted | null>(null);
+
+  /** Changes of the items made while the list is on its way: its answer may be older. */
+  private changesSinceAsked: ItemsChange[] = [];
 
   private visit = 0;
 
@@ -300,7 +312,7 @@ export class LibraryStore {
       return () => undefined;
     }
 
-    this.changeItems((all) => all.filter((item) => item.id !== modelId), -1);
+    this.changeItems((all) => all.filter((item) => item.id !== modelId));
 
     return () => {
       const current = this.list.data();
@@ -311,7 +323,11 @@ export class LibraryStore {
       }
 
       if (!current.items.some((item) => item.id === modelId)) {
-        this.changeItems((all) => [...all.slice(0, index), removed, ...all.slice(index)], 1);
+        this.changeItems((all) =>
+          all.some((item) => item.id === modelId)
+            ? all
+            : [...all.slice(0, index), removed, ...all.slice(index)],
+        );
       }
     };
   }
@@ -325,17 +341,22 @@ export class LibraryStore {
     }
 
     const query = { ...catalogueQuery(wanted.question), sort: 'added' as const, reverse: false };
-    const store = this.list.setter();
+    const asked = this.list.data();
 
     return this.loadList(query, count).pipe(
       map((newest) => {
         const list = this.list.data();
 
-        if (list) {
+        // Only onto the rows of the list it was asked for.
+        if (list && list.place === asked?.place && list.question === asked.question) {
           const known = new Set(list.items.map((item) => item.id));
           const fresh = newest.items.filter((item) => !known.has(item.id));
 
-          store({ ...list, items: [...fresh, ...list.items], total: newest.total });
+          this.rows.change((rows) => ({
+            ...rows,
+            items: [...fresh, ...rows.items],
+            total: newest.total,
+          }));
           this.refreshContents();
         }
       }),
@@ -347,26 +368,26 @@ export class LibraryStore {
     this.refreshContents();
   }
 
-  private changeItems(
-    change: (items: ModelSummary[]) => ModelSummary[],
-    totalDifference = 0,
-  ): void {
-    const list = this.list.data();
+  private changeItems(change: ItemsChange): void {
+    if (this.rows.busy()) {
+      this.changesSinceAsked.push(change);
+    }
 
-    if (list) {
-      this.list.setter()({
-        ...list,
-        items: change(list.items),
-        total: list.total + totalDifference,
-      });
+    if (this.list.data()) {
+      this.rows.change((rows) => withChange(rows, change));
     }
   }
 
   private loadRows(asked: AskedRows): Observable<ListRows> {
+    // The server has every earlier change when it gets this request.
+    this.changesSinceAsked = [];
+
     return this.loadList(asked.query, rowsToAsk(this.rows.data(), asked)).pipe(
       map((answer) => {
+        const current = this.changesSinceAsked.reduce(withChange, answer);
+
         // Read on arrival, so that a star set while waiting stays in its place.
-        const rows = mergeRows(this.rows.data(), asked, answer, this.isOwnChange);
+        const rows = mergeRows(this.rows.data(), asked, current, this.isOwnChange);
 
         this.isOwnChange = false;
 

@@ -126,4 +126,47 @@ describe('LibraryStore', () => {
     await vi.waitFor(() => expect(refused).toHaveBeenCalled());
     expect(store.models()[0].favourite).toBe(false);
   });
+
+  const favourites = (store: LibraryStore) => store.models().map((one) => one.favourite);
+
+  it('keeps a filter change going when a star is set before its answer', async () => {
+    const { store, answer, listed } = await setup(many(2));
+
+    store.show(question({ material: ['PETG'] }), 24);
+    TestBed.tick();
+    store.patch('m1', { favourite: true });
+
+    expect(store.list.outdated()).toBe(true);
+
+    await answer(many(1, 1));
+
+    expect(listed()).toEqual(['m1']);
+    expect(favourites(store)).toEqual([true]);
+  });
+
+  it('keeps "Show 24 more" going when a star is set before its answer', async () => {
+    const { store, answer, listed } = await setup(many(24));
+
+    store.show(question(), 48);
+    TestBed.tick();
+    store.patch('m0', { favourite: true });
+    await answer(many(30), 30);
+
+    expect(listed().length).toBe(30);
+    expect(favourites(store)[0]).toBe(true);
+  });
+
+  it('still knows that the list failed after a star, so that it is tried again', async () => {
+    const { store, sent } = await setup(many(2));
+
+    store.show(question({ material: ['PETG'] }), 24);
+    TestBed.tick();
+    (await sent((url) => url === LIST)).flush(null, { status: 500, statusText: 'Failed' });
+    store.patch('m0', { favourite: true });
+
+    expect(store.list.problem()).not.toBeNull();
+    expect(store.list.outdated()).toBe(true);
+    expect(favourites(store)).toEqual([true, false]);
+  });
 });
+

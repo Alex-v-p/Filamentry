@@ -44,6 +44,11 @@ export interface Resource<Data> {
    * function stores the answer only while the same thing is still asked for.
    */
   setter(): (data: Data) => void;
+  /**
+   * Changes the data shown, for what is already known to be so. A request on its way goes on, a
+   * failure stays, and the data still counts as the answer to what it answered before.
+   */
+  change(update: (data: Data) => Data): void;
 }
 
 interface State<Data> {
@@ -219,6 +224,10 @@ export function createResource<Params, Data>(
     }),
     updatedAt: computed(() => state().updatedAt),
     reload: start,
+    change: (update) =>
+      state.update((previous) =>
+        previous.data === undefined ? previous : { ...previous, data: update(previous.data) },
+      ),
     setter: () => {
       const key = current?.key;
 
