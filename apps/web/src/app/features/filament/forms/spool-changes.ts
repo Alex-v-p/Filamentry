@@ -11,7 +11,7 @@ import { SaveActions, SaveAction } from '../../../core/saves/save-actions';
 import { Toasts } from '../../../shared/ui/toast';
 import { FilamentStore } from '../data/filament-store';
 
-export type UndoResult = components['schemas']['UndoResult'];
+export type UndoResult = components['schemas']['filamentry__filament__schemas_actions__UndoResult'];
 
 /** The entries of Activity that the forms of this folder write. */
 export type SpoolEntry =

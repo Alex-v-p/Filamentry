@@ -34,6 +34,7 @@ const ICONS: Record<AlertView['category'], IconName> = {
   print_ended_unknown: 'q',
   print_cancelled: 'x',
   visit_moved: 'clock',
+  folder_out_of_reach: 'nolink',
 };
 
 interface Newest {

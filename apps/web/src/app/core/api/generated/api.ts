@@ -1780,6 +1780,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imports/watched/subfolders/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer Watched Subfolder
+         * @description The answer about one share; 409 when that question isn't open any more.
+         */
+        post: operations["imports_answer_watched_subfolder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/imports/watched/trust-root": {
         parameters: {
             query?: never;
@@ -2740,6 +2760,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/planner/dates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Dates
+         * @description Without the past ones, sorted by start.
+         */
+        get: operations["planner_list_dates"];
+        put?: never;
+        /** Add Dates */
+        post: operations["planner_add_dates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/dates/{date_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change Dates */
+        put: operations["planner_change_dates"];
+        post?: never;
+        /** Remove Dates */
+        delete: operations["planner_remove_dates"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Settings */
+        get: operations["planner_get_settings"];
+        /** Update Settings */
+        put: operations["planner_update_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/undo/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Undo
+         * @description What undoing the entry would do, or why it can't be. Changes nothing.
+         */
+        get: operations["planner_preview_undo"];
+        put?: never;
+        /**
+         * Undo
+         * @description Undoes a save of the planner, or an undo. The answer has the new entry, to put it back.
+         */
+        post: operations["planner_undo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/printer/attempts": {
         parameters: {
             query?: never;
@@ -2767,6 +2868,23 @@ export interface paths {
         };
         /** Get Attempt */
         get: operations["printer_get_attempt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/printer/attempts/{attempt_id}/camera-picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Kept Picture */
+        get: operations["printer_get_kept_picture"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2809,6 +2927,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/printer/attempts/{attempt_id}/confirm/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Confirm */
+        post: operations["printer_preview_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/printer/attempts/{attempt_id}/contents": {
         parameters: {
             query?: never;
@@ -2819,6 +2954,40 @@ export interface paths {
         get?: never;
         /** Edit Attempt Contents */
         put: operations["printer_edit_attempt_contents"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/printer/attempts/{attempt_id}/folded": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Fold Form */
+        put: operations["printer_fold_form"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/printer/attempts/{attempt_id}/form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Result Form */
+        get: operations["printer_get_result_form"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2877,6 +3046,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/printer/attempts/{attempt_id}/not-the-same": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep Apart
+         * @description "They're two prints", or "It's a new print".
+         */
+        post: operations["printer_keep_apart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/printer/attempts/{attempt_id}/photo": {
         parameters: {
             query?: never;
@@ -2886,6 +3075,57 @@ export interface paths {
         };
         /** Get Attempt Photo */
         get: operations["printer_get_attempt_photo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/printer/attempts/{attempt_id}/put-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put Print Back */
+        post: operations["printer_put_print_back"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/printer/attempts/{attempt_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove Print */
+        post: operations["printer_remove_print"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/printer/attempts/{attempt_id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Timeline */
+        get: operations["printer_get_timeline"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2911,6 +3151,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/printer/attempts/draft-form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get Draft Form
+         * @description The form for a print that is being logged. Writes nothing.
+         */
+        post: operations["printer_get_draft_form"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/printer/attempts/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Log */
+        post: operations["printer_preview_log"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/printer/attempts/to-confirm": {
         parameters: {
             query?: never;
@@ -2918,8 +3195,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Attempts To Confirm */
-        get: operations["printer_list_attempts_to_confirm"];
+        /** List Prints To Confirm */
+        get: operations["printer_list_prints_to_confirm"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2937,6 +3214,23 @@ export interface paths {
         };
         /** Get Demo State */
         get: operations["printer_get_demo_state"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/printer/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Page */
+        get: operations["printer_get_page"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2996,6 +3290,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/printer/printers/{printer_id}/connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Connection */
+        get: operations["printer_get_connection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/printer/printers/{printer_id}/diagnostic-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Diagnostic File */
+        get: operations["printer_get_diagnostic_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/printer/printers/{printer_id}/look-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look Now */
+        post: operations["printer_look_now"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/printer/printers/{printer_id}/monitoring": {
         parameters: {
             query?: never;
@@ -3030,6 +3375,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/printer/prints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Prints */
+        get: operations["printer_list_prints"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/printer/prints/{attempt_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Print */
+        get: operations["printer_get_print"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/printer/status": {
         parameters: {
             query?: never;
@@ -3050,6 +3429,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/printer/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Change
+         * @description Takes back everything that one change did, for every print it was about or for none.
+         */
+        post: operations["printer_undo_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/printer/uploads/attempts/{attempt_id}/photo": {
         parameters: {
             query?: never;
@@ -3062,6 +3461,43 @@ export interface paths {
         put: operations["printer_add_attempt_photo"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/printer/uploads/print-photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Print Photo
+         * @description Saving the form attaches it.
+         */
+        post: operations["printer_upload_print_photo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/printer/uploads/print-photos/{photo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Discard Print Photo */
+        delete: operations["printer_discard_print_photo"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3114,7 +3550,7 @@ export interface paths {
         put?: never;
         /**
          * Adjust Spool
-         * @description Added, thrown away, or "the number was wrong", with an optional note.
+         * @description Filament added or thrown away, with an optional note.
          */
         post: operations["spools_adjust_spool"];
         delete?: never;
@@ -3160,40 +3596,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/spools/{spool_id}/restore": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Restore Spool */
-        post: operations["spools_restore_spool"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/spools/{spool_id}/retire": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Retire Spool */
-        post: operations["spools_retire_spool"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/spools/{spool_id}/tare": {
         parameters: {
             query?: never;
@@ -3225,43 +3627,6 @@ export interface paths {
          * @description Which earlier readings a corrected empty weight would restate. Stores nothing.
          */
         post: operations["spools_preview_tare"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/spools/{spool_id}/weigh-ins": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Add Weigh In */
-        post: operations["spools_add_weigh_in"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/spools/{spool_id}/weigh-ins/preview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Preview Weigh In
-         * @description What saving this reading would do. Stores nothing.
-         */
-        post: operations["spools_preview_weigh_in"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3315,29 +3680,8 @@ export interface paths {
          * @description What the owner says is loaded, now or at an earlier moment.
          */
         get: operations["spools_list_slots"];
-        /** Assign Slot */
-        put: operations["spools_assign_slot"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/spools/slots/clear": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
         put?: never;
-        /**
-         * Clear Slot
-         * @description The slot's content becomes unknown, which is not the same as empty.
-         */
-        post: operations["spools_clear_slot"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3419,6 +3763,21 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AcceptedPrint
+         * @description One print of the list that the owner saw.
+         */
+        AcceptedPrint: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /** Basis */
+            basis: string;
+            /** Version */
+            version: number;
+        };
         /** AcceptedTagPart */
         AcceptedTagPart: {
             /** Text */
@@ -3429,12 +3788,19 @@ export interface components {
              */
             type: "accepted_tag";
         };
+        /** AcceptEstimatesRequest */
+        AcceptEstimatesRequest: {
+            /** Prints */
+            prints: components["schemas"]["AcceptedPrint"][];
+        };
         /** AcceptEstimatesResult */
         AcceptEstimatesResult: {
             /** Accepted */
             accepted: string[];
             /** Skipped */
             skipped: components["schemas"]["SkippedAttempt"][];
+            /** Undo Id */
+            undo_id?: string | null;
         };
         /** AcceptPreviewIn */
         AcceptPreviewIn: {
@@ -3602,7 +3968,8 @@ export interface components {
         };
         /**
          * AdjustmentRequest
-         * @description ``grams`` is what was added or thrown away, or for a correction what is really left.
+         * @description ``grams`` is what was added or thrown away. A wrong number is corrected by weighing the spool
+         *     or typing what is left (``filament``).
          */
         AdjustmentRequest: {
             /**
@@ -3635,7 +4002,7 @@ export interface components {
          * AlertCategory
          * @enum {string}
          */
-        AlertCategory: "visual_failure" | "printer_failure" | "needs_attention" | "camera_interrupted" | "telemetry_interrupted" | "temperature" | "finish_shifted" | "low_stock" | "print_finished" | "print_ended_unknown" | "print_cancelled" | "visit_moved";
+        AlertCategory: "visual_failure" | "printer_failure" | "needs_attention" | "camera_interrupted" | "telemetry_interrupted" | "temperature" | "finish_shifted" | "low_stock" | "print_finished" | "print_ended_unknown" | "print_cancelled" | "visit_moved" | "folder_out_of_reach";
         /** AlertDetail */
         AlertDetail: {
             answer: components["schemas"]["AlertAnswer"] | null;
@@ -3726,7 +4093,7 @@ export interface components {
          * @description What the owner filters and mutes. Several categories can share a kind.
          * @enum {string}
          */
-        AlertKind: "possible_problem" | "printer_failure" | "needs_attention" | "temperature" | "camera" | "status" | "hours" | "filament" | "ended";
+        AlertKind: "possible_problem" | "printer_failure" | "needs_attention" | "temperature" | "camera" | "status" | "hours" | "filament" | "ended" | "folders";
         /** AlertList */
         AlertList: {
             /**
@@ -4043,23 +4410,6 @@ export interface components {
          * @enum {string}
          */
         AttemptState: "running" | "succeeded" | "failed" | "cancelled" | "ended_unknown";
-        /** AttemptToReviewView */
-        AttemptToReviewView: {
-            /**
-             * Attempt Id
-             * Format: uuid
-             */
-            attempt_id: string;
-            /**
-             * Charged Spool Id
-             * Format: uuid
-             */
-            charged_spool_id: string;
-            /** Grams */
-            grams: string | null;
-            /** Settlement Number */
-            settlement_number: number;
-        };
         /**
          * AttemptUsageView
          * @description ``complete`` false is "partly settled". ``history`` holds the corrected lines.
@@ -4090,18 +4440,23 @@ export interface components {
         };
         /** AttemptView */
         AttemptView: {
+            /** Confirmed At */
+            confirmed_at: string | null;
             /** Contents */
             contents: components["schemas"]["ContentView"][];
             /** Contents Known */
             contents_known: boolean;
             /** Elapsed S */
             elapsed_s: number | null;
+            end: components["schemas"]["PrintEnd"];
             /** End Seen */
             end_seen: boolean;
             /** Ended After */
             ended_after: string | null;
             /** Ended By */
             ended_by: string | null;
+            /** Form Is Folded */
+            form_is_folded: boolean;
             /** Has Photo */
             has_photo: boolean;
             /** History Grams */
@@ -4123,6 +4478,7 @@ export interface components {
             /** Notes */
             notes: string | null;
             origin: components["schemas"]["AttemptOrigin"];
+            owner_result: components["schemas"]["OwnerResult"] | null;
             /** Planned Run Id */
             planned_run_id: string | null;
             /** Plate Id */
@@ -4131,6 +4487,8 @@ export interface components {
             possible_duplicate: boolean;
             /** Printer Id */
             printer_id: string | null;
+            /** Removed At */
+            removed_at: string | null;
             /** Settlement Complete */
             settlement_complete: boolean;
             /** Settlement Number */
@@ -4142,12 +4500,15 @@ export interface components {
             state: components["schemas"]["AttemptState"];
             /** Suggested Lines */
             suggested_lines: components["schemas"]["SuggestedLineView"][];
+            /** Undo Id */
+            undo_id?: string | null;
             /** Usage Confirmed */
             usage_confirmed: boolean;
             /** Usage Lines */
             usage_lines: components["schemas"]["UsageLineView"][];
             /** Version */
             version: number;
+            waiting_because: components["schemas"]["WaitingBecause"] | null;
         };
         /**
          * AvoidRevision
@@ -4258,6 +4619,14 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** Body_printer_upload_print_photo */
+        Body_printer_upload_print_photo: {
+            /**
+             * Photo
+             * Format: binary
+             */
+            photo: string;
+        };
         /**
          * BulkAnswer
          * @description The result per model. What could be done is done, also when other models were refused.
@@ -4363,7 +4732,7 @@ export interface components {
             plates?: number | null;
             print?: components["schemas"]["PrintRef"] | null;
             slot?: components["schemas"]["SlotRef"] | null;
-            spool?: components["schemas"]["SpoolRef"] | null;
+            spool?: components["schemas"]["filamentry__planner__contracts__SpoolRef"] | null;
         };
         /**
          * CannotJudgeCode
@@ -4618,6 +4987,8 @@ export interface components {
         };
         /** ConfirmRequest */
         ConfirmRequest: {
+            /** Basis */
+            basis?: string | null;
             /**
              * Contents
              * @default []
@@ -4629,12 +5000,36 @@ export interface components {
             elapsed_s?: number | null;
             /** Lines */
             lines?: components["schemas"]["UsageLineRequest"][] | null;
+            /**
+             * Not Used
+             * @default []
+             */
+            not_used: components["schemas"]["KeptValue"][];
             /** Notes */
             notes?: string | null;
-            outcome?: components["schemas"]["AttemptState"] | null;
+            /** Outcome */
+            outcome?: ("succeeded" | "failed" | "cancelled") | null;
+            photo?: components["schemas"]["PhotoChoice"] | null;
+            result?: components["schemas"]["OwnerResult"] | null;
+            times?: components["schemas"]["TimesRequest"] | null;
             /** Version */
             version: number;
         };
+        /** ConnectionDetails */
+        ConnectionDetails: {
+            camera: components["schemas"]["StreamDetails"] | null;
+            printer: components["schemas"]["PrinterView"];
+            status: components["schemas"]["StreamDetails"];
+            /** Support */
+            support: {
+                [key: string]: components["schemas"]["CapabilitySupport"];
+            };
+        };
+        /**
+         * ConnectionProblem
+         * @enum {string}
+         */
+        ConnectionProblem: "no_answer" | "refused" | "damaged_pictures" | "same_picture" | "no_free_connection";
         /** ConnectionView */
         ConnectionView: {
             /** Diagnostics */
@@ -4682,6 +5077,11 @@ export interface components {
              * @default false
              */
             is_everything: boolean;
+            /**
+             * Not Used
+             * @default []
+             */
+            not_used: components["schemas"]["KeptValue"][];
             /** Version */
             version: number;
         };
@@ -4834,6 +5234,113 @@ export interface components {
             /** Watched Until */
             watched_until: string | null;
         };
+        /**
+         * DateKind
+         * @enum {string}
+         */
+        DateKind: "away" | "home";
+        /** DatesChange */
+        DatesChange: {
+            /**
+             * First Day
+             * Format: date
+             */
+            first_day: string;
+            /** From Time */
+            from_time: string;
+            kind: components["schemas"]["DateKind"];
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+            /** Until Time */
+            until_time: string;
+            /** Version */
+            version: number;
+        };
+        /** DatesRemoved */
+        DatesRemoved: {
+            /**
+             * Event Id
+             * Format: uuid
+             */
+            event_id: string;
+        };
+        /** DatesRequest */
+        DatesRequest: {
+            /**
+             * First Day
+             * Format: date
+             */
+            first_day: string;
+            /** From Time */
+            from_time: string;
+            kind: components["schemas"]["DateKind"];
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+            /** Until Time */
+            until_time: string;
+        };
+        /** DatesSaved */
+        DatesSaved: {
+            /** Event Id */
+            event_id: string | null;
+            /**
+             * First Day
+             * Format: date
+             */
+            first_day: string;
+            /** From Time */
+            from_time: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Demo */
+            is_demo: boolean;
+            kind: components["schemas"]["DateKind"];
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+            /** Until Time */
+            until_time: string;
+            /** Version */
+            version: number;
+        };
+        /** DatesView */
+        DatesView: {
+            /**
+             * First Day
+             * Format: date
+             */
+            first_day: string;
+            /** From Time */
+            from_time: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Demo */
+            is_demo: boolean;
+            kind: components["schemas"]["DateKind"];
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+            /** Until Time */
+            until_time: string;
+            /** Version */
+            version: number;
+        };
         /** Decision */
         Decision: {
             /** Accept */
@@ -4956,6 +5463,24 @@ export interface components {
         DoneSeveral: {
             /** Event Ids */
             event_ids: string[];
+        };
+        /**
+         * EmptyBecause
+         * @description Why no grams are filled in.
+         * @enum {string}
+         */
+        EmptyBecause: "estimate_old" | "not_confirmed" | "changed_during_print" | "other_result" | "none";
+        /**
+         * EndView
+         * @description When a print ended. ``earliest_at`` None: nobody knows the end of a print logged by hand.
+         */
+        EndView: {
+            /** Earliest At */
+            earliest_at: string | null;
+            /** Ended By */
+            ended_by: string | null;
+            /** Is Seen */
+            is_seen: boolean;
         };
         /**
          * EntryKind
@@ -5177,7 +5702,30 @@ export interface components {
             channel: number | null;
             content: components["schemas"]["SlotContent"];
             slot_kind: components["schemas"]["SlotKind"];
-            spool: components["schemas"]["SpoolRef"] | null;
+            spool: components["schemas"]["filamentry__planner__contracts__SpoolRef"] | null;
+        };
+        /**
+         * UndoRequest
+         * @description ``also``: other entries of the same step, such as several prints that moved together.
+         */
+        filamentry__filament__schemas_actions__UndoRequest: {
+            /**
+             * Also
+             * @default []
+             */
+            also: string[];
+        };
+        /**
+         * UndoResult
+         * @description ``event_ids`` are the entries of the undo, empty in a preview.
+         */
+        filamentry__filament__schemas_actions__UndoResult: {
+            /** Amounts */
+            amounts: components["schemas"]["UndoneAmount"][];
+            /** Back In Slot */
+            back_in_slot: components["schemas"]["BackInSlot"][];
+            /** Event Ids */
+            event_ids: string[];
         };
         /**
          * Choice
@@ -5261,13 +5809,59 @@ export interface components {
             plate: components["schemas"]["PlateRef"] | null;
             /** Short G */
             short_g?: string | null;
-            spool?: components["schemas"]["SpoolRef"] | null;
+            spool?: components["schemas"]["filamentry__planner__contracts__SpoolRef"] | null;
+        };
+        /** SpoolRef */
+        filamentry__planner__contracts__SpoolRef: {
+            /** Code */
+            code: string | null;
+            /** Label */
+            label: string;
+            /**
+             * Spool Id
+             * Format: uuid
+             */
+            spool_id: string;
         };
         /**
          * SourceKind
          * @enum {string}
          */
         filamentry__printer__contracts__SourceKind: "off" | "demo" | "own";
+        /** SpoolRef */
+        filamentry__printer__result_contracts__SpoolRef: {
+            /** Code */
+            code: string | null;
+            /** Colour Hex */
+            colour_hex: string | null;
+            /** Colour Name */
+            colour_name: string | null;
+            /** Label */
+            label: string;
+            /** Material */
+            material: string;
+            /**
+             * Spool Id
+             * Format: uuid
+             */
+            spool_id: string;
+        };
+        /** UndoRequest */
+        filamentry__printer__schemas__UndoRequest: {
+            /**
+             * Undo Id
+             * Format: uuid
+             */
+            undo_id: string;
+        };
+        /**
+         * UndoResult
+         * @description The prints that are as they were again.
+         */
+        filamentry__printer__schemas__UndoResult: {
+            /** Attempt Ids */
+            attempt_ids: string[];
+        };
         /**
          * FilamentSlots
          * @description The slots of the printer that is followed, and the spool holder. Send ``printer_id`` back
@@ -5439,11 +6033,50 @@ export interface components {
          * @enum {string}
          */
         FitState: "fits" | "poor_or_failed" | "not_checked";
+        /** FoldedRequest */
+        FoldedRequest: {
+            /** Is Folded */
+            is_folded: boolean;
+        };
         /**
          * FolderState
          * @enum {string}
          */
         FolderState: "not_scanned" | "available" | "unavailable" | "other_disk" | "checking";
+        /**
+         * FormLine
+         * @description One spool of the print. ``spool`` None: "Unknown spool".
+         */
+        FormLine: {
+            /** Before G */
+            before_g?: string | null;
+            /** Channel */
+            channel: number | null;
+            empty_because?: components["schemas"]["EmptyBecause"] | null;
+            /** Estimate G */
+            estimate_g?: string | null;
+            /** In Slot From */
+            in_slot_from?: string | null;
+            /** In Slot Until */
+            in_slot_until?: string | null;
+            origin?: components["schemas"]["GramsOrigin"] | null;
+            question?: components["schemas"]["WeighingQuestion"] | null;
+            /**
+             * Shape Not Checked
+             * @default false
+             */
+            shape_not_checked: boolean;
+            spool: components["schemas"]["filamentry__printer__result_contracts__SpoolRef"] | null;
+            /** Suggested G */
+            suggested_g?: string | null;
+            /** Together Estimate G */
+            together_estimate_g?: string | null;
+            /**
+             * Waste Missing
+             * @default false
+             */
+            waste_missing: boolean;
+        };
         /**
          * FoundOut
          * @description What the file held. Unknown figures are counted, never added as zero.
@@ -5514,6 +6147,12 @@ export interface components {
             /** No Estimate */
             no_estimate: components["schemas"]["GramRow"][];
         };
+        /**
+         * GramsOrigin
+         * @description Where the grams of a line come from.
+         * @enum {string}
+         */
+        GramsOrigin: "slicer" | "measured" | "typed";
         /**
          * GramsSource
          * @description Where the grams of a plate come from, the best one first.
@@ -5689,6 +6328,21 @@ export interface components {
          * @enum {string}
          */
         HoldPhase: "planned" | "on_another_spool" | "running" | "ended" | "grams_unknown" | "confirmed";
+        /**
+         * HourLineBody
+         * @description Local times as "HH:MM". An end at or before the start is on the next day.
+         */
+        HourLineBody: {
+            /** End */
+            end: string;
+            /** Start */
+            start: string;
+        };
+        /**
+         * HoursOwner
+         * @enum {string}
+         */
+        HoursOwner: "owner" | "demo";
         /** ImportOut */
         ImportOut: {
             /**
@@ -5765,6 +6419,25 @@ export interface components {
             name: string;
             /** Used By */
             used_by: string[];
+        };
+        /**
+         * KeptValue
+         * @description One field of the question "This changed on another device", as the page showed it.
+         *
+         *     ``was_typed_here``: the value that wasn't used was the owner's own, typed on this device.
+         */
+        KeptValue: {
+            /** Field */
+            field: string;
+            /** Kept */
+            kept: string;
+            /** Not Used */
+            not_used: string;
+            /**
+             * Was Typed Here
+             * @default false
+             */
+            was_typed_here: boolean;
         };
         /** KindChoiceRequest */
         KindChoiceRequest: {
@@ -6132,8 +6805,21 @@ export interface components {
             slots_known: boolean;
             source: components["schemas"]["filamentry__printer__contracts__SourceKind"];
         };
-        /** LogAttemptRequest */
+        /**
+         * LogAttemptRequest
+         * @description What was printed: a name, a plate, or ``copies`` of a revision.
+         */
         LogAttemptRequest: {
+            /**
+             * Contents
+             * @default []
+             */
+            contents: components["schemas"]["ContentResultRequest"][];
+            /**
+             * Copies
+             * @default 1
+             */
+            copies: number;
             /** Ended At */
             ended_at?: string | null;
             /** History Grams */
@@ -6143,23 +6829,34 @@ export interface components {
              * @default false
              */
             imported: boolean;
+            /** Lines */
+            lines?: components["schemas"]["UsageLineRequest"][] | null;
             /** Name */
             name?: string | null;
             /** Notes */
             notes?: string | null;
+            photo?: components["schemas"]["PhotoChoice"] | null;
             /** Planned Run Id */
             planned_run_id?: string | null;
             /** Plate Id */
             plate_id?: string | null;
             /** Printer Id */
             printer_id?: string | null;
+            result?: components["schemas"]["OwnerResult"] | null;
+            /** Revision Id */
+            revision_id?: string | null;
             /** Started At */
             started_at?: string | null;
+            /** Status */
+            status?: ("started" | "finished" | "failed") | null;
+        };
+        /** LoosePhotoView */
+        LoosePhotoView: {
             /**
-             * Status
-             * @enum {string}
+             * Id
+             * Format: uuid
              */
-            status: "started" | "finished" | "failed";
+            id: string;
         };
         /**
          * LostFilter
@@ -6199,6 +6896,11 @@ export interface components {
              * @default false
              */
             not_in_library: boolean;
+            /**
+             * Not Used
+             * @default []
+             */
+            not_used: components["schemas"]["KeptValue"][];
             /** Planned Run Id */
             planned_run_id?: string | null;
             /** Plate Id */
@@ -6279,11 +6981,15 @@ export interface components {
         };
         /** MergeRequest */
         MergeRequest: {
+            /** Keep Result */
+            keep_result?: string | null;
             /**
              * Other Attempt Id
              * Format: uuid
              */
             other_attempt_id: string;
+            /** Other Version */
+            other_version?: number | null;
             /** Version */
             version: number;
         };
@@ -6768,6 +7474,12 @@ export interface components {
             /** Waste Missing */
             waste_missing: boolean;
         };
+        /**
+         * NeedsNumber
+         * @description Why a print needs a number from the owner. The first that applies (J15.18).
+         * @enum {string}
+         */
+        NeedsNumber: "result_not_known" | "still_printing" | "same_print" | "merged" | "part_not_recognised" | "spool_unknown" | "spool_changed" | "weighed_in_between" | "no_estimate" | "estimate_old" | "estimate_not_confirmed" | "more_than_left" | "spool_still_open" | "not_confirmed";
         /** NewPlaceIn */
         NewPlaceIn: {
             /**
@@ -6933,6 +7645,22 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** OtherPrintRequest */
+        OtherPrintRequest: {
+            /**
+             * Other Attempt Id
+             * Format: uuid
+             */
+            other_attempt_id: string;
+            /** Version */
+            version: number;
+        };
+        /**
+         * OwnerResult
+         * @description How the owner says a print went. ``unknown`` is "Don't know yet": nothing counts then.
+         * @enum {string}
+         */
+        OwnerResult: "good" | "partly_good" | "failed" | "cancelled" | "unknown";
         /** Page[ActivityEventOut] */
         Page_ActivityEventOut_: {
             /** Items */
@@ -6959,6 +7687,17 @@ export interface components {
         Page_AttemptView_: {
             /** Items */
             items: components["schemas"]["AttemptView"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** Page[DatesView] */
+        Page_DatesView_: {
+            /** Items */
+            items: components["schemas"]["DatesView"][];
             /** Limit */
             limit: number;
             /** Offset */
@@ -7109,6 +7848,17 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** Page[StretchView] */
+        Page_StretchView_: {
+            /** Items */
+            items: components["schemas"]["StretchView"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
         /** Page[TrialOut] */
         Page_TrialOut_: {
             /** Items */
@@ -7120,6 +7870,12 @@ export interface components {
             /** Total */
             total: number;
         };
+        /**
+         * PageState
+         * @description The rows of "What the Printer page shows per state" (D6). The first that applies.
+         * @enum {string}
+         */
+        PageState: "no_printer" | "paused_by_owner" | "connecting" | "no_free_connection" | "status_lost" | "state_unknown" | "preparing" | "printing" | "paused" | "failed" | "cancelled" | "finished" | "ended_unknown" | "idle";
         /** ParseProblemOut */
         ParseProblemOut: {
             /** Code */
@@ -7168,6 +7924,29 @@ export interface components {
          * @enum {string}
          */
         PartKind: "needed" | "optional" | "test";
+        /** PartLine */
+        PartLine: {
+            /** Asks Fit */
+            asks_fit: boolean;
+            /** Copies */
+            copies: number;
+            /** Failed */
+            failed: number | null;
+            fit: components["schemas"]["FitResult"] | null;
+            /** Good */
+            good: number | null;
+            /** Model Name */
+            model_name: string | null;
+            /** Part Name */
+            part_name: string | null;
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
+            /** Revision Label */
+            revision_label: string | null;
+        };
         /** PartMerge */
         PartMerge: {
             /**
@@ -7324,6 +8103,24 @@ export interface components {
             signed_in_since?: string | null;
             state: components["schemas"]["SessionStatus"];
         };
+        /**
+         * PhotoChoice
+         * @description A photo that was uploaded before (``POST /uploads/print-photos``), or the camera's.
+         */
+        PhotoChoice: {
+            /** Upload Id */
+            upload_id?: string | null;
+            /**
+             * Use Camera Picture
+             * @default false
+             */
+            use_camera_picture: boolean;
+        };
+        /**
+         * PictureOfPrint
+         * @enum {string}
+         */
+        PictureOfPrint: "photo" | "camera" | "model" | "none";
         /**
          * PlanFacts
          * @description What the accepted plan says about one model.
@@ -7571,6 +8368,21 @@ export interface components {
          * @enum {string}
          */
         PrintEnd: "running" | "ended" | "not_known";
+        /** PrinterPage */
+        PrinterPage: {
+            /** Earlier */
+            earlier: components["schemas"]["AttemptView"][];
+            /** Error Code */
+            error_code: string | null;
+            headline: components["schemas"]["AttemptView"] | null;
+            /** Needs You */
+            needs_you: number;
+            needs_you_print: components["schemas"]["AttemptView"] | null;
+            printer: components["schemas"]["PrinterView"] | null;
+            /** Progress Pct */
+            progress_pct: number | null;
+            state: components["schemas"]["PageState"];
+        };
         /**
          * PrinterSource
          * @description Which printer the app follows. ``demo`` is the recorded demo, ``cc2`` the owner's own.
@@ -7695,6 +8507,11 @@ export interface components {
             spools: components["schemas"]["SpoolRefOut"][];
             unknown_slot: components["schemas"]["SlotRefOut"] | null;
         };
+        /**
+         * PrintOrder
+         * @enum {string}
+         */
+        PrintOrder: "newest" | "oldest" | "longest" | "most_filament";
         /** PrintOut */
         PrintOut: {
             /** Attempt Id */
@@ -7733,6 +8550,30 @@ export interface components {
          * @enum {string}
          */
         PrintOutcome: "success" | "failed" | "cancelled" | "unknown";
+        /**
+         * PrintPage
+         * @description One print. ``cost`` is in the currency of the settings.
+         */
+        PrintPage: {
+            attempt: components["schemas"]["AttemptView"];
+            /** Cost */
+            cost: string | null;
+            /** Cost Is Estimate */
+            cost_is_estimate: boolean;
+            /** Cost Is Minimum */
+            cost_is_minimum: boolean;
+            /** Duration Is Minimum */
+            duration_is_minimum: boolean;
+            /** Duration S */
+            duration_s: number | null;
+            end: components["schemas"]["EndView"];
+            picture: components["schemas"]["PictureOfPrint"];
+            /** Spools At Start */
+            spools_at_start: components["schemas"]["filamentry__printer__result_contracts__SpoolRef"][];
+            start_is: components["schemas"]["StartKnown"] | null;
+            /** Started After */
+            started_after: string | null;
+        };
         /** PrintRef */
         PrintRef: {
             /**
@@ -7750,6 +8591,86 @@ export interface components {
          * @enum {string}
          */
         PrintResult: "good" | "partly_good" | "failed" | "cancelled" | "unknown";
+        /** PrintRow */
+        PrintRow: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /** Copies */
+            copies: number | null;
+            /** Duration Is Minimum */
+            duration_is_minimum: boolean;
+            /** Duration S */
+            duration_s: number | null;
+            end: components["schemas"]["EndView"];
+            /** Good */
+            good: number | null;
+            /** Is By Hand */
+            is_by_hand: boolean;
+            /** Is Demo */
+            is_demo: boolean;
+            /** Model Name */
+            model_name: string | null;
+            /** Name */
+            name: string | null;
+            /** Needs You */
+            needs_you: boolean;
+            /** Part Names */
+            part_names: string[];
+            result: components["schemas"]["OwnerResult"] | null;
+            /** Spools */
+            spools: components["schemas"]["filamentry__printer__result_contracts__SpoolRef"][];
+            /** Used G */
+            used_g: string | null;
+            /** Used Is Minimum */
+            used_is_minimum: boolean;
+        };
+        /** PrintsPage */
+        PrintsPage: {
+            /** Items */
+            items: components["schemas"]["PrintRow"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+            totals: components["schemas"]["PrintTotals"];
+        };
+        /**
+         * PrintsToConfirm
+         * @description Newest end first, an unknown end last.
+         */
+        PrintsToConfirm: {
+            /** Already Weighed */
+            already_weighed: components["schemas"]["filamentry__printer__result_contracts__SpoolRef"][];
+            /** Needs Number */
+            needs_number: components["schemas"]["WaitingPrint"][];
+            /** Releases */
+            releases: components["schemas"]["SpoolGrams"][];
+            /** Takes */
+            takes: components["schemas"]["SpoolGrams"][];
+            /** With Estimate */
+            with_estimate: components["schemas"]["WaitingPrint"][];
+        };
+        /**
+         * PrintTotals
+         * @description Per filter, whatever else is chosen.
+         */
+        PrintTotals: {
+            /** By Hand */
+            by_hand: number;
+            /** Needs You */
+            needs_you: number;
+            /** Results */
+            results: {
+                [key: string]: number;
+            };
+            /** Without Model */
+            without_model: number;
+        };
         /**
          * Problem
          * @description What every failed request returns. ``detail`` is a sentence the owner can act on.
@@ -7981,42 +8902,6 @@ export interface components {
             /** Tare G */
             tare_g?: string | null;
         };
-        /** ReadingResultView */
-        ReadingResultView: {
-            /** Available G */
-            available_g: string | null;
-            /** Delta G */
-            delta_g: string | null;
-            /** Is Latest */
-            is_latest: boolean;
-            /** Net G */
-            net_g: string | null;
-            not_counted: components["schemas"]["NotCountedReason"] | null;
-            /**
-             * Over Reserved G
-             * Format: decimal
-             * @example 12.5
-             */
-            over_reserved_g: string;
-            /** Previous Net G */
-            previous_net_g: string | null;
-            /** Reading Net G */
-            reading_net_g: string | null;
-            /**
-             * Reserved G
-             * Format: decimal
-             * @example 12.5
-             */
-            reserved_g: string;
-            /**
-             * Spool Id
-             * Format: uuid
-             */
-            spool_id: string;
-            suggestion: components["schemas"]["UsageSuggestionView"] | null;
-            /** Weigh In Id */
-            weigh_in_id: string | null;
-        };
         /**
          * Reason
          * @description Why a model matched: the text in which words were found, and where.
@@ -8110,6 +8995,45 @@ export interface components {
          * @enum {string}
          */
         ResultChoice: "good" | "partly_good" | "failed" | "cancelled" | "unknown" | "never";
+        /** ResultEffect */
+        ResultEffect: {
+            /** Held Unknown Spool */
+            held_unknown_spool: boolean;
+            is_saved_as: components["schemas"]["SavedAs"];
+            /** Plan */
+            plan?: null;
+            /** Spools */
+            spools: components["schemas"]["SpoolEffect"][];
+        };
+        /**
+         * ResultFormFacts
+         * @description Everything the form is filled with. ``basis`` goes back with the save.
+         */
+        ResultFormFacts: {
+            /** Attempt Id */
+            attempt_id: string | null;
+            /** Basis */
+            basis: string;
+            /** Camera Picture */
+            camera_picture: boolean;
+            /** Can Weigh */
+            can_weigh: boolean;
+            end: components["schemas"]["EndView"];
+            /** Is Demo */
+            is_demo: boolean;
+            /** Lines */
+            lines: components["schemas"]["FormLine"][];
+            /** Parts */
+            parts: components["schemas"]["PartLine"][];
+            proposal: components["schemas"]["SavedResult"] | null;
+            said: components["schemas"]["Said"];
+            same_print: components["schemas"]["SamePrintQuestion"] | null;
+            saved: components["schemas"]["SavedResult"] | null;
+            /** Unrecognised Objects */
+            unrecognised_objects: string[];
+            /** Version */
+            version: number | null;
+        };
         /**
          * ResultLayout
          * @enum {string}
@@ -8291,6 +9215,12 @@ export interface components {
          */
         RunStatus: "queued" | "running" | "succeeded" | "failed" | "timed_out" | "cancelled";
         /**
+         * Said
+         * @description Where the form starts from.
+         * @enum {string}
+         */
+        Said: "finished" | "failed" | "cancelled" | "ended_unseen" | "by_hand";
+        /**
          * SameFile
          * @description Another model that holds identical bytes. Never merged by the app.
          */
@@ -8304,6 +9234,32 @@ export interface components {
             model_id: string;
             /** Model Name */
             model_name: string;
+        };
+        /**
+         * SamePrintKind
+         * @enum {string}
+         */
+        SamePrintKind: "by_hand" | "possibly_the_same";
+        /**
+         * SamePrintQuestion
+         * @description "Is it the same print?" The longest overlap is asked about first.
+         */
+        SamePrintQuestion: {
+            kind: components["schemas"]["SamePrintKind"];
+            /**
+             * Other Attempt Id
+             * Format: uuid
+             */
+            other_attempt_id: string;
+            /** Other Ended By */
+            other_ended_by: string | null;
+            /** Other Is Counted */
+            other_is_counted: boolean;
+            /** Other Name */
+            other_name: string | null;
+            /** Other Started At */
+            other_started_at: string | null;
+            runs: components["schemas"]["PrintEnd"];
         };
         /** SampleOut */
         SampleOut: {
@@ -8346,6 +9302,11 @@ export interface components {
             /** Status */
             status: string;
         };
+        /**
+         * SavedAs
+         * @enum {string}
+         */
+        SavedAs: "done" | "stays_in_list" | "not_counted";
         /**
          * SavedFilters
          * @description A saved search. The library doesn't know spools, plates and grams.
@@ -8558,6 +9519,34 @@ export interface components {
              */
             without_collection: boolean;
         };
+        /** SavedPart */
+        SavedPart: {
+            /** Failed */
+            failed: number | null;
+            fit: components["schemas"]["FitResult"] | null;
+            /** Good */
+            good: number | null;
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
+        };
+        /** SavedResult */
+        SavedResult: {
+            /**
+             * Before The End
+             * @default false
+             */
+            before_the_end: boolean;
+            /** Lines */
+            lines: components["schemas"]["UsageLineView"][];
+            /** Parts */
+            parts: components["schemas"]["SavedPart"][];
+            result: components["schemas"]["OwnerResult"] | null;
+            /** Saved At */
+            saved_at: string | null;
+        };
         /** SavedSearchCount */
         SavedSearchCount: {
             /**
@@ -8706,6 +9695,145 @@ export interface components {
          * @enum {string}
          */
         SessionStatus: "setup_required" | "signed_out" | "signed_in";
+        /**
+         * SettingsRequest
+         * @description The whole record. The two switches of the planner's rules page may be left out.
+         */
+        SettingsRequest: {
+            /** Avoid Leftovers */
+            avoid_leftovers?: boolean | null;
+            /** Avoid Night Ends */
+            avoid_night_ends: boolean;
+            /**
+             * Extra G
+             * Format: decimal
+             * @example 12.5
+             */
+            extra_g: string;
+            /**
+             * Extra Percent
+             * Format: decimal
+             * @example 12.5
+             */
+            extra_percent: string;
+            /** Fewer Loads */
+            fewer_loads?: boolean | null;
+            /** Finish Later S */
+            finish_later_s: number;
+            /** Prints May Run Overnight */
+            prints_may_run_overnight: boolean;
+            sleep_hours: components["schemas"]["HourLineBody"];
+            /** Swap Time S */
+            swap_time_s: number;
+            /** Version */
+            version: number;
+            /** Weekday Hours */
+            weekday_hours: components["schemas"]["HourLineBody"][] | null;
+            /** Weekend Hours */
+            weekend_hours: components["schemas"]["HourLineBody"][] | null;
+            /** Weigh Old After Days */
+            weigh_old_after_days: number;
+        };
+        /** SettingsSaved */
+        SettingsSaved: {
+            /** Avoid Leftovers */
+            avoid_leftovers: boolean;
+            /** Avoid Night Ends */
+            avoid_night_ends: boolean;
+            /** Event Id */
+            event_id: string | null;
+            /**
+             * Extra G
+             * Format: decimal
+             * @example 12.5
+             */
+            extra_g: string;
+            /**
+             * Extra Percent
+             * Format: decimal
+             * @example 12.5
+             */
+            extra_percent: string;
+            /** Fewer Loads */
+            fewer_loads: boolean;
+            /** Finish Later S */
+            finish_later_s: number;
+            hours_owner: components["schemas"]["HoursOwner"] | null;
+            /** Plan Effect */
+            plan_effect?: null;
+            /** Prints May Run Overnight */
+            prints_may_run_overnight: boolean;
+            sleep_hours: components["schemas"]["HourLineBody"];
+            /** Swap Time S */
+            swap_time_s: number;
+            /** Timezone */
+            timezone: string;
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /** Updated At */
+            updated_at: string | null;
+            updated_by: components["schemas"]["ActorType"] | null;
+            /** Version */
+            version: number;
+            /** Weekday Hours */
+            weekday_hours: components["schemas"]["HourLineBody"][] | null;
+            /** Weekend Hours */
+            weekend_hours: components["schemas"]["HourLineBody"][] | null;
+            /** Weigh Old After Days */
+            weigh_old_after_days: number;
+        };
+        /** SettingsView */
+        SettingsView: {
+            /** Avoid Leftovers */
+            avoid_leftovers: boolean;
+            /** Avoid Night Ends */
+            avoid_night_ends: boolean;
+            /**
+             * Extra G
+             * Format: decimal
+             * @example 12.5
+             */
+            extra_g: string;
+            /**
+             * Extra Percent
+             * Format: decimal
+             * @example 12.5
+             */
+            extra_percent: string;
+            /** Fewer Loads */
+            fewer_loads: boolean;
+            /** Finish Later S */
+            finish_later_s: number;
+            hours_owner: components["schemas"]["HoursOwner"] | null;
+            /** Plan Effect */
+            plan_effect?: null;
+            /** Prints May Run Overnight */
+            prints_may_run_overnight: boolean;
+            sleep_hours: components["schemas"]["HourLineBody"];
+            /** Swap Time S */
+            swap_time_s: number;
+            /** Timezone */
+            timezone: string;
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /** Updated At */
+            updated_at: string | null;
+            updated_by: components["schemas"]["ActorType"] | null;
+            /** Version */
+            version: number;
+            /** Weekday Hours */
+            weekday_hours: components["schemas"]["HourLineBody"][] | null;
+            /** Weekend Hours */
+            weekend_hours: components["schemas"]["HourLineBody"][] | null;
+            /** Weigh Old After Days */
+            weigh_old_after_days: number;
+        };
         /** SettledUsageLineView */
         SettledUsageLineView: {
             /** After Weigh In G */
@@ -8924,24 +10052,6 @@ export interface components {
             spool_id?: string | null;
         };
         /**
-         * SlotChangeView
-         * @description ``attempts_to_review``: confirmed prints charged to a spool that was not loaded after all.
-         */
-        SlotChangeView: {
-            assignment: components["schemas"]["SlotAssignmentView"];
-            /** Attempts To Review */
-            attempts_to_review: components["schemas"]["AttemptToReviewView"][];
-            /** Changed */
-            changed: boolean;
-            /** Prints With Open Lines */
-            prints_with_open_lines: string[];
-        };
-        /** SlotClearedView */
-        SlotClearedView: {
-            /** Changed */
-            changed: boolean;
-        };
-        /**
          * SlotContent
          * @description What the owner said about a place. Unknown is never treated as empty.
          * @enum {string}
@@ -8975,34 +10085,6 @@ export interface components {
             /** Channel */
             channel: number | null;
             slot_kind: components["schemas"]["SlotKind"];
-        };
-        /**
-         * SlotRequest
-         * @description ``since`` null is now. ``move`` takes the spool out of the slot it is recorded in.
-         */
-        SlotRequest: {
-            /** Channel */
-            channel?: number | null;
-            /**
-             * Move
-             * @default false
-             */
-            move: boolean;
-            /**
-             * Printer Id
-             * Format: uuid
-             */
-            printer_id: string;
-            /** Since */
-            since?: string | null;
-            /**
-             * Since Unknown
-             * @default false
-             */
-            since_unknown: boolean;
-            slot_kind: components["schemas"]["SlotKind"];
-            /** Spool Id */
-            spool_id?: string | null;
         };
         /**
          * SlotStay
@@ -9086,6 +10168,41 @@ export interface components {
             spool: components["schemas"]["SpoolRefOut"];
         };
         /**
+         * SpoolEffect
+         * @description One spool before and after the save. None: unknown.
+         */
+        SpoolEffect: {
+            /** After G */
+            after_g: string | null;
+            /** After Is At Most */
+            after_is_at_most: boolean;
+            /** Before G */
+            before_g: string | null;
+            /** Is Held */
+            is_held: boolean;
+            /** New Plates G */
+            new_plates_g: string | null;
+            /** Over By G */
+            over_by_g: string | null;
+            /**
+             * Released G
+             * Format: decimal
+             * @example 12.5
+             */
+            released_g: string;
+            spool: components["schemas"]["filamentry__printer__result_contracts__SpoolRef"];
+        };
+        /** SpoolGrams */
+        SpoolGrams: {
+            /**
+             * Grams
+             * Format: decimal
+             * @example 12.5
+             */
+            grams: string;
+            spool: components["schemas"]["filamentry__printer__result_contracts__SpoolRef"];
+        };
+        /**
          * SpoolLeft
          * @description The spool with the least left after every plate, with the spare taken off.
          */
@@ -9108,7 +10225,7 @@ export interface components {
              * @example 12.5
              */
             needed_g: string;
-            spool: components["schemas"]["SpoolRef"];
+            spool: components["schemas"]["filamentry__planner__contracts__SpoolRef"];
         };
         /**
          * SpoolPage
@@ -9134,18 +10251,6 @@ export interface components {
             slots: components["schemas"]["SlotStay"][];
             spool: components["schemas"]["SpoolRefOut"];
             why_not_free: components["schemas"]["WhyNotFree"] | null;
-        };
-        /** SpoolRef */
-        SpoolRef: {
-            /** Code */
-            code: string | null;
-            /** Label */
-            label: string;
-            /**
-             * Spool Id
-             * Format: uuid
-             */
-            spool_id: string;
         };
         /**
          * SpoolRefOut
@@ -9224,15 +10329,14 @@ export interface components {
         SpoolScope: "free" | "all";
         /**
          * SpoolSettingsRequest
-         * @description ``low_stock_g`` null turns the low-stock check off. Days left out stay as they are.
+         * @description ``low_stock_g`` null turns the low-stock check off. After how many days a weight is old is
+         *     saved with the settings of the planner.
          */
         SpoolSettingsRequest: {
             /** Low Stock G */
             low_stock_g: string | null;
             /** Version */
             version: number;
-            /** Weight Old After Days */
-            weight_old_after_days?: number | null;
         };
         /** SpoolSettingsView */
         SpoolSettingsView: {
@@ -9267,7 +10371,7 @@ export interface components {
             material: string;
             /** Net G */
             net_g: string | null;
-            spool: components["schemas"]["SpoolRef"];
+            spool: components["schemas"]["filamentry__planner__contracts__SpoolRef"];
         };
         /**
          * SpoolToWeigh
@@ -9369,6 +10473,11 @@ export interface components {
              */
             weighed_holds_g: string;
         };
+        /**
+         * StartKnown
+         * @enum {string}
+         */
+        StartKnown: "seen" | "range" | "first_report" | "already_printing";
         /** StatusOut */
         StatusOut: {
             /** Capabilities */
@@ -9396,10 +10505,75 @@ export interface components {
             /** Vision Model */
             vision_model: string | null;
         };
+        /**
+         * StreamDetails
+         * @description The status or the camera, each on its own.
+         */
+        StreamDetails: {
+            /** Last Answer At */
+            last_answer_at: string | null;
+            /** Last Received At */
+            last_received_at: string | null;
+            /** Lost Today */
+            lost_today: number;
+            /** Next Try At */
+            next_try_at: string | null;
+            problem: components["schemas"]["ConnectionProblem"] | null;
+            /** Tries Since */
+            tries_since: number;
+            /** Unreadable */
+            unreadable: number;
+            /** Usual Every S */
+            usual_every_s: number;
+        };
+        /**
+         * StretchKind
+         * @enum {string}
+         */
+        StretchKind: "status_gap" | "camera_gap" | "paused" | "not_watched" | "reading_change" | "error_code";
+        /** StretchView */
+        StretchView: {
+            /**
+             * Began At
+             * Format: date-time
+             */
+            began_at: string;
+            /** Ended At */
+            ended_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["StretchKind"];
+            /** Values */
+            values: {
+                [key: string]: string | null;
+            };
+        };
+        /**
+         * SubfolderAnswer
+         * @enum {string}
+         */
+        SubfolderAnswer: "use_folder" | "empty" | "gone";
+        /** SubfolderAnswerIn */
+        SubfolderAnswerIn: {
+            answer: components["schemas"]["SubfolderAnswer"];
+            /**
+             * Question Id
+             * Format: uuid
+             */
+            question_id: string;
+        };
+        /**
+         * SubfolderState
+         * @enum {string}
+         */
+        SubfolderState: "available" | "empty" | "unreachable" | "other_disk" | "gone" | "checking";
         /** SuggestedLineView */
         SuggestedLineView: {
             /** Channel */
-            channel: number;
+            channel: number | null;
             /** Estimate G */
             estimate_g: string | null;
             /** Estimate Stale */
@@ -9635,6 +10809,16 @@ export interface components {
             /** Start */
             start: number;
         };
+        /**
+         * TimesRequest
+         * @description The times of a print logged by hand, both as they are now in the form. None: unknown.
+         */
+        TimesRequest: {
+            /** Ended At */
+            ended_at: string | null;
+            /** Started At */
+            started_at: string | null;
+        };
         /** TotalsOut */
         TotalsOut: {
             /** Complete */
@@ -9732,17 +10916,6 @@ export interface components {
              */
             disk_question_id: string;
         };
-        /** UnconfirmedPrintView */
-        UnconfirmedPrintView: {
-            /** Attempt Id */
-            attempt_id: string | null;
-            /** Channel */
-            channel: number | null;
-            /** Label */
-            label: string | null;
-            /** Planned Run Id */
-            planned_run_id: string | null;
-        };
         /**
          * UndoAvailability
          * @enum {string}
@@ -9758,29 +10931,6 @@ export interface components {
             /** Net G Before */
             net_g_before: string | null;
             spool: components["schemas"]["SpoolRefOut"];
-        };
-        /**
-         * UndoRequest
-         * @description ``also``: other entries of the same step, such as several prints that moved together.
-         */
-        UndoRequest: {
-            /**
-             * Also
-             * @default []
-             */
-            also: string[];
-        };
-        /**
-         * UndoResult
-         * @description ``event_ids`` are the entries of the undo, empty in a preview.
-         */
-        UndoResult: {
-            /** Amounts */
-            amounts: components["schemas"]["UndoneAmount"][];
-            /** Back In Slot */
-            back_in_slot: components["schemas"]["BackInSlot"][];
-            /** Event Ids */
-            event_ids: string[];
         };
         /**
          * UndoSeveral
@@ -9799,6 +10949,21 @@ export interface components {
             by_occurred_at: string | null;
             /** Reason */
             reason: string | null;
+        };
+        /** UndoView */
+        UndoView: {
+            /** Changes */
+            changes: {
+                [key: string]: unknown;
+            };
+            /** Detail */
+            detail: string;
+            /** Event Id */
+            event_id: string | null;
+            /** Sample Dates Removed */
+            sample_dates_removed: boolean;
+            /** Sample Hours Removed */
+            sample_hours_removed: boolean;
         };
         /** UpdateSpoolRequest */
         UpdateSpoolRequest: {
@@ -9844,6 +11009,11 @@ export interface components {
             channel?: number | null;
             /** Grams */
             grams?: string | null;
+            /**
+             * Part After Unknown
+             * @default false
+             */
+            part_after_unknown: boolean;
             /** @default manual */
             provenance: components["schemas"]["Provenance"];
             /** Spool Id */
@@ -9857,25 +11027,14 @@ export interface components {
             channel: number | null;
             /** Grams */
             grams: string | null;
+            /**
+             * Part After Unknown
+             * @default false
+             */
+            part_after_unknown: boolean;
             provenance: components["schemas"]["Provenance"];
             /** Spool Id */
             spool_id: string | null;
-        };
-        /**
-         * UsageSuggestionView
-         * @description A proposal: confirm it with the print. Weighing never settles a print by itself.
-         */
-        UsageSuggestionView: {
-            /** Includes Estimates */
-            includes_estimates: boolean;
-            /** Prints */
-            prints: components["schemas"]["UnconfirmedPrintView"][];
-            /**
-             * Used G
-             * Format: decimal
-             * @example 12.5
-             */
-            used_g: string;
         };
         /**
          * UseAgainRequest
@@ -9935,6 +11094,21 @@ export interface components {
             version: number;
         };
         /**
+         * WaitingBecause
+         * @description Why a result that the owner saved isn't counted.
+         * @enum {string}
+         */
+        WaitingBecause: "same_print" | "merged" | "changed";
+        /** WaitingPrint */
+        WaitingPrint: {
+            attempt: components["schemas"]["AttemptView"];
+            /** Basis */
+            basis: string;
+            /** Lines */
+            lines: components["schemas"]["FormLine"][];
+            reason: components["schemas"]["NeedsNumber"] | null;
+        };
+        /**
          * WatchedOut
          * @description ``other_disk`` waits for the owner's answer (``trust-root``); "try again" is a new scan.
          */
@@ -9960,6 +11134,8 @@ export interface components {
             state: components["schemas"]["FolderState"];
             /** State Since */
             state_since: string | null;
+            /** Subfolders */
+            subfolders: components["schemas"]["WatchedSubfolderOut"][];
         };
         /** WatchedPlaceOut */
         WatchedPlaceOut: {
@@ -9972,11 +11148,42 @@ export interface components {
             path: string;
         };
         /**
+         * WatchedSubfolderOut
+         * @description A share inside the watched folder that waits. ``other_disk``: "Part of it is on another
+         *     disk"; every other state: "Part of it is offline". "Try again" is a new scan.
+         */
+        WatchedSubfolderOut: {
+            /** Path */
+            path: string;
+            /** Question Id */
+            question_id: string | null;
+            state: components["schemas"]["SubfolderState"];
+            /** State Since */
+            state_since: string | null;
+        };
+        /**
          * WeighedWhen
          * @description The owner's answer when a print was using the spool ("After weighing during a print", D4).
          * @enum {string}
          */
         WeighedWhen: "before" | "after_start" | "after_end" | "not_sure";
+        /**
+         * WeighingQuestion
+         * @description The spool was weighed during the print, or at a moment that may lie before its end.
+         */
+        WeighingQuestion: {
+            /** First Part G */
+            first_part_g: string | null;
+            /** Net G */
+            net_g: string | null;
+            /** Seen Running */
+            seen_running: boolean;
+            /**
+             * Weighed At
+             * Format: date-time
+             */
+            weighed_at: string;
+        };
         /**
          * WeighPreview
          * @description What saving would do, and the question that has to be answered or seen first.
@@ -12569,7 +13776,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UndoRequest"];
+                "application/json": components["schemas"]["filamentry__filament__schemas_actions__UndoRequest"];
             };
         };
         responses: {
@@ -12579,7 +13786,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UndoResult"];
+                    "application/json": components["schemas"]["filamentry__filament__schemas_actions__UndoResult"];
                 };
             };
             /** @description Any failure */
@@ -12604,7 +13811,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UndoRequest"];
+                "application/json": components["schemas"]["filamentry__filament__schemas_actions__UndoRequest"];
             };
         };
         responses: {
@@ -12614,7 +13821,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UndoResult"];
+                    "application/json": components["schemas"]["filamentry__filament__schemas_actions__UndoResult"];
                 };
             };
             /** @description Any failure */
@@ -13546,6 +14753,41 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchedOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_answer_watched_subfolder: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubfolderAnswerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15844,6 +17086,271 @@ export interface operations {
             };
         };
     };
+    planner_list_dates: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_DatesView_"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_add_dates: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatesSaved"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_change_dates: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                date_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatesChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatesSaved"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_remove_dates: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                date_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatesRemoved"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_get_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_update_settings: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsSaved"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_preview_undo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UndoView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_undo: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UndoView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     printer_list_attempts: {
         parameters: {
             query?: {
@@ -15944,6 +17451,39 @@ export interface operations {
             };
         };
     };
+    printer_get_kept_picture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                    "image/png": unknown;
+                    "image/svg+xml": unknown;
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     printer_list_match_candidates: {
         parameters: {
             query?: never;
@@ -16012,6 +17552,41 @@ export interface operations {
             };
         };
     };
+    printer_preview_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultEffect"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     printer_edit_attempt_contents: {
         parameters: {
             query?: never;
@@ -16036,6 +17611,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AttemptView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    printer_fold_form: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FoldedRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttemptView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    printer_get_result_form: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultFormFacts"];
                 };
             };
             /** @description Any failure */
@@ -16160,6 +17803,43 @@ export interface operations {
             };
         };
     };
+    printer_keep_apart: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OtherPrintRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttemptView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     printer_get_attempt_photo: {
         parameters: {
             query?: never;
@@ -16189,6 +17869,114 @@ export interface operations {
             };
         };
     };
+    printer_put_print_back: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VersionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttemptView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    printer_remove_print: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VersionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttemptView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    printer_get_timeline: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_StretchView_"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     printer_accept_estimates: {
         parameters: {
             query?: never;
@@ -16198,7 +17986,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptEstimatesRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -16220,12 +18012,75 @@ export interface operations {
             };
         };
     };
-    printer_list_attempts_to_confirm: {
+    printer_get_draft_form: {
         parameters: {
-            query?: {
-                limit?: number;
-                offset?: number;
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LogAttemptRequest"];
             };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultFormFacts"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    printer_preview_log: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LogAttemptRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultEffect"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    printer_list_prints_to_confirm: {
+        parameters: {
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -16238,7 +18093,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_AttemptView_"];
+                    "application/json": components["schemas"]["PrintsToConfirm"];
                 };
             };
             /** @description Any failure */
@@ -16268,6 +18123,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DemoState"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    printer_get_page: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrinterPage"];
                 };
             };
             /** @description Any failure */
@@ -16377,6 +18261,99 @@ export interface operations {
             };
         };
     };
+    printer_get_connection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                printer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionDetails"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    printer_get_diagnostic_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                printer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": unknown;
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    printer_look_now: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                printer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     printer_set_monitoring: {
         parameters: {
             query?: never;
@@ -16448,6 +18425,77 @@ export interface operations {
             };
         };
     };
+    printer_list_prints: {
+        parameters: {
+            query?: {
+                by_hand?: boolean;
+                first_day?: string | null;
+                last_day?: string | null;
+                limit?: number;
+                needs_you?: boolean;
+                offset?: number;
+                order?: components["schemas"]["PrintOrder"];
+                result?: components["schemas"]["OwnerResult"][] | null;
+                text?: string | null;
+                without_model?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrintsPage"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    printer_get_print: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrintPage"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     printer_get_status: {
         parameters: {
             query?: never;
@@ -16464,6 +18512,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HeaderStatus"] | null;
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    printer_undo_change: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["filamentry__printer__schemas__UndoRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["filamentry__printer__schemas__UndoResult"];
                 };
             };
             /** @description Any failure */
@@ -16502,6 +18585,72 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AttemptView"];
                 };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    printer_upload_print_photo: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_printer_upload_print_photo"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoosePhotoView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    printer_discard_print_photo: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                photo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Any failure */
             default: {
@@ -16755,72 +18904,6 @@ export interface operations {
             };
         };
     };
-    spools_restore_spool: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": string;
-            };
-            path: {
-                spool_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SpoolView"];
-                };
-            };
-            /** @description Any failure */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    spools_retire_spool: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": string;
-            };
-            path: {
-                spool_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SpoolView"];
-                };
-            };
-            /** @description Any failure */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     spools_correct_tare: {
         parameters: {
             query?: never;
@@ -16880,78 +18963,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TareCorrectionView"];
-                };
-            };
-            /** @description Any failure */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    spools_add_weigh_in: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": string;
-            };
-            path: {
-                spool_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReadingRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReadingResultView"];
-                };
-            };
-            /** @description Any failure */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    spools_preview_weigh_in: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                spool_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReadingRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReadingResultView"];
                 };
             };
             /** @description Any failure */
@@ -17079,76 +19090,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SlotsView"];
-                };
-            };
-            /** @description Any failure */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    spools_assign_slot: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SlotRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SlotChangeView"];
-                };
-            };
-            /** @description Any failure */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    spools_clear_slot: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SlotRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SlotClearedView"];
                 };
             };
             /** @description Any failure */
