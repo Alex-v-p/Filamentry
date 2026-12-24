@@ -37,6 +37,7 @@ def test_a_model_that_is_gone_or_full_does_not_stop_the_others(session: Session)
     assert next(one.name for one in result.items if one.model_id == gone) is None
     assert "desk" not in {tag.tag for tag in model_detail(session, full).tags}
 
+    assert result.changed == 2
     assert result.event_id is not None
     entry = activity.get_event(session, result.event_id)
     assert written_out(entry.sentence) == 'Added the tag "desk" to 2 models'
@@ -57,8 +58,26 @@ def test_what_already_is_so_is_done_without_an_entry(session: Session) -> None:
     first = library.bulk_favourites(session, OWNER, models, True)
     again = library.bulk_favourites(session, OWNER, models, True)
 
+    assert (first.changed, again.changed) == (2, 0)
     assert first.event_id is not None
     assert (again.event_id, [one.refusal for one in again.items]) == (None, [None, None])
+
+
+def test_tags_and_collections_count_only_the_models_that_changed(session: Session) -> None:
+    comb, clip = add(session, "Comb", "Clip")
+    garden = library.create_collection(session, OWNER, "Garden").id
+    library.bulk_tags(session, OWNER, [comb], ["desk"], [])
+    library.bulk_collections(session, OWNER, [comb], [garden], [])
+
+    results = [
+        library.bulk_tags(session, OWNER, [comb, clip], ["desk"], []),
+        library.bulk_tags(session, OWNER, [comb, clip], ["desk"], []),
+        library.bulk_tags(session, OWNER, [comb, clip], [], ["unknown"]),
+        library.bulk_collections(session, OWNER, [comb, clip], [garden], []),
+        library.bulk_collections(session, OWNER, [comb, clip], [garden], []),
+    ]
+
+    assert [result.changed for result in results] == [1, 0, 0, 1, 0]
 
 
 def test_favourites_and_the_archive_of_several_models(session: Session) -> None:
@@ -127,6 +146,7 @@ def test_the_answer_has_a_state_per_model_and_a_repeat_adds_no_entry(
 
     answer = first.json()
     assert (first.status_code, second.json()) == (200, answer)
+    assert answer["changed"] == 1
     [done, refused] = answer["items"]
     assert done == {"id": str(comb), "name": "Comb", "state": "done", "problem": None}
     assert (refused["id"], refused["state"]) == (gone, "refused")

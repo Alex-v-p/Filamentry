@@ -106,4 +106,5 @@ class BulkAnswer(BaseModel):
     """The result per model. What could be done is done, also when other models were refused."""
 
     items: list[BulkItemOut]
+    changed: int  # how many models really changed, 0 when nothing did
     event_id: UUID | None  # what Undo takes; null when no model had to change

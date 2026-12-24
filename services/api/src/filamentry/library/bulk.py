@@ -4,6 +4,7 @@ Each model has its own result, so one that is gone or full doesn't stop the othe
 """
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
@@ -74,6 +75,16 @@ def _each[T](
     return items, changed
 
 
+def _result(
+    items: Sequence[BulkItem], changed: Sequence[LinkedItem], event_id: UUID | None
+) -> BulkResult:
+    changed_ids = {model.id for model in changed}
+
+    return BulkResult(
+        tuple(replace(item, changed=item.model_id in changed_ids) for item in items), event_id
+    )
+
+
 def _lock(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, Model]:
     if not model_ids:
         raise InvalidInputError("Pick at least one model.")
@@ -122,7 +133,9 @@ def bulk_tags(
         if tags_change.added or tags_change.removed
     ]
 
-    return BulkResult(tuple(items), _log_tags(session, actor, visible, before) if visible else None)
+    event_id = _log_tags(session, actor, visible, before) if visible else None
+
+    return _result(items, [model for model, _ in visible], event_id)
 
 
 def _log_tags(
@@ -229,9 +242,9 @@ def bulk_collections(
     items, changed = _each(session, model_ids, models, make)
     named = [(model_item(model), membership) for model, membership in changed]
 
-    return BulkResult(
-        tuple(items), _log_collections(session, actor, named, before) if named else None
-    )
+    event_id = _log_collections(session, actor, named, before) if named else None
+
+    return _result(items, [model for model, _ in named], event_id)
 
 
 def _lock_collections(session: Session, wanted: Sequence[UUID]) -> dict[UUID, Collection]:
@@ -336,7 +349,7 @@ def bulk_favourites(
         changed_values=[model_value(model.id, "favourite") for model in named],
     )
 
-    return BulkResult(tuple(items), event_id)
+    return _result(items, named, event_id)
 
 
 def bulk_archive(
@@ -381,4 +394,4 @@ def bulk_archive(
         changed_values=[model_value(model.id, "archived") for model in named],
     )
 
-    return BulkResult(tuple(items), event_id)
+    return _result(items, named, event_id)

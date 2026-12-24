@@ -79,6 +79,7 @@ class BulkItem:
     model_id: UUID
     name: str | None
     refusal: Refusal | None = None  # None: done, also when it already was so
+    changed: bool = False  # False for a refused model and for one that already was so
 
 
 @dataclass(frozen=True)
@@ -87,6 +88,11 @@ class BulkResult:
 
     items: tuple[BulkItem, ...]
     event_id: UUID | None = None
+
+    @property
+    def changed(self) -> int:
+        """How many models really changed: what the message counts."""
+        return sum(item.changed for item in self.items)
 
 
 # --- Deleting for good --------------------------------------------------------------------------

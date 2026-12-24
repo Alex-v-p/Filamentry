@@ -23,7 +23,11 @@ router = APIRouter()
 
 
 def bulk_answer(result: BulkResult) -> BulkAnswer:
-    return BulkAnswer(items=[_item(item) for item in result.items], event_id=result.event_id)
+    return BulkAnswer(
+        items=[_item(item) for item in result.items],
+        changed=result.changed,
+        event_id=result.event_id,
+    )
 
 
 def _item(item: BulkItem) -> BulkItemOut:
