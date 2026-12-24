@@ -1,6 +1,7 @@
 """The material or colour that a file doesn't name, as the owner says it ("Set colour" in D1).
 
-Only the names change. Grams, time, where the figures came from, the sliced file, whether they are
+A colour that the slicer gave as a code only is named too: the app shows the name of the nearest
+swatch, so the owner can't call it something else. Only the names change. Grams, time, where the figures came from, the sliced file, whether they are
 old and the colour-change waste all stay: an estimate of the slicer stays the slicer's, and one of
 a file without a shape still waits to be confirmed. The stored channel says which names the owner
 entered: those can change again, the names of the file can't.
@@ -15,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
 from filamentry.core.clock import utc_now
+from filamentry.core.colours import colour_name
 from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.core.signals import Provenance
 from filamentry.imports import history, history_text, plates, undo_values
@@ -25,6 +27,7 @@ from filamentry.imports.values import channel_from_json, channel_to_json, total_
 
 _ENTERED = "entered"
 _NAMES = ("material", "colour_name")
+_COLOUR = "colour_name"
 
 
 def set_filament_names(
@@ -58,12 +61,20 @@ def _names_of_the_file(estimate: Estimate) -> set[tuple[int, str]]:
     if estimate.source != Provenance.SLICER:
         return set()
 
-    return {
-        (data["channel"], name)
-        for data in estimate.channels
-        for name in _NAMES
-        if data.get(name) is not None and name not in data.get(_ENTERED, ())
-    }
+    found = set()
+
+    for data in estimate.channels:
+        given = {
+            "material": data.get("material"),
+            _COLOUR: colour_name(data.get(_COLOUR), data.get("colour_hex")),
+        }
+        found |= {
+            (data["channel"], name)
+            for name in _NAMES
+            if given[name] is not None and name not in data.get(_ENTERED, ())
+        }
+
+    return found
 
 
 def _named(
@@ -85,23 +96,23 @@ def _named(
         if chosen.colour_hex is not None and chosen.colour_name is None:
             raise InvalidInputError("Choose the name of the colour too.")
 
+        # The slicer worked the grams out for the filament that it names.
+        if (old.channel, "material") in of_the_file and chosen.material not in (None, old.material):
+            raise _named_by_file()
+
+        if (old.channel, _COLOUR) in of_the_file and chosen.colour_name is not None:
+            if not _is_shown_as(old, chosen.colour_name):
+                raise _named_by_file()
+
+            # The file says it already, and its own code of the colour stays.
+            chosen = replace(chosen, colour_name=None, colour_hex=None)
+
         new = replace(
             old,
             material=chosen.material or old.material,
             colour_name=chosen.colour_name or old.colour_name,
             colour_hex=_hex_after(old, chosen),
         )
-
-        # The slicer worked the grams out for the filament that it names.
-        if any(
-            (old.channel, name) in of_the_file and getattr(new, name) != getattr(old, name)
-            for name in _NAMES
-        ):
-            raise ConflictError(
-                "The file already names this filament. Change it in the slicer, or enter your own"
-                " figures.",
-                code="named_by_file",
-            )
 
         by_channel[chosen.channel] = new
 
@@ -110,15 +121,29 @@ def _named(
     return changed if changed != [ChannelRequirement(1, None, None, None, None)] else []
 
 
-def _hex_after(old: ChannelRequirement, chosen: ChannelRequirement) -> str | None:
-    """A known value stays, unless it belongs to a name that is replaced."""
-    is_other_colour = (
-        chosen.colour_name is not None
-        and old.colour_name is not None
-        and chosen.colour_name != old.colour_name
+def _named_by_file() -> ConflictError:
+    return ConflictError(
+        "The file already names this filament. Change it in the slicer, or enter your own figures.",
+        code="named_by_file",
     )
 
-    return chosen.colour_hex or (None if is_other_colour else old.colour_hex)
+
+def _is_shown_as(channel: ChannelRequirement, name: str) -> bool:
+    """Whether the app calls the colour of this filament by this name."""
+    shown = colour_name(channel.colour_name, channel.colour_hex)
+
+    return shown is not None and " ".join(name.split()).casefold() == shown.casefold()
+
+
+def _hex_after(old: ChannelRequirement, chosen: ChannelRequirement) -> str | None:
+    """A known code stays, unless it belongs to a colour of another name."""
+    if chosen.colour_hex is not None:
+        return chosen.colour_hex
+
+    if chosen.colour_name is not None and not _is_shown_as(old, chosen.colour_name):
+        return None
+
+    return old.colour_hex
 
 
 def _copy_with(

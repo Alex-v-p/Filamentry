@@ -13,7 +13,8 @@ from filamentry.activity.contracts import OWNER, ActivityFilter
 from filamentry.core.errors import ConflictError
 from filamentry.core.signals import Provenance
 from filamentry.imports import filament_names, views
-from filamentry.imports.contracts import ChannelRequirement
+from filamentry.imports import service as imports
+from filamentry.imports.contracts import ChannelRequirement, NewPlate, PlateContent
 from filamentry.imports.models import Estimate
 from filamentry.planner import service as planner
 from filamentry.planner.contracts import CannotJudgeCode, GramsSource, MaterialState
@@ -164,3 +165,47 @@ def test_a_name_of_the_file_is_never_replaced(box: tuple[UUID, UUID], session: S
         session, OWNER, plate_id, [replace(other_material, material="PETG")]
     )
     assert current(session, plate_id).channels[0]["entered"] == ["colour_name"]
+
+
+@pytest.fixture
+def coded(made_library: MadeLibrary, session: Session) -> UUID:
+    """A plate as the slicer files give it: the colour as a code, without a name."""
+    model = made_library.add("Lid", ("PETG", None))
+    channel = ChannelRequirement(1, None, None, "#F7F7F4", Decimal("12.5"))
+
+    return imports.create_plate(
+        session,
+        OWNER,
+        NewPlate(
+            model_id=model.model_id,
+            name="Plate 1",
+            contents=(PlateContent(model.revisions[None], 1),),
+            channels=(channel,),
+            total_grams=Decimal("12.5"),
+            provenance=Provenance.SLICER,
+        ),
+    )
+
+
+def test_a_colour_that_the_file_gives_as_a_code_cannot_be_renamed(
+    coded: UUID, session: Session
+) -> None:
+    with pytest.raises(ConflictError) as refusal:
+        filament_names.set_filament_names(session, OWNER, coded, [black()])
+
+    stored = current(session, coded).channels[0]
+    assert refusal.value.code == "named_by_file"
+    assert (stored["colour_name"], stored["colour_hex"]) == (None, "#F7F7F4")
+
+
+def test_saying_the_name_that_the_code_already_has_changes_nothing(
+    coded: UUID, session: Session
+) -> None:
+    before = current(session, coded).id
+    white = ChannelRequirement(1, None, "white", "#FFFFFF", None)
+
+    filament_names.set_filament_names(session, OWNER, coded, [white])
+
+    estimate = current(session, coded)
+    assert (estimate.id, estimate.source) == (before, Provenance.SLICER)
+    assert estimate.channels[0]["colour_hex"] == "#F7F7F4"
