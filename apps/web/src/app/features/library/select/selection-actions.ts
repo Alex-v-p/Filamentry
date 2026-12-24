@@ -1,6 +1,6 @@
 /** The bar while selecting: boards G47 to G49. */
 import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
-import { Observable, map, of, switchMap } from 'rxjs';
+import { Observable, Subscription, map, of, switchMap, tap } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
@@ -17,11 +17,12 @@ import { CatalogueQuery, catalogueQuery } from '../data/library-query';
 import { LibraryStore } from '../data/library-store';
 import type { ModelSummary } from '../data/library-types';
 import { SaveSearch } from '../saved/save-search';
+import { LibraryChanges } from '../tags/library-changes';
 import { TagDialog } from '../tags/tag-dialog';
 import { ArchiveSomeData, ArchiveSomeDialog } from './archive-some-dialog';
 import { BulkActions } from './bulk-actions';
 import { LibrarySelection, MOST_SELECTED } from './library-selection';
-import type { SelectableModel } from './selected-models';
+import { SelectableModel, SelectedModels } from './selected-models';
 
 const MODELS_PER_REQUEST = 200;
 
@@ -95,6 +96,13 @@ export class SelectionActions {
 
   private readonly collections = inject(CollectionDialogs);
 
+  private readonly changes = inject(LibraryChanges);
+
+  private readonly selectedModels = inject(SelectedModels);
+
+  /** The read of "Select all" that is on its way. */
+  private selectingAll: Subscription | null = null;
+
   /** What the shared bar reads and ends. */
   protected readonly barSelection = this.selection.asSelection();
 
@@ -140,6 +148,18 @@ export class SelectionActions {
     return [...this.selection.ids()].map(
       (id): SelectableModel | null => shown.get(id) ?? this.selection.readModel(id),
     );
+  });
+
+  /**
+   * The selected models that neither the page nor an up-to-date copy knows, with the library's
+   * revision so that a change reads them again. As text: the same need doesn't read twice.
+   */
+  private readonly unread = computed(() => {
+    const ids = [...this.selection.ids()];
+    const selected = this.selected();
+    const missing = ids.filter((_, index) => selected[index] === null);
+
+    return missing.length ? JSON.stringify([this.changes.revision(), ...missing]) : undefined;
   });
 
   private readonly allStarred = computed(() => {
@@ -212,7 +232,26 @@ export class SelectionActions {
       untracked(() => saveSearch.followChanges(question));
     });
 
-    inject(DestroyRef).onDestroy(() => saveSearch.followChanges(null));
+    createResource<string, SelectableModel[]>({
+      params: () => this.unread(),
+      load: (unread) => {
+        const [, ...ids] = JSON.parse(unread) as [number, ...string[]];
+
+        return this.selectedModels.load(ids).pipe(tap((models) => this.selection.remember(models)));
+      },
+    });
+
+    // Its models belong to the list that was open, so they may not be ticked any more.
+    effect(() => {
+      if (!this.selection.selecting()) {
+        this.selectingAll?.unsubscribe();
+      }
+    });
+
+    inject(DestroyRef).onDestroy(() => {
+      this.selectingAll?.unsubscribe();
+      saveSearch.followChanges(null);
+    });
   }
 
   protected choose(action: BarAction, event: Event): void {
@@ -239,7 +278,8 @@ export class SelectionActions {
     const question = this.address.question();
 
     if (question) {
-      this.loadModels(catalogueQuery(question), 0, []).subscribe({
+      this.selectingAll?.unsubscribe();
+      this.selectingAll = this.loadModels(catalogueQuery(question), 0, []).subscribe({
         next: (models) =>
           this.tickAll(
             models.map((model) => model.id),

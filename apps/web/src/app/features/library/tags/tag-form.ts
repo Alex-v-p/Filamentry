@@ -13,7 +13,7 @@ import { BulkActions, BulkAnswer, BulkChange } from '../select/bulk-actions';
 import { SelectableModel, SelectedModels } from '../select/selected-models';
 import { tagChangeSentence, tagsOn, tagsToAdd } from './tag-changes';
 import { TagInput } from './tag-input';
-import { sameTag } from './tag-suggestions';
+import { LONGEST_TAG, isTooLong, sameTag } from './tag-suggestions';
 import { hashOf } from './text-hash';
 
 export interface TagFormData {
@@ -32,8 +32,6 @@ interface TagValues {
   /** The word that is still in the field. */
   word: string;
 }
-
-const LONGEST_TAG = 40;
 
 /** With more, the line of names ends in "and 7 more". */
 const MOST_NAMES = 5;
@@ -160,10 +158,10 @@ export class TagForm {
     },
     rules: (path) => {
       validate(path.word, ({ value }) =>
-        value().trim().length > LONGEST_TAG
+        isTooLong(value())
           ? {
               kind: 'long',
-              message: 'A tag has at most 40 characters. Put longer text in the notes.',
+              message: `A tag has at most ${LONGEST_TAG} characters. Put longer text in the notes.`,
             }
           : undefined,
       );
@@ -171,7 +169,12 @@ export class TagForm {
     send: (request) => {
       const { add, remove, word } = request.values;
 
-      this.sent = this.change(tagsToAdd(add, word), remove);
+      const added = tagsToAdd(add, word);
+
+      // A tag that was crossed off and typed again stays: the server removes after it adds.
+      const removed = remove.filter((name) => !added.some((other) => sameTag(other, name)));
+
+      this.sent = this.change(added, removed);
 
       return this.sent.send(this.modelIds, request.idempotencyKey);
     },
@@ -225,14 +228,6 @@ export class TagForm {
   });
 
   protected add(words: readonly string[]): void {
-    const tooLong = words.filter((word) => word.length > LONGEST_TAG);
-
-    // A word that is too long stays in the field, where its mistake can be read.
-    if (tooLong.length > 0) {
-      this.form.fields.word().value.set(tooLong[0]);
-      return;
-    }
-
     this.form.fields.add().value.update((add) => words.reduce(tagsToAdd, add));
     this.form.fields
       .remove()

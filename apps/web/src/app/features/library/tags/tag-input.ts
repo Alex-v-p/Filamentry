@@ -3,7 +3,7 @@ import { Component, computed, input, linkedSignal, model, output, signal } from 
 import { FormValueControl } from '@angular/forms/signals';
 
 import { Icon } from '../../../shared/ui/icon/icon';
-import { TagInfo, splitTyped, tagSuggestions } from './tag-suggestions';
+import { TagInfo, isTooLong, splitTyped, tagSuggestions } from './tag-suggestions';
 import { FieldBase } from '../../../shared/ui/forms/fields/field-base';
 import { FieldFrame } from '../../../shared/ui/forms/fields/field-frame';
 
@@ -97,17 +97,32 @@ export class TagInput extends FieldBase implements FormValueControl<string> {
     const { words, rest } = splitTyped(text);
 
     this.isClosed.set(false);
-
-    if (words.length > 0) {
-      this.picked.emit(words);
-    }
-
-    this.value.set(rest);
+    this.pick(words, rest);
   }
 
   protected take(name: string): void {
-    this.picked.emit([name]);
-    this.value.set('');
+    this.pick([name], '');
+  }
+
+  /**
+   * Hands over the words that fit. Those that are too long stay in the field with their mistake,
+   * before what is still being typed, so that nothing typed is lost.
+   */
+  private pick(words: readonly string[], rest: string): void {
+    const tooLong = words.filter(isTooLong);
+    const fitting = words.filter((word) => !isTooLong(word));
+
+    if (tooLong.length > 0) {
+      this.value.set([...tooLong, rest.trim()].filter(Boolean).join(', '));
+      // As on leaving the field: the mistake shows at once.
+      this.leave();
+    } else {
+      this.value.set(rest);
+    }
+
+    if (fitting.length > 0) {
+      this.picked.emit(fitting);
+    }
   }
 
   protected onKey(event: KeyboardEvent): void {

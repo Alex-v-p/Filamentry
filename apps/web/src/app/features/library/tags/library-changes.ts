@@ -3,10 +3,11 @@
  * more: the message, Undo, and telling the lists to read again.
  */
 import { Injectable, inject, signal } from '@angular/core';
-import { Observable, of } from 'rxjs';
+import { Observable, catchError, of, throwError } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
+import { ApiProblem } from '../../../core/api/problem';
 import { SaveActions } from '../../../core/saves/save-actions';
 import { Toasts } from '../../../shared/ui/toast';
 import { LibraryStore } from '../data/library-store';
@@ -83,16 +84,34 @@ export class LibraryChanges {
 
   /** Puts back what one entry of the history changed. */
   undo(eventId: string): void {
-    void this.saves.run({
+    void this.saves.run<unknown>({
       doing: 'undoing the change',
       notDone: 'Couldn’t undo this.',
       send: (idempotencyKey) =>
-        this.api.post('/api/v1/library/undo/{event_id}', {
-          path: { event_id: eventId },
-          idempotencyKey,
-        }),
-      done: () => this.changed(),
+        this.api
+          .post('/api/v1/library/undo/{event_id}', {
+            path: { event_id: eventId },
+            idempotencyKey,
+          })
+          .pipe(catchError((error) => this.finalRefusal(error))),
+      done: (answer) => {
+        if (answer instanceof ApiProblem) {
+          this.toasts.error(`Couldn’t undo this. ${answer.detail}`);
+        } else {
+          this.changed();
+        }
+      },
     });
+  }
+
+  /**
+   * Something changed since, so trying again can't work. Handled here because the shared message
+   * would offer "Try again"; "Open Activity" (flows/D0) has no page yet.
+   */
+  private finalRefusal(error: unknown): Observable<ApiProblem> {
+    const problem = ApiProblem.from(error);
+
+    return problem.code === 'cannot_be_undone' ? of(problem) : throwError(() => error);
   }
 
   changed(): void {

@@ -73,6 +73,52 @@ describe('changing the tags of several models', () => {
     expect(openPanes()).toHaveLength(0);
   });
 
+  it.each(['Enter', 'comma', 'paste'])('keeps a too long tag after %s', async (how) => {
+    const long = 'x'.repeat(41);
+
+    TestBed.inject(TagDialog).open(['comb'], find('#opener'), models);
+    await answer(http, '/api/v1/library/tags', { tags: [], suggestions_waiting: 0 });
+
+    const typed = { Enter: long, comma: `${long},`, paste: `a, ${long}, b` }[how]!;
+
+    await type('input[role=combobox]', typed);
+
+    if (how === 'Enter') {
+      find('input[role=combobox]').dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      );
+      await settle();
+    }
+
+    const field = find('input[role=combobox]') as HTMLInputElement;
+
+    expect(field.value).toContain(long);
+    expect(dialogText()).toContain('A tag has at most 40 characters.');
+
+    if (how === 'paste') {
+      // The words that fit are added, and the one after the long one stays in the field.
+      expect(field.value).toBe(`${long}, b`);
+      expect(dialogText()).toContain('new');
+    }
+  });
+
+  it('adds a tag that was crossed off and then typed again', async () => {
+    const tagged = [model({ id: 'comb', name: 'comb', tags: ['workshop'] })];
+
+    TestBed.inject(TagDialog).open(['comb'], find('#opener'), tagged);
+    await answer(http, '/api/v1/library/tags', { tags: [], suggestions_waiting: 0 });
+    find('[aria-label="Remove workshop"]').click();
+    await settle();
+    await type('input[role=combobox]', 'Workshop');
+    await press('Save tags');
+
+    expect(http.expectOne(TAGS).request.body).toEqual({
+      model_ids: ['comb'],
+      add: ['Workshop'],
+      remove: [],
+    });
+  });
+
   it('keeps the typed tag after the server refused to save', async () => {
     await openAndAdd('workshop');
     await answer(

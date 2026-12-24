@@ -149,7 +149,7 @@ export class NamedThings {
       },
       text: (change) => {
         if (kind === 'collection') {
-          return `${thing.name} deleted. Its ${modelsText(thing.models)} are still here`;
+          return collectionDeletedText(thing);
         }
 
         return change.models
@@ -230,6 +230,16 @@ export class NamedThings {
       }),
     );
   }
+}
+
+function collectionDeletedText({ name, models }: NamedThing): string {
+  if (models === 0) {
+    return `${name} deleted`;
+  }
+
+  const are = models === 1 ? 'is' : 'are';
+
+  return `${name} deleted. Its ${modelsText(models)} ${are} still here`;
 }
 
 function mergedText(kind: NamedKind, models: number | null | undefined): string {

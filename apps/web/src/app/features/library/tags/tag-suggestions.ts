@@ -12,6 +12,12 @@ export interface TagSuggestion {
 
 const MOST_SUGGESTIONS = 6;
 
+export const LONGEST_TAG = 40;
+
+export function isTooLong(word: string): boolean {
+  return word.trim().length > LONGEST_TAG;
+}
+
 export function sameTag(first: string, second: string): boolean {
   return first.toLocaleLowerCase('nl') === second.toLocaleLowerCase('nl');
 }

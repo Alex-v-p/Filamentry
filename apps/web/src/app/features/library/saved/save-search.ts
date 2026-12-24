@@ -4,6 +4,7 @@ import { Router } from '@angular/router';
 import { catchError, map, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
+import { Connection } from '../../../core/shell/connection';
 import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
 import { libraryLinks } from '../data/library-links';
 import type { LibraryQuestion } from '../data/library-query';
@@ -26,6 +27,8 @@ export class SaveSearch {
   private readonly changes = inject(LibraryChanges);
 
   private readonly router = inject(Router);
+
+  private readonly connection = inject(Connection);
 
   /** The page's question while it changed the filters of its saved search, else null. */
   private readonly changedQuestion = signal<LibraryQuestion | null>(null);
@@ -94,13 +97,19 @@ export class SaveSearch {
 
     const isOnItsPage = this.router.url.split('?')[0] === libraryLinks.savedSearch(searchId);
     const changed = isOnItsPage ? this.changedQuestion() : null;
+    const offline = this.connection.isOffline() ? 'Needs a connection' : undefined;
     const entries: MenuEntry[] = [
-      { text: 'Rename', icon: 'edit', run: () => this.rename(search, origin) },
+      {
+        text: 'Rename',
+        icon: 'edit',
+        unavailable: offline,
+        run: () => this.rename(search, origin),
+      },
       {
         text: 'Save my changes',
         hint: 'Uses the filters you see now',
         icon: 'check',
-        unavailable: changed ? undefined : 'Nothing is changed',
+        unavailable: offline ?? (changed ? undefined : 'Nothing is changed'),
         run: () => changed && this.saveChanges(search, changed),
       },
       'separator',
@@ -109,6 +118,7 @@ export class SaveSearch {
         hint: 'The models stay',
         icon: 'x',
         danger: true,
+        unavailable: offline,
         run: () => this.delete(search),
       },
     ];
@@ -145,6 +155,9 @@ export class SaveSearch {
   }
 
   private rename(search: SavedSearch, origin?: HTMLElement): void {
+    // A rename replaces the whole search, so the filters have to be those of the version it sends.
+    let filters = search.filters as SavedFiltersInput;
+
     openNameDialog(
       this.surfaces,
       'Rename saved search',
@@ -159,14 +172,17 @@ export class SaveSearch {
         send: (name, idempotencyKey, version) =>
           this.api.put('/api/v1/library/saved-searches/{search_id}', {
             path: { search_id: search.id },
-            body: {
-              name,
-              version: version!,
-              filters: search.filters as SavedFiltersInput,
-            },
+            body: { name, version: version!, filters },
             idempotencyKey,
           }),
-        readCurrent: () => this.readCurrent(search.id),
+        readCurrent: () =>
+          this.readStored(search.id).pipe(
+            map((stored) => {
+              filters = stored.filters as SavedFiltersInput;
+
+              return { values: { name: stored.name }, version: stored.version, changedAt: null };
+            }),
+          ),
         takenText: () => 'You already saved a search with this name.',
         saved: (change) => this.changes.report(change, { text: () => 'Search saved' }),
         reopen: () => this.rename(search),
@@ -222,13 +238,9 @@ export class SaveSearch {
     });
   }
 
-  private readCurrent(searchId: string) {
-    return this.api.get('/api/v1/library/saved-searches').pipe(
-      map((all) => {
-        const found = all.find((one) => one.id === searchId)!;
-
-        return { values: { name: found.name }, version: found.version, changedAt: null };
-      }),
-    );
+  private readStored(searchId: string) {
+    return this.api
+      .get('/api/v1/library/saved-searches')
+      .pipe(map((all) => all.find((one) => one.id === searchId)!));
   }
 }

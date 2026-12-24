@@ -8,12 +8,13 @@ import { find, openPanes, settle, setUpSurfaces } from '../../../shared/ui/surfa
 import { DEVICE_STORAGE } from '../data/device-storage';
 import { memoryStorage } from '../data/library-testing';
 
-export async function setUpOrganise(): Promise<HttpTestingController> {
+export async function setUpOrganise(providers: Provider[] = []): Promise<HttpTestingController> {
   await setUpSurfaces({
     providers: [
       provideHttpClient() as unknown as Provider,
       provideHttpClientTesting(),
       { provide: DEVICE_STORAGE, useValue: memoryStorage(null).storage },
+      ...providers,
     ],
   });
 
@@ -39,6 +40,21 @@ export async function answer(
     request.flush(body as object, { status, statusText: status === 200 ? 'OK' : 'Refused' });
   }
 
+  await settle();
+}
+
+/** What the server says when the version that was sent isn't the newest any more. */
+export const CHANGED_ELSEWHERE = {
+  code: 'changed_elsewhere',
+  detail: 'It was changed on another device.',
+  status: 409,
+  about_key: true,
+};
+
+/** The request gets no answer at all; what is waiting at this address is lost on the way. */
+export async function loseAnswer(http: HttpTestingController, path: string): Promise<void> {
+  await settle();
+  http.expectOne((request) => request.url === path).error(new ProgressEvent('error'));
   await settle();
 }
 

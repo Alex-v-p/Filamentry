@@ -1,12 +1,14 @@
 /** "Other names for …" (board G54.8): take names off, add one, save the whole list at once. */
 import { Component, computed, inject } from '@angular/core';
 import { FormField, maxLength } from '@angular/forms/signals';
-import { of, switchMap } from 'rxjs';
+import { map, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { Button } from '../../../shared/ui/button/button';
 import {
+  ConflictChoice,
+  ConflictValues,
   EditFormDirective,
   SaveProblem,
   TextField,
@@ -49,6 +51,8 @@ export function withName(names: readonly string[], word: string): string[] {
   selector: 'app-other-names-dialog',
   imports: [
     Button,
+    ConflictChoice,
+    ConflictValues,
     EditFormDirective,
     FormField,
     Icon,
@@ -86,23 +90,35 @@ export function withName(names: readonly string[], word: string): string[] {
           (keydown.enter)="addTyped($event)"
         />
 
-        <app-save-problem [form]="form" what="The names" />
+        @if (form.question()) {
+          <app-conflict-values [inDialog]="true" [form]="form" />
+        } @else {
+          <app-save-problem [form]="form" what="The names" />
+        }
       </form>
 
-      <button surfaceOther type="button" class="btn" (click)="surface.requestClose()">
-        {{ form.noAnswer() ? 'Close' : 'Cancel' }}
-      </button>
+      @if (form.question()) {
+        <app-conflict-choice surfaceMain [form]="form" what="The names" />
+      }
 
-      <button
-        surfaceMain
-        appButton
-        kind="primary"
-        busyText="Saving"
-        [saving]="form.saving()"
-        (click)="save(editor)"
-      >
-        Save names
-      </button>
+      @if (!form.question()) {
+        <button surfaceOther type="button" class="btn" (click)="surface.requestClose()">
+          {{ form.noAnswer() ? 'Close' : 'Cancel' }}
+        </button>
+      }
+
+      @if (!form.question()) {
+        <button
+          surfaceMain
+          appButton
+          kind="primary"
+          busyText="Saving"
+          [saving]="form.saving()"
+          (click)="save(editor)"
+        >
+          Save names
+        </button>
+      }
     </app-surface-frame>
   `,
 })
@@ -115,13 +131,22 @@ export class OtherNamesDialog {
 
   protected readonly surface = injectSurface<OtherNamesData>();
 
-  private readonly model = this.surface.data.model;
+  /**
+   * The model as last read. A save sends all its other values too, so they have to belong to the
+   * version that is sent: a newer version replaces the whole record.
+   */
+  private model = this.surface.data.model;
 
   protected readonly form = createEditForm<OtherNamesValues, unknown>({
     id: `library-other-names-${this.model.id}`,
     record: { values: { names: this.model.aliases, word: '' }, version: this.model.version },
     fields: {
-      names: { label: 'Other names', noun: 'the names', plural: true },
+      names: {
+        label: 'Other names',
+        noun: 'the names',
+        plural: true,
+        show: (names) => names.join(', ') || 'None',
+      },
       word: { label: 'Add a name', noun: 'the name' },
     },
     rules: (path) => {
@@ -153,13 +178,15 @@ export class OtherNamesDialog {
     readStored: () => of(null),
     readCurrent: () =>
       this.api.get('/api/v1/library/models/{model_id}', { path: { model_id: this.model.id } }).pipe(
-        switchMap((current) =>
-          of({
+        map((current) => {
+          this.model = current;
+
+          return {
             values: { names: current.aliases, word: '' },
             version: current.version,
             changedAt: null,
-          }),
-        ),
+          };
+        }),
       ),
     whenClosed: {
       name: () => `the other names of ${this.model.name}`,

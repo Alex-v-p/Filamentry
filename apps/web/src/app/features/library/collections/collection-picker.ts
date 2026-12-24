@@ -85,9 +85,11 @@ export class CollectionPicker {
   protected readonly step = createSurfaceStep({
     title: 'New collection',
     sentence: () => {
-      const name = this.newName()?.form.values().name.trim();
+      const form = this.newName()?.form;
+      const name = form?.values().name.trim();
 
-      return name ? `The new collection “${name}” isn’t made yet.` : null;
+      // Without an answer it may be made already, and leaving asks nothing.
+      return name && !form?.noAnswer() ? `The new collection “${name}” isn’t made yet.` : null;
     },
     discard: () => this.newName()?.form.discard(),
   });
@@ -130,7 +132,13 @@ export class CollectionPicker {
   });
 
   protected readonly choices = computed<Choice[]>(() => {
-    const models = this.models.data() ?? [];
+    const models = this.models.data();
+
+    // Without the models a tick would claim that they are in none.
+    if (!models) {
+      return [];
+    }
+
     const { add, remove } = this.form.values();
     const words = this.search().trim().toLocaleLowerCase('nl');
     const found = (this.collections.data() ?? []).filter((collection) =>

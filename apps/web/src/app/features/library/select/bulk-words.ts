@@ -75,29 +75,92 @@ export function doneText(
   }
 }
 
-/** The title of G48.6 and G48.15. */
-export function partlyTitle(action: BulkKind, done: number, asked: number): string {
-  const of = `${done} of ${asked} models`;
+type Direction = 'adds' | 'removes' | 'both';
 
+function direction(action: BulkKind): Direction {
   switch (action.kind) {
     case 'tags':
-      return `${of} got the tag`;
     case 'collections':
-      return action.added.length === 1 ? `${of} added to ${action.added[0]}` : `${of} added`;
+      if (action.removed.length === 0) {
+        return 'adds';
+      }
+
+      return action.added.length === 0 ? 'removes' : 'both';
+
     case 'favourite':
-      return `${of} got a star`;
+      return action.favourite ? 'adds' : 'removes';
+
+    case 'archive':
+      return 'adds';
+  }
+}
+
+/**
+ * The title of G48.6 and G48.15. ASSUMPTION(G48.15): the design only words adding; taking away and
+ * a change of both say what they did in the same way.
+ */
+export function partlyTitle(action: BulkKind, done: number, asked: number): string {
+  const of = `${done} of ${asked} models`;
+  const way = direction(action);
+
+  switch (action.kind) {
+    case 'tags': {
+      if (way === 'both') {
+        return `Tags changed on ${of}`;
+      }
+
+      if (way === 'adds') {
+        return `${of} got the tag`;
+      }
+
+      return `${of} lost the ${action.removed.length === 1 ? 'tag' : 'tags'}`;
+    }
+
+    case 'collections': {
+      if (way === 'both') {
+        return `Collections changed on ${of}`;
+      }
+
+      const [verb, names] =
+        way === 'adds' ? ['added to', action.added] : ['removed from', action.removed];
+
+      return names.length === 1
+        ? `${of} ${verb} ${names[0]}`
+        : `${of} ${way === 'adds' ? 'added' : 'removed'}`;
+    }
+
+    case 'favourite':
+      return way === 'adds' ? `${of} got a star` : `${of} lost the star`;
+
     case 'archive':
       return `${of} archived`;
   }
 }
 
 export function stateWord(action: BulkKind, isDone: boolean): string {
+  const way = direction(action);
   const words = {
-    tags: ['Tagged', 'Not tagged'],
-    collections: ['Added', 'Not added'],
-    favourite: ['Starred', 'Not starred'],
-    archive: ['Archived', 'Not archived'],
-  }[action.kind];
+    tags: {
+      adds: ['Tagged', 'Not tagged'],
+      removes: ['Tag taken off', 'Not taken off'],
+      both: ['Changed', 'Not changed'],
+    },
+    collections: {
+      adds: ['Added', 'Not added'],
+      removes: ['Removed', 'Not removed'],
+      both: ['Changed', 'Not changed'],
+    },
+    favourite: {
+      adds: ['Starred', 'Not starred'],
+      removes: ['Star removed', 'Star not removed'],
+      both: ['Changed', 'Not changed'],
+    },
+    archive: {
+      adds: ['Archived', 'Not archived'],
+      removes: ['Archived', 'Not archived'],
+      both: ['Archived', 'Not archived'],
+    },
+  }[action.kind][way];
 
   return words[isDone ? 0 : 1];
 }

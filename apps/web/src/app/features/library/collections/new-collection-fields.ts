@@ -1,12 +1,13 @@
 /** The "New collection" step inside the picker: the same dialog, with one field. */
-import { Component, afterNextRender, inject, output, viewChild } from '@angular/core';
+import { Component, DestroyRef, afterNextRender, inject, output, viewChild } from '@angular/core';
 import { FormField } from '@angular/forms/signals';
+import { Router } from '@angular/router';
 
 import { EditFormDirective, SaveProblem, TextField } from '../../../shared/ui/forms';
-import { UnsavedChanges } from '../../../shared/ui/surface';
+import { Surfaces, UnsavedChanges } from '../../../shared/ui/surface';
 import { LibraryChanges } from '../tags/library-changes';
 import { createNameForm } from '../tags/name-form';
-import { newCollectionForm } from './new-collection';
+import { newCollectionForm, openNewCollectionDialog, reportCreated } from './new-collection';
 
 export interface MadeCollection {
   id: string;
@@ -36,20 +37,35 @@ export interface MadeCollection {
 export class NewCollectionFields {
   readonly made = output<MadeCollection>();
 
-  private readonly changes = inject(LibraryChanges);
+  private readonly services = {
+    surfaces: inject(Surfaces),
+    changes: inject(LibraryChanges),
+    router: inject(Router),
+  };
 
   private readonly editor = viewChild.required(EditFormDirective);
 
   private readonly input = viewChild.required(TextField);
 
+  /** The step or the picker was left; a save that ends after that reports itself. */
+  private isClosed = false;
+
+  private readonly closing = inject(DestroyRef).onDestroy(() => (this.isClosed = true));
+
   private readonly nameForm = createNameForm(
     newCollectionForm(
-      (name, idempotencyKey) => this.changes.createCollection(name, idempotencyKey),
+      (name, idempotencyKey) => this.services.changes.createCollection(name, idempotencyKey),
       (change, name) => {
-        this.changes.changed();
+        if (this.isClosed) {
+          reportCreated(this.services, change, name);
+          return;
+        }
+
+        this.services.changes.changed();
         this.made.emit({ id: change.id, name });
       },
-      () => undefined,
+      // The picker's step is gone by then, so the dialog of its own comes back.
+      () => openNewCollectionDialog(this.services),
     ),
   );
 

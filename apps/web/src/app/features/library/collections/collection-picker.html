@@ -13,7 +13,11 @@
       />
     </label>
 
-    @if (collections.problem()) {
+    @if (models.problem()) {
+      <p class="s" role="alert">The models didn’t load.</p>
+
+      <button type="button" class="btn sm self-start" (click)="models.reload()">Try again</button>
+    } @else if (collections.problem()) {
       <p class="s" role="alert">The collections didn’t load.</p>
 
       <button type="button" class="btn sm self-start" (click)="collections.reload()">
