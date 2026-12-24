@@ -3,20 +3,26 @@
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.core.clock import utc_now
-from filamentry.core.errors import ConflictError
+from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.spools import run_links
 from filamentry.spools.attempts import lock_attempt
 from filamentry.spools.books import load_books
 from filamentry.spools.free_filament_types import FreeFilament
-from filamentry.spools.models import AttemptUsage
+from filamentry.spools.models import AttemptUsage, Spool
 from filamentry.spools.print_contracts import PrintReport
 from filamentry.spools.print_facts import open_uses
-from filamentry.spools.print_rows import load_prints, stored_uses
+from filamentry.spools.print_rows import load_prints, stored_uses, uses_of
 from filamentry.spools.reservation_rows import lock_runs
-from filamentry.spools.stock import lock_spools, lock_spools_in_use, mark_stock_changed
+from filamentry.spools.stock import (
+    lock_spools,
+    lock_spools_in_use,
+    mark_stock_changed,
+    refuse_other_kind,
+)
 
 
 def report_print(session: Session, report: PrintReport) -> bool:
@@ -41,6 +47,7 @@ def report_print(session: Session, report: PrintReport) -> bool:
             return False
 
         _refuse_another_kind(attempt, report)
+        _check_chosen_spools(session, attempt, report)
 
         if is_new_link and report.planned_run_id is not None:
             # A link and a report can each change other spools, so all are locked up front.
@@ -53,6 +60,10 @@ def report_print(session: Session, report: PrintReport) -> bool:
             setattr(attempt, name, value)
 
         session.flush()
+
+        # It can have been linked before anybody knew what kind of print it was.
+        if attempt.planned_run_id is not None:
+            run_links.refuse_other_kind_of_plate(session, attempt, attempt.planned_run_id)
 
         if is_new_link and report.planned_run_id is not None:
             run_links.link_run(session, report.attempt_id, report.planned_run_id)
@@ -78,6 +89,10 @@ def _as_stored(attempt: AttemptUsage, report: PrintReport) -> dict[str, Any]:
     if ended_by is None and report.has_ended:
         ended_by = attempt.reported_ended_by or utc_now()
 
+    seen = [
+        moment for moment in (attempt.first_seen_at, report.running_seen_at) if moment is not None
+    ]
+
     return {
         "simulated": report.simulated,
         "label": report.label,
@@ -86,6 +101,7 @@ def _as_stored(attempt: AttemptUsage, report: PrintReport) -> dict[str, Any]:
         "reported_ended_after": report.times.ended_after,
         "reported_ended_by": ended_by,
         "running_seen_at": report.running_seen_at,
+        "first_seen_at": min(seen, default=None),
         "result": report.result,
         "uses": stored_uses(report.uses),
         "is_removed": report.removed,
@@ -102,6 +118,7 @@ def _stored(attempt: AttemptUsage) -> dict[str, Any]:
         "reported_ended_after": attempt.reported_ended_after,
         "reported_ended_by": attempt.reported_ended_by,
         "running_seen_at": attempt.running_seen_at,
+        "first_seen_at": attempt.first_seen_at,
         "result": attempt.result,
         "uses": attempt.uses,
         "is_removed": attempt.is_removed,
@@ -117,6 +134,31 @@ def _refuse_another_kind(attempt: AttemptUsage, report: PrintReport) -> None:
             "A demo print cannot become a print of your own, or the other way around.",
             code="simulation_mismatch",
         )
+
+
+def _check_chosen_spools(session: Session, attempt: AttemptUsage, report: PrintReport) -> None:
+    """A demo print only holds sample spools, and any other print the owner's own.
+
+    Only what is chosen now: a choice from before may be deleted since, and the print must still
+    be able to report.
+    """
+    chosen_before = {use.chosen_spool_id for use in uses_of(attempt)}
+    chosen = {
+        use.chosen_spool_id
+        for use in report.uses
+        if use.chosen_spool_id is not None and use.chosen_spool_id not in chosen_before
+    }
+
+    if not chosen:
+        return
+
+    spools = session.scalars(select(Spool).where(Spool.id.in_(chosen))).all()
+
+    if len(spools) != len(chosen):
+        raise NotFoundError("This spool does not exist.", code="spool_not_found")
+
+    for spool in spools:
+        refuse_other_kind(spool, simulated=report.simulated)
 
 
 def _held_by(session: Session, attempt: AttemptUsage) -> dict[UUID, FreeFilament]:

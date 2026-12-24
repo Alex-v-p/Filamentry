@@ -90,10 +90,15 @@ def _joined_later(
 def _for_unknown_spools(
     rows: PrintRows, attempt: AttemptUsage, lines: Sequence[SettlementLine]
 ) -> list[OpenUse]:
-    """Confirmed without knowing the spool: each that it may be stays held."""
+    """Confirmed without knowing the spool: each that it may be stays held.
+
+    Also every spool that was in the slot during the print, whatever its colour and wherever it is
+    by now (D4, "Slots").
+    """
     named = {line.spool_id for line in lines if line.spool_id is not None}
     uses = uses_of(attempt)
-    found = []
+    stretch, slots, stock = stretch_of(attempt), rows.slots_of(attempt), rows.stock_for(attempt)
+    found: list[SpoolInPrint] = []
 
     for line in lines:
         if line.spool_id is not None or line.grams == 0:
@@ -103,9 +108,13 @@ def _for_unknown_spools(
         of_channel = [use for use in uses if line.channel is None or use.channel == line.channel]
 
         for use in of_channel or [PrintUse()]:
-            found += possible_spools(
-                use, stretch_of(attempt), rows.slots_of(attempt), rows.stock_for(attempt), named
-            )
+            were_in_slot = [
+                replace(spool, is_certain=False, estimate_g=None)
+                for spool in certain_spools(use, stretch, slots, stock).spools
+                if spool.spool_id not in named
+            ]
+            besides = named | {spool.spool_id for spool in were_in_slot}
+            found += [*were_in_slot, *possible_spools(use, stretch, slots, stock, besides)]
 
     return [OpenUse(spool) for spool in found]
 

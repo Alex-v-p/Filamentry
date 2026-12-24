@@ -212,7 +212,10 @@ def _moved_lines(
         is_unknown = same.grams is None or line.grams is None
         total_g = None if is_unknown else (same.grams or _ZERO) + (line.grams or _ZERO)
         staying[staying.index(same)] = replace(
-            line, grams=total_g, part_after_unknown=is_unclear and total_g is not None
+            line,
+            grams=total_g,
+            part_after_unknown=is_unclear and total_g is not None,
+            waste_missing=same.waste_missing or line.waste_missing,
         )
 
     return tuple(staying)

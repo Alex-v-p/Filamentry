@@ -86,8 +86,9 @@ class UndoOutcome:
 
     ``event_id`` is the entry of the undo, None in a preview. ``amounts`` has every spool whose
     amount the entry changed; equal amounts are "No change", because of a newer weighing.
-    ``back_in_slot``: per spool that was
-    taken out of its slot, whether it is back; another spool may stand there by now.
+    ``back_in_slot``: per spool that marking it as used up took out of its slot, whether it is back;
+    another spool may stand there by now. After undoing a slot change it only has a spool that
+    stays out of the slot because it is used up.
     """
 
     event_id: UUID | None

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.spools.contracts import AttemptToReview, SlotKind
 from filamentry.spools.models import AttemptUsage, SettlementLine, SlotInterval
+from filamentry.spools.print_rows import certainly_there_from
 
 
 def charged_during(
@@ -22,10 +23,7 @@ def charged_during(
     interval itself began does not matter: slots are often recorded only after a print, and the
     owner's change contradicts such a print just the same.
     """
-    # Without a known start, the print ran at least from the last moment it was seen printing.
-    ran_from = func.coalesce(
-        AttemptUsage.started_at, AttemptUsage.ended_after, AttemptUsage.effective_at
-    )
+    ran_from = certainly_there_from()
     relies_on_interval = [
         and_(
             SettlementLine.spool_id == row.spool_id,
@@ -64,9 +62,11 @@ def _changed_before_it_began(since: datetime) -> ColumnElement[bool]:
 
     Of a print that was never reported nobody knows its slots, so it is returned all the same.
     """
+    known_from = func.coalesce(AttemptUsage.started_at, AttemptUsage.first_seen_at)
+
     return or_(
-        AttemptUsage.started_at.is_(None),
-        AttemptUsage.started_at >= since,
+        known_from.is_(None),
+        known_from >= since,
         AttemptUsage.uses.is_(None),
     )
 

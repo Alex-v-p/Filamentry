@@ -5,13 +5,15 @@ counts from the moment of the entry it takes back, and a newer weighing stays as
 """
 
 from dataclasses import replace
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.exc import NoResultFound
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor, Wording
+from filamentry.activity.contracts import CHANGED_SINCE, ActivityEvent, Actor, Wording
 from filamentry.core.errors import ConflictError
 from filamentry.spools import slots
 from filamentry.spools.administration import EntryKind
@@ -32,26 +34,32 @@ from filamentry.spools.stock_watch import StockWatch
 from filamentry.spools.undo_steps import TAKE_BACK, UndoStep
 
 
-def preview_undo(session: Session, event_id: UUID) -> UndoOutcome:
+def preview_undo(
+    session: Session, event_id: UUID, *, demo_now: datetime | None = None
+) -> UndoOutcome:
     """What undoing this entry would do, or the refusal. Writes nothing."""
     with leaving_nothing(session):
-        return _take_back(session, _step(session, event_id))
+        return _take_back(session, _step(session, event_id, demo_now))
 
 
-def undo(session: Session, actor: Actor, event_id: UUID) -> UndoOutcome:
+def undo(
+    session: Session, actor: Actor, event_id: UUID, *, demo_now: datetime | None = None
+) -> UndoOutcome:
     """Undoes an entry of this module. Undoing an undo puts it back.
 
-    Raises ConflictError: ``already_undone``, ``cannot_be_undone`` with the reason, or
-    ``not_undone_here`` for an entry of another module.
+    Raises ConflictError: ``already_undone``, ``cannot_be_undone`` with the reason,
+    ``not_undone_here`` for an entry of another module, ``spool_retired`` when a used up spool
+    would go back in a slot, or a ``UsedUpObstacle`` when a spool can't be used up again.
+    ``demo_now`` is the clock of the recorded demo, for the slots of sample spools.
     """
-    step = _step(session, event_id)
+    step = _step(session, event_id, demo_now)
     outcome = _take_back(session, step)
     recorded = _record(session, actor, event_id, step, outcome)
 
     return replace(outcome, event_id=recorded)
 
 
-def _step(session: Session, event_id: UUID) -> UndoStep:
+def _step(session: Session, event_id: UUID, demo_now: datetime | None) -> UndoStep:
     entry = activity.require_undoable(session, event_id)
     is_undo = True
 
@@ -62,7 +70,7 @@ def _step(session: Session, event_id: UUID) -> UndoStep:
     if entry.action not in TAKE_BACK:
         raise ConflictError("This can't be undone here.", code="not_undone_here")
 
-    return UndoStep(entry, is_undo)
+    return UndoStep(entry, is_undo, demo_now)
 
 
 def _take_back(session: Session, step: UndoStep) -> UndoOutcome:
@@ -80,9 +88,17 @@ def _take_back(session: Session, step: UndoStep) -> UndoOutcome:
     lock_spools_in_use(session, existing)
     before = load_books(session, existing)
 
-    with StockWatch(session):
-        TAKE_BACK[step.original.action](session, step)
-        session.flush()
+    try:
+        with StockWatch(session):
+            TAKE_BACK[step.original.action](session, step)
+            session.flush()
+    except NoResultFound as missing:
+        # The history normally says so itself; this is for what it can't know.
+        raise ConflictError(
+            "This can't be undone any more, because the spool was deleted.",
+            code="cannot_be_undone",
+            context={"reason": CHANGED_SINCE},
+        ) from missing
 
     after = load_books(session, existing)
 
@@ -106,18 +122,39 @@ _CHANGES_AMOUNTS = {
     "ledger.corrected",
 }
 
+_CHANGES_SLOTS = {"slot.assigned", "slot.cleared"}
+
 
 # --- What it did ----------------------------------------------------------------------------------
 
 
 def _back_in_slot(session: Session, step: UndoStep) -> tuple[tuple[UUID, bool], ...]:
-    if step.original.action != "spool.retired" or not step.is_undo:
+    """Of a slot change only a spool that stays out, because it is used up by now."""
+    was_marked_used_up = step.original.action == "spool.retired"
+
+    if not step.is_undo or not (was_marked_used_up or step.original.action in _CHANGES_SLOTS):
         return ()
 
-    rows = [session.get_one(SlotInterval, UUID(row_id)) for row_id in step.facts["ended_intervals"]]
+    was_open = [
+        row_id for row_id, ended in step.facts["ended_intervals"].items() if ended["until"] is None
+    ]
+    rows = [
+        session.get_one(SlotInterval, UUID(row_id))
+        for row_id in (*was_open, *step.facts["voided_intervals"])
+    ]
+    found = [
+        (row.spool_id, row.loaded_until is None and row.voided_at is None)
+        for row in rows
+        if row.spool_id is not None
+    ]
+
+    if was_marked_used_up:
+        return tuple(found)
 
     return tuple(
-        (row.spool_id, row.loaded_until is None) for row in rows if row.spool_id is not None
+        (spool_id, is_back)
+        for spool_id, is_back in found
+        if not is_back and session.get_one(Spool, spool_id).retired_at is not None
     )
 
 

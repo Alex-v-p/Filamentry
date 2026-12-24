@@ -145,7 +145,7 @@ These records stay apart, because each can exist without the others:
 - **Taking back.** `void_usage` (merge, remove, undo) is a numbered settlement without lines: the grams go back at the time they were booked, nothing is confirmed, and the next settlement starts anew with its own times. `undo` takes back every other entry of the module.
 - **Cost.** A spool has one optional purchase price. Changing it is a correction, so the cost of every print from that spool follows. No price, or no grams: unknown, never 0.
 - **Spool codes** (such as B-07) are never reused, also not after a spool is retired.
-- **Demo prints** do everything an own print does, on sample spools only, and an own print uses own spools only. The spools refuse the other kind on every route: confirming, correcting, moving, reserving and linking to a plate, and in a slot when the caller says whose printer it is (`demo_print_own_spool`, `own_print_demo_spool`).
+- **Demo prints** do everything an own print does, on sample spools only, and an own print uses own spools only. The spools refuse the other kind on every route: confirming, correcting, moving, reserving, choosing the spool of a print and linking to a plate, and in a slot when the caller says whose printer it is (`demo_print_own_spool`, `own_print_demo_spool`). Until a print is reported or confirmed nobody knows its kind, so report it before `link_run`: a plate of the other kind is refused then (`other_kind_of_plate`).
 
 ## Filament on hand
 

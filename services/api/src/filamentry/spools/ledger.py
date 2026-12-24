@@ -160,7 +160,7 @@ def _record_adjustment(
             changes={"net_g": grams_change(before.free.net_g, after.free.net_g)},
             facts={"kind": kind.value, "ledger_entry_id": str(entry.id)},
             # Filament thrown away or added can still be taken back after a newer weighing.
-            undo=history.while_unchanged(),
+            undo=history.while_unchanged(history.exists(spool.id)),
         ),
     )
 

@@ -62,14 +62,15 @@ def certain_spools(
     """The spools that surely gave this filament. ``stock``: every spool of the print's kind."""
     by_id = {spool.id: spool for spool in stock}
 
-    if use.chosen_spool_id is not None:
-        chosen = by_id.get(use.chosen_spool_id)
+    chosen = None if use.chosen_spool_id is None else by_id.get(use.chosen_spool_id)
+
+    if chosen is not None:
         spool = SpoolInPrint(
-            use.chosen_spool_id,
+            chosen.id,
             use,
             is_certain=True,
             began_at=stretch.began_at,
-            estimate_g=use.estimate_g if chosen is not None and _is_of(chosen, use) else None,
+            estimate_g=use.estimate_g if _is_of(chosen, use) else None,
         )
 
         return UseOfSpools((spool,), has_gap=False)

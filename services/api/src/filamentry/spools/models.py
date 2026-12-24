@@ -271,6 +271,9 @@ class AttemptUsage(TimestampMixin, Base):
     # Null: it runs, or nobody knows that it ended.
     reported_ended_by: Mapped[datetime | None]
     running_seen_at: Mapped[datetime | None]
+    # The earliest ``running_seen_at`` that was told: from when it was certainly there while its
+    # start is unknown.
+    first_seen_at: Mapped[datetime | None]
     result: Mapped[str | None]
     # The ``PrintUse``s. Null: this print was never reported.
     uses: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
@@ -312,7 +315,8 @@ class ReservationRow(IdMixin, TimestampMixin, Base):
     started_at: Mapped[datetime | None]
     ended_after: Mapped[datetime | None]
     ended_by: Mapped[datetime | None]
-    # The attempt whose settlement closed it, so undoing a wrong link can restore it.
+    # The attempt whose settlement closed it, so undoing a wrong link can restore it. Stays when
+    # that settlement is taken back: its filament was free in between, so it may be promised.
     closed_by_attempt_id: Mapped[UUID | None]
     # From then on its filament could be promised to other runs.
     closed_at: Mapped[datetime | None]

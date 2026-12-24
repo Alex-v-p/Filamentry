@@ -36,6 +36,7 @@ def upgrade() -> None:
         sa.Column("reported_ended_after", sa.DateTime(timezone=True), nullable=True),
         sa.Column("reported_ended_by", sa.DateTime(timezone=True), nullable=True),
         sa.Column("running_seen_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("first_seen_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("result", sa.String(), nullable=True),
         sa.Column(
             "uses", postgresql.JSONB(none_as_null=True, astext_type=sa.Text()), nullable=True

@@ -10,13 +10,14 @@ import pytest
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
-from filamentry.core.errors import ConflictError, InvalidInputError
+from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading
 from filamentry.spools.contracts import (
     AmountState,
     AttemptTimes,
     LineEffect,
+    ReservationState,
     Settlement,
     SlotChange,
     SlotKind,
@@ -42,6 +43,7 @@ from tests.test_spools_support import (
     balance,
     reserve,
     settle,
+    states,
     stock_of,
     used,
 )
@@ -120,10 +122,26 @@ def _loads(session: Session, spool_id: UUID, simulated: bool) -> None:
     spools.assign_slot(session, OWNER, change)
 
 
+def _chooses(session: Session, spool_id: UUID, simulated: bool) -> None:
+    label = running(from_slot(1))
+    tell(session, replace(label, simulated=simulated))
+    chosen = replace(from_slot(1), chosen_spool_id=spool_id)
+    tell(session, replace(label, simulated=simulated, uses=(chosen,)))
+
+
 @pytest.mark.parametrize("simulated", [True, False])
 @pytest.mark.parametrize(
     "act",
-    [_confirms, _confirms_without_grams, _corrects, _asks_first, _moves, _reserves, _loads],
+    [
+        _confirms,
+        _confirms_without_grams,
+        _corrects,
+        _asks_first,
+        _moves,
+        _reserves,
+        _loads,
+        _chooses,
+    ],
 )
 def test_the_other_kind_of_spool_is_refused_on_every_route(
     session: Session,
@@ -172,6 +190,38 @@ def test_a_print_keeps_its_kind(session: Session, own: UUID) -> None:
         settle(session, label.attempt_id, [used(own, 9)], simulated=True)
 
     assert told.value.code == confirmed.value.code == "simulation_mismatch"
+
+
+def test_a_chosen_spool_must_exist(session: Session) -> None:
+    chosen = replace(from_slot(1), chosen_spool_id=uuid4())
+
+    with pytest.raises(NotFoundError) as refused:
+        tell(session, running(chosen))
+
+    assert refused.value.code == "spool_not_found"
+
+
+@pytest.mark.parametrize("simulated", [True, False])
+@pytest.mark.parametrize("is_reported", [True, False])
+def test_a_plate_linked_too_early_is_never_closed_by_the_other_kind(
+    session: Session, sample: UUID, own: UUID, simulated: bool, is_reported: bool
+) -> None:
+    """The link came before anybody knew that it is, or isn't, a demo print."""
+    right, wrong = (sample, own) if simulated else (own, sample)
+    run_id = uuid4()
+    reserve(session, replace(planned(wrong, "Plate", "100", "90", run_id), simulated=not simulated))
+    label = replace(running(from_slot(1)), simulated=simulated)
+    spools.link_run(session, label.attempt_id, run_id)
+
+    with pytest.raises(ConflictError) as refused:
+        if is_reported:
+            tell(session, label)
+        else:
+            settle(session, label.attempt_id, [used(right, 9)], simulated=simulated)
+
+    assert refused.value.code == "other_kind_of_plate"
+    assert states(session, run_id) == [ReservationState.HELD]
+    assert free(session, wrong).reserved_g == 100
 
 
 # --- The clock of the recording -------------------------------------------------------------------

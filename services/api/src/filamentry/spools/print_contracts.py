@@ -45,6 +45,9 @@ class PrintReport:
     ``uses`` empty: nothing is known, so every spool of its kind may be the one. ``removed``: the
     print is gone (removed, or merged into another one) and holds nothing. Its confirmed usage is
     taken back with ``void_usage``.
+
+    Send the first report before ``link_run``: only then is it known whether the print is a demo
+    print. Refused: a chosen spool, or a plate, of the other kind.
     """
 
     attempt_id: UUID

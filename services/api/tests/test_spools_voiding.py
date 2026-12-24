@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.errors import ConflictError
+from filamentry.core.signals import Provenance
 from filamentry.spools import service as spools
 from filamentry.spools.administration import WeighedWhen
 from filamentry.spools.contracts import AttemptTimes, ReservationState, Settlement
@@ -34,7 +35,7 @@ from tests.test_spools_shelf_support import (
     tell,
     weigh_scale,
 )
-from tests.test_spools_support import count_events, reserve, settle, states, used
+from tests.test_spools_support import count_events, reserve, settle, states, stock_of, used
 
 pytestmark = pytest.mark.postgres
 
@@ -122,6 +123,59 @@ def test_the_plate_waits_again_until_it_is_unlinked(session: Session, shelf: She
     assert note.restored
     assert states(session, shelf.plate_01) == [ReservationState.HELD]
     assert shown(session, shelf.black_a) == (192, False, 174, 18, 18)
+
+
+@pytest.mark.parametrize(
+    ("promised_g", "short_g", "reserved_g"), [(None, None, 174), (9, None, 183), (14, 5, 161)]
+)
+def test_a_removed_print_gives_its_plate_back_only_when_that_still_fits(
+    session: Session, promised_g: int | None, short_g: int | None, reserved_g: int
+) -> None:
+    """D6, route 33: 183 g with 27 g and 147 g reserved. The 27 g was free for a while."""
+    black_a = spool(session, "Black A", 183)
+    plate_01 = uuid4()
+    reserve(
+        session,
+        planned(black_a, "Plate 01", "27", "21.54", plate_01),
+        planned(black_a, "Rear sleeve", "147", "133.14"),
+    )
+    load(session, black_a, 1, at("08:05"))
+    done = over(running(from_slot(1, "21.54"), run_id=plate_01))
+    print_id = tell(session, done)
+    confirm(session, done, used(black_a, "21.54", 1))
+
+    if promised_g is not None:
+        reserve(session, planned(black_a, "New plate", str(promised_g), "1"))
+
+    spools.void_usage(session, print_id, "void-key", because=VoidReason.REMOVED)
+    tell(session, replace(done, planned_run_id=None, removed=True))
+    revision = stock_of(session, black_a).stock_revision
+    note = spools.unlink_run(session, print_id, plate_01, ReturnReservation.IF_IT_FITS)
+    is_back = short_g is None
+
+    assert note.restored is is_back
+    assert note.short_g == ({} if short_g is None else {black_a: D(short_g)})
+    assert free(session, black_a).reserved_g == reserved_g
+    assert stock_of(session, black_a).stock_revision > revision
+    assert states(session, plate_01) == [
+        ReservationState.HELD if is_back else ReservationState.RELEASED
+    ]
+
+
+def test_a_plate_that_never_closed_comes_back_whatever_is_free(session: Session) -> None:
+    """D6, route 31: its filament was never free, so nobody can have been promised it."""
+    black_a = spool(session, "Black A", 183)
+    plate_01 = uuid4()
+    reserve(session, planned(black_a, "Plate 01", "150", "140", plate_01))
+    load(session, black_a, 1, at("08:05"))
+    done = over(running(from_slot(1), run_id=plate_01))
+    print_id = tell(session, done)
+    confirm(session, done, used(black_a, None, 1))
+    spools.void_usage(session, print_id, "void-key", because=VoidReason.REMOVED)
+    note = spools.unlink_run(session, print_id, plate_01, ReturnReservation.IF_IT_FITS)
+
+    assert (note.restored, note.short_g) == (True, {})
+    assert states(session, plate_01) == [ReservationState.HELD]
 
 
 @pytest.mark.parametrize(
@@ -239,6 +293,36 @@ def test_known_grams_move_with_one_entry_that_can_be_undone(session: Session, sh
     assert undone.event_id is not None
     spools.undo(session, OWNER, undone.event_id)
     assert free(session, shelf.black_c).net_g == 172
+
+
+def test_moving_keeps_that_the_waste_is_missing(session: Session, shelf: Shelf) -> None:
+    """D2, criterion 74, and S15: the grams are still the estimate without the waste."""
+
+    def marked() -> tuple[bool, bool]:
+        black_a, black_c = (stock_of(session, one) for one in (shelf.black_a, shelf.black_c))
+
+        return black_a.prints_miss_waste, black_c.prints_miss_waste
+
+    done = over(running(from_slot(1)))
+    print_id = tell(session, done)
+    estimate = used(shelf.black_a, "21.54", 1, provenance=Provenance.SLICER)
+    confirm(session, done, replace(estimate, waste_missing=True, estimate_g=D("21.54")))
+
+    assert marked() == (True, False)
+
+    move = UsageMove(print_id, 1, shelf.black_a, shelf.black_c)
+    spools.move_usage(session, OWNER, [move], "move-key")
+
+    assert marked() == (False, True)
+
+    undone = spools.undo(session, OWNER, the_entry(session, "ledger.corrected").id)
+
+    assert marked() == (True, False)
+
+    assert undone.event_id is not None
+    spools.undo(session, OWNER, undone.event_id)
+
+    assert marked() == (False, True)
 
 
 def test_all_moves_or_none(session: Session, shelf: Shelf) -> None:

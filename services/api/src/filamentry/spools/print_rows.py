@@ -3,10 +3,11 @@
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from pydantic import TypeAdapter
-from sqlalchemy import and_, exists, or_, select
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.spools.models import (
@@ -38,20 +39,32 @@ def stretch_of(attempt: AttemptUsage) -> PrintStretch:
     """When it ran: as confirmed with its usage, or else as it was last reported."""
     if attempt.is_settled:
         return PrintStretch(
-            looked_from=attempt.started_at or attempt.ended_after or attempt.effective_at,
+            looked_from=attempt.started_at
+            or _earliest(attempt.first_seen_at, attempt.ended_after, attempt.effective_at),
             began_at=attempt.started_at,
             ended_by=attempt.effective_at,
         )
 
     return PrintStretch(
-        looked_from=(
-            attempt.reported_started_at
-            or attempt.reported_ended_after
-            or attempt.running_seen_at
-            or attempt.reported_ended_by
+        looked_from=attempt.reported_started_at
+        or _earliest(
+            attempt.first_seen_at, attempt.reported_ended_after, attempt.reported_ended_by
         ),
         began_at=attempt.reported_started_at,
         ended_by=attempt.reported_ended_by,
+    )
+
+
+def _earliest(*moments: datetime | None) -> datetime | None:
+    """The first moment at which it was certainly there. None: nothing is known."""
+    return min((moment for moment in moments if moment is not None), default=None)
+
+
+def certainly_there_from() -> ColumnElement[datetime | None]:
+    """``PrintStretch.looked_from`` of a confirmed print, for a query. LEAST skips nulls."""
+    return func.coalesce(
+        AttemptUsage.started_at,
+        func.least(AttemptUsage.first_seen_at, AttemptUsage.ended_after, AttemptUsage.effective_at),
     )
 
 
@@ -91,7 +104,7 @@ def open_or_unclear() -> object:
         SlotInterval.printer_id == AttemptUsage.printer_id,
         SlotInterval.voided_at.is_(None),
         SlotInterval.spool_id.is_not(None),
-        SlotInterval.loaded_from > AttemptUsage.started_at,
+        SlotInterval.loaded_from > certainly_there_from(),
         SlotInterval.loaded_from < AttemptUsage.effective_at,
     )
     is_settled = and_(AttemptUsage.settlement_number > 0, AttemptUsage.is_voided.is_(False))

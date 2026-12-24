@@ -1,6 +1,7 @@
 """Taking spools out of use, bringing them back and deleting them for good."""
 
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass, fields
 from datetime import datetime
 from uuid import UUID
 
@@ -13,7 +14,7 @@ from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.spools import history, history_text, slots
-from filamentry.spools.administration import CannotBeUsedUp, UsedUpObstacle
+from filamentry.spools.administration import CannotBeUsedUp, SpoolDescription, UsedUpObstacle
 from filamentry.spools.books import SpoolBook, load_book, load_books
 from filamentry.spools.catalogue import save_with_unique_label
 from filamentry.spools.contracts import SlotKind
@@ -120,18 +121,39 @@ def retire_spools(
     if not retiring:
         return
 
-    _refuse_obstacles(session, {spool.id: spool for spool in retiring})
-    now = utc_now()
-    left_slots: dict[UUID, Sequence[SlotInterval]] = {}
-    replaced = ReplacedIntervals()
+    taken_out = take_out_of_use(session, retiring, demo_now)
+    _record_used_up(session, actor, retiring, taken_out.left_slots, taken_out.replaced)
 
-    for spool in retiring:
+
+@dataclass(frozen=True)
+class TakenOut:
+    """Which slots each spool left, and what an undo needs to put it back."""
+
+    left_slots: dict[UUID, Sequence[SlotInterval]]
+    replaced: ReplacedIntervals
+
+
+def take_out_of_use(
+    session: Session, spools: Sequence[Spool], demo_now: datetime | None
+) -> TakenOut:
+    """Refuses, or marks all of these as used up and empties their slots. Writes no history.
+
+    Also for an undo that has the same effect. Requires the locks on the slots and the spools.
+    """
+    _refuse_obstacles(session, {spool.id: spool for spool in spools})
+    now = utc_now()
+    taken_out = TakenOut({}, ReplacedIntervals())
+
+    for spool in spools:
         left_at = demo_now if spool.simulated and demo_now is not None else now
-        left_slots[spool.id] = slots.unload_spool(session, spool.id, left_at, replaced)
+        taken_out.left_slots[spool.id] = slots.unload_spool(
+            session, spool.id, left_at, taken_out.replaced
+        )
         spool.retired_at = now
 
-    mark_stock_changed(session, [spool.id for spool in retiring])
-    _record_used_up(session, actor, retiring, left_slots, replaced)
+    mark_stock_changed(session, [spool.id for spool in spools])
+
+    return taken_out
 
 
 def _refuse_obstacles(session: Session, spools: dict[UUID, Spool]) -> None:
@@ -299,6 +321,7 @@ def delete_spool(session: Session, actor: Actor, spool_id: UUID) -> None:
             detail=words.detail,
             items=words.items,
             changes={"net_g": grams_change(book.free.net_g, None)},
+            ends_undo=history.changed(*_values_of(session, spool_id)),
         ),
     )
 
@@ -307,6 +330,29 @@ def delete_spool(session: Session, actor: Actor, spool_id: UUID) -> None:
 
     session.delete(spool)
     session.flush()
+
+
+def _values_of(session: Session, spool_id: UUID) -> list[str]:
+    """Everything that an undo of an older entry could need of this spool."""
+    was_in = session.scalars(
+        select(SlotInterval).where(
+            SlotInterval.spool_id == spool_id, SlotInterval.slot_kind != SlotKind.UNKNOWN
+        )
+    )
+
+    return [
+        history.exists(spool_id),
+        history.anchor(spool_id),
+        history.empty_weight(spool_id),
+        history.in_use(spool_id),
+        history.place(spool_id),
+        *(history.described(spool_id, field.name) for field in fields(SpoolDescription)),
+        # Undoing the change that took it out would put it back.
+        *{
+            history.slot_content(row.printer_id, SlotKind(row.slot_kind), row.channel)
+            for row in was_in
+        },
+    ]
 
 
 def mark_labels_printed(session: Session, spool_ids: Collection[UUID]) -> None:

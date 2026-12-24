@@ -293,6 +293,7 @@ def _check_correction(attempt: AttemptUsage, settlement: Settlement) -> None:
 
 
 def as_usage(line: SettlementLine) -> UsageLine:
+    """With everything kept beside the line, so that booking it again loses nothing."""
     return UsageLine(
         spool_id=line.spool_id,
         channel=line.channel,
@@ -300,6 +301,9 @@ def as_usage(line: SettlementLine) -> UsageLine:
         provenance=Provenance(line.provenance),
         after_weigh_in_g=line.after_weigh_in_g,
         part_after_unknown=line.part_after_unknown,
+        waste_missing=line.waste_missing,
+        estimate_g=line.estimate_g,
+        estimate_was_current=line.estimate_was_current,
     )
 
 

@@ -21,6 +21,11 @@ CORRECTED_SINCE = "corrected"
 # --- The values that entries change, and that an undo needs unchanged ----------------------------
 
 
+def exists(spool_id: UUID) -> str:
+    """Ends when the spool is deleted for good."""
+    return f"spool.exists:{spool_id}"
+
+
 def anchor(spool_id: UUID) -> str:
     """The last absolute amount of the spool."""
     return f"spool.anchor:{spool_id}"

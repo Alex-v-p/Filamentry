@@ -143,7 +143,11 @@ def _state_after(row: ReservationRow, lines: Sequence[SettlementLine]) -> Reserv
 
 
 def reopen_reservations(session: Session, attempt: AttemptUsage) -> list[ReservationRow]:
-    """Everything the print had confirmed is taken back, so its plate waits for usage again."""
+    """Everything the print had confirmed is taken back, so its plate waits for usage again.
+
+    The rows keep ``closed_by_attempt_id``. Their filament was free for a while, so giving them
+    back to the plate must look at what was promised since (``restore_reservations``).
+    """
     if attempt.planned_run_id is None:
         return []
 
@@ -170,9 +174,10 @@ class RestoredReservations:
     had ended stays so, and the plate has nothing reserved until there is a new plan.
     """
 
-    closed: list[ReservationRow]  # consumed or released, so this filament comes back
-    waiting: list[ReservationRow]  # waiting for usage, so this filament was never free
+    closed: list[ReservationRow]  # was consumed or released, so this filament comes back
+    waiting: list[ReservationRow]  # always waited for usage, so this filament was never free
     short_g: Mapping[UUID, Decimal]
+    changed_spools: set[UUID]
     is_restored: bool = True
 
 
@@ -186,12 +191,22 @@ def restore_reservations(
     ``IF_IT_FITS`` not at all. A used up spool can't hold anything, so its plate doesn't come back.
     """
     rows = rows_of_runs(session, [planned_run_id])
-    waiting = [row for row in rows if row.state == ReservationState.AWAITING_SETTLEMENT]
+    # Also those that wait again because the usage was taken back.
     closed = [row for row in rows if row.closed_by_attempt_id == attempt_id]
+    waiting = [
+        row
+        for row in rows
+        if row.state == ReservationState.AWAITING_SETTLEMENT and row not in closed
+    ]
+    changed_spools = {row.spool_id for row in [*closed, *waiting]}
 
     # What waited goes back to being planned, and counts beside what may come back.
     for row in waiting:
         _hold_again(row)
+
+    # They must not count themselves when asking whether they still fit.
+    for row in closed:
+        row.state = ReservationState.RELEASED
 
     session.flush()
     short_g, is_gone = _shortage(session, closed)
@@ -200,19 +215,19 @@ def restore_reservations(
     if closed and is_refused:
         for row in closed:
             # No longer of this print: a new plan may reserve for the run again.
-            row.state = ReservationState.RELEASED
             row.closed_by_attempt_id = None
+            row.closed_at = row.closed_at or utc_now()
 
         session.flush()
 
-        return RestoredReservations([], waiting, short_g, is_restored=False)
+        return RestoredReservations([], waiting, short_g, changed_spools, is_restored=False)
 
     for row in closed:
         _hold_again(row)
 
     session.flush()
 
-    return RestoredReservations(closed, waiting, short_g)
+    return RestoredReservations(closed, waiting, short_g, changed_spools)
 
 
 def _shortage(session: Session, rows: Sequence[ReservationRow]) -> tuple[dict[UUID, Decimal], bool]:
@@ -246,5 +261,4 @@ def _wait_for_usage(row: ReservationRow, times: AttemptTimes) -> None:
     row.started_at = times.started_at
     row.ended_after = times.ended_after
     row.ended_by = times.ended_by or row.ended_by or utc_now()
-    row.closed_by_attempt_id = None
     row.closed_at = None

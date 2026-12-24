@@ -62,8 +62,11 @@ def unlink_run(
 
     Does nothing when the two are not linked, so a late repeat cannot make a printed run plannable
     again. Never refuses: ``reservation`` says what happens when the filament is gone by now, and
-    the answer how much is short. What still waited for usage always goes back to the plate. Writes
-    no history: the note is for the caller's entry about the print.
+    the answer how much is short. What always waited for usage goes back to the plate in any case.
+    Writes no history: the note is for the caller's entry about the print.
+
+    To remove a print, call this last: after ``void_usage``, so that its grams are back, and after
+    the report that it is removed, so that it holds nothing itself.
     """
     with session.begin_nested():
         attempt = lock_attempt(session, attempt_id)
@@ -80,10 +83,8 @@ def unlink_run(
             session, planned_run_id, attempt_id, reservation
         )
 
-        rows = [*restored.closed, *restored.waiting]
-
-        if rows:
-            mark_stock_changed(session, {row.spool_id for row in rows})
+        if restored.changed_spools:
+            mark_stock_changed(session, restored.changed_spools)
 
         note = history_reservation_text.restored_note(
             held_filament(session, restored.closed),
@@ -108,6 +109,11 @@ def link(
     if planned_run_id is None or attempt.planned_run_id == planned_run_id:
         if attempt.planned_run_id is not None:
             lock_runs(session, [attempt.planned_run_id])
+
+            # The link can be older than what is known about the print.
+            if is_kind_known:
+                refuse_other_kind_of_plate(session, attempt, attempt.planned_run_id)
+
         return False
 
     if attempt.planned_run_id is not None:
@@ -127,7 +133,7 @@ def link(
         )
 
     if is_kind_known:
-        _refuse_other_kind_of_plate(session, attempt, planned_run_id)
+        refuse_other_kind_of_plate(session, attempt, planned_run_id)
 
     attempt.planned_run_id = planned_run_id
     session.flush()
@@ -135,7 +141,7 @@ def link(
     return True
 
 
-def _refuse_other_kind_of_plate(
+def refuse_other_kind_of_plate(
     session: Session, attempt: AttemptUsage, planned_run_id: UUID
 ) -> None:
     kinds = {row.simulated for row in rows_of_runs(session, [planned_run_id])}
