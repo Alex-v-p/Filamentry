@@ -346,8 +346,8 @@ def test_secrets_stay_out_of_logs_and_history(
 def test_plain_http_is_explained_instead_of_looping(session_factory: Factory) -> None:
     lan = TestClient(
         create_app(),
-        base_url="http://192.168.1.10:4600",
-        headers={"Origin": "http://192.168.1.10:4600"},
+        base_url="http://192.0.2.10:4600",
+        headers={"Origin": "http://192.0.2.10:4600"},
     )
 
     assert lan.get("/api/v1/auth/session").json()["insecure_transport"] is True
