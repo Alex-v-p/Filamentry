@@ -71,7 +71,7 @@ ai      → every module's service functions          alerts → (nobody)
 auth    → library (only whether it is empty)
 ```
 
-`catalogue` exists because the library may not call the others, while its page filters by grams, estimates and filament on hand. It has routes and no tables, jobs or rules: a rule about a plate, a spool or a print belongs to the module that owns it. Nobody calls `catalogue`, except `ai`. Archiving and deleting for good go through it too, because only it can see that a model is printing now. It locks the models and holds what running prints contain (`printer.service.hold_running_contents`) before it looks, so that no print is linked in between. The answers of the library that it passes on (`library/schemas_browse.py`, `schemas_names.py`, `saved_filters.py`) are part of the library's public contract.
+`catalogue` exists because the library may not call the others, while its page filters by grams, estimates and filament on hand. It has routes and no tables, jobs or rules: a rule about a plate, a spool or a print belongs to the module that owns it. Nobody calls `catalogue`, except `ai`. Undoing a library entry is served by it too, at the library's address: an undo that archives models needs the same check on running prints and the accepted plan as archiving. Archiving and deleting for good go through it too, because only it can see that a model is printing now. It locks the models and holds what running prints contain (`printer.service.hold_running_contents`) before it looks, so that no print is linked in between. The answers of the library that it passes on (`library/schemas_browse.py`, `schemas_names.py`, `saved_filters.py`) are part of the library's public contract.
 
 The library learns which materials and colours the slicer files of a model need because `imports` reports them (`library.service.record_filaments`, with every slicer estimate it writes).
 
@@ -146,7 +146,7 @@ These records stay apart, because each can exist without the others:
 
 ## Filament on hand
 
-Whether a model can be printed with the spools there are, without a schedule (`docs/design/D1.md`, "Fits filament on hand"). `planner.service.check_models` is the one answer; the page never adds up grams.
+Whether a model can be printed with the spools there are, without a schedule (`docs/design/D1.md`, "Fits filament on hand"). `planner.service.check_models` is the one answer; the page never adds up grams. A needed part or piece that isn't found on plates with known contents gives "Can't tell", never "fits", also when another plate holds something nobody linked.
 
 - **What a model needs** (`planner.service.model_needs`): every plate with the revisions in use, once, or as often as its part needs: a plate with one piece of a set of 3 counts three times. A needed part without a revision, or with too few pieces on several plates, makes the total incomplete. A plate with only optional parts can be left out, a test print can't. Grams come from the slicer, else from the owner, else from the last Good print divided by its copies (one-part models only).
 - **Whether an estimate counts** is decided in `imports/estimate_state.py` alone: `current`, `old` or `not_confirmed` (read from a file without a shape, such as a plain `.gcode`). Only a current one can fit.

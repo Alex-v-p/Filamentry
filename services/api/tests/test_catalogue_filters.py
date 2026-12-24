@@ -2,7 +2,7 @@
 
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
@@ -19,7 +19,7 @@ from filamentry.core.signals import Provenance
 from filamentry.imports.contracts import PlateContent
 from filamentry.imports.models import Estimate
 from filamentry.library import service as library
-from filamentry.library.contracts import Choice, LibraryQuery, PartKind, Ranking
+from filamentry.library.contracts import Choice, LibraryQuery, PartKind, PrintOutcome, Ranking
 from filamentry.library.saved_filters import EstimateChoice, SavedFilters, SavedSort, SpoolScope
 from filamentry.planner import service as planner
 from filamentry.planner.contracts import (
@@ -32,11 +32,19 @@ from filamentry.planner.contracts import (
     PlateNeed,
 )
 from filamentry.planner.engine.meter import Meter
-from filamentry.planner.material_check import OnHand, judge
+from filamentry.planner.material_check import judge
+from filamentry.planner.on_hand import OnHand
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import SourceKind, SourceState
 from filamentry.spools import service as spools
-from tests.test_catalogue_support import BLACK, WHITE, MadeLibrary, MadeModel, made_library
+from tests.test_catalogue_support import (
+    BLACK,
+    PRINTED_AT,
+    WHITE,
+    MadeLibrary,
+    MadeModel,
+    made_library,
+)
 from tests.test_spools_support import add_spool
 
 __all__ = ["made_library"]
@@ -425,6 +433,29 @@ def _sliced_again(made_library: MadeLibrary, number: int) -> None:
     made_library.plate(model, "2", {BLACK: "12"}, contents=(PlateContent(newer, 1),))
 
 
+def _with_an_optional_part(made_library: MadeLibrary, number: int) -> None:
+    model = made_library.add(
+        f"Rack {number}", BLACK, parts={"Frame": PartKind.NEEDED, "Clip": PartKind.OPTIONAL}
+    )
+    made_library.plate(model, "1", {BLACK: "10"}, "Frame")
+    made_library.plate(model, "2", {BLACK: "5"}, "Clip")
+
+
+def _failed_after_a_good_print(made_library: MadeLibrary, number: int) -> None:
+    model = made_library.add(f"Hook {number}", BLACK)
+    made_library.printed(model, "12")
+    made_library.printed(
+        model, "3", outcome=PrintOutcome.FAILED, finished_at=PRINTED_AT + timedelta(days=1)
+    )
+
+
+def _one_of_each_kind(made_library: MadeLibrary, number: int) -> None:
+    _simple_model(made_library, number)
+    _sliced_again(made_library, number)
+    _with_an_optional_part(made_library, number)
+    _failed_after_a_good_print(made_library, number)
+
+
 @pytest.fixture
 def queries(session: Session) -> Callable[[Callable[[], Any]], int]:
     def count(call: Callable[[], Any]) -> int:
@@ -458,15 +489,13 @@ def test_the_queries_do_not_grow_with_the_models(
         catalogue.choices(session, view)
         catalogue.facts(session, [one.model_id for one in made_library.models][:100])
 
-    _simple_model(made_library, 0)
-    _sliced_again(made_library, 0)
-    for_two = queries(ask)
+    _one_of_each_kind(made_library, 0)
+    for_one_of_each = queries(ask)
 
-    for number in range(1, 12):
-        _simple_model(made_library, number)
-        _sliced_again(made_library, number)
+    for number in range(1, 8):
+        _one_of_each_kind(made_library, number)
 
-    assert queries(ask) == for_two
+    assert queries(ask) == for_one_of_each
 
 
 def test_500_models_are_checked_quickly(session: Session) -> None:

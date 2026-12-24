@@ -1,6 +1,8 @@
 """What a model needs: which of its plates count, and where their grams come from."""
 
+from datetime import timedelta
 from decimal import Decimal
+from uuid import UUID
 
 import pytest
 from sqlalchemy import select
@@ -10,7 +12,7 @@ from filamentry.activity.contracts import OWNER
 from filamentry.catalogue.gram_filter import total_needed
 from filamentry.core.signals import Provenance
 from filamentry.imports.contracts import PlateContent
-from filamentry.imports.models import Estimate
+from filamentry.imports.models import Estimate, Plate
 from filamentry.library import service as library
 from filamentry.library.contracts import NewPart, PartKind, PrintOutcome
 from filamentry.library.models import Revision
@@ -19,9 +21,17 @@ from filamentry.planner.contracts import (
     CannotJudgeCode,
     GramsSource,
     MaterialState,
+    MaterialVerdict,
     ModelNeeds,
 )
-from tests.test_catalogue_support import BLACK, WHITE, MadeLibrary, MadeModel, made_library
+from tests.test_catalogue_support import (
+    BLACK,
+    PRINTED_AT,
+    WHITE,
+    MadeLibrary,
+    MadeModel,
+    made_library,
+)
 from tests.test_spools_support import add_spool
 
 __all__ = ["made_library"]
@@ -72,8 +82,6 @@ def test_a_plate_with_unknown_contents_is_needed(
     needs = needs_of(made_library, rack)
 
     assert [plate.is_optional for plate in needs.plates] == [False]
-    # The frame can be on it, so nobody can say that it is missing.
-    assert needs.parts_without_plate == 0
 
 
 def test_a_needed_part_on_no_plate_has_no_estimate(
@@ -120,14 +128,10 @@ def test_a_needed_part_without_a_revision_is_not_left_out_silently(
     assert verdict.state is MaterialState.CANNOT_JUDGE
 
 
-def test_a_needed_part_of_which_the_only_revision_is_archived_has_no_plate(
-    made_library: MadeLibrary, session: Session
-) -> None:
-    box = made_library.add("Box", BLACK, parts={"Lid": PartKind.NEEDED, "Bottom": PartKind.NEEDED})
-    made_library.plate(box, "1", {BLACK: "10"}, "Lid")
-    revision = session.get_one(Revision, box.revisions["Bottom"])
+def _archive_only_revision(made_library: MadeLibrary, model: MadeModel, part: str) -> None:
+    revision = made_library.session.get_one(Revision, model.revisions[part])
     library.update_revision(
-        session,
+        made_library.session,
         OWNER,
         revision.id,
         version=revision.version,
@@ -136,7 +140,128 @@ def test_a_needed_part_of_which_the_only_revision_is_archived_has_no_plate(
         archived=True,
     )
 
-    assert needs_of(made_library, box).parts_without_plate == 1
+
+@pytest.mark.parametrize("is_on_a_plate", [True, False])
+def test_a_needed_part_of_which_the_only_revision_is_archived_has_no_plate(
+    made_library: MadeLibrary, is_on_a_plate: bool
+) -> None:
+    box = made_library.add("Box", BLACK, parts={"Lid": PartKind.NEEDED, "Bottom": PartKind.NEEDED})
+    made_library.plate(box, "1", {BLACK: "10"}, "Lid")
+
+    if is_on_a_plate:
+        made_library.plate(box, "2", {BLACK: "10"}, "Bottom")
+
+    _archive_only_revision(made_library, box, "Bottom")
+
+    needs = needs_of(made_library, box)
+    verdict = _verdict_with_enough_filament(made_library, needs)
+
+    assert [plate.parts[0].name for plate in needs.plates] == ["Lid"]
+    assert needs.parts_without_plate == 1
+    assert not total_needed(needs).is_complete
+    assert (verdict.state, verdict.plates_fitting) == (MaterialState.CANNOT_JUDGE, None)
+
+
+@pytest.mark.parametrize("part", ["Gauge", "Clip"])
+def test_a_plate_with_an_archived_test_or_optional_part_is_not_printed(
+    made_library: MadeLibrary, rack: MadeModel, part: str
+) -> None:
+    """The model needs neither of them, so the rest can still be told."""
+    made_library.plate(rack, "1", {BLACK: "10"}, "Frame")
+    made_library.plate(rack, "2", {BLACK: "10"}, part)
+    _archive_only_revision(made_library, rack, part)
+
+    needs = needs_of(made_library, rack)
+    verdict = _verdict_with_enough_filament(made_library, needs)
+
+    assert [plate.parts[0].name for plate in needs.plates] == ["Frame"]
+    assert needs.parts_without_plate == 0
+    assert (verdict.state, verdict.plates_fitting) == (MaterialState.FITS, 1)
+
+
+def test_a_needed_part_beside_an_archived_optional_one_needs_a_new_slice(
+    made_library: MadeLibrary, rack: MadeModel
+) -> None:
+    made_library.plate(rack, "1", {BLACK: "10"}, "Frame", "Clip")
+    _archive_only_revision(made_library, rack, "Clip")
+
+    needs = needs_of(made_library, rack)
+
+    assert (needs.plates, needs.parts_without_plate) == ((), 1)
+
+
+# --- Plates of which not everything is known -----------------------------------------------------
+
+
+def _verdict_with_enough_filament(made_library: MadeLibrary, needs: ModelNeeds) -> MaterialVerdict:
+    add_spool(made_library.session, "Black A", 900)
+    [verdict] = planner.check_needs(made_library.session, [needs], loaded_only=False)
+
+    return verdict
+
+
+def _add_unknown_object(made_library: MadeLibrary, plate_id: UUID) -> None:
+    """The plate also holds something that nobody linked to a part yet."""
+    plate = made_library.session.get_one(Plate, plate_id)
+    plate.unassigned_objects = ["Object 2"]
+    made_library.session.flush()
+
+
+def test_a_missing_piece_may_be_the_unlinked_object_so_nobody_can_tell(
+    made_library: MadeLibrary,
+) -> None:
+    feet = made_library.add("Plant pot feet", BLACK, quantity=3)
+    plate_id = made_library.plate(feet, "1", {BLACK: "10"})
+    _add_unknown_object(made_library, plate_id)
+
+    needs = needs_of(made_library, feet)
+    verdict = _verdict_with_enough_filament(made_library, needs)
+
+    # Printing it three times is one way, but it may hold all three already.
+    assert [plate.times for plate in needs.plates] == [1]
+    assert needs.parts_without_plate == 1
+    assert not total_needed(needs).is_complete
+    assert (verdict.state, verdict.plates_fitting) == (MaterialState.CANNOT_JUDGE, None)
+
+
+def test_a_part_without_a_revision_is_missing_also_beside_a_plate_with_unknown_contents(
+    made_library: MadeLibrary, session: Session
+) -> None:
+    box = made_library.add("Box", BLACK, parts={"Lid": PartKind.NEEDED})
+    library.add_part(session, OWNER, NewPart(box.model_id, "Bottom"))
+    made_library.plate(box, "1", {BLACK: "10"}, "Lid")
+    made_library.plate(box, "2", {BLACK: "10"}, contents=())
+
+    needs = needs_of(made_library, box)
+    verdict = _verdict_with_enough_filament(made_library, needs)
+
+    assert needs.parts_without_plate == 1
+    assert not total_needed(needs).is_complete
+    assert verdict.state is MaterialState.CANNOT_JUDGE
+
+
+def test_a_model_with_nothing_linked_on_its_plate_cannot_be_told(
+    made_library: MadeLibrary,
+) -> None:
+    comb = made_library.add("Comb", BLACK)
+    made_library.plate(comb, "1", {BLACK: "10"}, contents=())
+
+    verdict = _verdict_with_enough_filament(made_library, needs_of(made_library, comb))
+
+    assert verdict.state is MaterialState.CANNOT_JUDGE
+
+
+def test_an_unlinked_object_changes_nothing_when_every_needed_piece_is_found(
+    made_library: MadeLibrary,
+) -> None:
+    comb = made_library.add("Comb", BLACK)
+    plate_id = made_library.plate(comb, "1", {BLACK: "10"})
+    _add_unknown_object(made_library, plate_id)
+
+    needs = needs_of(made_library, comb)
+
+    assert total_needed(needs).is_complete
+    assert _verdict_with_enough_filament(made_library, needs).state is MaterialState.FITS
 
 
 # --- How many pieces ------------------------------------------------------------------------------
@@ -217,6 +342,18 @@ def test_without_an_estimate_the_last_good_print_counts_per_copy(
 
     assert needed_grams(needs) == [(GramsSource.LAST_PRINT, Decimal("12.7"))]
     assert (verdict.state, verdict.plates_fitting) == (MaterialState.FITS, 1)
+
+
+def test_a_failed_print_after_a_good_one_changes_nothing(made_library: MadeLibrary) -> None:
+    sleeve = made_library.add("Sleeve", BLACK)
+    made_library.printed(sleeve, "12.7")
+    made_library.printed(
+        sleeve, "3", outcome=PrintOutcome.FAILED, finished_at=PRINTED_AT + timedelta(days=1)
+    )
+
+    needs = needs_of(made_library, sleeve)
+
+    assert needed_grams(needs) == [(GramsSource.LAST_PRINT, Decimal("12.7"))]
 
 
 def test_a_set_takes_the_grams_of_all_its_pieces(made_library: MadeLibrary) -> None:

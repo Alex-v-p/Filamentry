@@ -59,6 +59,7 @@ from filamentry.library.part_moves import merge_parts, split_part
 from filamentry.library.parts import (
     add_part,
     parts_of,
+    parts_of_models,
     rename_part,
     reorder_parts,
     suggest_first_part_name,
@@ -118,6 +119,7 @@ from filamentry.library.tag_suggestions import (
 from filamentry.library.tags import add_tag, is_same_tag, remove_tag, set_tag_lock
 from filamentry.library.undo_values import description_value, revision_unused, tag_value
 from filamentry.library.undoing import undo
+from filamentry.library.views import last_good_prints
 
 __all__ = [
     "DecidedSuggestion",
@@ -158,6 +160,7 @@ __all__ = [
     "is_as_accepted",
     "is_empty",
     "is_same_tag",
+    "last_good_prints",
     "library_counts",
     "link_only_matches",
     "list_collections",
@@ -179,6 +182,7 @@ __all__ = [
     "name_offer",
     "near_misses",
     "parts_of",
+    "parts_of_models",
     "ranked_models",
     "recent_searches",
     "record_derivative",

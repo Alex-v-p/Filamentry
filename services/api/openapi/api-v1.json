@@ -6507,6 +6507,10 @@
             "title": "Slots",
             "type": "array"
           },
+          "slots_known": {
+            "title": "Slots Known",
+            "type": "boolean"
+          },
           "source": {
             "$ref": "#/components/schemas/filamentry__printer__contracts__SourceKind"
           }
@@ -6515,6 +6519,7 @@
           "source",
           "has_printer",
           "slots",
+          "slots_known",
           "holder",
           "can_be_chosen"
         ],
@@ -27275,7 +27280,7 @@
     },
     "/api/v1/library/undo/{event_id}": {
       "post": {
-        "description": "Undoes one entry of the library, or an undo. The answer has the new entry, to put it back.\n\nOne that would archive a model is refused here: the library can't see plans and prints.",
+        "description": "Undoes one entry of the library, or an undo. The answer has the new entry, to put it back.\n\nRefused as a whole when it would archive a model that can't be archived now.",
         "operationId": "library_undo",
         "parameters": [
           {

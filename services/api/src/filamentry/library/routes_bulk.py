@@ -1,6 +1,8 @@
-"""Routes that change several models in one request, and the undo of one entry."""
+"""Routes that change several models in one request.
 
-from uuid import UUID
+The undo of an entry, ``POST /library/undo/{event_id}``, is in ``catalogue/routes.py``: it can
+archive models again, and the library can't see plans and prints.
+"""
 
 from fastapi import APIRouter
 
@@ -10,7 +12,6 @@ from filamentry.core.errors import ConflictError, DomainError, NotFoundError, Pr
 from filamentry.core.idempotency import IdempotencyKey, run_once
 from filamentry.library import service
 from filamentry.library.contracts import BulkItem, BulkResult
-from filamentry.library.schemas import Done
 from filamentry.library.schemas_names import (
     BulkAnswer,
     BulkCollections,
@@ -85,20 +86,4 @@ def bulk_favourites(session: SessionDep, body: BulkFavourites, key: IdempotencyK
         operation=lambda: bulk_answer(
             service.bulk_favourites(session, OWNER, body.model_ids, body.favourite)
         ),
-    )
-
-
-@router.post("/undo/{event_id}")
-def undo(session: SessionDep, event_id: UUID, key: IdempotencyKey) -> Done:
-    """Undoes one entry of the library, or an undo. The answer has the new entry, to put it back.
-
-    One that would archive a model is refused here: the library can't see plans and prints.
-    """
-    return run_once(
-        session,
-        scope=f"library.undo:{event_id}",
-        key=key,
-        request={},
-        result_type=Done,
-        operation=lambda: Done(id=event_id, event_id=service.undo(session, OWNER, event_id)),
     )

@@ -68,3 +68,4 @@ First version in progress. No finished screens yet; the parts below work through
 - On a phone, one-line fields have large enough text to type in without the page zooming, and switches, tags and the filter cross are easier to tap.
 - Signing out also removes messages on screen and the hidden text for screen readers.
 - A printer that you remove from the settings no longer leaves its alerts and its running print open. The end of a print that was seen is kept, and only the worker gets the printer's address, access code and serial number.
+- The library API can browse, filter, sort and organise models, says which models fit the filament on hand ("Can't tell" when something isn't known), and can undo changes. A command loads a demo library with sample models and spools.

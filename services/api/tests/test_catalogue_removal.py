@@ -14,10 +14,12 @@ from filamentry.core.database import unit_of_work
 from filamentry.imports.models import Plate
 from filamentry.library import service as library
 from filamentry.library.contracts import LibraryQuery
+from filamentry.planner import service as planner
+from filamentry.planner.contracts import PlanFacts
 from filamentry.printer.contents import contents_of, replace_contents
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
 from filamentry.printer.models import Attempt
-from tests.test_catalogue_support import BLACK, MadeLibrary, MadeModel, made_library
+from tests.test_catalogue_support import BLACK, PRINTED_AT, MadeLibrary, MadeModel, made_library
 from tests.test_library_parts import wait_until_blocked
 
 __all__ = ["made_library"]
@@ -41,6 +43,11 @@ def print_of(session: Session, model: MadeModel, state: AttemptState) -> Attempt
     replace_contents(session, attempt, {model.revisions[None]: 1}, known=True)
 
     return attempt
+
+
+def set_planned(monkeypatch: pytest.MonkeyPatch, model: MadeModel) -> None:
+    facts = {model.model_id: PlanFacts(next_start_at=PRINTED_AT, has_started=False)}
+    monkeypatch.setattr(planner, "plan_facts", lambda session, model_ids: facts)
 
 
 def archive(client: TestClient, *model_ids: UUID, archived: bool = True, **options: Any) -> Any:
@@ -99,6 +106,79 @@ def test_putting_back_is_never_refused_and_a_repeat_changes_nothing(
 
     assert first.json() == again.json()
     assert first.json()["items"][0]["state"] == "done"
+    assert archived_names(session) == set()
+
+
+def test_a_planned_model_is_refused_too(
+    made_library: MadeLibrary,
+    client: TestClient,
+    session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hook, comb = (made_library.add(name, BLACK) for name in ("Hook", "Comb"))
+    set_planned(monkeypatch, hook)
+    session.commit()
+
+    answer = archive(client, hook.model_id, comb.model_id).json()
+
+    assert answer["items"][0]["problem"]["code"] == "planned"
+    assert archived_names(session) == {"Comb"}
+
+
+# --- An undo that archives ------------------------------------------------------------------------
+
+
+@pytest.fixture
+def put_back(made_library: MadeLibrary, session: Session) -> UUID:
+    """The entry "Put back 2 models", about Hook and Comb. Its undo archives both again."""
+    model_ids = [made_library.add(name, BLACK).model_id for name in ("Hook", "Comb")]
+    library.bulk_archive(session, OWNER, model_ids, True)
+    event_id = library.bulk_archive(session, OWNER, model_ids, False).event_id
+    assert event_id is not None
+    session.commit()
+
+    return event_id
+
+
+def undo(client: TestClient, event_id: UUID | str, **options: Any) -> Any:
+    return client.post(f"/api/v1/library/undo/{event_id}", **options)
+
+
+def test_an_undo_archives_again_and_a_repeat_changes_nothing(
+    put_back: UUID, client: TestClient, session: Session
+) -> None:
+    headers = {"Idempotency-Key": "undo-hook-comb-1"}
+
+    first = undo(client, put_back, headers=headers)
+    again = undo(client, put_back, headers=headers)
+
+    assert (first.status_code, first.json()) == (200, again.json())
+    assert archived_names(session) == {"Hook", "Comb"}
+
+    undo(client, first.json()["event_id"])
+    assert archived_names(session) == set()
+
+
+@pytest.mark.parametrize("reason", ["printing_now", "planned"])
+def test_an_undo_archives_no_model_that_cannot_be_archived_now(
+    made_library: MadeLibrary,
+    put_back: UUID,
+    client: TestClient,
+    session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    reason: str,
+) -> None:
+    comb = made_library.models[1]
+
+    if reason == "planned":
+        set_planned(monkeypatch, comb)
+    else:
+        print_of(session, comb, AttemptState.RUNNING)
+        session.commit()
+
+    refused = undo(client, put_back)
+
+    assert (refused.status_code, refused.json()["code"]) == (409, reason)
     assert archived_names(session) == set()
 
 
@@ -172,7 +252,7 @@ def test_the_names_of_a_print_stay_when_its_copies_are_corrected_after_the_delet
 # --- A print that starts at the same moment -------------------------------------------------------
 
 
-@pytest.mark.parametrize("change", ["archive", "delete"])
+@pytest.mark.parametrize("change", ["archive", "undo", "delete"])
 def test_a_print_that_is_linked_meanwhile_still_stops_it(
     made_library: MadeLibrary,
     client: TestClient,
@@ -182,12 +262,20 @@ def test_a_print_that_is_linked_meanwhile_still_stops_it(
 ) -> None:
     hook = made_library.add("Hook", BLACK)
 
-    if change == "delete":
+    if change != "archive":
         library.set_archived(session, OWNER, hook.model_id, True)
+
+    put_back = None
+
+    if change == "undo":
+        put_back = library.set_archived(session, OWNER, hook.model_id, False)
 
     session.commit()
 
     def remove() -> Any:
+        if put_back is not None:
+            return undo(client, put_back).json()
+
         if change == "delete":
             return client.delete(f"{URL}/models/{hook.model_id}").json()
 

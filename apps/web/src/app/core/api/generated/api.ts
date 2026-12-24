@@ -2369,7 +2369,7 @@ export interface paths {
          * Undo
          * @description Undoes one entry of the library, or an undo. The answer has the new entry, to put it back.
          *
-         *     One that would archive a model is refused here: the library can't see plans and prints.
+         *     Refused as a whole when it would archive a model that can't be archived now.
          */
         post: operations["library_undo"];
         delete?: never;
@@ -5217,6 +5217,8 @@ export interface components {
             holder: components["schemas"]["SlotOut"];
             /** Slots */
             slots: components["schemas"]["SlotOut"][];
+            /** Slots Known */
+            slots_known: boolean;
             source: components["schemas"]["filamentry__printer__contracts__SourceKind"];
         };
         /** LogAttemptRequest */
