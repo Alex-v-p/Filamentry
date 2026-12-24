@@ -8,6 +8,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { sessionInterceptor } from '../../core/api/interceptors';
 import { loadSession, requireSignedOut } from '../../core/auth/guards';
 import { SessionInfo, SessionState, SessionStore } from '../../core/auth/session-store';
+import { focusPageTitle } from '../../core/shell/page-title-focus';
 import { Toasts } from '../../shared/ui/toast';
 import { SetupPage } from './setup-page';
 
@@ -175,6 +176,19 @@ describe('setup page', () => {
     await harness.fixture.whenStable();
     expect(inputs()[1].value).toBe(PASSWORD);
     expect(new Set(keys).size).toBe(2);
+  });
+
+  it('keeps the focus, without a mistake, when the app moves it to the title', async () => {
+    const { inputs, harness } = await openSetup();
+
+    await vi.waitFor(() => expect(document.activeElement).toBe(inputs()[0]));
+
+    // What happens after every navigation inside the app, such as to setup after a reset.
+    focusPageTitle(document);
+    await harness.fixture.whenStable();
+
+    expect(document.activeElement).toBe(inputs()[0]);
+    expect(inputs()[0].getAttribute('aria-invalid')).toBeNull();
   });
 
   it('sends nothing while a field has a mistake', async () => {
