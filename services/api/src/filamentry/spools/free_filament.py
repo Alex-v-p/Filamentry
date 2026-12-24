@@ -90,6 +90,19 @@ def what_is_free(
         expected_left_g=expected_left_g,
         amount_misses_waste=amount.misses_waste,
         reserved_misses_waste=any(hold.waste_missing for hold in counting),
+        prints_miss_waste=_prints_miss_waste(spool, prints, counting),
+    )
+
+
+def _prints_miss_waste(spool: SpoolFacts, prints: list[JudgedPrint], counting: list[Hold]) -> bool:
+    """Whether a print since the anchor uses, or was confirmed with, an estimate without waste."""
+    on_spool = {known.print_id for known in spool.prints}
+    is_held = any(hold.waste_missing and hold.print_id in on_spool for hold in counting)
+
+    return is_held or any(
+        stretch.is_estimate and stretch.waste_missing
+        for judged in prints
+        for stretch in (*judged.came_off, *judged.unsplit)
     )
 
 

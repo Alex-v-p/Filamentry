@@ -35,19 +35,21 @@ def _found(session: Session, spool_filter: SpoolFilter) -> list[str]:
     return [item.stock.label for item in details]
 
 
-def test_codes_count_per_letter_and_fall_back_to_the_material(session: Session) -> None:
+def test_codes_count_per_letter_and_u_stands_for_an_unknown_colour(session: Session) -> None:
     spool_ids = [
         add_spool(session, "One"),
         add_spool(session, "Two"),
         add_spool(session, "Three", colour="White"),
         add_spool(session, "Four", colour=None, material="PETG"),
+        add_spool(session, "Five", colour="3D white"),
     ]
 
     assert [stock_of(session, spool_id).code for spool_id in spool_ids] == [
         "B-01",
         "B-02",
         "W-01",
-        "P-01",
+        "U-01",
+        "U-02",
     ]
 
 

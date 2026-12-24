@@ -179,9 +179,10 @@ def test_unknown_grams_keep_the_reservation(
     )
 
 
-def test_a_correction_to_unknown_says_that_filament_is_reserved_again(
+def test_a_correction_to_unknown_does_not_reserve_again(
     session: Session, black: UUID, white: UUID
 ) -> None:
+    """D6, route 26: "The plate's ended reservation doesn't come back"."""
     run_id, attempt_id = uuid4(), uuid4()
     reserve(session, hold(black, run_id), hold(white, run_id, 9, 5, 2))
     _settle(session, attempt_id, [used(black, 135)], run_id=run_id)
@@ -191,13 +192,12 @@ def test_a_correction_to_unknown_says_that_filament_is_reserved_again(
         the_entry(session, "ledger.corrected"),
         reads="Corrected the print [Two-tone label]",
         under="135 g of [Black B B-01] to an unknown amount of [Black B B-01] and 5 g of an"
-        " unknown spool. 150 g [Black B B-01] and 9 g [White W-01] are reserved again.",
+        " unknown spool.",
         own={
             black: (
                 "You corrected the print [Two-tone label]",
                 "135 g to an unknown amount used",
             ),
-            white: ("You corrected the print [Two-tone label]", "Its 9 g is reserved again"),
         },
     )
 
@@ -306,11 +306,11 @@ def test_a_correction_that_a_weighing_already_contains(session: Session, black: 
 
 
 @pytest.mark.parametrize(("actor", "sample"), [(OWNER, False), (APP, True)])
-def test_a_simulated_print_stores_no_sentence_about_the_spools(
-    session: Session, black: UUID, actor: Actor, sample: bool
-) -> None:
+def test_a_demo_print_is_told_like_any_other(session: Session, actor: Actor, sample: bool) -> None:
+    """D6, "Demo and own records": it does everything a print of your own does."""
+    black = add_spool(session, sample_code="B-04")
     _settle(session, uuid4(), [used(black, 22)], simulated=True, actor=actor)
-    entry = the_entry(session, "ledger.simulated")
+    entry = the_entry(session, "ledger.consumed")
 
-    assert entry.summary.endswith("22 g of Black B B-01 used.")
+    assert entry.summary.endswith("22 g of Black B B-04 used.")
     assert entry.sample is sample

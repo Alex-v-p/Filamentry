@@ -1,6 +1,6 @@
 """Weigh-ins, empty-spool weights, changes by hand and the explanation of a balance."""
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
 
@@ -23,8 +23,6 @@ from tests.test_spools_support import (
     add_spool,
     balance,
     count_events,
-    hold,
-    reserve,
     settle,
     stock_of,
     used,
@@ -110,13 +108,7 @@ def test_the_amount_goes_from_unknown_to_rough_to_measured(session: Session) -> 
     assert result.delta_g is None
     assert stock_of(session, spool_id).amount_state is AmountState.ROUGH
 
-    # Without an empty weight a scale reading says nothing about what is left.
-    with pytest.raises(InvalidInputError) as refused:
-        weigh(session, spool_id, 480, AFTER_PRINT)
-
-    assert refused.value.code == "tare_unknown"
-
-    weighed = NewReading(gross_g=Decimal(480), tare_g=Decimal(201), measured_at=AFTER_PRINT)
+    weighed = NewReading(gross_g=Decimal(480), tare_g=Decimal(201))
     spools.record_reading(session, OWNER, spool_id, weighed)
 
     assert stock_of(session, spool_id).amount_state is AmountState.MEASURED
@@ -141,77 +133,6 @@ def test_a_tare_above_an_earlier_reading_is_refused(session: Session) -> None:
     assert balance(session, black_b)[0] == 158
 
 
-# --- Weigh to confirm ---------------------------------------------------------------------------
-
-
-def test_s1_the_measured_difference_is_proposed_as_usage_and_never_applied(
-    session: Session,
-) -> None:
-    black_b = add_spool(session)
-    run_id, attempt_id = uuid4(), uuid4()
-    reserve(session, hold(black_b, run_id))
-    spools.link_run(session, attempt_id, run_id)
-    spools.await_settlement(session, run_id, PRINT_TIMES)
-    result = spools.record_reading(
-        session, OWNER, black_b, NewReading(gross_g=Decimal(315), measured_at=AFTER_PRINT)
-    )
-
-    assert result.suggestion is not None
-    assert result.suggestion.used_g == 44
-    assert not result.suggestion.includes_estimates
-    [proposed] = result.suggestion.prints
-    assert (proposed.attempt_id, proposed.planned_run_id) == (attempt_id, run_id)
-    assert count_events(session, "ledger.consumed") == 0
-
-    settle(session, attempt_id, [used(black_b, 44)], run_id=run_id)
-
-    assert balance(session, black_b) == (114, 0, 114)
-
-
-def test_s1_an_unplanned_print_with_unknown_grams_is_proposed_too(session: Session) -> None:
-    black_b = add_spool(session)
-    attempt_id = uuid4()
-    settle(session, attempt_id, [used(black_b, None)])
-    reading = NewReading(gross_g=Decimal(315), measured_at=AFTER_PRINT)
-    suggestion = spools.preview_reading(session, black_b, reading).suggestion
-
-    assert suggestion is not None
-    assert suggestion.used_g == 44
-    assert [item.attempt_id for item in suggestion.prints] == [attempt_id]
-
-
-@pytest.mark.parametrize(("gross_g", "measured_at"), [(339, DURING_PRINT), (365, AFTER_PRINT)])
-def test_s1_nothing_is_proposed_when_the_difference_is_not_the_print(
-    session: Session, gross_g: int, measured_at: datetime
-) -> None:
-    """Weighed while it still ran, or the spool became heavier."""
-    black_b = add_spool(session)
-    run_id = uuid4()
-    reserve(session, hold(black_b, run_id))
-    spools.await_settlement(session, run_id, PRINT_TIMES)
-    reading = NewReading(gross_g=Decimal(gross_g), measured_at=measured_at)
-
-    assert spools.preview_reading(session, black_b, reading).suggestion is None
-
-
-@pytest.mark.parametrize("started", [False, True])
-def test_s1_nothing_is_proposed_while_another_print_uses_the_spool(
-    session: Session, started: bool
-) -> None:
-    black_b = add_spool(session)
-    ended_run, other_run = uuid4(), uuid4()
-    reserve(session, hold(black_b, ended_run, 60, 50), hold(black_b, other_run, 60, 50))
-    spools.await_settlement(session, ended_run, PRINT_TIMES)
-
-    if started:
-        spools.link_run(session, uuid4(), other_run)
-
-    reading = NewReading(gross_g=Decimal(300), measured_at=AFTER_PRINT)
-    suggestion = spools.preview_reading(session, black_b, reading).suggestion
-
-    assert (suggestion is None) == started
-
-
 # --- Changes by hand ----------------------------------------------------------------------------
 
 
@@ -220,10 +141,10 @@ def test_s1_nothing_is_proposed_while_another_print_uses_the_spool(
     [
         (EntryKind.RECEIPT, 100, 258),
         (EntryKind.DISPOSAL, 58, 100),
-        (EntryKind.CORRECTION, -8, 150),
+        (EntryKind.CORRECTION, 150, 150),
     ],
 )
-def test_changes_by_hand_move_the_balance_with_a_reason(
+def test_changes_by_hand_move_the_balance(
     session: Session, kind: EntryKind, change_g: int, left_g: int
 ) -> None:
     black_b = add_spool(session)
@@ -239,7 +160,7 @@ def test_changes_by_hand_move_the_balance_with_a_reason(
     "change",
     [
         NewAdjustment(EntryKind.DISPOSAL, Decimal(159), "More than there is"),
-        NewAdjustment(EntryKind.DISPOSAL, Decimal(5), "  "),
+        NewAdjustment(EntryKind.DISPOSAL, Decimal(5), "x" * 201),
         NewAdjustment(EntryKind.RECEIPT, Decimal(0), "Nothing"),
         NewAdjustment(EntryKind.USAGE, Decimal(5), "Belongs to a print"),
     ],

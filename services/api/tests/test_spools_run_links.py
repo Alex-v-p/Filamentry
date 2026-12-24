@@ -1,5 +1,7 @@
 """Matching a planned run to an attempt, and undoing a wrong match."""
 
+from dataclasses import replace
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
@@ -9,8 +11,8 @@ from filamentry.activity.contracts import OWNER
 from filamentry.core.errors import ConflictError
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import ReservationState
+from filamentry.spools.print_contracts import ReturnReservation
 from tests.test_spools_support import (
-    AFTER_PRINT,
     DURING_PRINT,
     PRINT_TIMES,
     add_spool,
@@ -67,19 +69,48 @@ def test_undoing_a_link_restores_the_reservation_and_keeps_the_usage(
     assert spools.attempt_usage(session, attempt_id).planned_run_id is None
 
 
-def test_a_link_cannot_be_undone_when_the_filament_is_promised_elsewhere(
+def test_undoing_a_link_never_refuses_and_says_how_much_is_short(
     session: Session, black_b: UUID, planned_run: UUID
 ) -> None:
+    """D6, routes 23 and 35: the reservation is back in the same step, also when it falls short."""
     attempt_id = uuid4()
     settle(session, attempt_id, [used(black_b, 44)], run_id=planned_run)
     reserve(session, hold(black_b, uuid4(), 100, 90))
+    unlinked = spools.unlink_run(session, attempt_id, planned_run)
 
-    with pytest.raises(ConflictError) as refused:
-        spools.unlink_run(session, attempt_id, planned_run)
+    assert unlinked.restored
+    assert unlinked.short_g == {black_b: 86}
+    assert states(session, planned_run) == [ReservationState.HELD]
+    assert balance(session, black_b) == (114, 200, 0)
 
-    assert refused.value.code == "not_enough_filament"
-    assert states(session, planned_run) == [ReservationState.CONSUMED]
-    assert spools.attempt_usage(session, attempt_id).planned_run_id == planned_run
+
+def test_unlinking_a_confirmed_print_reserves_again_only_when_it_fits(session: Session) -> None:
+    """D6, route 32: 14.46 g is free and the plate needs 27 g, so nothing is reserved."""
+    black_a = add_spool(session, "Black A", 183)
+    plate_01, rear_sleeve, attempt_id = uuid4(), uuid4(), uuid4()
+    reserve(session, hold(black_a, plate_01, 27, "21.54"), hold(black_a, rear_sleeve, 147, 133))
+    settle(session, attempt_id, [used(black_a, "21.54")], run_id=plate_01)
+
+    refused = spools.unlink_run(session, attempt_id, plate_01, ReturnReservation.IF_IT_FITS)
+
+    assert not refused.restored
+    assert refused.short_g == {black_a: Decimal("12.54")}
+    assert balance(session, black_a) == (Decimal("161.46"), 147, Decimal("14.46"))
+
+    # The plate is open: a new plan can reserve for it.
+    reserve(session, hold(black_a, plate_01, 14, 10))
+
+    assert states(session, plate_01) == [ReservationState.RELEASED, ReservationState.HELD]
+
+
+def test_a_plate_that_still_fits_is_reserved_again(session: Session, black_b: UUID) -> None:
+    run_id, attempt_id = uuid4(), uuid4()
+    reserve(session, hold(black_b, run_id, 27, "21.54"))
+    settle(session, attempt_id, [used(black_b, "21.54")], run_id=run_id)
+    unlinked = spools.unlink_run(session, attempt_id, run_id, ReturnReservation.IF_IT_FITS)
+
+    assert (unlinked.restored, unlinked.short_g) == (True, {})
+    assert balance(session, black_b) == (Decimal("136.46"), 27, Decimal("109.46"))
 
 
 @pytest.mark.parametrize("linked_when_settling", [False, True])
@@ -106,26 +137,6 @@ def test_a_link_can_be_undone_when_only_the_usage_makes_the_reservation_too_big(
     assert states(session, run_id) == [ReservationState.HELD]
     assert balance(session, black_b) == (114, reserved_g, 0)
     assert spools.get_spool(session, black_b).over_reserved_g == reserved_g - 114
-
-
-def test_a_link_cannot_be_undone_when_weighed_filament_was_promised_before_settling(
-    session: Session, black_b: UUID
-) -> None:
-    run_id, attempt_id = uuid4(), uuid4()
-    reserve(session, hold(black_b, run_id))
-    spools.link_run(session, attempt_id, run_id)
-    spools.await_settlement(session, run_id, PRINT_TIMES)
-
-    # The weigh-in contains the print, so its waiting reservation frees the rest of the spool.
-    weigh(session, black_b, 315, AFTER_PRINT)
-    reserve(session, hold(black_b, uuid4(), 100, 90))
-    settle(session, attempt_id, [used(black_b, 44)], run_id=run_id)
-
-    with pytest.raises(ConflictError) as refused:
-        spools.unlink_run(session, attempt_id, run_id)
-
-    assert refused.value.code == "not_enough_filament"
-    assert states(session, run_id) == [ReservationState.CONSUMED]
 
 
 def test_undoing_a_link_before_settling_makes_the_run_plannable_again(
@@ -188,14 +199,28 @@ def test_one_run_belongs_to_one_attempt(session: Session, planned_run: UUID) -> 
     assert second_run.value.code == "attempt_already_linked"
 
 
-def test_a_link_cannot_be_undone_onto_a_retired_spool(
+def test_a_used_up_spool_gets_no_reservation_back(
     session: Session, black_b: UUID, planned_run: UUID
 ) -> None:
     attempt_id = uuid4()
     settle(session, attempt_id, [used(black_b, 44)], run_id=planned_run)
     spools.retire_spool(session, OWNER, black_b)
 
-    with pytest.raises(ConflictError) as refused:
-        spools.unlink_run(session, attempt_id, planned_run)
+    assert not spools.unlink_run(session, attempt_id, planned_run).restored
+    assert balance(session, black_b)[1] == 0
 
-    assert refused.value.code == "spool_retired"
+
+@pytest.mark.parametrize("is_demo_print", [True, False])
+def test_a_print_only_fills_a_plate_of_its_own_kind(session: Session, is_demo_print: bool) -> None:
+    """D0, "Spools don't mix": the other kind of plate stays as it was, with its reservation."""
+    plate_spool = add_spool(session, sample_code=None if is_demo_print else "B-04")
+    used_spool = add_spool(session, "Black C", 176, sample_code="B-06" if is_demo_print else None)
+    run_id, attempt_id = uuid4(), uuid4()
+    reserve(session, replace(hold(plate_spool, run_id), simulated=not is_demo_print))
+    settle(session, attempt_id, [used(used_spool, 9)], simulated=is_demo_print)
+
+    with pytest.raises(ConflictError) as refused:
+        spools.link_run(session, attempt_id, run_id)
+
+    assert refused.value.code == "other_kind_of_plate"
+    assert states(session, run_id) == [ReservationState.HELD]

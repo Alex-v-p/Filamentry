@@ -144,19 +144,11 @@ def held_items(
     ]
 
 
-def reserved_while_unknown(held: Sequence[HeldFilament], *, again: bool = False) -> Wording | None:
-    """``again``: it had ended, until a correction made the grams unknown."""
+def reserved_while_unknown(held: Sequence[HeldFilament]) -> Wording | None:
     if not held:
         return None
 
-    is_one = len(spools_of(held)) == 1
-
-    if again:
-        verb = "is" if is_one else "are"
-
-        return t"{amounts(held)} {verb} reserved again."
-
-    state = "stays reserved" if is_one else "stay reserved"
+    state = "stays reserved" if len(spools_of(held)) == 1 else "stay reserved"
 
     return t"{amounts(held)} {state}, because what it used is unknown."
 

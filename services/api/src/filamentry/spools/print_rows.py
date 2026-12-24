@@ -1,0 +1,220 @@
+"""The prints that matter for what is on the spools, loaded together."""
+
+from collections import defaultdict
+from collections.abc import Collection, Iterable, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import TypeAdapter
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select
+from sqlalchemy.orm import Session
+
+from filamentry.spools.models import (
+    AttemptUsage,
+    LedgerEntry,
+    SettlementLine,
+    SettlementRow,
+    SlotInterval,
+    Spool,
+)
+from filamentry.spools.print_contracts import PrintUse
+from filamentry.spools.print_spools import PrintStretch
+
+_USES = TypeAdapter(tuple[PrintUse, ...])
+
+
+def stored_uses(uses: tuple[PrintUse, ...]) -> list[dict[str, object]]:
+    stored: list[dict[str, object]] = _USES.dump_python(uses, mode="json")
+
+    return stored
+
+
+def uses_of(attempt: AttemptUsage) -> tuple[PrintUse, ...]:
+    """What the print uses. Never empty: when nothing is known, one filament of any kind."""
+    return _USES.validate_python(attempt.uses or ()) or (PrintUse(),)
+
+
+def stretch_of(attempt: AttemptUsage) -> PrintStretch:
+    """When it ran: as confirmed with its usage, or else as it was last reported."""
+    if attempt.is_settled:
+        return PrintStretch(
+            looked_from=attempt.started_at
+            or _earliest(attempt.first_seen_at, attempt.ended_after, attempt.effective_at),
+            began_at=attempt.started_at,
+            ended_by=attempt.effective_at,
+        )
+
+    return PrintStretch(
+        looked_from=attempt.reported_started_at
+        or _earliest(
+            attempt.first_seen_at, attempt.reported_ended_after, attempt.reported_ended_by
+        ),
+        began_at=attempt.reported_started_at,
+        ended_by=attempt.reported_ended_by,
+    )
+
+
+def _earliest(*moments: datetime | None) -> datetime | None:
+    """The first moment at which it was certainly there. None: nothing is known."""
+    return min((moment for moment in moments if moment is not None), default=None)
+
+
+def certainly_there_from() -> ColumnElement[datetime | None]:
+    """``PrintStretch.looked_from`` of a confirmed print, for a query. LEAST skips nulls."""
+    return func.coalesce(
+        AttemptUsage.started_at,
+        func.least(AttemptUsage.first_seen_at, AttemptUsage.ended_after, AttemptUsage.effective_at),
+    )
+
+
+@dataclass(frozen=True)
+class PrintRows:
+    """``lines`` are the current ones and ``entries`` what they took off, by the ID of the line.
+
+    ``ended_before`` has the spool and colour of every line whose grams were known before a
+    correction made them unknown: the reservation that ended then doesn't come back.
+    """
+
+    attempts: dict[UUID, AttemptUsage]
+    lines: dict[UUID, list[SettlementLine]]
+    entries: dict[UUID, list[LedgerEntry]]
+    ended_before: set[tuple[UUID, UUID | None, int | None]]
+    slots: dict[UUID, list[SlotInterval]]
+    stock: Sequence[Spool]
+
+    def slots_of(self, attempt: AttemptUsage) -> list[SlotInterval]:
+        return [] if attempt.printer_id is None else self.slots.get(attempt.printer_id, [])
+
+    def stock_for(self, attempt: AttemptUsage) -> list[Spool]:
+        """A demo print uses sample spools only, and any other print the owner's own."""
+        return [spool for spool in self.stock if spool.simulated == attempt.simulated]
+
+
+def open_or_unclear() -> object:
+    """Prints that may hold a spool they have no line for."""
+    line = SettlementLine
+    has_open_line = exists().where(
+        line.attempt_id == AttemptUsage.attempt_id,
+        line.superseded_by_id.is_(None),
+        or_(line.grams.is_(None), and_(line.spool_id.is_(None), line.grams > 0)),
+    )
+    # A spool that was put in a slot of its printer while it ran.
+    was_swapped = exists().where(
+        SlotInterval.printer_id == AttemptUsage.printer_id,
+        SlotInterval.voided_at.is_(None),
+        SlotInterval.spool_id.is_not(None),
+        SlotInterval.loaded_from > certainly_there_from(),
+        SlotInterval.loaded_from < AttemptUsage.effective_at,
+    )
+    is_settled = and_(AttemptUsage.settlement_number > 0, AttemptUsage.is_voided.is_(False))
+
+    return and_(
+        AttemptUsage.is_removed.is_(False),
+        or_(
+            and_(~is_settled, AttemptUsage.uses.is_not(None)),
+            and_(is_settled, has_open_line),
+            and_(is_settled, AttemptUsage.uses.is_not(None), was_swapped),
+        ),
+    )
+
+
+def load_prints(session: Session, conditions: Iterable[object]) -> PrintRows:
+    """The prints for which one of these conditions holds, with all that belongs to them."""
+    attempts = {
+        attempt.attempt_id: attempt
+        for attempt in session.scalars(
+            select(AttemptUsage)
+            .where(or_(*conditions))  # type: ignore[arg-type]
+            .order_by(AttemptUsage.attempt_id)
+            .execution_options(populate_existing=True)
+        )
+    }
+    lines = _current_lines(session, attempts)
+    found_lines = [line for of_attempt in lines.values() for line in of_attempt]
+
+    return PrintRows(
+        attempts=attempts,
+        lines=lines,
+        entries=_entries(session, found_lines),
+        ended_before=_ended_before(session, found_lines),
+        slots=_slots(session, attempts.values()),
+        stock=session.scalars(select(Spool).order_by(Spool.code)).all() if attempts else [],
+    )
+
+
+def _current_lines(
+    session: Session, attempt_ids: Collection[UUID]
+) -> dict[UUID, list[SettlementLine]]:
+    lines: dict[UUID, list[SettlementLine]] = defaultdict(list)
+
+    for line in session.scalars(
+        select(SettlementLine)
+        .where(
+            SettlementLine.attempt_id.in_(attempt_ids), SettlementLine.superseded_by_id.is_(None)
+        )
+        .order_by(SettlementLine.id)
+        .execution_options(populate_existing=True)
+    ):
+        lines[line.attempt_id].append(line)
+
+    return lines
+
+
+def _entries(session: Session, lines: Sequence[SettlementLine]) -> dict[UUID, list[LedgerEntry]]:
+    entries: dict[UUID, list[LedgerEntry]] = defaultdict(list)
+
+    for entry in session.scalars(
+        select(LedgerEntry)
+        .where(LedgerEntry.settlement_line_id.in_([line.id for line in lines]))
+        .order_by(LedgerEntry.occurred_at, LedgerEntry.id)
+    ):
+        assert entry.settlement_line_id is not None  # noqa: S101 - it was looked up by it
+        entries[entry.settlement_line_id].append(entry)
+
+    return entries
+
+
+def _ended_before(
+    session: Session, lines: Sequence[SettlementLine]
+) -> set[tuple[UUID, UUID | None, int | None]]:
+    """Only counts what was confirmed since everything was last taken back."""
+    unknown = {line.attempt_id for line in lines if line.grams is None}
+
+    if not unknown:
+        return set()
+
+    earlier = session.execute(
+        select(SettlementLine, SettlementRow.number)
+        .join(SettlementRow, SettlementRow.id == SettlementLine.settlement_id)
+        .where(SettlementLine.attempt_id.in_(unknown), SettlementLine.grams.is_not(None))
+    ).all()
+    voided_at: dict[UUID, int] = {}
+
+    for row in session.scalars(
+        select(SettlementRow)
+        .where(SettlementRow.attempt_id.in_(unknown), SettlementRow.void_reason.is_not(None))
+        .order_by(SettlementRow.number)
+    ):
+        voided_at[row.attempt_id] = row.number
+
+    return {
+        (line.attempt_id, line.spool_id, line.channel)
+        for line, number in earlier
+        if number > voided_at.get(line.attempt_id, 0)
+    }
+
+
+def _slots(session: Session, attempts: Iterable[AttemptUsage]) -> dict[UUID, list[SlotInterval]]:
+    slots: dict[UUID, list[SlotInterval]] = defaultdict(list)
+    printers = {attempt.printer_id for attempt in attempts if attempt.printer_id is not None}
+
+    for row in session.scalars(
+        select(SlotInterval)
+        .where(SlotInterval.printer_id.in_(printers), SlotInterval.voided_at.is_(None))
+        .order_by(SlotInterval.loaded_from, SlotInterval.id)
+        .execution_options(populate_existing=True)
+    ):
+        slots[row.printer_id].append(row)
+
+    return slots

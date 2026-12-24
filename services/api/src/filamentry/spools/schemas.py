@@ -19,6 +19,7 @@ from filamentry.spools.administration import (
     SpoolDetails,
 )
 from filamentry.spools.contracts import AmountState, ReservationState, SlotChange, SlotKind
+from filamentry.spools.history_contracts import NotCountedReason
 
 Money = Annotated[
     Decimal,
@@ -37,6 +38,16 @@ Money = Annotated[
 ShortText = Annotated[StorableText, Field(max_length=120)]
 LongText = Annotated[StorableText, Field(max_length=2000)]
 
+# The limits of D4, "Add a spool" and "One spool".
+Name = Annotated[StorableText, Field(max_length=60)]
+Material = Annotated[StorableText, Field(max_length=20)]
+SpoolNote = Annotated[StorableText, Field(max_length=4000)]
+CorrectionNote = Annotated[StorableText, Field(max_length=200)]
+EnteredPrice = Annotated[Money, Field(le=Decimal("9999.99"))]
+EnteredGrams = Annotated[Grams, Field(le=9999, decimal_places=2)]
+EmptyWeight = Annotated[Grams, Field(le=2000, decimal_places=2)]
+FullWeight = Annotated[Grams, Field(ge=1, le=10_000, decimal_places=2)]
+
 
 class _FromService(BaseModel):
     """A response that copies the service's dataclass field by field."""
@@ -50,16 +61,17 @@ class _FromService(BaseModel):
 class SpoolFields(BaseModel):
     """What the owner says about a spool. Colour is separate from material."""
 
-    label: ShortText
-    material: ShortText
-    colour_name: ShortText | None = None
+    label: Name
+    material: Material
+    colour_name: Name | None = None
     colour_hex: ShortText | None = None
-    brand: ShortText | None = None
-    finish: ShortText | None = None
-    family: ShortText | None = None
-    price: Money | None = None
-    bought_net_g: Grams | None = None
-    notes: LongText | None = None
+    brand: Name | None = None
+    finish: Name | None = None
+    family: Name | None = None
+    lot: Name | None = None
+    price: EnteredPrice | None = None
+    bought_net_g: FullWeight | None = None
+    notes: SpoolNote | None = None
 
     def to_description(self) -> SpoolDescription:
         return SpoolDescription(**{name: getattr(self, name) for name in SpoolFields.model_fields})
@@ -68,9 +80,9 @@ class SpoolFields(BaseModel):
 class ReadingRequest(BaseModel):
     """Give ``gross_g`` (the weight on the scale) or ``rough_net_g`` (an estimate), not both."""
 
-    gross_g: Grams | None = None
-    rough_net_g: Grams | None = None
-    tare_g: Grams | None = None
+    gross_g: EnteredGrams | None = None
+    rough_net_g: EnteredGrams | None = None
+    tare_g: EmptyWeight | None = None
     measured_at: UtcInstant | None = None
 
     def to_reading(self) -> NewReading:
@@ -83,16 +95,21 @@ class ReadingRequest(BaseModel):
 
 
 class AddSpoolRequest(SpoolFields):
-    """Without a reading the amount is unknown. ``tare_g`` saves an empty weight without one."""
+    """Without a reading the amount is unknown. ``tare_g`` saves an empty weight without one.
+
+    ``tare_copied_from`` names the similar spool whose empty weight was taken over: a guess.
+    """
 
     reading: ReadingRequest | None = None
-    tare_g: Grams | None = None
+    tare_g: EmptyWeight | None = None
+    tare_copied_from: Name | None = None
 
     def to_new_spool(self) -> NewSpool:
         return NewSpool(
             description=self.to_description(),
             reading=None if self.reading is None else self.reading.to_reading(),
             tare_g=self.tare_g,
+            tare_copied_from=self.tare_copied_from,
         )
 
 
@@ -112,6 +129,7 @@ class SpoolView(BaseModel):
     brand: str | None
     finish: str | None
     family: str | None
+    lot: str | None
     price: Money | None
     bought_net_g: Grams | None
     notes: str | None
@@ -120,6 +138,8 @@ class SpoolView(BaseModel):
     gross_g: Grams | None
     tare_g: Grams | None
     saved_tare_g: Grams | None
+    tare_is_guess: bool
+    tare_copied_from: str | None
     net_g: SignedGrams | None
     reserved_g: Grams
     available_g: Grams | None
@@ -128,7 +148,11 @@ class SpoolView(BaseModel):
     weighed_holds_g: Grams
     measured_at: UtcInstant | None
     estimated_since_g: SignedGrams
+    is_upper_bound: bool
+    prints_miss_waste: bool
 
+    simulated: bool
+    label_printed_at: UtcInstant | None
     stock_revision: int
     retired_at: UtcInstant | None
     created_at: UtcInstant
@@ -145,13 +169,15 @@ class SpoolView(BaseModel):
 
 class SpoolSettingsView(_FromService):
     low_stock_g: Grams | None
+    weight_old_after_days: int
     version: int
 
 
 class SpoolSettingsRequest(BaseModel):
-    """``low_stock_g`` null turns the low-stock check off."""
+    """``low_stock_g`` null turns the low-stock check off. Days left out stay as they are."""
 
     low_stock_g: Grams | None
+    weight_old_after_days: Annotated[int, Field(ge=1, le=365)] | None = None
     version: int
 
 
@@ -177,18 +203,19 @@ class ReadingResultView(_FromService):
     spool_id: UUID
     weigh_in_id: UUID | None
     is_latest: bool
-    reading_net_g: Grams
+    reading_net_g: Grams | None
     previous_net_g: SignedGrams | None
     delta_g: SignedGrams | None
-    net_g: SignedGrams
+    net_g: SignedGrams | None
     reserved_g: Grams
-    available_g: Grams
+    available_g: Grams | None
     over_reserved_g: Grams
     suggestion: UsageSuggestionView | None
+    not_counted: NotCountedReason | None
 
 
 class TareRequest(BaseModel):
-    tare_g: Grams
+    tare_g: EmptyWeight
     reason: LongText | None = None
 
 
@@ -196,7 +223,7 @@ class RestatedReadingView(_FromService):
     weigh_in_id: UUID
     measured_at: UtcInstant
     gross_g: Grams
-    previous_net_g: Grams
+    previous_net_g: SignedGrams | None
     net_g: Grams
 
 
@@ -213,11 +240,11 @@ class TareCorrectionView(_FromService):
 
 
 class AdjustmentRequest(BaseModel):
-    """``grams`` is positive for a receipt or a disposal, and signed for a correction."""
+    """``grams`` is what was added or thrown away, or for a correction what is really left."""
 
     kind: EntryKind
-    grams: SignedGrams
-    reason: LongText
+    grams: EnteredGrams
+    reason: CorrectionNote = ""
     occurred_at: UtcInstant | None = None
 
     def to_adjustment(self) -> NewAdjustment:
@@ -282,6 +309,7 @@ class SlotRequest(BaseModel):
     channel: Annotated[int, Field(ge=1, le=64)] | None = None
     spool_id: UUID | None = None
     since: UtcInstant | None = None
+    since_unknown: bool = False
     move: bool = False
 
     def to_change(self) -> SlotChange:
@@ -292,6 +320,7 @@ class SlotRequest(BaseModel):
             spool_id=self.spool_id,
             since=self.since,
             move=self.move,
+            since_unknown=self.since_unknown,
         )
 
 
@@ -305,6 +334,7 @@ class SlotAssignmentView(_FromService):
     spool_id: UUID | None
     loaded_from: UtcInstant
     loaded_until: UtcInstant | None
+    since_unknown: bool
 
 
 class SlotsView(BaseModel):
@@ -326,6 +356,7 @@ class SlotChangeView(_FromService):
     changed: bool
     assignment: SlotAssignmentView
     attempts_to_review: list[AttemptToReviewView]
+    prints_with_open_lines: list[UUID]
 
 
 class SlotClearedView(BaseModel):
@@ -340,6 +371,7 @@ class AttemptCostView(_FromService):
 
     known_cost: Money | None
     complete: bool
+    is_minimum: bool
 
 
 class SettledUsageLineView(_FromService):
@@ -350,6 +382,11 @@ class SettledUsageLineView(_FromService):
     channel: int | None
     grams: Grams | None
     provenance: Provenance
+    after_weigh_in_g: Grams | None
+    part_after_unknown: bool
+    waste_missing: bool
+    estimate_g: Grams | None
+    estimate_was_current: bool | None
 
 
 class AttemptUsageView(_FromService):
@@ -363,3 +400,5 @@ class AttemptUsageView(_FromService):
     lines: list[SettledUsageLineView]
     history: list[SettledUsageLineView]
     cost: AttemptCostView
+    total_g: Grams | None
+    total_is_minimum: bool

@@ -158,43 +158,6 @@ def test_h16_a_move_told_later_returns_the_prints_of_the_old_slot(session: Sessi
     assert [item.attempt_id for item in result.attempts_to_review] == [old_slot]
 
 
-def test_h16_a_print_from_after_the_spool_had_left_needs_no_review(session: Session) -> None:
-    black_b = add_spool(session)
-    black_c = add_spool(session, "Black C", 176)
-    _load(session, black_b, 1)
-    _load(session, None, 1, STARTED_AT)
-    settle(session, uuid4(), [used(black_b, 44)])
-
-    # Only the hours before the print, when Black B was recorded here, turn out to be wrong.
-    since = WEIGHED_AT + timedelta(hours=1)
-
-    assert _load(session, black_c, 1, since).attempts_to_review == ()
-
-
-def test_h16_a_slot_first_recorded_after_the_print_still_returns_it(session: Session) -> None:
-    black_b = add_spool(session)
-    black_c = add_spool(session, "Black C", 176)
-    attempt_id = uuid4()
-    _load(session, black_b, 1, AFTER_PRINT)
-    settle(session, attempt_id, [used(black_b, 44, 1)])
-    result = _load(session, black_c, 1, STARTED_AT)
-
-    assert [item.attempt_id for item in result.attempts_to_review] == [attempt_id]
-
-
-def test_h16_a_move_from_a_slot_recorded_after_the_print_still_returns_it(
-    session: Session,
-) -> None:
-    black_b = add_spool(session)
-    old_slot, new_slot = uuid4(), uuid4()
-    _load(session, black_b, 1, AFTER_PRINT)
-    settle(session, old_slot, [used(black_b, 44, 1)])
-    settle(session, new_slot, [used(black_b, 5, 3)])
-    result = _load(session, black_b, 3, STARTED_AT, move=True)
-
-    assert [item.attempt_id for item in result.attempts_to_review] == [old_slot]
-
-
 def test_h16_a_move_from_an_unknown_slot_returns_the_prints_of_other_channels(
     session: Session,
 ) -> None:
@@ -208,16 +171,39 @@ def test_h16_a_move_from_an_unknown_slot_returns_the_prints_of_other_channels(
     assert [item.attempt_id for item in result.attempts_to_review] == [other_slot]
 
 
-def test_backdating_replaces_what_was_recorded_from_then_on(session: Session) -> None:
+def test_a_change_from_before_the_last_change_is_refused_with_its_time(session: Session) -> None:
+    """D4, "Since when": not before the last change of this slot, or of the slot it came from."""
     black_b = add_spool(session)
-    black_c = add_spool(session, "Black C", 176)
     white = add_spool(session, "White", 584, colour="White")
     _load(session, black_b, 1, STARTED_AT)
-    _load(session, black_c, 1, ENDED_AT)
-    _load(session, white, 1, WEIGHED_AT)
+    _load(session, white, 2, ENDED_AT)
 
-    for moment in (WEIGHED_AT, DURING_PRINT, AFTER_PRINT):
-        assert _loaded(session, moment) == {(SlotKind.FEEDER, 1): white}
+    with pytest.raises(InvalidInputError) as of_slot:
+        _load(session, white, 1, WEIGHED_AT, move=True)
+    with pytest.raises(InvalidInputError) as of_the_other_slot:
+        _load(session, white, 1, DURING_PRINT, move=True)
+
+    assert of_slot.value.code == of_the_other_slot.value.code == "before_last_change"
+    assert of_the_other_slot.value.context == {"last_change": ENDED_AT.isoformat()}
+
+    # At the same moment the change saved last counts.
+    _load(session, white, 1, ENDED_AT, move=True)
+
+    assert _loaded(session, AFTER_PRINT) == {(SlotKind.FEEDER, 1): white}
+    assert _loaded(session, DURING_PRINT) == {(SlotKind.FEEDER, 1): black_b}
+
+
+def test_the_start_of_what_is_there_now_can_move_back(session: Session) -> None:
+    black_b = add_spool(session)
+    white = add_spool(session, "White", 584, colour="White")
+    _load(session, black_b, 1, WEIGHED_AT)
+    _load(session, white, 1, ENDED_AT)
+    _load(session, white, 1, STARTED_AT)
+
+    assert _loaded(session, DURING_PRINT) == {(SlotKind.FEEDER, 1): white}
+
+    with pytest.raises(InvalidInputError):
+        _load(session, white, 1, WEIGHED_AT - timedelta(hours=1))
 
 
 def test_clearing_a_slot_makes_it_unknown_again(session: Session) -> None:

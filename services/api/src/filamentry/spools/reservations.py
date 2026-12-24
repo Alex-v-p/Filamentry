@@ -1,6 +1,7 @@
 """Promising filament to planned runs, and taking it back while nothing has been printed."""
 
 from collections.abc import Iterable, Mapping, Sequence
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -8,6 +9,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import Actor, LinkedItem
 from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.spools import history_reservation_text
+from filamentry.spools.books import load_books
 from filamentry.spools.contracts import (
     Reservation,
     ReservationLine,
@@ -17,12 +19,13 @@ from filamentry.spools.contracts import (
 from filamentry.spools.inputs import not_negative_grams
 from filamentry.spools.models import ReservationRow, Spool
 from filamentry.spools.reservation_rows import held_filament, lock_runs, rows_of_runs, to_line
+from filamentry.spools.run_outcomes import is_still_held
 from filamentry.spools.stock import (
-    load_books,
     lock_spools,
     mark_stock_changed,
-    refuse_over_allocation,
+    refuse_other_kind,
     refuse_retired,
+    refuse_too_little,
 )
 
 
@@ -32,12 +35,24 @@ def reservations_for_runs(
     """Every reservation of these runs, with its state and the estimate without margin.
 
     Oldest first, including the ones that a later plan released. A run without any has an empty
-    list.
+    list. One that waits for usage is released once its print is confirmed with unknown grams and
+    the spool was weighed after the print: nothing can come off any more. Undoing that weighing
+    brings it back.
     """
     found: dict[UUID, list[Reservation]] = {run_id: [] for run_id in planned_run_ids}
+    rows = rows_of_runs(session, planned_run_ids)
+    waiting = {row.spool_id for row in rows if row.state == ReservationState.AWAITING_SETTLEMENT}
+    books = load_books(session, waiting)
 
-    for row in rows_of_runs(session, planned_run_ids):
-        found[row.planned_run_id].append(Reservation(to_line(row), ReservationState(row.state)))
+    for row in rows:
+        state = ReservationState(row.state)
+
+        if state is ReservationState.AWAITING_SETTLEMENT and not is_still_held(
+            books[row.spool_id], row
+        ):
+            state = ReservationState.RELEASED
+
+        found[row.planned_run_id].append(Reservation(to_line(row), state))
 
     return found
 
@@ -61,10 +76,12 @@ def replace_reservations(
     every line is already held. Accepting changes the revisions, so a repeat with the old ones is a
     conflict too: the caller recognises a repeated request by its own idempotency key.
 
-    Raises ConflictError (code ``not_enough_filament``) naming the spool and the shortfall when a
-    spool would be over-allocated. Only ``held`` reservations can be released here. A line that is
-    already held exactly like this stays as it is, so repeating the call without revisions changes
-    nothing.
+    New lines must fit in what new plates can get (``SpoolStock.available_g``), once what is
+    released here is free again; else ConflictError (``not_enough_filament``) names each spool and
+    how much it is short. A line that is already held exactly like this stays, also on a spool that
+    became short since, so repeating the call without revisions changes nothing. Only ``held``
+    reservations can be released here. A sample plate takes sample spools only, and any other the
+    owner's own.
 
     Writes no history: the note is for the caller's entry about the plan. ``models`` are what the
     plates belong to, for that note: "six plates of NAS enclosure".
@@ -123,6 +140,7 @@ def _replace(
 
     for line in reserve:
         refuse_retired(spools[line.spool_id])
+        refuse_other_kind(spools[line.spool_id], simulated=line.simulated)
 
     before = held_filament(session, [*to_release, *(held[key] for key in kept)])
 
@@ -130,18 +148,25 @@ def _replace(
         row.state = ReservationState.RELEASED
     # The old lines must be out of the unique index before the new ones go in.
     session.flush()
+    _refuse_what_does_not_fit(session, to_reserve)
     added = [_new_row(line) for line in to_reserve]
     session.add_all(added)
     session.flush()
-
-    reserved_spools = {line.spool_id for line in reserve}
-    refuse_over_allocation(load_books(session, reserved_spools))
 
     mark_stock_changed(session, {row.spool_id for row in [*to_release, *added]})
 
     after = held_filament(session, [*added, *(held[key] for key in kept)])
 
     return history_reservation_text.plan_note(actor, before, after, models)
+
+
+def _refuse_what_does_not_fit(session: Session, lines: Sequence[ReservationLine]) -> None:
+    needed: dict[UUID, Decimal] = {}
+
+    for line in lines:
+        needed[line.spool_id] = needed.get(line.spool_id, Decimal(0)) + line.reserved_g
+
+    refuse_too_little(load_books(session, needed), needed)
 
 
 def _check_lines(lines: Sequence[ReservationLine]) -> None:
@@ -208,6 +233,8 @@ def _new_row(line: ReservationLine) -> ReservationRow:
         reserved_g=line.reserved_g,
         estimate_g=line.estimate_g,
         estimate_provenance=line.estimate_provenance,
+        waste_missing=line.waste_missing,
+        simulated=line.simulated,
         label=line.label,
         state=ReservationState.HELD,
     )

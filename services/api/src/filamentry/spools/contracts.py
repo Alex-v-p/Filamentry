@@ -13,21 +13,30 @@ from filamentry.core.signals import Provenance
 
 
 class AmountState(StrEnum):
-    """How the remaining amount is known. ``unknown`` spools stay out of plans and are named."""
+    """How the remaining amount is known, worst first (D4, "States of an amount").
+
+    The same values as ``free_filament_types.AmountCertainty``. ``unknown`` spools stay out of
+    plans and are named.
+    """
 
     UNKNOWN = "unknown"
-    ROUGH = "rough"  # typed in by the owner
-    MEASURED = "measured"  # weighed; later prints are deducted from this anchor
+    PROBABLY_EMPTY = "probably_empty"
+    AT_MOST = "at_most"
+    ROUGH = "rough"  # typed in by the owner, or weighed with a guessed empty weight
+    OLD_READING = "old_reading"
+    ESTIMATED = "estimated"  # slicer estimates came off since the last weighing
+    MEASURED = "measured"
 
 
 @dataclass(frozen=True)
 class SpoolStock:
     """One physical spool.
 
-    ``net_g`` is the book balance: the latest weigh-in plus every entry that took effect after it.
-    It can be slightly negative after estimates ("probably empty, weigh this spool") and is then
-    never clamped. ``available_g`` is what a plan may use: ``net_g - reserved_g``, at least 0, or
-    None while the amount is unknown.
+    ``net_g`` is the book balance: the last absolute amount plus everything that changed after it.
+    It can be below 0 ("probably empty, weigh this spool") and is then never clamped.
+    ``available_g`` is what a new plate may use, by the one rule in ``free_filament``: 0 while a
+    print holds the spool whole, None while the amount is unknown. It is not always
+    ``net_g - reserved_g``.
     """
 
     spool_id: UUID
@@ -52,6 +61,11 @@ class SpoolStock:
     retired: bool = False
     # A sample spool, which came with the demo data. Demo prints use only these.
     simulated: bool = False
+    # "At most": a part of what a print used may still have to come off ``net_g``.
+    is_upper_bound: bool = False
+    # A print since the last weighing uses or used an estimate that leaves out colour-change waste,
+    # so callers say "Probably enough" (D2, criterion 74).
+    prints_miss_waste: bool = False
 
 
 @dataclass(frozen=True)
@@ -90,6 +104,8 @@ class ReservationLine:
     estimate_g: Decimal
     estimate_provenance: Provenance
     label: str  # what the owner sees, for example "Plate 06 · Front hood and grille"
+    simulated: bool = False  # a sample plate, which only takes sample spools
+    waste_missing: bool = False  # the estimate probably leaves out colour-change waste
 
 
 class SlotKind(StrEnum):
@@ -111,6 +127,8 @@ class SlotAssignment:
     spool_id: UUID | None
     loaded_from: datetime
     loaded_until: datetime | None
+    # The owner didn't know since when: ``loaded_from`` is the moment of saving.
+    since_unknown: bool = False
 
 
 @dataclass(frozen=True)
@@ -132,9 +150,15 @@ class AttemptTimes:
 class UsageLine:
     """Filament one attempt took from one spool.
 
-    ``grams`` None: the amount is unknown and its hold stays. ``spool_id`` None: the amount is
-    known but not the spool; it is kept as history and a later correction can name the spool.
-    Either way the settlement is incomplete.
+    ``grams`` None: the amount is unknown, so new plates can't use the spool until it is entered
+    or the spool is weighed after the print. ``spool_id`` None: the spool is unknown; the grams are
+    kept as history, and every spool that it may be is held until a correction names it. 0 g on an
+    unknown spool says that there was no other spool.
+
+    A spool weighed during the print needs one of the two answers to "do you know what came off
+    after that?" (D6, "Weighed during the print"): ``after_weigh_in_g``, or ``part_after_unknown``
+    for "I don't know". ``after_weigh_in_g`` may stand without ``grams``: 0 says that the print was
+    done by then, more is a total of "at least" that much.
     """
 
     spool_id: UUID | None
@@ -143,6 +167,12 @@ class UsageLine:
     provenance: Provenance
     # Only when a weigh-in fell during the print: how much was used after that weigh-in.
     after_weigh_in_g: Decimal | None = None
+    part_after_unknown: bool = False
+    # Kept beside the line, for "Slicer and real use" (D5). Not part of what is a repeat, and a
+    # correction keeps the first values for the same colour: a later estimate never replaces them.
+    waste_missing: bool = field(default=False, compare=False)
+    estimate_g: Decimal | None = field(default=None, compare=False)  # when the print started
+    estimate_was_current: bool | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -186,8 +216,14 @@ class Settlement:
     nothing, with the same or a new ``request_key``. The same key with other lines is a conflict
     (``idempotency_key_reused``). Other lines with a new key need ``corrects``, the number being
     corrected; without it they conflict (``already_settled``). Lines are the same only when
-    everything about them is: the spool, channel and grams, where the grams come from, and how
-    much was used after a weigh-in. A correction keeps the original effective time.
+    everything about them is: the spool, channel and grams, where the grams come from, and what
+    is known about the part after a weigh-in. A correction keeps the original effective time.
+
+    After ``void_usage`` nothing is confirmed: the next settlement needs no ``corrects`` and its
+    ``times`` count again.
+
+    A demo print (``simulated``) uses sample spools only and any other print the owner's own. The
+    other kind is a conflict (``demo_print_own_spool``, ``own_print_demo_spool``).
 
     ``record_event`` False: the caller writes one entry about several prints, with the action
     ``ledger.consumed_together``. It holds an item per print with ``SETTLEMENT_NUMBER_FACT`` in
@@ -200,7 +236,7 @@ class Settlement:
     lines: tuple[UsageLine, ...]
     request_key: str
     corrects: int | None = None
-    simulated: bool = False  # kept as history only: a simulated print never changes a spool
+    simulated: bool = False  # a demo print; it stays one for good
     label: str | None = None  # what the history calls the print
     also: PrintChanges = field(default_factory=PrintChanges)  # not part of what is a repeat
     record_event: bool = True
@@ -211,7 +247,9 @@ class LineEffect(StrEnum):
     # The attempt ended before the latest weigh-in, which already contains this usage.
     ALREADY_WEIGHED = "already_weighed"
     UNKNOWN_GRAMS = "unknown_grams"
-    HISTORY_ONLY = "history_only"
+    # Only the total is known of a print that a weigh-in fell in, so nothing comes off yet.
+    PART_UNKNOWN = "part_unknown"
+    HISTORY_ONLY = "history_only"  # the spool is unknown
 
 
 @dataclass(frozen=True)
@@ -225,6 +263,7 @@ class SettledLine:
     net_g: Decimal | None
     provenance: Provenance
     after_weigh_in_g: Decimal | None
+    part_after_unknown: bool = False
 
 
 @dataclass(frozen=True)
@@ -235,18 +274,26 @@ class ReservationNote:
     under its sentence, and ``items`` and ``changes`` in its event. An item stands in an event
     once or with the same texts, so the caller gives no spool of these a second text of its own.
     Empty: nothing to say.
+
+    ``restored`` and ``short_g`` are the answer of ``unlink_run``. ``short_g`` names per spool how
+    much it lacks for what the plate needs; with ``restored`` False nothing is reserved for the
+    plate until there is a new plan.
     """
 
     detail: Wording | None = None
     items: tuple[LinkedItem, ...] = ()
     changes: Mapping[str, Any] = field(default_factory=dict)
+    restored: bool = True
+    short_g: Mapping[UUID, Decimal] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class SettlementResult:
     number: int
     changed: bool  # False when this was a repeat
-    complete: bool  # False while a line has unknown grams or an unknown spool
+    # False while a line is open: unknown grams that no later weighing settled, an unknown spool, or
+    # a spool that joined during the print and has no line yet.
+    complete: bool
     lines: tuple[SettledLine, ...]
     # Only when the usage was already confirmed and this request linked the planned run: there is
     # no settlement entry then, so the caller's own entry says it.
@@ -262,6 +309,15 @@ class SlotChange:
 
     ``move`` allows taking the spool out of the slot it is recorded in; without it that is a
     conflict, because one spool cannot be in two places.
+
+    ``since`` can't lie before the last change of this slot, or of the slot the spool came from
+    (``before_last_change``, with that time). ``since_unknown`` is "I don't know": it counts from
+    the moment of saving, so a running print then has both spools.
+
+    ``now`` is the present on the clock of the printer: for the recorded demo the furthest moment
+    of the recording. None is the real clock. ``simulated`` says whether it is the recorded demo,
+    whose slots take sample spools only; None leaves that unchecked, because only the caller knows
+    the printer.
 
     ``moves_print`` is the print that the caller moves to another spool because ``since`` changed.
     The history entry of the new time links it too, and it is refused with any other change.
@@ -280,6 +336,9 @@ class SlotChange:
     move: bool = False
     moves_print: LinkedItem | None = None
     running_print: LinkedItem | None = None
+    since_unknown: bool = False
+    now: datetime | None = None
+    simulated: bool | None = None
 
 
 class SlotContent(StrEnum):
@@ -298,6 +357,8 @@ class SlotState:
     channel: int | None
     content: SlotContent
     spool_id: UUID | None = None
+    since: datetime | None = None  # None while the content is unknown
+    since_unknown: bool = False
 
 
 @dataclass(frozen=True)
@@ -324,6 +385,22 @@ class SlotChangeResult:
     changed: bool
     assignment: SlotAssignment
     attempts_to_review: tuple[AttemptToReview, ...]
+    # Confirmed prints that this change gives a second spool, which has no line yet.
+    prints_with_open_lines: tuple[UUID, ...] = ()
+
+
+@dataclass(frozen=True)
+class SlotColourAnswer:
+    """ "White is right": the owner confirmed the spool although the printer reported this colour.
+
+    It counts until the printer reports another colour name there or the slot gets another spool.
+    """
+
+    printer_id: UUID
+    slot_kind: SlotKind
+    channel: int | None
+    spool_id: UUID
+    reported_colour: str  # a name, as from ``core.colours``
 
 
 # --- Confirmed usage and cost -------------------------------------------------------------------
@@ -339,6 +416,7 @@ class AttemptCost:
 
     known_cost: Decimal | None
     complete: bool
+    is_minimum: bool = False  # "at least": a part of what was used has no price or no grams
 
 
 @dataclass(frozen=True)
@@ -350,11 +428,21 @@ class SettledUsageLine:
     channel: int | None
     grams: Decimal | None
     provenance: Provenance
+    after_weigh_in_g: Decimal | None = None
+    part_after_unknown: bool = False
+    waste_missing: bool = False
+    # The slicer's estimate that the print started with, and whether it was current then.
+    estimate_g: Decimal | None = None
+    estimate_was_current: bool | None = None
 
 
 @dataclass(frozen=True)
 class AttemptUsageReport:
-    """``complete`` False is "partly settled". ``history`` holds the lines that were corrected."""
+    """``complete`` False is "partly settled". ``history`` holds the lines that were corrected.
+
+    ``total_g`` adds up what is known, None when nothing is. ``total_is_minimum``: at least that
+    much, because a part is unknown.
+    """
 
     attempt_id: UUID
     planned_run_id: UUID | None
@@ -364,3 +452,5 @@ class AttemptUsageReport:
     lines: tuple[SettledUsageLine, ...]
     history: tuple[SettledUsageLine, ...]
     cost: AttemptCost
+    total_g: Decimal | None = None
+    total_is_minimum: bool = False
