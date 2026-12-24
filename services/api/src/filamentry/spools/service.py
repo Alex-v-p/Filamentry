@@ -15,18 +15,36 @@ from filamentry.spools.catalogue import (
     update_preferences,
     update_spool,
 )
+from filamentry.spools.codes import find_by_code
+from filamentry.spools.free_filament import what_is_free
+from filamentry.spools.free_filament_types import (
+    Anchor,
+    AnchorKind,
+    FreeFilament,
+    LinkedEstimate,
+    PrintOnSpool,
+    SpoolFacts,
+    UsedStretch,
+)
 from filamentry.spools.history import usage as usage_value
 from filamentry.spools.ledger import adjust_spool, explain_balance, spool_ledger
 from filamentry.spools.reservations import replace_reservations, reservations_for_runs
 from filamentry.spools.run_links import link_run, lock_for_settlements, unlink_run
 from filamentry.spools.run_outcomes import await_settlement
 from filamentry.spools.settlements import settle_attempt
-from filamentry.spools.slots import assign_slot, clear_slot, slots_at
+from filamentry.spools.slots import assign_slot, clear_slot, slot_states, slots_at, slots_during
 from filamentry.spools.tares import correct_tare, preview_tare_correction
 from filamentry.spools.usage_report import attempt_costs, attempt_usage
 from filamentry.spools.weighing import preview_reading, record_reading
 
 __all__ = [
+    "Anchor",
+    "AnchorKind",
+    "FreeFilament",
+    "LinkedEstimate",
+    "PrintOnSpool",
+    "SpoolFacts",
+    "UsedStretch",
     "add_spool",
     "adjust_spool",
     "assign_slot",
@@ -36,6 +54,7 @@ __all__ = [
     "clear_slot",
     "correct_tare",
     "explain_balance",
+    "find_by_code",
     "find_spools",
     "get_preferences",
     "get_spool",
@@ -51,10 +70,13 @@ __all__ = [
     "restore_spool",
     "retire_spool",
     "settle_attempt",
+    "slot_states",
     "slots_at",
+    "slots_during",
     "spool_ledger",
     "unlink_run",
     "update_preferences",
     "update_spool",
     "usage_value",
+    "what_is_free",
 ]

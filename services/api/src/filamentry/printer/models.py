@@ -5,10 +5,12 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, Index, Text, UniqueConstraint, text
+from sqlalchemy import ColumnElement, ForeignKey, Index, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column
 
+from filamentry.core.clock import utc_now
 from filamentry.core.database import Base, CreatedMixin, IdMixin, TimestampMixin, VersionMixin
 
 
@@ -32,8 +34,10 @@ class Printer(IdMixin, TimestampMixin, Base):
     capabilities: Mapped[dict[str, Any]]
     configured: Mapped[bool] = mapped_column(default=True)
 
-    # Owner control: stops looking, never touches the printer.
-    paused: Mapped[bool] = mapped_column(default=False)
+    # Owner control: stops looking, never touches the printer. Read ``paused``, which ends by
+    # itself at ``paused_until`` (real time; None: until the owner turns it on).
+    paused_by_owner: Mapped[bool] = mapped_column("paused", default=False)
+    paused_until: Mapped[datetime | None]
 
     # Clock of a simulated printer: "now" is clock_at + the wall time since clock_wall_at.
     clock_at: Mapped[datetime | None]
@@ -71,6 +75,23 @@ class Printer(IdMixin, TimestampMixin, Base):
     camera_good_at: Mapped[datetime | None]
     camera_good_since: Mapped[datetime | None]
     camera_outage_open: Mapped[bool] = mapped_column(default=False)
+
+    @hybrid_property
+    def paused(self) -> bool:
+        """Whether watching is paused now."""
+        is_over = self.paused_until is not None and self.paused_until <= utc_now()
+
+        return self.paused_by_owner and not is_over
+
+    @paused.inplace.setter
+    def _set_paused(self, paused: bool) -> None:
+        self.paused_by_owner = paused
+
+    @paused.inplace.expression
+    @classmethod
+    def _stored_paused(cls) -> ColumnElement[bool]:
+        """Only for storing it. A query that needs the present state has to compare the time."""
+        return cls.paused_by_owner.expression
 
 
 class Observation(IdMixin, CreatedMixin, Base):
@@ -135,6 +156,8 @@ class Job(IdMixin, CreatedMixin, Base):
     label: Mapped[str | None]
     nominal_duration_s: Mapped[int | None]
     payload_sha256: Mapped[str | None]
+    # The slots it prints from, as the printer said. None: it didn't say.
+    channels: Mapped[list[int] | None] = mapped_column(JSONB(none_as_null=True))
     first_seen_at: Mapped[datetime]
     last_seen_at: Mapped[datetime]
     last_state: Mapped[str]
@@ -205,6 +228,10 @@ class AttemptContentRow(Base):
         ForeignKey("printer_attempts.id", ondelete="CASCADE"), primary_key=True
     )
     revision_id: Mapped[UUID] = mapped_column(primary_key=True)
+    # The names at that time, for when the model is deleted for good.
+    model_name: Mapped[str | None]
+    part_name: Mapped[str | None]
+    revision_label: Mapped[str | None]
     copies: Mapped[int]
     good: Mapped[int | None]
     failed: Mapped[int | None]

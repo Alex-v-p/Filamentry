@@ -1,5 +1,6 @@
 """The copies of each part revision in an attempt, and the plate they came from."""
 
+from collections.abc import Collection
 from uuid import UUID
 
 from sqlalchemy import select
@@ -7,6 +8,8 @@ from sqlalchemy.orm import Session
 
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import ChannelRequirement, PlateRequirement
+from filamentry.library import service as library
+from filamentry.library.contracts import RevisionRef
 from filamentry.printer.models import Attempt, AttemptContentRow
 
 
@@ -33,10 +36,12 @@ def replace_contents(
     ``keep_results`` keeps what the owner said about a part, as far as it still fits.
     """
     previous = {row.revision_id: row for row in contents_of(session, attempt.id)}
+    names = library.revision_refs(session, list(copies)) if copies else {}
     rows = []
 
     for revision_id, count in copies.items():
         row = AttemptContentRow(attempt_id=attempt.id, revision_id=revision_id, copies=count)
+        _set_names(row, names.get(revision_id) or previous.get(revision_id))
         old = previous.get(revision_id) if keep_results else None
 
         if old is not None and (old.good or 0) + (old.failed or 0) <= count:
@@ -52,6 +57,31 @@ def replace_contents(
     attempt.contents_known = known
     session.flush()
     session.add_all(rows)
+    session.flush()
+
+
+def _set_names(row: AttemptContentRow, known: RevisionRef | AttemptContentRow | None) -> None:
+    if known is not None:
+        row.model_name = known.model_name
+        row.part_name = known.part_name
+        row.revision_label = known.revision_label
+
+
+def keep_names(session: Session, revision_ids: Collection[UUID]) -> None:
+    """Stores the present names with the prints of these revisions, which are about to go.
+
+    The prints stay in the history, and then these names are all that says what they were of.
+    """
+    names = library.revision_refs(session, list(revision_ids))
+
+    for row in session.scalars(
+        select(AttemptContentRow)
+        .where(AttemptContentRow.revision_id.in_(revision_ids))
+        .order_by(AttemptContentRow.attempt_id)
+        .with_for_update()
+    ):
+        _set_names(row, names.get(row.revision_id))
+
     session.flush()
 
 
