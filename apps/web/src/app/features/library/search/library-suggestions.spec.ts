@@ -3,19 +3,20 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
+import { LibraryStore } from '../data/library-store';
 import { savedFilters } from '../data/library-testing';
 import { LibrarySuggestions, SUGGEST_AFTER_MS } from './library-suggestions';
 
 const SUGGESTIONS = '/api/v1/catalogue/suggestions';
 
-const found = (name: string) => ({
-  spool: null,
+const found = (name: string, spool: object | null = null) => ({
+  spool,
   library: {
     models: [
       {
         model_id: name,
         name,
-        is_demo: false,
+        is_demo: true,
         preview_file_id: null,
         reason: { field: 'name', text: name, ranges: [] },
       },
@@ -91,7 +92,8 @@ describe('the suggestions of the search field', () => {
   it('takes the filters of an unchanged saved search along', () => {
     const { suggestions, http } = setup();
 
-    suggestions.opened('');
+    TestBed.inject(LibraryStore).open();
+    TestBed.tick();
     http.expectOne('/api/v1/library/saved-searches').flush([
       {
         id: 's1',
@@ -105,5 +107,36 @@ describe('the suggestions of the search field', () => {
     expect(suggestions.resultsUrl('/searches/s1', 'hook')?.toString()).toBe(
       '/?colour=Black&q=hook',
     );
+  });
+
+  it('keeps the order of the list when a search is cleared', () => {
+    const { suggestions } = setup();
+    const target = (from: string) => suggestions.clearedUrl(from)?.toString();
+
+    expect(target('/favourites?sort=-name&q=hook')).toBe('/?sort=-name&fav=1');
+    expect(target('/models/a')).toBeUndefined();
+  });
+
+  it('keeps what a suggestion says about demo items, and reads out a whole spool code', () => {
+    const { suggestions, asked } = setup();
+    const spool = {
+      spool: { spool_id: 'b', label: 'Black B', code: 'B-05' },
+      is_demo: false,
+      material: 'PLA',
+      colour_name: 'Black',
+      colour_hex: '#000000',
+      net_g: '400',
+      is_used_up: false,
+    };
+
+    suggestions.typed('b05');
+    vi.advanceTimersByTime(SUGGEST_AFTER_MS);
+    asked()[0].flush(found('Sleeve', spool));
+
+    const rows = suggestions.list().groups.flatMap((group) => group.rows);
+    const demo = rows.filter((row) => row.isDemo).map((row) => row.label.text);
+
+    expect(demo).toEqual(['Sleeve']);
+    expect(suggestions.list().announcement).toContain('Black B B-05');
   });
 });

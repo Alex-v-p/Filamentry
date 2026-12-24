@@ -62,6 +62,7 @@ export function emptyFieldList(data: EmptyFieldData, actions: SuggestionActions)
     label: text(search.name),
     icon: 'filter' as const,
     trailing: String(search.models),
+    leadsToList: true,
     run: () => actions.openSavedSearch(search.id),
   }));
   const clear = {
@@ -103,6 +104,7 @@ function modelRow(model: ModelSuggestion, actions: SuggestionActions): SearchRow
   return {
     id: `model-${model.model_id}`,
     label: { text: model.name, ranges: isName ? model.reason.ranges : [] },
+    isDemo: model.is_demo,
     detail: isName ? undefined : reasonPhrase(model.reason),
     pictureUrl: model.preview_file_id ? thumbnailUrl(model.preview_file_id) : null,
     run: () => actions.openModel(model),
@@ -119,8 +121,14 @@ function nameRow(
     label: { text: item.name, ranges: item.ranges },
     icon: kind === 'collection' ? 'folder' : undefined,
     trailing: count(item.models),
+    leadsToList: true,
     run: () => open(item.id),
   };
+}
+
+/** What the spool row says, for a screen reader: the arrows don't reach a row without a choice. */
+function spoolSentence(row: SearchRow): string {
+  return `Spool ${[row.label.text, row.code].filter(Boolean).join(' ')}: ${row.detail}.`;
 }
 
 /**
@@ -143,6 +151,7 @@ function spoolRow({ spool, ...found }: SpoolSuggestion): SearchRow {
   return {
     id: `spool-${spool.spool_id}`,
     label: text(spool.label),
+    isDemo: found.is_demo,
     code: spool.code ?? undefined,
     detail: `${filament}. ${amount}`,
     spool: {
@@ -188,8 +197,9 @@ export function typedList(
   }
 
   const { library, spool } = answer;
+  const spools = spool ? [spoolRow(spool)] : [];
   const groups = [
-    ...group('Spools', spool ? [spoolRow(spool)] : []),
+    ...group('Spools', spools),
     ...group(
       'Models',
       library.models.map((model) => modelRow(model, actions)),
@@ -222,6 +232,9 @@ export function typedList(
   return {
     hint: null,
     groups: [...groups, ...group(null, [all], groups.length > 0)],
-    announcement: `${found} ${found === 1 ? 'suggestion' : 'suggestions'}`,
+    announcement: [
+      ...spools.map(spoolSentence),
+      `${found} ${found === 1 ? 'suggestion' : 'suggestions'}`,
+    ].join(' '),
   };
 }

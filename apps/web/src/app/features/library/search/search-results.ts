@@ -1,21 +1,12 @@
 /** The results of a search: boards A3, A5, G22 to G24, G28, G75 and G76. */
-import {
-  Component,
-  computed,
-  effect,
-  inject,
-  input,
-  linkedSignal,
-  signal,
-  untracked,
-} from '@angular/core';
+import { Component, computed, inject, input, linkedSignal } from '@angular/core';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { Viewport } from '../../../core/shell/viewport';
 import { ShowMore } from '../../../shared/ui/lists/show-more';
 import { LibraryAddress } from '../data/library-address';
-import { catalogueQuery } from '../data/library-query';
+import { CatalogueQuery, catalogueQuery } from '../data/library-query';
 import { LibraryStore } from '../data/library-store';
 import { ModelTable } from '../list/model-table';
 import { SaveSearch } from '../saved/save-search';
@@ -89,12 +80,22 @@ export class SearchResults {
     this.exactShown() ? this.exact.data()!.search : this.store.search(),
   );
 
-  /** The words whose results are on screen. */
-  private readonly loadedWords = signal<string | null>(null);
+  /**
+   * The words that the rows on screen answer. Read from the rows themselves: when the words change,
+   * the list isn't busy yet and still holds the answer to the words before.
+   */
+  private readonly answeredWords = computed(() => {
+    const question = this.store.list.data()?.question;
 
-  protected readonly isSearching = computed(
-    () => this.store.list.busy() && this.loadedWords() !== this.text(),
-  );
+    return question ? (JSON.parse(question) as CatalogueQuery).text : null;
+  });
+
+  protected readonly isSearching = computed(() => {
+    const answered = this.answeredWords();
+
+    // Without the server the words are searched on this device, at once.
+    return !this.store.isOffline() && answered !== null && answered !== this.text();
+  });
 
   protected readonly title = computed(() => {
     const total = this.total();
@@ -131,16 +132,6 @@ export class SearchResults {
     })),
   );
 
-  constructor() {
-    effect(() => {
-      const words = this.text();
-
-      if (!this.store.list.busy()) {
-        untracked(() => this.loadedWords.set(words));
-      }
-    });
-  }
-
   protected showMore(): void {
     if (this.store.moreFailed()) {
       this.store.list.reload();
@@ -164,8 +155,9 @@ export class SearchResults {
 
   /** A model opened from the results is remembered with the words that led there. */
   protected onClick(event: Event): void {
-    const link = (event.target as Element).closest('[data-model-link]');
-    const modelId = link?.getAttribute('data-model-link');
+    // The picture of a large match opens the model too, without being the link Back returns to.
+    const link = (event.target as Element).closest('[data-model-link], [data-opens-model]');
+    const modelId = link?.getAttribute('data-model-link') ?? link?.getAttribute('data-opens-model');
 
     if (modelId) {
       this.openings.opened(modelId, this.text());

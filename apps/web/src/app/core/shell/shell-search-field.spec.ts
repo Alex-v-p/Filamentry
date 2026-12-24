@@ -2,15 +2,27 @@ import { Signal, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
+import { SurfaceHistory } from '../../shared/ui/surface/surface-history';
+import { DemoState } from '../demo/demo-state';
+
 import { SEARCH_SUGGESTIONS, SearchList } from './search-suggestions';
 import { ShellSearch } from './shell-search';
 import { ShellSearchField } from './shell-search-field';
+import { Viewport } from './viewport';
 
 describe('the search field', () => {
   const router = { url: '/', navigateByUrl: vi.fn(() => Promise.resolve(true)) };
 
-  function setup() {
+  function setup({ isPhone = false } = {}) {
     const opened = vi.fn();
+    const release = vi.fn();
+    const hold = vi.fn((_onBack: () => void) => release);
+    const scrolled: string[] = [];
+
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.id.split('-').pop()!);
+    };
+
     const list = signal<SearchList>({
       hint: null,
       announcement: '',
@@ -20,7 +32,8 @@ describe('the search field', () => {
           rows: [
             { id: 'spool', label: { text: 'Black B', ranges: [] } },
             { id: 'one', label: { text: 'One', ranges: [] }, run: opened },
-            { id: 'two', label: { text: 'Two', ranges: [] }, run: vi.fn() },
+            { id: 'two', label: { text: 'Two', ranges: [] }, run: vi.fn(), isDemo: true },
+            { id: 'tag', label: { text: 'Cable', ranges: [] }, run: vi.fn(), leadsToList: true },
           ],
         },
       ],
@@ -29,6 +42,9 @@ describe('the search field', () => {
     TestBed.configureTestingModule({
       providers: [
         { provide: Router, useValue: router },
+        { provide: SurfaceHistory, useValue: { hold } },
+        { provide: Viewport, useValue: { isPhone: signal(isPhone) } },
+        { provide: DemoState, useValue: { showsMarks: signal(true) } },
         {
           provide: SEARCH_SUGGESTIONS,
           useValue: {
@@ -37,6 +53,7 @@ describe('the search field', () => {
             typed: vi.fn(),
             searched: vi.fn(),
             resultsUrl: () => null,
+            clearedUrl: () => null,
           },
         },
       ],
@@ -62,7 +79,9 @@ describe('the search field', () => {
     const isOpen = () => input.getAttribute('aria-expanded') === 'true';
     const marked = () => input.getAttribute('aria-activedescendant')?.split('-').pop() ?? null;
 
-    return { opened, submitted, press, type, isOpen, marked };
+    const options = () => [...element.querySelectorAll<HTMLElement>('[role="option"]')];
+
+    return { opened, submitted, press, type, isOpen, marked, options, hold, release, scrolled };
   }
 
   it('searches on Enter while no row is marked', () => {
@@ -85,8 +104,13 @@ describe('the search field', () => {
 
     press('ArrowUp');
 
+    expect(marked()).toBe('tag');
+
+    press('ArrowUp');
+
     expect(marked()).toBe('two');
 
+    press('ArrowDown');
     press('ArrowDown');
 
     expect(marked()).toBe('one');
@@ -110,5 +134,58 @@ describe('the search field', () => {
     press('Escape');
 
     expect(search.text()).toBe('');
+  });
+
+  it('scrolls the marked row into view, also when the arrow opened the list', () => {
+    const { press, scrolled } = setup();
+
+    press('ArrowUp');
+
+    expect(scrolled).toEqual(['tag']);
+  });
+
+  it('closes on the Back of a phone and stays on the page', () => {
+    const { type, isOpen, hold, release } = setup({ isPhone: true });
+
+    type('o');
+
+    expect(hold).toHaveBeenCalledTimes(1);
+
+    router.navigateByUrl.mockClear();
+    hold.mock.calls[0][0]();
+    TestBed.tick();
+
+    expect(isOpen()).toBe(false);
+    expect(release).toHaveBeenCalled();
+    expect(router.navigateByUrl).not.toHaveBeenCalled();
+  });
+
+  it('holds no step of the history on a computer', () => {
+    const { type, hold } = setup();
+
+    type('o');
+
+    expect(hold).not.toHaveBeenCalled();
+  });
+
+  it('empties the field when a row leads to a list', () => {
+    const { type, options } = setup();
+
+    type('cable');
+    options().at(-1)!.click();
+
+    expect(TestBed.inject(ShellSearch).text()).toBe('');
+  });
+
+  it('marks a sample item among the suggestions, and only that one', () => {
+    const { type, options } = setup();
+
+    type('o');
+
+    expect(options().map((option) => !!option.querySelector('app-status'))).toEqual([
+      false,
+      true,
+      false,
+    ]);
   });
 });

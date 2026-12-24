@@ -1,7 +1,7 @@
 /** A search without a result: boards G23, G28, G71.9, G75 and G76. */
 import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, input } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { forkJoin, of, catchError } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
@@ -21,7 +21,7 @@ import { LibraryAddress } from '../data/library-address';
 import { libraryLinks } from '../data/library-links';
 import { catalogueQuery } from '../data/library-query';
 import { LibraryStore } from '../data/library-store';
-import { filterRemoval, withoutFilterText } from './search-words';
+import { FilterRemoval, filterRemoval, withoutFilterText } from './search-words';
 
 type Schemas = components['schemas'];
 
@@ -40,6 +40,11 @@ const MOST_REMOVALS = 3;
 })
 export class NothingFound {
   readonly words = input.required<string>();
+
+  /** The words are searched as typed, so what is offered instead is looked up that way too. */
+  readonly exact = input(false);
+
+  private readonly router = inject(Router);
 
   private readonly api = inject(ApiClient);
 
@@ -75,7 +80,7 @@ export class NothingFound {
       const { fits_on_hand, loaded_only, max_grams, estimates, sort, reverse, ...query } =
         catalogueQuery(question);
 
-      return query;
+      return this.exact() ? { ...query, exact: true } : query;
     },
     load: (query) =>
       forkJoin({
@@ -96,8 +101,18 @@ export class NothingFound {
 
   protected readonly isFiltered = this.address.isNarrowed;
 
+  /**
+   * The near misses are counted without the estimate filter, which the library can't answer. With
+   * that filter on, no count of them is true.
+   */
+  private readonly hasEstimateFilter = computed(() => this.address.filters().estimate.length > 0);
+
   protected readonly filterText = computed(() => {
     const misses = this.misses();
+
+    if (this.hasEstimateFilter()) {
+      return 'You only looked in models with these filters.';
+    }
 
     if (!misses || misses.without_filters.length === 0) {
       return null;
@@ -112,13 +127,19 @@ export class NothingFound {
     );
   });
 
-  protected readonly removals = computed(() =>
-    this.filtersOn()
-      .slice(0, MOST_REMOVALS)
-      .map((one) => filterRemoval(one, this.address.filters(), this.near.data()?.choices ?? null)),
-  );
+  protected readonly removals = computed<FilterRemoval[]>(() => {
+    if (this.hasEstimateFilter()) {
+      return [{ label: 'Remove the estimate filter', changes: { estimate: [] } }];
+    }
 
-  protected readonly hasMoreFilters = computed(() => this.filtersOn().length > 1);
+    return this.filtersOn()
+      .slice(0, MOST_REMOVALS)
+      .map((one) => filterRemoval(one, this.address.filters(), this.near.data()?.choices ?? null));
+  });
+
+  protected readonly hasMoreFilters = computed(
+    () => this.hasEstimateFilter() || this.filtersOn().length > 1,
+  );
 
   /** Said without a filter, once it is known what else there is. */
   protected readonly nothingText = computed(() => {
@@ -141,9 +162,8 @@ export class NothingFound {
   }
 
   protected clearSearch(): void {
-    this.search.clear();
     // The title of the list only shows once the words are gone.
-    setTimeout(() => focusPageTitle(this.document));
+    void this.search.showAllModels().then(() => setTimeout(() => focusPageTitle(this.document)));
   }
 
   protected otherWords(): void {
@@ -152,8 +172,9 @@ export class NothingFound {
 
   /** Saves the tag and takes off the filters that would hide the model; Undo brings both back. */
   protected acceptTag(tag: SuggestedTag): void {
-    const filters = this.address.filters();
+    const filteredUrl = this.router.url;
     const wasFiltered = this.isFiltered();
+    let clearedUrl: string | null = null;
     const decide = (accept: boolean, idempotencyKey: string) =>
       this.api.post('/api/v1/library/tag-proposals/{proposal_id}/decision', {
         path: { proposal_id: tag.proposal_id },
@@ -166,8 +187,9 @@ export class NothingFound {
       notDone: 'The tag isn’t saved.',
       send: (idempotencyKey) => decide(true, idempotencyKey),
       done: () => {
-        if (wasFiltered) {
-          void this.address.clearFilters();
+        // A late answer must not change the filters of a page or a search opened since.
+        if (wasFiltered && this.isSameSearch(filteredUrl)) {
+          void this.address.clearFilters().then(() => (clearedUrl = this.router.url));
         }
 
         this.store.refresh();
@@ -179,8 +201,8 @@ export class NothingFound {
             notDone: 'Couldn’t undo this.',
             send: (idempotencyKey) => decide(false, idempotencyKey),
             done: () => {
-              if (wasFiltered) {
-                void this.address.set(filters);
+              if (clearedUrl) {
+                this.putFiltersBack(filteredUrl, clearedUrl);
               }
 
               this.store.refresh();
@@ -189,6 +211,41 @@ export class NothingFound {
         };
       },
     });
+  }
+
+  /** The same list and the same words, whatever its filters and order are by now. */
+  private isSameSearch(url: string): boolean {
+    const then = this.router.parseUrl(url);
+    const now = this.router.parseUrl(this.router.url);
+
+    return (
+      url.split('?')[0] === this.router.url.split('?')[0] &&
+      then.queryParams['q'] === now.queryParams['q']
+    );
+  }
+
+  /**
+   * Goes by the router: the page that asked may be gone, and its address with it. Only what
+   * clearing took off comes back, and only while its search is still the open one.
+   */
+  private putFiltersBack(filteredUrl: string, clearedUrl: string): void {
+    // Nothing was done since, so the address from before is the whole answer.
+    if (this.router.url === clearedUrl) {
+      void this.router.navigateByUrl(filteredUrl);
+      return;
+    }
+
+    if (!this.isSameSearch(clearedUrl)) {
+      return;
+    }
+
+    const before = this.router.parseUrl(filteredUrl).queryParams;
+    const cleared = this.router.parseUrl(clearedUrl).queryParams;
+    const current = this.router.parseUrl(this.router.url);
+    const takenOff = Object.entries(before).filter(([name]) => !(name in cleared));
+
+    current.queryParams = { ...current.queryParams, ...Object.fromEntries(takenOff) };
+    void this.router.navigateByUrl(current);
   }
 
   protected putBack(model: Archived): void {

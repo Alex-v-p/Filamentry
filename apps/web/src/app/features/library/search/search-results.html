@@ -3,7 +3,7 @@
 @if (isSearching()) {
   <h2 class="t2 mb-4">Searching for “{{ text() }}”</h2>
 } @else if (total() === 0) {
-  <app-nothing-found [words]="text()" />
+  <app-nothing-found [words]="text()" [exact]="exactShown()" />
 } @else {
   <div class="row sp wrap g8 mb-2 top">
     <div class="col min-w-0">

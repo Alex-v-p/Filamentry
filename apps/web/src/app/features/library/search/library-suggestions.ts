@@ -11,6 +11,7 @@ import { SaveActions } from '../../../core/saves/save-actions';
 import type { SearchList, SearchSuggestionSource } from '../../../core/shell/search-suggestions';
 import { libraryLinks } from '../data/library-links';
 import { filtersFromSaved } from '../data/library-query';
+import { LibraryStore } from '../data/library-store';
 import { SearchOpenings } from './search-openings';
 import {
   CatalogueSuggestions,
@@ -33,8 +34,8 @@ interface Answer {
 /** A list of the library, whose filters stay on when a search starts from it. */
 const LIBRARY_LIST = /^\/(favourites|recent|collections\/[^/]+|searches\/[^/]+)$/;
 
-/** Names of the address that belong to the list left behind, not to the search. */
-const LEFT_BEHIND = ['q', 'shown', 'changed', 'was', 'sort', 'exact'];
+/** Names of the address that belong to the list left behind, not to its filters. */
+const LEFT_BEHIND = ['q', 'shown', 'changed', 'was', 'exact'];
 
 @Injectable({ providedIn: 'root' })
 export class LibrarySuggestions implements SearchSuggestionSource {
@@ -54,8 +55,8 @@ export class LibrarySuggestions implements SearchSuggestionSource {
 
   private readonly saved = signal<Schemas['SavedSearchCount'][] | null>(null);
 
-  /** The filters of the saved searches, for a search started on one of them. */
-  private savedFilters: Schemas['SavedSearchOut'][] = [];
+  /** Holds the saved searches that the open library page has read. */
+  private readonly library = inject(LibraryStore);
 
   private asking: Subscription | null = null;
 
@@ -104,7 +105,6 @@ export class LibrarySuggestions implements SearchSuggestionSource {
       this.answer.set(null);
       this.recent.set(null);
       this.saved.set(null);
-      this.savedFilters = [];
     });
   }
 
@@ -115,11 +115,6 @@ export class LibrarySuggestions implements SearchSuggestionSource {
       .get('/api/v1/catalogue/contents')
       .pipe(catchError(() => of(null)))
       .subscribe((contents) => this.saved.set(contents?.saved_searches ?? null));
-
-    this.api
-      .get('/api/v1/library/saved-searches')
-      .pipe(catchError(() => of([])))
-      .subscribe((searches) => (this.savedFilters = searches));
 
     this.typed(words);
   }
@@ -150,15 +145,40 @@ export class LibrarySuggestions implements SearchSuggestionSource {
 
   /** Always "All models", with the filters that were on; Favourites becomes a filter. */
   resultsUrl(currentUrl: string, words: string): UrlTree | null {
-    const current = this.router.parseUrl(currentUrl);
     const path = currentUrl.split('?')[0];
-    const isList = LIBRARY_LIST.test(path);
 
-    if (!words && !isList) {
+    if (!words && !LIBRARY_LIST.test(path)) {
       return null;
     }
 
-    const kept = isList ? { ...this.filtersOn(path, current.queryParams) } : {};
+    const kept = this.keptFrom(currentUrl);
+
+    // A search orders by best match, not by the order of the list it started from.
+    delete kept['sort'];
+
+    return this.allModels(words ? { ...kept, q: words } : kept);
+  }
+
+  /** "All models" without words, with the filters and the order of the list. */
+  clearedUrl(currentUrl: string): UrlTree | null {
+    const isList = LIBRARY_LIST.test(currentUrl.split('?')[0]);
+
+    return isList ? this.allModels(this.keptFrom(currentUrl)) : null;
+  }
+
+  private allModels(queryParams: Record<string, unknown>): UrlTree {
+    return this.router.createUrlTree(['/'], { queryParams });
+  }
+
+  /** What of the address of a list goes along to "All models"; nothing from other pages. */
+  private keptFrom(currentUrl: string): Record<string, unknown> {
+    const path = currentUrl.split('?')[0];
+
+    if (!LIBRARY_LIST.test(path)) {
+      return {};
+    }
+
+    const kept = { ...this.filtersOn(path, this.router.parseUrl(currentUrl).queryParams) };
 
     for (const name of LEFT_BEHIND) {
       delete kept[name];
@@ -168,14 +188,14 @@ export class LibrarySuggestions implements SearchSuggestionSource {
       kept['fav'] = '1';
     }
 
-    return this.router.createUrlTree(['/'], {
-      queryParams: words ? { ...kept, q: words } : kept,
-    });
+    return kept;
   }
 
   /** An unchanged saved search keeps its filters out of the address. */
   private filtersOn(path: string, params: Record<string, unknown>): Record<string, unknown> {
-    const saved = this.savedFilters.find((one) => libraryLinks.savedSearch(one.id) === path);
+    const saved = this.library.savedSearches
+      .data()
+      ?.find((one) => libraryLinks.savedSearch(one.id) === path);
 
     if (!saved || params['changed']) {
       return params;

@@ -7,7 +7,13 @@
         : 'h-[390px] w-[520px] max-[1099px]:aspect-[3/2] max-[1099px]:h-auto max-[1099px]:w-full'
     "
   >
-    <a class="tile absolute inset-0" [routerLink]="link()" tabindex="-1" aria-hidden="true">
+    <a
+      class="tile absolute inset-0"
+      [routerLink]="link()"
+      [attr.data-opens-model]="model().id"
+      tabindex="-1"
+      aria-hidden="true"
+    >
       <app-model-preview [model]="model()" />
     </a>
 

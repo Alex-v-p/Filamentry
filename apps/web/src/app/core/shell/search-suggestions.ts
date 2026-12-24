@@ -27,6 +27,12 @@ export interface SearchRow {
 
   detail?: SearchText | string;
 
+  /** A sample item, which carries the "Demo" mark where marks show. */
+  isDemo?: boolean;
+
+  /** Choosing the row leads to a list that isn't a search for the typed words. */
+  leadsToList?: boolean;
+
   /** Muted, after the label: a spool code. */
   code?: string;
 
@@ -81,6 +87,9 @@ export interface SearchSuggestionSource {
 
   /** Where a search from this address leads; null for the library without filters. */
   resultsUrl(currentUrl: string, words: string): UrlTree | null;
+
+  /** Where clearing the search leads from a list; null from a page that is no list. */
+  clearedUrl(currentUrl: string): UrlTree | null;
 }
 
 export const EMPTY_SEARCH_LIST: SearchList = { hint: null, groups: [], announcement: '' };
@@ -93,5 +102,6 @@ export const SEARCH_SUGGESTIONS = new InjectionToken<SearchSuggestionSource>('SE
     typed: () => undefined,
     searched: () => undefined,
     resultsUrl: () => null,
+    clearedUrl: () => null,
   }),
 });

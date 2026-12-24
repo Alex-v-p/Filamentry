@@ -2,10 +2,11 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Routes, provideRouter } from '@angular/router';
+import { Router, Routes, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
 import { PRINTER_STATUS_SOURCE } from '../../../core/shell/shell-sources';
+import { ToastQueue } from '../../../shared/ui/toast/toast-queue';
 import { DEVICE_STORAGE } from '../data/device-storage';
 import { memoryStorage, model } from '../data/library-testing';
 import { libraryRoutes } from '../library.routes';
@@ -48,13 +49,13 @@ describe('the results of a search', () => {
       return request.request;
     };
 
-    const list = (items: ReturnType<typeof model>[], layout: string) =>
+    const list = (items: ReturnType<typeof model>[], layout: string, corrections: object[] = []) =>
       answer('/api/v1/catalogue/models', {
         items,
         total: items.length,
         limit: 24,
         offset: 0,
-        search: { layout, corrections: [], matched_fields: ['name'] },
+        search: { layout, corrections, matched_fields: ['name'] },
       });
 
     const button = (label: string) =>
@@ -102,5 +103,166 @@ describe('the results of a search', () => {
 
     expect(request.params.has('colours')).toBe(false);
     expect(request.params.get('text')).toBe('bracket');
+  });
+
+  const tiles = (page: HTMLElement) => page.querySelectorAll('[data-model-link]');
+
+  const nothing = {
+    without_filters: [],
+    without_any_filter: 0,
+    suggested_tags: [],
+    archived: [],
+  };
+
+  it('shows none of the earlier models under the new words while they load', async () => {
+    const { page, list } = await open('/?q=sleeve');
+
+    await list([model({ id: 'a' }), model({ id: 'b' })], 'several');
+    await vi.waitFor(() => expect(tiles(page())).toHaveLength(2));
+
+    await TestBed.inject(Router).navigateByUrl('/?q=petg');
+    TestBed.tick();
+
+    expect(page().textContent).toContain('Searching for “petg”');
+    expect(tiles(page())).toHaveLength(0);
+
+    await list([model({ id: 'c' })], 'several');
+
+    await vi.waitFor(() => expect(tiles(page())).toHaveLength(1));
+  });
+
+  it('records a model that was opened by the picture of a large match', async () => {
+    const { page, list, http } = await open('/?q=sleeve');
+
+    await list([model({ id: 'a' })], 'one');
+    await vi.waitFor(() => expect(tiles(page()).length).toBeGreaterThan(0));
+
+    page().querySelector<HTMLElement>('[data-opens-model="a"]')!.click();
+
+    http.expectOne('/api/v1/library/models/a/opened');
+  });
+
+  it('claims no count while an estimate filter is on, and offers to take it off', async () => {
+    const { answer, list, button, page } = await open('/?q=bracket&colour=Black&estimate=none');
+
+    await list([], 'none');
+    await answer('/api/v1/library/near-misses', {
+      ...nothing,
+      without_filters: [{ filter: 'colours', value: null, models: 2 }],
+      without_any_filter: 2,
+    });
+    await answer('/api/v1/library/choices', {
+      colours: [{ value: 'Black', label: 'Black', count: 0 }],
+    });
+    await vi.waitFor(() => expect(button('Remove the estimate filter')).toBeDefined());
+
+    expect(page().textContent).not.toContain('2 models');
+    expect(button('Remove “Black”')).toBeUndefined();
+    expect(button('Remove all filters')).toBeDefined();
+  });
+
+  it('offers a way out when the estimate filter is the only one', async () => {
+    const { answer, list, button } = await open('/?q=bracket&estimate=none');
+
+    await list([], 'none');
+    await answer('/api/v1/library/near-misses', nothing);
+    await answer('/api/v1/library/choices', {});
+    await vi.waitFor(() => expect(button('Remove the estimate filter')).toBeDefined());
+
+    button('Remove the estimate filter')!.click();
+
+    const request = await list([model()], 'several');
+
+    expect(request.params.has('estimates')).toBe(false);
+  });
+
+  it('looks for near misses as typed after “Search for … anyway”', async () => {
+    const { list, button, http } = await open('/?q=ethernt');
+    const corrected = [{ typed: 'ethernt', used: 'ethernet' }];
+    const nearRequests = () => http.match((sent) => sent.url === '/api/v1/library/near-misses');
+
+    await list([model()], 'several', corrected);
+    await vi.waitFor(() => expect(button('Search for “ethernt” anyway')).toBeDefined());
+
+    button('Search for “ethernt” anyway')!.click();
+    await list([], 'none');
+
+    const request = await vi.waitFor(() => {
+      const found = nearRequests().at(-1);
+
+      expect(found).toBeDefined();
+
+      return found!;
+    });
+
+    expect(request.request.params.get('exact')).toBe('true');
+  });
+
+  async function acceptSuggestedTag() {
+    const view = await open('/?q=bracket&colour=Black');
+    const { answer, list, button, http } = view;
+
+    await list([], 'none');
+    await answer('/api/v1/library/near-misses', {
+      ...nothing,
+      suggested_tags: [
+        {
+          proposal_id: 'p1',
+          model_id: 'a',
+          model_name: 'NAS drive rail',
+          is_demo: false,
+          is_sample: false,
+          tag: 'bracket',
+        },
+      ],
+    });
+    await answer('/api/v1/library/choices', {});
+    await vi.waitFor(() => expect(button('Accept tag')).toBeDefined());
+
+    button('Accept tag')!.click();
+
+    const undo = async () => {
+      const toasts = TestBed.inject(ToastQueue);
+      const action = await vi.waitFor(() => {
+        const found = toasts.current()?.action;
+
+        expect(found).toBeDefined();
+
+        return found!;
+      });
+
+      action.run();
+      http.expectOne('/api/v1/library/tag-proposals/p1/decision').flush({ id: 'p1' });
+    };
+    const decide = () =>
+      http.expectOne('/api/v1/library/tag-proposals/p1/decision').flush({ id: 'p1' });
+
+    return { ...view, decide, undo };
+  }
+
+  it('brings back the filters when an accepted tag is undone', async () => {
+    const { decide, undo } = await acceptSuggestedTag();
+    const router = TestBed.inject(Router);
+
+    decide();
+    await vi.waitFor(() => expect(router.url).toBe('/?q=bracket'));
+
+    await undo();
+
+    await vi.waitFor(() => expect(router.url).toContain('colour=Black'));
+  });
+
+  it('leaves the owner where they went when the tag is undone later', async () => {
+    const { decide, undo } = await acceptSuggestedTag();
+    const router = TestBed.inject(Router);
+
+    decide();
+    await vi.waitFor(() => expect(router.url).toBe('/?q=bracket'));
+    await router.navigateByUrl('/models/a');
+
+    await undo();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(router.url).toBe('/models/a');
   });
 });

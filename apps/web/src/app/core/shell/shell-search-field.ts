@@ -1,18 +1,23 @@
 import { _IdGenerator } from '@angular/cdk/a11y';
+import { DOCUMENT } from '@angular/common';
 import {
   Component,
   DestroyRef,
   ElementRef,
   afterNextRender,
+  afterRenderEffect,
   computed,
+  effect,
   inject,
   input,
   linkedSignal,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 
 import { Icon } from '../../shared/ui/icon/icon';
+import { SurfaceHistory } from '../../shared/ui/surface/surface-history';
 import { SearchListbox } from './search-listbox';
 import { SEARCH_SUGGESTIONS, SearchRow } from './search-suggestions';
 import { ShellSearch } from './shell-search';
@@ -83,6 +88,9 @@ export class ShellSearchField {
     afterNextRender(() => {
       destroyRef.onDestroy(this.search.register(this.field().nativeElement));
     });
+
+    this.closeByBack();
+    this.keepMarkedInView();
   }
 
   protected open(): void {
@@ -118,18 +126,29 @@ export class ShellSearchField {
     }
   }
 
-  /** The cross keeps the focus. A computer goes back to the list of models, a phone stays. */
+  /**
+   * The cross keeps the focus. The open search of a phone stays where it is; otherwise the list of
+   * all models shows.
+   */
   protected clear(): void {
-    const staysOpen = this.isFullScreen();
+    const field = this.field().nativeElement;
 
-    this.search.clear();
-    this.field().nativeElement.focus();
+    field.focus();
 
-    if (staysOpen) {
+    if (this.isFullScreen()) {
+      this.search.clear();
       this.suggestions.typed('');
-    } else {
-      this.close();
+      return;
     }
+
+    void this.search.showAllModels().then(() => {
+      // A new page puts the focus on its title, in a timer of its own that runs first.
+      setTimeout(() => {
+        field.focus();
+        this.close();
+      });
+    });
+    this.close();
   }
 
   protected onFocusLeft(event: FocusEvent): void {
@@ -171,8 +190,37 @@ export class ShellSearchField {
       return;
     }
 
+    // The words were only the way to the row; the list it leads to isn't searched for them.
+    if (row.leadsToList) {
+      this.search.setText('');
+    }
+
     row.run?.();
     this.leave();
+  }
+
+  /** On a phone the open search covers the page, so Back closes it (docs/design/flows/D1.md). */
+  private closeByBack(): void {
+    const history = inject(SurfaceHistory);
+
+    effect((onCleanup) => {
+      if (this.isFullScreen()) {
+        onCleanup(untracked(() => history.hold(() => this.leave())));
+      }
+    });
+  }
+
+  /** The focus stays in the input, so the browser doesn't scroll to the marked row by itself. */
+  private keepMarkedInView(): void {
+    const document = inject(DOCUMENT);
+
+    afterRenderEffect(() => {
+      const optionId = this.activeDescendant();
+
+      if (optionId) {
+        document.getElementById(optionId)?.scrollIntoView?.({ block: 'nearest' });
+      }
+    });
   }
 
   private enter(): void {

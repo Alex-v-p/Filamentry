@@ -72,4 +72,35 @@ describe('ShellSearch', () => {
     field.remove();
     vi.useRealTimers();
   });
+
+  it.each(['/models/a', '/filament', '/favourites', '/searches/s1'])(
+    'shows all models when the search is cleared on %s, without changing that page',
+    async (url) => {
+      const search = TestBed.inject(ShellSearch);
+      const cleared = vi.fn();
+
+      router.url = url;
+      search.cleared.subscribe(cleared);
+      search.setText('sleeve');
+      await search.showAllModels();
+
+      expect(search.text()).toBe('');
+      expect(router.navigateByUrl).toHaveBeenCalledWith('/');
+      expect(cleared).not.toHaveBeenCalled();
+      router.url = '/filament';
+    },
+  );
+
+  it('only tells the page when the search is cleared on all models', async () => {
+    const search = TestBed.inject(ShellSearch);
+    const cleared = vi.fn();
+
+    router.url = '/?q=sleeve';
+    search.cleared.subscribe(cleared);
+    await search.showAllModels();
+
+    expect(cleared).toHaveBeenCalled();
+    expect(router.navigateByUrl).not.toHaveBeenCalled();
+    router.url = '/filament';
+  });
 });

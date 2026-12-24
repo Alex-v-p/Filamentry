@@ -110,4 +110,13 @@ describe('the printer status from the API', () => {
 
     expect(lines()).toEqual(['State unknown', 'code not recognised']);
   });
+
+  it('reads the end of a pause on the real clock, not on that of the recording', () => {
+    const { answer, lines } = setup();
+
+    vi.setSystemTime(new Date('2026-12-24T17:00:00Z'));
+    answer(headerStatus({ watching_paused: true, watching_paused_until: '2026-12-24T18:20:00Z' }));
+
+    expect(lines()).toEqual(['Not watching', 'paused until 19:20']);
+  });
 });

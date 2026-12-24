@@ -91,10 +91,16 @@ export interface PrinterStatusInput {
   snapshot: PrinterSnapshot | null | undefined;
 
   nowMs: number;
+
+  /**
+   * The server's time, which a pause of watching is on; the recording has a clock of its own, and
+   * `nowMs` follows that one. Left out means `nowMs`.
+   */
+  realNowMs?: number;
 }
 
 export function printerStatus(input: PrinterStatusInput): PrinterStatus {
-  const { snapshot, nowMs } = input;
+  const { snapshot, nowMs, realNowMs = nowMs } = input;
 
   if (!input.serverReachable) {
     // Only what the printer itself sent counts, never when the server last answered.
@@ -115,8 +121,8 @@ export function printerStatus(input: PrinterStatusInput): PrinterStatus {
 
   const pausedUntil = parseInstant(snapshot.watchingPausedUntil);
 
-  if (pausedUntil !== null && pausedUntil > nowMs) {
-    const until = timeOrDate(snapshot.watchingPausedUntil, nowMs);
+  if (pausedUntil !== null && pausedUntil > realNowMs) {
+    const until = timeOrDate(snapshot.watchingPausedUntil, realNowMs);
 
     return status('active', 'camoff', 'Not watching', `paused until ${until}`);
   }

@@ -77,6 +77,24 @@ export class ShellSearch {
     this.clearings.next();
   }
 
+  /**
+   * The cross and "Clear search": the words go, and all models show with the filters and the order
+   * that are on. Settles once that page is there.
+   */
+  async showAllModels(): Promise<void> {
+    const url = this.router.url;
+
+    if (url.split('?')[0] === '/') {
+      this.clear();
+      return;
+    }
+
+    // Not through `clear`: the page that is being left must not change its own address for it.
+    this.value.set('');
+    this.pending.next(null);
+    await this.router.navigateByUrl(this.suggestions.clearedUrl(url) ?? '/');
+  }
+
   /** `/` and the phone's search icon: the cursor in the field, what is there selected. */
   focus(): void {
     if (this.field) {
