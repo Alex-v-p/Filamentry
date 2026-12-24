@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.core.signals import SignalState
-from filamentry.printer import alerting, facts, matching, tracking_history
+from filamentry.printer import alerting, facts, filament_use, matching, tracking_history
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contracts import (
     AttemptOrigin,
@@ -172,6 +172,10 @@ def _update_job(
     if seen is not None:
         job.derived_start_at = _derived_start(seen, observation) or job.derived_start_at
 
+    # Every slot it ever printed from: the printer can go on from another one by itself.
+    if seen is not None and seen.channels:
+        job.channels = sorted({*(job.channels or ()), *seen.channels})
+
 
 def _close(session: Session, attempt: Attempt, end: SeenEnd, *, end_seen: bool) -> None:
     attempt.state = end.state
@@ -186,7 +190,11 @@ def _close(session: Session, attempt: Attempt, end: SeenEnd, *, end_seen: bool) 
     session.flush()
 
     if attempt.planned_run_id is not None:
-        spools.await_settlement(session, attempt.planned_run_id, matching.times_of(attempt))
+        # Its plate holds one spool and the print perhaps others: all are locked in one go.
+        filament_use.lock_spools(session, attempt.planned_run_id)
+        spools.await_settlement(session, attempt.planned_run_id, filament_use.times_of(attempt))
+
+    filament_use.report(session, attempt)
 
     tracking_history.record_end(session, attempt, end)
 
@@ -253,7 +261,7 @@ def _start(
         possible_duplicate=repeats_previous,
     )
     session.add(attempt)
-    session.flush()
+    filament_use.report(session, attempt)
     exact = matching.exact_match(session, attempt)
     tracking_history.record_start(session, attempt, exact, observation, not_yet_at)
 
@@ -310,6 +318,18 @@ def end_unwatched(session: Session, printer: Printer, at: datetime) -> None:
     _close(session, attempt, end, end_seen=False)
 
 
+def _was_lost(
+    observation: PrinterObservation, had_contact: bool, last_look_at: datetime | None
+) -> bool:
+    """Whether the status comes back after a time in which nobody knew if it still printed."""
+    if not had_contact or last_look_at is None:
+        return True
+
+    silence_s = (observation.observed_at - last_look_at).total_seconds()
+
+    return silence_s > get_printer_settings().telemetry_stale_s
+
+
 def track(
     session: Session,
     printer: Printer,
@@ -322,6 +342,27 @@ def track(
 
     ``had_contact``: the observation before this one, at ``last_look_at``, had a status.
     """
+    before = open_attempt(session, printer.id)
+    attempt = _follow(
+        session, printer, observation, had_contact=had_contact, last_look_at=last_look_at
+    )
+
+    # Not in the same step as a print that starts or ends: slots are locked before spools, and that
+    # step has locked spools by now. The next look tells the same.
+    if attempt is before:
+        filament_use.end_missing_slots(session, printer, observation)
+
+    return attempt
+
+
+def _follow(
+    session: Session,
+    printer: Printer,
+    observation: PrinterObservation,
+    *,
+    had_contact: bool,
+    last_look_at: datetime | None,
+) -> Attempt | None:
     status = observation.status.value
     # A print that is new now had not begun yet at the last look that saw anything.
     not_yet_at = last_look_at if had_contact else None
@@ -336,7 +377,14 @@ def track(
     if status in _ACTIVE:
         if attempt is not None and job is not None:
             if _is_same_job(job, seen, observation):
+                slots_before = job.channels
                 _update_job(session, job, seen, observation)
+
+                if job.channels != slots_before or _was_lost(
+                    observation, had_contact, last_look_at
+                ):
+                    filament_use.report(session, attempt)
+
                 return attempt
 
             _close(

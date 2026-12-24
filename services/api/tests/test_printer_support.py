@@ -50,6 +50,7 @@ from filamentry.spools.contracts import (
     SlotAssignment,
     SlotKind,
 )
+from filamentry.spools.print_contracts import PrintReport
 from tests.conftest import HANDOVER_FIXTURES
 
 START = datetime(2026, 1, 15, 17, tzinfo=UTC)
@@ -245,6 +246,7 @@ class Others:
     facts: dict[UUID, list[Any]] = field(default_factory=dict)
     unknown_contents: dict[UUID, list[Any]] = field(default_factory=dict)
     fits: list[FitNote] = field(default_factory=list)
+    reports: list[PrintReport] = field(default_factory=list)
 
     def add_plate(self, *revisions: tuple[UUID, int], grams: tuple[str | None, ...]) -> UUID:
         plate_id = uuid4()
@@ -312,6 +314,11 @@ def others(monkeypatch: pytest.MonkeyPatch) -> Others:
 
         return SettlementResult(len(fake.settlements), True, complete, lines)
 
+    def report_print(session: Session, report: PrintReport) -> bool:
+        fake.reports.append(report)
+
+        return True
+
     def record_prints(
         session: Session, attempt_id: UUID, facts: list[Any], *, unknown_contents: Any = ()
     ) -> None:
@@ -336,6 +343,7 @@ def others(monkeypatch: pytest.MonkeyPatch) -> Others:
     monkeypatch.setattr(
         spools, "unlink_run", lambda session, attempt, run: fake.unlinked.append((attempt, run))
     )
+    monkeypatch.setattr(spools, "report_print", report_print)
     monkeypatch.setattr(library, "record_prints", record_prints)
     monkeypatch.setattr(library, "revision_refs", lambda session, ids: {})
     monkeypatch.setattr(

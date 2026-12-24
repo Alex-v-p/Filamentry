@@ -24,8 +24,6 @@ from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contents import used_channels
 from filamentry.printer.contracts import (
     AttemptState,
-    Capability,
-    CapabilitySupport,
     PrintEnd,
     PrinterStatus,
     PrintFilament,
@@ -33,6 +31,7 @@ from filamentry.printer.contracts import (
     UnsettledPrint,
 )
 from filamentry.printer.models import Attempt, AttemptContentRow, Job, Printer
+from filamentry.printer.print_filaments import has_slots, is_same_filament, is_same_name
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SlotAssignment, SlotKind, SpoolStock
 
@@ -335,7 +334,7 @@ class _SpoolSearch:
             return None
 
         stock = self._stock[found[0].spool_id]
-        on_spool = [need for need in self._needed if _is_same_filament(stock, need)]
+        on_spool = [need for need in self._needed if is_same_filament(stock, need)]
 
         return on_spool[0].grams if len(on_spool) == 1 else None
 
@@ -377,12 +376,6 @@ class _SpoolSearch:
         return PrintFilament(channel, tuple(maybe), estimate_g=None, is_confirmed=True)
 
 
-def has_slots(printer: Printer) -> bool:
-    support = printer.capabilities.get(Capability.CHANNELS)
-
-    return support not in (None, CapabilitySupport.UNSUPPORTED)
-
-
 def _reported_channels(printer: Printer | None, job: Job | None) -> list[int]:
     """STOPGAP: ``Job.channels`` isn't filled in yet, so this reads the job that the printer shows
     now. Once another job stands there, or none, the slots of a print are unknown. So they are for
@@ -398,22 +391,14 @@ def _reported_channels(printer: Printer | None, job: Job | None) -> list[int]:
     return sorted(set(shown.get("channels") or ()))
 
 
-def _is_same(one: str | None, other: str | None) -> bool:
-    return one is not None and other is not None and one.casefold() == other.casefold()
-
-
 def _colour_of(filament: SpoolStock | ChannelRequirement) -> str | None:
     return imports.colour_name(filament.colour_name, filament.colour_hex)
-
-
-def _is_same_filament(stock: SpoolStock, need: ChannelRequirement) -> bool:
-    return _is_same(stock.material, need.material) and _is_same(_colour_of(stock), _colour_of(need))
 
 
 def _may_be(stock: SpoolStock, need: ChannelRequirement) -> bool:
     """What the plate doesn't say leaves no spool out."""
     colour = _colour_of(need)
 
-    return (need.material is None or _is_same(stock.material, need.material)) and (
-        colour is None or _is_same(_colour_of(stock), colour)
+    return (need.material is None or is_same_name(stock.material, need.material)) and (
+        colour is None or is_same_name(_colour_of(stock), colour)
     )

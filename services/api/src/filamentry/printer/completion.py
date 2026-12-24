@@ -6,7 +6,6 @@ owner enters or accepts them.
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
 from uuid import UUID
 
 from sqlalchemy import Select, or_, select
@@ -15,11 +14,10 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import Actor
 from filamentry.core.clock import local_timezone, utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
-from filamentry.core.quantities import format_decimal
 from filamentry.core.signals import Provenance
 from filamentry.library import service as library
 from filamentry.library.contracts import FitNote, FitResult
-from filamentry.printer import alerting, facts, history, matching, signals
+from filamentry.printer import alerting, facts, filament_use, history, signals
 from filamentry.printer.answers import answers_of
 from filamentry.printer.completion_history import (
     Confirmed,
@@ -31,7 +29,7 @@ from filamentry.printer.contracts import AttemptOrigin, AttemptState
 from filamentry.printer.history_subject import subject_of
 from filamentry.printer.models import Attempt, Job, Printer
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import PrintChanges, SettledLine, Settlement, UsageLine
+from filamentry.spools.contracts import PrintChanges, Settlement, UsageLine
 
 
 @dataclass(frozen=True)
@@ -78,18 +76,6 @@ def proposed_copies(state: str, copies: int) -> tuple[int | None, int | None]:
         return 0, copies
 
     return None, None
-
-
-def _stored_line(line: SettledLine) -> dict[str, Any]:
-    return {
-        "spool_id": str(line.spool_id) if line.spool_id else None,
-        "channel": line.channel,
-        "grams": None if line.grams is None else format_decimal(line.grams),
-        "provenance": line.provenance,
-        "after_weigh_in_g": None
-        if line.after_weigh_in_g is None
-        else format_decimal(line.after_weigh_in_g),
-    }
 
 
 def _end_by_owner(session: Session, attempt: Attempt, outcome: AttemptState) -> None:
@@ -194,7 +180,7 @@ def _settle(
         Settlement(
             attempt_id=attempt.id,
             planned_run_id=attempt.planned_run_id,
-            times=matching.times_of(attempt),
+            times=filament_use.times_of(attempt),
             lines=lines,
             request_key=f"{attempt.id}:{request_key}",
             corrects=form.corrects,
@@ -209,7 +195,7 @@ def _settle(
     attempt.usage_confirmed = True
     attempt.settlement_complete = result.complete
     attempt.settlement_number = result.number
-    attempt.usage_lines = [_stored_line(line) for line in result.lines]
+    attempt.usage_lines = [filament_use.stored_line(line) for line in result.lines]
 
     return result.changed
 
@@ -282,9 +268,12 @@ def confirm(
             session, actor, attempt, form, request_key, also, record_event=record_event
         )
     elif attempt.planned_run_id is not None and not attempt.usage_confirmed:
-        spools.await_settlement(session, attempt.planned_run_id, matching.times_of(attempt))
+        # The report below can change more spools than those of the plate.
+        filament_use.lock_spools(session, attempt.planned_run_id)
+        spools.await_settlement(session, attempt.planned_run_id, filament_use.times_of(attempt))
 
-    session.flush()
+    # After the usage, which already has the locks on its spools.
+    filament_use.report(session, attempt)
 
     # The first answer is news, also when it agrees with what the printer reported.
     says_how_it_went = _says_how_it_went(form)

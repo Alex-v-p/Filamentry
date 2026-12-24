@@ -15,7 +15,7 @@ from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import ExternalJobHint, MatchCandidate, PlateRequirement
-from filamentry.printer import facts, history, history_text
+from filamentry.printer import facts, filament_use, history, history_text
 from filamentry.printer.answers import answers_of, contents_changes
 from filamentry.printer.contents import known_plate, replace_contents
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
@@ -25,7 +25,6 @@ from filamentry.printer.history_results import Answers
 from filamentry.printer.history_subject import PrintSubject, subject_of
 from filamentry.printer.models import Attempt, Job, Match
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import AttemptTimes
 
 EXACT_PAYLOAD = "exact_payload"
 BY_OWNER = "owner"
@@ -47,14 +46,6 @@ def active_match(session: Session, attempt_id: UUID) -> Match | None:
     ).one_or_none()
 
 
-def times_of(attempt: Attempt) -> AttemptTimes:
-    return AttemptTimes(
-        started_at=attempt.started_at,
-        ended_after=attempt.ended_after,
-        ended_by=attempt.ended_by,
-    )
-
-
 def candidates(session: Session, attempt: Attempt) -> list[MatchCandidate]:
     job = session.get(Job, attempt.observed_job_id) if attempt.observed_job_id else None
     hint = ExternalJobHint(
@@ -70,10 +61,11 @@ def link_run(session: Session, attempt: Attempt, planned_run_id: UUID) -> None:
     if attempt.planned_run_id == planned_run_id:
         return
 
-    # A simulated or historical print must never move a real reservation or balance.
-    if attempt.simulated or attempt.origin == AttemptOrigin.IMPORTED:
+    # A demo print only fills a sample plate and an own print one of the owner's: spools refuse the
+    # other kind. History from before the app never moves a reservation.
+    if attempt.origin == AttemptOrigin.IMPORTED:
         raise InvalidInputError(
-            "A simulated or imported print cannot be a planned print.", code="not_a_real_print"
+            "An imported print cannot be a planned print.", code="not_a_real_print"
         )
 
     holder = session.scalars(
@@ -88,12 +80,14 @@ def link_run(session: Session, attempt: Attempt, planned_run_id: UUID) -> None:
     if attempt.planned_run_id is not None:
         unlink_run(session, attempt)
 
+    # First what kind of print it is, or spools can't tell that the plate is of the other kind.
+    filament_use.report(session, attempt)
     attempt.planned_run_id = planned_run_id
     session.flush()
     spools.link_run(session, attempt.id, planned_run_id)
 
     if attempt.state != AttemptState.RUNNING and not attempt.usage_confirmed:
-        spools.await_settlement(session, planned_run_id, times_of(attempt))
+        spools.await_settlement(session, planned_run_id, filament_use.times_of(attempt))
 
 
 def unlink_run(session: Session, attempt: Attempt) -> None:
@@ -103,6 +97,12 @@ def unlink_run(session: Session, attempt: Attempt) -> None:
     spools.unlink_run(session, attempt.id, attempt.planned_run_id)
     attempt.planned_run_id = None
     session.flush()
+
+
+def _lock_for_runs(session: Session, *planned_run_ids: UUID | None) -> None:
+    """A planned run is locked before any spool, and the report of the print comes first."""
+    if any(planned_run_ids):
+        filament_use.lock_spools(session, *planned_run_ids)
 
 
 def _end_active_match(session: Session, attempt: Attempt) -> Match | None:
@@ -136,6 +136,7 @@ def apply_match(
     ``occurred_at`` is for a link the app made by itself, on the clock of the printer.
     ``record_event`` False: it is part of something that the caller records.
     """
+    _lock_for_runs(session, attempt.planned_run_id, planned_run_id)
     current = active_match(session, attempt.id)
     before = _link_of(session, attempt, current, planned_run_id)
 
@@ -208,6 +209,8 @@ def _replace_match(
 
         replace_contents(session, attempt, copies, known=known)
 
+    filament_use.report(session, attempt)
+
     if planned_run_id is not None:
         link_run(session, attempt, planned_run_id)
 
@@ -221,11 +224,13 @@ def undo_match(session: Session, actor: Actor, attempt: Attempt) -> None:
     if match is None and attempt.planned_run_id is None:
         return
 
+    _lock_for_runs(session, attempt.planned_run_id)
     before = _link_of(session, attempt, match, None)
     _end_active_match(session, attempt)
     unlink_run(session, attempt)
     attempt.plate_id = None
     replace_contents(session, attempt, {}, known=False)
+    filament_use.report(session, attempt)
     facts.report_again(session, attempt)
 
     reservations = _reservations_after(session, attempt, before)

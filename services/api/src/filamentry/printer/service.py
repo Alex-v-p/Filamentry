@@ -1,6 +1,6 @@
 """Public functions of the printer module. Read-only towards the printer, always."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 from uuid import UUID
 
@@ -15,7 +15,19 @@ from filamentry.alerts.contracts import PrinterSource
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import InvalidInputError, NotFoundError
 from filamentry.core.signals import Reading, SignalState
-from filamentry.printer import alerting, contents, frames, history_text, holds, signals
+from filamentry.printer import (
+    alerting,
+    contents,
+    filament_use,
+    frames,
+    from_weighing,
+    history_text,
+    holds,
+    print_filaments,
+    same_print,
+    signals,
+    slots_reported,
+)
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contracts import (
     ActiveAttempt,
@@ -26,6 +38,8 @@ from filamentry.printer.contracts import (
     CameraFrame,
     Capability,
     CapabilitySupport,
+    PrintAnswers,
+    ReportedSlots,
     SourceKind,
     SourceState,
 )
@@ -33,6 +47,18 @@ from filamentry.printer.models import Attempt, Job, Printer
 
 # Prints that hold filament: the material check and later the planner go by it.
 unsettled_prints = holds.unsettled_prints
+
+# Before relying on what is free (a new plan, a weighing), and after a change in ``spools`` that
+# this module didn't make: a weighing, a slot change or an undo.
+report_open_prints = filament_use.report_open_prints
+read_open_usage = filament_use.read_open_usage
+
+# "Yes" on "Save the 44 g with that print?", and taking both back.
+confirm_from_weighing = from_weighing.confirm_from_weighing
+undo_with_print = from_weighing.undo_with_print
+
+# The place of a weighing in the history of a sample spool.
+demo_moment = slots_reported.demo_moment
 
 # For ``catalogue``, before a model is deleted for good: its prints stay, with their names.
 keep_names = contents.keep_names
@@ -145,6 +171,68 @@ def attempts_for_runs(session: Session, planned_run_ids: Sequence[UUID]) -> list
         )
         for attempt in attempts
     ]
+
+
+def hold_prints(session: Session, attempt_ids: Collection[UUID]) -> None:
+    """Locks these prints until the transaction ends. Before ``spools`` changes their usage or a
+    weighing is saved with one: prints are locked first everywhere."""
+    session.scalars(
+        select(Attempt.id).where(Attempt.id.in_(attempt_ids)).order_by(Attempt.id).with_for_update()
+    ).all()
+
+
+def print_answers(session: Session, attempt_ids: Collection[UUID]) -> dict[UUID, PrintAnswers]:
+    """What is known about how these prints went. One that was merged since is left out."""
+    attempts = session.scalars(
+        select(Attempt).where(Attempt.id.in_(attempt_ids), Attempt.merged_into_id.is_(None))
+    )
+
+    return {
+        attempt.id: PrintAnswers(
+            attempt_id=attempt.id,
+            name=attempt.label,
+            is_running=attempt.state == AttemptState.RUNNING,
+            started_at=filament_use.times_of(attempt).started_at,
+            result_known=attempt.state not in (AttemptState.RUNNING, AttemptState.ENDED_UNKNOWN),
+            same_print_open=bool(same_print.merge_candidates(session, attempt)),
+            usage_confirmed=attempt.usage_confirmed,
+            simulated=attempt.simulated,
+            status_is_fresh=_has_fresh_status(session, attempt),
+        )
+        for attempt in attempts
+    }
+
+
+def _has_fresh_status(session: Session, attempt: Attempt) -> bool:
+    printer = session.get(Printer, attempt.printer_id) if attempt.printer_id else None
+
+    if printer is None or attempt.observed_job_id is None:
+        return False
+
+    if not printer.configured or printer.paused:
+        return False
+
+    status = signals.read_signal(
+        printer, "status", signals.printer_now(printer), get_printer_settings(), supported=True
+    )
+
+    return status.state is SignalState.FRESH
+
+
+def last_ended_print(session: Session, *, simulated: bool) -> UUID | None:
+    """The print that ended last, confirmed or not: its spools are the first to weigh."""
+    return session.scalar(
+        select(Attempt.id)
+        .where(
+            Attempt.state != AttemptState.RUNNING,
+            Attempt.origin != AttemptOrigin.IMPORTED,
+            Attempt.merged_into_id.is_(None),
+            Attempt.ended_by.is_not(None),
+            Attempt.simulated.is_(simulated),
+        )
+        .order_by(Attempt.ended_by.desc(), Attempt.id.desc())
+        .limit(1)
+    )
 
 
 def last_status_at(session: Session, attempt_id: UUID) -> datetime | None:
@@ -286,9 +374,16 @@ def source_state(session: Session) -> SourceState:
         now=signals.step_reached(printer),
         channels=tuple(sorted(channel["channel"] for channel in reported.get("value") or ())),
         has_unreported_slots=(
-            reported.get("value") is None and holds.has_slots(printer) and not says_no_slots
+            reported.get("value") is None
+            and print_filaments.has_slots(printer)
+            and not says_no_slots
         ),
     )
+
+
+def reported_slots(session: Session) -> ReportedSlots:
+    """What the followed printer last said about its slots, and what time it is for them."""
+    return slots_reported.reported_slots(session, source_state(session))
 
 
 def followed_printer(session: Session, kind: SourceKind) -> Printer | None:

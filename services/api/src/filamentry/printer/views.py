@@ -14,7 +14,7 @@ from filamentry.printer import (
     demo_state,
     estimates,
     matching,
-    merging,
+    same_print,
     service,
     signals,
     tracking,
@@ -258,7 +258,7 @@ def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
                 ]
                 if open_usage
                 else [],
-                merge_candidates=merging.merge_candidates(session, attempt),
+                merge_candidates=same_print.merge_candidates(session, attempt),
             )
         )
 

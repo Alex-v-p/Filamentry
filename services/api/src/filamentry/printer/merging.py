@@ -1,10 +1,8 @@
 """One print recorded twice, by hand and by the printer. Only the owner makes it one."""
 
 from dataclasses import dataclass
-from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
@@ -12,87 +10,19 @@ from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError
 from filamentry.library import service as library
-from filamentry.printer import alerting, facts, history, history_text, matching
+from filamentry.printer import alerting, facts, filament_use, history, history_text, matching
 from filamentry.printer.answers import answer_changes, answers_of
 from filamentry.printer.attempts import PHOTO_HOLDER, for_edit, get_attempt
 from filamentry.printer.contents import contents_of, replace_contents
-from filamentry.printer.contracts import AttemptOrigin, AttemptState
+from filamentry.printer.contracts import AttemptState
 from filamentry.printer.history import About
 from filamentry.printer.history_reservations import Reservations
 from filamentry.printer.history_results import Answers
 from filamentry.printer.history_subject import print_item, subject_of
 from filamentry.printer.history_text import MergedRecord
 from filamentry.printer.models import Attempt, AttemptContentRow
+from filamentry.printer.same_print import may_be_one_print
 from filamentry.spools import service as spools
-
-
-def _interval(attempt: Attempt) -> tuple[datetime, datetime] | None:
-    start = attempt.started_at or attempt.ended_after or attempt.ended_by
-
-    if start is None:
-        return None
-
-    return start, attempt.ended_by or utc_now()
-
-
-def _may_be_one_print(first: Attempt, second: Attempt) -> bool:
-    origins = {first.origin, second.origin}
-    observed = [item for item in (first, second) if item.observed_job_id is not None]
-
-    if origins - {AttemptOrigin.OBSERVED, AttemptOrigin.MANUAL} or len(observed) != 1:
-        return False
-
-    if first.simulated != second.simulated:
-        return False
-
-    for name in ("printer_id", "plate_id", "planned_run_id"):
-        values = {getattr(first, name), getattr(second, name)} - {None}
-
-        if len(values) > 1:
-            return False
-
-    if first.usage_confirmed and second.usage_confirmed:
-        return False
-
-    times = _interval(first)
-    other = _interval(second)
-
-    if times is None or other is None:
-        return False
-
-    return times[0] <= other[1] and other[0] <= times[1]
-
-
-def merge_candidates(session: Session, attempt: Attempt) -> list[UUID]:
-    """Attempts that may describe the same print. Only the owner merges them."""
-    times = _interval(attempt)
-
-    if times is None or attempt.origin == AttemptOrigin.IMPORTED:
-        return []
-
-    # The time overlap is filtered in the database: lists ask this for every row.
-    started = func.coalesce(Attempt.started_at, Attempt.ended_after, Attempt.ended_by)
-    ended = func.coalesce(Attempt.ended_by, utc_now())
-    opposite = (
-        Attempt.observed_job_id.is_(None)
-        if attempt.observed_job_id is not None
-        else Attempt.observed_job_id.is_not(None)
-    )
-    others = session.scalars(
-        select(Attempt).where(
-            opposite,
-            started <= times[1],
-            ended >= times[0],
-            Attempt.id != attempt.id,
-            Attempt.merged_into_id.is_(None),
-            Attempt.origin != AttemptOrigin.IMPORTED,
-            or_(Attempt.printer_id == attempt.printer_id, Attempt.printer_id.is_(None))
-            if attempt.printer_id is not None
-            else Attempt.id.is_not(None),
-        )
-    )
-
-    return [other.id for other in others if _may_be_one_print(attempt, other)]
 
 
 def _is_counted(row: AttemptContentRow) -> bool:
@@ -185,7 +115,7 @@ def merge(
     attempt = for_edit(session, attempt_id, version)
     other = get_attempt(session, other_id)
 
-    if not _may_be_one_print(attempt, other):
+    if not may_be_one_print(attempt, other):
         raise ConflictError("These two cannot be the same print.", code="cannot_merge")
 
     observed, manual = (attempt, other) if attempt.observed_job_id is not None else (other, attempt)
@@ -205,10 +135,13 @@ def merge(
     observed_running = observed.state == AttemptState.RUNNING
     observed_end = (observed.ended_after, observed.ended_by)
 
-    matching.unlink_run(session, absorbed)
+    # Both prints can hold any spool, so all are locked before the first change.
+    filament_use.lock_spools(session, observed.planned_run_id, manual.planned_run_id)
     absorbed.merged_into_id = survivor.id
     absorbed.observed_job_id = None
     session.flush()
+    filament_use.report(session, absorbed)
+    matching.unlink_run(session, absorbed)
 
     survivor.observed_job_id = job_id
     survivor.printer_id = observed.printer_id
@@ -243,7 +176,10 @@ def merge(
     holds_filament = survivor.state != AttemptState.RUNNING and not survivor.usage_confirmed
 
     if survivor.planned_run_id is not None and holds_filament:
-        spools.await_settlement(session, survivor.planned_run_id, matching.times_of(survivor))
+        spools.await_settlement(session, survivor.planned_run_id, filament_use.times_of(survivor))
+
+    # The plate can still change below, which reports the print again.
+    filament_use.report(session, survivor)
 
     changed_alerts: tuple[str, ...] = ()
     facts.lock_models(session, [survivor, absorbed])
