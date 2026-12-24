@@ -19,6 +19,7 @@ from filamentry.core.signals import SignalState
 from filamentry.demo.data import at
 from filamentry.demo.seed import load_demo
 from filamentry.library.saved_filters import SpoolScope
+from filamentry.planner.contracts import CannotJudgeCode
 from filamentry.printer import service as printer_service
 from filamentry.printer.contracts import (
     AttemptOrigin,
@@ -27,6 +28,7 @@ from filamentry.printer.contracts import (
     SourceKind,
 )
 from filamentry.printer.models import Attempt, Job, Printer
+from filamentry.spools.contracts import SlotKind
 
 pytestmark = pytest.mark.postgres
 
@@ -164,3 +166,22 @@ def test_sample_models_use_sample_spools_only_while_the_demo_is_the_source(
     get_settings.cache_clear()
 
     assert catalogue.fits(session, CatalogueView()).fits == []
+
+
+def test_before_the_printer_reports_its_slots_nothing_is_ruled_out_for_lack_of_slots(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The seed command alone: the slots are filled in, and nothing was read from the printer."""
+    monkeypatch.setenv("FILAMENTRY_REPLAY_URL", "http://replay.internal.test:8793")
+    get_settings.cache_clear()
+    load_demo(session)
+
+    answer = catalogue.fits(session, CatalogueView(loaded_only=True))
+
+    # The enclosure needs three more black spools than slot 1 holds.
+    enclosure = next(row for row in answer.cannot_judge if row.model.name == "NAS enclosure")
+    reason = enclosure.verdict.reason
+    assert reason is not None and reason.slot is not None
+    assert (reason.code, reason.slot.slot_kind) == (CannotJudgeCode.SLOT_UNKNOWN, SlotKind.UNKNOWN)
+    # There is no blue and no red spool at all.
+    assert names(answer.does_not_fit) == {"Spool hub adapter", "Hex bit tray"}
