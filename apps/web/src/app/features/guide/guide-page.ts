@@ -43,6 +43,11 @@ export class GuidePage {
     });
   }
 
+  /** A long setting name breaks after a `_` or `=`, not in the middle of a word. */
+  protected breakable(code: string): string[] {
+    return code.split(/(?<=[_=])/);
+  }
+
   protected async copy(command: string): Promise<void> {
     const isCopied = await this.clipboard.write(command);
 

@@ -47,4 +47,35 @@ describe('the setup guide', () => {
 
     expect(page.querySelectorAll('[role="status"]')).toHaveLength(1);
   });
+
+  it('draws a line as written and lets a long setting name break only between its words', async () => {
+    TestBed.configureTestingModule({ providers: [provideRouter([])] });
+
+    const fixture = TestBed.createComponent(GuidePage);
+    const page = fixture.nativeElement as HTMLElement;
+
+    await fixture.whenStable();
+
+    const paragraph = blocks.find(
+      (block) => block.kind === 'paragraph' && block.parts.some((part) => part.kind === 'code'),
+    );
+
+    if (paragraph?.kind !== 'paragraph') {
+      throw new Error('The guide has no paragraph with a setting name.');
+    }
+
+    // No space appears between a part and the comma or full stop that follows it.
+    const written = paragraph.parts.map((part) => part.text).join('');
+    const drawn = [...page.querySelectorAll('p')].map((element) => element.textContent);
+
+    expect(drawn).toContain(written);
+
+    const setting = [...page.querySelectorAll('code')].find(
+      (element) => element.textContent === 'FILAMENTRY_SESSION_COOKIE_SECURE=true',
+    )!;
+
+    // Three underscores and the equals sign, and no break after the last piece.
+    expect(setting.querySelectorAll('wbr')).toHaveLength(4);
+    expect(setting.lastElementChild!.textContent).toBe('true');
+  });
 });

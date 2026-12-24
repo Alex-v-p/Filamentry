@@ -9,6 +9,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { SessionStore } from '../../core/auth/session-store';
+import { focusPageTitle } from '../../core/shell/page-title-focus';
 import { SignInPage } from './sign-in-page';
 
 async function openSignIn(isOverHttp = false) {
@@ -97,6 +98,19 @@ describe('sign-in page', () => {
     expect(note.querySelector('[role]')).toBeNull();
     expect(announced).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
+  });
+
+  it('keeps the focus in the field when the app moves it to the title', async () => {
+    const { element, fixture } = await openSignIn();
+    const field = element.querySelector('input')!;
+
+    await vi.waitFor(() => expect(document.activeElement).toBe(field));
+
+    // What happens after every navigation inside the app, such as after signing out.
+    focusPageTitle(document);
+    await fixture.whenStable();
+
+    expect(document.activeElement).toBe(field);
   });
 
   it('sends nothing without a password', async () => {

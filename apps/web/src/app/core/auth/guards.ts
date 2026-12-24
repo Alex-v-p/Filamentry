@@ -10,6 +10,7 @@ import {
 import { PageHold } from './page-hold';
 import { RETURN_URL_PARAM, SETUP_PATH, SIGN_IN_PATH, safeReturnUrl } from './return-url';
 import { SessionState, SessionStore } from './session-store';
+import { SessionWait } from './session-wait';
 
 /**
  * Allows a route in one session state and sends the others where they belong. When the session
@@ -20,8 +21,9 @@ function requireState(required: SessionState): CanActivateFn {
   return async (route, navigation) => {
     const store = inject(SessionStore);
     const router = inject(Router);
+    const sessionWait = inject(SessionWait);
 
-    await store.ensureLoaded();
+    await sessionWait.during(store.ensureLoaded());
 
     const state = store.state();
 
@@ -66,7 +68,10 @@ export const requireSignedOut: CanActivateFn = requireState('signed_out');
  * For the setup page, which opens in every state: with a password set it says that setup was done.
  */
 export const loadSession: CanActivateFn = async () => {
-  await inject(SessionStore).ensureLoaded();
+  const store = inject(SessionStore);
+  const sessionWait = inject(SessionWait);
+
+  await sessionWait.during(store.ensureLoaded());
 
   return true;
 };

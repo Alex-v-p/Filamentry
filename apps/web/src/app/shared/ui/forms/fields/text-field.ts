@@ -26,6 +26,9 @@ import { FieldFrame } from './field-frame';
           [readOnly]="isLocked()"
           [attr.autocomplete]="autocomplete()"
           [attr.inputmode]="inputmode()"
+          [attr.spellcheck]="verbatim() ? 'false' : null"
+          [attr.autocorrect]="verbatim() ? 'off' : null"
+          [attr.autocapitalize]="verbatim() ? 'off' : null"
           [attr.aria-disabled]="isLocked() || null"
           [attr.aria-invalid]="shownError() ? true : null"
           [attr.aria-describedby]="describedBy()"
@@ -48,6 +51,9 @@ export class TextField extends FieldBase implements FormValueControl<string> {
   readonly autocomplete = input('off');
 
   readonly inputmode = input<string | null>(null);
+
+  /** For codes, where every letter counts: the device doesn't check, correct or capitalise. */
+  readonly verbatim = input(false, { transform: booleanAttribute });
 
   /** The value is being looked up, for example a name that must be free. */
   readonly busy = input(false, { transform: booleanAttribute });

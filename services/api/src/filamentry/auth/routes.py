@@ -28,6 +28,7 @@ from filamentry.auth.schemas import (
     SignInRequest,
 )
 from filamentry.auth.session_state import state_with_token, state_without_sign_in
+from filamentry.auth.setup_code_log import SETUP_CODE_MESSAGE
 from filamentry.core.correlation import current_correlation_id
 from filamentry.core.database import SessionDep, unit_of_work
 from filamentry.core.errors import (
@@ -161,7 +162,7 @@ def read_session(request: Request) -> SessionState:
 
     # Logged after the commit, so the printed code is one that works.
     if new_code:
-        logger.warning("One-time setup code to choose the password: %s", new_code)
+        logger.warning(SETUP_CODE_MESSAGE, new_code)
 
     return state
 

@@ -115,7 +115,10 @@ describe('guards', () => {
 });
 
 describe('SessionStore', () => {
-  it('clears cached data and leaves the page on sign-out', async () => {
+  it.each([
+    ['/api/v1/auth/sign-out', 'signOut'],
+    ['/api/v1/auth/sign-out-everywhere', 'signOutEverywhere'],
+  ] as const)('clears cached data and leaves for plain sign-in after %s', async (path, way) => {
     const { store, http, router } = await loadAs('signed_in');
     const clear = vi.fn();
 
@@ -124,15 +127,16 @@ describe('SessionStore', () => {
     await router.navigateByUrl('/models/7');
     TestBed.tick();
 
-    const signingOut = store.signOut();
+    const signingOut = store[way]();
 
-    http.expectOne('/api/v1/auth/sign-out').flush(sessionInfo('signed_out'));
+    http.expectOne(path).flush(sessionInfo('signed_out'));
     await signingOut;
     TestBed.tick();
 
     expect(clear).toHaveBeenCalledOnce();
     expect(TestBed.inject(CsrfToken).value).toBeNull();
-    await vi.waitFor(() => expect(router.url).toBe('/sign-in?returnTo=%2Fmodels%2F7'));
+    // Leaving was the owner's choice: the next sign-in starts at the library.
+    await vi.waitFor(() => expect(router.url).toBe('/sign-in'));
   });
 
   it('ignores an older answer that arrives after a newer state', async () => {

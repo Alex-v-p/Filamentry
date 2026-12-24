@@ -3,6 +3,12 @@
     <app-server-block [kind]="kind" />
   } @else {
     <form class="col g24" novalidate (submit)="submit($event)">
+      <!--
+        The app moves the focus to the page title after a navigation. These forms start in their first
+        field, so what stands for the title here is something that can't take the focus.
+      -->
+      <button type="button" data-page-title disabled hidden></button>
+
       <h1 class="t1">Sign in</h1>
 
       @if (message(); as shown) {
