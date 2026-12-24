@@ -4,6 +4,8 @@ import { RouterLink } from '@angular/router';
 
 import { Button } from '../../../shared/ui/button/button';
 import { Status } from '../../../shared/ui/feedback';
+import type { FilamentFact } from '../filament-names/filament-name-words';
+import { FilamentNaming } from '../filament-names/filament-naming';
 import { libraryLinks } from '../data/library-links';
 import { LibraryAddress } from '../data/library-address';
 import { ModelRow } from '../list/model-row';
@@ -32,6 +34,22 @@ import { fitLine, fitStatus, reasonSentence, shortfallSentence } from './fit-wor
       @switch (action()) {
         @case ('old_estimate') {
           <a rowEnd class="btn sm relative" [routerLink]="modelLink()">Open model</a>
+        }
+
+        @case ('no_colour') {
+          @if (plateId()) {
+            <button rowEnd type="button" class="btn sm relative" (click)="name('colour', $event)">
+              Set colour
+            </button>
+          }
+        }
+
+        @case ('no_material') {
+          @if (plateId()) {
+            <button rowEnd type="button" class="btn sm relative" (click)="name('material', $event)">
+              Set material
+            </button>
+          }
         }
 
         @case ('too_few_pieces') {
@@ -68,6 +86,8 @@ export class FitRowView {
 
   private readonly store = inject(LibraryStore);
 
+  private readonly naming = inject(FilamentNaming);
+
   protected readonly modelLink = computed(() => libraryLinks.model(this.row().model.id));
 
   protected readonly sentence = computed(() => {
@@ -93,12 +113,19 @@ export class FitRowView {
     return verdict.reason ? reasonSentence(verdict.reason) : null;
   });
 
-  /** What the button does; checking again needs the server. */
+  /** What the button does; naming a filament and checking again need the server. */
   protected readonly action = computed(() => {
     const code = this.row().verdict.reason?.code;
+    const needsServer = code !== 'old_estimate' && code !== 'too_few_pieces';
 
-    return code === 'check_ran_out' && this.store.isOffline() ? undefined : code;
+    return needsServer && this.store.isOffline() ? undefined : code;
   });
+
+  protected readonly plateId = computed(() => this.row().verdict.reason?.plate?.plate_id);
+
+  protected name(fact: FilamentFact, event: Event): void {
+    this.naming.open(this.plateId()!, fact, event.currentTarget as HTMLElement);
+  }
 
   protected readonly status = computed(() => {
     const { verdict } = this.row();

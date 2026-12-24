@@ -7,8 +7,10 @@ import { Component, computed, inject, input } from '@angular/core';
 
 import { Viewport } from '../../../core/shell/viewport';
 import { Status } from '../../../shared/ui/feedback';
+import { FilamentNaming } from '../filament-names/filament-naming';
 import { andList } from '../filters/filter-words';
 import { LibraryAddress } from '../data/library-address';
+import { LibraryStore } from '../data/library-store';
 import { ModelRow } from '../list/model-row';
 import { GramRow, gramsWords } from './gram-text';
 import type { GramsAnswer } from './gram-results';
@@ -25,7 +27,11 @@ export class GramUnknowns {
 
   protected readonly viewport = inject(Viewport);
 
+  protected readonly store = inject(LibraryStore);
+
   private readonly address = inject(LibraryAddress);
+
+  private readonly naming = inject(FilamentNaming);
 
   protected readonly limit = computed(() => `${this.address.filters().maxg} g`);
 
@@ -36,6 +42,10 @@ export class GramUnknowns {
 
     return [...matches, ...no_estimate, ...material_unknown].map((row) => row.model.id);
   });
+
+  protected setMaterial(plateId: string, event: Event): void {
+    this.naming.open(plateId, 'material', event.currentTarget as HTMLElement);
+  }
 
   protected filament(row: GramRow): string {
     return [row.colour_name, row.material].filter(Boolean).join(' ');

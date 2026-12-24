@@ -34,6 +34,17 @@
               <li class="border-line [&+li]:border-t">
                 <app-model-row [model]="row.model" [listedIds]="listedIds()">
                   <p class="s m">{{ unsaidMaterial(row) }}</p>
+
+                  @if (row.plate && !store.isOffline()) {
+                    <button
+                      rowEnd
+                      type="button"
+                      class="btn sm relative"
+                      (click)="setMaterial(row.plate.plate_id, $event)"
+                    >
+                      Set material
+                    </button>
+                  }
                 </app-model-row>
               </li>
             }
