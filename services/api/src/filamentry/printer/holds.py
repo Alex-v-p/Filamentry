@@ -6,7 +6,7 @@ is known about each one. How much that leaves is the rule of ``spools.service.wh
 """
 
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from filamentry.core.signals import SignalState
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import ChannelRequirement, EstimateState, PlateRequirement
-from filamentry.printer import demo_state, signals
+from filamentry.printer import signals
 from filamentry.printer.completion import to_confirm
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contents import used_channels
@@ -32,6 +32,8 @@ from filamentry.printer.contracts import (
 )
 from filamentry.printer.models import Attempt, AttemptContentRow, Job, Printer
 from filamentry.printer.print_filaments import has_slots, is_same_filament, is_same_name
+from filamentry.printer.results import is_by_hand
+from filamentry.printer.saved_form import as_stored, waiting_form
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SlotAssignment, SlotKind, SpoolStock
 
@@ -57,7 +59,6 @@ class _Around:
     stock: Sequence[SpoolStock]
     plates: Mapping[UUID, PlateRequirement]
     estimate_states: Mapping[UUID, EstimateState | None]
-    demo_ids: Collection[UUID]
     revisions: Mapping[UUID, tuple[UUID, ...]]
 
 
@@ -74,7 +75,6 @@ def unsettled_prints(session: Session) -> list[UnsettledPrint]:
         stock=spools.list_stock(session),
         plates=imports.plate_requirements(session, plate_ids) if plate_ids else {},
         estimate_states=imports.estimate_states(session, plate_ids) if plate_ids else {},
-        demo_ids=demo_state.demo_print_ids(session, attempt_ids),
         revisions=_revisions(session, attempt_ids),
     )
 
@@ -83,7 +83,9 @@ def unsettled_prints(session: Session) -> list[UnsettledPrint]:
 
 def _waiting(session: Session) -> Sequence[Attempt]:
     running = select(Attempt.id).where(
-        Attempt.state == AttemptState.RUNNING, Attempt.merged_into_id.is_(None)
+        Attempt.state == AttemptState.RUNNING,
+        Attempt.merged_into_id.is_(None),
+        Attempt.removed_at.is_(None),
     )
     unconfirmed = to_confirm().with_only_columns(Attempt.id)
 
@@ -115,7 +117,7 @@ def _unsettled(session: Session, attempt: Attempt, around: _Around) -> Unsettled
     job = session.get(Job, attempt.observed_job_id) if attempt.observed_job_id else None
     is_running = attempt.state == AttemptState.RUNNING
     seen_until = job.last_seen_at if is_running and job is not None else attempt.ended_after
-    is_demo = attempt.id in around.demo_ids
+    is_demo = attempt.simulated
     search = _SpoolSearch(session, attempt, printer, job, around, is_demo=is_demo)
 
     return UnsettledPrint(
@@ -200,6 +202,22 @@ class _SpoolSearch:
         if self._attempt.usage_confirmed:
             return self._partly_confirmed()
 
+        kept = waiting_form(self._attempt)
+        named = [] if kept is None else self._of_lines(as_stored(kept.lines or ()))
+
+        # No printer said anything about a print logged by hand: what the owner named is all.
+        if named and is_by_hand(self._attempt):
+            return tuple(named)
+
+        reported = self._reported()
+        known = {one.spool_id for filament in reported for one in filament.spools}
+
+        return (
+            *reported,
+            *(one for one in named if not {spool.spool_id for spool in one.spools} <= known),
+        )
+
+    def _reported(self) -> tuple[PrintFilament, ...]:
         slots = self._slots_used()
 
         if slots:
@@ -342,39 +360,43 @@ class _SpoolSearch:
     # --- Confirmed, but not completely ---
 
     def _partly_confirmed(self) -> tuple[PrintFilament, ...]:
-        return tuple(
-            filament
+        """Without the lines that are settled: their grams are off the spool."""
+        lines = [
+            line
             for line in self._attempt.usage_lines
-            if (filament := self._of_line(line)) is not None
-        )
+            if line["spool_id"] is None or line["grams"] is None
+        ]
 
-    def _of_line(self, line: Mapping[str, Any]) -> PrintFilament | None:
-        """None for a line that is settled: its grams are off its spool, or it used nothing."""
+        return tuple(replace(one, is_confirmed=True) for one in self._of_lines(lines))
+
+    def _of_lines(self, lines: Sequence[Mapping[str, Any]]) -> list[PrintFilament]:
+        """The spools that the owner named, and for "Unknown spool" those that it may be."""
+        known = {UUID(line["spool_id"]) for line in lines if line["spool_id"] is not None}
+
+        return [
+            filament
+            for line in lines
+            if (filament := self._of_line(line, besides=known)) is not None
+        ]
+
+    def _of_line(self, line: Mapping[str, Any], besides: Collection[UUID]) -> PrintFilament | None:
         channel = line["channel"]
         grams = None if line["grams"] is None else Decimal(line["grams"])
 
         if line["spool_id"] is not None:
-            if grams is not None:
-                return None
-
             spool_id = UUID(line["spool_id"])
             used = [SpoolOfPrint(spool_id, is_certain=True, joined_at=self._began_somewhere())]
 
-            return PrintFilament(channel, tuple(used), estimate_g=None, is_confirmed=True)
+            return PrintFilament(channel, tuple(used), estimate_g=None)
 
         # 0 g on an unknown spool means that there was no other spool.
         if grams == 0:
             return None
 
         slot = _UNKNOWN_SLOT if channel is None else _Slot(SlotKind.FEEDER, channel)
-        known = {
-            UUID(one["spool_id"])
-            for one in self._attempt.usage_lines
-            if one["spool_id"] is not None
-        }
-        maybe = self._candidates(slot, self._needed, besides=known)
+        maybe = self._candidates(slot, self._needed, besides=besides)
 
-        return PrintFilament(channel, tuple(maybe), estimate_g=None, is_confirmed=True)
+        return PrintFilament(channel, tuple(maybe), estimate_g=None)
 
 
 def _reported_channels(printer: Printer | None, job: Job | None) -> list[int]:

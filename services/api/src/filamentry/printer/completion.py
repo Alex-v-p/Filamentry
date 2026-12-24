@@ -1,161 +1,383 @@
-"""Confirming what a print used and how it turned out. Only the owner's confirmation counts.
+"""Confirming how a print turned out and what it used. Only the owner's confirmation counts.
 
-Grams are suggested from the plate's estimate, never from progress, and stay unknown until the
-owner enters or accepts them.
+This is the one place that books filament. Grams are suggested from the plate's estimate, never from
+progress, and stay unknown until the owner enters or accepts them.
 """
 
-from dataclasses import dataclass
-from datetime import datetime
-from uuid import UUID
+from dataclasses import replace
 
-from sqlalchemy import Select, or_, select
+from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
-from filamentry.core.clock import local_timezone, utc_now
+from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
-from filamentry.core.signals import Provenance
 from filamentry.library import service as library
-from filamentry.library.contracts import FitNote, FitResult
-from filamentry.printer import alerting, facts, filament_use, history, signals
+from filamentry.printer import (
+    alerting,
+    facts,
+    filament_use,
+    history,
+    line_origins,
+    pieces,
+    print_times,
+    results,
+    same_print,
+    start_estimates,
+    waiting,
+)
 from filamentry.printer.answers import answers_of
 from filamentry.printer.completion_history import (
     Confirmed,
     record_confirmed,
     words_for_ledger,
 )
-from filamentry.printer.contents import contents_of, known_plate
-from filamentry.printer.contracts import AttemptOrigin, AttemptState
+from filamentry.printer.contents import contents_of
+from filamentry.printer.contracts import (
+    AttemptOrigin,
+    AttemptState,
+    OwnerResult,
+    WaitingBecause,
+)
+from filamentry.printer.history_results import Answers
 from filamentry.printer.history_subject import subject_of
-from filamentry.printer.models import Attempt, Job, Printer
+from filamentry.printer.models import Attempt
+from filamentry.printer.photos import attach_photo
+from filamentry.printer.saved_form import (
+    Confirmation,
+    ContentResult,
+    WaitingForm,
+    drop_form,
+    is_same_form,
+    saved_form,
+    waiting_form,
+)
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import PrintChanges, Settlement, UsageLine
+from filamentry.spools.contracts import PrintChanges, Settlement
+from filamentry.spools.print_contracts import VoidReason
 
-
-@dataclass(frozen=True)
-class ContentResult:
-    revision_id: UUID
-    good: int | None
-    failed: int | None
-    fit: FitResult | None = None
-
-
-@dataclass(frozen=True)
-class Confirmation:
-    """``lines`` None leaves the usage for later; everything else can be saved without it.
-
-    Confirming again: the same lines change nothing, other lines need ``corrects``. The outcome,
-    the counts and the notes can always be changed.
-    """
-
-    outcome: AttemptState | None = None
-    lines: tuple[UsageLine, ...] | None = None
-    contents: tuple[ContentResult, ...] = ()
-    notes: str | None = None
-    elapsed_s: int | None = None
-    # The number of the settlement being corrected.
-    corrects: int | None = None
+__all__ = ["Confirmation", "ContentResult", "confirm", "to_confirm"]
 
 
 def to_confirm() -> Select[Attempt]:
-    """Ended prints whose usage is missing or only partly known."""
+    """Prints that wait for the owner: without a result or with an open one, with grams that are
+    missing or only partly known, or logged as still printing."""
+    is_logged_running = and_(
+        Attempt.state == AttemptState.RUNNING, Attempt.origin == AttemptOrigin.MANUAL
+    )
+
     return select(Attempt).where(
         Attempt.merged_into_id.is_(None),
+        Attempt.removed_at.is_(None),
         Attempt.origin != AttemptOrigin.IMPORTED,
-        Attempt.state != AttemptState.RUNNING,
-        or_(Attempt.usage_confirmed.is_(False), Attempt.settlement_complete.is_(False)),
+        or_(Attempt.state != AttemptState.RUNNING, is_logged_running),
+        or_(
+            Attempt.usage_confirmed.is_(False),
+            Attempt.settlement_complete.is_(False),
+            Attempt.owner_result == OwnerResult.UNKNOWN,
+        ),
     )
 
 
-def proposed_copies(state: str, copies: int) -> tuple[int | None, int | None]:
-    """Good and failed copies to pre-fill. Nothing is stored until the owner confirms."""
-    if state == AttemptState.SUCCEEDED:
-        return copies, 0
+def confirm(
+    session: Session,
+    actor: Actor,
+    attempt: Attempt,
+    form: Confirmation,
+    request_key: str,
+    *,
+    record_event: bool = True,
+) -> Confirmed:
+    """Saves result, copies and usage in one transaction, spools and library included.
 
-    if state in (AttemptState.FAILED, AttemptState.CANCELLED):
-        return 0, copies
+    The caller holds the attempt's row lock; spools are locked next and models last, as everywhere
+    in this module, so two requests never wait for each other in a circle. Confirming the same
+    again changes nothing.
 
-    return None, None
+    A result about what may be a print that is counted already is kept whole, and books nothing
+    (``Confirmed.is_waiting``). ``record_event`` False: the caller writes one entry about several
+    prints, from what this returns.
+    """
+    before = answers_of(session, attempt)
+    was_waiting = attempt.waiting_result
+    _refuse_what_cannot_be_saved(session, attempt, form)
 
+    has_new_times = form.times is not None and print_times.change(session, attempt, form.times)
+    says_how_it_went = not form.is_only_an_addition
 
-def _end_by_owner(session: Session, attempt: Attempt, outcome: AttemptState) -> None:
-    if attempt.state == AttemptState.RUNNING:
-        now: datetime = utc_now()
-        job = session.get(Job, attempt.observed_job_id) if attempt.observed_job_id else None
+    if has_new_times:
+        again = _saved_again(session, actor, attempt, form, request_key)
+        says_how_it_went = again is not None
+        form = again or form
 
-        if job is not None and attempt.printer_id is not None:
-            now = signals.printer_now(session.get_one(Printer, attempt.printer_id))
+    if form.notes is not None:
+        # Only spaces is no note.
+        attempt.notes = form.notes if form.notes.strip() else None
 
-        attempt.ended_after = job.last_seen_at if job else None
-        attempt.ended_by = now
-        # When the owner says so is not when it ended: elapsed stays unknown unless entered.
-        attempt.closed_by_owner = True
+    if form.photo is not None:
+        attach_photo(session, attempt, form.photo)
 
-    attempt.state = outcome
+    if form.elapsed_s is not None:
+        attempt.elapsed_s = form.elapsed_s
 
+    if not says_how_it_went:
+        filament_use.report(session, attempt)
+        only_added = Confirmed(
+            before,
+            answers_of(session, attempt),
+            says_how_it_went=False,
+            has_new_times=has_new_times,
+        )
 
-def _apply_contents(
-    session: Session, attempt: Attempt, results: tuple[ContentResult, ...]
-) -> list[FitNote]:
-    """Stores the counts. Returns the verdicts that are news to the library."""
-    news = []
-    today = utc_now().astimezone(local_timezone()).date()
-    rows = {row.revision_id: row for row in contents_of(session, attempt.id)}
+        return _noted(session, actor, attempt, only_added, record_event=record_event)
 
-    if len({result.revision_id for result in results}) != len(results):
-        raise InvalidInputError("The same part is listed twice.", code="duplicate_part")
+    result = pieces.result_of(session, attempt, form)
 
-    for result in results:
-        row = rows.get(result.revision_id)
+    if not results.is_counted(attempt):
+        because = _why_it_waits(session, attempt, has_new_times=has_new_times)
 
-        if row is None:
-            raise InvalidInputError("That part was not on this plate.")
-
-        if (result.good or 0) + (result.failed or 0) > row.copies:
-            raise InvalidInputError("Good and failed copies are more than the plate held.")
-
-        row.good = result.good
-        row.failed = result.failed
-
-        # A form that is saved again repeats its verdict: only a new one is news to the library,
-        # where the owner may have said something else since.
-        is_new_verdict = result.fit is not None and result.fit != (row.fit or FitResult.UNTESTED)
-
-        if result.fit is not None:
-            row.fit = result.fit
-
-        # A simulated print proves nothing about a real part.
-        if result.fit is not None and is_new_verdict and not attempt.simulated:
-            news.append(
-                FitNote(
-                    row.revision_id, result.fit, note=None, noted_on=today, attempt_id=attempt.id
-                )
+        if because is not None:
+            pieces.check(session, attempt, form.contents)
+            _enter(session, attempt, result)
+            waiting.keep_waiting(
+                session, attempt, WaitingForm(result, form.contents, form.lines), because
+            )
+            not_counted = Confirmed(
+                before,
+                answers_of(session, attempt),
+                says_how_it_went=True,
+                has_new_times=has_new_times,
+                is_waiting=True,
+                has_other_form=not is_same_form(attempt.waiting_result, was_waiting),
             )
 
+            return _noted(session, actor, attempt, not_counted, record_event=record_event)
+
+    return _book(
+        session,
+        actor,
+        attempt,
+        form,
+        result,
+        before,
+        request_key,
+        record_event=record_event,
+        has_new_times=has_new_times,
+    )
+
+
+def _why_it_waits(
+    session: Session, attempt: Attempt, *, has_new_times: bool
+) -> WaitingBecause | None:
+    """Why this result can't be counted now. None: it can."""
+    if waiting.has_to_wait(session, attempt):
+        return WaitingBecause.SAME_PRINT
+
+    kept = waiting_form(attempt)
+    waited = attempt.waiting_because == WaitingBecause.SAME_PRINT
+
+    # The new times made the question go away, but the spool was changed since it was saved.
+    if has_new_times and waited and kept and waiting.has_other_spools(session, attempt, kept):
+        return WaitingBecause.CHANGED
+
+    return None
+
+
+def _refuse_what_cannot_be_saved(session: Session, attempt: Attempt, form: Confirmation) -> None:
+    if attempt.state == AttemptState.RUNNING and not (
+        results.is_by_hand(attempt) and form.result is not None
+    ):
+        raise ConflictError("This print is still running.", code="still_running")
+
+    # The question goes first. A print that is counted already can still be corrected.
+    if form.is_only_an_addition or results.is_counted(attempt):
+        return
+
+    others = same_print.open_questions(session, attempt)
+
+    if others and same_print.must_answer_first(attempt, others):
+        raise ConflictError(
+            "First say whether this is the same print as another one.",
+            code="same_print_open",
+            context={"other_attempt_ids": [str(other.id) for other in others]},
+        )
+
+
+def _saved_again(
+    session: Session, actor: Actor, attempt: Attempt, form: Confirmation, request_key: str
+) -> Confirmation | None:
+    """What has to be saved now that the print has other times. None: only the times.
+
+    Other times count as saving the print again: what it booked goes back first, and is booked at
+    its new time, or not at all when the times raise the question about a print that is counted.
+    """
+    filament_use.lock_spools(session, attempt.planned_run_id)
+    kept = saved_form(session, attempt)
+
+    if kept is None or kept.result is None:
+        return None if form.is_only_an_addition else form
+
+    again = replace(
+        form,
+        result=form.result or kept.result,
+        lines=kept.lines if form.lines is None else form.lines,
+        contents=form.contents or kept.contents,
+        times=None,
+        corrects=None,
+    )
+
+    if not results.is_counted(attempt):
+        return again
+
+    if waiting.has_to_wait(session, attempt):
+        take_back(session, actor, attempt, f"times:{request_key}", VoidReason.UNDONE)
+    else:
+        take_back_usage(session, attempt, f"times:{request_key}", VoidReason.UNDONE)
+
+    return again
+
+
+def _stop_counting(session: Session, actor: Actor, attempt: Attempt) -> None:
+    """Its result isn't saved any more, and the library doesn't count it. The usage was taken back
+    before."""
+    facts.lock_models(session, [attempt])
+    facts.take_back(session, actor, attempt)
+
+    for row in contents_of(session, attempt.id):
+        row.good = None
+        row.failed = None
+        row.fit = None
+
+    attempt.owner_result = None
+    attempt.confirmed_at = None
     session.flush()
 
-    return news
+
+def take_back(
+    session: Session, actor: Actor, attempt: Attempt, request_key: str, because: VoidReason
+) -> None:
+    """Nothing of this print is booked or counted any more. For a merge, a removal and an undo.
+
+    Requires the locks on the print, its planned run and every spool. Whoever calls it says what
+    becomes of the plate, and reports the print again.
+    """
+    take_back_usage(session, attempt, request_key, because)
+    _stop_counting(session, actor, attempt)
 
 
-def _check_origins(session: Session, attempt: Attempt, lines: tuple[UsageLine, ...]) -> None:
-    """The owner typed the grams, weighed them or took over the plate's estimate."""
-    plate = known_plate(session, attempt.plate_id)
-    allowed = {Provenance.MANUAL, Provenance.MEASURED}
+def take_back_usage(
+    session: Session, attempt: Attempt, request_key: str, because: VoidReason
+) -> None:
+    if not attempt.usage_confirmed:
+        return
 
-    if plate is not None and plate.estimate_provenance is not None:
-        allowed.add(plate.estimate_provenance)
+    spools.void_usage(session, attempt.id, f"{attempt.id}:{request_key}", because=because)
+    attempt.usage_confirmed = False
+    attempt.settlement_complete = False
+    attempt.settlement_number = None
+    attempt.usage_lines = []
+    session.flush()
 
-    # A confirmed amount keeps its origin, also when the plate got another estimate since.
-    allowed |= {Provenance(line["provenance"]) for line in attempt.usage_lines}
 
-    if not attempt.simulated:
-        allowed.discard(Provenance.SIMULATED)
+def _enter(session: Session, attempt: Attempt, result: OwnerResult) -> None:
+    """A print logged by hand is what the owner says it is; no printer said something else."""
+    if not results.is_by_hand(attempt):
+        return
 
-    if any(line.provenance not in allowed for line in lines):
-        raise InvalidInputError(
-            "Say whether the grams were typed in, weighed or taken from the plate's estimate.",
-            code="origin_not_allowed",
+    if attempt.state == AttemptState.RUNNING:
+        print_times.end_by_owner(session, attempt)
+
+    attempt.state = results.STATE_OF_RESULT[result]
+
+
+# --- Booking --------------------------------------------------------------------------------------
+
+
+def _book(
+    session: Session,
+    actor: Actor,
+    attempt: Attempt,
+    form: Confirmation,
+    result: OwnerResult,
+    before: Answers,
+    request_key: str,
+    *,
+    record_event: bool,
+    has_new_times: bool,
+) -> Confirmed:
+    ends_undo: dict[str, str] = {}
+    _enter(session, attempt, result)
+
+    # Its alerts are handled by a result, not by "Don't know yet": also what the printer reported
+    # stays open until the owner says how it went.
+    if result is not OwnerResult.UNKNOWN:
+        ends_undo |= history.changed(*alerting.print_result_noted(session, actor, attempt))
+
+    was_merged = attempt.waiting_because == WaitingBecause.MERGED
+    is_new_result = result != attempt.owner_result or was_merged
+    new_verdicts = pieces.apply(session, attempt, form, result)
+    attempt.owner_result = result
+    drop_form(attempt)
+    session.flush()
+    after = answers_of(session, attempt)
+    usage_changed = False
+
+    # Worked out before settling, whose entry needs it too: spools are locked before models.
+    for fit_note in new_verdicts:
+        ends_undo |= library.values_changed_by_fit(session, fit_note)
+
+    # The first answer is news, also when it agrees with what the printer reported.
+    is_first_result = history.last_result(session, attempt.id) is None
+    # A change of the times is an entry of its own words, which the ledger doesn't have.
+    is_own_entry = record_event and has_new_times
+
+    if form.lines is not None:
+        subject = subject_of(session, attempt)
+        also = words_for_ledger(actor, attempt, subject, before, after, ends_undo)
+        usage_changed = _settle(
+            session,
+            actor,
+            attempt,
+            form,
+            request_key,
+            also,
+            record_event=record_event and not is_own_entry,
         )
+    elif attempt.planned_run_id is not None and not attempt.usage_confirmed:
+        # The report below can change more spools than those of the plate.
+        filament_use.lock_spools(session, attempt.planned_run_id)
+        spools.await_settlement(session, attempt.planned_run_id, filament_use.times_of(attempt))
+
+    # After the usage, which already has the locks on its spools.
+    filament_use.report(session, attempt)
+
+    confirmed = Confirmed(
+        before,
+        after,
+        says_how_it_went=True,
+        ends_undo=ends_undo,
+        has_new_times=has_new_times,
+        usage_changed=usage_changed,
+    )
+    has_news = before != after or usage_changed or is_first_result or is_new_result or has_new_times
+
+    if not has_news:
+        return confirmed
+
+    now = utc_now()
+    attempt.confirmed_at = now
+    attempt.form_folded_at = None
+    attempt.updated_at = now
+    facts.lock_models(session, [attempt])
+    pieces.record_fits(session, actor, attempt, new_verdicts)
+    facts.sync(session, actor, attempt)
+
+    # One act of the owner is one entry of this print, and the ledger already wrote it with
+    # everything else that changed (``PrintChanges``).
+    if record_event and (is_own_entry or not usage_changed):
+        record_confirmed(session, actor, attempt, confirmed)
+
+    return confirmed
 
 
 def _settle(
@@ -173,15 +395,15 @@ def _settle(
         raise InvalidInputError("Imported history never changes a spool.")
 
     lines = form.lines or ()
-    _check_origins(session, attempt, lines)
-    result = spools.settle_attempt(
+    line_origins.check(session, attempt, lines)
+    settled = spools.settle_attempt(
         session,
         actor,
         Settlement(
             attempt_id=attempt.id,
             planned_run_id=attempt.planned_run_id,
             times=filament_use.times_of(attempt),
-            lines=lines,
+            lines=start_estimates.with_estimates(session, attempt, lines),
             request_key=f"{attempt.id}:{request_key}",
             corrects=form.corrects,
             simulated=attempt.simulated,
@@ -193,109 +415,26 @@ def _settle(
 
     # Copied from the ledger, never from the form, so the two cannot say different things.
     attempt.usage_confirmed = True
-    attempt.settlement_complete = result.complete
-    attempt.settlement_number = result.number
-    attempt.usage_lines = [filament_use.stored_line(line) for line in result.lines]
+    attempt.settlement_complete = settled.complete
+    attempt.settlement_number = settled.number
+    attempt.usage_lines = [filament_use.stored_line(line) for line in settled.lines]
 
-    return result.changed
-
-
-def _says_how_it_went(form: Confirmation) -> bool:
-    """A note or a duration alone does not, and neither does a part listed without an answer."""
-    counted = any(
-        answer is not None
-        for result in form.contents
-        for answer in (result.good, result.failed, result.fit)
-    )
-
-    return form.outcome is not None or form.lines is not None or counted
+    return settled.changed
 
 
-def confirm(
-    session: Session,
-    actor: Actor,
-    attempt: Attempt,
-    form: Confirmation,
-    request_key: str,
-    *,
-    record_event: bool = True,
+# --- History --------------------------------------------------------------------------------------
+
+
+def _noted(
+    session: Session, actor: Actor, attempt: Attempt, confirmed: Confirmed, *, record_event: bool
 ) -> Confirmed:
-    """Saves outcome, copies and usage in one transaction, spools and library included.
+    """Saves what books nothing: a note, new times, or a result that isn't counted."""
+    has_news = confirmed.before != confirmed.after or confirmed.has_other_form
 
-    The caller holds the attempt's row lock; spools are locked next and models last, as everywhere
-    in this module, so two requests never wait for each other in a circle. Confirming the same
-    again changes nothing.
+    if has_news or confirmed.has_new_times:
+        attempt.updated_at = utc_now()
 
-    ``record_event`` False: the caller writes one entry about several prints, from what this
-    returns.
-    """
-    before = answers_of(session, attempt)
-    ends_undo: dict[str, str] = {}
-
-    if form.outcome is not None:
-        if form.outcome in (AttemptState.RUNNING, AttemptState.ENDED_UNKNOWN):
-            raise InvalidInputError("Say whether it finished, failed or was cancelled.")
-
-        _end_by_owner(session, attempt, form.outcome)
-
-    if attempt.state == AttemptState.RUNNING:
-        raise ConflictError("This print is still running.", code="still_running")
-
-    # Its alerts are handled by a result, not by a note: also what the printer reported stays open
-    # until the owner says how it went.
-    if _says_how_it_went(form):
-        ends_undo |= history.changed(*alerting.print_result_noted(session, actor, attempt))
-
-    if form.notes is not None:
-        # Only spaces is no note.
-        attempt.notes = form.notes if form.notes.strip() else None
-
-    if form.elapsed_s is not None:
-        attempt.elapsed_s = form.elapsed_s
-
-    new_verdicts = _apply_contents(session, attempt, form.contents)
-    after = answers_of(session, attempt)
-    usage_changed = False
-
-    # Worked out before settling, whose entry needs it too: spools are locked before models.
-    for fit_note in new_verdicts:
-        ends_undo |= library.values_changed_by_fit(session, fit_note)
-
-    if form.lines is not None:
-        subject = subject_of(session, attempt)
-        also = words_for_ledger(actor, attempt, subject, before, after, ends_undo)
-        usage_changed = _settle(
-            session, actor, attempt, form, request_key, also, record_event=record_event
-        )
-    elif attempt.planned_run_id is not None and not attempt.usage_confirmed:
-        # The report below can change more spools than those of the plate.
-        filament_use.lock_spools(session, attempt.planned_run_id)
-        spools.await_settlement(session, attempt.planned_run_id, filament_use.times_of(attempt))
-
-    # After the usage, which already has the locks on its spools.
-    filament_use.report(session, attempt)
-
-    # The first answer is news, also when it agrees with what the printer reported.
-    says_how_it_went = _says_how_it_went(form)
-    is_first_result = says_how_it_went and history.last_result(session, attempt.id) is None
-    has_news = before != after or usage_changed or is_first_result
-    confirmed = Confirmed(before, after, says_how_it_went, ends_undo)
-
-    if not has_news and attempt.reported_to_library:
-        return confirmed
-
-    attempt.updated_at = utc_now()
-    facts.lock_models(session, [attempt])
-
-    # The entry of the print says it.
-    for fit_note in new_verdicts:
-        library.record_fit(session, actor, fit_note, record_event=False)
-
-    facts.report(session, attempt)
-
-    # One act of the owner is one entry of this print, and the ledger already wrote it with
-    # everything else that changed (``PrintChanges``).
-    if record_event and has_news and not usage_changed:
-        record_confirmed(session, actor, attempt, confirmed)
+        if record_event:
+            record_confirmed(session, actor, attempt, confirmed)
 
     return confirmed

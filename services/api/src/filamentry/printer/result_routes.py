@@ -3,16 +3,36 @@
 They change the app's own records of prints, never the printer.
 """
 
-from typing import Annotated, NoReturn
+from dataclasses import replace
+from hashlib import sha256
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, File, UploadFile
+from sqlalchemy.orm import Session
 
+from filamentry.activity.contracts import OWNER
+from filamentry.auth.dependencies import OwnerDep
 from filamentry.core.database import SessionDep
-from filamentry.core.idempotency import IdempotencyKey, change_once
-from filamentry.printer.fact_routes import NotBuiltYetError
-from filamentry.printer.result_contracts import ResultEffect, ResultFormFacts
+from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
+from filamentry.core.text import visible_text
+from filamentry.printer import (
+    attempts,
+    completion,
+    effects,
+    form_facts,
+    photos,
+    print_acts,
+    removing,
+    to_confirm,
+    undoing,
+)
+from filamentry.printer.attempt_routes import view_of
+from filamentry.printer.models import Attempt
+from filamentry.printer.requests import confirmation_of, new_attempt_of
+from filamentry.printer.result_contracts import PrintsToConfirm, ResultEffect, ResultFormFacts
 from filamentry.printer.schemas import (
+    AttemptReference,
     AttemptView,
     ConfirmRequest,
     FoldedRequest,
@@ -26,68 +46,172 @@ from filamentry.printer.schemas import (
 
 router = APIRouter()
 
+_HASH_CHUNK_BYTES = 1024 * 1024
+_PREVIEW = "preview"
 
-def _not_built_yet() -> NoReturn:
-    raise NotBuiltYetError("This part of the printer isn't there yet.")
+
+@router.get("/attempts/to-confirm", response_model=PrintsToConfirm)
+def list_prints_to_confirm(session: SessionDep) -> PrintsToConfirm:
+    return to_confirm.prints_to_confirm(session)
 
 
-def _save_nothing(session: SessionDep, key: IdempotencyKey, scope: str) -> NoReturn:
-    change_once(session, scope=scope, key=key, request={}, operation=_not_built_yet)
-    _not_built_yet()
+# --- The form, and what saving it would do --------------------------------------------------------
+
+
+def _draft(session: Session, request: LogAttemptRequest) -> Attempt:
+    """The print as it would be logged. Whoever calls it takes it back."""
+    new = new_attempt_of(session, request)
+    has_name = visible_text(new.name) or new.plate_id or new.revision_id
+
+    # The form shows its lines before anything is filled in.
+    return attempts.log(session, OWNER, new if has_name else replace(new, name="-")).attempt
 
 
 @router.post("/attempts/draft-form", response_model=ResultFormFacts)
 def get_draft_form(session: SessionDep, request: LogAttemptRequest) -> ResultFormFacts:
     """The form for a print that is being logged. Writes nothing."""
-    _not_built_yet()
+    tried = session.begin_nested()
+
+    try:
+        return form_facts.form_of(session, _draft(session, request), is_draft=True)
+    finally:
+        tried.rollback()
 
 
 @router.post("/attempts/preview", response_model=ResultEffect)
 def preview_log(session: SessionDep, request: LogAttemptRequest) -> ResultEffect:
-    _not_built_yet()
+    return effects.effect_of(session, lambda: _draft(session, request))
 
 
 @router.get("/attempts/{attempt_id}/form", response_model=ResultFormFacts)
 def get_result_form(session: SessionDep, attempt_id: UUID) -> ResultFormFacts:
-    _not_built_yet()
+    present_id = attempts.present_id(session, attempt_id)
+
+    return form_facts.form_of(session, attempts.get_attempt(session, present_id))
 
 
 @router.post("/attempts/{attempt_id}/confirm/preview", response_model=ResultEffect)
 def preview_confirm(session: SessionDep, attempt_id: UUID, request: ConfirmRequest) -> ResultEffect:
-    _not_built_yet()
+    def save() -> Attempt:
+        attempt = attempts.for_edit(session, attempt_id, request.version)
+        form = confirmation_of(session, request)
+        completion.confirm(session, OWNER, attempt, form, _PREVIEW)
+
+        return attempt
+
+    return effects.effect_of(session, save)
 
 
 @router.put("/attempts/{attempt_id}/folded", response_model=AttemptView)
 def fold_form(
     session: SessionDep, key: IdempotencyKey, attempt_id: UUID, request: FoldedRequest
 ) -> AttemptView:
-    _save_nothing(session, key, "printer.folded")
+    change_once(
+        session,
+        scope=f"printer.folded:{attempt_id}",
+        key=key,
+        request=request,
+        operation=lambda: print_acts.fold_form(session, attempt_id, is_folded=request.is_folded),
+    )
+
+    return view_of(session, attempt_id)
+
+
+# --- One print or two, removing and putting back --------------------------------------------------
 
 
 @router.post("/attempts/{attempt_id}/not-the-same", response_model=AttemptView)
 def keep_apart(
-    session: SessionDep, key: IdempotencyKey, attempt_id: UUID, request: OtherPrintRequest
+    session: SessionDep,
+    actor: OwnerDep,
+    key: IdempotencyKey,
+    attempt_id: UUID,
+    request: OtherPrintRequest,
 ) -> AttemptView:
-    _save_nothing(session, key, "printer.keep_apart")
+    """ "They're two prints", or "It's a new print"."""
+
+    def operation() -> AttemptReference:
+        done = print_acts.keep_apart(
+            session, actor, attempt_id, request.version, request.other_attempt_id, key
+        )
+
+        return AttemptReference(id=attempt_id, undo_id=done.undo_id)
+
+    reference = run_once(
+        session,
+        scope=f"printer.keep_apart:{attempt_id}",
+        key=key,
+        request=request,
+        result_type=AttemptReference,
+        operation=operation,
+    )
+
+    return view_of(session, attempt_id, reference.undo_id)
 
 
 @router.post("/attempts/{attempt_id}/remove", response_model=AttemptView)
 def remove_print(
-    session: SessionDep, key: IdempotencyKey, attempt_id: UUID, request: VersionRequest
+    session: SessionDep,
+    actor: OwnerDep,
+    key: IdempotencyKey,
+    attempt_id: UUID,
+    request: VersionRequest,
 ) -> AttemptView:
-    _save_nothing(session, key, "printer.remove")
+    def operation() -> AttemptReference:
+        done = removing.remove(session, actor, attempt_id, request.version, key)
+
+        return AttemptReference(id=attempt_id, undo_id=done.undo_id)
+
+    reference = run_once(
+        session,
+        scope=f"printer.remove:{attempt_id}",
+        key=key,
+        request=request,
+        result_type=AttemptReference,
+        operation=operation,
+    )
+
+    return view_of(session, attempt_id, reference.undo_id)
 
 
 @router.post("/attempts/{attempt_id}/put-back", response_model=AttemptView)
 def put_print_back(
-    session: SessionDep, key: IdempotencyKey, attempt_id: UUID, request: VersionRequest
+    session: SessionDep,
+    actor: OwnerDep,
+    key: IdempotencyKey,
+    attempt_id: UUID,
+    request: VersionRequest,
 ) -> AttemptView:
-    _save_nothing(session, key, "printer.put_back")
+    def operation() -> None:
+        removing.put_back(session, actor, attempt_id, request.version, key)
+
+    change_once(
+        session,
+        scope=f"printer.put_back:{attempt_id}",
+        key=key,
+        request=request,
+        operation=operation,
+    )
+
+    return view_of(session, attempt_id)
 
 
 @router.post("/undo", response_model=UndoResult)
-def undo_change(session: SessionDep, key: IdempotencyKey, request: UndoRequest) -> UndoResult:
-    _save_nothing(session, key, "printer.undo")
+def undo_change(
+    session: SessionDep, actor: OwnerDep, key: IdempotencyKey, request: UndoRequest
+) -> UndoResult:
+    """Takes back everything that one change did, for every print it was about or for none."""
+    return run_once(
+        session,
+        scope="printer.undo",
+        key=key,
+        request=request,
+        result_type=UndoResult,
+        operation=lambda: UndoResult(attempt_ids=undoing.undo(session, actor, request.undo_id)),
+    )
+
+
+# --- Photos of a form that isn't saved yet --------------------------------------------------------
 
 
 # Under "uploads" so the proxy accepts a large body.
@@ -95,10 +219,28 @@ def undo_change(session: SessionDep, key: IdempotencyKey, request: UndoRequest) 
 def upload_print_photo(
     session: SessionDep, key: IdempotencyKey, photo: Annotated[UploadFile, File()]
 ) -> LoosePhotoView:
-    """For a form that isn't saved yet. Saving the form attaches it."""
-    _save_nothing(session, key, "printer.upload_photo")
+    """Saving the form attaches it."""
+    content_hash = sha256()
+
+    while chunk := photo.file.read(_HASH_CHUNK_BYTES):
+        content_hash.update(chunk)
+
+    return run_once(
+        session,
+        scope="printer.upload_photo",
+        key=key,
+        request={"sha256": content_hash.hexdigest()},
+        result_type=LoosePhotoView,
+        operation=lambda: LoosePhotoView(id=photos.keep_loose(session, photo.file)),
+    )
 
 
 @router.delete("/uploads/print-photos/{photo_id}", status_code=204)
 def discard_print_photo(session: SessionDep, key: IdempotencyKey, photo_id: UUID) -> None:
-    _save_nothing(session, key, "printer.discard_photo")
+    change_once(
+        session,
+        scope=f"printer.discard_photo:{photo_id}",
+        key=key,
+        request={},
+        operation=lambda: photos.discard_loose(session, photo_id),
+    )

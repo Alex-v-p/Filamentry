@@ -5,7 +5,6 @@ It makes two entries in the history, one of the spool and one of the print, whic
 the owner: both have the same request, and undoing one of them undoes the other.
 """
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -24,22 +23,20 @@ from filamentry.activity.contracts import (
 from filamentry.activity.sentences import amount, change
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.core.signals import Provenance
-from filamentry.printer import facts, filament_use, history, history_text
+from filamentry.printer import filament_use, history, history_text
 from filamentry.printer.answers import answer_changes
-from filamentry.printer.completion import (
-    Confirmation,
-    ContentResult,
-    confirm,
-    proposed_copies,
-)
+from filamentry.printer.completion import confirm, take_back
 from filamentry.printer.completion_history import Confirmed, ended_by
 from filamentry.printer.contents import contents_of
-from filamentry.printer.contracts import AttemptState, WeighedPrint
+from filamentry.printer.contracts import OwnerResult, WeighedPrint
 from filamentry.printer.history import About
 from filamentry.printer.history_format import joined
 from filamentry.printer.history_reservations import Reservations
 from filamentry.printer.history_subject import subject_of
 from filamentry.printer.models import Attempt
+from filamentry.printer.pieces import all_pieces, proposed_copies
+from filamentry.printer.results import outcome_of
+from filamentry.printer.saved_form import Confirmation, ContentResult, as_usage
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading, ReadingResult, UsageSuggestion
 from filamentry.spools.contracts import SETTLEMENT_NUMBER_FACT, UsageLine
@@ -84,10 +81,10 @@ def confirm_from_weighing(
     result = spools.record_reading(session, actor, spool_id, reading)
     used_g = _used_by(attempt, result.suggestion)
     before = _usage_before(attempt)
-    was_reported = attempt.reported_to_library
+    result_before = attempt.owner_result
     weighing = _entry_of_weighing(session, spool_id, result)
     confirmed = _use(session, actor, attempt, spool_id, used_g, request_key)
-    _record(session, actor, attempt, spool_id, used_g, confirmed, before, weighing, was_reported)
+    _record(session, actor, attempt, spool_id, used_g, confirmed, before, weighing, result_before)
 
     return _answer(attempt, result, used_g)
 
@@ -149,10 +146,9 @@ def _use(
 ) -> Confirmed:
     """As if the owner had filled in the form: the grams, and the usual answer for its parts."""
     form = Confirmation(
-        outcome=AttemptState(attempt.state),
         lines=_lines(session, attempt, spool_id, used_g),
         contents=tuple(
-            ContentResult(row.revision_id, *proposed_copies(attempt.state, row.copies))
+            ContentResult(row.revision_id, *proposed_copies(outcome_of(attempt), row.copies))
             for row in contents_of(session, attempt.id)
             # A part the owner already counted keeps that answer.
             if row.good is None and row.failed is None
@@ -168,7 +164,7 @@ def _lines(
 ) -> tuple[UsageLine, ...]:
     """This spool with its grams. The others stay open, so the print waits for them."""
     if attempt.usage_confirmed:
-        lines = _as_usage(attempt.usage_lines)
+        lines = as_usage(attempt.usage_lines)
     else:
         lines = tuple(
             UsageLine(one.spool_id, one.channel, None, Provenance.MANUAL)
@@ -181,22 +177,6 @@ def _lines(
     others = dict.fromkeys(line for line in lines if line.spool_id != spool_id)
 
     return (UsageLine(spool_id, channel, used_g, Provenance.MEASURED), *others)
-
-
-def _as_usage(stored: Sequence[dict[str, Any]]) -> tuple[UsageLine, ...]:
-    return tuple(
-        UsageLine(
-            spool_id=None if line["spool_id"] is None else UUID(line["spool_id"]),
-            channel=line["channel"],
-            grams=None if line["grams"] is None else Decimal(line["grams"]),
-            provenance=Provenance(line["provenance"]),
-            after_weigh_in_g=None
-            if line["after_weigh_in_g"] is None
-            else Decimal(line["after_weigh_in_g"]),
-            part_after_unknown=line.get("part_after_unknown", False),
-        )
-        for line in stored
-    )
 
 
 def _usage_before(attempt: Attempt) -> list[dict[str, Any]] | None:
@@ -216,7 +196,7 @@ def _record(
     confirmed: Confirmed,
     before: list[dict[str, Any]] | None,
     weighing: ActivityEntry,
-    was_reported: bool,
+    result_before: str | None,
 ) -> None:
     subject = subject_of(session, attempt)
     words = history_text.result_saved(
@@ -243,7 +223,7 @@ def _record(
             _WEIGHED_WITH: str(weighing.id),
             "spool_id": str(spool_id),
             "used_g": str(used_g),
-            "was_reported": was_reported,
+            "result_before": result_before,
         },
         undo=history.while_unchanged(
             usage, history.outcome(attempt.id), history.pieces(attempt.id)
@@ -310,41 +290,36 @@ def undo_with_print(
 
 
 def _take_back(session: Session, actor: Actor, attempt: Attempt, pair: _Pair) -> None:
+    """The print gets the answers that it had before the weighing."""
     # It can be undone, put back and undone again, so the entry alone doesn't tell them apart.
     key = f"undo:{pair.print_step}:{attempt.settlement_number}"
-    before = pair.saved.changes["used"]["from"]
-    contents = pair.saved.changes.get("contents")
+    used_before = pair.saved.changes["used"]["from"]
+    result_before = pair.saved.facts["result_before"]
+    take_back(session, actor, attempt, key, VoidReason.UNDONE)
 
-    if contents is not None:
-        _restore_answers(session, attempt, contents["from"])
-
-    if before is not None:
-        lines = _as_usage(before)
-        form = Confirmation(lines=lines, corrects=attempt.settlement_number)
+    if result_before is not None:
+        form = Confirmation(
+            result=OwnerResult(result_before),
+            lines=None if used_before is None else as_usage(used_before),
+            contents=_contents_before(session, attempt, pair),
+        )
         confirm(session, actor, attempt, form, key, record_event=False)
 
-        return
-
-    spools.void_usage(session, attempt.id, key, because=VoidReason.UNDONE)
-    attempt.usage_confirmed = False
-    attempt.settlement_complete = False
-    attempt.settlement_number = None
-    attempt.usage_lines = []
     filament_use.report(session, attempt)
 
-    if pair.saved.facts["was_reported"]:
-        facts.report(session, attempt)
-    else:
-        facts.take_back(session, attempt)
 
+def _contents_before(session: Session, attempt: Attempt, pair: _Pair) -> tuple[ContentResult, ...]:
+    """The pieces that were counted then. The entry only has them when it changed them."""
+    changed = pair.saved.changes.get("contents")
 
-def _restore_answers(session: Session, attempt: Attempt, answers: dict[str, Any]) -> None:
-    for row in contents_of(session, attempt.id):
-        answer = answers.get(str(row.revision_id))
+    if changed is None:
+        return all_pieces(session, attempt, OwnerResult(pair.saved.facts["result_before"]))
 
-        if answer is not None:
-            row.good = answer["good"]
-            row.failed = answer["failed"]
+    return tuple(
+        ContentResult(UUID(revision_id), one["good"], one["failed"])
+        for revision_id, one in changed["from"].items()
+        if one["good"] is not None or one["failed"] is not None
+    )
 
 
 def _record_undo(session: Session, actor: Actor, attempt: Attempt, pair: _Pair) -> None:

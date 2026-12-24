@@ -18,7 +18,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import DomainError
-from filamentry.core.quantities import format_decimal
 from filamentry.core.signals import SignalState
 from filamentry.printer import same_print
 from filamentry.printer.contracts import (
@@ -28,12 +27,15 @@ from filamentry.printer.contracts import (
 )
 from filamentry.printer.models import Attempt, Job, Printer
 from filamentry.printer.print_filaments import uses_of
+from filamentry.printer.results import outcome_of
+from filamentry.printer.saved_form import as_stored
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import (
     AttemptTimes,
     SettledLine,
     SettledUsageLine,
     SlotKind,
+    UsageLine,
 )
 from filamentry.spools.print_contracts import PrintReport
 
@@ -58,7 +60,8 @@ def report(session: Session, attempt: Attempt) -> bool:
 
     session.flush()
     is_running = attempt.state == AttemptState.RUNNING
-    is_removed = attempt.merged_into_id is not None
+    is_removed = attempt.merged_into_id is not None or attempt.removed_at is not None
+    outcome = outcome_of(attempt)
     job = session.get(Job, attempt.observed_job_id) if attempt.observed_job_id else None
 
     return spools.report_print(
@@ -72,12 +75,18 @@ def report(session: Session, attempt: Attempt) -> bool:
             times=times_of(attempt),
             has_ended=not is_running,
             running_seen_at=job.last_seen_at if is_running and job else attempt.ended_after,
-            result=attempt.state if attempt.state in _RESULTS else None,
+            result=outcome if outcome in _RESULTS else None,
             uses=() if is_removed else uses_of(session, attempt, job),
             removed=is_removed,
-            same_print_open=not is_removed and bool(same_print.merge_candidates(session, attempt)),
+            same_print_open=not is_removed and _is_never_confirmed_by_a_weighing(session, attempt),
         ),
     )
+
+
+def _is_never_confirmed_by_a_weighing(session: Session, attempt: Attempt) -> bool:
+    """While a question is open, and while a saved result waits in the form: only saving that form
+    counts, never "Save the 44 g with that print?"."""
+    return attempt.waiting_because is not None or bool(same_print.open_questions(session, attempt))
 
 
 def times_of(attempt: Attempt) -> AttemptTimes:
@@ -157,6 +166,7 @@ def _open_print_ids(session: Session) -> Sequence[UUID]:
         select(Attempt.id)
         .where(
             Attempt.merged_into_id.is_(None),
+            Attempt.removed_at.is_(None),
             Attempt.origin != AttemptOrigin.IMPORTED,
             or_(
                 Attempt.state == AttemptState.RUNNING,
@@ -228,6 +238,7 @@ def read_open_usage(
         .where(
             Attempt.usage_confirmed.is_(True),
             Attempt.merged_into_id.is_(None),
+            Attempt.removed_at.is_(None),
             Attempt.origin != AttemptOrigin.IMPORTED,
             or_(*conditions),
         )
@@ -241,18 +252,20 @@ def read_open_usage(
         read_usage_again(session, attempt)
 
 
-def stored_line(line: SettledLine | SettledUsageLine) -> dict[str, Any]:
+def stored_line(line: SettledLine | SettledUsageLine | UsageLine) -> dict[str, Any]:
     """A line of the ledger as the print keeps it. Always from the ledger, never from a form."""
-    return {
-        "spool_id": str(line.spool_id) if line.spool_id else None,
-        "channel": line.channel,
-        "grams": None if line.grams is None else format_decimal(line.grams),
-        "provenance": line.provenance,
-        "after_weigh_in_g": None
-        if line.after_weigh_in_g is None
-        else format_decimal(line.after_weigh_in_g),
-        "part_after_unknown": line.part_after_unknown,
-    }
+    return as_stored(
+        [
+            UsageLine(
+                line.spool_id,
+                line.channel,
+                line.grams,
+                line.provenance,
+                line.after_weigh_in_g,
+                line.part_after_unknown,
+            )
+        ]
+    )[0]
 
 
 # --- Slots that the printer no longer has ---------------------------------------------------------

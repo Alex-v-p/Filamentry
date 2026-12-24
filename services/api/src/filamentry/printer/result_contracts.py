@@ -94,7 +94,10 @@ class FormLine(BaseModel):
     in_slot_until: UtcInstant | None = None
     # On the spool when the print started, or when this spool joined it.
     before_g: SignedGrams | None = None
+    # Filled in when the form opens.
     suggested_g: Grams | None = None
+    # The current estimate, for when the owner changes the result to Good.
+    estimate_g: Grams | None = None
     origin: GramsOrigin | None = None
     # The estimate comes from a file without its shape.
     shape_not_checked: bool = False

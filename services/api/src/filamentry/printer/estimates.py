@@ -1,177 +1,131 @@
-"""Usage suggested from the plate's estimate, and accepting it for many prints at once."""
+"""Accepting the estimates of many prints at once."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
-from decimal import Decimal
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
 from filamentry.core.errors import DomainError
-from filamentry.core.signals import Provenance
-from filamentry.printer import facts, history
-from filamentry.printer.completion import (
-    Confirmation,
-    ContentResult,
-    confirm,
-    proposed_copies,
-    to_confirm,
-)
-from filamentry.printer.contents import contents_of, known_plate, used_channels
-from filamentry.printer.contracts import AttemptState
+from filamentry.printer import facts, filament_use, history
+from filamentry.printer.completion import confirm, to_confirm
+from filamentry.printer.completion_history import Confirmed
 from filamentry.printer.estimates_history import AcceptedEstimate, record_accepted
+from filamentry.printer.form_facts import basis_of
+from filamentry.printer.form_lines import draft_lines
 from filamentry.printer.history_reservations import ReservedFilament
 from filamentry.printer.models import Attempt
-from filamentry.spools import service as spools
-from filamentry.spools.contracts import SlotKind, UsageLine
+from filamentry.printer.to_confirm import (
+    StillThere,
+    accepted_form,
+    oldest_end_first,
+    why_it_needs_a_number,
+)
+from filamentry.printer.undo_steps import Act, UndoKind, keep_step, snapshot
 
 
 @dataclass(frozen=True)
-class SuggestedLine:
-    """``suggested_g`` is filled only for a finished print; a failed one used an unknown part."""
+class Wish:
+    """One print of the list, as the owner saw it."""
 
-    channel: int
-    spool_id: UUID | None
-    estimate_g: Decimal | None
-    suggested_g: Decimal | None
-    provenance: Provenance | None
-    # The plate changed since it was sliced: the grams may no longer be right.
-    estimate_stale: bool
+    attempt_id: UUID
+    version: int
+    basis: str
 
 
-def suggestion(session: Session, attempt: Attempt) -> list[SuggestedLine]:
-    """One line per filament the plate uses, with the spool that was in that slot at the time."""
-    plate = known_plate(session, attempt.plate_id)
-
-    if plate is None:
-        return []
-
-    loaded: dict[int, UUID | None] = {}
-    at = attempt.started_at or attempt.ended_by
-
-    if attempt.printer_id is not None and at is not None:
-        loaded = {
-            slot.channel: slot.spool_id
-            for slot in spools.slots_at(session, attempt.printer_id, at)
-            if slot.slot_kind is SlotKind.FEEDER and slot.channel is not None
-        }
-
-    succeeded = attempt.state == AttemptState.SUCCEEDED
-
-    return [
-        SuggestedLine(
-            channel=requirement.channel,
-            spool_id=loaded.get(requirement.channel),
-            estimate_g=requirement.grams,
-            suggested_g=requirement.grams if succeeded else None,
-            provenance=plate.estimate_provenance,
-            estimate_stale=plate.estimate_stale,
-        )
-        for requirement in used_channels(plate)
-    ]
-
-
-def _accepted_form(session: Session, attempt: Attempt) -> Confirmation | str:
-    """The estimate as the owner's answer, or the reason why the owner has to answer."""
-    if attempt.state != AttemptState.SUCCEEDED:
-        return "needs_your_input"
-
-    lines = []
-    suggested = suggestion(session, attempt)
-
-    for line in suggested:
-        # Grams of unknown origin are never settled: the app would have to invent one.
-        if line.spool_id is None or line.suggested_g is None or line.provenance is None:
-            return "estimate_incomplete"
-
-        lines.append(
-            UsageLine(
-                spool_id=line.spool_id,
-                channel=line.channel,
-                grams=line.suggested_g,
-                provenance=line.provenance,
-            )
-        )
-
-    if not lines:
-        return "estimate_incomplete"
-
-    if any(line.estimate_stale for line in suggested):
-        return "estimate_outdated"
-
-    return Confirmation(
-        lines=tuple(lines),
-        contents=tuple(
-            ContentResult(row.revision_id, *proposed_copies(attempt.state, row.copies))
-            for row in contents_of(session, attempt.id)
-            # A part the owner already counted keeps that answer.
-            if row.good is None and row.failed is None
-        ),
-    )
-
-
-def _end_order(attempt: Attempt) -> tuple[bool, datetime, UUID]:
-    """In the order the prints ended; those without a known end come last."""
-    return attempt.ended_by is None, attempt.ended_by or attempt.created_at, attempt.id
+@dataclass(frozen=True)
+class Accepted:
+    accepted: list[UUID]
+    # With the reason why the print still needs a number, or "changed_elsewhere".
+    skipped: list[tuple[UUID, str]]
+    undo_id: UUID | None = None
 
 
 def accept_estimates(
-    session: Session, actor: Actor, request_key: str
-) -> tuple[list[UUID], list[tuple[UUID, str]]]:
-    """Confirms every finished print whose estimate is complete. Others stay on the list.
+    session: Session, actor: Actor, wishes: Sequence[Wish], request_key: str
+) -> Accepted:
+    """Confirms exactly the estimates that the owner saw, each print on its own.
 
-    This is one act of the owner, so all prints that were saved share one entry.
+    One that changed since, or that needs an answer now, stays on the list with its reason. This is
+    one act of the owner, so all prints that were saved share one entry and one undo.
     """
-    accepted: list[AcceptedEstimate] = []
-    skipped: list[tuple[UUID, str]] = []
-    forms: list[tuple[Attempt, Confirmation]] = []
+    seen = {wish.attempt_id: wish for wish in wishes}
     # Prints, then spools, then models, each in ID order: see ``completion.confirm``.
-    waiting = session.scalars(
-        to_confirm()
-        .where(Attempt.usage_confirmed.is_(False))
+    attempts = session.scalars(
+        select(Attempt)
+        .where(Attempt.id.in_(seen))
         .order_by(Attempt.id)
         .with_for_update()
+        .execution_options(populate_existing=True)
     ).all()
+    filament_use.lock_spools(session, *(attempt.planned_run_id for attempt in attempts))
+    facts.lock_models(session, attempts)
 
-    for attempt in sorted(waiting, key=_end_order):
-        form = _accepted_form(session, attempt)
+    waiting = set(session.scalars(to_confirm().with_only_columns(Attempt.id)))
+    skipped = [(attempt_id, "not_found") for attempt_id in seen.keys() - {a.id for a in attempts}]
+    accepted: list[AcceptedEstimate] = []
+    act = Act(UndoKind.ACCEPTED)
 
-        if isinstance(form, str):
-            skipped.append((attempt.id, form))
-        else:
-            forms.append((attempt, form))
-
-    spools.lock_for_settlements(
-        session,
-        [attempt.planned_run_id for attempt, _ in forms if attempt.planned_run_id is not None],
-        [
-            line.spool_id
-            for _, form in forms
-            for line in form.lines or ()
-            if line.spool_id is not None
-        ],
-    )
-    facts.lock_models(session, [attempt for attempt, _ in forms])
-
-    for attempt, form in forms:
+    for attempt in sorted(attempts, key=oldest_end_first):
+        before = snapshot(session, attempt)
         reserved = history.reserved_for(session, attempt.planned_run_id)
+        outcome = _accept(
+            session, actor, attempt, seen[attempt.id], request_key, is_waiting=attempt.id in waiting
+        )
 
-        try:
-            # One print that needs the owner's answer must not undo the others.
-            with session.begin_nested():
-                confirmed = confirm(session, actor, attempt, form, request_key, record_event=False)
-        except DomainError as error:
-            skipped.append((attempt.id, error.code))
+        if isinstance(outcome, str):
+            skipped.append((attempt.id, outcome))
             continue
 
         unused = _no_longer_reserved(session, attempt, reserved)
-        accepted.append(AcceptedEstimate(attempt, confirmed, unused))
+        accepted.append(AcceptedEstimate(attempt, outcome, unused))
+        act.before.append(before)
 
-    record_accepted(session, actor, accepted)
+    if accepted:
+        act.event_id = record_accepted(session, actor, accepted)
+        keep_step(session, act, [one.attempt for one in accepted])
 
-    return [one.attempt.id for one in accepted], skipped
+    return Accepted([one.attempt.id for one in accepted], skipped, act.undo_id)
+
+
+def _accept(
+    session: Session,
+    actor: Actor,
+    attempt: Attempt,
+    wish: Wish,
+    request_key: str,
+    *,
+    is_waiting: bool,
+) -> Confirmed | str:
+    """The reason when it isn't saved. Every condition is judged again, as it is now."""
+    if not is_waiting:
+        return "already_confirmed"
+
+    lines = draft_lines(session, attempt)
+    # What the prints before it took is off the spools by now.
+    reason = why_it_needs_a_number(session, attempt, lines, StillThere(session))
+
+    if reason is not None:
+        return reason
+
+    if attempt.version != wish.version or basis_of(session, attempt) != wish.basis:
+        return "changed_elsewhere"
+
+    try:
+        # One print that is refused must not undo the others.
+        with session.begin_nested():
+            return confirm(
+                session,
+                actor,
+                attempt,
+                accepted_form(session, attempt, lines),
+                request_key,
+                record_event=False,
+            )
+    except DomainError as error:
+        return error.code
 
 
 def _no_longer_reserved(

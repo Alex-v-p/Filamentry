@@ -13,9 +13,11 @@ from filamentry.core.errors import InvalidInputError, NotFoundError
 from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.library import service as library
-from filamentry.printer import attempts, completion, estimates, matching, merging, views
+from filamentry.printer import attempts, estimates, form_facts, matching, merging, print_acts, views
 from filamentry.printer.contracts import AttemptState
+from filamentry.printer.requests import confirmation_of, new_attempt_of
 from filamentry.printer.schemas import (
+    AcceptEstimatesRequest,
     AcceptEstimatesResult,
     AttemptReference,
     AttemptView,
@@ -28,24 +30,18 @@ from filamentry.printer.schemas import (
     SkippedAttempt,
     VersionRequest,
 )
-from filamentry.spools.contracts import UsageLine
 
 router = APIRouter()
 
 _HASH_CHUNK_BYTES = 1024 * 1024
 
-_LOGGED_STATES = {
-    None: AttemptState.SUCCEEDED,
-    "started": AttemptState.RUNNING,
-    "finished": AttemptState.SUCCEEDED,
-    "failed": AttemptState.FAILED,
-}
 
-
-def _view(session: SessionDep, attempt_id: UUID) -> AttemptView:
+def view_of(session: SessionDep, attempt_id: UUID, undo_id: UUID | None = None) -> AttemptView:
     session.flush()
+    attempt = attempts.get_attempt(session, attempts.present_id(session, attempt_id))
+    [view] = views.attempt_views(session, [attempt])
 
-    return views.attempt_views(session, [attempts.get_attempt(session, attempt_id)])[0]
+    return view.model_copy(update={"undo_id": undo_id})
 
 
 @router.get("/attempts", response_model=Page[AttemptView])
@@ -62,35 +58,28 @@ def list_attempts(
     return Page(items=views.attempt_views(session, rows), total=total, limit=limit, offset=offset)
 
 
-@router.get("/attempts/to-confirm", response_model=Page[AttemptView])
-def list_attempts_to_confirm(
-    session: SessionDep, limit: Limit = 50, offset: Offset = 0
-) -> Page[AttemptView]:
-    rows, total = attempts.page(session, completion.to_confirm(), limit=limit, offset=offset)
-
-    return Page(items=views.attempt_views(session, rows), total=total, limit=limit, offset=offset)
-
-
 @router.post("/attempts/accept-estimates", response_model=AcceptEstimatesResult)
 def accept_estimates(
-    session: SessionDep, actor: OwnerDep, key: IdempotencyKey
+    session: SessionDep, actor: OwnerDep, key: IdempotencyKey, request: AcceptEstimatesRequest
 ) -> AcceptEstimatesResult:
     def operation() -> AcceptEstimatesResult:
-        accepted, skipped = estimates.accept_estimates(session, actor, key)
+        wishes = [estimates.Wish(one.attempt_id, one.version, one.basis) for one in request.prints]
+        done = estimates.accept_estimates(session, actor, wishes, key)
 
         return AcceptEstimatesResult(
-            accepted=accepted,
+            accepted=done.accepted,
             skipped=[
                 SkippedAttempt(attempt_id=attempt_id, reason=reason)
-                for attempt_id, reason in skipped
+                for attempt_id, reason in done.skipped
             ],
+            undo_id=done.undo_id,
         )
 
     return run_once(
         session,
         scope="printer.accept_estimates",
         key=key,
-        request={},
+        request=request,
         result_type=AcceptEstimatesResult,
         operation=operation,
     )
@@ -101,22 +90,9 @@ def log_attempt(
     session: SessionDep, actor: OwnerDep, key: IdempotencyKey, request: LogAttemptRequest
 ) -> AttemptView:
     def operation() -> AttemptReference:
-        new = attempts.NewAttempt(
-            state=_LOGGED_STATES[request.status],
-            **request.model_dump(
-                exclude={
-                    "status",
-                    "result",
-                    "lines",
-                    "contents",
-                    "photo",
-                    "revision_id",
-                    "copies",
-                }
-            ),
-        )
+        logged = attempts.log(session, actor, new_attempt_of(session, request), key)
 
-        return AttemptReference(id=attempts.log(session, actor, new).id)
+        return AttemptReference(id=logged.attempt.id, undo_id=logged.undo_id)
 
     reference = run_once(
         session,
@@ -127,12 +103,12 @@ def log_attempt(
         operation=operation,
     )
 
-    return _view(session, reference.id)
+    return view_of(session, reference.id, reference.undo_id)
 
 
 @router.get("/attempts/{attempt_id}", response_model=AttemptView)
 def get_attempt(session: SessionDep, attempt_id: UUID) -> AttemptView:
-    return _view(session, attempt_id)
+    return view_of(session, attempt_id)
 
 
 @router.get("/attempts/{attempt_id}/candidates", response_model=list[MatchCandidateView])
@@ -164,25 +140,29 @@ def match_attempt(
     if (request.plate_id is None) != request.not_in_library:
         raise InvalidInputError("Choose a plate, or say that it is not in the library.")
 
-    def match() -> None:
-        matching.apply_match(
+    def match() -> AttemptReference:
+        done = print_acts.link(
             session,
             actor,
-            attempts.for_edit(session, attempt_id, request.version),
+            attempt_id,
+            request.version,
             plate_id=request.plate_id,
-            method=matching.NOT_IN_LIBRARY if request.not_in_library else matching.BY_OWNER,
             planned_run_id=request.planned_run_id,
         )
+        print_acts.note_kept_values(session, actor, attempt_id, request.not_used)
 
-    change_once(
+        return AttemptReference(id=attempt_id, undo_id=done.undo_id)
+
+    reference = run_once(
         session,
         scope=f"printer.match:{attempt_id}",
         key=key,
         request=request,
+        result_type=AttemptReference,
         operation=match,
     )
 
-    return _view(session, attempt_id)
+    return view_of(session, attempt_id, reference.undo_id)
 
 
 @router.post("/attempts/{attempt_id}/match/undo", response_model=AttemptView)
@@ -193,19 +173,21 @@ def undo_match(
     attempt_id: UUID,
     request: VersionRequest,
 ) -> AttemptView:
-    def undo() -> None:
-        attempt = attempts.for_edit(session, attempt_id, request.version)
-        matching.undo_match(session, actor, attempt)
+    def unlink() -> AttemptReference:
+        done = print_acts.unlink(session, actor, attempt_id, request.version)
 
-    change_once(
+        return AttemptReference(id=attempt_id, undo_id=done.undo_id)
+
+    reference = run_once(
         session,
         scope=f"printer.undo_match:{attempt_id}",
         key=key,
         request=request,
-        operation=undo,
+        result_type=AttemptReference,
+        operation=unlink,
     )
 
-    return _view(session, attempt_id)
+    return view_of(session, attempt_id, reference.undo_id)
 
 
 @router.put("/attempts/{attempt_id}/contents", response_model=AttemptView)
@@ -230,6 +212,7 @@ def edit_attempt_contents(
             copies,
             is_everything=request.is_everything,
         )
+        print_acts.note_kept_values(session, actor, attempt_id, request.not_used)
 
     change_once(
         session,
@@ -239,7 +222,7 @@ def edit_attempt_contents(
         operation=edit,
     )
 
-    return _view(session, attempt_id)
+    return view_of(session, attempt_id)
 
 
 @router.post("/attempts/{attempt_id}/confirm", response_model=AttemptView)
@@ -251,24 +234,17 @@ def confirm_attempt(
     request: ConfirmRequest,
 ) -> AttemptView:
     def operation() -> AttemptReference:
+        # Judged with the version and under the lock: an old form is refused with the new facts.
         attempt = attempts.for_edit(session, attempt_id, request.version)
-        form = completion.Confirmation(
-            outcome=None if request.outcome is None else AttemptState(request.outcome),
-            lines=None
-            if request.lines is None
-            else tuple(UsageLine(**line.model_dump()) for line in request.lines),
-            contents=tuple(
-                completion.ContentResult(**item.model_dump()) for item in request.contents
-            ),
-            notes=request.notes,
-            elapsed_s=request.elapsed_s,
-            corrects=request.corrects,
+        form_facts.check_basis(session, attempt, request.basis)
+        done = print_acts.save_result(
+            session, actor, attempt_id, request.version, confirmation_of(session, request), key
         )
-        completion.confirm(session, actor, attempt, form, key)
+        print_acts.note_kept_values(session, actor, attempt_id, request.not_used)
 
-        return AttemptReference(id=attempt.id)
+        return AttemptReference(id=attempt_id, undo_id=done.undo_id)
 
-    run_once(
+    reference = run_once(
         session,
         scope=f"printer.confirm:{attempt_id}",
         key=key,
@@ -277,7 +253,7 @@ def confirm_attempt(
         operation=operation,
     )
 
-    return _view(session, attempt_id)
+    return view_of(session, attempt_id, reference.undo_id)
 
 
 @router.post("/attempts/{attempt_id}/merge", response_model=AttemptView)
@@ -289,11 +265,18 @@ def merge_attempts(
     request: MergeRequest,
 ) -> AttemptView:
     def merge() -> AttemptReference:
-        survivor = merging.merge(
-            session, actor, attempt_id, request.other_attempt_id, request.version
+        done = merging.merge(
+            session,
+            actor,
+            attempt_id,
+            request.other_attempt_id,
+            request.version,
+            other_version=request.other_version,
+            keep_result=request.keep_result,
+            request_key=key,
         )
 
-        return AttemptReference(id=survivor.id)
+        return AttemptReference(id=done.attempt.id, undo_id=done.undo_id)
 
     reference = run_once(
         session,
@@ -304,7 +287,7 @@ def merge_attempts(
         operation=merge,
     )
 
-    return _view(session, reference.id)
+    return view_of(session, reference.id, reference.undo_id)
 
 
 # Under "uploads" so the proxy accepts a large body.
@@ -329,15 +312,15 @@ def add_attempt_photo(
         scope=f"printer.photo:{attempt_id}",
         key=key,
         request={"version": version, "sha256": content_hash.hexdigest()},
-        operation=lambda: attempts.attach_photo(session, actor, attempt_id, version, photo.file),
+        operation=lambda: attempts.add_photo(session, actor, attempt_id, version, photo.file),
     )
 
-    return _view(session, attempt_id)
+    return view_of(session, attempt_id)
 
 
 @router.get("/attempts/{attempt_id}/photo", response_class=FileResponse)
 def get_attempt_photo(session: SessionDep, attempt_id: UUID) -> FileResponse:
-    attempt = attempts.get_attempt(session, attempt_id)
+    attempt = attempts.get_attempt(session, attempts.present_id(session, attempt_id))
 
     if attempt.photo_file_id is None:
         raise NotFoundError("This print has no photo.")
