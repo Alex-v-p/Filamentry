@@ -22,7 +22,7 @@ def cookie_without_secure(monkeypatch: pytest.MonkeyPatch) -> None:
         ("http://127.0.0.1:4600", False),
         ("http://[::1]:4600", False),
         ("http://filamentry.localhost", False),
-        ("http://192.168.1.10:4600", True),
+        ("http://192.0.2.10:4600", True),
         ("http://filamentry.example", True),
     ],
 )

@@ -22,7 +22,7 @@ Factory = sessionmaker[Session]
 
 PASSWORD = "synthetic-password"
 ADDRESS = "10.0.0.1"
-OTHER_ADDRESS = "10.0.0.2"
+OTHER_ADDRESS = "192.0.2.2"
 
 
 @pytest.fixture
