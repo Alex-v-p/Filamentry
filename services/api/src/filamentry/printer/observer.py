@@ -1,6 +1,7 @@
 """The worker's observation loop. It only ever asks; nothing here sends a printer anything."""
 
 import logging
+from dataclasses import dataclass
 from uuid import UUID
 
 import httpx
@@ -12,13 +13,27 @@ from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.ids import new_id
 from filamentry.core.settings import get_settings
-from filamentry.printer import ingest, registry, signals
+from filamentry.printer import alerting, ingest, registry, signals, tracking
 from filamentry.printer.bounded_http import AnswerTooLarge
 from filamentry.printer.config import get_printer_settings
-from filamentry.printer.contracts import PrinterObserver, ProviderDataError
+from filamentry.printer.contracts import PrinterObserver, PrinterStatus, ProviderDataError
 from filamentry.printer.models import Printer
 
 logger = logging.getLogger(__name__)
+
+_ENDED = (PrinterStatus.FINISHED, PrinterStatus.FAILED, PrinterStatus.CANCELLED)
+
+# How often storing the end of a print is tried. A look that can never be stored must not stop
+# the watching for good.
+_END_STORE_TRIES = 5
+
+
+@dataclass(frozen=True)
+class _UnstoredEnd:
+    """A look with the end of a print that could not be stored. The printer may not repeat it."""
+
+    look: ingest.Look
+    failures: int
 
 
 def sync_printers(session: Session, specs: list[registry.PrinterSpec]) -> None:
@@ -58,9 +73,18 @@ def sync_printers(session: Session, specs: list[registry.PrinterSpec]) -> None:
         )
 
     keys = [spec.key for spec in specs]
+    removed = select(Printer).where(Printer.key.not_in(keys), Printer.configured)
 
-    for printer in session.scalars(select(Printer).where(Printer.key.not_in(keys))):
-        printer.configured = False
+    for printer in session.scalars(removed.with_for_update()):
+        _stop_watching(session, printer)
+
+
+def _stop_watching(session: Session, printer: Printer) -> None:
+    """A printer that left the settings: nobody will see how its outage or its print ends."""
+    printer.configured = False
+    at = signals.printer_now(printer)
+    alerting.close_outages(session, printer, at)
+    tracking.end_unwatched(session, printer, at)
 
 
 def _safe_message(error: Exception) -> str:
@@ -136,6 +160,10 @@ def _look(connection: PrinterObserver, *, telemetry: bool, camera: bool) -> inge
     )
 
 
+def _says_a_print_ended(look: ingest.Look) -> bool:
+    return look.observation is not None and look.observation.status.value in _ENDED
+
+
 def _record_failure(factory: sessionmaker[Session], printer_id: UUID) -> None:
     """In its own transaction: the one that failed was rolled back."""
     message = "Storing what the printer reported failed."
@@ -152,6 +180,7 @@ class Observation:
 
     def __init__(self) -> None:
         self._connections: dict[str, PrinterObserver] = {}
+        self._unstored_ends: dict[str, _UnstoredEnd] = {}
 
     def run(self, factory: sessionmaker[Session]) -> None:
         specs = registry.configured_printers(get_settings(), get_printer_settings())
@@ -159,8 +188,13 @@ class Observation:
         with unit_of_work(factory) as session:
             sync_printers(session, specs)
 
-        for key in set(self._connections) - {spec.key for spec in specs}:
+        keys = {spec.key for spec in specs}
+
+        for key in set(self._connections) - keys:
             self._disconnect(key)
+
+        for key in set(self._unstored_ends) - keys:
+            del self._unstored_ends[key]
 
         for spec in specs:
             # One printer's trouble must not stop the others from being watched.
@@ -226,16 +260,24 @@ class Observation:
             state = dict(printer.provider_state)
             failures = printer.consecutive_failures
 
+        unstored = self._unstored_ends.pop(spec.key, None)
+
         if paused:
             # Frees the printer's connection slot for the slicer.
             self._disconnect(spec.key)
             return
 
-        if not telemetry and not camera:
+        if unstored is None and not telemetry and not camera:
             return
 
+        look = None
+
         try:
-            look = self._ask(spec, state, telemetry=telemetry, camera=camera)
+            # A known end is stored before the printer is asked anything new.
+            if unstored is not None:
+                look = unstored.look
+            else:
+                look = self._ask(spec, state, telemetry=telemetry, camera=camera)
 
             with unit_of_work(factory) as session:
                 locked = session.get_one(Printer, printer_id, with_for_update=True)
@@ -245,6 +287,10 @@ class Observation:
         except Exception:
             # The stored position did not move: reconnect from it next round.
             self._disconnect(spec.key)
+
+            if look is not None and _says_a_print_ended(look):
+                self._keep_for_later(spec.key, look, unstored)
+
             _record_failure(factory, printer_id)
             raise
 
@@ -256,3 +302,11 @@ class Observation:
 
         if look.error is not None and not failures:
             logger.warning("Printer %s: %s", spec.key, look.error)
+
+    def _keep_for_later(self, key: str, look: ingest.Look, before: _UnstoredEnd | None) -> None:
+        failures = 1 if before is None else before.failures + 1
+
+        if failures < _END_STORE_TRIES:
+            self._unstored_ends[key] = _UnstoredEnd(look, failures)
+        else:
+            logger.error("Printer %s: the end of a print could not be stored", key)

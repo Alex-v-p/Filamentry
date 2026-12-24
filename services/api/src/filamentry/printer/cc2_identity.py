@@ -5,6 +5,9 @@ print until something certain says otherwise: the printer was idle or done, its 
 another name was seen. Then, or when no print is known yet, the app waits for a name before it
 says anything about a print: a guess would cut one print in two, or join two different ones.
 
+A print that no status named, and that was out of sight for a while, never gets an end that does
+have a name: nothing says that it is the same print.
+
 Names are compared within one connection only. What proves that the last reported print is over is
 also remembered over a lost connection, a failed look and a restart of the app. Only when the app
 cannot store a look is such a proof lost with it. Each proof starts a new print number, so the rest
@@ -96,6 +99,11 @@ class PrintIdentity:
         self._print_number = whole_number(state.get("print_number")) or 0
         # Its first statuses did not say which print it was.
         self._start_unseen = state.get("print_start_unseen") == 1
+        # Whether a status saw it running, and whether one named it.
+        self._was_seen_running = False
+        self._has_name = state.get("print_has_name") == 1
+        # It was out of sight while no status had named it.
+        self._was_lost_unnamed = state.get("print_lost_unnamed") == 1
 
     def resume_state(self) -> dict[str, str | int]:
         """Without the name: after a gap, only the printer can say which print it is."""
@@ -104,6 +112,9 @@ class PrintIdentity:
             "print_has_ended": int(self._has_ended),
             "print_number": self._print_number,
             "print_start_unseen": int(self._start_unseen),
+            "print_has_name": int(self._has_name),
+            # A restart is a gap too.
+            "print_lost_unnamed": int(self._is_lost_unnamed_after_a_gap()),
         }
 
         if self._progress is not None:
@@ -113,8 +124,14 @@ class PrintIdentity:
 
     def note_gap(self) -> None:
         """The connection was lost. Another print may run by now, but nothing proves it yet."""
+        self._was_lost_unnamed = self._is_lost_unnamed_after_a_gap()
         self._known = None
         self._nameless_since = None
+
+    def _is_lost_unnamed_after_a_gap(self) -> bool:
+        is_unnamed = self._was_seen_running and not self._has_name and not self._has_ended
+
+        return self._was_lost_unnamed or is_unnamed
 
     def identified(self, snapshot: Snapshot) -> IdentifiedSnapshot:
         identity = self._identify(snapshot)
@@ -163,6 +180,7 @@ class PrintIdentity:
         if self._has_ended or self._progress_fell(snapshot) or self._is_named_differently(seen):
             self._start_another()
 
+        self._was_seen_running = True
         progress = print_progress(snapshot.fields)
 
         if progress is not None:
@@ -174,6 +192,8 @@ class PrintIdentity:
             self._known = ObservedJob(external_id=job.external_id, label=job.label)
             self._is_another = False
             self._nameless_since = None
+            self._has_name = True
+            self._was_lost_unnamed = False
 
             return Identity(job=job)
 
@@ -200,6 +220,9 @@ class PrintIdentity:
         self._progress = None
         self._print_number += 1
         self._start_unseen = False
+        self._was_seen_running = False
+        self._has_name = False
+        self._was_lost_unnamed = False
 
     # The end
 
@@ -208,6 +231,11 @@ class PrintIdentity:
 
         if self._known is not None:
             return Identity(job=self._completed(seen) if self._says_which(seen) else self._known)
+
+        # The name may be that of a print that started while nobody looked.
+        if self._was_lost_unnamed and (seen.external_id or seen.label):
+            self._start_another()
+            self._has_ended = True
 
         # An ID names one print, whatever happened before.
         if seen.external_id is not None:
