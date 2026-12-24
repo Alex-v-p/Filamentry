@@ -170,3 +170,33 @@ def test_names_have_a_longest_length_and_blanks_do_not_count(client: TestClient)
     assert client.post(tags, json={"tag": "  "}).status_code == 422
     assert client.post(f"{BASE}/collections", json={"name": "x" * 60}).status_code == 201
     assert client.post(f"{BASE}/collections", json={"name": "y" * 61}).status_code == 422
+
+
+def test_the_changes_for_one_model_are_saved_together_or_not_at_all(session: Session) -> None:
+    [full, comb] = add(session, "Full", "Comb")
+    tags = [f"tag {number}" for number in range(50)]
+    library.bulk_tags(session, OWNER, [full], tags, [])
+
+    # One off and two on would be 51, so the one that could be taken off stays too.
+    result = library.bulk_tags(session, OWNER, [full, comb], ["desk", "cable"], ["tag 1"])
+
+    assert [(one.model_id, one.changed) for one in result.items] == [(full, False), (comb, True)]
+    assert {tag.tag for tag in model_detail(session, full).tags} == set(tags)
+
+
+def test_a_change_that_adds_and_removes_says_what_was_changed(session: Session) -> None:
+    models = add(session, "Comb", "Clip")
+    garden = library.create_collection(session, OWNER, "Garden").id
+    shed = library.create_collection(session, OWNER, "Shed").id
+    library.bulk_collections(session, OWNER, models, [shed], [])
+    library.bulk_tags(session, OWNER, models, ["old"], [])
+
+    tagged = library.bulk_tags(session, OWNER, models, ["new"], ["old"])
+    collected = library.bulk_collections(session, OWNER, models, [garden], [shed])
+
+    assert tagged.event_id is not None and collected.event_id is not None
+    sentences = [
+        written_out(activity.get_event(session, one).sentence)
+        for one in (tagged.event_id, collected.event_id)
+    ]
+    assert sentences == ["Changed the tags of 2 models", "Changed the collections of 2 models"]
