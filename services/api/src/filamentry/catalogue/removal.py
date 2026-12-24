@@ -4,7 +4,7 @@ The library does all of it, but it can't know whether a model is in the accepted
 now. That is refused here.
 """
 
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -59,7 +59,19 @@ def undo(session: Session, actor: Actor, event_id: UUID) -> UUID:
 
     An undo is done completely or not at all, so one model that can't be archived refuses it.
     """
+    check = _archive_check(session)
 
+    return library.undo(session, actor, event_id, check_archiving=check)
+
+
+def undo_several(session: Session, actor: Actor, event_ids: Sequence[UUID]) -> list[UUID]:
+    """``undo`` for every try of one action at once, all or nothing."""
+    check = _archive_check(session)
+
+    return library.undo_several(session, actor, event_ids, check_archiving=check)
+
+
+def _archive_check(session: Session) -> Callable[[Sequence[UUID]], None]:
     def check_archiving(model_ids: Sequence[UUID]) -> None:
         refused = _not_archived_now(session, model_ids)
 
@@ -71,7 +83,7 @@ def undo(session: Session, actor: Actor, event_id: UUID) -> UUID:
                 f"Undoing this would archive {name}. {refusal.detail}", code=refusal.code
             )
 
-    return library.undo(session, actor, event_id, check_archiving=check_archiving)
+    return check_archiving
 
 
 def _not_archived_now(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, Refusal]:

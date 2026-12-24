@@ -120,7 +120,7 @@ from filamentry.library.tag_suggestions import (
 )
 from filamentry.library.tags import add_tag, is_same_tag, remove_tag, set_tag_lock
 from filamentry.library.undo_values import description_value, revision_unused, tag_value
-from filamentry.library.undoing import undo
+from filamentry.library.undoing import undo, undo_several
 from filamentry.library.views import last_good_prints
 
 __all__ = [
@@ -226,6 +226,7 @@ __all__ = [
     "suggest_tag",
     "tag_value",
     "undo",
+    "undo_several",
     "update_model",
     "update_part",
     "update_revision",

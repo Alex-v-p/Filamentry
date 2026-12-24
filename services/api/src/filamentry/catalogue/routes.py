@@ -18,11 +18,13 @@ from filamentry.catalogue.schemas import (
     CheckAgain,
     CheckedAgain,
     DeletionOut,
+    DoneSeveral,
     FitsAnswer,
     GramsAnswer,
     LoadedSpools,
     ModelDeleted,
     ModelFacts,
+    UndoSeveral,
 )
 from filamentry.core.database import SessionDep
 from filamentry.core.idempotency import IdempotencyKey, run_once
@@ -164,6 +166,23 @@ def undo(session: SessionDep, actor: OwnerDep, event_id: UUID, key: IdempotencyK
         request={},
         result_type=Done,
         operation=lambda: Done(id=event_id, event_id=service.undo(session, actor, event_id)),
+    )
+
+
+@library_router.post("/undo")
+def undo_several(
+    session: SessionDep, actor: OwnerDep, body: UndoSeveral, key: IdempotencyKey
+) -> DoneSeveral:
+    """Undoes every try of one action at once, completely or not at all."""
+    return run_once(
+        session,
+        scope="library.undo_several",
+        key=key,
+        request=body,
+        result_type=DoneSeveral,
+        operation=lambda: DoneSeveral(
+            event_ids=service.undo_several(session, actor, body.event_ids)
+        ),
     )
 
 
