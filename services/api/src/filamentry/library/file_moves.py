@@ -1,4 +1,4 @@
-"""Moving a reference to stored bytes: to another model, or to a revision of its model."""
+"""Moving a reference to stored bytes: to another model, or to another place in its model."""
 
 from uuid import UUID
 
@@ -74,23 +74,26 @@ def move_file_to_model(
 
 
 def move_file_to_revision(
-    session: Session, actor: Actor, model_file_id: UUID, revision_id: UUID
+    session: Session, actor: Actor, model_file_id: UUID, revision_id: UUID | None
 ) -> None:
-    """Puts a file of the model under one of its revisions. The reference keeps its ID.
+    """Puts a file of the model under one of its revisions, or (None) with the model as a whole.
 
-    Writes no history entry: it completes an act that has its own. A repeat changes nothing.
+    The reference keeps its ID. No history entry is written: this completes an act that has its
+    own. A repeat changes nothing.
     """
     # ASSUMPTION(retry-double-listing): a reference to the same bytes under the same name that the
-    # revision got meanwhile stays beside this one. Dropping one of the two would break the links
+    # new place got meanwhile stays beside this one. Dropping one of the two would break the links
     # that its history and its project have to it.
     reference = get_model_file(session, model_file_id)
     model = get_model(session, reference.model_id, lock=True)
     # As the lock holder before us left it.
     session.refresh(reference)
-    owner, _ = revision_owner(session, get_revision(session, revision_id))
 
-    if owner.id != model.id:
-        raise NotFoundError("This revision does not belong to the model.")
+    if revision_id is not None:
+        owner, _ = revision_owner(session, get_revision(session, revision_id))
+
+        if owner.id != model.id:
+            raise NotFoundError("This revision does not belong to the model.")
 
     if reference.revision_id == revision_id:
         return

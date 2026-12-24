@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.database import unit_of_work
-from filamentry.imports import attaching, decisions, intake
+from filamentry.imports import decisions, intake, references
 from filamentry.imports.contracts import ImportTarget, ImportTargetKind
 from filamentry.imports.models import ImportRecord, SlicerProject, WatchedFile
 from filamentry.imports.parsing.types import ParsedFile, ParseRefused
@@ -238,7 +238,7 @@ def test_a_watched_file_that_goes_to_another_model_takes_its_folder_entry_along(
 
     with unit_of_work(session_factory) as session:
         record = session.scalars(statement).one()
-        attaching.attach_reference(session, record, other.model_id, None, OWNER)
+        references.attach_reference(session, record, other.model_id, None, OWNER)
 
     with session_factory() as session:
         row = session.scalars(select(WatchedFile).where(WatchedFile.path == "comb.3mf")).one()
