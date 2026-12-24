@@ -35,7 +35,8 @@
                 <app-model-row [model]="row.model" [listedIds]="listedIds()">
                   <p class="s m">{{ unsaidMaterial(row) }}</p>
 
-                  @if (row.plate && !store.isOffline()) {
+                  <!-- Grams from the last print: the plate has no estimate that could take a name. -->
+                  @if (row.plate && row.source !== 'last_print' && !store.isOffline()) {
                     <button
                       rowEnd
                       type="button"

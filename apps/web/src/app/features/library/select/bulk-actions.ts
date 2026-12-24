@@ -3,10 +3,12 @@
  * it did, offers Undo, and lists the models when only some could be changed.
  */
 import { Injectable, inject } from '@angular/core';
-import { Observable, of } from 'rxjs';
+import { Observable, catchError, of, throwError } from 'rxjs';
 
 import type { components } from '../../../core/api/generated/api';
+import { ApiProblem } from '../../../core/api/problem';
 import { SaveActions } from '../../../core/saves/save-actions';
+import { REQUEST_CLOSED, provenRefusal } from '../../../core/saves/save-rules';
 import { Surfaces } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { DeviceCopy } from '../data/device-copy';
@@ -68,26 +70,45 @@ export class BulkActions {
   /** For an action without a form: the star, the archive and "Try again". */
   run(change: BulkChange): void {
     const modelIds = [...change.modelIds];
+    const { earlier } = change;
 
-    void this.saves.run<BulkAnswer>({
+    void this.saves.run<BulkAnswer | ApiProblem>({
       doing: `changing ${modelsText(modelIds.length)}`,
-      notDone: 'The models aren’t changed.',
-      send: (key) => change.send(modelIds, key),
+      notDone: earlier ? 'The other models aren’t changed.' : 'The models aren’t changed.',
+      send: (key) => {
+        const sent = change.send(modelIds, key);
+
+        return earlier ? sent.pipe(catchError((error) => this.refusedRetry(error))) : sent;
+      },
       readStored: (result) => of(result as unknown as BulkAnswer),
       done: (answer) => {
-        if (answer) {
+        if (answer instanceof ApiProblem) {
+          this.showPartly(change, earlier!, answer.detail);
+        } else if (answer) {
           this.report(change, answer);
         } else {
           this.changes.changed();
         }
       },
-      // The earlier tries did change models, so their Undo isn't lost with this one.
-      refused: () => {
-        if (change.earlier) {
-          this.announce(change.action, change.earlier);
-        }
+      // Only a refusal that was looked up later gets here for a retry: it mustn't open a dialog by
+      // itself, and its "Try again" would leave the earlier tries behind.
+      refusedAction: earlier && {
+        label: 'Show models',
+        run: () => this.showPartly(change, earlier),
       },
     });
+  }
+
+  /**
+   * A retry that is refused as a whole goes back to the dialog, so that the message with Undo for
+   * the earlier tries is never offered while another try can still follow.
+   */
+  private refusedRetry(error: unknown): Observable<ApiProblem> {
+    const problem = ApiProblem.from(error);
+    const refusal = provenRefusal(problem, true);
+    const isRefused = !!refusal && problem.code !== REQUEST_CLOSED;
+
+    return isRefused ? of(problem) : throwError(() => error);
   }
 
   /**
@@ -131,7 +152,7 @@ export class BulkActions {
     });
   }
 
-  private showPartly(change: BulkChange, tries: BulkTries): void {
+  private showPartly(change: BulkChange, tries: BulkTries, reason?: string): void {
     let isTryingAgain = false;
 
     const dialog = this.surfaces.open<PartlyDoneDialog, PartlyDoneData>(PartlyDoneDialog, {
@@ -140,6 +161,7 @@ export class BulkActions {
       data: {
         action: change.action,
         items: tries.items,
+        reason,
         retry: (modelIds) => {
           isTryingAgain = true;
           this.run({ ...change, modelIds, earlier: tries });

@@ -10,6 +10,9 @@ export interface PartlyDoneData {
 
   items: readonly BulkItemAnswer[];
 
+  /** Why the last "Try again" was refused as a whole. */
+  reason?: string;
+
   retry: (modelIds: string[]) => void;
 }
 
@@ -18,6 +21,10 @@ export interface PartlyDoneData {
   imports: [Status, SurfaceFrame, SurfaceMain, SurfaceOther],
   template: `
     <app-surface-frame>
+      @if (reason) {
+        <p class="s mb-3" role="alert">Trying again didn’t work. {{ reason }}</p>
+      }
+
       <ul class="col">
         @for (item of items; track item.id) {
           <li class="row sp border-line py-3 not-first:border-t">
@@ -62,6 +69,8 @@ export class PartlyDoneDialog {
   protected readonly surface = injectSurface<PartlyDoneData>();
 
   protected readonly items = this.surface.data.items;
+
+  protected readonly reason = this.surface.data.reason;
 
   protected readonly retryIds = retryable(this.items);
 

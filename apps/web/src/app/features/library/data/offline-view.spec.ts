@@ -210,6 +210,28 @@ describe('the library without a connection', () => {
     expect(view.grams!.matches).toEqual([]);
   });
 
+  it('can’t tell the material from the smallest of two plates', () => {
+    const all = grams([gramRow('comb', '5', { colour_name: 'Black', plates_total: 2 })]);
+    const facts = withGrams({}, ANY_FILAMENT, all, '10000', true);
+
+    const view = offlineView(copy(facts), question({ maxg: '50', material: ['PETG'] }));
+
+    expect(view.grams!.material_unknown).toEqual([]);
+    expect(ids(view.unchecked)).toContain('comb');
+  });
+
+  it('forgets a chosen filament’s row once the library says something else', () => {
+    const petg = { material: 'PETG', colour_name: 'Black' };
+    const rows = grams([gramRow('comb', '60', petg), gramRow('hook', '60', petg)]);
+    const before = withGrams({}, ANY_FILAMENT, rows, '10000', true);
+    const chosen = withGrams(before, filamentKey(['PETG'], []), rows, '100');
+    const later = grams([gramRow('hook', '60', petg)], [gramRow('comb', null)]);
+
+    const facts = withGrams(chosen, ANY_FILAMENT, later, '10000', true);
+
+    expect(Object.keys(facts.grams![filamentKey(['PETG'], [])])).toEqual(['hook']);
+  });
+
   it('drops a model only when its only plate is of another filament', () => {
     const pla = { material: 'PLA', colour_name: 'White' };
     const rows = [gramRow('comb', '5', pla), gramRow('hook', '5', { ...pla, plates_total: 2 })];

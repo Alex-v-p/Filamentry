@@ -234,7 +234,10 @@ export class CollectionPicker {
     };
   }
 
+  /** After a reload nothing was sent from here, and the restored values say what was. */
   private report(answer: BulkAnswer): void {
-    this.bulk.report(this.sent ?? this.change([], []), answer);
+    const { add, remove } = this.form.values();
+
+    this.bulk.report(this.sent ?? this.change(add, remove), answer);
   }
 }

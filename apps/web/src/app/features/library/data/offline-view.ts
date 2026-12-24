@@ -201,7 +201,10 @@ function figureOf(
 
   const grams = toThousandths(overall.row.grams);
 
-  if (lacksOnlyMaterial(overall, filters) && grams !== null && grams < asked) {
+  // The row is of the plate that needs the least, so another plate may still name the material.
+  const isWholeModel = overall.row.plates_total === 1 && !mayMissPart(overall, noEstimate);
+
+  if (isWholeModel && lacksOnlyMaterial(overall, filters) && grams !== null && grams < asked) {
     return { ...overall, section: 'material_unknown' };
   }
 

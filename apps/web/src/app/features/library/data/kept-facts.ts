@@ -90,13 +90,60 @@ export function withGrams(
   const before: Record<string, KeptGramRow> = isWholeLibrary ? {} : (facts.grams?.[filament] ?? {});
   const added = fresh.filter(([modelId, row]) => !saysLess(row, before[modelId]));
   const rows = { ...before, ...Object.fromEntries(added) };
+  const others = isWholeLibrary ? withoutChanged(facts.grams, rows) : facts.grams;
 
-  return { ...facts, grams: { ...facts.grams, [filament]: rows } };
+  return { ...facts, grams: { ...others, [filament]: rows } };
+}
+
+/**
+ * The rows of one chosen filament are only read when it is asked for, so they can outlive what they
+ * say. Those of a model that the library read now describes differently are dropped.
+ */
+function withoutChanged(
+  grams: KeptFacts['grams'],
+  library: Record<string, KeptGramRow>,
+): KeptFacts['grams'] {
+  const before = grams?.[ANY_FILAMENT] ?? {};
+  const changed = new Set(
+    Object.keys(before).filter(
+      (modelId) => !library[modelId] || !isSameNeed(before[modelId], library[modelId]),
+    ),
+  );
+  const filaments = Object.entries(grams ?? {}).map(([filament, rows]) => {
+    const kept = Object.entries(rows).filter(([modelId]) => !changed.has(modelId));
+
+    return [filament, Object.fromEntries(kept)] as const;
+  });
+
+  return Object.fromEntries(filaments);
+}
+
+/** Whether two rows say the same about what the model needs; the name and picture don't count. */
+function isSameNeed(first: KeptGramRow, second: KeptGramRow): boolean {
+  const need = ({ section, row }: KeptGramRow) =>
+    JSON.stringify([
+      section,
+      row.grams,
+      row.plate?.plate_id,
+      row.plates_total,
+      row.source,
+      row.material,
+      row.colour_name,
+      row.estimate_state,
+    ]);
+
+  // Counts of matching plates belong to their limit, so they are compared only at the same one.
+  const isSameCount =
+    first.limit !== second.limit ||
+    first.row.more_matching_plates === second.row.more_matching_plates;
+
+  return need(first) === need(second) && isSameCount;
 }
 
 /**
  * An answer without grams only speaks for limits up to its own, so it doesn't replace a row that
- * was kept for a higher one. The next read of the whole library replaces both.
+ * was kept for a higher one. The next read of the whole library replaces the row over all filament,
+ * and drops the rows of a chosen filament for models that changed.
  */
 function saysLess(fresh: KeptGramRow, kept: KeptGramRow | undefined): boolean {
   return (

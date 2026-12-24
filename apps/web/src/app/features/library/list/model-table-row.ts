@@ -112,12 +112,7 @@ export class ModelTableRow {
       return amount;
     }
 
-    // Unknown plates are named on the tile; the column has room for the pieces only.
-    const uncounted = grams.pieces_not_counted
-      ? missingFromTotal({ ...grams, unknown_plates: [] })
-      : [];
-
-    return [`At least ${amount}`, ...uncounted].join(', ');
+    return [`At least ${amount}`, ...missingFromTotal(grams)].join(', ');
   });
 
   constructor() {

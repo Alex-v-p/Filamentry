@@ -167,14 +167,7 @@ export class TagForm {
       );
     },
     send: (request) => {
-      const { add, remove, word } = request.values;
-
-      const added = tagsToAdd(add, word);
-
-      // A tag that was crossed off and typed again stays: the server removes after it adds.
-      const removed = remove.filter((name) => !added.some((other) => sameTag(other, name)));
-
-      this.sent = this.change(added, removed);
+      this.sent = this.changeOf(request.values);
 
       return this.sent.send(this.modelIds, request.idempotencyKey);
     },
@@ -259,20 +252,26 @@ export class TagForm {
     void editor.save();
   }
 
-  private change(add: string[], remove: string[]): BulkChange {
+  /** What these values of the form change: the word still in the field counts as a tag. */
+  private changeOf({ add, remove, word }: TagValues): BulkChange {
+    const added = tagsToAdd(add, word);
+
+    // A tag that was crossed off and typed again stays: the server removes after it adds.
+    const removed = remove.filter((name) => !added.some((other) => sameTag(other, name)));
+
     return {
-      action: { kind: 'tags', added: add, removed: remove },
+      action: { kind: 'tags', added, removed },
       modelIds: this.modelIds,
       send: (modelIds, idempotencyKey) =>
         this.api.post('/api/v1/library/bulk/tags', {
-          body: { model_ids: modelIds, add, remove },
+          body: { model_ids: modelIds, add: added, remove: removed },
           idempotencyKey,
         }),
     };
   }
 
-  /** After a reload only the answer is left, so the message has no names. */
+  /** After a reload nothing was sent from here, and the restored values say what was. */
   private report(answer: BulkAnswer): void {
-    this.bulk.report(this.sent ?? this.change([], []), answer);
+    this.bulk.report(this.sent ?? this.changeOf(this.form.values()), answer);
   }
 }

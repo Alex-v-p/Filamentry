@@ -95,4 +95,26 @@ describe('Filament needed', () => {
     expect(text()).toContain('The list didn’t load.');
     expect(rows()).toContain('hook');
   });
+
+  it('offers "Set material" only for a plate that has an estimate to name', async () => {
+    const page = await openFilteredPage('/?maxg=50&material=PETG');
+    const unsaid = (id: string, source: GramRow['source']) =>
+      gramRow(id, { material: null, source, plate: { plate_id: id, name: id, number: '1' } });
+
+    await page.list([model({ id: 'knob', name: 'knob' })]);
+    await page.contents();
+    await page.answer('/api/v1/catalogue/grams', {
+      matches: [],
+      no_estimate: [],
+      material_unknown: [unsaid('knob', 'slicer'), unsaid('clip', 'last_print')],
+    });
+
+    await vi.waitFor(() => expect(page.text()).toContain('clip'));
+
+    const buttons = [...page.harness.routeNativeElement!.querySelectorAll('button')].filter(
+      (button) => button.textContent?.trim() === 'Set material',
+    );
+
+    expect(buttons).toHaveLength(1);
+  });
 });

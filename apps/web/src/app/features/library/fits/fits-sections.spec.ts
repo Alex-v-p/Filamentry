@@ -1,10 +1,12 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideLocationMocks } from '@angular/common/testing';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
+import { Connection } from '../../../core/shell/connection';
 import { PRINTER_STATUS_SOURCE } from '../../../core/shell/shell-sources';
 import { DEVICE_STORAGE } from '../data/device-storage';
 import { LibraryStore } from '../data/library-store';
@@ -143,6 +145,56 @@ describe('Fits filament on hand', () => {
     expect(names('fits')).toEqual(['hook']);
     expect(names('does-not-fit')).toEqual(['tray']);
     expect(names('cannot-judge')).toEqual([]);
+  });
+
+  it('sets a missing colour from the row, and has the list checked again', async () => {
+    const page = await openFilteredPage('/?fits=free');
+    const plate = { plate_id: 'plate-1', name: 'Plate 1', number: '1' };
+    const noColour = { reason: { code: 'no_colour' as const, is_only_spool: false, plate } };
+    const fits = { fits: [], cannot_judge: [fitRow('hook', noColour)], does_not_fit: [] };
+    const button = (words: string) =>
+      [...document.querySelectorAll('button')].find((one) => one.textContent?.trim() === words);
+
+    await page.list([]);
+    await page.contents();
+    await page.answer('/api/v1/catalogue/fits', fits);
+    await vi.waitFor(() => expect(button('Set colour')).toBeDefined());
+    button('Set colour')!.click();
+    await page.answer('/api/v1/imports/plates/plate-1', {
+      total_grams: '12.50',
+      channels: [],
+    });
+    await vi.waitFor(() => expect(document.querySelector('[role=radio]')).not.toBeNull());
+    document.querySelector<HTMLElement>('[role=radio]:nth-child(2)')!.click();
+    page.harness.detectChanges();
+    button('Save')!.click();
+    await page.answer('/api/v1/imports/plates/plate-1/filament-names', {});
+
+    await page.list([]);
+    await page.contents();
+    await page.sent('/api/v1/catalogue/fits');
+  });
+
+  it('has no "Set colour" without a connection', async () => {
+    const isOffline = signal(false);
+    const page = await openFilteredPage('/?fits=free', [
+      { provide: Connection, useValue: { isOffline, restored: signal(0) } },
+    ]);
+    const plate = { plate_id: 'plate-1', name: 'Plate 1', number: '1' };
+    const noColour = { reason: { code: 'no_colour' as const, is_only_spool: false, plate } };
+
+    await page.list([]);
+    await page.contents();
+    await page.answer('/api/v1/catalogue/fits', {
+      fits: [],
+      cannot_judge: [fitRow('hook', noColour)],
+      does_not_fit: [],
+    });
+    await vi.waitFor(() => expect(page.text()).toContain('Set colour'));
+    isOffline.set(true);
+    page.harness.detectChanges();
+
+    await vi.waitFor(() => expect(page.text()).not.toContain('Set colour'));
   });
 
   it('offers to take a filter off when nothing is left at all', async () => {
