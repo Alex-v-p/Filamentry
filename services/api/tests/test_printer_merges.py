@@ -565,6 +565,45 @@ def test_criterion_58_a_swap_that_came_up_stops_the_booking(workshop: Workshop) 
     assert workshop.net("Black C") == Decimal("169.46")
 
 
+def test_a_weighing_that_was_undone_stops_the_booking(workshop: Workshop) -> None:
+    """The saved 6 g was only the part after that weighing, so booking it would lose the rest."""
+    weighing = workshop.weigh("Black A", 180, "20:30")
+    observed = workshop.observed("Plate 01", started="21:00", ended="21:54")
+    workshop.confirm(observed, lines=[workshop.line("Black A", "4")])
+    logged = workshop.log(
+        name="Tests",
+        started_at="20:00",
+        ended_at="21:30",
+        lines=[workshop.line("Black A", "18", after_weigh_in_g="6")],
+    )
+    workshop.undo_weighing(weighing)
+    left = workshop.net("Black A")
+
+    workshop.send(logged["id"], "not-the-same", other_attempt_id=str(observed))
+
+    assert workshop.net("Black A") == left
+    assert workshop.get(logged["id"])["waiting_because"] == "changed"
+    # The reason is gone by now, so it only waits for "Confirm print".
+    assert workshop.to_confirm() == {logged["id"]: "not_confirmed"}
+
+
+def test_an_answered_weighing_and_one_after_the_print_are_no_obstacle(workshop: Workshop) -> None:
+    workshop.weigh("Black A", 180, "20:30")
+    observed = workshop.observed("Plate 01", started="21:00", ended="21:54")
+    workshop.confirm(observed, lines=[workshop.line("Black A", "4")])
+    logged = workshop.log(
+        name="Tests",
+        started_at="20:00",
+        ended_at="21:30",
+        lines=[workshop.line("Black A", "18", after_weigh_in_g="6")],
+    )
+    assert workshop.net("Black A") == 176
+
+    workshop.send(logged["id"], "not-the-same", other_attempt_id=str(observed))
+
+    assert workshop.net("Black A") == 170
+
+
 def test_own_and_demo_prints_never_overlap(workshop: Workshop) -> None:
     observed = workshop.observed("Test clip", started="19:00", ended="19:30")
 

@@ -104,6 +104,7 @@ def confirm(
 
     has_new_times = form.times is not None and print_times.change(session, attempt, form.times)
     says_how_it_went = not form.is_only_an_addition
+    has_only_new_times = has_new_times and form.lines is None
 
     if has_new_times:
         again = _saved_again(session, actor, attempt, form, request_key)
@@ -134,7 +135,7 @@ def confirm(
     result = pieces.result_of(session, attempt, form)
 
     if not results.is_counted(attempt):
-        because = _why_it_waits(session, attempt, has_new_times=has_new_times)
+        because = _why_it_waits(session, attempt, has_only_new_times=has_only_new_times)
 
         if because is not None:
             pieces.check(session, attempt, form.contents)
@@ -167,9 +168,10 @@ def confirm(
 
 
 def _why_it_waits(
-    session: Session, attempt: Attempt, *, has_new_times: bool
+    session: Session, attempt: Attempt, *, has_only_new_times: bool
 ) -> WaitingBecause | None:
-    """Why this result can't be counted now. None: it can."""
+    """Why this result can't be counted now. None: it can. ``has_only_new_times``: its grams are
+    those that were saved before."""
     if waiting.has_to_wait(session, attempt):
         return WaitingBecause.SAME_PRINT
 
@@ -177,16 +179,14 @@ def _why_it_waits(
     waited = attempt.waiting_because == WaitingBecause.SAME_PRINT
 
     # The new times made the question go away, but the spool was changed since it was saved.
-    if has_new_times and waited and kept and waiting.has_other_spools(session, attempt, kept):
+    if has_only_new_times and waited and kept and waiting.has_other_spools(session, attempt, kept):
         return WaitingBecause.CHANGED
 
     return None
 
 
 def _refuse_what_cannot_be_saved(session: Session, attempt: Attempt, form: Confirmation) -> None:
-    if attempt.state == AttemptState.RUNNING and not (
-        results.is_by_hand(attempt) and form.result is not None
-    ):
+    if attempt.state == AttemptState.RUNNING and not _can_change_while_running(attempt, form):
         raise ConflictError("This print is still running.", code="still_running")
 
     # The question goes first. A print that is counted already can still be corrected.
@@ -201,6 +201,17 @@ def _refuse_what_cannot_be_saved(session: Session, attempt: Attempt, form: Confi
             code="same_print_open",
             context={"other_attempt_ids": [str(other.id) for other in others]},
         )
+
+
+def _can_change_while_running(attempt: Attempt, form: Confirmation) -> bool:
+    """Only a print that the owner entered as "Still printing": a result says that it ended, and
+    its start and note can be changed before that."""
+    if not results.is_by_hand(attempt):
+        return False
+
+    has_end = form.times is not None and form.times.ended_at is not None
+
+    return form.result is not None or (form.is_only_an_addition and not has_end)
 
 
 def _saved_again(

@@ -302,6 +302,14 @@ def test_route_19_still_printing_holds_its_spool_until_it_is_finished(workshop: 
     assert not workshop.is_held_whole("Black A")
     assert workshop.to_confirm() == {started["id"]: "still_printing"}
 
+    # Its start and note can change while it goes on, but an end needs a result.
+    earlier = {"started_at": at("17:30").isoformat(), "ended_at": None}
+    changed = workshop.send(started["id"], "confirm", times=earlier, notes="Slow").json()
+    assert (changed["state"], changed["notes"]) == ("running", "Slow")
+    ended = {**earlier, "ended_at": at("20:00").isoformat()}
+    refused = workshop.send(started["id"], "confirm", times=ended).json()
+    assert refused["code"] == "still_running"
+
     # "Enter grams" also says that it ended.
     times = {"started_at": at("18:00").isoformat(), "ended_at": at("20:00").isoformat()}
     saved = workshop.confirm(started["id"], times=times, lines=[workshop.line("Black C", "6")])
