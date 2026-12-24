@@ -1,8 +1,9 @@
 /** The filters of a list from 10 spools (H15.1); a sheet on a phone. */
-import { Component, DestroyRef, inject, linkedSignal, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, linkedSignal, signal } from '@angular/core';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
+import { Connection } from '../../../core/shell/connection';
 import { CheckboxField } from '../../../shared/ui/forms/fields/checkbox-field';
 import { GramsField } from '../../../shared/ui/forms/fields/grams-field';
 import {
@@ -13,8 +14,10 @@ import {
   Surfaces,
   injectSurface,
 } from '../../../shared/ui/surface';
-import type { FilamentList, FilamentView } from '../data/filament-types';
-import { ListView, serverView, withoutFilters } from '../data/list-address';
+import { FilamentStore } from '../data/filament-store';
+import type { FilamentList, FilamentView, ShownList } from '../data/filament-types';
+import { ListView, serverView, viewFromQuery, withoutFilters } from '../data/list-address';
+import { isUnreachable, localList } from '../data/local-list';
 import { showText, tickText } from './filter-words';
 
 const COUNT_AFTER_MS = 250;
@@ -24,7 +27,7 @@ const COUNT_AFTER_MS = 250;
   imports: [CheckboxField, GramsField, SurfaceFrame, SurfaceMain, SurfaceOther],
   template: `
     <app-surface-frame>
-      @if (counts.data(); as answer) {
+      @if (answer(); as answer) {
         <fieldset class="col g4">
           <legend class="b">Material</legend>
 
@@ -74,7 +77,7 @@ const COUNT_AFTER_MS = 250;
 
         <app-checkbox-field
           label="Also show used up"
-          [hint]="tickText(answer.used_up_count)"
+          [hint]="answer.used_up_count === null ? '' : tickText(answer.used_up_count)"
           [disabled]="!draft().usedup && answer.used_up_count === 0"
           [checked]="draft().usedup"
           (checkedChange)="change({ usedup: $event })"
@@ -84,7 +87,7 @@ const COUNT_AFTER_MS = 250;
       <button surfaceOther type="button" class="btn" (click)="clear()">Clear</button>
 
       <button surfaceMain type="button" class="btn pri" (click)="apply()">
-        {{ showText(draft(), counts.problem() ? undefined : counts.data()) }}
+        {{ showText(draft(), countedAnswer()) }}
       </button>
     </app-surface-frame>
   `,
@@ -93,6 +96,10 @@ export class FilterPopover {
   private readonly surface = injectSurface<ListView, ListView>();
 
   private readonly api = inject(ApiClient);
+
+  private readonly connection = inject(Connection);
+
+  private readonly store = inject(FilamentStore);
 
   protected readonly showText = showText;
 
@@ -108,6 +115,27 @@ export class FilterPopover {
     load: (view) => this.api.get('/api/v1/filament', { query: view }),
     keepPrevious: true,
   });
+
+  /** Without the server, the counts out of the rows that were loaded before. */
+  private readonly local = computed(() => {
+    if (!isUnreachable(this.connection.isOffline(), this.counts.problem())) {
+      return null;
+    }
+
+    // No count depends on showing the used up spools, whose rows may never have been loaded.
+    const view = { ...viewFromQuery(this.counted()), usedup: false };
+
+    return localList(view, this.store.loadedLists())?.list ?? null;
+  });
+
+  protected readonly answer = computed<ShownList | undefined>(
+    () => this.local() ?? this.counts.data(),
+  );
+
+  /** The answer that the button may give a number from. */
+  protected readonly countedAnswer = computed(
+    () => this.local() ?? (this.counts.problem() ? undefined : this.counts.data()),
+  );
 
   private timer: ReturnType<typeof setTimeout> | undefined;
 

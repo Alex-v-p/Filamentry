@@ -1,6 +1,6 @@
 /**
- * The line above the list and the sentences under it, all made from the server's reasons (D4,
- * "Totals" and "Unavailable spools under the list").
+ * The line above the list and the sentences under it, made from the server's reasons and the rows
+ * (D4, "Totals" and "Unavailable spools under the list").
  */
 import { formatTime } from '../../../core/format/instant';
 import { groupThousands } from '../../../shared/ui/numbers/amounts';
@@ -11,9 +11,17 @@ type Total = NonNullable<FilamentList['free_total']>;
 
 type InTheWay = FilamentList['in_the_way'][number];
 
-type NotCounted = Total['not_counted'][number];
+/** The server's reasons, and the one the rows show: nobody knows what is on the spool. */
+type LeftOutReason = Total['not_counted'][number]['reason'] | 'amount_unknown';
 
-const NOT_COUNTED_REASON: Record<NotCounted['reason'], string> = {
+interface LeftOut {
+  spool: SpoolRef;
+
+  reason: LeftOutReason;
+}
+
+const NOT_COUNTED_REASON: Record<LeftOutReason, string> = {
+  amount_unknown: 'its amount is unknown',
   print_running: 'a print is using it',
   print_not_confirmed: 'a print that isn’t confirmed used it',
   print_may_use: 'a print may be using it',
@@ -41,20 +49,22 @@ export function totalSentences(list: ShownList): string[] {
     return [counted];
   }
 
-  // A sum of nothing but unknown amounts would show unknown as 0 g.
-  if (isAllUnknown(list, total)) {
-    return [counted];
+  const sentences = [counted];
+  const leftOut = leftOutOfTotal(list, total);
+
+  // With no known free amount at all there are no grams to give, not even 0 g.
+  if (leftOut.length < list.matching) {
+    const free = roundedGrams(total.free_g, 'free');
+    const together = total.is_about ? `About ${free}` : free;
+    const most = roundedGrams(total.most_on_one_g, 'free');
+
+    sentences.push(`${together} free together, at most ${most} on one spool.`);
   }
 
-  const free = roundedGrams(total.free_g, 'free');
-  const together = total.is_about ? `About ${free}` : free;
-  const most = roundedGrams(total.most_on_one_g, 'free');
-  const sentences = [counted, `${together} free together, at most ${most} on one spool.`];
-
-  if (total.not_counted.length > 2) {
-    sentences.push(`${total.not_counted.length} spools aren’t counted.`);
+  if (leftOut.length > 2) {
+    sentences.push(`${leftOut.length} spools aren’t counted.`);
   } else {
-    for (const one of total.not_counted) {
+    for (const one of leftOut) {
       sentences.push(`${one.spool.label} isn’t counted, ${NOT_COUNTED_REASON[one.reason]}.`);
     }
   }
@@ -62,16 +72,24 @@ export function totalSentences(list: ShownList): string[] {
   return sentences;
 }
 
-/** Spools are there to be added up, and none of them has a known amount. */
-function isAllUnknown(list: ShownList, total: Total): boolean {
-  const leftOut = new Set(total.not_counted.map((one) => one.spool.id));
-  const added = list.items.filter(
-    (row) => !(list.counts_own_only && row.spool.is_demo) && !leftOut.has(row.spool.id),
-  );
+/**
+ * What the sum doesn't hold, by name. The server names the spools that new plates can't use; a
+ * spool with an unknown amount shows only in its row. Short and used up spools are known, as 0.
+ */
+function leftOutOfTotal(list: ShownList, total: Total): LeftOut[] {
+  const named = new Set(total.not_counted.map((one) => one.spool.id));
+  const unknown: LeftOut[] = list.items
+    .filter(
+      (row) =>
+        !(list.counts_own_only && row.spool.is_demo) &&
+        !named.has(row.spool.id) &&
+        row.amount.free_g === null &&
+        row.amount.short_g === null,
+    )
+    .map((row) => ({ spool: row.spool, reason: 'amount_unknown' }));
 
-  return (
-    added.length > 0 &&
-    added.every((row) => row.amount.free_g === null && row.amount.short_g === null)
+  return [...total.not_counted, ...unknown].sort((first, second) =>
+    first.spool.label.localeCompare(second.spool.label, 'nl'),
   );
 }
 
@@ -119,15 +137,10 @@ function runningSentence(print: InTheWay, offlineSince: number | null): string {
   const names = labels(print.spools);
 
   if (print.has_unknown_spool) {
-    const slot = print.unknown_slot;
-    const place = slot
-      ? `, or a spool that may be in ${slot.channel === null ? 'the spool holder' : `slot ${slot.channel}`},`
-      : '';
-
     return (
       `${start} ${namesText([...names, 'an unknown spool'])}. New plates can’t use ` +
-      `${namesText(names)}${place} until you confirm the print with the grams of each, or weigh ` +
-      `them after the print.`
+      `${withUnknownSpool(names, [print], 'may be')} until you confirm the print with the ` +
+      `grams of each, or weigh them after the print.`
     );
   }
 
@@ -139,8 +152,40 @@ function runningSentence(print: InTheWay, offlineSince: number | null): string {
   );
 }
 
+/**
+ * "Black A, or a spool that may be in slot 1,", or "Black A or the unknown one" while the slot of
+ * an unknown spool isn't known.
+ */
+function withUnknownSpool(
+  names: readonly string[],
+  prints: readonly InTheWay[],
+  mayBe: 'may be' | 'may have been',
+): string {
+  const slots = prints.map((print) => print.unknown_slot);
+
+  if (slots.some((slot) => slot === null)) {
+    return `${namesText(names)} or the unknown one`;
+  }
+
+  const places = slots.map((slot) =>
+    slot!.channel === null ? 'the spool holder' : `slot ${slot!.channel}`,
+  );
+
+  return `${namesText(names)}, or a spool that ${mayBe} in ${namesText([...new Set(places)])},`;
+}
+
 function endedSentence(prints: readonly InTheWay[]): string {
   const names = [...new Set(prints.flatMap((print) => labels(print.spools)))];
+  const withUnknown = prints.filter((print) => print.has_unknown_spool);
+
+  if (withUnknown.length) {
+    return (
+      `The last print used ${namesText([...names, 'an unknown spool'])} and isn’t confirmed. ` +
+      `New plates can’t use ${withUnknownSpool(names, withUnknown, 'may have been')} until you ` +
+      `confirm the print with the grams of each, or weigh them.`
+    );
+  }
+
   const them = names.length === 1 ? 'it' : 'them';
 
   return (

@@ -172,7 +172,7 @@ export class SpoolPage {
   }
 
   protected undo(eventId: string): void {
-    void this.saveActions.run(this.changes.undo(eventId, 'Empty weight changed'));
+    void this.saveActions.run(this.changes.undo(eventId, 'Empty weight changed', () => 'Undone'));
   }
 
   protected correct(): void {

@@ -416,6 +416,7 @@ describe('the slot drawer', () => {
 
       expect(saves()).toHaveLength(0);
       expect(document.activeElement).toBe(field('Day'));
+      expect(drawer.textContent).toContain('Enter the day.');
     });
 
     it('refuses a time that the clock skipped', async () => {
@@ -424,7 +425,7 @@ describe('the slot drawer', () => {
       await press('Save change', drawer);
 
       expect(saves()).toHaveLength(0);
-      expect(drawer.textContent).toContain('This time doesn’t exist.');
+      expect(drawer.textContent).toContain('the clock went forward. Choose another.');
     });
   });
 });

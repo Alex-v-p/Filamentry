@@ -6,6 +6,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter, type Params } from '@angular/router';
 import { of } from 'rxjs';
 
+import { Connection } from '../../../core/shell/connection';
+import { Toasts } from '../../../shared/ui/toast';
 import { FilamentStore } from '../data/filament-store';
 import type { FilamentList } from '../data/filament-types';
 import { amount } from '../text/test-amounts';
@@ -75,6 +77,83 @@ describe('the Filament page', () => {
 
   const rows = () => [...page().querySelectorAll('[data-spool]')].map((one) => one.textContent);
 
+  function loseConnection(): void {
+    const connection = TestBed.inject(Connection);
+
+    connection.missed();
+    connection.missed();
+    fixture.detectChanges();
+  }
+
+  async function missRequests(): Promise<void> {
+    for (const request of http.match((one) => one.url === LIST)) {
+      request.error(new ProgressEvent('error'));
+    }
+
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  const press = (label: string) =>
+    [...document.querySelectorAll('button')]
+      .find((button) => button.textContent!.trim().startsWith(label))!
+      .click();
+
+  const withMaterials = { ...list().choices, materials: [{ value: 'PETG', count: 2 }] };
+
+  it('gives only the number of spools once the server can’t be reached', async () => {
+    await open(false, list());
+    query.set({ material: 'PETG', colour: 'Black' });
+    fixture.detectChanges();
+    await answerList(
+      list({
+        free_total: {
+          material: 'PETG',
+          colour_name: 'Black',
+          free_g: '384',
+          most_on_one_g: '192',
+          is_about: false,
+          not_counted: [],
+        },
+      }),
+    );
+
+    expect(text()).toContain('384 g free together');
+
+    loseConnection();
+
+    expect(text()).toContain('2 of 2 spools.');
+    expect(text()).not.toContain('free together');
+  });
+
+  it('filters the loaded rows for a chip that is pressed without a connection', async () => {
+    const items = [row('1', 'Black A'), row('2', 'Black B', { needs_weighing: true })];
+
+    await open(false, list({ items, choices: withMaterials }));
+
+    const error = vi.spyOn(TestBed.inject(Toasts), 'error');
+
+    loseConnection();
+    query.set({ needs: '1' });
+    fixture.detectChanges();
+    await missRequests();
+
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toContain('Black B');
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('offers the filters of the loaded rows without a connection', async () => {
+    await open(false, list({ spools_in_use: 10, choices: withMaterials }));
+    loseConnection();
+    press('Filter');
+    await fixture.whenStable();
+    await missRequests();
+
+    expect(document.body.textContent).toContain('PETG 2');
+    expect(document.body.textContent).toContain('Show 2 spools');
+  });
+
   it.each(WIDTHS)('lists the spools at $width px', async ({ isPhone }) => {
     await open(isPhone, list());
 
@@ -143,7 +222,7 @@ describe('the Filament page', () => {
     page().querySelector<HTMLInputElement>('tbody input')!.click();
     fixture.detectChanges();
 
-    expect(text()).toContain('Black A is reserved for your plan');
+    expect(text()).toContain('mark Black A as used up');
   });
 
   it('opens the only spool that Enter finds', async () => {

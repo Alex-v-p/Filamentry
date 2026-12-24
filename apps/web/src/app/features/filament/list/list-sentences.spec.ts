@@ -54,16 +54,45 @@ describe('the line above the list', () => {
     ]);
   });
 
-  it('adds no grams when every amount is unknown, so that unknown never shows as 0', () => {
-    const unknown = { spool: spool('Black A'), amount: { free_g: null, short_g: null } };
-    const sentences = totalSentences({
-      items: [unknown],
-      matching: 1,
+  const unknownRow = (label: string) => ({
+    spool: spool(label),
+    amount: { free_g: null, short_g: null },
+  });
+
+  const listOf = (items: unknown[], not_counted: Total['not_counted'] = []) =>
+    totalSentences({
+      items,
+      matching: items.length,
       spools_in_use: 14,
-      free_total: { free_g: '0', most_on_one_g: '0', not_counted: [] },
+      free_total: { free_g: '0', most_on_one_g: '0', not_counted },
     } as unknown as FilamentList);
 
-    expect(sentences).toEqual(['1 of 14 spools.']);
+  it('names a spool with an unknown amount beside the sum of the others', () => {
+    const known = { spool: spool('Black A'), amount: { free_g: '14', short_g: null } };
+    const sentences = listOf([known, unknownRow('Black E')]);
+
+    expect(sentences[2]).toBe('Black E isn’t counted, its amount is unknown.');
+    expect(sentences).toHaveLength(3);
+  });
+
+  it('gives no grams when no free amount is known, so that unknown never shows as 0', () => {
+    const busy = { spool: spool('Black A'), amount: { free_g: '12', short_g: null } };
+    const sentences = listOf(
+      [busy, unknownRow('Black E')],
+      [{ spool: spool('Black A'), reason: 'print_running' }],
+    );
+
+    expect(sentences).toEqual([
+      '2 of 14 spools.',
+      'Black A isn’t counted, a print is using it.',
+      'Black E isn’t counted, its amount is unknown.',
+    ]);
+  });
+
+  it('counts a short spool as a known 0', () => {
+    const short = { spool: spool('Black A'), amount: { free_g: null, short_g: '5' } };
+
+    expect(listOf([short])[1]).toBe('0 g free together, at most 0 g on one spool.');
   });
 
   it('says "About" with an unsure amount in the sum', () => {
@@ -127,6 +156,27 @@ describe('the sentences under the list', () => {
       'The last print used Black A and White and isn’t confirmed.',
     );
   });
+
+  it('adds the unknown spool to an ended print', () => {
+    const sentence = under({
+      phase: 'ended',
+      spools: [spool('Black A')],
+      has_unknown_spool: true,
+      unknown_slot: { slot_kind: 'feeder', channel: 1 },
+    });
+
+    expect(sentence).toContain('used Black A and an unknown spool and isn’t confirmed.');
+    expect(sentence).toContain('can’t use Black A, or a spool that may have been in slot 1, until');
+  });
+
+  it.each(['running', 'ended'] as const)(
+    'speaks of the unknown one while its slot is not known, for a %s print',
+    (phase) => {
+      const sentence = under({ phase, spools: [spool('Black A')], has_unknown_spool: true });
+
+      expect(sentence).toContain('can’t use Black A or the unknown one until');
+    },
+  );
 
   it('asks for the grams of a print confirmed without them', () => {
     expect(under({ phase: 'grams_unknown', spools: [spool('White')] })).toContain(

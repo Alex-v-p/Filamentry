@@ -17,9 +17,9 @@ export function earlierInstant(day: LocalDay | null, time: LocalTime | null): st
 }
 
 /**
- * What is wrong with a day and time that are both there and exist; those two have rules of their
- * own. `now` is the server's present, which follows the recording in the demo. `lastChange` is the latest
- * change of this slot, or of the slot the spool comes from.
+ * What is wrong with the time, for the day that goes with it; an empty day has a rule of its own.
+ * `now` is the server's present, which follows the recording in the demo. `lastChange` is the
+ * latest change of this slot, or of the slot the spool comes from.
  */
 export function earlierProblem(
   day: LocalDay | null,
@@ -31,11 +31,14 @@ export function earlierProblem(
     return 'Enter the time.';
   }
 
+  if (!day) {
+    return null;
+  }
+
   const instant = earlierInstant(day, time);
 
-  // No day, or a time that the clock skips.
   if (instant === null) {
-    return null;
+    return 'This time doesn’t exist, the clock went forward. Choose another.';
   }
 
   if (Date.parse(instant) > Date.parse(now)) {

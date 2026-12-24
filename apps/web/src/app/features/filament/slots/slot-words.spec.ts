@@ -13,6 +13,7 @@ describe('the words of a slot', () => {
     ['empty', 'feeder', 3, 'Load slot 3'],
     ['unknown', 'feeder', 4, 'Set slot 4'],
     ['empty', 'external', null, 'Load the spool holder'],
+    ['spool', 'external', null, 'Change the spool holder'],
   ] as const)('titles a %s place', (content, kind, channel, title) => {
     expect(slotTitle({ content, slot_kind: kind, channel } as SlotOut)).toBe(title);
   });

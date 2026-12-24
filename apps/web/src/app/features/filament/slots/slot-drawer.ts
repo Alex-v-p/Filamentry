@@ -429,7 +429,7 @@ export class SlotDrawer {
 }
 
 export function openSlotDrawer(surfaces: Surfaces, data: SlotDrawerData): SurfaceRef<void> {
-  const title = data.slot === 'holder' ? 'Load the spool holder' : 'Change a slot';
+  const title = data.slot === 'holder' ? 'Change the spool holder' : 'Change a slot';
 
   return surfaces.open<SlotDrawer, SlotDrawerData>(SlotDrawer, { kind: 'drawer', title, data });
 }

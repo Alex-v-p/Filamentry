@@ -63,7 +63,57 @@ describe('the list out of the loaded rows', () => {
     expect(localList({ ...EMPTY_VIEW, q: 'grey' }, [from])!.list.used_up_count).toBe(1);
   });
 
-  it('has no answer for a filter that was never loaded', () => {
-    expect(labels({ needs: true }, [loaded()])).toBeNull();
+  it('keeps no sum of free grams, which only the server works out', () => {
+    const from = loaded();
+
+    from.list.free_total = {
+      material: 'PETG',
+      colour_name: 'Black',
+      free_g: '110',
+      most_on_one_g: '90',
+      is_about: false,
+      not_counted: [],
+    };
+
+    expect(localList({ ...EMPTY_VIEW, sort: 'name' }, [from])!.list.free_total).toBeNull();
+  });
+
+  it('filters the rows of an answer without filters as the server does', () => {
+    const rows = [
+      row('1', 'Black A', { amount: amount({ free_g: '14.90' }), needs_weighing: true }),
+      row('2', 'Black B', { amount: amount({ free_g: null }) }),
+      row('3', 'Black C', { amount: amount({ free_g: '90', short_g: '5' }) }),
+      row('4', 'Black D', { slot: { slot_kind: 'ams', channel: 1 } }),
+    ];
+    const from = [loaded({}, rows)];
+    const found = (wanted: Partial<ListView>) => labels({ sort: 'name', ...wanted }, from);
+
+    expect(found({ material: ['petg'], colour: ['black', 'White'] })).toHaveLength(4);
+    expect(found({ material: ['PLA'] })).toEqual([]);
+    expect(found({ free: '14' })).toEqual(['Black A', 'Black D']);
+    expect(found({ free: '14.5' })).toEqual(['Black D']);
+    expect(found({ needs: true })).toEqual(['Black A']);
+    expect(found({ loaded: true })).toEqual(['Black D']);
+  });
+
+  it('leaves used up spools out of the filters that they never pass', () => {
+    const from = loaded();
+
+    from.list.used_up_count = 3;
+
+    expect(localList({ ...EMPTY_VIEW, needs: true }, [from])!.list.used_up_count).toBe(0);
+    expect(localList({ ...EMPTY_VIEW, material: ['PETG'] }, [from])!.list.used_up_count).toBeNull();
+  });
+
+  it('has no answer for a colour while a spool only has a colour code', () => {
+    const unnamed = row('1', 'Black A');
+
+    unnamed.spool.colour_name = null as unknown as string;
+
+    expect(labels({ colour: ['Black'] }, [loaded({}, [unnamed])])).toBeNull();
+  });
+
+  it('has no answer when only a list with other filters was loaded', () => {
+    expect(labels({ needs: true }, [loaded({ loaded: true })])).toBeNull();
   });
 });

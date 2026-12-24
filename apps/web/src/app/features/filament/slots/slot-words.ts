@@ -11,15 +11,12 @@ export function addressOf(place: Pick<SlotOut, 'slot_kind' | 'channel'>): SlotAd
   return place.slot_kind === 'feeder' && place.channel !== null ? place.channel : 'holder';
 }
 
-/** The title of the drawer: "Change slot 1", "Load slot 3", "Set slot 4". */
+/** The title of the drawer: "Change slot 1", "Load slot 3", "Set the spool holder". */
 export function slotTitle(place: SlotOut): string {
-  if (place.slot_kind !== 'feeder') {
-    return 'Load the spool holder';
-  }
-
   const verb = { spool: 'Change', empty: 'Load', unknown: 'Set' }[place.content];
+  const name = place.slot_kind === 'feeder' ? `slot ${place.channel}` : 'the spool holder';
 
-  return `${verb} slot ${place.channel}`;
+  return `${verb} ${name}`;
 }
 
 /** "18:00" for today, else "12 Jan", with the year when it is another one. */
