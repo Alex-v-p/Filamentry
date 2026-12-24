@@ -43,8 +43,10 @@ def copy_to(folder: Folder, name: str) -> Path:
 
 
 def row_of(session_factory: Factory, path: str) -> WatchedFile:
+    in_place = select(WatchedFile).where(~WatchedFile.is_displaced)
+
     with session_factory() as session:
-        return session.scalars(select(WatchedFile).where(WatchedFile.path == path)).one()
+        return session.scalars(in_place.where(WatchedFile.path == path)).one()
 
 
 def missing(client: TestClient) -> dict[str, list[str]]:

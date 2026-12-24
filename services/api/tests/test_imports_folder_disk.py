@@ -315,3 +315,24 @@ def test_a_disk_that_is_changed_during_a_check_ends_it(
     assert opened == []
     assert library_notes.missing == {}
     assert count(session_factory, library_models.Model) == 2
+
+
+def test_an_empty_folder_is_out_of_reach_when_only_a_copy_was_left(
+    folder: Folder, client: TestClient, library_notes: LibraryNotes
+) -> None:
+    """F21, for a folder whose one file went back to the bytes of an earlier revision."""
+    [path] = with_files(folder, 1)
+    earlier = path.read_bytes()
+    folder.write(path.name, b"saved again", shape="shape 0")
+    folder.settle()
+    path.write_bytes(earlier)
+    folder.settle()
+    assert client.get(FOLDER).json()["duplicate_files"] == [path.name]
+    before = dict(library_notes.missing)
+
+    path.unlink()
+
+    for _ in range(3):
+        assert not folder.scan().available
+
+    assert library_notes.missing == before

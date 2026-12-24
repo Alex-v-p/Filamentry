@@ -51,6 +51,7 @@ def upgrade() -> None:
         sa.Column("unchanged_since", sa.DateTime(timezone=True), nullable=False),
         sa.Column("state", sa.String(), nullable=False),
         sa.Column("sha256", sa.String(), nullable=True),
+        sa.Column("stored_file_id", sa.Uuid(), nullable=True),
         sa.Column("model_id", sa.Uuid(), nullable=True),
         sa.Column("model_file_id", sa.Uuid(), nullable=True),
         sa.Column("group_key", sa.String(), nullable=True),
@@ -153,6 +154,7 @@ def upgrade() -> None:
             "question", postgresql.JSONB(none_as_null=True, astext_type=sa.Text()), nullable=True
         ),
         sa.Column("watched_path", sa.Text(), nullable=True),
+        sa.Column("displaced_file_id", sa.Uuid(), nullable=True),
         sa.Column("parts_not_in_file", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
         sa.Column("finished_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("id", sa.Uuid(), nullable=False),

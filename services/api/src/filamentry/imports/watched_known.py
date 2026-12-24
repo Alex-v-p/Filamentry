@@ -1,9 +1,9 @@
 """A place in the watched folder that holds bytes the app already has.
 
 ``docs/design/D3.md``, "Known bytes in a folder never make an import": Filamentry looks at the
-bytes, not at the name. A library file that was written over keeps a row of its own, without a
-place (``WatchedFile.is_displaced``), so that it can be followed, or called missing, like any gone
-file.
+bytes, not at the name. A file that was written over keeps a row of its own, without a place
+(``WatchedFile.is_displaced``), so that it can be followed, or called missing, like any gone file.
+Its imports are tied to that row until then (``ImportRecord.displaced_file_id``).
 """
 
 from collections.abc import Collection
@@ -65,6 +65,8 @@ def is_back(session: Session, row: WatchedFile, stored_file_id: UUID) -> bool:
             ImportRecord.model_file_id.is_(None),
             ImportRecord.status != ImportStatus.CANCELLED,
             ImportRecord.watched_path.is_(None),
+            # Not the version of another file, which was written over.
+            ImportRecord.displaced_file_id.is_(None),
         )
         .order_by(ImportRecord.id)
         .limit(1)
@@ -79,10 +81,8 @@ def is_back(session: Session, row: WatchedFile, stored_file_id: UUID) -> bool:
     return True
 
 
-def displace(
-    session: Session, row: WatchedFile, previous_sha256: str | None, stored_file_id: UUID
-) -> None:
-    """Takes the library file off this place, which holds another file's bytes now."""
+def displace(session: Session, row: WatchedFile, previous_sha256: str | None) -> None:
+    """Takes the file off this place, which holds another file's bytes now."""
     gone = WatchedFile(
         path=row.path,
         size_bytes=row.size_bytes,
@@ -101,16 +101,24 @@ def displace(
         is_gone=True,
     )
 
-    release_path(session, row.path, keep_stored_file_id=stored_file_id)
-    # A later read of these imports must not write on the row of this path.
-    session.execute(
-        update(ImportRecord)
-        .where(
-            ImportRecord.watched_path == row.path,
-            ImportRecord.model_file_id == row.model_file_id,
+    # Flushed first, because its imports need its ID.
+    session.add(gone)
+    session.flush()
+
+    for record in lock_waiting_imports(session, row.path):
+        record.watched_path = None
+        record.displaced_file_id = gone.id
+
+    # A later read of these imports must not write on the row of this path either.
+    if row.model_file_id is not None:
+        session.execute(
+            update(ImportRecord)
+            .where(
+                ImportRecord.watched_path == row.path,
+                ImportRecord.model_file_id == row.model_file_id,
+            )
+            .values(watched_path=None, displaced_file_id=gone.id)
         )
-        .values(watched_path=None)
-    )
 
     row.model_file_id = None
     row.missing_since = None
@@ -118,7 +126,6 @@ def displace(
     row.group_name = None
     row.added_model_id = None
     row.replaced_library_file = True
-    session.add(gone)
     session.flush()
 
 
@@ -152,4 +159,7 @@ def follow_copy(session: Session, root: Path, path: str, is_new_copy: bool) -> b
         )
     )
 
-    return row is not None and follow(session, root, row, only_displaced=not is_new_copy)
+    if row is None:
+        return False
+
+    return follow(session, root, row, only_displaced=not is_new_copy, is_every_file_read=True)

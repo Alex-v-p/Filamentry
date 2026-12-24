@@ -279,6 +279,7 @@ def _start_afresh(row: WatchedFile) -> None:
     """Other content where a forgotten file was: a new file, not a new version of that one."""
     row.state = FileState.OBSERVED
     row.sha256 = None
+    row.stored_file_id = None
     row.seen_sha256 = None
     row.model_id = None
     row.model_file_id = None
@@ -288,15 +289,21 @@ def _note_missing(session: Session, listing: Listing, now: datetime, summary: Sc
     """Counts one absence per completed check, and only where the file could have been seen."""
     # An answer that is just being saved may give a file its place in the library. All of these are
     # locked before any row is read or changed, in the same order as that answer does.
+    displaced_ids = session.scalars(select(WatchedFile.id).where(WatchedFile.is_displaced)).all()
     waiting = lock_waiting_imports(
-        session, *(path for path in waiting_paths(session) if _is_absent(listing, path))
+        session,
+        *(path for path in waiting_paths(session) if _is_absent(listing, path)),
+        displaced_ids=displaced_ids,
     )
-    still_waiting = {record.watched_path for record in waiting}
+    still_waiting = {record.displaced_file_id or record.watched_path for record in waiting}
     looked_for = select(WatchedFile).where(WatchedFile.state != FileState.FORGOTTEN)
 
     for row in session.scalars(looked_for).all():
-        # A file that was written over is gone, whatever is at its path now.
-        if not row.is_displaced:
+        if row.is_displaced:
+            # It is gone, whatever is at its path now, unless that part can't be looked at.
+            if listing.may_hold(row.path):
+                continue
+        else:
             if row.path in listing.files:
                 # Other content that isn't read yet may be another file's.
                 is_read = row.state != FileState.OBSERVED
@@ -320,7 +327,9 @@ def _note_missing(session: Session, listing: Listing, now: datetime, summary: Sc
             # Never added, so there is nothing to keep, unless something still needs it: the history
             # the model that was made for it, and a waiting import its file, which may turn up
             # elsewhere.
-            if row.added_model_id is None and row.path not in still_waiting:
+            place = row.id if row.is_displaced else row.path
+
+            if row.added_model_id is None and place not in still_waiting:
                 session.delete(row)
         elif row.missing_since is None:
             library.mark_file_missing(session, row.model_file_id, True)

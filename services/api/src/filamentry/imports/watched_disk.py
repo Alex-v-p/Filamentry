@@ -39,7 +39,8 @@ def state_of(session: Session, folder: WatchedFolder, listing: Listing | None) -
     known = _known_files(session)
     has_added_files = any(file.model_file_id is not None for file in known)
 
-    if has_added_files and not listing.files:
+    # Also when all that is left are copies: they were in the folder, and now nothing is.
+    if known and not listing.files:
         return FolderState.UNAVAILABLE
 
     if folder.root_identity in (None, listing.identity):

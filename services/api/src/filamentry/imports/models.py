@@ -48,6 +48,8 @@ class ImportRecord(IdMixin, TimestampMixin, VersionMixin, Base):
     found: Mapped[dict[str, Any] | None]  # the reader's result, kept for later decisions
     question: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     watched_path: Mapped[str | None] = mapped_column(Text)
+    # Set instead of the path while its file is written over: the ``WatchedFile`` that remembers it.
+    displaced_file_id: Mapped[UUID | None]
     # Parts of the model that this file has no object for. Nothing is removed because of it.
     parts_not_in_file: Mapped[list[str] | None]
     finished_at: Mapped[datetime | None]
@@ -160,8 +162,8 @@ class Estimate(IdMixin, CreatedMixin, Base):
 class WatchedFile(IdMixin, TimestampMixin, Base):
     """A file seen under the watched root, by its path relative to that root.
 
-    One row per path, and beside it one for every library file that was written over there with
-    bytes of another file (``is_displaced``).
+    One row per path, and beside it one for every file, of the library or with an import that still
+    waits, that was written over there with bytes of another file (``is_displaced``).
     """
 
     __tablename__ = "imports_watched_files"
@@ -180,6 +182,8 @@ class WatchedFile(IdMixin, TimestampMixin, Base):
     unchanged_since: Mapped[datetime]  # when this size and time were first seen
     state: Mapped[str]
     sha256: Mapped[str | None] = mapped_column(index=True)
+    # The app's copy of the content that was last read here. None for a file that was only compared.
+    stored_file_id: Mapped[UUID | None]
     model_id: Mapped[UUID | None]
     model_file_id: Mapped[UUID | None]
     # The group it was accepted in, until its entry in the history is written; see
@@ -194,10 +198,10 @@ class WatchedFile(IdMixin, TimestampMixin, Base):
     is_untold: Mapped[bool] = mapped_column(default=False)
     # Not in the last list of the folder, although its part of the folder could be looked at.
     is_gone: Mapped[bool] = mapped_column(default=False)
-    # A library file whose place holds the bytes of another one now. ``path`` is where it was, and
+    # A file whose place holds the bytes of another one now. ``path`` is where it was, and
     # it stays gone until its own bytes are found, see ``watched_known.py``.
     is_displaced: Mapped[bool] = mapped_column(default=False)
-    # A copy that was written over a library file, so it may be that of one of two swapped names.
+    # A copy that was written over such a file, so it may be that of one of two swapped names.
     replaced_library_file: Mapped[bool] = mapped_column(default=False)
     # The folders above it that were on a file system of their own, each with a "/" at the end, and
     # which file system that was.

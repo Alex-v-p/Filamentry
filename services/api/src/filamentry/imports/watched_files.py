@@ -91,39 +91,46 @@ def take_in(
 
     # An answer that is just being saved may give this file its place in the library. Locked before
     # the row changes, in the same order as that answer does.
-    has_waiting_import = bool(watched_moves.lock_waiting_imports(session, path))
+    waiting = watched_moves.lock_waiting_imports(session, path)
     session.refresh(row)
 
     previous_sha256 = row.sha256
     row.sha256 = stored.sha256
+    row.stored_file_id = stored.id
+
+    # Saved again without a change while its import waits.
+    if any(record.stored_file_id == stored.id for record in waiting):
+        watched_moves.release_path(session, path, keep_stored_file_id=stored.id)
+        row.state = FileState.IMPORTED
+        return
+
+    is_known = watched_known.import_of(session, stored.id, row.model_id) is not None
 
     if row.model_file_id is not None:
         if previous_sha256 == stored.sha256 or watched_known.is_back(session, row, stored.id):
             row.state = FileState.IMPORTED
             return
 
-        if watched_known.import_of(session, stored.id, row.model_id) is None:
+        if not is_known:
             row.state = FileState.IMPORTED
             _queue(session, row, stored.id, stored.size_bytes, row.model_id)
             summary.new_versions += 1
             return
 
         # Bytes of another file: this place isn't that of the library file any more.
-        watched_known.displace(session, row, previous_sha256, stored.id)
+        watched_known.displace(session, row, previous_sha256)
+    elif waiting and is_known and previous_sha256 is not None:
+        # The same for a file whose import still waits for its place in the library.
+        watched_known.displace(session, row, previous_sha256)
 
-    # In a part that could not be read there may be a second new file, or the old one after all. And
-    # a path with an import of its own isn't new.
-    may_follow = listing.is_complete and not has_waiting_import
-
-    if may_follow and watched_moves.follow(session, root, row):
+    # In a part that could not be read there may be a second new file, or the old one after all.
+    if listing.is_complete and watched_moves.follow(session, root, row):
         summary.renamed += 1
     else:
         is_first_read = previous_sha256 is None
         _take_in_new(session, row, stored.id, stored.size_bytes, summary, is_first_read)
 
-    is_new_copy = row.state == FileState.DUPLICATE and previous_sha256 != stored.sha256
-
-    if is_new_copy and not has_waiting_import:
+    if row.state == FileState.DUPLICATE and previous_sha256 != stored.sha256:
         summary.copied_to.add(path)
 
 
@@ -147,8 +154,9 @@ def _take_in_new(
         row.state = FileState.DUPLICATE
         row.note = f"Same content as “{known.file_name}”"
         # It is listed with the model of these bytes, and a later save of this file is then a new
-        # version of that model, not a new model.
-        row.model_id = known.model_id or row.model_id
+        # version of that model, not a new model. The model of earlier bytes says nothing about
+        # these; only a file that was never read before can have one from its accepted group.
+        row.model_id = known.model_id or (row.model_id if is_first_read else None)
         # An import of what was here before no longer finds its file at this path.
         watched_moves.release_path(session, row.path, keep_stored_file_id=stored_file_id)
         return
