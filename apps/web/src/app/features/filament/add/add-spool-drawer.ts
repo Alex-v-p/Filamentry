@@ -48,10 +48,24 @@ type SpoolView = components['schemas']['SpoolView'];
 export interface AddSpoolData {
   /** Filled in as the name, from "Add a spool called …"; else empty. */
   name: string;
+
+  /** The drawer that the new spool is for; none when the owner adds from the page. */
+  asker?: SpoolAsker;
 }
 
 export interface AddedSpool {
   spoolId: string;
+}
+
+/** A drawer that waits below for the spool it asked for (D4, "Added from a picker"). */
+export interface SpoolAsker {
+  /** Its own for every drawer that asks. */
+  key: string;
+
+  /** False once that drawer is gone. */
+  isOpen: () => boolean;
+
+  take: (added: AddedSpool) => void;
 }
 
 /** "Add a spool" (H4, H16, H26). */
@@ -164,12 +178,14 @@ export class AddSpoolDrawer {
 
   protected readonly showsMore = signal(false);
 
+  private readonly askedBy = this.surface.data.asker?.key ?? '';
+
   /** The name follows the colour until the owner types in it. */
   private suggestedName = '';
 
   protected readonly form = createEditForm<AddValues, SpoolView>({
     id: 'add-spool',
-    record: { values: emptyValues(this.surface.data.name), version: null },
+    record: { values: emptyValues(this.surface.data.name, this.askedBy), version: null },
     fields: ADD_FIELDS,
     rules: addRules,
     send: (request) =>
@@ -200,8 +216,11 @@ export class AddSpoolDrawer {
     onSaved: (spool) => {
       const isOwnPage = this.router.url.startsWith(filamentLinks.addSpool);
 
+      // An earlier add that this drawer only went on with leaves the drawer below as it was.
+      const isForThisAsker = this.form.values().askedBy === this.askedBy;
+
       this.announce(spool);
-      this.surface.close({ spoolId: spool.id });
+      this.surface.close(isForThisAsker ? { spoolId: spool.id } : undefined);
 
       if (isOwnPage) {
         focusNewRow(this.document, filamentLinks.spool(spool.id));
@@ -250,6 +269,16 @@ export class AddSpoolDrawer {
   );
 
   constructor() {
+    effect(() => {
+      const { askedBy } = this.form.values();
+      // What was sent keeps its asker; anything else is sent for this drawer.
+      const isSent = this.form.saving() || this.form.noAnswer();
+
+      if (!isSent && askedBy !== this.askedBy) {
+        untracked(() => this.form.fields.askedBy().value.set(this.askedBy));
+      }
+    });
+
     effect(() => {
       const suggested = this.start.data()?.name;
 
@@ -300,18 +329,25 @@ export class AddSpoolDrawer {
 }
 
 /**
- * `closed` gives the new spool, for the drawer that asked for it. That drawer asks with
- * `keepsBelow`, so that it stays underneath with what was typed in it (D4, "Added from a picker").
+ * With an asker that is still open, the drawer lies on top of it, so that what was typed there
+ * stays, and hands it the new spool. That is so again when the add is opened again from a message.
  */
-export function openAddSpoolDrawer(
-  surfaces: Surfaces,
-  data: AddSpoolData,
-  { keepsBelow = false } = {},
-): SurfaceRef<AddedSpool> {
-  return surfaces.open<AddSpoolDrawer, AddSpoolData, AddedSpool>(AddSpoolDrawer, {
+export function openAddSpoolDrawer(surfaces: Surfaces, data: AddSpoolData): SurfaceRef<AddedSpool> {
+  const { asker } = data;
+  const drawer = surfaces.open<AddSpoolDrawer, AddSpoolData, AddedSpool>(AddSpoolDrawer, {
     kind: 'drawer',
     title: 'Add a spool',
-    keepsBelow,
+    keepsBelow: asker?.isOpen() ?? false,
     data,
   });
+
+  if (asker) {
+    void drawer.closed.then((added) => {
+      if (added && asker.isOpen()) {
+        asker.take(added);
+      }
+    });
+  }
+
+  return drawer;
 }

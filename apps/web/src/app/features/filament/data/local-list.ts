@@ -3,7 +3,7 @@
  * "Offline"). No grams are worked out: rows keep the server's figures, and what only the server can
  * tell (which spools are planned, when one was added) comes from an answer it gave in that order.
  */
-import type { FilamentList, FilamentView } from './filament-types';
+import type { FilamentList, FilamentView, ShownList } from './filament-types';
 import type { SpoolRow } from './held-rows';
 import { ListView, Sort, viewFromQuery } from './list-address';
 
@@ -12,6 +12,16 @@ export interface LoadedList {
   question: FilamentView;
 
   list: FilamentList;
+
+  /** Milliseconds since 1970. */
+  receivedAt: number;
+}
+
+export interface LocalList {
+  list: ShownList;
+
+  /** When its rows were received, for saying how old they are. */
+  receivedAt: number;
 }
 
 export function hasAllRows(list: FilamentList): boolean {
@@ -22,7 +32,7 @@ export function hasAllRows(list: FilamentList): boolean {
  * The answer for `wanted` out of the lists loaded before, newest last; null when the rows or their
  * order aren't all here.
  */
-export function localList(wanted: ListView, loaded: readonly LoadedList[]): FilamentList | null {
+export function localList(wanted: ListView, loaded: readonly LoadedList[]): LocalList | null {
   const newestFirst = [...loaded].reverse();
   const base = newestFirst.find(({ question }) => holdsRowsFor(viewFromQuery(question), wanted));
 
@@ -39,9 +49,18 @@ export function localList(wanted: ListView, loaded: readonly LoadedList[]): Fila
 
   const usedUp = base.list.used_up.filter((row) => isFound(row, wanted.q));
   const samples = items.filter((row) => row.spool.is_demo).length;
-  const isSearched = viewFromQuery(base.question).q !== wanted.q;
+  const held = viewFromQuery(base.question);
+  const isSearched = held.q !== wanted.q;
 
-  return {
+  // Which used up spools the search leaves is only known with their rows.
+  const hasUsedUpRows = held.usedup || base.list.used_up_count === 0;
+  let usedUpCount: number | null = base.list.used_up_count;
+
+  if (isSearched) {
+    usedUpCount = hasUsedUpRows ? usedUp.length : null;
+  }
+
+  const list: ShownList = {
     ...base.list,
     items,
     total: items.length,
@@ -50,8 +69,10 @@ export function localList(wanted: ListView, loaded: readonly LoadedList[]): Fila
     // Only the server adds up grams.
     free_total: isSearched ? null : base.list.free_total,
     used_up: usedUp,
-    used_up_count: wanted.usedup ? usedUp.length : base.list.used_up_count,
+    used_up_count: usedUpCount,
   };
+
+  return { list, receivedAt: base.receivedAt };
 }
 
 /** The same filters, and no search or the same one. */

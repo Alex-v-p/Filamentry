@@ -4,7 +4,7 @@
  */
 import { formatTime } from '../../../core/format/instant';
 import { groupThousands } from '../../../shared/ui/numbers/amounts';
-import type { FilamentList, SpoolRef } from '../data/filament-types';
+import type { FilamentList, ShownList, SpoolRef } from '../data/filament-types';
 import { roundedGrams } from '../text/amount-text';
 
 type Total = NonNullable<FilamentList['free_total']>;
@@ -32,7 +32,7 @@ export function namesText(names: readonly string[]): string {
 const labels = (spools: readonly SpoolRef[]) => spools.map((spool) => spool.label);
 
 /** "2 of 14 spools.", then the total when one material and one colour are left. */
-export function totalSentences(list: FilamentList): string[] {
+export function totalSentences(list: ShownList): string[] {
   const noun = list.spools_in_use === 1 ? 'spool' : 'spools';
   const counted = `${list.matching} of ${groupThousands(String(list.spools_in_use))} ${noun}.`;
   const total = list.free_total;
@@ -63,7 +63,7 @@ export function totalSentences(list: FilamentList): string[] {
 }
 
 /** Spools are there to be added up, and none of them has a known amount. */
-function isAllUnknown(list: FilamentList, total: Total): boolean {
+function isAllUnknown(list: ShownList, total: Total): boolean {
   const leftOut = new Set(total.not_counted.map((one) => one.spool.id));
   const added = list.items.filter(
     (row) => !(list.counts_own_only && row.spool.is_demo) && !leftOut.has(row.spool.id),

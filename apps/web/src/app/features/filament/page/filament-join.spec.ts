@@ -10,8 +10,10 @@ import { TestBed } from '@angular/core/testing';
 import { Router, RouterOutlet } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
+import { PendingSaves } from '../../../core/saves/pending-saves';
 import { cleanUpPage, openPanes, setUpSurfaces } from '../../../shared/ui/surface/surface-testing';
 import { filamentRoutes } from '../filament.routes';
+import { SpoolChanges } from '../forms/spool-changes';
 import { spoolData } from '../spool/test-spool';
 import { preview, result, spoolRef } from '../weigh/weigh-testing';
 import { list, row } from './test-list';
@@ -48,12 +50,15 @@ const SLOTS = {
   source: 'own',
 };
 
-describe('the Filament pages joined', () => {
+// Each test walks through several real drawers, with their waits.
+describe('the Filament pages joined', { timeout: 20_000 }, () => {
   let http: HttpTestingController;
 
   let harness: RouterTestingHarness;
 
   let rows: ReturnType<typeof row>[];
+
+  let savedTare: string;
 
   /** How often the list was read. */
   let listReads: number;
@@ -96,7 +101,7 @@ describe('the Filament pages joined', () => {
         id: url.split('/').at(-1),
         label: 'Black A',
         simulated: false,
-        saved_tare_g: '200',
+        saved_tare_g: savedTare,
         tare_is_guess: false,
         tare_copied_from: null,
       };
@@ -140,8 +145,9 @@ describe('the Filament pages joined', () => {
   /** The saves, which each test answers itself. */
   let unanswered: TestRequest[];
 
-  async function save(url: string, body: object): Promise<TestRequest> {
-    const request = unanswered.find((one) => one.request.url === url)!;
+  /** `attempt` counts the requests to this address that were held back, from 0. */
+  async function save(url: string, body: object, attempt = 0): Promise<TestRequest> {
+    const request = unanswered.filter((one) => one.request.url === url)[attempt];
 
     request.flush(body);
     await settle();
@@ -180,6 +186,11 @@ describe('the Filament pages joined', () => {
 
   /** "Add a spool called Zebra" from the picker of the open drawer, then the whole form. */
   async function addFromPicker(): Promise<void> {
+    await openAddFromPicker();
+    await fillInAndAdd();
+  }
+
+  async function openAddFromPicker(): Promise<void> {
     top().querySelector<HTMLElement>('app-spool-picker button')!.click();
     await settle();
     // A name that no spool has, so that the list offers to add it.
@@ -187,14 +198,31 @@ describe('the Filament pages joined', () => {
     await press('Add a spool called');
 
     expect(openPanes()).toHaveLength(2);
-    await fillInAndAdd();
   }
 
-  async function fillInAndAdd(): Promise<void> {
+  /** The add is sent from the picker, gets no answer, and its drawer is closed. */
+  async function addWithoutAnswer(): Promise<TestRequest> {
+    await openAddFromPicker();
+    await fillInAndSend();
+
+    const request = unanswered.find((one) => one.request.url === '/api/v1/spools')!;
+
+    request.error(new ProgressEvent('error'));
+    await settle();
+    await press('Close');
+
+    return unanswered.find((one) => one.request.url.endsWith('/outcome'))!;
+  }
+
+  async function fillInAndSend(): Promise<void> {
     await press('PETG');
     await press('Black');
     await press('I don’t know yet');
     await press('Add spool');
+  }
+
+  async function fillInAndAdd(): Promise<void> {
+    await fillInAndSend();
     rows = [...rows, row('3', 'Black C')];
     await save('/api/v1/spools', { id: '3', label: 'Black C', code: 'B-03' });
   }
@@ -203,6 +231,7 @@ describe('the Filament pages joined', () => {
     sessionStorage.clear();
     rows = [row('1', 'Black A'), row('2', 'Black B')];
     listReads = 0;
+    savedTare = '200';
     unanswered = [];
     await setUpSurfaces({
       routes: [{ path: 'filament', component: Host, children: filamentRoutes }],
@@ -239,6 +268,51 @@ describe('the Filament pages joined', () => {
     const request = unanswered.find((one) => one.request.url === `${LIST}/slots`)!;
 
     expect(request.request.body).toMatchObject({ channel: 2, spool_id: '3' });
+  });
+
+  it('hands the spool to the weigh drawer when the add is opened again from a message', async () => {
+    await go('/filament/weigh?spool=1');
+    await type(weight(), '356');
+    const lookUp = await addWithoutAnswer();
+
+    lookUp.flush({ state: 'closed' });
+    await settle();
+    TestBed.inject(PendingSaves).unsaved()[0].reopen();
+    await settle();
+
+    expect(openPanes()).toHaveLength(2);
+
+    await press('Add spool');
+    rows = [...rows, row('3', 'Black C')];
+    await save('/api/v1/spools', { id: '3', label: 'Black C', code: 'B-03' }, 1);
+
+    expect(openPanes()).toHaveLength(1);
+    expect(weight().value).toBe('356');
+    expect(top().querySelector('app-spool-picker')!.textContent).toContain('Black C');
+  });
+
+  it('keeps the spool of an earlier add out of a drawer that asked for another', async () => {
+    await go('/filament/weigh?spool=1');
+    const lookUp = await addWithoutAnswer();
+
+    await go('/filament/slots/2');
+    await openAddFromPicker();
+    rows = [...rows, row('3', 'Black C')];
+    lookUp.flush({ state: 'done', result: { id: '3', label: 'Black C', code: 'B-03' } });
+    await settle();
+
+    expect(openPanes()).toHaveLength(1);
+    expect(top().querySelector('app-spool-picker')!.textContent).not.toContain('Black C');
+  });
+
+  it('shows an empty weight that was saved while the weigh drawer was open', async () => {
+    await go('/filament/weigh?spool=1');
+
+    savedTare = '210';
+    TestBed.inject(SpoolChanges).changed();
+    await settle();
+
+    expect(top().textContent).toContain('210 g');
   });
 
   it('keeps what was typed under the empty weight dialog', async () => {

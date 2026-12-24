@@ -245,6 +245,32 @@ describe('the Filament page after a change', () => {
     expect(toast).not.toHaveBeenCalled();
   });
 
+  it('goes back to a search made without a connection when the next step fails', async () => {
+    await open(threeSpools());
+    const connection = TestBed.inject(Connection);
+
+    connection.missed();
+    connection.missed();
+    await goTo('/filament?q=b01');
+    await answerList(null);
+
+    expect(labels()).toEqual(['Black C']);
+    expect(text()).toContain('This was loaded at');
+
+    await goTo('/filament?q=b01&material=PLA');
+
+    for (const request of http.match((one) => one.url === LIST)) {
+      if (!request.cancelled) {
+        request.error(new ProgressEvent('error'));
+      }
+    }
+
+    await settle();
+
+    await at('/filament?q=b01');
+    expect(labels()).toEqual(['Black C']);
+  });
+
   it('keeps the rows without a connection, with the buttons that save off', async () => {
     await open(threeSpools());
     const connection = TestBed.inject(Connection);

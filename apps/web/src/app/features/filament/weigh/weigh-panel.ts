@@ -17,6 +17,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { ApiClient } from '../../../core/api/api-client';
+import { randomId } from '../../../core/api/random-id';
 import { Button } from '../../../shared/ui/button/button';
 import { SaveProblem } from '../../../shared/ui/forms';
 import { Icon } from '../../../shared/ui/icon/icon';
@@ -111,10 +112,15 @@ export class WeighPanel implements OnInit {
 
   private isNextWanted = false;
 
+  /** For an add from this panel's picker, see `SpoolAsker`. */
+  private readonly askerKey = randomId();
+
   /** A surface that asks whether to discard puts its own buttons in place of these. */
   protected readonly isAsking = computed(() => this.surface?.asking() ?? false);
 
   constructor() {
+    this.followChanges();
+
     effect(() => {
       const preview = this.state.preview();
 
@@ -135,6 +141,32 @@ export class WeighPanel implements OnInit {
         } else if (problem?.code === 'print_not_measured') {
           this.state.question.forget();
           this.state.form()!.fields.useForPrint().value.set(null);
+          this.state.live()?.refresh();
+        }
+      });
+    });
+  }
+
+  /**
+   * Reads the spool again after any save, such as an empty weight whose answer came after its
+   * dialog was closed.
+   */
+  private followChanges(): void {
+    let seen = this.changes.revision();
+
+    effect(() => {
+      const revision = this.changes.revision();
+
+      if (revision === seen) {
+        return;
+      }
+
+      seen = revision;
+
+      untracked(() => {
+        // Not under this panel's own save.
+        if (!this.state.locked()) {
+          this.state.spoolFacts()?.reload();
           this.state.live()?.refresh();
         }
       });
@@ -316,16 +348,19 @@ export class WeighPanel implements OnInit {
     this.state.answers.forget();
   }
 
-  protected async addSpool(name: string): Promise<void> {
+  protected addSpool(name: string): void {
     if (this.state.locked()) {
       return;
     }
 
-    const added = await openAddSpoolDrawer(this.surfaces, { name }, { keepsBelow: true }).closed;
-
-    if (added) {
-      this.changeSpool(added.spoolId);
-    }
+    openAddSpoolDrawer(this.surfaces, {
+      name,
+      asker: {
+        key: this.askerKey,
+        isOpen: () => !this.destroyRef.destroyed,
+        take: (added) => this.changeSpool(added.spoolId),
+      },
+    });
   }
 
   protected async changeEmptyWeight(origin?: HTMLElement): Promise<void> {

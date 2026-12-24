@@ -59,6 +59,13 @@ export class ListNavigation {
       }
     });
 
+    // Rows from what was loaded before are on screen too, so a failed step goes back to them.
+    effect(() => {
+      if (this.isShownAnyway()) {
+        untracked(() => this.rememberEntry());
+      }
+    });
+
     effect(() => {
       const list = this.store.list;
 

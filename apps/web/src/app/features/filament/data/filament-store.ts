@@ -138,8 +138,12 @@ export class FilamentStore {
     });
   }
 
-  /** After a save: asks again for everything that is watched. */
+  /**
+   * After a save: asks again for everything that is watched. Answers from before it no longer say
+   * what there is, also those of questions that nobody watches now.
+   */
   reload(): void {
+    this.complete.clear();
     this.list.reload();
     this.everything.reload();
     this.slotsPoller()?.refresh();
@@ -152,7 +156,7 @@ export class FilamentStore {
     this.complete.delete(key);
 
     if (hasAllRows(list)) {
-      this.complete.set(key, { question: view, list });
+      this.complete.set(key, { question: view, list, receivedAt: Date.now() });
     }
   }
 

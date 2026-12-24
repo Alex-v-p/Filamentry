@@ -179,4 +179,15 @@ describe('FilamentStore', () => {
     expect(asked(LIST)).toHaveLength(1);
     expect(asked(SLOTS)).toHaveLength(1);
   });
+
+  it('forgets the answers from before a save', () => {
+    watch(() => store.watchList(() => ({ material: ['PETG'] })));
+    answer(LIST, { total: 0, items: [] });
+
+    expect(store.loadedLists()).toHaveLength(1);
+
+    store.reload();
+
+    expect(store.loadedLists()).toHaveLength(0);
+  });
 });

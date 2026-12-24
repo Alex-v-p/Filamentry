@@ -13,6 +13,7 @@ import { FormField } from '@angular/forms/signals';
 import { catchError, firstValueFrom, map, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
+import { randomId } from '../../../core/api/random-id';
 import { Clock } from '../../../core/format/clock';
 import { formatTime } from '../../../core/format/instant';
 import { withAnswerLimit } from '../../../core/saves/answer-limit';
@@ -34,7 +35,7 @@ import {
   injectSurface,
 } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
-import { openAddSpoolDrawer } from '../add/add-spool-drawer';
+import { AddedSpool, openAddSpoolDrawer } from '../add/add-spool-drawer';
 import { FilamentStore } from '../data/filament-store';
 import type { SlotAddress } from '../data/filament-types';
 import { SpoolChanges } from '../forms/spool-changes';
@@ -92,6 +93,9 @@ export class SlotDrawer {
   private readonly undo = inject(UndoFilamentEntry);
 
   private readonly slot = this.surface.data.slot;
+
+  /** For an add from this drawer's picker, see `SpoolAsker`. */
+  private readonly askerKey = randomId();
 
   protected readonly slotWords = slotName(this.slot).toLowerCase();
 
@@ -304,10 +308,19 @@ export class SlotDrawer {
     fields.spoolName().value.set(choice.kind === 'spool' ? choice.spool.label : '');
   }
 
-  protected async addSpool(name: string): Promise<void> {
-    const added = await openAddSpoolDrawer(this.surfaces, { name }, { keepsBelow: true }).closed;
+  protected addSpool(name: string): void {
+    openAddSpoolDrawer(this.surfaces, {
+      name,
+      asker: {
+        key: this.askerKey,
+        isOpen: () => this.surface.isOpen(),
+        take: (added) => void this.chooseAdded(added, name),
+      },
+    });
+  }
 
-    if (!added || this.locked()) {
+  private async chooseAdded(added: AddedSpool, name: string): Promise<void> {
+    if (this.locked()) {
       return;
     }
 
