@@ -5,12 +5,17 @@ import {
   TestRequest,
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 
 import { SessionStore } from '../../core/auth/session-store';
-import { focusPageTitle } from '../../core/shell/page-title-focus';
+import { NavigationMemory } from '../../core/shell/navigation-memory';
 import { SignInPage } from './sign-in-page';
+
+@Component({ template: '' })
+class Empty {}
 
 async function openSignIn(isOverHttp = false) {
   TestBed.configureTestingModule({
@@ -100,17 +105,39 @@ describe('sign-in page', () => {
     vi.useRealTimers();
   });
 
-  it('keeps the focus in the field when the app moves it to the title', async () => {
-    const { element, fixture } = await openSignIn();
-    const field = element.querySelector('input')!;
+  it('keeps the focus in the field when the owner comes from another page', async () => {
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([
+          { path: '', component: Empty },
+          { path: 'sign-in', component: SignInPage },
+        ]),
+      ],
+    });
 
-    await vi.waitFor(() => expect(document.activeElement).toBe(field));
+    const http = TestBed.inject(HttpTestingController);
+    const loading = TestBed.inject(SessionStore).load();
 
-    // What happens after every navigation inside the app, such as after signing out.
-    focusPageTitle(document);
-    await fixture.whenStable();
+    http.expectOne('/api/v1/auth/session').flush({
+      state: 'signed_out',
+      auth_enabled: true,
+      insecure_cookie: false,
+      insecure_transport: false,
+    });
+    await loading;
 
-    expect(document.activeElement).toBe(field);
+    const harness = await RouterTestingHarness.create('/');
+
+    TestBed.inject(NavigationMemory).start();
+    await harness.navigateByUrl('/sign-in');
+    // The title would get the focus a moment after the navigation.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await harness.fixture.whenStable();
+
+    expect(document.activeElement).toBe(harness.routeNativeElement!.querySelector('input'));
   });
 
   it('sends nothing without a password', async () => {
