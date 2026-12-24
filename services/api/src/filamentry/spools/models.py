@@ -20,7 +20,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from filamentry.core.database import Base, CreatedMixin, IdMixin, TimestampMixin, VersionMixin
 from filamentry.spools.administration import DEFAULT_WEIGHT_OLD_AFTER_DAYS
-from filamentry.spools.contracts import AmountState, SlotKind
+from filamentry.spools.contracts import AmountState, SlotKind, SlotStart
 from filamentry.spools.history_contracts import NotCountedReason
 
 # --- Spools -------------------------------------------------------------------------------------
@@ -186,8 +186,8 @@ class SlotInterval(IdMixin, CreatedMixin, Base):
 
     ``spool_id`` null: the slot was empty. No row at all: nobody has said, so it is unknown.
     ``voided_at`` marks a row that a later statement about an earlier time replaced.
-    ``created_at`` equals ``loaded_from`` when the owner said "Just now": both are then the moment
-    of saving, on the clock of the printer.
+    ``start_given`` is how the owner gave ``loaded_from`` (``SlotStart``). Null: not recorded, which
+    counts as no time given.
     """
 
     __tablename__ = "spools_slot_intervals"
@@ -226,12 +226,16 @@ class SlotInterval(IdMixin, CreatedMixin, Base):
     loaded_from: Mapped[datetime]
     loaded_until: Mapped[datetime | None]
     voided_at: Mapped[datetime | None]
-    since_unknown: Mapped[bool] = mapped_column(default=False)
+    start_given: Mapped[str | None]
 
     @property
-    def counts_from_saving(self) -> bool:
-        """ "Just now" or "I don't know": the owner gave no time at which it went in."""
-        return self.since_unknown or self.loaded_from == self.created_at
+    def since_unknown(self) -> bool:
+        return self.start_given == SlotStart.UNKNOWN
+
+    @property
+    def has_entered_start(self) -> bool:
+        """Whether the owner said when it went in. Otherwise it can have been there earlier."""
+        return self.start_given == SlotStart.ENTERED
 
 
 class SlotColour(CreatedMixin, Base):

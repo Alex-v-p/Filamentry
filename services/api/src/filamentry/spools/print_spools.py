@@ -123,7 +123,7 @@ def _in_slot(
             joined_during = row.loaded_from > looked_from
             began_at = row.loaded_from if joined_during else stretch.began_at
 
-            if follows_gap and row.counts_from_saving:
+            if follows_gap and not row.has_entered_start:
                 unknown_since = stretch.began_at if gaps[-1] <= looked_from else gaps[-1]
                 left_at = _left_another_slot(row, use, slots)
                 # Naming the spool doesn't say when it went in: it can have been there since nobody

@@ -4,10 +4,12 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER
+from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.core.settings import get_settings
 from filamentry.filament import service as filament
@@ -22,7 +24,8 @@ from filamentry.filament.schemas_slots import (
     SlotOut,
 )
 from filamentry.printer.contracts import SourceKind
-from filamentry.spools.contracts import SlotContent, SlotKind
+from filamentry.spools.contracts import SlotContent, SlotKind, SlotStart
+from filamentry.spools.models import SlotInterval
 from tests.filament_scene import Scene, at, enclosure_scene, follow
 
 pytestmark = pytest.mark.postgres
@@ -294,6 +297,21 @@ def test_the_recorded_demo_only_takes_sample_spools_and_has_its_own_present(
 
     with pytest.raises(InvalidInputError):
         change(demo, 3, "Black B", since="21:30")
+
+
+def test_just_now_on_the_recorded_demo_keeps_the_time_of_saving_too(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    follow(monkeypatch, is_demo=True)
+    demo = enclosure_scene(session, is_demo=True)
+    demo.printer.last_observed_at = at("21:00")
+    before = utc_now()
+
+    change(demo, 4, "Black C")
+
+    row = session.scalars(select(SlotInterval).where(SlotInterval.channel == 4)).one()
+    assert (row.loaded_from, row.start_given) == (at("21:00"), SlotStart.JUST_NOW)
+    assert before <= row.created_at <= utc_now()
 
 
 # --- A swap that was entered late -----------------------------------------------------------------

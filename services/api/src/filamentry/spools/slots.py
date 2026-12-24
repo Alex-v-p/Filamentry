@@ -12,7 +12,7 @@ from filamentry.activity.sentences import moment
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.spools import history, history_slot_text
-from filamentry.spools.contracts import SlotChange, SlotChangeResult, SlotKind
+from filamentry.spools.contracts import SlotChange, SlotChangeResult, SlotKind, SlotStart
 from filamentry.spools.history_format import slot_name
 from filamentry.spools.history_slot_text import SlotContent, SlotMove
 from filamentry.spools.inputs import past_instant
@@ -115,9 +115,7 @@ def assign_slot(
             channel=change.channel,
             spool_id=change.spool_id,
             loaded_from=since,
-            since_unknown=change.since_unknown,
-            # "Just now" is told from an entered time by this (``counts_from_saving``).
-            created_at=since if change.since is None else utc_now(),
+            start_given=_start_given(change),
         )
         session.add(interval)
         session.flush()
@@ -251,6 +249,13 @@ def _stated_moment(change: SlotChange) -> datetime:
         raise InvalidInputError("Give the time, or say that you don't know it.")
 
     return past_instant(change.since, now)
+
+
+def _start_given(change: SlotChange) -> SlotStart:
+    if change.since_unknown:
+        return SlotStart.UNKNOWN
+
+    return SlotStart.JUST_NOW if change.since is None else SlotStart.ENTERED
 
 
 def _refuse_before_last_change(

@@ -16,6 +16,7 @@ from filamentry.core.errors import ConflictError
 from filamentry.spools import service as spools
 from filamentry.spools.administration import WeighedWhen
 from filamentry.spools.contracts import SlotChange, SlotKind, UsageLine
+from filamentry.spools.models import SlotInterval
 from filamentry.spools.print_contracts import PrintReport
 from tests.test_spools_shelf_support import (
     PRINTER,
@@ -206,6 +207,20 @@ def test_an_earlier_time_entered_after_just_now_counts(session: Session, black_a
 
     load(session, black_a, 1, at("18:13"))
     assert amount(session, black_a) == (172, False)
+
+
+def test_a_slot_that_does_not_say_how_its_start_was_given_asks_too(
+    session: Session, black_a: UUID
+) -> None:
+    clip = start_clip(session)
+    weigh_scale(session, black_a, 372, WEIGHED_DURING)
+    named = load(session, black_a, 1, at("18:13"))
+    assert named.assignment is not None
+    session.get_one(SlotInterval, named.assignment.id).start_given = None
+    session.flush()
+
+    assert amount(session, black_a) == (172, True)
+    assert_asks_what_came_after(session, finish(session, clip), used(black_a, 30), used(None, 0))
 
 
 # --- An answer always counts ----------------------------------------------------------------------

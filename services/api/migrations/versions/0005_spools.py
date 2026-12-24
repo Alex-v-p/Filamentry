@@ -206,7 +206,7 @@ def upgrade() -> None:
         sa.Column("loaded_from", sa.DateTime(timezone=True), nullable=False),
         sa.Column("loaded_until", sa.DateTime(timezone=True), nullable=True),
         sa.Column("voided_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("since_unknown", sa.Boolean(), nullable=False),
+        sa.Column("start_given", sa.String(), nullable=True),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         postgresql.ExcludeConstraint(

@@ -116,6 +116,15 @@ class SlotKind(StrEnum):
     UNKNOWN = "unknown"
 
 
+class SlotStart(StrEnum):
+    """What the owner answered to "Since when". Only ``entered`` says when the spool went in; the
+    others count from the moment of saving."""
+
+    JUST_NOW = "just_now"
+    UNKNOWN = "unknown"
+    ENTERED = "entered"
+
+
 @dataclass(frozen=True)
 class SlotAssignment:
     """Which spool was loaded where, and when. ``spool_id`` None means the slot was empty."""
