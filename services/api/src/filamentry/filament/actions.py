@@ -1,4 +1,4 @@
-"""Marking spools as used up, bringing one back, labels and undo."""
+"""Filament thrown away or added, marking spools as used up, bringing one back, and undo."""
 
 from collections.abc import Collection, Sequence
 from datetime import datetime
@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER, ActivityEntry, ActivityFilter, Actor
-from filamentry.filament.reading import FilamentNow, spool_refs
+from filamentry.filament.reading import FilamentNow, place_in_history, spool_refs
 from filamentry.filament.schemas_actions import (
     BackInSlot,
     UndoneAmount,
@@ -22,6 +22,20 @@ from filamentry.filament.trial import leaving_nothing
 from filamentry.printer import service as printer
 from filamentry.spools import service as spools
 from filamentry.spools.history_contracts import UndoOutcome
+from filamentry.spools.schemas import AdjustmentRequest, SpoolView
+
+# --- Thrown away and added ------------------------------------------------------------------------
+
+
+def adjust_spool(
+    session: Session, actor: Actor, spool_id: UUID, request: AdjustmentRequest
+) -> SpoolView:
+    stock = spools.get_spool(session, spool_id).stock
+    new = request.to_adjustment(place_at=place_in_history(session, stock))
+    spools.adjust_spool(session, actor, spool_id, new)
+
+    return SpoolView.of(spools.get_spool(session, spool_id))
+
 
 # --- Used up, and in use again --------------------------------------------------------------------
 

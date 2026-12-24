@@ -1,6 +1,7 @@
 """Changes by hand, and the ledger that explains a balance step by step."""
 
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
@@ -21,11 +22,12 @@ from filamentry.spools.administration import (
     NewAdjustment,
     SpoolReservation,
 )
-from filamentry.spools.books import SpoolBook, counts, load_book
+from filamentry.spools.books import SpoolBook, changes_by_hand, counts, load_book
 from filamentry.spools.contracts import ReservationState
 from filamentry.spools.free_filament_order import Order
+from filamentry.spools.free_filament_types import Change
 from filamentry.spools.inputs import exact_grams, grams_change, grams_text, past_instant
-from filamentry.spools.measuring import entry_order
+from filamentry.spools.measuring import change_order, entry_order
 from filamentry.spools.models import (
     AttemptUsage,
     LedgerEntry,
@@ -59,8 +61,11 @@ def adjust_spool(session: Session, actor: Actor, spool_id: UUID, new: NewAdjustm
     if new.place_at is not None and not spool.simulated:
         raise InvalidInputError("Only a sample spool goes by the clock of the recording.")
 
-    occurred_at = new.place_at or past_instant(new.occurred_at, utc_now())
-    counts = before.reading is None or occurred_at > before.reading.place_at
+    happened_at = past_instant(new.occurred_at, utc_now())
+    # Its place in the history, which decides whether a weigh-in already contains it.
+    occurred_at = new.place_at or happened_at
+    # At the same moment the one that is saved last counts, and that is this one.
+    counts = before.reading is None or occurred_at >= before.reading.place_at
 
     if counts and change_g < 0 and left_g + change_g < 0:
         raise InvalidInputError(
@@ -80,7 +85,7 @@ def adjust_spool(session: Session, actor: Actor, spool_id: UUID, new: NewAdjustm
     mark_stock_changed(session, [spool_id])
     after = load_book(session, spool_id)
 
-    _record_adjustment(session, actor, before, after, entry, counts=counts)
+    _record_adjustment(session, actor, before, after, entry, happened_at, counts=counts)
 
     return entry.id
 
@@ -97,6 +102,7 @@ def _record_adjustment(
     before: SpoolBook,
     after: SpoolBook,
     entry: LedgerEntry,
+    happened_at: datetime,
     *,
     counts: bool,
 ) -> None:
@@ -114,7 +120,7 @@ def _record_adjustment(
             after_g=after.free.net_g,
             counts=counts,
             note=entry.reason or "",
-            occurred_at=entry.occurred_at,
+            occurred_at=happened_at,
         ),
     )
 
@@ -216,21 +222,14 @@ def _ledger_steps(session: Session, book: SpoolBook) -> list[LedgerStep]:
     """
     spool_id = book.spool.id
     readings = session.scalars(select(WeighIn).where(WeighIn.spool_id == spool_id, counts())).all()
-    entries = session.execute(
-        select(LedgerEntry, SettlementRow, AttemptUsage)
-        .outerjoin(SettlementLine, SettlementLine.id == LedgerEntry.settlement_line_id)
-        .outerjoin(SettlementRow, SettlementRow.id == SettlementLine.settlement_id)
-        .outerjoin(AttemptUsage, AttemptUsage.attempt_id == SettlementLine.attempt_id)
-        .where(LedgerEntry.spool_id == spool_id)
-    ).all()
+    entries = _entries(session, spool_id)
 
-    # At the same instant an entry comes before the reading, because the reading contains it.
-    ordered: list[tuple[tuple[datetime, bool, UUID], WeighIn | LedgerEntry]] = [
-        *(((row.place_at, True, row.id), row) for row in readings),
-        *(((entry.occurred_at, False, entry.id), entry) for entry, _, _ in entries),
+    # At the same moment a print comes before the reading, because the reading contains it.
+    ordered: list[tuple[tuple[datetime, bool, datetime, UUID], WeighIn | _Entry]] = [
+        *(((row.place_at, True, row.created_at, row.id), row) for row in readings),
+        *((entry.position, entry) for entry in entries),
     ]
     ordered.sort(key=lambda item: item[0])
-    belongs_to = {entry.id: (settlement, attempt) for entry, settlement, attempt in entries}
 
     steps: list[LedgerStep] = []
     balance_g: Decimal | None = None
@@ -243,18 +242,79 @@ def _ledger_steps(session: Session, book: SpoolBook) -> list[LedgerStep]:
             last = row
             continue
 
-        settlement, attempt = belongs_to[row.id]
-        comes_off = last is None or entry_order(row, attempt, last) is Order.AFTER_ANCHOR
+        comes_off = last is None or row.order_against(last) is Order.AFTER_ANCHOR
 
         if balance_g is not None and comes_off:
-            balance_g += row.grams
+            balance_g += row.entry.grams
 
         is_since_latest = (
             last is not None and book.reading is not None and last.id == book.reading.id
         )
-        steps.append(_entry_step(row, settlement, balance_g, counts=is_since_latest and comes_off))
+        steps.append(
+            _entry_step(row.entry, row.settlement, balance_g, counts=is_since_latest and comes_off)
+        )
 
     return steps
+
+
+@dataclass(frozen=True)
+class _Print:
+    """The confirmation that an entry belongs to."""
+
+    line: SettlementLine
+    settlement: SettlementRow
+    attempt: AttemptUsage
+
+
+@dataclass(frozen=True)
+class _Entry:
+    """A ledger entry, and what it was: a change by hand, or the use of a print."""
+
+    entry: LedgerEntry
+    cause: Change | _Print
+
+    @property
+    def settlement(self) -> SettlementRow | None:
+        return self.cause.settlement if isinstance(self.cause, _Print) else None
+
+    @property
+    def position(self) -> tuple[datetime, bool, datetime, UUID]:
+        """Between the readings. What was changed by hand goes by when it was saved, as they do."""
+        entry, cause = self.entry, self.cause
+
+        if isinstance(cause, _Print):
+            return entry.occurred_at, False, entry.created_at, entry.id
+
+        return entry.occurred_at, True, cause.saved_at or entry.created_at, entry.id
+
+    def order_against(self, reading: WeighIn) -> Order:
+        if isinstance(self.cause, _Print):
+            return entry_order(self.entry, self.cause.line, self.cause.attempt, reading)
+
+        return change_order(self.cause, reading)
+
+
+def _entries(session: Session, spool_id: UUID) -> list[_Entry]:
+    of_prints = session.execute(
+        select(LedgerEntry, SettlementLine, SettlementRow, AttemptUsage)
+        .join(SettlementLine, SettlementLine.id == LedgerEntry.settlement_line_id)
+        .join(SettlementRow, SettlementRow.id == SettlementLine.settlement_id)
+        .join(AttemptUsage, AttemptUsage.attempt_id == SettlementLine.attempt_id)
+        .where(LedgerEntry.spool_id == spool_id)
+    )
+    by_hand = session.scalars(
+        select(LedgerEntry).where(
+            LedgerEntry.spool_id == spool_id, LedgerEntry.settlement_line_id.is_(None)
+        )
+    ).all()
+
+    return [
+        *(
+            _Entry(entry, _Print(line, settlement, attempt))
+            for entry, line, settlement, attempt in of_prints
+        ),
+        *(_Entry(entry, change) for entry, change in changes_by_hand(by_hand)),
+    ]
 
 
 def _reading_step(row: WeighIn, latest: WeighIn | None, before_g: Decimal | None) -> LedgerStep:

@@ -167,6 +167,12 @@ def save_reading(
     if (new.gross_g is None) == (new.rough_net_g is None):
         raise InvalidInputError("Give the weight on the scale or an estimate of what is left.")
 
+    if new.corrects_amount and new.rough_net_g is None:
+        raise InvalidInputError(
+            "Type the grams that are really on the spool to correct its number.",
+            code="grams_needed",
+        )
+
     reading = WeighIn(
         spool_id=spool.id,
         measured_at=measured_at,

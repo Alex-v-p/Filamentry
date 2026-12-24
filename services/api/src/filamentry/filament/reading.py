@@ -12,7 +12,7 @@ from filamentry.printer import service as printer
 from filamentry.printer.contracts import ReportedSlots, SourceKind
 from filamentry.spools import service as spools
 from filamentry.spools.administration import SpoolDetails, SpoolFilter
-from filamentry.spools.contracts import SlotStates
+from filamentry.spools.contracts import SlotStates, SpoolStock
 from filamentry.spools.free_filament_types import AmountCertainty, FreeFilament
 from filamentry.spools.history_contracts import HistoryKind, HistoryLine, NotCountedReason
 
@@ -33,6 +33,15 @@ _LINES_TO_LOOK_AT = 50
 def demo_age_clock(session: Session, slots: ReportedSlots) -> datetime | None:
     """By which clock a sample weighing has an age: that of the recording, while it is followed."""
     return printer.demo_moment(session) if slots.source.kind is SourceKind.DEMO else None
+
+
+def place_in_history(session: Session, stock: SpoolStock) -> datetime | None:
+    """Where something that the owner does now stands in the history of this spool.
+
+    A sample spool goes by the clock of the recording, to be in order with the demo prints. The time
+    that is shown stays the real one. None: the real time decides the place too.
+    """
+    return printer.demo_moment(session) if stock.simulated else None
 
 
 def spool_refs(session: Session, spool_ids: Collection[UUID]) -> dict[UUID, SpoolRefOut]:

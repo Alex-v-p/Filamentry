@@ -21,7 +21,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from filamentry.spools.free_filament_holds import RESERVED, list_holds
-from filamentry.spools.free_filament_order import JudgedPrint, judge, total_grams
+from filamentry.spools.free_filament_order import JudgedPrint, comes_after, judge, total_grams
 from filamentry.spools.free_filament_types import (
     AmountCertainty,
     Anchor,
@@ -178,7 +178,7 @@ def _work_out_amount(
     if anchor is None:
         return _Amount(None, AmountCertainty.UNKNOWN, False, ZERO, False)
 
-    changes = [change for change in spool.changes if change.changed_at > anchor.placed_at]
+    changes = [change for change in spool.changes if comes_after(change, anchor)]
     came_off = [stretch for judged in prints for stretch in judged.came_off]
     estimates = [stretch for stretch in came_off if stretch.is_estimate and stretch.grams]
 

@@ -1,11 +1,14 @@
 """HTTP routes of the spools module. Thin: validation and calls to the service.
 
 Weighing, correcting a number, changing slots and using a spool up go through the ``filament``
-routes, which ask the question that belongs to each. Reservations and settlements have no routes
+routes, which ask the question that belongs to each. So does throwing filament away or adding it
+(``POST /spools/{spool_id}/adjustments``), because only ``filament`` knows the clock of the recorded
+demo. Reservations and settlements have no routes
 here: they are part of accepting a plan (``planner``) and confirming a print (``printer``). The
 fixed paths come before ``/{spool_id}``.
 """
 
+from dataclasses import replace
 from typing import Annotated
 from uuid import UUID
 
@@ -18,10 +21,9 @@ from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.core.quantities import UtcInstant
 from filamentry.spools import service
-from filamentry.spools.administration import SpoolFilter, SpoolPreferences
+from filamentry.spools.administration import SpoolFilter
 from filamentry.spools.schemas import (
     AddSpoolRequest,
-    AdjustmentRequest,
     AttemptUsageView,
     BalanceExplanationView,
     LedgerStepView,
@@ -91,16 +93,10 @@ def update_settings(
     session: SessionDep, key: IdempotencyKey, request: SpoolSettingsRequest
 ) -> SpoolSettingsView:
     def update() -> None:
-        old_after_days = request.weight_old_after_days
-        wanted = SpoolPreferences(
-            low_stock_g=request.low_stock_g,
-            version=request.version,
-            weight_old_after_days=(
-                service.get_preferences(session).weight_old_after_days
-                if old_after_days is None
-                else old_after_days
-            ),
-        )
+        # The days after which a weight is old have one writer, the settings of the planner. When
+        # they changed in between, the version did too, so this never puts old ones back.
+        current = service.get_preferences(session)
+        wanted = replace(current, low_stock_g=request.low_stock_g, version=request.version)
         service.update_preferences(session, OWNER, wanted)
 
     change_once(session, scope="spools.settings", key=key, request=request, operation=update)
@@ -181,27 +177,6 @@ def correct_tare(
         request=request,
         result_type=TareCorrectionView,
         operation=correct,
-    )
-
-
-@router.post("/{spool_id}/adjustments", status_code=201)
-def adjust_spool(
-    session: SessionDep, key: IdempotencyKey, spool_id: UUID, request: AdjustmentRequest
-) -> SpoolView:
-    """Filament added or thrown away, with an optional note."""
-
-    def adjust() -> SpoolView:
-        service.adjust_spool(session, OWNER, spool_id, request.to_adjustment())
-
-        return SpoolView.of(service.get_spool(session, spool_id))
-
-    return run_once(
-        session,
-        scope=f"spools.adjust:{spool_id}",
-        key=key,
-        request=request,
-        result_type=SpoolView,
-        operation=adjust,
     )
 
 

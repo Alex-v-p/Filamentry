@@ -19,6 +19,7 @@ from filamentry.core.errors import ConflictError
 from filamentry.spools import history
 from filamentry.spools.administration import EntryKind
 from filamentry.spools.attempts import active_lines, lock_attempt
+from filamentry.spools.books import in_order
 from filamentry.spools.catalogue import save_with_unique_label
 from filamentry.spools.contracts import (
     SETTLEMENT_NUMBER_FACT,
@@ -26,6 +27,7 @@ from filamentry.spools.contracts import (
     Settlement,
     UsageLine,
 )
+from filamentry.spools.measuring import counted_readings
 from filamentry.spools.models import (
     LedgerEntry,
     SettlementLine,
@@ -73,7 +75,12 @@ def _weigh_in(session: Session, step: UndoStep) -> None:
 
 def _keep_or_drop_saved_tare(session: Session, weighing_facts: Mapping[str, Any]) -> None:
     """An empty weight that was saved with a weighing exists as long as that weighing does, or
-    longer when a newer weighing goes by it. ``weighing_facts``: of the entry of the weighing."""
+    longer when a newer weighing goes by it. ``weighing_facts``: of the entry of the weighing.
+
+    Putting the weighing back doesn't bring it back as the saved one when a newer weighing goes by
+    another empty weight: the next weighing would show more or less filament than there is. The
+    weighing itself keeps it.
+    """
     if (tare_id := weighing_facts.get("tare_id")) is None:
         return
 
@@ -84,7 +91,10 @@ def _keep_or_drop_saved_tare(session: Session, weighing_facts: Mapping[str, Any]
     waited = session.scalars(select(WeighIn).where(WeighIn.id.in_(waited_ids))).all()
     is_kept = reading.undone_at is None or _is_used_beside(session, tare, [reading.id, *waited_ids])
 
-    tare.undone_at = None if is_kept else reading.undone_at
+    if not is_kept:
+        tare.undone_at = reading.undone_at
+    elif not _newer_goes_by_another(session, reading, tare):
+        tare.undone_at = None
 
     # A weighing that got another empty weight since, by a correction, keeps that one.
     for other in waited:
@@ -92,6 +102,18 @@ def _keep_or_drop_saved_tare(session: Session, weighing_facts: Mapping[str, Any]
             other.tare = tare
         elif not is_kept and other.tare is tare:
             other.tare = None
+
+
+def _newer_goes_by_another(session: Session, reading: WeighIn, tare: Tare) -> bool:
+    """Whether the last weighing on the scale that counts came after this one, with another empty
+    weight."""
+    on_scale = [one for one in counted_readings(session, reading.spool_id) if one.tare is not None]
+
+    return (
+        bool(on_scale)
+        and on_scale[-1].tare is not tare
+        and in_order(on_scale[-1]) > in_order(reading)
+    )
 
 
 def _is_used_beside(session: Session, tare: Tare, reading_ids: list[UUID]) -> bool:

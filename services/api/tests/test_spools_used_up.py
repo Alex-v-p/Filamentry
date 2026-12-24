@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.clock import utc_now
+from filamentry.core.database import unit_of_work
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
 from filamentry.core.signals import Provenance
 from filamentry.spools import service as spools
@@ -318,11 +319,17 @@ def test_the_limits_of_what_can_be_typed(
     assert response.status_code == (201 if is_allowed else 422), response.text
 
 
-def test_the_settings_keep_the_days_when_they_are_left_out(client: TestClient) -> None:
+def test_the_days_after_which_a_weight_is_old_are_not_saved_here(client: TestClient) -> None:
+    """The settings of the planner are their only writer."""
     address = "/api/v1/spools/settings"
-    saved = client.put(
-        address, json={"low_stock_g": "50", "weight_old_after_days": 14, "version": 1}
-    ).json()
-    kept = client.put(address, json={"low_stock_g": "60", "version": saved["version"]}).json()
 
-    assert (kept["low_stock_g"], kept["weight_old_after_days"]) == ("60", 14)
+    with unit_of_work() as session:
+        read = spools.get_preferences(session)
+        spools.update_preferences(session, OWNER, replace(read, weight_old_after_days=14))
+
+    outdated = {"low_stock_g": "50", "weight_old_after_days": 60, "version": read.version}
+    assert client.put(address, json=outdated).status_code == 409
+
+    saved = client.put(address, json={**outdated, "version": read.version + 1}).json()
+
+    assert (saved["low_stock_g"], saved["weight_old_after_days"]) == ("50", 14)

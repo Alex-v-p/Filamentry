@@ -1,6 +1,7 @@
 """What went on and off one spool (H40): the lines and the amount after each of them."""
 
 from dataclasses import replace
+from datetime import datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -13,7 +14,7 @@ from filamentry.spools import service as spools
 from filamentry.spools.administration import EntryKind, NewAdjustment, NewReading, WeighedWhen
 from filamentry.spools.contracts import AttemptTimes
 from filamentry.spools.history_contracts import HistoryKind, HistoryLine, NotCountedReason
-from filamentry.spools.print_contracts import UsageMove, VoidReason
+from filamentry.spools.print_contracts import PrintReport, UsageMove, VoidReason
 from tests.test_activity_sentences_support import the_entry
 from tests.test_spools_free_filament_support import figures
 from tests.test_spools_shelf_support import (
@@ -202,3 +203,68 @@ def test_the_history_comes_in_pages(session: Session) -> None:
     page, total = spools.spool_history(session, black_a, limit=1, offset=1)
 
     assert (total, [line.kind for line in page]) == (2, [HistoryKind.FIRST_AMOUNT])
+
+
+# --- "At most" in the history and on the spool ----------------------------------------------------
+
+
+def _clip_on_black_a(session: Session, gross_g: int, when: datetime) -> tuple[UUID, PrintReport]:
+    """Clip runs from slot 1, and Black A was weighed there "After it started"."""
+    black_a = spool(session, "Black A", 192)
+    load(session, black_a, 1, at("08:05"))
+    clip = running(from_slot(1), label="Clip")
+    tell(session, clip)
+    weigh_scale(session, black_a, gross_g, when, WeighedWhen.AFTER_START, clip.attempt_id)
+
+    return black_a, clip
+
+
+def test_an_end_reported_before_the_weighing_leaves_it_measured(session: Session) -> None:
+    black_a, clip = _clip_on_black_a(session, 380, at("18:30"))
+    done = over(clip, at("18:20"))
+    tell(session, done)
+    weighing = next(line for line in _history(session, black_a) if line.gross_g == 380)
+
+    assert (weighing.left_g, weighing.left_is_at_most) == figures(180, False)
+
+    confirm(session, done, used(black_a, 12), ended=at("18:20"))
+
+    assert not any(line.left_is_at_most for line in _history(session, black_a))
+
+
+def test_a_known_part_after_a_weighing_that_was_undone_stays_at_most(session: Session) -> None:
+    black_a, clip = _clip_on_black_a(session, 372, WEIGHED_DURING)
+    done = over(clip)
+    tell(session, done)
+    confirm(session, done, used(black_a, None, 1, after_weigh_in_g=10))
+    spools.undo(session, OWNER, the_entry(session, "spool.weighed").id)
+    newest = _history(session, black_a)[-1]
+
+    assert (newest.left_g, newest.left_is_at_most) == figures(182, True)
+
+
+def test_the_part_that_is_entered_later_ends_at_most(session: Session) -> None:
+    black_a, clip = _clip_on_black_a(session, 372, WEIGHED_DURING)
+    done = over(clip)
+    tell(session, done)
+    confirm(session, done, replace(used(black_a, 30, 1), part_after_unknown=True))
+    assert _history(session, black_a)[-1].left_is_at_most
+
+    confirm(session, done, used(black_a, 30, 1, after_weigh_in_g=10), corrects=1)
+    newest = _history(session, black_a)[-1]
+
+    assert (newest.kind, newest.left_g, newest.left_is_at_most) == (
+        HistoryKind.PRINT_CORRECTED,
+        *figures(162, False),
+    )
+
+
+def test_not_sure_about_a_spool_that_may_be_the_one_is_at_most(session: Session) -> None:
+    black_a = spool(session, "Black A", 192)
+    clip = running(from_slot(1), label="Clip")
+    tell(session, clip)
+    not_sure = WeighedWhen.NOT_SURE
+    weigh_scale(session, black_a, 372, WEIGHED_DURING, not_sure, clip.attempt_id)
+    newest = _history(session, black_a)[-1]
+
+    assert (newest.left_g, newest.left_is_at_most) == figures(192, True)

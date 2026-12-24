@@ -1,22 +1,26 @@
 """Where confirmed usage stands in the history of its spool, compared with the weigh-ins."""
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.core.errors import ConflictError
-from filamentry.spools.books import readings_of, to_anchor
+from filamentry.spools.administration import WeighedWhen
 from filamentry.spools.contracts import UsageLine
-from filamentry.spools.free_filament_order import Order, judge
+from filamentry.spools.free_filament_order import Order
 from filamentry.spools.free_filament_types import PrintOnSpool
-from filamentry.spools.models import AttemptUsage, Spool
-from filamentry.spools.print_facts import SpoolReadings, with_answers
+from filamentry.spools.measuring import counted_readings, order_against
+from filamentry.spools.models import AttemptUsage, SettlementLine, Spool, WeighIn
+from filamentry.spools.print_facts import began_by, earliest
 from filamentry.spools.print_rows import load_prints, stretch_of, uses_of
-from filamentry.spools.print_spools import certain_spools
+from filamentry.spools.print_spools import UseOfSpools, certain_spools
+
+type _Confirmed = tuple[UUID | None, int | None, Decimal | None, Decimal | None]
 
 
 @dataclass(frozen=True)
@@ -38,12 +42,25 @@ class PlacedLine:
 
 
 @dataclass(frozen=True)
+class _Split:
+    """A weigh-in at ``at`` divides the use of a spool that began at ``began_at``."""
+
+    began_at: datetime | None
+    at: datetime
+
+
+@dataclass(frozen=True)
 class Placement:
-    """One confirmed print, with its spools and what is known about each."""
+    """One confirmed print, with its spools and what is known about each.
+
+    ``readings`` are the weigh-ins that count, in order. ``earlier_splits`` says of the lines that
+    this print had before which moment divided them.
+    """
 
     attempt: AttemptUsage
     joined_at: Mapping[UUID, datetime | None]
-    readings: Mapping[UUID, SpoolReadings]
+    readings: Mapping[UUID, Sequence[WeighIn]]
+    earlier_splits: Mapping[_Confirmed, datetime]
 
     def began_at(self, spool_id: UUID) -> datetime | None:
         """When this spool joined: the start of the print, or the swap."""
@@ -52,6 +69,91 @@ class Placement:
     def order_of(self, spool_id: UUID) -> Order:
         """The print compared with the last amount of this spool."""
         readings = self.readings[spool_id]
+
+        return self._order_against(spool_id, readings[-1]) if readings else Order.AFTER_ANCHOR
+
+    def place(self, usage: UsageLine, spool: Spool) -> PlacedLine:
+        """The entries for one line. A weigh-in during the print splits them where that is known.
+
+        What the weigh-ins already contain is not decided here but at every read, so undoing one
+        later gives the right amount by itself.
+
+        Raises ConflictError: ``weigh_in_during_print`` when a weigh-in fell during the print, or
+        may have, and the line doesn't say what came off after it; ``weigh_in_not_during_print``
+        when it says so while there was no such weigh-in.
+        """
+        ended_at = self.attempt.effective_at
+        assert ended_at is not None  # noqa: S101 - set at the first settlement
+        began_at = self.began_at(spool.id)
+        after_g = usage.after_weigh_in_g
+
+        if after_g is not None:
+            split = self._split(usage, spool)
+
+            if split is not None:
+                return _divided(usage, after_g, split, ended_at)
+
+        if not usage.grams:
+            return PlacedLine(began_at, None, ())
+
+        is_during = self.order_of(spool.id) is Order.AROUND_ANCHOR
+
+        if is_during and not usage.part_after_unknown:
+            raise ConflictError(
+                f"{spool.label} was weighed while this print may have been running. How much of the"
+                " filament was used after that weighing?",
+                code="weigh_in_during_print",
+                context={
+                    "spool_id": str(spool.id),
+                    "weighed_at": self.readings[spool.id][-1].measured_at.isoformat(),
+                },
+            )
+
+        return PlacedLine(began_at, None, (PlacedUsage(usage.grams, began_at, ended_at),))
+
+    def _split(self, usage: UsageLine, spool: Spool) -> _Split | None:
+        """Where the part after the weighing begins. None: nothing came off after it, because the
+        print was over by then or didn't use this spool."""
+        began_at = self.began_at(spool.id)
+        during = self._last_during(spool.id)
+
+        if during is not None:
+            if during.relation in (WeighedWhen.AFTER_START, WeighedWhen.AFTER_END):
+                # The part before the weighing has to begin before it.
+                began_at = began_by(began_at, during.place_at)
+
+            return _Split(began_at, during.place_at)
+
+        # Put back after a removal or an undo, while that weighing was undone: nothing new is said,
+        # so it is divided as it was.
+        earlier = self.earlier_splits.get(_confirmed(usage))
+
+        if earlier is not None and self._was_running_at(earlier):
+            return _Split(began_by(began_at, earlier), earlier)
+
+        was_over = self.order_of(spool.id) is Order.BEFORE_ANCHOR
+
+        if not usage.after_weigh_in_g and (was_over or usage.grams == 0):
+            return None
+
+        raise ConflictError(
+            f"{spool.label} wasn't weighed during this print. Check the print again.",
+            code="weigh_in_not_during_print",
+            context={"spool_id": str(spool.id)},
+        )
+
+    def _last_during(self, spool_id: UUID) -> WeighIn | None:
+        """The last weigh-in during the print, also when a later one was after its end."""
+        return next(
+            (
+                reading
+                for reading in reversed(self.readings[spool_id])
+                if self._order_against(spool_id, reading) is Order.AROUND_ANCHOR
+            ),
+            None,
+        )
+
+    def _order_against(self, spool_id: UUID, reading: WeighIn) -> Order:
         on_spool = PrintOnSpool(
             print_id=self.attempt.attempt_id,
             label=None,
@@ -60,55 +162,29 @@ class Placement:
             ended_by=self.attempt.effective_at,
         )
 
-        return judge(with_answers(on_spool, readings), to_anchor(readings.anchor)).order
+        return order_against(on_spool, reading)
 
-    def place(self, usage: UsageLine, spool: Spool) -> PlacedLine:
-        """The entries for one line. A weigh-in during the print splits them where that is known.
+    def _was_running_at(self, moment: datetime) -> bool:
+        started_at, ended_at = self.attempt.started_at, self.attempt.effective_at
+        has_begun = started_at is None or started_at < moment
 
-        What the weigh-ins already contain is not decided here but at every read, so undoing one
-        later gives the right amount by itself.
+        return has_begun and ended_at is not None and moment < ended_at
 
-        Raises ConflictError (``weigh_in_during_print``) when a weigh-in fell during the print, or
-        may have, and the line doesn't say what came off after it.
-        """
-        ended_at = self.attempt.effective_at
-        assert ended_at is not None  # noqa: S101 - set at the first settlement
-        began_at = self.began_at(spool.id)
-        order = self.order_of(spool.id)
-        anchor = self.readings[spool.id].anchor
-        after_g = usage.after_weigh_in_g
 
-        if anchor is not None and order is Order.AROUND_ANCHOR and after_g is not None:
-            before_g = None if usage.grams is None else usage.grams - after_g
-            parts = [
-                PlacedUsage(before_g or Decimal(0), began_at, anchor.place_at),
-                PlacedUsage(after_g, anchor.place_at, ended_at),
-            ]
+def _divided(usage: UsageLine, after_g: Decimal, split: _Split, ended_at: datetime) -> PlacedLine:
+    # Without a total nobody knows the part before the weighing.
+    before_g = Decimal(0) if usage.grams is None else usage.grams - after_g
+    parts = (
+        PlacedUsage(before_g, split.began_at, split.at),
+        PlacedUsage(after_g, split.at, ended_at),
+    )
 
-            return PlacedLine(began_at, anchor.place_at, tuple(p for p in parts if p.grams > 0))
+    return PlacedLine(split.began_at, split.at, tuple(part for part in parts if part.grams > 0))
 
-        if usage.grams is None and after_g is not None and order is Order.AFTER_ANCHOR:
-            raise ConflictError(
-                f"{spool.label} wasn't weighed during this print. Check the print again.",
-                code="weigh_in_not_during_print",
-                context={"spool_id": str(spool.id)},
-            )
 
-        if not usage.grams:
-            return PlacedLine(began_at, None, ())
-
-        if anchor is not None and order is Order.AROUND_ANCHOR and not usage.part_after_unknown:
-            raise ConflictError(
-                f"{spool.label} was weighed while this print may have been running. How much of the"
-                " filament was used after that weighing?",
-                code="weigh_in_during_print",
-                context={
-                    "spool_id": str(spool.id),
-                    "weighed_at": anchor.measured_at.isoformat(),
-                },
-            )
-
-        return PlacedLine(began_at, None, (PlacedUsage(usage.grams, began_at, ended_at),))
+def _confirmed(line: UsageLine | SettlementLine) -> _Confirmed:
+    """What the owner said about one spool and colour, to find the same line again."""
+    return line.spool_id, line.channel, line.grams, line.after_weigh_in_g
 
 
 def load_placement(
@@ -116,15 +192,49 @@ def load_placement(
 ) -> Placement:
     """Requires the times of the attempt as they are confirmed, and the locks on the spools."""
     rows = load_prints(session, [AttemptUsage.attempt_id == attempt.attempt_id])
-    joined_at: dict[UUID, datetime | None] = {}
+    of_uses: list[UseOfSpools] = []
 
     if attempt.uses is not None:
-        for use in uses_of(attempt):
-            found = certain_spools(
+        of_uses = [
+            certain_spools(
                 use, stretch_of(attempt), rows.slots_of(attempt), rows.stock_for(attempt)
             )
-            joined_at |= {
-                spool.spool_id: spool.began_at for spool in found.spools if spool.joined_during
-            }
+            for use in uses_of(attempt)
+        ]
 
-    return Placement(attempt, joined_at, readings_of(session, spool_ids))
+    earlier = session.scalars(
+        select(SettlementLine)
+        .where(
+            SettlementLine.attempt_id == attempt.attempt_id, SettlementLine.split_at.is_not(None)
+        )
+        .order_by(SettlementLine.id)
+    )
+
+    return Placement(
+        attempt=attempt,
+        joined_at={spool_id: _joined_at(attempt, of_uses, spool_id) for spool_id in spool_ids},
+        readings={spool_id: counted_readings(session, spool_id) for spool_id in spool_ids},
+        earlier_splits={
+            _confirmed(line): line.split_at for line in earlier if line.split_at is not None
+        },
+    )
+
+
+def _joined_at(
+    attempt: AttemptUsage, of_uses: Sequence[UseOfSpools], spool_id: UUID
+) -> datetime | None:
+    """The earliest moment at which the print can have begun to use this spool."""
+    as_known = [
+        spool.began_at
+        for of_use in of_uses
+        for spool in of_use.spools
+        if spool.spool_id == spool_id
+    ]
+
+    if as_known:
+        return earliest(as_known)
+
+    # Not known to have been in a slot of the print, so it came in where nobody knows the spool.
+    in_gaps = [of_use.gap_began_at for of_use in of_uses if of_use.has_gap]
+
+    return earliest(in_gaps) if in_gaps else attempt.started_at

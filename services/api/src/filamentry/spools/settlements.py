@@ -65,8 +65,9 @@ def settle_attempt(session: Session, actor: Actor, settlement: Settlement) -> Se
 
     The result describes the settlement that counts now, also when this was a repeat.
 
-    Raises ConflictError with code ``already_settled`` (different lines without ``corrects``) or
-    ``weigh_in_during_print`` (the order of a weigh-in and the usage is unclear: ask the owner).
+    Raises ConflictError with code ``already_settled`` (different lines without ``corrects``),
+    ``weigh_in_during_print`` (the order of a weigh-in and the usage is unclear: ask the owner) or
+    ``weigh_in_not_during_print`` (grams "after the weighing" without a weigh-in during the print).
     """
     check_lines(settlement.lines)
     changed = False
