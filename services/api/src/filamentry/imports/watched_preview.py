@@ -12,6 +12,7 @@ from filamentry.core.clock import utc_now
 from filamentry.core.errors import InvalidInputError
 from filamentry.core.ids import new_id
 from filamentry.core.jobs import enqueue
+from filamentry.core.text import visible_text
 from filamentry.imports import history, history_text, watched, watched_acceptance
 from filamentry.imports.models import WatchedFile
 from filamentry.imports.values import file_stem, normalised_name
@@ -60,7 +61,7 @@ def accept_preview(session: Session, groups: Sequence[Group] | None = None) -> i
     chosen = proposed_groups(session) if groups is None else list(groups)
     paths = [path for group in chosen for path in group.paths]
 
-    if len(paths) != len(set(paths)) or any(not group.name.strip() for group in chosen):
+    if len(paths) != len(set(paths)) or any(visible_text(group.name) is None for group in chosen):
         raise InvalidInputError("Every group needs a name, and a file belongs to one group.")
 
     rows = {

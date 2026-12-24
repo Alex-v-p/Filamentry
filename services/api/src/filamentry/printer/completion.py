@@ -255,8 +255,9 @@ def confirm(
     if attempt.state == AttemptState.RUNNING:
         raise ConflictError("This print is still running.", code="still_running")
 
-    # While nobody knows how it ended, the alert that asks for it stays open.
-    if attempt.state != AttemptState.ENDED_UNKNOWN or _says_how_it_went(form):
+    # Its alerts are handled by a result, not by a note: also what the printer reported stays open
+    # until the owner says how it went.
+    if _says_how_it_went(form):
         ends_undo |= history.changed(*alerting.print_result_noted(session, actor, attempt))
 
     if form.notes is not None:

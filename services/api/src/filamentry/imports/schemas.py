@@ -1,12 +1,14 @@
 """Request and response shapes of the imports routes."""
 
+from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from filamentry.core.quantities import Grams, Seconds, UtcInstant
 from filamentry.core.signals import Provenance
+from filamentry.core.text import StorableText, VisibleName, visible_text
 from filamentry.imports.attaching import QuestionKind
 from filamentry.imports.contracts import ImportStatus, PlateReadiness
 from filamentry.imports.decisions import RevisionAction
@@ -15,7 +17,8 @@ from filamentry.imports.manual import MAX_DURATION_S
 from filamentry.imports.watched_disk import FolderState
 from filamentry.library.contracts import PartKind
 
-Name = Annotated[str, Field(min_length=1, max_length=200)]
+# What the owner types. Names that come from files are only shown, so they aren't checked again.
+Name = Annotated[VisibleName, Field(min_length=1, max_length=200)]
 Copies = Annotated[int, Field(ge=1, le=10_000)]
 
 
@@ -175,8 +178,8 @@ class ProjectPartsIn(BaseModel):
 
 class ChannelIn(BaseModel):
     channel: Annotated[int, Field(ge=1, le=64)]
-    material: str | None = None
-    colour_name: str | None = None
+    material: StorableText | None = None
+    colour_name: StorableText | None = None
     colour_hex: Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")] | None = None
     grams: Grams | None = None
 
@@ -200,12 +203,34 @@ class EstimateIn(BaseModel):
     total_grams: Grams | None = None
     duration_s: Annotated[int, Field(gt=0, le=MAX_DURATION_S)] | None = None
 
+    @field_validator("total_grams")
+    @classmethod
+    def total_is_not_nothing(cls, value: Decimal | None) -> Decimal | None:
+        if value == 0:
+            raise ValueError("Leave the grams empty when you do not know them.")
+
+        return value
+
+    @field_validator("channels")
+    @classmethod
+    def some_filament_is_used(cls, value: list[ChannelIn]) -> list[ChannelIn]:
+        """A single filament of several can be unused, so 0 g of that one is a figure."""
+        if value and all(channel.grams == 0 for channel in value):
+            raise ValueError("Leave the grams empty when you do not know them.")
+
+        return value
+
 
 class PlateIn(EstimateIn):
     model_id: UUID
     name: Name
     contents: list[PlateContentModel] = []
-    slicer_plate_id: Annotated[str, Field(max_length=20)] | None = None
+    slicer_plate_id: Annotated[StorableText, Field(max_length=20)] | None = None
+
+    @field_validator("slicer_plate_id")
+    @classmethod
+    def blank_is_no_number(cls, value: str | None) -> str | None:
+        return visible_text(value)
 
 
 class PlateContentsIn(VersionedAnswer):
@@ -265,8 +290,9 @@ class EstimateOut(BaseModel):
     created_at: UtcInstant
 
 
+# Also a response, with names from files. ``accept_preview`` checks the names that the owner typed.
 class GroupModel(FromAttributes):
-    name: Name
+    name: Annotated[StorableText, Field(min_length=1, max_length=200)]
     paths: Annotated[list[str], Field(min_length=1)]
 
 

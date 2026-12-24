@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import LinkedItem, Wording
 from filamentry.core.errors import NotFoundError
+from filamentry.core.text import visible_text
 from filamentry.imports.contracts import PlateRequirement
 from filamentry.library import service as library
 from filamentry.library.contracts import RevisionRef
@@ -94,7 +95,7 @@ class PrintSubject:
 
 
 def print_item(attempt: Attempt) -> LinkedItem:
-    return LinkedItem("attempt", attempt.id, (attempt.label or "").strip() or None)
+    return LinkedItem("attempt", attempt.id, visible_text(attempt.label))
 
 
 def subject_of(session: Session, attempt: Attempt) -> PrintSubject:
@@ -189,7 +190,9 @@ def _model_without_known_part(session: Session, model_id: UUID) -> tuple[LinkedI
 
 def _plate_item(plate: PlateRequirement) -> LinkedItem:
     """``Plate 05`` stands inside a sentence as ``plate 05``. A name of the owner stays as it is."""
-    name = re.sub(r"^Plate (?=\d)", "plate ", plate.name)
+    # A plate saved before names had to show something can still have an empty one.
+    called = visible_text(plate.name) or f"Plate {plate.slicer_plate_id}"
+    name = re.sub(r"^Plate (?=\d)", "plate ", called)
 
     return LinkedItem("plate", plate.plate_id, name)
 

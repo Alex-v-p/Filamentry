@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import APP, OWNER, Actor
 from filamentry.core.errors import NotFoundError
 from filamentry.core.signals import Provenance
+from filamentry.core.text import visible_text
 from filamentry.imports import history_changes, parts, plates
 from filamentry.imports.contracts import ImportStatus, PlateContent
 from filamentry.imports.grouping import ObjectGroup, group_objects
@@ -341,7 +342,7 @@ def _set_contents_without_objects(session: Session, plate: Plate, rules: LinkRul
 def attach_to_new_model(
     session: Session, record: ImportRecord, parsed: ParsedFile | None, actor: Actor = APP
 ) -> None:
-    title = parsed.metadata.get("title", "").strip() if parsed else ""
+    title = visible_text(parsed.metadata.get("title")) if parsed else None
     name = record.new_model_name or title or file_stem(record.file_name)
     new = NewModel(name=name[:_MODEL_NAME_MAX], file_name=record.file_name)
     created = library.create_model(session, actor, new)
@@ -364,31 +365,59 @@ def attach_reference(
     *,
     is_new_model: bool = False,
 ) -> UUID:
-    """The record's own library reference to the bytes, made once.
+    """The record's own library reference to the bytes, made once per place.
 
     ``is_new_model``: the model was made for this file.
     """
     record.model_id = model_id
 
     if record.model_file_id is None:
-        record.revision_id = revision_id
-        record.model_file_id = library.attach_file(
-            session,
-            actor,
-            NewModelFile(
-                model_id=model_id,
-                revision_id=revision_id,
-                stored_file_id=record.stored_file_id,
-                display_name=record.file_name,
-                role=FileRole(record.role),
-                watched_path=record.watched_path,
-            ),
-            record_event=not record.starts_model,
+        model_file_id = _refer_to_file(
+            session, record, model_id, revision_id, actor, record_event=not record.starts_model
         )
-        _remember_watched(session, record)
         history_changes.record_same_file(session, OWNER, record, is_new_model=is_new_model)
 
+        return model_file_id
+
+    # It couldn't be read before, so it was kept with the model as a whole; now it belongs to a
+    # revision. The entry about this next read says that it was read.
+    if record.revision_id is None and revision_id is not None:
+        # ASSUMPTION(retry-second-reference): the library can't move a reference to a revision
+        # yet, so the one of the failed read stays with the model as a whole. The model then lists
+        # the file twice, and the old reference of a watched file is never marked as missing.
+        return _refer_to_file(session, record, model_id, revision_id, actor, record_event=False)
+
     return record.model_file_id
+
+
+def _refer_to_file(
+    session: Session,
+    record: ImportRecord,
+    model_id: UUID,
+    revision_id: UUID | None,
+    actor: Actor,
+    *,
+    record_event: bool,
+) -> UUID:
+    """Puts the file under this revision, or with the model as a whole, and remembers where."""
+    model_file_id = library.attach_file(
+        session,
+        actor,
+        NewModelFile(
+            model_id=model_id,
+            revision_id=revision_id,
+            stored_file_id=record.stored_file_id,
+            display_name=record.file_name,
+            role=FileRole(record.role),
+            watched_path=record.watched_path,
+        ),
+        record_event=record_event,
+    )
+    record.revision_id = revision_id
+    record.model_file_id = model_file_id
+    _remember_watched(session, record)
+
+    return model_file_id
 
 
 def _remember_watched(session: Session, record: ImportRecord) -> None:

@@ -3,6 +3,7 @@
 Alerts calls nobody: it records what is reported and shows it in the local inbox.
 """
 
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -12,7 +13,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
-from filamentry.alerts import grouping, history, mutes, sources
+from filamentry.alerts import grouping, history, mutes, sources, unwatched
 from filamentry.alerts.config import get_alert_settings
 from filamentry.alerts.contracts import (
     PRINT_END_CATEGORIES,
@@ -39,8 +40,22 @@ def printer_source() -> PrinterSource:
     return sources.printer_source()
 
 
+# Shared by every change to an alert, held alone by a change to all of them.
+_ALL_INCIDENTS_LOCK = func.hashtextextended("alerts-all", 0)
+
+
+def lock_all_incidents(session: Session) -> None:
+    """No alert changes elsewhere until the commit. Call it before touching any alert."""
+    session.execute(select(func.pg_advisory_xact_lock(_ALL_INCIDENTS_LOCK)))
+
+
+def _hold_off_changes_to_all(session: Session) -> None:
+    session.execute(select(func.pg_advisory_xact_lock_shared(_ALL_INCIDENTS_LOCK)))
+
+
 def lock_incident_key(session: Session, incident_key: str) -> None:
     """Changes to one problem run one after the other until the commit."""
+    _hold_off_changes_to_all(session)
     session.execute(
         select(func.pg_advisory_xact_lock(func.hashtextextended(f"alerts:{incident_key}", 0)))
     )
@@ -123,7 +138,11 @@ def resolve(
 
         return
 
-    period.ended_at = recovered_at or period.ended_at or at
+    if recovered_at is not None:
+        period.ended_at = unwatched.end_of(incident, period, recovered_at)
+    else:
+        period.ended_at = period.ended_at or at
+
     incident.resolved_at = at
     incident.closed_by = grouping.PROBLEM
     session.flush()
@@ -171,7 +190,28 @@ def recovering(session: Session, incident_key: str, since: datetime | None) -> N
     if incident is None or (since is not None and since < incident.started_at):
         return
 
-    grouping.latest_period(session, incident).ended_at = since
+    period = grouping.latest_period(session, incident)
+    period.ended_at = None if since is None else unwatched.end_of(incident, period, since)
+    session.flush()
+
+
+def was_not_watched(
+    session: Session, incident_key: str, *, since: datetime, until: datetime
+) -> None:
+    """Filamentry was off in this time, while the problem was not known to be over.
+
+    ``until`` is the first look after it. The time is no part of the problem's duration.
+    """
+    lock_incident_key(session, incident_key)
+    incident = grouping.latest_incident(session, incident_key)
+
+    if incident is None:
+        return
+
+    if incident.resolved_at is not None and not is_still_there(session, incident_key):
+        return
+
+    unwatched.add(incident, since, until)
     session.flush()
 
 
@@ -213,6 +253,12 @@ def note_look(
     return sources.note_look(
         session, printer_id, recorded_at=recorded_at, next_look_after_s=next_look_after_s
     )
+
+
+def answer_running_prints_with(is_running: Callable[[Session, UUID], bool]) -> None:
+    """The printer module knows which prints run. It gives its answer here once, at the start, so
+    this module needs no import of it."""
+    mutes.answer_running_prints_with(is_running)
 
 
 def finish_reference(session: Session, attempt_id: UUID) -> datetime | None:
@@ -331,6 +377,7 @@ def handle_print_result(session: Session, actor: Actor, attempt_id: UUID) -> Non
     A mute that waited for the end of this print ends too: the printer may never report it.
     The entry about that result says it all, so the alerts add none (``values_changed_by_result``).
     """
+    _hold_off_changes_to_all(session)
     noted_at = utc_now()
     session.execute(
         insert(NotedResult)

@@ -14,6 +14,7 @@ from filamentry.core.errors import DomainError, InvalidInputError, NotFoundError
 from filamentry.core.idempotency import IdempotencyKey, change_once, hold_key, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.core.settings import get_settings
+from filamentry.core.text import VisibleName
 from filamentry.imports import decisions, intake, manual, views, watched_routes
 from filamentry.imports.contracts import (
     ChannelRequirement,
@@ -58,7 +59,7 @@ def upload_files(
     target: Annotated[ImportTargetKind, Form()] = ImportTargetKind.NEW_MODEL,
     model_id: Annotated[UUID | None, Form()] = None,
     revision_id: Annotated[UUID | None, Form()] = None,
-    new_model_name: Annotated[str | None, Form(max_length=200)] = None,
+    new_model_name: Annotated[VisibleName | None, Form(max_length=200)] = None,
     keep_duplicates: Annotated[bool, Form()] = False,
 ) -> UploadOut:
     """Stores each file and queues its reading. One bad file does not stop the others."""

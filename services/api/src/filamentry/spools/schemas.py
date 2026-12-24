@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, WithJsonSche
 
 from filamentry.core.quantities import Grams, SignedGrams, UtcInstant
 from filamentry.core.signals import Provenance
+from filamentry.core.text import StorableText
 from filamentry.spools.administration import (
     EntryKind,
     NewAdjustment,
@@ -33,8 +34,8 @@ Money = Annotated[
     ),
 ]
 
-ShortText = Annotated[str, Field(max_length=120)]
-LongText = Annotated[str, Field(max_length=2000)]
+ShortText = Annotated[StorableText, Field(max_length=120)]
+LongText = Annotated[StorableText, Field(max_length=2000)]
 
 
 class _FromService(BaseModel):

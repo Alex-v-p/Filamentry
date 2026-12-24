@@ -9,6 +9,8 @@ from filamentry.alerts import grouping
 from filamentry.alerts.contracts import AlertCategory, AlertSignal, Severity
 from filamentry.alerts.models import Incident
 from filamentry.core.clock import utc_now
+from filamentry.printer.contracts import AttemptOrigin, AttemptState
+from filamentry.printer.models import Attempt
 
 START = datetime(2026, 1, 15, 17, tzinfo=UTC)
 
@@ -38,6 +40,15 @@ def signal(
         attempt_id=attempt_id,
         simulated=True,
     )
+
+
+def running_print(session: Session) -> UUID:
+    """A print that a mute can wait for."""
+    attempt = Attempt(origin=AttemptOrigin.MANUAL, state=AttemptState.RUNNING)
+    session.add(attempt)
+    session.flush()
+
+    return attempt.id
 
 
 def close_by_owner(session: Session, incident_id: UUID) -> None:

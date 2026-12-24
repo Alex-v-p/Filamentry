@@ -15,7 +15,7 @@ from filamentry.activity.contracts import OWNER, ActivityFilter
 from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import AlertCategory, AlertSignal
 from filamentry.core.clock import utc_now
-from tests.test_alerts_support import close_by_owner, signal
+from tests.test_alerts_support import close_by_owner, running_print, signal
 
 pytestmark = pytest.mark.postgres
 
@@ -240,8 +240,11 @@ def test_a_failure_while_muted_comes_back_when_muting_ends(
 def test_muting_until_a_print_ends_shows_that_failure(
     client: TestClient, session_factory: sessionmaker[Session]
 ) -> None:
-    attempt_id = uuid4()
-    _mute(client, "printer_failure", muted=True, version=0, attempt_id=str(attempt_id))
+    with session_factory.begin() as session:
+        attempt_id = running_print(session)
+
+    muted = _mute(client, "printer_failure", muted=True, version=0, attempt_id=str(attempt_id))
+    assert muted == 200
 
     _report(session_factory, signal(AlertCategory.PRINTER_FAILURE, 0, attempt_id=attempt_id))
 

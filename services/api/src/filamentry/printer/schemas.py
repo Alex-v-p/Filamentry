@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from filamentry.alerts.contracts import PrinterSource
 from filamentry.core.quantities import Grams, Seconds, UtcInstant
 from filamentry.core.signals import Provenance, Reading, SignalState
+from filamentry.core.text import StorableText
 from filamentry.library.contracts import FitResult
 from filamentry.printer.contracts import (
     AttemptOrigin,
@@ -18,7 +19,7 @@ from filamentry.printer.contracts import (
     PrinterStatus,
 )
 
-Notes = Annotated[str, Field(max_length=4000)]
+Notes = Annotated[StorableText, Field(max_length=4000)]
 
 # Far longer than any print, and well inside the database's integer.
 MAX_ELAPSED_S = 30 * 24 * 60 * 60
@@ -190,7 +191,7 @@ class MatchCandidateView(BaseModel):
 
 class LogAttemptRequest(BaseModel):
     status: Literal["started", "finished", "failed"]
-    name: Annotated[str, Field(max_length=300)] | None = None
+    name: Annotated[StorableText, Field(max_length=300)] | None = None
     plate_id: UUID | None = None
     printer_id: UUID | None = None
     started_at: UtcInstant | None = None

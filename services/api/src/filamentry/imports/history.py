@@ -21,6 +21,7 @@ from filamentry.activity.contracts import (
     UndoRule,
     Wording,
 )
+from filamentry.core.text import visible_text
 from filamentry.imports.models import Estimate, ImportRecord, Plate, Slice
 from filamentry.library import service as library
 
@@ -113,7 +114,9 @@ def model_item(session: Session, model_id: UUID) -> LinkedItem:
 
 
 def plate_item(plate: Plate) -> LinkedItem:
-    return LinkedItem("plate", plate.id, plate.name.strip() or f"Plate {plate.slicer_plate_id}")
+    return LinkedItem(
+        "plate", plate.id, visible_text(plate.name) or f"Plate {plate.slicer_plate_id}"
+    )
 
 
 def file_items(record: ImportRecord) -> list[LinkedItem]:

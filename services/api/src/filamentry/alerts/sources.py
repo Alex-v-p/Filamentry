@@ -12,7 +12,7 @@ from sqlalchemy import ColumnElement, SQLColumnExpression, exists, select
 from sqlalchemy.orm import Session
 
 from filamentry.alerts.contracts import PrinterSource
-from filamentry.alerts.models import PrinterLook
+from filamentry.alerts.models import Incident, PrinterLook
 from filamentry.core.clock import utc_now
 from filamentry.core.settings import get_settings
 
@@ -58,6 +58,20 @@ def clocks(session: Session) -> Clocks:
         ).one_or_none()
 
     return Clocks(real=utc_now(), recording=recording)
+
+
+def moment_for(session: Session, incident: Incident) -> datetime:
+    """ "Now" for this alert, on the clock of the printer that it is about.
+
+    A demo alert is on the recording's clock, whichever source is on now. It never gives a moment
+    before the alert was last seen: the recording can have started again since.
+    """
+    look = session.get(PrinterLook, incident.printer_id) if incident.printer_id else None
+
+    if not incident.simulated or look is None or look.recorded_at is None:
+        return utc_now()
+
+    return max(look.recorded_at, incident.last_observed_at)
 
 
 def is_on_real_clock(printer_id: SQLColumnExpression[UUID | None]) -> ColumnElement[bool]:

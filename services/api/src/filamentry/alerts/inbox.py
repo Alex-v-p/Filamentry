@@ -286,7 +286,9 @@ def mark_all_seen(session: Session, actor: Actor, *, as_of: datetime) -> int:
     """Only what was already new when the owner's page was read; muted kinds are left alone."""
     # A page cannot have held what had not happened yet.
     as_of = min(as_of, utc_now())
-    # Locked in one fixed order, so two requests can never wait for each other.
+    # The worker changes several alerts in one go, in an order of its own. Waiting here until no
+    # such change is under way keeps the two from waiting for each other's alerts.
+    service.lock_all_incidents(session)
     changed = session.scalars(
         select(Incident)
         .where(Incident.handled_at.is_(None), Incident.new_since <= as_of, _not_muted(session))
@@ -307,8 +309,8 @@ def mark_all_seen(session: Session, actor: Actor, *, as_of: datetime) -> int:
     return len(changed)
 
 
-def _close_by_owner(incident: Incident) -> None:
-    incident.resolved_at = utc_now()
+def _close_by_owner(session: Session, incident: Incident) -> None:
+    incident.resolved_at = sources.moment_for(session, incident)
     incident.closed_by = grouping.OWNER
 
 
@@ -353,7 +355,7 @@ def answer(session: Session, actor: Actor, incident_id: UUID, *, value: str | No
         incident.handled_at = None
 
     if value == DISMISSED and incident.resolved_at is None:
-        _close_by_owner(incident)
+        _close_by_owner(session, incident)
 
     session.flush()
     is_new = incident.handled_at is None

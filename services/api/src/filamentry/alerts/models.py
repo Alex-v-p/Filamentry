@@ -15,8 +15,8 @@ class Incident(IdMixin, TimestampMixin, Base):
     """One problem, however often it was seen: one entry in the inbox.
 
     ``first_observed_at``, ``started_at``, ``last_observed_at`` and a ``resolved_at`` that the
-    problem caused are on the clock of whoever observed it (the recording's, for a replay).
-    ``new_since``, ``handled_at`` and a closing by the owner are on the server's clock.
+    problem caused are on the clock of whoever observed it (the recording's, for a replay). So is a
+    closing by the owner. ``new_since`` and ``handled_at`` are on the server's clock.
     """
 
     __tablename__ = "alerts_incidents"
@@ -35,7 +35,7 @@ class Incident(IdMixin, TimestampMixin, Base):
     severity: Mapped[str]
     title: Mapped[str]
     detail: Mapped[str] = mapped_column(Text)
-    # Of the newest finding.
+    # Of the newest finding. For an outage also when Filamentry was off (``unwatched.py``).
     evidence: Mapped[dict[str, Any]]
     # The print, its models and the spool, for the history: kind, id, name and code.
     about: Mapped[list[dict[str, Any]]] = mapped_column(JSONB(none_as_null=True))

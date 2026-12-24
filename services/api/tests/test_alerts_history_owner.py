@@ -24,7 +24,7 @@ from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import AlertCategory, AlertKind
 from filamentry.core.clock import local_timezone, utc_now
 from tests.test_activity_sentences_support import check_entry, the_entry, written_out
-from tests.test_alerts_support import at, signal
+from tests.test_alerts_support import at, running_print, signal
 
 pytestmark = pytest.mark.postgres
 
@@ -217,7 +217,7 @@ def test_the_result_of_a_print_ends_the_undo_of_marking_its_alert_as_new(session
 def test_the_result_of_a_print_ends_the_undo_of_a_mute_that_waited_for_it(
     session: Session,
 ) -> None:
-    print_id = uuid4()
+    print_id = running_print(session)
     mutes.set_choice(
         session,
         OWNER,
@@ -275,7 +275,7 @@ def test_a_mute_that_waits_for_the_print_says_so(session: Session) -> None:
         AlertKind.HOURS,
         muted=True,
         until=None,
-        attempt_id=uuid4(),
+        attempt_id=running_print(session),
         version=0,
     )
 
