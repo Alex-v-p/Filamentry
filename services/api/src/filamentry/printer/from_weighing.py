@@ -5,7 +5,7 @@ It makes two entries in the history, one of the spool and one of the print, whic
 the owner: both have the same request, and undoing one of them undoes the other.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -78,7 +78,9 @@ def confirm_from_weighing(
 
         return _answer(attempt, result, used_g=None)
 
-    result = spools.record_reading(session, actor, spool_id, reading)
+    result = spools.record_reading(
+        session, actor, spool_id, replace(reading, saved_with_print=True)
+    )
     used_g = _used_by(attempt, result.suggestion)
     before = _usage_before(attempt)
     result_before = attempt.owner_result

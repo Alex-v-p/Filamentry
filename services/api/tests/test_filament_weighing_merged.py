@@ -77,7 +77,7 @@ def test_a_merged_print_still_asks_what_came_after_the_weighing(
     named = SlotChange(scene.printer.id, SlotKind.FEEDER, 1, black_a, utc_now())
     spools.assign_slot(session, OWNER, named)
 
-    merged = merging.merge(session, OWNER, logged.id, observed.id, logged.version)
+    merged = merging.merge(session, OWNER, logged.id, observed.id, logged.version).attempt
     assert scene.amounts("Black A") == [(172, 0)]
     assert scene.free("Black A").is_upper_bound
 

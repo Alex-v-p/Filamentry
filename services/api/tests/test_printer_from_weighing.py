@@ -223,3 +223,29 @@ def test_an_ordinary_weighing_is_not_undone_here(scene: Scene) -> None:
 
     event_id = newest(scene.session, "spool.weighed").id
     assert printer.undo_with_print(scene.session, OWNER, event_id) is None
+
+
+@pytest.mark.parametrize("answer", ["yes", "no"])
+def test_only_a_weighing_saved_with_the_print_can_be_undone_after_a_newer_one(
+    scene: Scene, plate_06: Attempt, answer: str
+) -> None:
+    """Both weighings show what the print used, but "No" changed the spool alone."""
+    if answer == "yes":
+        say_yes(scene, "Black B", 315, plate_06)
+    else:
+        weigh_alone(scene, "Black B", 315, "19:00")
+
+    first = newest(scene.session, "spool.weighed").id
+    weigh_alone(scene, "Black B", 310, "19:10")
+
+    availability = activity.get_event(scene.session, first).undo.availability
+
+    assert availability is (
+        UndoAvailability.POSSIBLE if answer == "yes" else UndoAvailability.IMPOSSIBLE
+    )
+
+
+def weigh_alone(scene: Scene, spool: str, gross_g: int, clock: str) -> None:
+    reading = NewReading(gross_g=Decimal(gross_g), measured_at=at(clock))
+    result = spools.record_reading(scene.session, OWNER, scene.spools[spool], reading)
+    assert result.is_latest

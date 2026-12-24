@@ -87,7 +87,7 @@ class Workshop:
         colour: str = "Black",
         **more: Any,
     ) -> UUID:
-        """A plate in black PETG, with the owner's own estimate, which is a current one."""
+        """A plate in PETG of one colour, with the owner's own estimate, which is a current one."""
         response = self.client.post(
             "/api/v1/imports/plates",
             json={
@@ -100,7 +100,7 @@ class Workshop:
                 ],
                 "channels": []
                 if grams is None
-                else [{"channel": 1, "material": "PETG", "colour_name": "Black", "grams": grams}],
+                else [{"channel": 1, "material": "PETG", "colour_name": colour, "grams": grams}],
             },
             headers=key(),
         )

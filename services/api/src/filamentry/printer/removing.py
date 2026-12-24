@@ -222,15 +222,19 @@ def _give_back(
     request_key: str,
 ) -> None:
     has_to_wait = form.result is not None and waiting.has_to_wait(session, attempt)
+    waited_because = None if because is None else WaitingBecause(because)
 
     if has_to_wait:
+        # First the form itself: its lines say which spools the print has, and without them it would
+        # look as if a spool was changed.
+        keep_form(attempt, form, waited_because)
         needs_owner = waiting.only_owner_can_book(session, attempt, form, because)
         waiting.keep_waiting(
             session, attempt, form, WaitingBecause.SAME_PRINT, needs_owner=needs_owner
         )
     elif form.result is None or because is not None:
         # It wasn't counted before either: still printing, or it waited for an answer.
-        keep_form(attempt, form, None if because is None else WaitingBecause(because))
+        keep_form(attempt, form, waited_because)
         releasing.release(session, actor, attempt, f"put-back:{request_key}")
     else:
         releasing.book_kept_form(session, actor, attempt, form, f"put-back:{request_key}")
