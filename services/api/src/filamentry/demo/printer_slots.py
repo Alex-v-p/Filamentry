@@ -9,15 +9,8 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
-from filamentry.core.settings import get_settings
 from filamentry.demo.data import at
-
-# The recorded printer normally gets its row from the worker. The demo can be loaded before the
-# worker did that, and ``printer.service`` has no function for it yet.
-from filamentry.printer import observer, registry
 from filamentry.printer import service as printer
-from filamentry.printer.config import get_printer_settings
-from filamentry.printer.contracts import SourceKind
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SlotChange, SlotKind
 
@@ -35,7 +28,7 @@ _PLACES = (
 
 def fill_recorded_slots(session: Session) -> None:
     """Does nothing without the recorded demo, or when something was said about its slots before."""
-    printer_id = _recorded_printer(session)
+    printer_id = printer.ensure_recorded_printer(session)
 
     if printer_id is None:
         return
@@ -60,18 +53,3 @@ def fill_recorded_slots(session: Session) -> None:
 
         change = SlotChange(printer_id, kind, channel, spool_id, since)
         spools.assign_slot(session, OWNER, change, demo_at=since)
-
-
-def _recorded_printer(session: Session) -> UUID | None:
-    specs = registry.configured_printers(get_settings(), get_printer_settings())
-
-    if not any(spec.description.has_recording_clock for spec in specs):
-        return None
-
-    found = printer.followed_printer(session, SourceKind.DEMO)
-
-    if found is None or not found.has_recording_clock:
-        observer.sync_printers(session, specs)
-        found = printer.followed_printer(session, SourceKind.DEMO)
-
-    return None if found is None else found.id
