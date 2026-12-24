@@ -18,7 +18,7 @@ from filamentry.spools import service as spools
 from filamentry.spools.administration import WeighedWhen
 from filamentry.spools.contracts import SlotChange, SlotKind, UsageLine
 from filamentry.spools.models import SlotInterval
-from filamentry.spools.print_contracts import PrintReport
+from filamentry.spools.print_contracts import PrintReport, PrintUse
 from tests.test_spools_shelf_support import (
     PRINTER,
     WEIGHED_DURING,
@@ -437,3 +437,48 @@ def test_choosing_the_spool_answers_for_the_unknown_one(
     name_now(session, black_a, 1, NAMED)
     ended = finish(session, other)
     assert confirm(session, ended, used(black_a, 20), used(black_b, 10)).complete
+
+
+def test_a_slot_that_was_unknown_all_along_stays_open_when_it_was_left_out(
+    session: Session, black_a: UUID, black_b: UUID
+) -> None:
+    load(session, black_a, 1, at("08:05"))
+    label = running(from_slot(1), from_slot(2))
+    tell(session, label)
+    done = finish(session, label)
+
+    first = confirm(session, done, used(black_a, 9))
+    assert not first.complete
+    assert [(line.spool_id, line.channel, line.grams) for line in first.lines] == [
+        (black_a, 1, 9),
+        (None, 2, None),
+    ]
+    assert free(session, black_b).new_plates_g == 0
+
+    assert confirm(session, done, used(black_a, 9), used(None, 0, 2), corrects=1).complete
+    assert free(session, black_b).new_plates_g == 158
+
+
+def test_the_spool_of_another_slot_can_be_the_unknown_one(
+    session: Session, black_a: UUID, black_b: UUID
+) -> None:
+    load(session, black_a, 1, at("08:05"))
+    load(session, black_b, 2, at("08:05"))
+    label = running(from_slot(1), from_slot(2))
+    tell(session, label)
+    set_unknown(session, at("18:20"))
+    done = finish(session, label)
+
+    # Without its slot, the line of the spool in slot 2 says nothing about slot 1.
+    loose = confirm(session, done, used(black_a, 7), used(black_b, 6, None))
+    assert not loose.complete
+
+    chosen = (used(black_a, 7), used(black_b, 2), used(black_b, 6, 2))
+    assert confirm(session, done, *chosen, corrects=1).complete
+
+
+def test_without_a_reported_slot_no_line_is_missing(session: Session, black_a: UUID) -> None:
+    report = running(PrintUse(material="PETG", colour_name="Black"))
+    tell(session, report)
+
+    assert confirm(session, finish(session, report), used(black_a, 9, None)).complete
