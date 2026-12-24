@@ -134,8 +134,8 @@ function spoolSentence(row: SearchRow): string {
 /**
  * A whole spool code. It says what the spool is.
  *
- * ASSUMPTION(spool-page): the row opens the spool's page, which D4 builds. Until then it only
- * shows, and Enter searches as usual.
+ * It is plain text until the spool's page exists (D4): without `run` it can't be clicked, the
+ * arrow keys skip it and Enter shows all results. D4 gives it a `run` that opens that page.
  */
 function spoolRow({ spool, ...found }: SpoolSuggestion): SearchRow {
   const colour = found.colour_name?.toLowerCase();

@@ -138,5 +138,11 @@ describe('the suggestions of the search field', () => {
 
     expect(demo).toEqual(['Sleeve']);
     expect(suggestions.list().announcement).toContain('Black B B-05');
+
+    // Until the spool has a page its row only says what it is: nothing to click or to arrow to.
+    const spoolRow = rows.find((row) => row.code === 'B-05')!;
+
+    expect(spoolRow.run).toBeUndefined();
+    expect(spoolRow.searchFor).toBeUndefined();
   });
 });
