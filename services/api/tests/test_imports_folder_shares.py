@@ -195,7 +195,9 @@ def test_the_returned_share_is_checked_as_before(
     folder.scan()
     share.mount()
     folder.settle()
-    assert client.get(FOLDER).json()["missing_files"] == []
+    status = client.get(FOLDER).json()
+    # The other disk's files can't be reached, but the share the folder knows is back.
+    assert (status["missing_files"], status["skipped"]) == ([], [])
 
     (share.path / "knob.3mf").unlink()
     folder.settle()

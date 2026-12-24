@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.errors import ConflictError
-from filamentry.imports import folder_reading, watched, watched_preview
+from filamentry.imports import folder_reading, views, watched, watched_preview
 from filamentry.imports.models import WatchedFolder
 from filamentry.imports.watched_disk import FolderState
 from tests.test_imports_history_files import entries
@@ -52,7 +52,7 @@ def the_known_disk_is_back(folder: Folder, session_factory: Factory) -> str:
 
 def open_question(session_factory: Factory) -> UUID:
     with session_factory() as session:
-        question_id = watched_preview.open_disk_question(session)
+        question_id = views.watched_status(session).disk_question_id
 
     assert question_id is not None
 

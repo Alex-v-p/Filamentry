@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER, ActivityOutcome, ActorType, UndoAvailability
 from filamentry.core.database import unit_of_work
-from filamentry.imports import watched, watched_acceptance, watched_files, watched_preview
+from filamentry.core.errors import ConflictError
+from filamentry.imports import views, watched, watched_acceptance, watched_files, watched_preview
 from filamentry.imports.folder_reading import open_inside
 from tests.test_activity_sentences_support import check_entry, the_entry, written_out
 from tests.test_imports_history_files import entries
@@ -287,9 +288,16 @@ def test_the_folder_is_confirmed_once_and_never_shown_with_its_path(
     folder.change_disk()
     folder.scan()
 
-    for _ in range(2):
-        with unit_of_work(session_factory) as session:
-            watched_preview.trust_root(session, OWNER)
+    with session_factory() as session:
+        question_id = views.watched_status(session).disk_question_id
+
+    assert question_id is not None
+
+    with unit_of_work(session_factory) as session:
+        watched_preview.answer_disk_question(session, OWNER, question_id)
+
+    with pytest.raises(ConflictError), unit_of_work(session_factory) as session:
+        watched_preview.answer_disk_question(session, OWNER, question_id)
 
     with session_factory() as session:
         confirmed = the_entry(session, "folder.trusted")

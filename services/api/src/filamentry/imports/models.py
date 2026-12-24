@@ -158,11 +158,23 @@ class Estimate(IdMixin, CreatedMixin, Base):
 
 
 class WatchedFile(IdMixin, TimestampMixin, Base):
-    """A file seen under the watched root, by its path relative to that root."""
+    """A file seen under the watched root, by its path relative to that root.
+
+    One row per path, and beside it one for every library file that was written over there with
+    bytes of another file (``is_displaced``).
+    """
 
     __tablename__ = "imports_watched_files"
+    __table_args__ = (
+        Index(
+            "uq_imports_watched_files_path",
+            "path",
+            unique=True,
+            postgresql_where=text("NOT is_displaced"),
+        ),
+    )
 
-    path: Mapped[str] = mapped_column(Text, unique=True)
+    path: Mapped[str] = mapped_column(Text)
     size_bytes: Mapped[int] = mapped_column(BigInteger)
     mtime_ns: Mapped[int] = mapped_column(BigInteger)
     unchanged_since: Mapped[datetime]  # when this size and time were first seen
@@ -182,6 +194,11 @@ class WatchedFile(IdMixin, TimestampMixin, Base):
     is_untold: Mapped[bool] = mapped_column(default=False)
     # Not in the last list of the folder, although its part of the folder could be looked at.
     is_gone: Mapped[bool] = mapped_column(default=False)
+    # A library file whose place holds the bytes of another one now. ``path`` is where it was, and
+    # it stays gone until its own bytes are found, see ``watched_known.py``.
+    is_displaced: Mapped[bool] = mapped_column(default=False)
+    # A copy that was written over a library file, so it may be that of one of two swapped names.
+    replaced_library_file: Mapped[bool] = mapped_column(default=False)
     # The folders above it that were on a file system of their own, each with a "/" at the end, and
     # which file system that was.
     mount_points: Mapped[dict[str, str]] = mapped_column(JSONB(none_as_null=True), default=dict)

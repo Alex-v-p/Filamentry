@@ -59,6 +59,8 @@ def upgrade() -> None:
         sa.Column("seen_sha256", sa.String(), nullable=True),
         sa.Column("is_untold", sa.Boolean(), nullable=False),
         sa.Column("is_gone", sa.Boolean(), nullable=False),
+        sa.Column("is_displaced", sa.Boolean(), nullable=False),
+        sa.Column("replaced_library_file", sa.Boolean(), nullable=False),
         sa.Column("mount_points", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("absent_scans", sa.Integer(), nullable=False),
         sa.Column("missing_since", sa.DateTime(timezone=True), nullable=True),
@@ -67,7 +69,13 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_imports_watched_files")),
-        sa.UniqueConstraint("path", name=op.f("uq_imports_watched_files_path")),
+    )
+    op.create_index(
+        "uq_imports_watched_files_path",
+        "imports_watched_files",
+        ["path"],
+        unique=True,
+        postgresql_where=sa.text("NOT is_displaced"),
     )
     op.create_index(
         op.f("ix_imports_watched_files_sha256"), "imports_watched_files", ["sha256"], unique=False
@@ -300,6 +308,7 @@ def downgrade() -> None:
     op.drop_table("imports_plates")
     op.drop_table("imports_watched_folder")
     op.drop_index(op.f("ix_imports_watched_files_sha256"), table_name="imports_watched_files")
+    op.drop_index("uq_imports_watched_files_path", table_name="imports_watched_files")
     op.drop_table("imports_watched_files")
     op.drop_index(op.f("ix_imports_projects_model_id"), table_name="imports_projects")
     op.drop_index(op.f("ix_imports_projects_fingerprint"), table_name="imports_projects")

@@ -109,6 +109,6 @@ def _remember_watched(session: Session, record: ImportRecord) -> None:
     if record.watched_path is not None:
         session.execute(
             update(WatchedFile)
-            .where(WatchedFile.path == record.watched_path)
+            .where(WatchedFile.path == record.watched_path, ~WatchedFile.is_displaced)
             .values(model_id=record.model_id, model_file_id=record.model_file_id)
         )

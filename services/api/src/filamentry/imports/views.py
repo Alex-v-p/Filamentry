@@ -189,6 +189,7 @@ def watched_status(session: Session) -> WatchedOut:
         name=watched.folder_name(),
         state=FolderState(folder.state) if folder else FolderState.NOT_SCANNED,
         state_since=folder.state_since if folder else None,
+        disk_question_id=folder.disk_question_id if folder else None,
         last_scan_at=folder.last_scan_at if folder else None,
         last_successful_scan_at=folder.last_successful_scan_at if folder else None,
         preview_accepted_at=folder.preview_accepted_at if folder else None,
