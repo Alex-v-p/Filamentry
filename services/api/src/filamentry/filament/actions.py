@@ -25,13 +25,13 @@ from filamentry.filament.schemas_actions import (
     UsedUpResult,
     UsedUpSpool,
 )
-from filamentry.filament.schemas_amounts import AmountOut, SpoolRefOut
+from filamentry.filament.schemas_amounts import SpoolRefOut
 from filamentry.filament.trial import leaving_nothing
 from filamentry.printer import service as printer
 from filamentry.spools import service as spools
 from filamentry.spools.free_filament_types import FreeFilament
 from filamentry.spools.history_contracts import UndoOutcome
-from filamentry.spools.schemas import AdjustmentRequest, SpoolView
+from filamentry.spools.schemas import AdjustmentRequest, AmountOut, SpoolView
 
 # --- Thrown away and added ------------------------------------------------------------------------
 

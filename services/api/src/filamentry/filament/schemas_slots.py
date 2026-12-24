@@ -7,9 +7,10 @@ from uuid import UUID
 from pydantic import BaseModel, Field, model_validator
 
 from filamentry.core.quantities import Grams, UtcInstant
-from filamentry.filament.schemas_amounts import AmountOut, SlotRefOut, SpoolRefOut
+from filamentry.filament.schemas_amounts import SlotRefOut, SpoolRefOut
 from filamentry.printer.contracts import SourceKind
 from filamentry.spools.contracts import SlotContent, SlotKind
+from filamentry.spools.schemas import AmountOut
 
 
 class SlotOut(BaseModel):

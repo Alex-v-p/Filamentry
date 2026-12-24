@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from filamentry.core.colours import colour_name
 from filamentry.filament.obstacles import obstacle_out
 from filamentry.filament.reading import FilamentNow
-from filamentry.filament.schemas_amounts import AmountOut, SpoolRefOut
+from filamentry.filament.schemas_amounts import SpoolRefOut
 from filamentry.filament.schemas_list import (
     Choice,
     FilamentList,
@@ -33,6 +33,7 @@ from filamentry.spools.free_filament_types import (
     HeldAs,
     Hold,
 )
+from filamentry.spools.schemas import AmountOut
 
 MOST_ROWS = 500
 

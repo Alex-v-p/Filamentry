@@ -33,7 +33,9 @@ def new_spool_start(
 
 def filament_left(gross_g: Decimal, tare_g: Decimal) -> FilamentLeft:
     """The weight on the scale less the empty spool."""
-    return FilamentLeft(net_g=gross_g - tare_g if gross_g >= tare_g else None)
+    net_g = spools.less_empty_spool(gross_g, tare_g)
+
+    return FilamentLeft(net_g=net_g if net_g >= 0 else None)
 
 
 def _free_name(found: list[SpoolDetails], colour: str | None) -> str | None:

@@ -14,7 +14,7 @@ from filamentry.core.quantities import format_decimal
 from filamentry.spools import history, history_text
 from filamentry.spools.administration import RestatedReading, TareCorrection
 from filamentry.spools.books import SpoolBook, load_book
-from filamentry.spools.inputs import grams_change, grams_text, not_negative_grams
+from filamentry.spools.inputs import grams_change, grams_text, less_empty_spool, not_negative_grams
 from filamentry.spools.models import Tare, WeighIn
 from filamentry.spools.savepoints import leaving_nothing
 from filamentry.spools.stock import current_tares, lock_spool, mark_stock_changed
@@ -133,8 +133,7 @@ def _correct(session: Session, book: SpoolBook, tare_g: Decimal, reason: str | N
         readings=tuple(restated),
         previous_net_g=book.free.net_g,
         net_g=after.net_g,
-        short_g=after.short_g,
-        free_unknown_until=after.free_unknown_until,
+        after=after,
     )
 
     return _Corrected(correction, readings, tare_id, tares_before)
@@ -210,7 +209,7 @@ def _restated(reading: WeighIn, tare_g: Decimal) -> RestatedReading:
         measured_at=reading.measured_at,
         gross_g=reading.gross_g,
         previous_net_g=reading.net_g,
-        net_g=reading.gross_g - tare_g,
+        net_g=less_empty_spool(reading.gross_g, tare_g),
     )
 
 

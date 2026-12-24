@@ -7,14 +7,11 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from filamentry.core.colours import colour_name
-from filamentry.core.quantities import Grams, SignedGrams, UtcInstant
+from filamentry.core.quantities import Grams, UtcInstant
 from filamentry.core.text import StorableText
 from filamentry.printer.contracts import AttemptState
 from filamentry.spools.contracts import SlotKind, SpoolStock
 from filamentry.spools.free_filament_types import (
-    AmountCertainty,
-    FreeFilament,
-    FreeUnknownUntil,
     HeldAs,
     HoldPhase,
 )
@@ -65,37 +62,6 @@ class SpoolRefOut(BaseModel):
 class SlotRefOut(BaseModel):
     slot_kind: SlotKind
     channel: int | None
-
-
-class AmountOut(FromService):
-    """Unrounded. ``free_g`` is for the owner; a new plate can only use ``new_plates_g``.
-
-    ``free_g`` null on a known amount: ``free_unknown_until`` says when it can be told.
-    ``short_g`` above 0: that much too little for what is reserved.
-    """
-
-    certainty: AmountCertainty
-    net_g: SignedGrams | None
-    is_upper_bound: bool
-    estimated_since_g: SignedGrams
-    reserved_g: Grams
-    listed_g: Grams
-    free_g: Grams | None
-    free_unknown_until: FreeUnknownUntil | None
-    new_plates_g: Grams | None
-    short_g: Grams | None
-    short_is_at_least: bool
-    expected_left_g: SignedGrams | None
-    estimated_use_g: Grams | None
-    extra_held_g: SignedGrams | None
-    uncounted_weighing_is_reason: bool
-    amount_misses_waste: bool
-    reserved_misses_waste: bool
-    prints_miss_waste: bool
-
-    @classmethod
-    def of(cls, free: FreeFilament) -> Self:
-        return cls.model_validate(free)
 
 
 class HoldOut(FromService):

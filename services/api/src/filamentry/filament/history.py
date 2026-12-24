@@ -11,14 +11,15 @@ from filamentry.filament.reading import spool_refs
 from filamentry.filament.schemas_spool import HistoryLineOut
 from filamentry.spools import service as spools
 
-# The entries that wrote a line of the history, and the fact that names that line.
-_ENTRIES_OF_LINES = (
-    "spool.weighed",
-    "spool.amount_estimated",
-    "spool.tare_corrected",
-    "ledger.adjusted",
-)
-_LINE_FACTS = ("weigh_in_id", "ledger_entry_id", "tare_id")
+# The entries that wrote a line of the history, with the facts that name that line. A weighing that
+# brought the first empty weight names that too, but undoing it takes the weighing back, so its
+# ``tare_id`` must not give the line of the empty weight an Undo.
+_LINE_FACTS_BY_ACTION = {
+    "spool.weighed": ("weigh_in_id",),
+    "spool.amount_estimated": ("weigh_in_id",),
+    "spool.tare_corrected": ("tare_id",),
+    "ledger.adjusted": ("ledger_entry_id", "weigh_in_id"),
+}
 # Far more than one spool gets by hand.
 _ENTRIES_LOOKED_AT = 500
 
@@ -52,7 +53,7 @@ def _undoable_entries(session: Session, spool_id: UUID) -> dict[str, UUID]:
     """By the ID of the line. An entry that was undone, or can't be any more, is left out."""
     entries, _ = activity.list_events(
         session,
-        ActivityFilter(item_ids=(spool_id,), actions=_ENTRIES_OF_LINES),
+        ActivityFilter(item_ids=(spool_id,), actions=tuple(_LINE_FACTS_BY_ACTION)),
         limit=_ENTRIES_LOOKED_AT,
     )
 
@@ -60,6 +61,6 @@ def _undoable_entries(session: Session, spool_id: UUID) -> dict[str, UUID]:
         entry.facts[fact]: entry.id
         for entry in entries
         if entry.undo.availability is UndoAvailability.POSSIBLE
-        for fact in _LINE_FACTS
+        for fact in _LINE_FACTS_BY_ACTION[entry.action]
         if fact in entry.facts
     }

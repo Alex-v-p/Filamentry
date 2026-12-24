@@ -23,6 +23,7 @@ from filamentry.spools.free_filament_types import (
     UsedStretch,
 )
 from filamentry.spools.history import usage as usage_value
+from filamentry.spools.inputs import less_empty_spool
 from filamentry.spools.ledger import adjust_spool, explain_balance, spool_ledger
 from filamentry.spools.preferences import get_preferences, update_preferences
 from filamentry.spools.previews import free_filament
@@ -82,6 +83,7 @@ __all__ = [
     "get_spool",
     "keep_slot_spool",
     "last_print_cost",
+    "less_empty_spool",
     "link_run",
     "list_stock",
     "lock_for_settlements",

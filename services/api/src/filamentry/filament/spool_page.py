@@ -9,7 +9,6 @@ from filamentry.filament.holds import holds_out
 from filamentry.filament.listing import needs_weighing
 from filamentry.filament.obstacles import obstacle_out
 from filamentry.filament.reading import FilamentNow
-from filamentry.filament.schemas_amounts import AmountOut
 from filamentry.filament.schemas_spool import (
     LastPrintOut,
     SlotStay,
@@ -17,6 +16,7 @@ from filamentry.filament.schemas_spool import (
 )
 from filamentry.filament.why_not_free import prints_in_the_way, why_not_free
 from filamentry.spools import service as spools
+from filamentry.spools.schemas import AmountOut
 
 _EVER = datetime.min.replace(tzinfo=UTC)
 

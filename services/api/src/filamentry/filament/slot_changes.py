@@ -18,7 +18,7 @@ from filamentry.activity.contracts import (
 )
 from filamentry.core.errors import NotFoundError
 from filamentry.filament.reading import demo_age_clock, spool_refs
-from filamentry.filament.schemas_amounts import AmountOut, SlotRefOut
+from filamentry.filament.schemas_amounts import SlotRefOut
 from filamentry.filament.schemas_slots import (
     ChangedPrint,
     ConfirmedPrint,
@@ -38,6 +38,7 @@ from filamentry.spools import service as spools
 from filamentry.spools.contracts import AttemptToReview, SlotChange, SlotContent, SlotState
 from filamentry.spools.free_filament_types import FreeFilament
 from filamentry.spools.print_contracts import UsageMove
+from filamentry.spools.schemas import AmountOut
 
 _ENTRIES = ("slot.assigned", "slot.cleared")
 

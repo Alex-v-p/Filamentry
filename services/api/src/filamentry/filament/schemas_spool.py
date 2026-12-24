@@ -8,7 +8,6 @@ from pydantic import BaseModel, Field, PlainSerializer, WithJsonSchema
 
 from filamentry.core.quantities import Grams, SignedGrams, UtcInstant
 from filamentry.filament.schemas_amounts import (
-    AmountOut,
     FromService,
     HoldOut,
     LastWeighing,
@@ -19,6 +18,7 @@ from filamentry.filament.why_not_free import PrintInTheWay, WhyNotFree
 from filamentry.spools.administration import UsedUpObstacle
 from filamentry.spools.contracts import SlotKind
 from filamentry.spools.history_contracts import HistoryKind, NotCountedReason
+from filamentry.spools.schemas import AmountOut
 
 Cost = Annotated[
     Decimal,

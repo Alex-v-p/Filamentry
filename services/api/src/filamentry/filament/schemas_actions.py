@@ -6,8 +6,8 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from filamentry.core.quantities import Grams, SignedGrams
-from filamentry.filament.schemas_amounts import AmountOut, SlotRefOut, SpoolName, SpoolRefOut
-from filamentry.spools.schemas import SpoolView
+from filamentry.filament.schemas_amounts import SlotRefOut, SpoolName, SpoolRefOut
+from filamentry.spools.schemas import AmountOut, SpoolView
 
 SpoolIds = Annotated[list[UUID], Field(min_length=1, max_length=500)]
 

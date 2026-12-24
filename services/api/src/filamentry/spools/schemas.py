@@ -20,7 +20,7 @@ from filamentry.spools.administration import (
     SpoolDetails,
 )
 from filamentry.spools.contracts import AmountState, ReservationState, SlotKind
-from filamentry.spools.free_filament_types import FreeUnknownUntil
+from filamentry.spools.free_filament_types import AmountCertainty, FreeFilament, FreeUnknownUntil
 
 Money = Annotated[
     Decimal,
@@ -54,6 +54,40 @@ class _FromService(BaseModel):
     """A response that copies the service's dataclass field by field."""
 
     model_config = ConfigDict(from_attributes=True)
+
+
+# --- What is on a spool -------------------------------------------------------------------------
+
+
+class AmountOut(_FromService):
+    """Unrounded. ``free_g`` is for the owner; a new plate can only use ``new_plates_g``.
+
+    ``free_g`` null on a known amount: ``free_unknown_until`` says when it can be told.
+    ``short_g`` above 0: that much too little for what is reserved.
+    """
+
+    certainty: AmountCertainty
+    net_g: SignedGrams | None
+    is_upper_bound: bool
+    estimated_since_g: SignedGrams
+    reserved_g: Grams
+    listed_g: Grams
+    free_g: Grams | None
+    free_unknown_until: FreeUnknownUntil | None
+    new_plates_g: Grams | None
+    short_g: Grams | None
+    short_is_at_least: bool
+    expected_left_g: SignedGrams | None
+    estimated_use_g: Grams | None
+    extra_held_g: SignedGrams | None
+    uncounted_weighing_is_reason: bool
+    amount_misses_waste: bool
+    reserved_misses_waste: bool
+    prints_miss_waste: bool
+
+    @classmethod
+    def of(cls, free: FreeFilament) -> Self:
+        return cls.model_validate(free)
 
 
 # --- Spools -------------------------------------------------------------------------------------
@@ -205,8 +239,7 @@ class TareCorrectionView(_FromService):
     readings: list[RestatedReadingView]
     previous_net_g: SignedGrams | None
     net_g: SignedGrams | None
-    short_g: Grams | None
-    free_unknown_until: FreeUnknownUntil | None
+    after: AmountOut
     event_id: UUID | None
 
 

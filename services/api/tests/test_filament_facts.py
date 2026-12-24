@@ -18,7 +18,7 @@ from filamentry.printer.models import Printer
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading, UsedUpObstacle, WeighedWhen
 from filamentry.spools.contracts import SlotContent, SlotKind
-from filamentry.spools.free_filament_types import HoldPhase
+from filamentry.spools.free_filament_types import FreeUnknownUntil, HoldPhase
 from tests.filament_scene import Scene, at, empty_scene, enclosure_scene, follow
 
 pytestmark = pytest.mark.postgres
@@ -136,6 +136,17 @@ def test_a_plate_that_prints_from_another_spool_says_how_far_that_print_is(scene
     assert planned.started_at == at("18:01")
 
 
+def test_a_print_on_another_spool_still_waits_after_that_spool_was_weighed(scene: Scene) -> None:
+    scene.end(scene.start_print("Clip test", 1, run="Lower panel"))
+    # The weighing contains the whole print, so nothing holds Black A for it any more.
+    weigh(scene, "Black A", gross_g=Decimal(385), measured_at=at("19:00"))
+
+    [planned] = filament.spool_page(scene.session, scene.spools["Black C"]).holds
+
+    assert planned.other_phase is HoldPhase.ENDED
+    assert [one.label for one in planned.other_spools] == ["Black A"]
+
+
 def test_only_an_uncounted_weighing_is_named_as_the_reason_for_at_most(scene: Scene) -> None:
     attempt = scene.start_print("Two-tone label", 1)
     spool_id = scene.spools["Black A"]
@@ -200,6 +211,29 @@ def test_the_history_names_what_undo_takes_back(client: TestClient, ids: dict[st
     assert [one["undo_event_id"] for one in lines if one["id"] == line["id"]] == [None]
 
 
+def test_a_weighing_that_brought_the_empty_weight_is_not_undone_from_that_line(
+    client: TestClient, ids: dict[str, str]
+) -> None:
+    spool = client.post(
+        "/api/v1/spools",
+        json={"label": "Sage 1", "material": "PLA", "reading": {"gross_g": "640"}},
+        headers=keyed(),
+    ).json()
+    weighed = client.post(
+        f"{URL}/spools/{spool['id']}/weigh-ins",
+        json={"gross_g": "630", "tare_g": "200"},
+        headers=keyed(),
+    )
+    assert weighed.status_code == 201, weighed.text
+
+    lines = client.get(f"{URL}/spools/{spool['id']}/history").json()["items"]
+    [change] = [line for line in lines if line["kind"] == "empty_weight_changed"]
+    newest_weighing = next(line for line in lines if line["gross_g"] == "630")
+
+    assert change["undo_event_id"] is None
+    assert newest_weighing["undo_event_id"] == weighed.json()["event_id"]
+
+
 def test_a_new_empty_weight_says_what_is_short_and_names_its_entry(
     client: TestClient, ids: dict[str, str]
 ) -> None:
@@ -209,8 +243,30 @@ def test_a_new_empty_weight_says_what_is_short_and_names_its_entry(
     saved = client.put(url, json={"tare_g": "219"}, headers=keyed()).json()
 
     # 359 g on the scale less 219 g leaves 140 g for a plate that reserves 150 g.
-    assert (preview["short_g"], preview["event_id"]) == ("10", None)
+    assert (preview["after"]["short_g"], preview["event_id"]) == ("10", None)
+    assert not preview["after"]["short_is_at_least"]
     assert saved["event_id"] is not None
+
+
+def test_a_new_empty_weight_during_a_print_only_gives_bounds(scene: Scene) -> None:
+    attempt = scene.start_print("Rear sleeve", 1, run="Rear sleeve")
+    weigh(
+        scene,
+        "Black A",
+        gross_g=Decimal(388),
+        measured_at=at("18:12"),
+        when=WeighedWhen.AFTER_START,
+        during_attempt_id=attempt.id,
+    )
+
+    after = spools.preview_tare_correction(
+        scene.session, scene.spools["Black A"], Decimal(370)
+    ).after
+
+    # 18 g at most for plate 01, which needs 27 g. The 147 g of the print itself don't count.
+    assert (after.net_g, after.is_upper_bound) == (Decimal(18), True)
+    assert (after.short_g, after.short_is_at_least) == (Decimal(9), True)
+    assert after.free_unknown_until is FreeUnknownUntil.PRINT_ENDS
 
 
 def test_only_a_used_up_spool_that_no_print_used_is_deleted(

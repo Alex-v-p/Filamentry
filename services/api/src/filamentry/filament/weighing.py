@@ -19,7 +19,7 @@ from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.filament.holds import holds_out
 from filamentry.filament.questions import Weighed, open_question
 from filamentry.filament.reading import demo_age_clock, place_in_history
-from filamentry.filament.schemas_amounts import AmountOut, SpoolRefOut
+from filamentry.filament.schemas_amounts import SpoolRefOut
 from filamentry.filament.schemas_weighing import (
     MeasuredOut,
     PrintInQuestion,
@@ -36,6 +36,7 @@ from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading, ReadingResult, SpoolDetails, WeighedWhen
 from filamentry.spools.free_filament_types import FreeFilament, HeldAs, Hold, HoldPhase
 from filamentry.spools.print_contracts import Measured, NotMeasured
+from filamentry.spools.schemas import AmountOut
 
 _BELOW_EMPTY = "below_empty_weight"
 

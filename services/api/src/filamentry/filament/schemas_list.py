@@ -7,7 +7,6 @@ from pydantic import BaseModel, Field
 from filamentry.core.quantities import Grams, UtcInstant
 from filamentry.core.text import StorableText
 from filamentry.filament.schemas_amounts import (
-    AmountOut,
     EnteredGrams,
     LastWeighing,
     SlotRefOut,
@@ -15,6 +14,7 @@ from filamentry.filament.schemas_amounts import (
 )
 from filamentry.filament.schemas_spool import ObstacleOut
 from filamentry.filament.why_not_free import PrintInTheWay, WhyNotFree
+from filamentry.spools.schemas import AmountOut
 
 
 class SpoolSort(StrEnum):

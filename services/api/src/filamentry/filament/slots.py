@@ -8,7 +8,6 @@ from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityFilter, Actor
 from filamentry.core.errors import ConflictError
 from filamentry.filament.reading import FilamentNow
-from filamentry.filament.schemas_amounts import AmountOut
 from filamentry.filament.schemas_slots import (
     ColourAnswerRequest,
     FilamentSlots,
@@ -20,6 +19,7 @@ from filamentry.printer import service as printer
 from filamentry.printer.contracts import ReportedSlots
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SlotColourAnswer, SlotKind, SlotState
+from filamentry.spools.schemas import AmountOut
 
 
 def filament_slots(session: Session) -> FilamentSlots:
