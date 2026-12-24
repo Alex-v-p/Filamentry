@@ -158,6 +158,20 @@ def decided_suggestions(
     return decided
 
 
+def open_suggestions(session: Session, model_id: UUID | None = None) -> list[UUID]:
+    """The suggestions that wait for a decision, also again after a decision was undone."""
+    query = (
+        select(TagProposal.proposal_id)
+        .join(Tag, and_(Tag.model_id == TagProposal.model_id, Tag.key == TagProposal.key))
+        .where(TagProposal.accepted.is_(None), Tag.state == TagState.SUGGESTED)
+    )
+
+    if model_id is not None:
+        query = query.where(TagProposal.model_id == model_id)
+
+    return list(session.scalars(query))
+
+
 def is_as_accepted(session: Session, proposal_id: UUID) -> bool:
     """Whether the tag is still as accepting this suggestion left it, for example not locked since.
 

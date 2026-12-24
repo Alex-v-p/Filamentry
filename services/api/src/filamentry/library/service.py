@@ -114,6 +114,7 @@ from filamentry.library.tag_suggestions import (
     decide_tag,
     decided_suggestions,
     is_as_accepted,
+    open_suggestions,
     suggest_tag,
 )
 from filamentry.library.tags import add_tag, is_same_tag, remove_tag, set_tag_lock
@@ -181,6 +182,7 @@ __all__ = [
     "move_file_to_revision",
     "name_offer",
     "near_misses",
+    "open_suggestions",
     "parts_of",
     "parts_of_models",
     "ranked_models",

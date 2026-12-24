@@ -6,12 +6,18 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
+from filamentry.activity.contracts import OWNER
+from filamentry.ai import proposals
 from filamentry.core.database import unit_of_work
 from filamentry.library import service as library
 from filamentry.library.contracts import SuggestionOrigin, TagSuggestion
+from tests.test_ai_history_support import TAG, clip, proposal_of, suggest
 from tests.test_library_api import BASE, create
 
 pytestmark = pytest.mark.postgres
+__all__ = ["clip"]
+
+AI = "/api/v1/ai/proposals"
 
 
 def _suggest(
@@ -104,3 +110,74 @@ def test_a_suggested_tag_that_matches_says_where_it_came_from(
     found = client.get(f"{BASE}/near-misses", params={"text": "bracket"}).json()
 
     assert [match["origin"] for match in found["suggested_tags"]] == [origin.value]
+
+
+# --- The AI module sees the same suggestion ------------------------------------------------------
+
+
+def _ai_proposal(client: TestClient, proposal_id: UUID) -> dict[str, str]:
+    """As the list shows it, which is also when the AI module looks at the library."""
+    items = client.get(AI, params={"kind": "tag"}).json()["items"]
+
+    found: dict[str, str] = next(one for one in items if one["id"] == str(proposal_id))
+
+    return found
+
+
+def _ai_accept(client: TestClient, proposal_id: UUID) -> str:
+    response = client.post(
+        f"{AI}/{proposal_id}/accept", json={}, headers={"Idempotency-Key": "ai-accept"}
+    )
+    assert response.status_code == 200, response.text
+    status: str = response.json()["status"]
+
+    return status
+
+
+@pytest.mark.parametrize("is_listed_again", [True, False])
+@pytest.mark.parametrize("accept", [True, False])
+def test_an_undone_library_decision_waits_in_the_ai_module_again(
+    client: TestClient,
+    session_factory: sessionmaker[Session],
+    clip: UUID,
+    accept: bool,
+    is_listed_again: bool,
+) -> None:
+    suggest(session_factory, clip)
+    proposal_id = proposal_of(session_factory, clip)
+    event_id = _decide(client, proposal_id, accept=accept, key="decision-1")
+    assert _ai_proposal(client, proposal_id)["status"] != "pending"
+
+    _undo(client, event_id)
+
+    if is_listed_again:
+        assert _ai_proposal(client, proposal_id)["status"] == "pending"
+
+    assert _ai_accept(client, proposal_id) == "accepted"
+    assert _tags(client, str(clip))[TAG] == "accepted"
+
+
+def test_a_tag_typed_and_then_undone_leaves_the_suggestion_waiting(
+    client: TestClient, session_factory: sessionmaker[Session], clip: UUID
+) -> None:
+    suggest(session_factory, clip)
+    proposal_id = proposal_of(session_factory, clip)
+    client.post(f"{BASE}/models/{clip}/tags", json={"tag": TAG})
+    assert _ai_proposal(client, proposal_id)["status"] == "superseded"
+    [typed, *_] = client.get("/api/v1/activity", params={"item_id": str(clip)}).json()["items"]
+
+    _undo(client, typed["id"])
+
+    assert _ai_proposal(client, proposal_id)["status"] == "pending"
+
+
+def test_a_tag_rejected_in_the_ai_module_stays_rejected(
+    client: TestClient, session_factory: sessionmaker[Session], clip: UUID
+) -> None:
+    suggest(session_factory, clip)
+    proposal_id = proposal_of(session_factory, clip)
+
+    with unit_of_work(session_factory) as session:
+        proposals.decide(session, OWNER, proposal_id, accept=False)
+
+    assert _ai_proposal(client, proposal_id)["status"] == "rejected"
