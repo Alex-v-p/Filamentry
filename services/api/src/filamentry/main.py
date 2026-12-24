@@ -1,9 +1,13 @@
 """The HTTP application: ``uvicorn filamentry.main:app``."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.routing import APIRoute
 
 from filamentry.auth.dependencies import require_owner
+from filamentry.auth.setup_code_log import log_setup_code_at_start
 from filamentry.core.correlation import CorrelationMiddleware
 from filamentry.core.errors import PROBLEM_RESPONSES, install_error_handlers
 from filamentry.core.logs import configure_logging
@@ -19,6 +23,14 @@ def _operation_id(route: APIRoute) -> str:
     return f"{route.tags[0]}_{route.name}" if route.tags else route.name
 
 
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    # Before the first request, so it may block.
+    log_setup_code_at_start()
+
+    yield
+
+
 def create_app() -> FastAPI:
     configure_logging()
 
@@ -28,6 +40,7 @@ def create_app() -> FastAPI:
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
+        lifespan=_lifespan,
         generate_unique_id_function=_operation_id,
     )
     app.add_middleware(CorrelationMiddleware)
