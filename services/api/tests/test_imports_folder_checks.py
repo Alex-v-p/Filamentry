@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from filamentry.activity.models import ActivityRecord
 from filamentry.core.jobs import JobReleased
 from filamentry.imports import folder_reading, watched, watched_moves
-from filamentry.imports.models import ImportRecord, WatchedFile
+from filamentry.imports.models import ImportRecord
 from tests.test_imports_folder_moves import missing, row_of
 from tests.test_imports_folder_unsure import answer_waiting_import, make_unreadable
 from tests.test_imports_support import fake_reader, importer, library_notes
