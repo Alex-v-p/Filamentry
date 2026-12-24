@@ -146,7 +146,12 @@ def test_route_07_grams_on_an_unknown_spool_stay_with_the_print(workshop: Worksh
 
 
 def test_route_08_the_spool_is_chosen_later(workshop: Workshop) -> None:
-    logged = workshop.log(name="Clip", lines=[{"spool_id": None, "grams": "6"}])
+    logged = workshop.log(
+        name="Clip",
+        started_at="19:00",
+        ended_at="19:30",
+        lines=[{"spool_id": None, "grams": "6"}],
+    )
 
     workshop.confirm(
         logged["id"],
@@ -256,10 +261,14 @@ def test_a_weighing_during_the_print_with_only_the_part_after_it(workshop: Works
 
 
 def test_route_17_logged_without_a_plate(workshop: Workshop) -> None:
-    workshop.log(name="Clip", ended_at="19:30", lines=[workshop.line("Black C", "6")])
+    workshop.log(
+        name="Clip", started_at="19:00", ended_at="19:30", lines=[workshop.line("Black C", "6")]
+    )
     assert workshop.net("Black C") == 170
 
-    unknown = workshop.log(name="Hook", ended_at="20:30", lines=[workshop.line("Black C", None)])
+    unknown = workshop.log(
+        name="Hook", started_at="20:00", ended_at="20:30", lines=[workshop.line("Black C", None)]
+    )
     assert workshop.free("Black C").new_plates_g == 0
     assert workshop.to_confirm() == {unknown["id"]: "spool_still_open"}
 
@@ -342,8 +351,8 @@ def test_route_24_25_and_26_changing_what_was_booked(workshop: Workshop) -> None
     workshop.confirm(
         clip, lines=[workshop.line("Black C", None)], corrects=third["settlement_number"]
     )
-    free = workshop.free("Black C")
-    assert (free.net_g, free.is_upper_bound, free.new_plates_g) == (176, True, 0)
+    assert amounts(workshop, "Black C") == (176, 162, 0)
+    assert workshop.free("Black C").is_upper_bound
 
 
 def test_route_28_only_the_result_changes(workshop: Workshop, printed: UUID) -> None:
@@ -372,7 +381,9 @@ def test_route_35_undo_of_confirming(workshop: Workshop, printed: UUID) -> None:
 
 
 def test_route_35_undo_of_logging_hides_the_print(workshop: Workshop) -> None:
-    logged = workshop.log(name="Clip", ended_at="19:30", lines=[workshop.line("Black C", "6")])
+    logged = workshop.log(
+        name="Clip", started_at="19:00", ended_at="19:30", lines=[workshop.line("Black C", "6")]
+    )
 
     assert workshop.undo(logged["undo_id"]).status_code == 200
 
@@ -407,7 +418,7 @@ def test_route_37_a_swap_during_the_print(workshop: Workshop) -> None:
         ("Black C", None),
     ]
     assert lines[0]["in_slot_until"] == lines[1]["in_slot_from"]
-    assert (workshop.free("Black A").new_plates_g, workshop.free("Black C").new_plates_g) == (0, 0)
+    assert workshop.new_plates("Black A", "Black C") == [0, 0]
     assert workshop.to_confirm() == {str(label): "spool_changed"}
 
     workshop.confirm(

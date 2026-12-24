@@ -100,8 +100,7 @@ class Workshop:
                 ],
                 "channels": []
                 if grams is None
-                else [{"channel": 1, "material": "PETG", "colour_name": colour, "grams": grams}],
-                **more,
+                else [{"channel": 1, "material": "PETG", "colour_name": "Black", "grams": grams}],
             },
             headers=key(),
         )
@@ -150,6 +149,11 @@ class Workshop:
             session, session.get_one(Printer, self.printer_id), dict(self.spools), dict(self.runs)
         )
 
+    def reached(self, clock: str) -> None:
+        """How far the recording got."""
+        with self.factory.begin() as session:
+            session.get_one(Printer, self.printer_id).last_observed_at = at(clock)
+
     # --- What the owner does ---
 
     def get(self, attempt_id: UUID | str) -> dict[str, Any]:
@@ -180,10 +184,8 @@ class Workshop:
         after = self.everything()
         again = self.client.request(method, url, json=body, headers=headers)
 
-        assert (again.status_code, again.json().get("code")) == (
-            first.status_code,
-            first.json().get("code"),
-        )
+        # A refusal ends its key; a save gives its first answer again.
+        assert again.status_code == (first.status_code if first.is_success else 409)
         assert self.everything() == after
 
         return first
@@ -321,14 +323,18 @@ class Workshop:
 
             return spools.free_filament(session, [spool_id])[spool_id]
 
-    def net(self, spool: str) -> Decimal | None:
+    def net(self, spool: str) -> object:
         return self.free(spool).net_g
+
+    def new_plates(self, *names: str) -> list[object]:
+        """What a new plate can get of each."""
+        return [self.free(name).new_plates_g for name in names]
 
     def is_held_whole(self, spool: str) -> bool:
         """New plates get nothing of it, because nobody knows what a print takes or took."""
         return any(hold.grams is None and hold.counts for hold in self.free(spool).holds)
 
-    def reserved(self, spool: str) -> Decimal:
+    def reserved(self, spool: str) -> object:
         return self.free(spool).listed_g
 
     def good_pieces(self, model: str) -> int:

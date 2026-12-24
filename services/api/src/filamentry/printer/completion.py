@@ -315,6 +315,7 @@ def _book(
 
     was_merged = attempt.waiting_because == WaitingBecause.MERGED
     is_new_result = result != attempt.owner_result or was_merged
+    fits_given = facts.fits_given_by(session, attempt)
     new_verdicts = pieces.apply(session, attempt, form, result)
     attempt.owner_result = result
     drop_form(attempt)
@@ -370,7 +371,7 @@ def _book(
     attempt.updated_at = now
     facts.lock_models(session, [attempt])
     pieces.record_fits(session, actor, attempt, new_verdicts)
-    facts.sync(session, actor, attempt)
+    facts.sync(session, actor, attempt, fits_given)
 
     # One act of the owner is one entry of this print, and the ledger already wrote it with
     # everything else that changed (``PrintChanges``).
