@@ -14,6 +14,7 @@ from filamentry.imports.figures.rows import (
     FILAMENT_KEYS,
     FILAMENT_ROWS,
     HEIGHT_RANGES,
+    ROW_OF_KEY,
     SETTING_KEYS,
     SHAPE_ROWS,
     Row,
@@ -59,8 +60,16 @@ class _Rows:
     compared: set[Row] = field(default_factory=set)
 
     def value(
-        self, row: Row, now: str | None, made_for: str | None, key: str | None = None
+        self,
+        row: Row,
+        now: str | None,
+        made_for: str | None,
+        key: str | None = None,
+        *,
+        is_detail: bool = False,
     ) -> None:
+        """``is_detail``: a value of a setting that neither side names, such as the ironing speed
+        without "ironing": it can differ, but doesn't make the row known."""
         if now is None and made_for is None:
             self.findings.missing_in_both.add(row)
         elif now is None:
@@ -68,7 +77,8 @@ class _Rows:
         elif made_for is None:
             self.findings.missing_there.add(row)
         else:
-            self.compared.add(row)
+            if not is_detail:
+                self.compared.add(row)
 
             if now != made_for:
                 self.findings.differences.append(Difference(row, now, made_for, key))
@@ -126,8 +136,15 @@ def _compare_settings(
         if entry.key == HEIGHT_RANGES and not holds_shape and entry.key not in made_for.settings:
             continue
 
+        is_named = entry.switch in now.settings or entry.switch in made_for.settings
         rows.value(
-            entry.row, now.settings.get(entry.key), made_for.settings.get(entry.key), entry.key
+            entry.row,
+            now.settings.get(entry.key),
+            made_for.settings.get(entry.key),
+            entry.key,
+            is_detail=(
+                entry.switch is not None and ROW_OF_KEY[entry.switch] is entry.row and not is_named
+            ),
         )
 
 
