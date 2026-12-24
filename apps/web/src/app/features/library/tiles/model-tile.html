@@ -88,7 +88,7 @@
 
     <button
       type="button"
-      class="absolute top-2.5 right-2.5 z-10 grid size-9 place-items-center rounded-full border-0 bg-[var(--surface)] p-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 focus-visible:opacity-100"
+      class="absolute top-2.5 right-2.5 z-10 grid size-9 place-items-center rounded-full border-0 bg-[var(--surface)] p-0 before:absolute before:-inset-1 before:content-[''] group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 focus-visible:opacity-100"
       [class.opacity-0]="!model().favourite"
       [class.pointer-coarse:pointer-events-none]="!model().favourite"
       [class.[&_svg]:fill-current]="model().favourite"

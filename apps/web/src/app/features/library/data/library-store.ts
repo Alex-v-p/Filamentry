@@ -365,8 +365,12 @@ export class LibraryStore {
 
     const query = { ...catalogueQuery(wanted.question), sort: 'added' as const, reverse: false };
     const asked = this.list.data();
+    // A list that shows all it has can ask for everything, and so also finds an older model that
+    // joined it, such as one that was added to the open collection.
+    const isWholeList = !!asked && asked.items.length >= asked.total;
+    const limit = isWholeList ? asked.total + count : count;
 
-    return loadList(this.api, query, count).pipe(
+    return loadList(this.api, query, limit).pipe(
       map((newest) => {
         const list = this.list.data();
 
@@ -379,6 +383,7 @@ export class LibraryStore {
             ...rows,
             items: [...fresh, ...rows.items],
             total: newest.total,
+            waiting: 0,
           }));
           this.refreshContents();
         }

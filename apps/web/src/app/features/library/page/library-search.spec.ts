@@ -6,6 +6,7 @@ import { SessionCache } from '../../../core/data/session-cache';
 import { model, savedFilters } from '../data/library-testing';
 import { onPhone, openFilteredPage, removeOverlays } from '../filters/filtered-page-testing';
 import { SaveSearch } from '../saved/save-search';
+import { SearchAnswer } from '../search/search-answer';
 
 const SEARCHES = '/api/v1/library/saved-searches';
 
@@ -130,6 +131,33 @@ describe('search pages of the library', () => {
     page.harness.detectChanges();
 
     expect(title()).toBeUndefined();
+  });
+
+  it('knows no number while the list still answers the words before', async () => {
+    const page = await openFilteredPage('/?q=comb');
+
+    await page.list([model(), model({ id: 'b' })]);
+
+    const search = page.harness.routeDebugElement!.injector.get(SearchAnswer);
+
+    await vi.waitFor(() => {
+      page.harness.detectChanges();
+      expect(search.total()).toBe(2);
+    });
+
+    // The words change first; the list is asked and answers only after that.
+    await page.router.navigateByUrl('/?q=hook');
+    page.harness.detectChanges();
+
+    expect(search.isSearching()).toBe(true);
+    expect(search.total()).toBeNull();
+
+    await page.list([model()]);
+
+    await vi.waitFor(() => {
+      page.harness.detectChanges();
+      expect(search.total()).toBe(1);
+    });
   });
 
   it('counts the models that can’t be judged in the title, when none fits', async () => {

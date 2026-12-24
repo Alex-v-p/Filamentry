@@ -85,7 +85,8 @@ describe('LibraryStore', () => {
 
     const second = await answer(many(12, 300), 213);
 
-    expect([second.params.get('offset'), second.params.get('limit')]).toEqual(['200', '12']);
+    // The one listed model and the 212 new ones: a list that is shown in full asks for all of them.
+    expect([second.params.get('offset'), second.params.get('limit')]).toEqual(['200', '13']);
     expect(listed().length).toBe(213);
   });
 

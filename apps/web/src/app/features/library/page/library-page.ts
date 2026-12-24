@@ -224,13 +224,14 @@ export class LibraryPage {
     }
   });
 
-  protected readonly showsStrip = computed(
-    () => this.viewport.isPhone() && this.place().kind === 'all' && !this.isQuestioned(),
-  );
-
-  protected readonly showsImports = computed(
+  protected readonly isWholeLibrary = computed(
     () => this.place().kind === 'all' && !this.isQuestioned(),
   );
+
+  protected readonly showsStrip = computed(() => this.viewport.isPhone() && this.isWholeLibrary());
+
+  /** Search results and the sections of the two filament filters have no place for new models. */
+  protected readonly showsImports = computed(() => !this.words() && this.form() === 'models');
 
   constructor() {
     inject(PageChrome).describe(() =>
@@ -277,7 +278,12 @@ export class LibraryPage {
 
   private focusModel(modelId: string): void {
     afterNextRender(
-      () => this.element.querySelector<HTMLElement>(`[data-model-link="${modelId}"]`)?.focus(),
+      () => {
+        const link = this.element.querySelector<HTMLElement>(`[data-model-link="${modelId}"]`);
+
+        // "Show 24 more" keeps the scroll position (D1).
+        link?.focus({ preventScroll: true });
+      },
       { injector: this.injector },
     );
   }
