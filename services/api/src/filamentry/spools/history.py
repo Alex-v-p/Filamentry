@@ -94,6 +94,13 @@ def entry_that_saved_tare(session: Session, spool_id: UUID, tare_id: str) -> Act
     return _entry_with(session, spool_id, ("spool.weighed",), "tare_id", tare_id)
 
 
+def entry_of_slot_content(
+    session: Session, spool_id: UUID, interval_id: UUID
+) -> ActivityEntry | None:
+    """The change that recorded this content of a slot. ``spool_id``: a spool that it is about."""
+    return _entry_with(session, spool_id, ("slot.assigned",), "interval_id", str(interval_id))
+
+
 def entry_of_settlement(session: Session, attempt_id: UUID, number: int) -> ActivityEntry | None:
     return _entry_with(
         session,

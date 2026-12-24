@@ -65,7 +65,7 @@ def test_t5_a_spool_is_in_one_slot_at_a_time_unless_it_is_moved(session: Session
     assert _loaded(session, STARTED_AT) == {(SlotKind.FEEDER, 1): white}
 
 
-@pytest.mark.parametrize("since", [None, WEIGHED_AT, STARTED_AT])
+@pytest.mark.parametrize("since", [None, WEIGHED_AT])
 def test_the_same_assignment_again_changes_nothing(
     session: Session, since: datetime | None
 ) -> None:

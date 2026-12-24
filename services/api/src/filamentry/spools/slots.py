@@ -78,7 +78,7 @@ def assign_slot(
     if (
         current is not None
         and current.spool_id == change.spool_id
-        and (change.since is None or change.since_unknown or current.loaded_from <= since)
+        and _says_the_same(current, change, since)
     ):
         return SlotChangeResult(False, to_assignment(current), ())
 
@@ -102,11 +102,30 @@ def assign_slot(
 
     open_elsewhere = {row.id for row in elsewhere if row.loaded_until is None}
 
+    # Its start was said too early, so what was in the slot before it stayed longer.
+    before_it = None
+    stayed_until = since
+
+    if is_new_start and current is not None and current.loaded_from < since:
+        before_it = _row_before(session, current)
+
+        if before_it is not None:
+            stayed_until = _would_have_stayed_until(session, before_it, current, since)
+
     replaced = ReplacedIntervals()
     watch = StockWatch(session)
 
     with watch:
-        replaced.end([*later_here, *elsewhere], since, utc_now())
+        if is_new_start and current is not None and current.loaded_from < since:
+            replaced.start_later(current, before_it, stayed_until, utc_now())
+            # First what must go, so that two rows of one slot never overlap.
+            session.flush()
+
+            if before_it is not None:
+                before_it.loaded_until = stayed_until
+        else:
+            replaced.end([*later_here, *elsewhere], since, utc_now())
+
         session.flush()
 
         interval = SlotInterval(
@@ -121,7 +140,8 @@ def assign_slot(
         session.flush()
         replaced.added = interval.id
 
-    called = spools_in(session, [*later_here, *elsewhere, interval])
+    recorded = [*later_here, *elsewhere, interval]
+    called = spools_in(session, recorded if before_it is None else [*recorded, before_it])
     before = content_of(current, called)
     move = SlotMove(
         kind=change.slot_kind,
@@ -258,6 +278,21 @@ def _start_given(change: SlotChange) -> SlotStart:
     return SlotStart.JUST_NOW if change.since is None else SlotStart.ENTERED
 
 
+def _says_the_same(current: SlotInterval, change: SlotChange, since: datetime) -> bool:
+    """Whether the owner says nothing new about the start of what is in the slot already.
+
+    "Just now" is only the first choice in the form, so it doesn't correct an earlier answer.
+    """
+    given = _start_given(change)
+
+    if given is SlotStart.JUST_NOW:
+        return True
+
+    is_same_time = given is SlotStart.UNKNOWN or current.loaded_from == since
+
+    return current.start_given == given and is_same_time
+
+
 def _refuse_before_last_change(
     session: Session,
     change: SlotChange,
@@ -269,7 +304,7 @@ def _refuse_before_last_change(
     """What was said about an earlier time stays: another content can only follow it.
 
     At the same moment the change saved last counts. Of the content that is there now the start
-    can move back, up to the change before it.
+    can move to a later time, or back up to the change before it.
     """
     of_slot = sorted(
         _intervals_from(session, change, datetime.min.replace(tzinfo=UTC)),
@@ -342,6 +377,85 @@ def _spool_intervals_from(
         .order_by(SlotInterval.loaded_from)
         .execution_options(populate_existing=True)
     ).all()
+
+
+def _row_before(session: Session, row: SlotInterval) -> SlotInterval | None:
+    """What was in the slot until this went in. None: that was unknown."""
+    if row.slot_kind == SlotKind.UNKNOWN:
+        return None
+
+    return session.scalar(
+        select(SlotInterval).where(
+            SlotInterval.printer_id == row.printer_id,
+            SlotInterval.slot_kind == row.slot_kind,
+            SlotInterval.channel.is_not_distinct_from(row.channel),
+            SlotInterval.voided_at.is_(None),
+            SlotInterval.loaded_until == row.loaded_from,
+        )
+    )
+
+
+def _would_have_stayed_until(
+    session: Session, before: SlotInterval, current: SlotInterval, since: datetime
+) -> datetime:
+    """Until when ``before`` was in the slot, if ``current`` only went in at ``since``.
+
+    The history tells what the owner had said until then: the slot can also have been set to
+    unknown at the very moment at which the next content went in.
+    """
+    assert before.loaded_until is not None  # noqa: S101 - something came after it
+    until: datetime | None = before.loaded_until
+    # Two empty rows never follow each other, so one of them has a spool.
+    about = before.spool_id or current.spool_id
+    row_id: UUID | None = current.id
+
+    # A start that was corrected before replaced another row, which has the older answer.
+    while about is not None and row_id is not None:
+        entry = history.entry_of_slot_content(session, about, row_id)
+
+        if entry is None or str(before.id) not in entry.facts["ended_intervals"]:
+            break
+
+        said_until = entry.facts["ended_intervals"][str(before.id)]["until"]
+        until = None if said_until is None else datetime.fromisoformat(said_until)
+        row_id = _replaced_start(session, entry.facts["voided_intervals"], current)
+
+    ends = [since] if until is None else [since, until]
+
+    if before.spool_id is not None:
+        ends += _left_since(session, before)
+
+    return max(before.loaded_until, min(ends))
+
+
+def _replaced_start(
+    session: Session, voided_ids: Sequence[str], current: SlotInterval
+) -> UUID | None:
+    """The row with the same content and an earlier answer about its start."""
+    return session.scalar(
+        select(SlotInterval.id).where(
+            SlotInterval.id.in_([UUID(row_id) for row_id in voided_ids]),
+            SlotInterval.printer_id == current.printer_id,
+            SlotInterval.slot_kind == current.slot_kind,
+            SlotInterval.channel.is_not_distinct_from(current.channel),
+            SlotInterval.spool_id.is_not_distinct_from(current.spool_id),
+        )
+    )
+
+
+def _left_since(session: Session, row: SlotInterval) -> list[datetime]:
+    """When the spool of this row went in another place, or was used up."""
+    assert row.spool_id is not None and row.loaded_until is not None  # noqa: S101 - by the caller
+    later = session.scalars(
+        select(SlotInterval.loaded_from).where(
+            SlotInterval.spool_id == row.spool_id,
+            SlotInterval.voided_at.is_(None),
+            SlotInterval.loaded_from >= row.loaded_until,
+        )
+    ).all()
+    retired_at = session.get_one(Spool, row.spool_id).retired_at
+
+    return [*later, *([] if retired_at is None else [retired_at])]
 
 
 def _in_other_slot(spool: Spool, interval: SlotInterval) -> ConflictError:

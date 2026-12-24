@@ -271,6 +271,9 @@ def _slot_rows(session: Session, step: UndoStep, *, only_if_free: bool) -> None:
     # First what must go, so that two rows of one slot never overlap.
     if step.is_undo and added is not None:
         added.voided_at = now
+    elif not step.is_undo:
+        for row_id in step.facts["voided_intervals"]:
+            session.get_one(SlotInterval, UUID(row_id)).voided_at = now
 
     session.flush()
 
@@ -285,13 +288,14 @@ def _slot_rows(session: Session, step: UndoStep, *, only_if_free: bool) -> None:
             if not _would_hold_used_up(session, row, until):
                 row.loaded_until = until
 
-    for row_id in step.facts["voided_intervals"]:
-        row = session.get_one(SlotInterval, UUID(row_id))
+    session.flush()
 
-        if not step.is_undo:
-            row.voided_at = now
-        elif not _would_hold_used_up(session, row, row.loaded_until):
-            row.voided_at = None
+    if step.is_undo:
+        for row_id in step.facts["voided_intervals"]:
+            row = session.get_one(SlotInterval, UUID(row_id))
+
+            if not _would_hold_used_up(session, row, row.loaded_until):
+                row.voided_at = None
 
     session.flush()
 
@@ -367,6 +371,7 @@ def _moved_usage(session: Session, step: UndoStep) -> None:
             simulated=attempt.simulated,
             record_event=False,
         ),
+        is_answer=False,
     )
 
 

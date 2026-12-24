@@ -11,7 +11,8 @@ from uuid import UUID
 import pytest
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import OWNER
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import OWNER, ActivityFilter
 from filamentry.core.errors import ConflictError
 from filamentry.spools import service as spools
 from filamentry.spools.administration import WeighedWhen
@@ -223,6 +224,122 @@ def test_a_slot_that_does_not_say_how_its_start_was_given_asks_too(
     assert_asks_what_came_after(session, finish(session, clip), used(black_a, 30), used(None, 0))
 
 
+# --- The owner corrects since when ----------------------------------------------------------------
+
+
+def undo_newest(session: Session) -> UUID:
+    """Returns the entry that puts it back."""
+    [entry], _ = activity.list_events(session, ActivityFilter(actions=("slot.assigned",)), limit=1)
+    undone = spools.undo(session, OWNER, entry.id)
+    assert undone.event_id is not None
+
+    return undone.event_id
+
+
+def test_i_dont_know_after_an_earlier_time_asks_what_came_after(
+    session: Session, black_a: UUID
+) -> None:
+    clip = start_clip(session)
+    weigh_scale(session, black_a, 372, WEIGHED_DURING)
+    load(session, black_a, 1, at("18:13"))
+    assert amount(session, black_a) == (172, False)
+
+    corrected = name_now(session, black_a, 1, at("18:20"), since_unknown=True)
+    assert corrected.changed
+    assert corrected.assignment.since_unknown
+    [entry], _ = activity.list_events(session, ActivityFilter(actions=("slot.assigned",)), limit=1)
+    assert entry.summary.endswith("to unknown.")
+    assert amount(session, black_a) == (172, True)
+
+    put_back = undo_newest(session)
+    assert amount(session, black_a) == (172, False)
+    spools.undo(session, OWNER, put_back)
+    assert amount(session, black_a) == (172, True)
+
+    done = finish(session, clip)
+    assert_asks_what_came_after(session, done, used(black_a, 30), used(None, 0))
+    confirm(session, done, used(black_a, 30, after_weigh_in_g=10), used(None, 0))
+    assert amount(session, black_a) == (162, False)
+
+
+@pytest.mark.parametrize("entered", ["18:15", "18:16"])
+def test_an_equal_or_later_time_after_just_now_counts(
+    session: Session, black_a: UUID, entered: str
+) -> None:
+    start_clip(session)
+    weigh_scale(session, black_a, 372, WEIGHED_DURING)
+    name_now(session, black_a, 1, NAMED)
+    assert amount(session, black_a) == (172, True)
+
+    corrected = load(session, black_a, 1, at(entered))
+    assert corrected.changed
+    assert corrected.assignment.loaded_from == at(entered)
+    assert amount(session, black_a) == (172, False)
+
+    put_back = undo_newest(session)
+    assert amount(session, black_a) == (172, True)
+    spools.undo(session, OWNER, put_back)
+    assert amount(session, black_a) == (172, False)
+
+
+def test_the_same_answer_or_just_now_again_changes_nothing(session: Session, black_a: UUID) -> None:
+    load(session, black_a, 1, at("18:13"))
+    assert not load(session, black_a, 1, at("18:13")).changed
+    assert not name_now(session, black_a, 1, NAMED).changed
+
+    assert name_now(session, black_a, 1, NAMED, since_unknown=True).changed
+    assert not name_now(session, black_a, 1, at("18:20"), since_unknown=True).changed
+
+
+@pytest.mark.parametrize("before", ["another_spool", "empty"])
+@pytest.mark.parametrize("steps", [["18:13"], ["18:13", "18:05"], ["18:13", "18:16"]])
+def test_what_was_in_the_slot_before_stayed_until_the_later_time(
+    session: Session, black_a: UUID, black_b: UUID, before: str, steps: list[str]
+) -> None:
+    """As if the last answer had been given at once, so no part of the print is unknown."""
+    earlier = black_b if before == "another_spool" else None
+    load(session, earlier, 1, at("08:05"))
+    clip = start_clip(session)
+
+    for step in steps:
+        load(session, black_a, 1, at(step))
+
+    name_now(session, black_a, 1, at("18:20"), since_unknown=True)
+
+    def seen() -> list[tuple[UUID | None, datetime | None]]:
+        rows = spools.slots_during(session, PRINTER, at("08:00"), None)
+
+        return [(row.spool_id, row.loaded_until) for row in rows]
+
+    corrected = [(earlier, at("18:20")), (black_a, None)]
+    assert seen() == corrected
+
+    if earlier is not None:
+        lines = spools.spools_of_print(session, clip.attempt_id)
+        assert [line.spool_id for line in lines] == [black_b, black_a]
+
+    put_back = undo_newest(session)
+    assert seen() == [(earlier, at(steps[-1])), (black_a, None)]
+    spools.undo(session, OWNER, put_back)
+    assert seen() == corrected
+
+
+def test_a_spool_that_went_to_another_slot_did_not_stay_longer(
+    session: Session, black_a: UUID, black_b: UUID
+) -> None:
+    load(session, black_b, 1, at("08:05"))
+    load(session, black_a, 1, at("18:13"))
+    load(session, black_b, 2, at("18:14"))
+    name_now(session, black_a, 1, at("18:20"), since_unknown=True)
+
+    rows = spools.slots_during(session, PRINTER, at("08:00"), None)
+    assert [(row.spool_id, row.channel, row.loaded_until) for row in rows] == [
+        (black_b, 1, at("18:14")),
+        (black_b, 2, None),
+        (black_a, 1, None),
+    ]
+
+
 # --- An answer always counts ----------------------------------------------------------------------
 
 
@@ -272,3 +389,51 @@ def test_the_other_spools_stay_held_until_the_unknown_spool_has_its_grams(
 
     confirm(session, done, used(black_a, 30), used(None, 0), corrects=1)
     assert free(session, black_b).new_plates_g == 158
+
+
+def test_a_confirmation_without_the_unknown_spool_leaves_it_open(
+    session: Session, black_a: UUID, black_b: UUID
+) -> None:
+    clip = start_clip(session)
+    name_now(session, black_a, 1, NAMED)
+    done = finish(session, clip)
+
+    first = confirm(session, done, used(black_a, 30))
+    assert not first.complete
+    assert [(line.spool_id, line.grams) for line in first.lines] == [(black_a, 30), (None, None)]
+    assert free(session, black_b).new_plates_g == 0
+
+    # The same again, and other grams, don't answer it either.
+    assert not confirm(session, done, used(black_a, 30)).changed
+    confirm(session, done, used(black_a, 25), corrects=1)
+    assert free(session, black_b).new_plates_g == 0
+
+    assert confirm(session, done, used(black_a, 25), used(None, 0), corrects=2).complete
+    assert free(session, black_b).new_plates_g == 158
+
+
+def test_the_same_confirmation_again_is_a_repeat_after_the_slot_became_known(
+    session: Session, black_a: UUID
+) -> None:
+    clip = start_clip(session)
+    name_now(session, black_a, 1, NAMED)
+    done = finish(session, clip)
+    confirm(session, done, used(black_a, 30))
+    load(session, black_a, 1, at("18:00"))
+
+    assert not confirm(session, done, used(black_a, 30)).changed
+
+
+def test_choosing_the_spool_answers_for_the_unknown_one(
+    session: Session, black_a: UUID, black_b: UUID
+) -> None:
+    clip = start_clip(session)
+    done = finish(session, clip)
+    # Nobody named a spool in the slot: the only line was "Unknown spool".
+    assert confirm(session, done, used(black_a, 30)).complete
+    assert free(session, black_b).new_plates_g == 158
+
+    other = start_clip(session)
+    name_now(session, black_a, 1, NAMED)
+    ended = finish(session, other)
+    assert confirm(session, ended, used(black_a, 20), used(black_b, 10)).complete

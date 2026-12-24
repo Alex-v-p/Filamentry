@@ -43,6 +43,17 @@ class ReplacedIntervals:
                 self.ended[row.id] = EndedInterval(row.loaded_until, since)
                 row.loaded_until = since
 
+    def start_later(
+        self, row: SlotInterval, before: SlotInterval | None, until: datetime, now: datetime
+    ) -> None:
+        """Voids a row whose content went in later than was said. What was in the slot before it
+        stayed until then."""
+        row.voided_at = now
+        self.voided.append(row.id)
+
+        if before is not None and before.loaded_until is not None and before.loaded_until < until:
+            self.ended[before.id] = EndedInterval(before.loaded_until, until)
+
     def as_facts(self) -> dict[str, Any]:
         return {
             "interval_id": None if self.added is None else str(self.added),
@@ -69,7 +80,9 @@ def content_of(row: SlotInterval | None, spools: Mapping[UUID, Spool]) -> SlotCo
 
     spool = None if row.spool_id is None else spools[row.spool_id]
 
-    return SlotContent(known=True, spool=spool, since=row.loaded_from)
+    return SlotContent(
+        known=True, spool=spool, since=row.loaded_from, since_unknown=row.since_unknown
+    )
 
 
 def running_print(change: SlotChange) -> tuple[LinkedItem, ...]:
