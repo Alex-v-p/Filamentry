@@ -66,13 +66,18 @@
             </button>
           </app-problem-block>
         } @else if (store.needsConnection()) {
-          <app-problem-block icon="nolink" heading="This filter needs a connection">
-            @if (store.offlineView()?.missing; as changes) {
+          @if (store.offlineView()?.missing; as changes) {
+            <app-problem-block icon="nolink" heading="This filter needs a connection">
               <button type="button" class="btn pri" (click)="address.set(changes)">
                 Remove filter
               </button>
-            }
-          </app-problem-block>
+            </app-problem-block>
+          } @else {
+            <!-- ASSUMPTION(offline-saved-search): D1 has no words for this case. -->
+            <app-problem-block icon="nolink" heading="This saved search needs a connection">
+              <a class="btn pri" [routerLink]="links.allModels">All models</a>
+            </app-problem-block>
+          }
         } @else if (form() !== 'models') {
           <app-offline-answers />
         } @else {

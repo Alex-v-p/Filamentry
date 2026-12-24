@@ -118,7 +118,11 @@ export class LibraryPage {
 
   protected readonly links = libraryLinks;
 
-  protected readonly onStepFailed = injectStepFailed(this.address, () => this.store.list.reload());
+  protected readonly onStepFailed = injectStepFailed(
+    this.address,
+    () => this.store.list.reload(),
+    () => this.saysSearchFailed(),
+  );
 
   protected readonly place = this.address.place;
 
@@ -231,6 +235,15 @@ export class LibraryPage {
     this.readAgain();
     this.followSearchField();
     this.retryWhileFailed();
+  }
+
+  /** The results show their own block when the rows still answer other words. */
+  private saysSearchFailed(): boolean {
+    const answered = this.store.answeredWords();
+
+    return (
+      !!this.words() && !this.store.isOffline() && answered !== null && answered !== this.words()
+    );
   }
 
   protected showMore(): void {

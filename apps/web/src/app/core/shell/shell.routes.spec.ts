@@ -73,6 +73,10 @@ describe('shell routes', () => {
     expect((await open('/')).title).toBe('Library, Filamentry');
   });
 
+  it('has no plus in the phone’s bar while models can’t be added', async () => {
+    expect((await open('/')).page?.actions).toEqual([]);
+  });
+
   it('shows the not-found page for an unknown address', async () => {
     const { text, page } = await open('/no/such/page');
 

@@ -15,6 +15,9 @@ export interface KeptGramRow {
   section: GramSection;
 
   row: Schemas['GramRow'];
+
+  /** The "under … g" that was asked. The row's count of matching plates belongs to it. */
+  limit: string;
 }
 
 export interface KeptVerdict {
@@ -73,13 +76,14 @@ export function withGrams(
   facts: KeptFacts,
   filament: string,
   answer: Schemas['GramsAnswer'],
+  limit: string,
   isWholeLibrary = false,
 ): KeptFacts {
   const sections: GramSection[] = ['matches', 'no_estimate', 'material_unknown'];
   const fresh = sections.flatMap((section) =>
     // What the spools hold changes, so it isn't kept with the need.
     answer[section].map(
-      (row) => [row.model.id, { section, row: { ...row, on_spools: null } }] as const,
+      (row) => [row.model.id, { section, row: { ...row, on_spools: null }, limit }] as const,
     ),
   );
   const before = isWholeLibrary ? {} : facts.grams?.[filament];

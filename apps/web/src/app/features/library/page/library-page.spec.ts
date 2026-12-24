@@ -10,9 +10,10 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { Connection } from '../../../core/shell/connection';
 import { ShellSearch } from '../../../core/shell/shell-search';
 import { PRINTER_STATUS_SOURCE } from '../../../core/shell/shell-sources';
+import { Toasts } from '../../../shared/ui/toast';
 import { DEVICE_STORAGE, StoredLibrary } from '../data/device-storage';
 import { LibraryAddress } from '../data/library-address';
-import { REFRESH_AFTER_MS } from '../data/library-store';
+import { LibraryStore, REFRESH_AFTER_MS } from '../data/library-store';
 import { memoryStorage, model, savedFilters } from '../data/library-testing';
 import { libraryRoutes } from '../library.routes';
 import { RETRY_MS } from './library-page';
@@ -82,7 +83,7 @@ describe('LibraryPage', () => {
 
     const fail = async (path: string, status: number) => {
       const request = await vi.waitFor(() => {
-        const [found] = http.match((sent) => sent.url === path);
+        const [found] = http.match((sent) => sent.url === path).filter((sent) => !sent.cancelled);
 
         expect(found).toBeDefined();
 
@@ -417,6 +418,65 @@ describe('LibraryPage', () => {
     await vi.waitFor(() => expect(router.url).toBe('/?fav=1'));
   });
 
+  it('keeps a filter added offline when "Fits" answers after the list', async () => {
+    const { page, fail, answer, list, contents, address, router, harness } = await open(
+      '/?fits=free',
+      keptFits(),
+    );
+    const error = vi.spyOn(TestBed.inject(Toasts), 'error');
+    const connection = TestBed.inject(Connection);
+    const empty = { fits: [], cannot_judge: [], does_not_fit: [] };
+
+    await list([model()]);
+    await contents(2);
+    await answer('/api/v1/catalogue/fits', empty);
+    connection.missed();
+    connection.missed();
+    await address().set({ fav: true });
+    harness.detectChanges();
+    await fail('/api/v1/catalogue/fits', 0);
+    await fail('/api/v1/catalogue/models', 0);
+    connection.answered(true);
+    harness.detectChanges();
+    await list([model({ favourite: true })]);
+    await vi.waitFor(() => expect(page().querySelector('app-fits-sections')).not.toBeNull());
+    await answer('/api/v1/catalogue/fits', empty);
+
+    expect(router.url).toContain('fav=1');
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('says that nothing matches when a kept answer has nothing left', async () => {
+    const { page, fail } = await open('/?fits=free&q=nothing', keptFits());
+
+    await fail('/api/v1/catalogue/models', 0);
+
+    await vi.waitFor(() => expect(page().querySelector('app-filter-no-match')).not.toBeNull());
+  });
+
+  it('gives no number offline while nothing is kept on this device', async () => {
+    const { page, fail } = await open('/?fits=free');
+
+    await fail('/api/v1/catalogue/models', 0);
+    await vi.waitFor(() => expect(page().querySelector('app-problem-block')).not.toBeNull());
+
+    expect(TestBed.inject(LibraryStore).total()).toBeNull();
+  });
+
+  it('leads to all models from a saved search that the device doesn’t know', async () => {
+    const { page, fail } = await open('/searches/s1', keptLibrary());
+
+    await fail('/api/v1/library/saved-searches', 0);
+    const connection = TestBed.inject(Connection);
+
+    connection.missed();
+    connection.missed();
+
+    await vi.waitFor(() =>
+      expect(page().querySelector('app-problem-block a[href="/"]')).not.toBeNull(),
+    );
+  });
+
   it('leads to no page that isn’t built', async () => {
     const { page, list, contents } = await open('/');
 
@@ -511,6 +571,19 @@ describe('LibraryPage', () => {
 
     await vi.waitFor(() => expect(page().textContent).toContain('Try again'));
     expect(page().textContent).not.toContain('Searching for');
+  });
+
+  it('says a failed search once: on the page, not also in a message', async () => {
+    const { page, list, fail, router } = await open('/?q=sleeve');
+    const error = vi.spyOn(TestBed.inject(Toasts), 'error');
+
+    await list([model()]);
+    await router.navigateByUrl('/models/b');
+    await router.navigateByUrl('/?q=petg');
+    await fail('/api/v1/catalogue/models', 500);
+    await vi.waitFor(() => expect(page().textContent).toContain('Try again'));
+
+    expect(error).not.toHaveBeenCalled();
   });
 
   const petg = () => ({

@@ -67,7 +67,12 @@ export class FitRowView {
   protected readonly modelLink = computed(() => libraryLinks.model(this.row().model.id));
 
   protected readonly sentence = computed(() => {
-    const { verdict, isUnchecked } = this.row();
+    const { verdict, isUnchecked, isWithoutFigures } = this.row();
+
+    // The server may have looked at it before, so this claims nothing about that.
+    if (isWithoutFigures) {
+      return 'Needs a connection';
+    }
 
     if (isUnchecked) {
       return 'Not checked yet, this needs a connection';

@@ -9,6 +9,7 @@ import { Viewport } from '../../../core/shell/viewport';
 import { ShowMore } from '../../../shared/ui/lists/show-more';
 import { LibraryAddress } from '../data/library-address';
 import { LibraryStore } from '../data/library-store';
+import { FilterNoMatch } from '../filters/no-match';
 import { GramMatches } from '../grams/gram-matches';
 import { GramUnknowns } from '../grams/gram-unknowns';
 import { filamentAsOf } from './filament-age';
@@ -19,7 +20,7 @@ import { fitLine } from './fit-words';
 
 @Component({
   selector: 'app-offline-answers',
-  imports: [FitRowView, FitSection, FitTile, GramMatches, GramUnknowns, ShowMore],
+  imports: [FilterNoMatch, FitRowView, FitSection, FitTile, GramMatches, GramUnknowns, ShowMore],
   templateUrl: './offline-answers.html',
   host: { class: 'block' },
 })
@@ -33,6 +34,28 @@ export class OfflineAnswers {
   private readonly clock = inject(Clock);
 
   protected readonly view = this.store.offlineView;
+
+  /** Nothing is left in any part, so the page says so as it does online. */
+  protected readonly isWithoutAny = computed(() => {
+    const view = this.view();
+
+    if (!view) {
+      return false;
+    }
+
+    const { fits, grams, unchecked } = view;
+    const parts = [
+      fits?.fits,
+      fits?.cannot_judge,
+      fits?.does_not_fit,
+      grams?.matches,
+      grams?.no_estimate,
+      grams?.material_unknown,
+      unchecked,
+    ];
+
+    return parts.every((rows) => !rows?.length);
+  });
 
   protected readonly asOf = computed(() => {
     const at = this.view()?.filamentAt;

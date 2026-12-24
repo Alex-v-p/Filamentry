@@ -96,7 +96,7 @@ describe('the library without a connection', () => {
       [gramRow('comb', '49.99'), gramRow('hook', '50.00')],
       [gramRow('two', null)],
     );
-    const facts = withGrams({}, ANY_FILAMENT, rows, true);
+    const facts = withGrams({}, ANY_FILAMENT, rows, '10000', true);
 
     const view = offlineView(copy(facts), question({ maxg: '50' }));
 
@@ -107,17 +107,66 @@ describe('the library without a connection', () => {
 
   it('never takes the figure of another filament for a model with two', () => {
     const all = grams([gramRow('comb', '5'), gramRow('two', '5')]);
-    const facts = withGrams({}, ANY_FILAMENT, all, true);
+    const facts = withGrams({}, ANY_FILAMENT, all, '10000', true);
 
     const view = offlineView(copy(facts), question({ maxg: '50', colour: ['Black'] }));
 
     expect(ids(view.grams!.matches)).toEqual(['comb']);
     expect(ids(view.unchecked)).toContain('two');
 
-    const chosen = withGrams(facts, filamentKey([], ['Black']), grams([gramRow('two', '7')]));
+    const chosen = withGrams(facts, filamentKey([], ['Black']), grams([gramRow('two', '7')]), '50');
     const later = offlineView(copy(chosen), question({ maxg: '50', colour: ['Black'] }));
 
     expect(ids(later.grams!.matches)).toEqual(['comb', 'two']);
+  });
+
+  /** A row of a model with several plates: `under` of them were under the asked limit. */
+  const plates = (id: string, smallest: string, total: number, under: number) => ({
+    ...gramRow(id, smallest),
+    plates_total: total,
+    more_matching_plates: under - 1,
+  });
+
+  it('gives the count of matching plates only for the limit it was counted for', () => {
+    const facts = withGrams({}, ANY_FILAMENT, grams([plates('comb', '5', 12, 3)]), '50', true);
+    const more = (maxg: string) =>
+      offlineView(copy(facts), question({ maxg })).grams!.matches[0].more_matching_plates;
+
+    expect(more('50')).toBe(2);
+    expect(more('20')).toBe(0);
+    expect(more('100')).toBe(0);
+  });
+
+  it('can’t tell above the limit while another plate may have no estimate', () => {
+    const rows = grams([plates('comb', '60', 2, 1), plates('hook', '60', 2, 2)]);
+    const facts = withGrams({}, ANY_FILAMENT, rows, '10000', true);
+
+    const view = offlineView(copy(facts), question({ maxg: '50' }));
+
+    expect(view.grams!.matches).toEqual([]);
+    expect(ids(view.unchecked)).toContain('comb');
+    expect(ids(view.unchecked)).not.toContain('hook');
+  });
+
+  it('keeps "Material unknown" with a material filter', () => {
+    const plain = model({
+      id: 'plain',
+      filaments: [{ material: null, colour_name: null, colour_hex: null }],
+    });
+    const pla = model({
+      id: 'pla',
+      filaments: [{ material: 'PLA', colour_name: 'White', colour_hex: null }],
+    });
+    const any = withGrams({}, ANY_FILAMENT, grams([gramRow('pla', '5')]), '10000', true);
+    const answered = { ...grams([]), material_unknown: [gramRow('plain', '5')] };
+    const facts = withGrams(any, filamentKey(['PETG'], []), answered, '50');
+    const stored = { ...copy(facts), models: [plain, pla] };
+
+    const view = offlineView(stored, question({ maxg: '50', material: ['PETG'] }));
+
+    expect(ids(view.grams!.material_unknown)).toEqual(['plain']);
+    expect(view.grams!.matches).toEqual([]);
+    expect(view.unchecked).toEqual([]);
   });
 
   it('needs a connection for figures that were never kept', () => {

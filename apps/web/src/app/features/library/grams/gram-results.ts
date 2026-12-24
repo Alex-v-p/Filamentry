@@ -38,7 +38,9 @@ export class GramResults {
         const query = JSON.parse(loadedFor) as CatalogueQuery;
         const filament = filamentKey(query.materials ?? [], query.colours ?? []);
 
-        untracked(() => deviceCopy.keepFacts((facts) => withGrams(facts, filament, data)));
+        const limit = String(query.max_grams);
+
+        untracked(() => deviceCopy.keepFacts((facts) => withGrams(facts, filament, data, limit)));
       }
     });
   }

@@ -8,7 +8,7 @@ import { ProblemBlock } from '../../../shared/ui/feedback';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { ShowMore } from '../../../shared/ui/lists/show-more';
 import { LibraryAddress } from '../data/library-address';
-import { CatalogueQuery, catalogueQuery } from '../data/library-query';
+import { catalogueQuery } from '../data/library-query';
 import { LibraryStore } from '../data/library-store';
 import { ModelTable } from '../list/model-table';
 import { SaveSearch } from '../saved/save-search';
@@ -82,18 +82,8 @@ export class SearchResults {
     this.exactShown() ? this.exact.data()!.search : this.store.search(),
   );
 
-  /**
-   * The words that the rows on screen answer. Read from the rows themselves: when the words change,
-   * the list isn't busy yet and still holds the answer to the words before.
-   */
-  private readonly answeredWords = computed(() => {
-    const question = this.store.list.data()?.question;
-
-    return question ? (JSON.parse(question) as CatalogueQuery).text : null;
-  });
-
   protected readonly isSearching = computed(() => {
-    const answered = this.answeredWords();
+    const answered = this.store.answeredWords();
 
     // Without the server the words are searched on this device, at once.
     return !this.store.isOffline() && answered !== null && answered !== this.text();

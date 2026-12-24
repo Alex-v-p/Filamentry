@@ -14,8 +14,11 @@ import { searchCopy } from './offline-search';
 type Schemas = components['schemas'];
 
 export type OfflineFitRow = Schemas['FitRow'] & {
-  /** No answer of the server was kept for this model. */
+  /** No answer of "Fits" was kept for this model. */
   isUnchecked?: boolean;
+
+  /** What is kept can't say whether it is under the limit of "Filament needed". */
+  isWithoutFigures?: boolean;
 };
 
 export interface OfflineFits {
@@ -72,7 +75,12 @@ export function offlineView(copy: StoredLibrary, question: LibraryQuestion): Off
     return { ...NOTHING, missing: { maxg: '' } };
   }
 
-  let models = searchCopy(copy.models, question, copy.tags, copy.grams);
+  // With a limit, material and colour are about the same filament as the grams, so the kept
+  // figures answer them, as on the server.
+  const ownQuestion = filters.maxg
+    ? { ...question, filters: { ...filters, material: [], colour: [] } }
+    : question;
+  let models = searchCopy(copy.models, ownQuestion, copy.tags, copy.grams);
 
   if (filters.estimate.length > 0) {
     const chosen = new Set(filters.estimate.flatMap((choice) => facts.estimates![choice]!));
@@ -91,7 +99,7 @@ export function offlineView(copy: StoredLibrary, question: LibraryQuestion): Off
       ...NOTHING,
       models,
       grams: grams?.answer ?? null,
-      unchecked: grams?.unchecked.map(uncheckedRow) ?? [],
+      unchecked: grams?.unchecked.map(withoutFiguresRow) ?? [],
     };
   }
 
@@ -104,7 +112,7 @@ export function offlineView(copy: StoredLibrary, question: LibraryQuestion): Off
     rows.filter((row) => row.verdict.state === state);
   const fits = {
     fits: inState('fits'),
-    cannot_judge: [...inState('cannot_judge'), ...(grams?.unchecked.map(uncheckedRow) ?? [])],
+    cannot_judge: [...inState('cannot_judge'), ...(grams?.unchecked.map(withoutFiguresRow) ?? [])],
     does_not_fit: inState('does_not_fit'),
   };
   const fitting = new Set(fits.fits.map((row) => row.model.id));
@@ -126,22 +134,68 @@ function gramFigures(facts: KeptFacts, { material, colour }: LibraryFilters): bo
   return !!(facts.grams?.[filamentKey(material, colour)] ?? facts.grams?.[ANY_FILAMENT]);
 }
 
+type Filament = ModelSummary['filaments'][number];
+
+/** Whether this filament is certainly of the chosen material and colour. */
+function isChosen(filament: Filament, { material, colour }: LibraryFilters): boolean {
+  const isOneOf = (wanted: readonly string[], value: string | null) =>
+    wanted.length === 0 || wanted.includes(value ?? 'unknown');
+
+  return isOneOf(material, filament.material) && isOneOf(colour, filament.colour_name);
+}
+
+/** False only when every filament of the model is known to be another one. */
+function mayUseChosen(model: ModelSummary, filters: LibraryFilters): boolean {
+  const mayBe = (wanted: readonly string[], value: string | null) =>
+    wanted.length === 0 || value === null || wanted.includes(value);
+
+  return (
+    model.filaments.length === 0 ||
+    model.filaments.some(
+      (filament) =>
+        mayBe(filters.material, filament.material) && mayBe(filters.colour, filament.colour_name),
+    )
+  );
+}
+
 /**
  * The figure of one model for the chosen material and colour. The figure over all filament only
- * says it for a model with one filament.
+ * says it for a model with that one filament.
  */
 function figureOf(
   model: ModelSummary,
   facts: KeptFacts,
-  { material, colour }: LibraryFilters,
+  filters: LibraryFilters,
 ): KeptGramRow | undefined {
-  const chosen = facts.grams?.[filamentKey(material, colour)]?.[model.id];
+  const chosen = facts.grams?.[filamentKey(filters.material, filters.colour)]?.[model.id];
+  const isOnlyFilament = model.filaments.length === 1 && isChosen(model.filaments[0], filters);
 
-  if (chosen || model.filaments.length !== 1) {
+  if (chosen || !isOnlyFilament) {
     return chosen;
   }
 
   return facts.grams?.[ANY_FILAMENT]?.[model.id];
+}
+
+/**
+ * For a model whose smallest known plate isn't under the limit: whether that rules it out. It
+ * doesn't while another plate of it may have no estimate.
+ */
+function isEveryPlateKnown({ row }: KeptGramRow, noEstimate: ReadonlySet<string>): boolean {
+  // Every plate was counted as under the limit of its answer, so every one has grams.
+  const isEveryPlateCounted = row.more_matching_plates + 1 === row.plates_total;
+  // A needed part that is on no plate has no estimate either.
+  const mayMissPart = row.source !== 'last_print' && noEstimate.has(row.model.id);
+
+  return isEveryPlateCounted && !mayMissPart;
+}
+
+/** The kept row for the limit of now, without a count that belongs to another limit. */
+function rowForLimit({ section, row, limit }: KeptGramRow, asked: bigint): Schemas['GramRow'] {
+  // Without an estimate the count is of the plates without one, whatever the limit.
+  const isSameCount = section === 'no_estimate' || toThousandths(limit) === asked;
+
+  return isSameCount ? row : { ...row, more_matching_plates: 0 };
 }
 
 function gramAnswer(models: ModelSummary[], { filters, order }: LibraryQuestion, facts: KeptFacts) {
@@ -149,20 +203,26 @@ function gramAnswer(models: ModelSummary[], { filters, order }: LibraryQuestion,
   const unchecked: ModelSummary[] = [];
   const limit = toThousandths(filters.maxg)!;
   const byId = new Map(models.map((model) => [model.id, model]));
+  const noEstimate = new Set(facts.estimates?.none);
 
   for (const model of models) {
     const figure = figureOf(model, facts, filters);
 
     if (!figure) {
-      unchecked.push(model);
+      if (mayUseChosen(model, filters)) {
+        unchecked.push(model);
+      }
+
       continue;
     }
 
     const grams = toThousandths(figure.row.grams);
     const isUnder = grams !== null && grams < limit;
 
-    if (figure.section !== 'matches' || isUnder) {
-      answer[figure.section].push({ ...figure.row, model: modelRow(model) });
+    if (figure.section === 'no_estimate' || isUnder) {
+      answer[figure.section].push({ ...rowForLimit(figure, limit), model: modelRow(model) });
+    } else if (!isEveryPlateKnown(figure, noEstimate)) {
+      unchecked.push(model);
     }
   }
 
@@ -205,4 +265,8 @@ function uncheckedRow(model: ModelSummary): OfflineFitRow {
       colour_change_waste_missing: false,
     },
   };
+}
+
+function withoutFiguresRow(model: ModelSummary): OfflineFitRow {
+  return { ...uncheckedRow(model), isUnchecked: false, isWithoutFigures: true };
 }

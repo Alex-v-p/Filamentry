@@ -88,7 +88,9 @@ const WAYS: readonly Way[] = [
       </ul>
     }
 
-    <p class="s m">You don’t need a printer or AI for any of this.</p>
+    @if (ways.length > 0) {
+      <p class="s m">You don’t need a printer or AI for any of this.</p>
+    }
   `,
 })
 export class FirstUse {

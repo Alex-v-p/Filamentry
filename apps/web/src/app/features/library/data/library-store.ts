@@ -197,10 +197,23 @@ export class LibraryStore {
     }
 
     if (this.isOffline()) {
-      return this.offlineView()?.models.length ?? 0;
+      const view = this.offlineView();
+
+      // With nothing kept on this device, nothing is known.
+      return view && this.totalKept() > 0 ? view.models.length : null;
     }
 
     return this.list.data()?.total ?? null;
+  });
+
+  /**
+   * The words that the rows of the list answer. Read from the rows themselves: when the words
+   * change, the list isn't busy yet and still holds the answer to the words before.
+   */
+  readonly answeredWords = computed(() => {
+    const question = this.list.data()?.question;
+
+    return question ? (JSON.parse(question) as CatalogueQuery).text : null;
   });
 
   readonly search = computed<SearchOutcome | null>(() =>

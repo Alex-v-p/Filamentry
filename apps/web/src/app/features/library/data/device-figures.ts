@@ -6,6 +6,7 @@ import { DestroyRef, Injectable, inject } from '@angular/core';
 import { Subscription, forkJoin, switchMap, timer } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
+import { SessionCache } from '../../../core/data/session-cache';
 import { DeviceCopy } from './device-copy';
 import { ANY_FILAMENT, EstimateChoice, withGrams } from './kept-facts';
 
@@ -26,7 +27,14 @@ export class DeviceFigures {
   private reading: Subscription | null = null;
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.reading?.unsubscribe());
+    // A read that was sent before signing out must not fill the emptied device again.
+    const stop = () => this.reading?.unsubscribe();
+    const unregister = inject(SessionCache).register(stop);
+
+    inject(DestroyRef).onDestroy(() => {
+      stop();
+      unregister();
+    });
   }
 
   /** Replaces a read that didn't finish. A failed one leaves what was kept. */
@@ -46,7 +54,7 @@ export class DeviceFigures {
           );
 
           this.deviceCopy.keepFacts((facts) => ({
-            ...withGrams(facts, ANY_FILAMENT, everything, true),
+            ...withGrams(facts, ANY_FILAMENT, everything, EVERY_PLATE, true),
             estimates,
           }));
         },

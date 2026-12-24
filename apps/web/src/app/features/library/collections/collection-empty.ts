@@ -2,6 +2,7 @@
 import { Component, computed, inject, input } from '@angular/core';
 
 import { Icon } from '../../../shared/ui/icon/icon';
+import { libraryLinks } from '../data/library-links';
 import { LibraryStore } from '../data/library-store';
 import { CollectionDialogs } from './collection-dialogs';
 
@@ -16,7 +17,11 @@ import { CollectionDialogs } from './collection-dialogs';
       <p class="b">Nothing in {{ collection.name }} yet</p>
 
       <p class="s m">
-        Add models you already have, or choose this collection when you add a new one.
+        @if (links.addModel) {
+          Add models you already have, or choose this collection when you add a new one.
+        } @else {
+          Add models you already have.
+        }
       </p>
 
       <button type="button" class="btn sm" (click)="add($event)">
@@ -28,6 +33,8 @@ import { CollectionDialogs } from './collection-dialogs';
 })
 export class CollectionEmpty {
   readonly collectionId = input.required<string>();
+
+  protected readonly links = libraryLinks;
 
   private readonly store = inject(LibraryStore);
 

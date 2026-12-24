@@ -1,10 +1,24 @@
 /** One lazy route file per destination; later slices fill them. */
 import type { Route, Routes } from '@angular/router';
 
+import { libraryLinks } from '../../features/library/data/library-links';
+
 import { guardPages } from './guard-pages';
 import type { PageInfo } from './page-info';
 
 const missingPage = () => import('./missing-page').then((module) => module.MissingPage);
+
+/** The plus in the phone's bar, left out until there is a page to add on. */
+const addModelActions = libraryLinks.addModel
+  ? [
+      {
+        icon: 'plus',
+        label: 'Add model',
+        link: libraryLinks.addModel,
+        needsConnection: true,
+      } as const,
+    ]
+  : [];
 
 /**
  * A destination with its page information. While its route file is empty, the "not built yet"
@@ -90,7 +104,7 @@ export const shellRoutes: Routes = [
       title: 'Library',
       kind: 'main',
       destination: 'library',
-      actions: [{ icon: 'plus', label: 'Add model', link: '/add', needsConnection: true }],
+      actions: addModelActions,
     },
     () => import('../../features/library/library.routes').then((module) => module.libraryRoutes),
     { path: '', pathMatch: 'full' },

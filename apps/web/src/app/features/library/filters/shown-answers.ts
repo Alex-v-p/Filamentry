@@ -2,7 +2,7 @@
  * The answers that one part of the page is drawn from, as one resource for one `app-load-state`:
  * they wait for each other, fail together and undo a failed step once.
  */
-import { Signal, computed, linkedSignal } from '@angular/core';
+import { Signal, computed, linkedSignal, untracked } from '@angular/core';
 
 import type { ApiProblem } from '../../../core/api/problem';
 import type { Resource } from '../../../core/data/resource';
@@ -56,7 +56,15 @@ export function showAnswers<Answer>(
 
   // The first failure stays the failure until none is left, so that it counts once.
   const problem = linkedSignal<ApiProblem[], ApiProblem | null>({
-    source: () => parts().flatMap((part) => part.problem() ?? []),
+    source: () => {
+      const asked = askedNow(address);
+
+      // While another question is read again, its earlier failure doesn't count: nothing has
+      // failed yet, and a step must not be undone for it.
+      return parts()
+        .filter((part) => !part.busy() || part.loadedFor() === asked)
+        .flatMap((part) => part.problem() ?? []);
+    },
     computation: (problems, previous) => {
       const earlier = previous?.value;
 
@@ -71,6 +79,13 @@ export function showAnswers<Answer>(
 
     return times.includes(null) ? null : Math.min(...(times as number[]));
   });
+
+  // An answer that couldn't be reached while this part of the page was away is asked again.
+  untracked(() =>
+    parts()
+      .filter((part) => !part.busy() && part.problem()?.isConnectionProblem)
+      .forEach((part) => part.reload()),
+  );
 
   return {
     data,
