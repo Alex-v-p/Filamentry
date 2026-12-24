@@ -169,4 +169,3 @@ describe('LibraryStore', () => {
     expect(favourites(store)).toEqual([true, false]);
   });
 });
-

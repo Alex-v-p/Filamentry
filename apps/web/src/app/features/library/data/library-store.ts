@@ -109,7 +109,6 @@ export class LibraryStore {
     keepPrevious: true,
   });
 
-
   /** "Show 24 more" failed; the rows that were there stay. */
   readonly moreFailed = computed(() => {
     const rows = this.list.data();
