@@ -9,6 +9,8 @@ export const patternRoutes: Routes = guardPages([
     path: '',
     component: PatternsFrame,
     children: [
+      // There is no overview: `/patterns` alone would be an empty page.
+      { path: '', pathMatch: 'full', redirectTo: 'shell' },
       {
         path: 'shell',
         loadComponent: () => import('./shell-patterns').then((module) => module.ShellPatterns),

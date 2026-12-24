@@ -34,7 +34,7 @@ import { ErrorText } from './field-frame';
         <button
           #control
           type="button"
-          class="switch max-md:before:absolute max-md:before:-inset-x-px max-md:before:-inset-y-2.5"
+          class="switch"
           role="switch"
           [id]="id"
           [attr.aria-checked]="checked()"
