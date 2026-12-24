@@ -20,6 +20,7 @@ import { Resource, createResource } from '../../../core/data/resource';
 import { SessionCache } from '../../../core/data/session-cache';
 import { Connection } from '../../../core/shell/connection';
 import type { FilamentList, FilamentSlots, FilamentView } from './filament-types';
+import { LoadedList, hasAllRows } from './local-list';
 
 export const REFRESH_MS = 30_000;
 
@@ -43,13 +44,16 @@ export class FilamentStore {
   /** The question behind each answer of `list`. */
   private readonly questions = new WeakMap<FilamentList, FilamentView>();
 
+  /** The latest answer to each question that held every row, newest last. */
+  private readonly complete = new Map<string, LoadedList>();
+
   /** A failed refresh keeps the rows, see `list.refreshFailed()` and `list.updatedAt()`. */
   readonly list = createResource<FilamentView, FilamentList>({
     params: () => this.view(),
     load: (view) =>
       this.api
         .get('/api/v1/filament', { query: view })
-        .pipe(tap((list) => this.questions.set(list, view))),
+        .pipe(tap((list) => this.remember(view, list))),
     keepPrevious: true,
   });
 
@@ -58,7 +62,10 @@ export class FilamentStore {
   /** The same spools without the filters, asked for only while a filter is on. */
   readonly everything = createResource<FilamentView, FilamentList>({
     params: () => this.everythingView(),
-    load: (view) => this.api.get('/api/v1/filament', { query: view }),
+    load: (view) =>
+      this.api
+        .get('/api/v1/filament', { query: view })
+        .pipe(tap((list) => this.remember(view, list))),
     keepPrevious: true,
   });
 
@@ -80,7 +87,10 @@ export class FilamentStore {
   });
 
   constructor() {
-    inject(SessionCache).register(() => this.slotsAnswer.set(null));
+    inject(SessionCache).register(() => {
+      this.slotsAnswer.set(null);
+      this.complete.clear();
+    });
   }
 
   /**
@@ -89,6 +99,11 @@ export class FilamentStore {
    */
   questionOf(list: FilamentList): FilamentView | undefined {
     return this.questions.get(list);
+  }
+
+  /** Every answer that held all rows of its question, newest last (see `localList`). */
+  loadedLists(): LoadedList[] {
+    return [...this.complete.values()];
   }
 
   /** Loads the list for this view until the caller is destroyed. Call in an injection context. */
@@ -128,6 +143,17 @@ export class FilamentStore {
     this.list.reload();
     this.everything.reload();
     this.slotsPoller()?.refresh();
+  }
+
+  private remember(view: FilamentView, list: FilamentList): void {
+    const key = JSON.stringify(view);
+
+    this.questions.set(list, view);
+    this.complete.delete(key);
+
+    if (hasAllRows(list)) {
+      this.complete.set(key, { question: view, list });
+    }
   }
 
   private watch(

@@ -242,6 +242,61 @@ describe('the slot drawer', () => {
     );
   });
 
+  it('can send a move without an answer again after the drawer was closed', async () => {
+    const drawer = await open(3);
+
+    await pick(drawer, option('Black A'));
+    await answerPreview(FROM_SLOT_1);
+    radio('Move Black A to').click();
+    await settle();
+    await press('Save change', drawer);
+
+    const [first] = saves();
+
+    first.flush(null, { status: 503, statusText: 'Unavailable' });
+    await settle();
+    surfaces.current!.ref.close();
+    await settle();
+
+    const reopened = await open(3);
+
+    await answerPreview(FROM_SLOT_1);
+    await press('Save change', reopened);
+
+    const [second] = saves();
+
+    expect(second.request.body).toEqual(first.request.body);
+  });
+
+  it('saves an added spool before its name is read, and keeps a later choice', async () => {
+    const drawer = await open();
+    const below = surfaces.current;
+
+    drawer.querySelector<HTMLElement>('app-spool-picker button')!.click();
+    await settle();
+
+    const search = current().querySelector('input')!;
+
+    search.value = 'Blakc D';
+    search.dispatchEvent(new Event('input'));
+    await settle();
+    await press('Add a spool called');
+    rows = [...rows, row(blackD)];
+    surfaces.current!.ref.close({ spoolId: 'spool-d' });
+    surfaces.current = below;
+    await settle();
+
+    const name = http.expectOne('/api/v1/spools/spool-d');
+
+    await pick(drawer, option('Black C'));
+    name.flush({ label: 'Black D' });
+    await settle();
+    await answerPreview();
+    await press('Save change', drawer);
+
+    expect(saves()[0].request.body).toMatchObject({ spool_id: 'spool-c' });
+  });
+
   it('offers to move the grams of a confirmed print to the spool that was saved', async () => {
     const drawer = await open();
 

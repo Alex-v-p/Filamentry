@@ -20,7 +20,6 @@ import { Connection, OFFLINE_REASON_ID } from '../../../core/shell/connection';
 import { Viewport } from '../../../core/shell/viewport';
 import { Selection, ShowMore } from '../../../shared/ui/lists';
 import { filamentLinks } from '../data/filament-links';
-import { FilamentStore } from '../data/filament-store';
 import type { FilamentList, SpoolRef } from '../data/filament-types';
 import { SpoolRow, heldRows } from '../data/held-rows';
 import { ListView, SHOWN_STEP, isNarrowed, withoutFilters } from '../data/list-address';
@@ -176,8 +175,6 @@ export class SpoolList {
 
   protected readonly viewport = inject(Viewport);
 
-  private readonly store = inject(FilamentStore);
-
   private readonly used = inject(UsedUp);
 
   private readonly clock = inject(Clock);
@@ -299,13 +296,10 @@ export class SpoolList {
         [],
         spools.map((spool) => spool.id),
       );
-      this.store.reload();
     }
   }
 
-  protected async useAgain(spool: SpoolRef): Promise<void> {
-    if (await this.used.useAgain(spool)) {
-      this.store.reload();
-    }
+  protected useAgain(spool: SpoolRef): void {
+    void this.used.useAgain(spool);
   }
 }

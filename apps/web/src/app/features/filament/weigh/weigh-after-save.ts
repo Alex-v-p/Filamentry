@@ -6,7 +6,6 @@ import { ApiClient } from '../../../core/api/api-client';
 import { withAnswerLimit } from '../../../core/saves/answer-limit';
 import { Surfaces } from '../../../shared/ui/surface';
 import { ToastAction, Toasts } from '../../../shared/ui/toast';
-import { FilamentStore } from '../data/filament-store';
 import type { SpoolRef, WeighResult } from '../data/filament-types';
 import { openEmptyWeightDialog } from '../forms/empty-weight-dialog';
 import { UndoFilamentEntry } from './undo-entry';
@@ -19,8 +18,6 @@ export class AfterWeighing {
   private readonly surfaces = inject(Surfaces);
 
   private readonly toasts = inject(Toasts);
-
-  private readonly store = inject(FilamentStore);
 
   private readonly undo = inject(UndoFilamentEntry);
 
@@ -81,10 +78,6 @@ export class AfterWeighing {
   }
 
   private enterEmptyWeight(spoolId: string): void {
-    void openEmptyWeightDialog(this.surfaces, { spoolId }).closed.then((changed) => {
-      if (changed) {
-        this.store.reload();
-      }
-    });
+    openEmptyWeightDialog(this.surfaces, { spoolId });
   }
 }

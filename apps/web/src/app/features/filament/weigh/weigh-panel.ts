@@ -22,9 +22,9 @@ import { SaveProblem } from '../../../shared/ui/forms';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { OpenSurface, Surfaces } from '../../../shared/ui/surface';
 import { openAddSpoolDrawer } from '../add/add-spool-drawer';
-import { FilamentStore } from '../data/filament-store';
 import type { SpoolRef, WeighResult } from '../data/filament-types';
 import { openEmptyWeightDialog } from '../forms/empty-weight-dialog';
+import { SpoolChanges } from '../forms/spool-changes';
 import { PickedSpool, SpoolPicker } from '../picker/spool-picker';
 import { AfterWeighing } from './weigh-after-save';
 import { WeighForm, createWeighForm, emptyValues } from './weigh-form';
@@ -91,7 +91,7 @@ export class WeighPanel implements OnInit {
 
   private readonly surfaces = inject(Surfaces);
 
-  private readonly store = inject(FilamentStore);
+  private readonly changes = inject(SpoolChanges);
 
   private readonly afterWeighing = inject(AfterWeighing);
 
@@ -161,7 +161,7 @@ export class WeighPanel implements OnInit {
       reopen: () => this.reopen(),
       saved: (result) => this.stored(result),
       savedAfterClosing: (result) => {
-        this.store.reload();
+        this.changes.changed();
         this.afterWeighing.tell(result, form.values().weight);
       },
     });
@@ -321,7 +321,7 @@ export class WeighPanel implements OnInit {
       return;
     }
 
-    const added = await openAddSpoolDrawer(this.surfaces, { name }).closed;
+    const added = await openAddSpoolDrawer(this.surfaces, { name }, { keepsBelow: true }).closed;
 
     if (added) {
       this.changeSpool(added.spoolId);
@@ -342,7 +342,6 @@ export class WeighPanel implements OnInit {
       this.state.form()!.fields.tare().value.set('');
       this.state.spoolFacts()?.reload();
       this.state.live()?.refresh();
-      this.store.reload();
     }
   }
 
@@ -351,7 +350,7 @@ export class WeighPanel implements OnInit {
 
     this.state.isStored.set(true);
     this.weighed.push(result.spool.id);
-    this.store.reload();
+    this.changes.changed();
     this.saved.emit(result);
 
     // In the form of a print the form itself shows the result.

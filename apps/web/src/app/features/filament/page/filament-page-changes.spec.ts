@@ -198,6 +198,53 @@ describe('the Filament page after a change', () => {
     expect(labels()).toEqual(['Black B']);
   });
 
+  it('says so when the page opens again at another address and that doesn’t load', async () => {
+    await open(threeSpools());
+    const toast = vi.spyOn(TestBed.inject(Toasts), 'error');
+
+    fixture.destroy();
+    await router.navigateByUrl('/filament?sort=name');
+    fixture = TestBed.createComponent(FilamentPage, {
+      bindings: [inputBinding('query', query)],
+    });
+    fixture.detectChanges();
+    await answerList(null);
+
+    expect(toast).toHaveBeenCalledOnce();
+
+    toast.mock.calls[0][1]!.action!.run();
+    await answerList(list({ items: [THREE[2]], total: 1 }));
+
+    expect(labels()).toEqual(['Black A']);
+  });
+
+  it('sorts and searches the loaded rows without a connection', async () => {
+    await open(threeSpools());
+    const connection = TestBed.inject(Connection);
+    const toast = vi.spyOn(TestBed.inject(Toasts), 'error');
+
+    connection.missed();
+    connection.missed();
+    await goTo('/filament?sort=name');
+
+    expect(labels()).toEqual(['Black A', 'Black B', 'Black C']);
+
+    await goTo('/filament?sort=name&q=b01');
+
+    expect(labels()).toEqual(['Black C']);
+
+    for (const request of http.match((one) => one.url === LIST)) {
+      if (!request.cancelled) {
+        request.error(new ProgressEvent('error'));
+      }
+    }
+
+    await settle();
+
+    expect(router.url).toBe('/filament?sort=name&q=b01');
+    expect(toast).not.toHaveBeenCalled();
+  });
+
   it('keeps the rows without a connection, with the buttons that save off', async () => {
     await open(threeSpools());
     const connection = TestBed.inject(Connection);

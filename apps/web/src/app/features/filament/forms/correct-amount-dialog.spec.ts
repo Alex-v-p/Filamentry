@@ -7,6 +7,7 @@ import {
   answer,
   button,
   dialogText,
+  loseAnswer,
   press,
   setUpOrganise,
   type,
@@ -72,6 +73,20 @@ describe('"Correct the amount"', () => {
   });
 
   afterEach(cleanUpPage);
+
+  it('asks again, about the print that is running now, when a form is opened again', async () => {
+    await choose('Before the print started');
+    await answerPreview({ ...printing('print-a', 'Desk hook'), question: null });
+    await press('Set to 180 g');
+    await loseAnswer(http, WEIGH);
+    await press('Close');
+
+    await open();
+    const preview = http.match((one) => one.url === PREVIEW).at(-1)!;
+
+    // Without an answer in it, so that the server asks and the question can be seen.
+    expect(preview.request.body).toMatchObject({ when: null });
+  });
 
   it('forgets the answer when the kind stops asking', async () => {
     await choose('not sure');

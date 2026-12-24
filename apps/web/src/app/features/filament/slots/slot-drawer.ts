@@ -37,6 +37,7 @@ import { Toasts } from '../../../shared/ui/toast';
 import { openAddSpoolDrawer } from '../add/add-spool-drawer';
 import { FilamentStore } from '../data/filament-store';
 import type { SlotAddress } from '../data/filament-types';
+import { SpoolChanges } from '../forms/spool-changes';
 import { PickedSpool, SpoolPicker } from '../picker/spool-picker';
 import { onSpoolText } from '../text/amount-text';
 import { UndoFilamentEntry } from '../weigh/undo-entry';
@@ -85,6 +86,8 @@ export class SlotDrawer {
   private readonly toasts = inject(Toasts);
 
   private readonly store = inject(FilamentStore);
+
+  private readonly changes = inject(SpoolChanges);
 
   private readonly undo = inject(UndoFilamentEntry);
 
@@ -197,8 +200,9 @@ export class SlotDrawer {
     this.form.attempts() > 0 ? (this.form.fields.content().errors()[0]?.message ?? null) : null,
   );
 
+  /** A save without an answer can always be sent again: its values are the ones it had. */
   protected readonly saveUnavailable = computed(
-    () => !!this.taken() && this.values().move !== 'move',
+    () => !this.form.noAnswer() && !!this.taken() && this.values().move !== 'move',
   );
 
   constructor() {
@@ -279,7 +283,8 @@ export class SlotDrawer {
         spoolBefore = spoolId;
         this.preview.set(null);
 
-        if (move !== null) {
+        // A reopened form restores the spool of an unanswered save: its answer stays with it.
+        if (move !== null && !untracked(this.locked)) {
           untracked(() => this.form.fields.move().value.set(null));
         }
       }
@@ -300,19 +305,24 @@ export class SlotDrawer {
   }
 
   protected async addSpool(name: string): Promise<void> {
-    const added = await openAddSpoolDrawer(this.surfaces, { name }).closed;
+    const added = await openAddSpoolDrawer(this.surfaces, { name }, { keepsBelow: true }).closed;
 
-    if (!added) {
+    if (!added || this.locked()) {
       return;
     }
 
-    // The spool and its name change together: the messages after saving name the one that was sent.
+    const { content, spoolId, spoolName } = this.form.fields;
+
+    // Chosen at once, so that Save never sends the spool that stood there before.
+    content().value.set('spool');
+    spoolId().value.set(added.spoolId);
+    spoolName().value.set(name);
+
     const label = await this.nameOf(added.spoolId, name);
 
-    if (!this.locked()) {
-      this.form.fields.content().value.set('spool');
-      this.form.fields.spoolId().value.set(added.spoolId);
-      this.form.fields.spoolName().value.set(label);
+    // Not over a choice that was made meanwhile, nor under a save that is on its way.
+    if (spoolId().value() === added.spoolId && !this.locked()) {
+      spoolName().value.set(label);
     }
   }
 
@@ -362,7 +372,7 @@ export class SlotDrawer {
     const nowMs = Date.parse(this.slots()?.now ?? new Date(this.clock.now()).toISOString());
     const left = changed.left ? (changed.left.channel ?? 'holder') : null;
 
-    this.store.reload();
+    this.changes.changed();
     this.surface.close();
 
     const eventId = changed.event_id;

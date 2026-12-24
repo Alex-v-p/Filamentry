@@ -3,7 +3,14 @@ import { spoolData } from '../spool/test-spool';
 import { CorrectionValues, WeighPreview, buttonText, effectText } from './correction';
 
 function values(changes: Partial<CorrectionValues>): CorrectionValues {
-  return { kind: 'correction', grams: '180', note: '', when: null, ...changes };
+  return {
+    kind: 'correction',
+    grams: '180',
+    note: '',
+    when: null,
+    answeredPrint: null,
+    ...changes,
+  };
 }
 
 const page = spoolData({ amount: amount({ net_g: '192', reserved_g: '162' }) }).page;

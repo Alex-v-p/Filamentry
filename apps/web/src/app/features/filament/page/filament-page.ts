@@ -27,6 +27,7 @@ import {
   shownFromQuery,
   viewFromQuery,
 } from '../data/list-address';
+import { localList } from '../data/local-list';
 import { SpoolList } from '../list/spool-list';
 import { FilamentSkeleton, FirstUse, SpoolsLoadFailed } from '../states/list-states';
 import { ListNavigation } from './list-navigation';
@@ -153,7 +154,10 @@ export class FilamentPage {
 
   private readonly history = inject(SurfaceHistory);
 
-  protected readonly navigation = new ListNavigation();
+  protected readonly navigation = new ListNavigation(
+    () => this.view(),
+    () => this.local() !== null,
+  );
 
   protected readonly links = filamentLinks;
 
@@ -168,17 +172,34 @@ export class FilamentPage {
   protected readonly narrowed = computed(() => isNarrowed(this.view()));
 
   /**
+   * The rows for the address out of what was loaded before, while the server can't be reached and
+   * the list on screen answers something else.
+   */
+  private readonly local = computed(() => {
+    const list = this.store.list;
+    const isUnreachable = this.connection.isOffline() || !!list.problem()?.isConnectionProblem;
+
+    if (!isUnreachable || !list.outdated()) {
+      return null;
+    }
+
+    return localList(this.view(), this.store.loadedLists());
+  });
+
+  /**
    * The answer on screen with the name of the question it answers; the old one stays until the new
    * one is there. The name leaves out "used up", which only adds rows.
    */
   protected readonly answer = computed(() => {
-    const list = this.store.list.data();
+    const local = this.local();
+    const list = local ?? this.store.list.data();
 
     if (!list) {
       return null;
     }
 
-    const key = JSON.stringify({ ...this.store.questionOf(list), usedup: undefined });
+    const question = local ? serverView(this.view()) : this.store.questionOf(list);
+    const key = JSON.stringify({ ...question, usedup: undefined });
 
     return { list, key };
   });
@@ -257,18 +278,20 @@ export class FilamentPage {
   private openOnlyResult(): void {
     const list = this.store.list;
     const entered = this.entered();
+    const local = this.local();
+
+    if (!entered || entered.q !== this.view().q) {
+      return;
+    }
+
     const isWaiting =
-      !entered ||
-      entered.q !== this.view().q ||
-      list.busy() ||
-      list.outdated() ||
-      list.updatedAt() === entered.answeredAt;
+      !local && (list.busy() || list.outdated() || list.updatedAt() === entered.answeredAt);
 
     if (isWaiting) {
       return;
     }
 
-    const items = list.data()?.items;
+    const items = (local ?? list.data())?.items;
 
     untracked(() => {
       this.entered.set(null);

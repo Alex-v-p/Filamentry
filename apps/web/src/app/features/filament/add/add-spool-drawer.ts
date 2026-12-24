@@ -299,11 +299,19 @@ export class AddSpoolDrawer {
   }
 }
 
-/** `closed` gives the new spool, for the drawer that asked for it. */
-export function openAddSpoolDrawer(surfaces: Surfaces, data: AddSpoolData): SurfaceRef<AddedSpool> {
+/**
+ * `closed` gives the new spool, for the drawer that asked for it. That drawer asks with
+ * `keepsBelow`, so that it stays underneath with what was typed in it (D4, "Added from a picker").
+ */
+export function openAddSpoolDrawer(
+  surfaces: Surfaces,
+  data: AddSpoolData,
+  { keepsBelow = false } = {},
+): SurfaceRef<AddedSpool> {
   return surfaces.open<AddSpoolDrawer, AddSpoolData, AddedSpool>(AddSpoolDrawer, {
     kind: 'drawer',
     title: 'Add a spool',
+    keepsBelow,
     data,
   });
 }

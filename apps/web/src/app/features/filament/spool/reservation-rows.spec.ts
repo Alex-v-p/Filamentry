@@ -1,6 +1,6 @@
 import { amount } from '../text/test-amounts';
 import { reservationRows } from './reservation-rows';
-import { reservedCaption } from './spool-words';
+import { expectedCaption, freeCaption, reservedCaption } from './spool-words';
 import { hold, spoolData } from './test-spool';
 
 const OTHER_SPOOL = { ...spoolData().page.spool, id: 'black-c', label: 'Black C' };
@@ -41,6 +41,8 @@ describe('the rows of "Reserved for your plan"', () => {
 
     expect(now(counted)).toEqual(['Already in the weighing']);
     expect(reservedCaption(data.page)).toBe('');
+    expect(expectedCaption(data.page)).toBe('');
+    expect(freeCaption(data.page)).toBe('');
   });
 
   it('writes one plate as one plate', () => {
