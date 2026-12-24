@@ -83,13 +83,21 @@ describe('the Filament page after a change', () => {
     fixture.detectChanges();
   }
 
+  /**
+   * With a material chosen the page asks twice: the request without it, for the rows that no longer
+   * match, gets every spool.
+   */
   async function answerList(answer: FilamentList | null): Promise<void> {
+    const isMaterialChosen = !!query()['material'];
+
     for (const request of http.match((one) => one.url === LIST)) {
       if (request.cancelled) {
         continue;
       }
 
-      if (answer) {
+      if (isMaterialChosen && !request.request.params.has('material')) {
+        request.flush(threeSpools());
+      } else if (answer) {
         request.flush(answer);
       } else {
         request.flush(null, { status: 500, statusText: 'Server error' });
