@@ -112,8 +112,8 @@ class Placement:
         return PlacedLine(began_at, None, (PlacedUsage(usage.grams, began_at, ended_at),))
 
     def _split(self, usage: UsageLine, spool: Spool) -> _Split | None:
-        """Where the part after the weighing begins. None: nothing came off after it, because the
-        print was over by then or didn't use this spool."""
+        """Where the part after the weighing begins. None: there is nothing to divide, because all
+        or nothing of it came off after the last weighing, as the order says too."""
         began_at = self.began_at(spool.id)
         during = self._last_during(spool.id)
 
@@ -132,8 +132,9 @@ class Placement:
             return _Split(began_by(began_at, earlier), earlier)
 
         was_over = self.order_of(spool.id) is Order.BEFORE_ANCHOR
+        came_after_g = Decimal(0) if was_over else usage.grams
 
-        if not usage.after_weigh_in_g and (was_over or usage.grams == 0):
+        if usage.after_weigh_in_g == came_after_g:
             return None
 
         raise ConflictError(

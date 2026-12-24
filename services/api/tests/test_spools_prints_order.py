@@ -324,13 +324,14 @@ def test_a_part_after_a_weighing_that_was_not_during_the_print_is_refused(
     assert amount(session, black_a) == before
 
 
-def test_a_spool_that_was_not_used_needs_no_weighing(
-    session: Session, black_a: UUID, clip: PrintReport
+@pytest.mark.parametrize("used_g", [0, 30])
+def test_all_of_it_after_a_weighing_before_the_print_is_true(
+    session: Session, black_a: UUID, clip: PrintReport, used_g: int
 ) -> None:
     load(session, black_a, 1, NAMED)
-    confirm(session, finish(session, clip), used(black_a, 0, after_weigh_in_g=0))
+    confirm(session, finish(session, clip), used(black_a, used_g, after_weigh_in_g=used_g))
 
-    assert amount(session, black_a) == (192, False)
+    assert amount(session, black_a) == (192 - used_g, False)
 
 
 def test_nothing_after_a_weighing_after_the_end_is_true(
