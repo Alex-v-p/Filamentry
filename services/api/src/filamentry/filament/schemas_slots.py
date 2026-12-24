@@ -7,9 +7,10 @@ from uuid import UUID
 from pydantic import BaseModel, Field, model_validator
 
 from filamentry.core.quantities import Grams, UtcInstant
-from filamentry.filament.schemas_amounts import AmountOut, SlotRefOut, SpoolRefOut
+from filamentry.filament.schemas_amounts import SlotRefOut, SpoolRefOut
 from filamentry.printer.contracts import SourceKind
 from filamentry.spools.contracts import SlotContent, SlotKind
+from filamentry.spools.schemas import AmountOut
 
 
 class SlotOut(BaseModel):
@@ -29,6 +30,8 @@ class SlotOut(BaseModel):
     since_unknown: bool
     in_use: bool
     colour_note: str | None
+    # A running print uses the spool, and it was last weighed before that print started.
+    is_before_running_print: bool
 
 
 class FilamentSlots(BaseModel):
@@ -162,6 +165,12 @@ class LateSwapResult(BaseModel):
     moved: list[UUID]
     left_out: list[UUID]
     spools: list[SpoolAfter]
+
+
+class SlotColourKept(FilamentSlots):
+    """``event_id`` null: that was said already, so there is nothing to undo."""
+
+    event_id: UUID | None
 
 
 class ColourAnswerRequest(BaseModel):

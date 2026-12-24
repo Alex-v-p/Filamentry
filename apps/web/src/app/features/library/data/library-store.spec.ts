@@ -85,8 +85,40 @@ describe('LibraryStore', () => {
 
     const second = await answer(many(12, 300), 213);
 
-    expect([second.params.get('offset'), second.params.get('limit')]).toEqual(['200', '12']);
+    // The one listed model and the 212 new ones: a list that is shown in full asks for all of them.
+    expect([second.params.get('offset'), second.params.get('limit')]).toEqual(['200', '13']);
     expect(listed().length).toBe(213);
+  });
+
+  it('puts a model added since on top of a partly shown list', async () => {
+    const { store, answer, listed } = await setup([]);
+    const added = model({ id: 'new', added_at: '2999-01-01T00:00:00Z' });
+
+    store.list.reload();
+    await answer(many(24), 30);
+    store.showNewest(1).subscribe();
+    await answer([added], 31);
+
+    expect(listed().slice(0, 2)).toEqual(['new', 'm0']);
+    expect(store.total()).toBe(31);
+  });
+
+  it('starts a partly shown list again when the waiting model is an older one', async () => {
+    const { store, answer, listed } = await setup([]);
+    const done = vi.fn();
+
+    store.list.reload();
+    await answer(many(24), 30);
+    store.showNewest(1).subscribe(done);
+
+    // The newest one is an old row of this list that isn't on screen.
+    await answer([model({ id: 'm29' })], 31);
+    await answer([model({ id: 'joined' }), ...many(23)], 31);
+
+    expect(listed().slice(0, 2)).toEqual(['joined', 'm0']);
+    expect(listed()).not.toContain('m29');
+    expect(store.total()).toBe(31);
+    expect(done).toHaveBeenCalledWith(null);
   });
 
   it('archives at once and puts the model back in its place on Undo', async () => {

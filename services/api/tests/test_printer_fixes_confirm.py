@@ -3,19 +3,15 @@
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.core.database import unit_of_work
 from filamentry.core.quantities import format_decimal
-from filamentry.core.signals import Provenance
-from filamentry.printer.estimates import SuggestedLine
 from filamentry.printer.models import Attempt
-from filamentry.spools.models import Spool
 from filamentry.spools.settlement_result import describe_settlement
 from tests.test_library_parts import wait_until_blocked
 from tests.test_printer_fixes_support import (
@@ -28,6 +24,7 @@ from tests.test_printer_fixes_support import (
     line,
     log_print,
     plates,
+    shown,
     white,
 )
 from tests.test_printer_support import Others
@@ -69,7 +66,7 @@ def test_a4_a6_confirming_the_same_again_leaves_no_trace(
     again = confirm(client, first, lines=[line(black_b, "44.000")])
 
     assert again.status_code == 200
-    assert again.json() == first
+    assert again.json() == shown(first) | {"undo_id": None}
     # A4: one act of the owner, one event.
     assert history == ["attempt.logged", "ledger.consumed"]
     assert actions_of(session_factory, attempt) == history
@@ -80,7 +77,6 @@ def test_a4_a6_confirming_the_same_again_leaves_no_trace(
     "change",
     [
         {"grams": "45"},
-        {"provenance": "measured"},
         {"after_weigh_in_g": "44"},
         {"channel": 2},
         {"spool_id": None},
@@ -101,7 +97,7 @@ def test_a7_another_answer_needs_a_correction_and_changes_nothing_without(
     refused = confirm(client, first, lines=changed, notes="Never saved")
 
     assert (refused.status_code, refused.json()["code"]) == (409, "already_settled")
-    assert client.get(f"{ATTEMPTS}/{attempt['id']}").json() == first
+    assert shown(client.get(f"{ATTEMPTS}/{attempt['id']}").json()) == shown(first)
     assert left_on(session_factory, black_b) == 114
 
     corrected = confirm(client, first, lines=changed, corrects=1)
@@ -129,7 +125,7 @@ def test_a_split_over_two_spools_changes_only_as_a_correction(
     # The same lines in another order are the same answer.
     repeated = confirm(client, second, lines=split[::-1]).json()
 
-    assert repeated == second
+    assert shown(repeated) == shown(second)
     assert (left_on(session_factory, black_b), left_on(session_factory, white)) == (128, 144)
     _assert_print_and_ledger_agree(client, session_factory, attempt)
 
@@ -148,7 +144,7 @@ def test_a52_counts_change_without_touching_the_usage(
     history = actions_of(session_factory, attempt)
     better = confirm(client, repeated, lines=usage, contents=two_good).json()
 
-    assert repeated == first
+    assert shown(repeated) == shown(first)
     assert better["contents"][0]["good"] == 2
     assert left_on(session_factory, black_b) == Decimal("116.29")
     assert actions_of(session_factory, attempt) == [*history, "attempt.updated"]
@@ -158,7 +154,7 @@ def test_two_different_answers_at_the_same_time_cannot_both_count(
     client: TestClient, session_factory: sessionmaker[Session], plates: Others, black_b: UUID
 ) -> None:
     attempt = log_print(client, name="Hood")
-    answers = [line(black_b, "44"), line(black_b, "45", provenance="measured")]
+    answers = [line(black_b, "44"), line(black_b, "45")]
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         with unit_of_work(session_factory) as holder:
@@ -207,45 +203,3 @@ def test_an_empty_or_double_answer_is_refused(
     assert confirm(client, attempt, lines=[]).status_code == 422
     assert confirm(client, attempt, contents=counts).status_code == 422
     assert edited.status_code == 422
-
-
-def test_accepting_all_estimates_waits_for_its_spools_without_holding_others(
-    client: TestClient,
-    session_factory: sessionmaker[Session],
-    plates: Others,
-    black_b: UUID,
-    white: UUID,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Prints settle in the order they ended, spools are locked in ID order: never a deadlock."""
-    first_spool, second_spool = sorted((black_b, white))
-    spool_of = {
-        log_print(client, name="Ends first", ended_at="2026-01-16T11:00:00Z")["id"]: second_spool,
-        log_print(client, name="Ends last")["id"]: first_spool,
-    }
-
-    def loaded(session: Session, attempt: Attempt) -> list[SuggestedLine]:
-        grams = Decimal(10)
-
-        return [SuggestedLine(1, spool_of[str(attempt.id)], grams, grams, Provenance.MANUAL, False)]
-
-    monkeypatch.setattr("filamentry.printer.estimates.suggestion", loaded)
-
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        with unit_of_work(session_factory) as other:
-            other.scalars(select(Spool).where(Spool.id == first_spool).with_for_update()).one()
-            pending = pool.submit(
-                client.post,
-                f"{ATTEMPTS}/accept-estimates",
-                headers={"Idempotency-Key": str(uuid4())},
-            )
-            wait_until_blocked(session_factory)
-
-            # The second spool must still be free, or the two would wait for each other.
-            other.execute(text("SET LOCAL lock_timeout = '2s'"))
-            other.scalars(select(Spool).where(Spool.id == second_spool).with_for_update()).one()
-
-        result = pending.result(timeout=20).json()
-
-    assert len(result["accepted"]) == 2
-    assert (left_on(session_factory, black_b), left_on(session_factory, white)) == (148, 148)

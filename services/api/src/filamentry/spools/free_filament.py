@@ -57,6 +57,8 @@ def what_is_free(
     new_plates_g: Decimal | None = None
     short_g: Decimal | None = None
     expected_left_g: Decimal | None = None
+    estimated_use_g: Decimal | None = None
+    extra_held_g: Decimal | None = None
 
     if amount.net_g is not None:
         available_g = max(amount.net_g, ZERO)
@@ -70,7 +72,9 @@ def what_is_free(
         short_g = _short(available_g, counting, prints)
 
         if amount.certainty != AmountCertainty.PROBABLY_EMPTY and unknown_until is None:
-            expected_left_g = amount.net_g - total_grams(hold.estimate_g for hold in counting)
+            estimated_use_g = total_grams(hold.estimate_g for hold in counting)
+            extra_held_g = reserved_g - estimated_use_g
+            expected_left_g = amount.net_g - estimated_use_g
 
     takes_unknown_amount = any(hold.grams is None for hold in holds)
 
@@ -91,6 +95,10 @@ def what_is_free(
         amount_misses_waste=amount.misses_waste,
         reserved_misses_waste=any(hold.waste_missing for hold in counting),
         prints_miss_waste=_prints_miss_waste(spool, prints, counting),
+        estimated_use_g=estimated_use_g,
+        extra_held_g=extra_held_g,
+        uncounted_weighing_is_reason=amount.certainty == AmountCertainty.AT_MOST
+        and _is_only_an_uncounted_weighing(prints, spool.anchor),
     )
 
 
@@ -214,17 +222,30 @@ def _work_out_amount(
 
 def _makes_upper_bound(judged: JudgedPrint, anchor: Anchor) -> bool:
     """A print that simply runs doesn't: the owner knows that its filament still has to come off."""
+    return _took_an_unknown_part(judged) or _order_was_unclear(judged, anchor)
+
+
+def _took_an_unknown_part(judged: JudgedPrint) -> bool:
+    return judged.weighed_during or judged.grams_unknown or judged.unsplit_g > 0
+
+
+def _order_was_unclear(judged: JudgedPrint, anchor: Anchor) -> bool:
+    """A newer weighing waits outside the count, and this print is why."""
     uncounted_at = judged.on_spool.uncounted_weighing_at
-    order_was_unclear = (
+
+    return (
         uncounted_at is not None
         and uncounted_at >= anchor.read_at
         and judged.is_unconfirmed
         and not judged.is_in_anchor
     )
 
-    return (
-        judged.weighed_during or order_was_unclear or judged.grams_unknown or judged.unsplit_g > 0
-    )
+
+def _is_only_an_uncounted_weighing(prints: list[JudgedPrint], anchor: Anchor | None) -> bool:
+    if anchor is None or any(_took_an_unknown_part(judged) for judged in prints):
+        return False
+
+    return any(_order_was_unclear(judged, anchor) for judged in prints)
 
 
 def _was_entered_as_empty(

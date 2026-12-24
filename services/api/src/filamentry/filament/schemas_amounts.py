@@ -6,13 +6,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from filamentry.core.quantities import Grams, SignedGrams, UtcInstant
+from filamentry.core.colours import colour_name
+from filamentry.core.quantities import Grams, UtcInstant
 from filamentry.core.text import StorableText
+from filamentry.printer.contracts import AttemptState
 from filamentry.spools.contracts import SlotKind, SpoolStock
 from filamentry.spools.free_filament_types import (
-    AmountCertainty,
-    FreeFilament,
-    FreeUnknownUntil,
     HeldAs,
     HoldPhase,
 )
@@ -39,6 +38,9 @@ class SpoolRefOut(BaseModel):
     material: str
     colour_name: str | None
     colour_hex: str | None
+    # Only for a spool with a colour code and no name: the name of the nearest swatch, which is
+    # what colours are compared by.
+    derived_colour_name: str | None
     is_demo: bool
 
     @classmethod
@@ -50,6 +52,9 @@ class SpoolRefOut(BaseModel):
             material=stock.material,
             colour_name=stock.colour_name,
             colour_hex=stock.colour_hex,
+            derived_colour_name=None
+            if (stock.colour_name or "").strip()
+            else colour_name(None, stock.colour_hex),
             is_demo=stock.simulated,
         )
 
@@ -57,34 +62,6 @@ class SpoolRefOut(BaseModel):
 class SlotRefOut(BaseModel):
     slot_kind: SlotKind
     channel: int | None
-
-
-class AmountOut(FromService):
-    """Unrounded. ``free_g`` is for the owner; a new plate can only use ``new_plates_g``.
-
-    ``free_g`` null on a known amount: ``free_unknown_until`` says when it can be told.
-    ``short_g`` above 0: that much too little for what is reserved.
-    """
-
-    certainty: AmountCertainty
-    net_g: SignedGrams | None
-    is_upper_bound: bool
-    estimated_since_g: SignedGrams
-    reserved_g: Grams
-    listed_g: Grams
-    free_g: Grams | None
-    free_unknown_until: FreeUnknownUntil | None
-    new_plates_g: Grams | None
-    short_g: Grams | None
-    short_is_at_least: bool
-    expected_left_g: SignedGrams | None
-    amount_misses_waste: bool
-    reserved_misses_waste: bool
-    prints_miss_waste: bool
-
-    @classmethod
-    def of(cls, free: FreeFilament) -> Self:
-        return cls.model_validate(free)
 
 
 class HoldOut(FromService):
@@ -107,6 +84,11 @@ class HoldOut(FromService):
     is_certain: bool
     waste_missing: bool
     other_spools: list[SpoolRefOut] = []
+    # Of the print of this hold. ``result``: what counts, only for a print of a plate of the plan.
+    # ``other_phase``: of a plate that prints from another spool, how far that print is.
+    started_at: UtcInstant | None = None
+    result: AttemptState | None = None
+    other_phase: HoldPhase | None = None
 
 
 class LastWeighing(BaseModel):

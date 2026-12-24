@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import OWNER, ActivityFilter
+from filamentry.activity.contracts import OWNER, ActivityEntry, ActivityFilter, TextPart
 from filamentry.core.errors import ConflictError
 from filamentry.core.signals import Provenance
 from filamentry.imports import filament_names, views
@@ -37,6 +37,10 @@ def current(session: Session, plate_id: UUID) -> Estimate:
     assert found is not None
 
     return found
+
+
+def detail_text(entry: ActivityEntry) -> str:
+    return "".join(part.text for part in entry.detail or () if isinstance(part, TextPart))
 
 
 @pytest.fixture
@@ -130,7 +134,21 @@ def test_another_shade_of_the_same_colour_is_told_as_a_change_of_colour(
 
     assert current(session, plate_id).channels[0]["colour_hex"] == "#000000"
     assert entry.summary.startswith("Entered the colour of")
-    assert "Black" in entry.summary
+    assert detail_text(entry) == "Black, another shade."
+
+
+def test_the_history_names_both_values_that_were_unknown(
+    made_library: MadeLibrary, session: Session
+) -> None:
+    model = made_library.add("Cap", (None, None))
+    plate_id = made_library.plate(model, "1", {(None, None): "3"})
+    named = ChannelRequirement(1, "PETG", "Black", None, None)
+
+    filament_names.set_filament_names(session, OWNER, plate_id, [named])
+    [entry], _ = activity.list_events(session, ActivityFilter(), limit=1)
+
+    assert entry.summary.startswith("Entered the material and colour of")
+    assert detail_text(entry) == "Unknown to PETG, unknown to black."
 
 
 def test_the_known_shade_stays_until_the_colour_becomes_another_one(

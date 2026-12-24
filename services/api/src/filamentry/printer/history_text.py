@@ -10,11 +10,9 @@ is marked "No row in D9" and has the closest sentence that D9 does have.
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
-from decimal import Decimal
 from uuid import UUID
 
 from filamentry.activity.contracts import Actor, LinkedItem, Wording
-from filamentry.activity.sentences import amount
 from filamentry.core.clock import utc_now
 from filamentry.printer.contracts import AttemptState
 from filamentry.printer.history_format import clock, joined, quoted, who
@@ -121,32 +119,10 @@ def _unseen_end(end: SeenEnd) -> str:
 # --- Entered by hand ------------------------------------------------------------------------------
 
 
-def print_logged(
-    actor: Actor,
-    subject: PrintSubject,
-    answers: Answers,
-    grams: Decimal | None,
-    reservations: Reservations,
-) -> Words:
-    used = "Grams unknown." if grams is None else f"{amount(grams)}."
-
-    return Words(
-        sentence=t"Logged {_print_with_revision(subject)}",
-        detail=joined([*outcome_line(answers), used, *reservations.lines]),
-        in_print=f"{who(actor)} logged it",
-        in_model=t"{who(actor)} logged a print{subject.outcome_in_model}",
-    )
-
-
-def _print_with_revision(subject: PrintSubject) -> Wording:
-    return subject.called if subject.model is None else t"a print of {subject.outcome_of}"
-
-
 def print_marked_started(
-    actor: Actor, subject: PrintSubject, started_at: datetime, spools: Sequence[LinkedItem]
+    actor: Actor, subject: PrintSubject, started_at: datetime | None, spools: Sequence[LinkedItem]
 ) -> Words:
     """``spools``: what was in the slots of the plate, when that is known for all of them."""
-    at = clock(started_at, utc_now())
     what: Wording = subject.called
     in_model: Wording = f"{who(actor)} marked a print as started"
 
@@ -156,10 +132,19 @@ def print_marked_started(
 
     return Words(
         sentence=t"Marked {what} as started",
-        detail=t"At {at}, on {list(spools)}." if spools else f"At {at}.",
+        detail=_started_detail(started_at, spools),
         in_print=f"{who(actor)} marked it as started",
         in_model=in_model,
     )
+
+
+def _started_detail(started_at: datetime | None, spools: Sequence[LinkedItem]) -> Wording:
+    if started_at is None:
+        return "Unknown when it started."
+
+    at = clock(started_at, utc_now())
+
+    return t"At {at}, on {list(spools)}." if spools else f"At {at}."
 
 
 # --- Linking to the library -----------------------------------------------------------------------
@@ -277,7 +262,7 @@ def confirmed_with_grams(
     return LedgerWords(called, words.detail, replace(words, detail=None))
 
 
-# --- Photo, note, contents and merging ------------------------------------------------------------
+# --- Photo, note and contents ------------------------------------------------------------
 
 
 def photo_added(actor: Actor, subject: PrintSubject) -> Words:
@@ -358,59 +343,6 @@ def _held(plate: PlateHeld, unclear: set[UUID], unknown: str) -> Wording:
         pieces.append("other parts, unknown which")
 
     return t"{pieces}"
-
-
-@dataclass(frozen=True)
-class MergedRecord:
-    started_at: datetime | None
-    ended_at: datetime | None
-
-
-def prints_merged(
-    actor: Actor,
-    subject: PrintSubject,
-    records: tuple[MergedRecord, MergedRecord],
-    *,
-    merged_at: datetime,
-    taken_over: Answers | None,
-    not_kept: str | None,
-    reservations: Reservations,
-) -> Words:
-    """``taken_over``: what counts now, when the print that stays said something else before.
-
-    ``not_kept``: the result that only one of the two had, and that doesn't count any more.
-    """
-    first, second = (_times(record, merged_at) for record in records)
-    what: Wording
-
-    if subject.model is not None:
-        # "two prints of Cable comb", or "two prints of plate 05 of NAS enclosure".
-        what = t"two prints of {subject.piece}"
-    elif subject.print.name:
-        what = t"two prints of {subject.print}"
-    else:
-        what = "two prints"
-
-    return Words(
-        sentence=t"Merged {what}",
-        detail=joined(
-            [
-                f"{first[:1].upper()}{first[1:]} and {second}.",
-                *(outcome_line(taken_over) if taken_over else []),
-                f"Not kept: {not_kept}." if not_kept else None,
-                *reservations.lines,
-            ]
-        ),
-        in_print=f"{who(actor)} merged two prints",
-        in_model=t"{who(actor)} merged two prints{subject.print_in_model}",
-    )
-
-
-def _times(record: MergedRecord, merged_at: datetime) -> str:
-    start = "unknown" if record.started_at is None else clock(record.started_at, merged_at)
-    end = "unknown" if record.ended_at is None else clock(record.ended_at, merged_at)
-
-    return f"{start} to {end}"
 
 
 # --- Watching the printer -------------------------------------------------------------------------

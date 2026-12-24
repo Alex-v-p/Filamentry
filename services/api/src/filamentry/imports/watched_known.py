@@ -82,7 +82,12 @@ def is_back(session: Session, row: WatchedFile, stored_file_id: UUID) -> bool:
     return True
 
 
-def displace(session: Session, row: WatchedFile, previous_sha256: str | None) -> None:
+def displace(
+    session: Session,
+    row: WatchedFile,
+    previous_sha256: str | None,
+    previous_stored_file_id: UUID | None,
+) -> None:
     """Takes the file off this place, which holds another file's bytes now."""
     gone = WatchedFile(
         path=row.path,
@@ -91,6 +96,7 @@ def displace(session: Session, row: WatchedFile, previous_sha256: str | None) ->
         unchanged_since=row.unchanged_since,
         state=FileState.IMPORTED,
         sha256=previous_sha256,
+        stored_file_id=previous_stored_file_id,
         model_id=row.model_id,
         model_file_id=row.model_file_id,
         group_key=row.group_key,
@@ -130,7 +136,13 @@ def displace(session: Session, row: WatchedFile, previous_sha256: str | None) ->
 
 
 def copies_to_follow(factory: sessionmaker[Session], copied_to: Collection[str]) -> list[str]:
-    """The copies where a gone file may have turned up: new ones, and those of swapped names."""
+    """The places where a gone file may have turned up: new ones, and those of swapped names.
+
+    One with a library file holds another version of it. A gone file with those bytes can have been
+    renamed over it, but only in this check: later it is a copy that was already there.
+    """
+    is_swapped_copy = WatchedFile.replaced_library_file & WatchedFile.model_file_id.is_(None)
+
     with unit_of_work(factory) as session:
         return list(
             session.scalars(
@@ -138,7 +150,7 @@ def copies_to_follow(factory: sessionmaker[Session], copied_to: Collection[str])
                 .where(
                     WatchedFile.state == FileState.DUPLICATE,
                     ~WatchedFile.is_gone,
-                    WatchedFile.path.in_(copied_to) | WatchedFile.replaced_library_file,
+                    WatchedFile.path.in_(copied_to) | is_swapped_copy,
                 )
                 .order_by(WatchedFile.path)
             )

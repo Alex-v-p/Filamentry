@@ -1,19 +1,28 @@
-"""What the library learns about a print. Only confirmed or imported prints are reported."""
+"""What the library learns about a print: only one whose result the owner knows, or old history."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from filamentry.activity.contracts import Actor
+from filamentry.core.clock import local_timezone, utc_now
 from filamentry.core.signals import Provenance
 from filamentry.imports.contracts import PlateRequirement
 from filamentry.library import service as library
-from filamentry.library.contracts import PrintFact, PrintOutcome, UnknownContentsPrint
+from filamentry.library.contracts import (
+    FitNote,
+    FitResult,
+    PrintFact,
+    PrintOutcome,
+    UnknownContentsPrint,
+)
 from filamentry.printer.contents import contents_of, known_plate, used_channels
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
 from filamentry.printer.models import Attempt, AttemptContentRow, Printer
+from filamentry.printer.results import counts_for_library, outcome_of
 
 _OUTCOMES = {
     AttemptState.SUCCEEDED: PrintOutcome.SUCCESS,
@@ -144,7 +153,7 @@ def report(session: Session, attempt: Attempt) -> None:
     """Tells the library what is now known, replacing everything said about this attempt."""
     attempt.reported_to_library = True
     session.flush()
-    outcome = _OUTCOMES.get(AttemptState(attempt.state))
+    outcome = _OUTCOMES.get(outcome_of(attempt))
 
     if outcome is None:
         library.record_prints(session, attempt.id, [])
@@ -186,7 +195,97 @@ def report_again(session: Session, attempt: Attempt) -> None:
         report(session, attempt)
 
 
-def take_back(session: Session, attempt: Attempt) -> None:
+def sync(
+    session: Session,
+    actor: Actor,
+    attempt: Attempt,
+    fits_given: Mapping[UUID, str] | None = None,
+) -> None:
+    """Reports the print when its result counts, and takes back everything about it when not.
+
+    ``fits_given``: the verdicts that it had given, when they are gone from its pieces by now.
+    """
+    if counts_for_library(attempt):
+        report(session, attempt)
+    else:
+        take_back(session, actor, attempt, fits_given)
+
+
+def take_back(
+    session: Session,
+    actor: Actor,
+    attempt: Attempt,
+    fits_given: Mapping[UUID, str] | None = None,
+) -> None:
+    """The print stops counting: its prints, its pieces and the fits it gave."""
     if attempt.reported_to_library:
         attempt.reported_to_library = False
         library.record_prints(session, attempt.id, [])
+
+    take_back_fits(session, actor, attempt, fits_given)
+
+
+def fits_given_by(session: Session, attempt: Attempt) -> dict[UUID, str]:
+    return {
+        row.revision_id: row.fit
+        for row in contents_of(session, attempt.id)
+        if row.fit is not None and row.fit_before is not None
+    }
+
+
+def take_back_fits(
+    session: Session,
+    actor: Actor,
+    attempt: Attempt,
+    fits_given: Mapping[UUID, str] | None = None,
+) -> None:
+    """Gives each revision the fit it had before this print said something about it.
+
+    Not when the owner said something else since: then this print's verdict isn't the one that
+    counts any more.
+    """
+    rows = [row for row in contents_of(session, attempt.id) if row.fit_before is not None]
+    refs = library.revision_refs(session, [row.revision_id for row in rows]) if rows else {}
+    given = fits_given_by(session, attempt) if fits_given is None else fits_given
+    today = utc_now().astimezone(local_timezone()).date()
+
+    for row in rows:
+        ref = refs.get(row.revision_id)
+
+        if ref is not None and row.fit_before is not None and ref.fit == given.get(row.revision_id):
+            library.record_fit(
+                session,
+                actor,
+                FitNote(
+                    row.revision_id,
+                    FitResult(row.fit_before),
+                    note=None,
+                    noted_on=today,
+                    attempt_id=attempt.id,
+                ),
+                record_event=False,
+            )
+
+        row.fit_before = None
+
+
+def give_fits_again(session: Session, actor: Actor, attempt: Attempt) -> None:
+    """After an undo: the verdicts that this print had given count again."""
+    today = utc_now().astimezone(local_timezone()).date()
+
+    for row in contents_of(session, attempt.id):
+        if row.fit is None or row.fit_before is None:
+            continue
+
+        library.record_fit(
+            session,
+            actor,
+            FitNote(
+                row.revision_id,
+                FitResult(row.fit),
+                note=None,
+                noted_on=today,
+                attempt_id=attempt.id,
+            ),
+            record_event=False,
+        )

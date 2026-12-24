@@ -12,9 +12,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER, ActivityEntry, ActivityFilter
+from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.library import service as library
 from filamentry.library.contracts import NewModel, NewPart, NewRevision
+from filamentry.library.records import recorded_as_demo
 from tests.test_activity_sentences_support import written_out
 from tests.test_printer_fixes_support import ATTEMPTS, add_model
 from tests.test_printer_support import Others
@@ -51,6 +53,15 @@ def _plate_of(plates: Others, model: UUID, *contents: tuple[UUID, int], name: st
 @pytest.fixture
 def comb(session_factory: sessionmaker[Session], plates: Others) -> Comb:
     model, revision = add_model(session_factory, "Cable comb")
+
+    return Comb(model, revision, _plate_of(plates, model, (revision, 3), name="Plate 1"))
+
+
+@pytest.fixture
+def sample_comb(session_factory: sessionmaker[Session], plates: Others) -> Comb:
+    """A model that came with the demo data, which a recorded print can be of."""
+    with recorded_as_demo(utc_now()):
+        model, revision = add_model(session_factory, "Cable comb")
 
     return Comb(model, revision, _plate_of(plates, model, (revision, 3), name="Plate 1"))
 

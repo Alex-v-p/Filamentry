@@ -16,11 +16,18 @@ from filamentry.printer.history_text import Words
 
 def estimates_accepted(prints: Sequence[tuple[PrintSubject, Decimal]]) -> Words:
     """Of several prints in one step, each with the grams it used."""
+    if len(prints) == 1:
+        [(subject, grams)] = prints
+
+        return Words(
+            sentence=t"Accepted the estimate of {subject.outcome_of}",
+            detail=f"{used_of_spool(grams)}.",
+        )
+
     named = [t"{_piece(subject)} {amount(grams)}" for subject, grams in prints]
-    estimates = "estimate" if len(prints) == 1 else "estimates"
 
     return Words(
-        sentence=t"Accepted the {estimates} of {counted(len(prints), 'print')}",
+        sentence=t"Accepted the estimates of {counted(len(prints), 'print')}",
         detail=t"{named}.",
     )
 
@@ -28,7 +35,7 @@ def estimates_accepted(prints: Sequence[tuple[PrintSubject, Decimal]]) -> Words:
 def estimate_of_print(actor: Actor, outcome: Sequence[Wording], grams: Decimal) -> Words:
     """In the history of one of these prints."""
     return Words(
-        sentence=f"{who(actor)} saved the result",
+        sentence=f"{who(actor)} accepted the estimate",
         detail=joined([*outcome, f"{used_of_spool(grams)}."]),
     )
 
@@ -38,7 +45,7 @@ def estimate_of_model(
 ) -> Words:
     """In the history of a model with one of these prints."""
     return Words(
-        sentence=t"{who(actor)} saved the result{subject.outcome_in_model}",
+        sentence=t"{who(actor)} accepted the estimate{subject.outcome_in_model}",
         detail=joined([*outcome, f"{used_of_spool(grams)}."]),
     )
 

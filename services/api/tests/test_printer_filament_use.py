@@ -25,6 +25,7 @@ from filamentry.printer.attempts import NewAttempt
 from filamentry.printer.contracts import (
     AttemptState,
     ObservedChannel,
+    OwnerResult,
     PrinterObservation,
     PrinterStatus,
 )
@@ -415,7 +416,7 @@ def test_the_recorded_label_takes_its_grams_off_the_sample_spools(
             UsageLine(stock[name], channel, Decimal(grams), Provenance.MANUAL)
             for channel, (name, grams) in enumerate({"Black A": 9, "White": 3}.items(), start=1)
         )
-        form = completion.Confirmation(outcome=AttemptState.SUCCEEDED, lines=lines)
+        form = completion.Confirmation(result=OwnerResult.GOOD, lines=lines)
         completion.confirm(session, OWNER, label, form, "label")
         free = spools.free_filament(session, stock.values())
         assert [free[one].net_g for one in stock.values()] == [183, 581]

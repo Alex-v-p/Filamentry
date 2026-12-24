@@ -264,3 +264,10 @@ class FreeFilament:
     # A print since the last amount uses or used such an estimate (D2, criterion 74). A plate that
     # is only planned doesn't make it so; weighing the spool, or typing the grams, ends it.
     prints_miss_waste: bool = False
+    # Of the reservations that count: what their plates should use, and the extra held on top.
+    # Both None exactly when ``expected_left_g`` is.
+    estimated_use_g: Decimal | None = None
+    extra_held_g: Decimal | None = None
+    # "At most" only because a weighing is kept and not counted: nobody was sure if a print that
+    # still waits had started.
+    uncounted_weighing_is_reason: bool = False

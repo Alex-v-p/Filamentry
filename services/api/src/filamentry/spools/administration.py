@@ -11,6 +11,7 @@ from uuid import UUID
 
 from filamentry.core.signals import Provenance
 from filamentry.spools.contracts import ReservationState, SpoolStock
+from filamentry.spools.free_filament_types import FreeFilament
 from filamentry.spools.history_contracts import NotCountedReason
 
 DEFAULT_WEIGHT_OLD_AFTER_DAYS = 30
@@ -60,6 +61,8 @@ class NewReading:
     ``when`` goes with ``during_attempt_id``, the print it is about. ``place_at`` is only for a
     sample spool: the place in its history on the clock of the recording, while ``measured_at``
     stays the real time. ``corrects_amount``: "The number was wrong", with an optional ``note``.
+    ``saved_with_print``: the owner answered "Yes, use for this print", so the caller confirms that
+    print with it in the same transaction, and undoing one undoes both.
     """
 
     gross_g: Decimal | None = None
@@ -71,6 +74,7 @@ class NewReading:
     place_at: datetime | None = None
     corrects_amount: bool = False
     note: str | None = None
+    saved_with_print: bool = False
 
 
 @dataclass(frozen=True)
@@ -227,6 +231,9 @@ class TareCorrection:
     readings: tuple[RestatedReading, ...]
     previous_net_g: Decimal | None
     net_g: Decimal | None
+    after: FreeFilament
+    # The entry in the history, for Undo. None in a preview, and when nothing changed.
+    event_id: UUID | None = None
 
 
 # --- Ledger -------------------------------------------------------------------------------------

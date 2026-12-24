@@ -12,11 +12,16 @@ from fastapi import APIRouter, Query
 
 from filamentry.auth.dependencies import OwnerDep
 from filamentry.core.database import SessionDep
+from filamentry.core.errors import InvalidInputError
 from filamentry.core.idempotency import IdempotencyKey, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.core.text import StorableText
 from filamentry.filament import service
 from filamentry.filament.schemas_actions import (
+    AdjustedSpool,
+    AmountPreview,
+    DeletedSpool,
+    FilamentLeft,
     LabelsPrinted,
     SpoolsRequest,
     UndoRequest,
@@ -25,14 +30,17 @@ from filamentry.filament.schemas_actions import (
     UseAgainResult,
     UsedUpResult,
 )
+from filamentry.filament.schemas_amounts import EmptyWeight, EnteredGrams
 from filamentry.filament.schemas_list import FilamentList, ListView
 from filamentry.filament.schemas_slots import (
     ColourAnswerRequest,
     FilamentSlots,
+    LateSwapMove,
     LateSwapRequest,
     LateSwapResult,
     SlotChanged,
     SlotChangeRequest,
+    SlotColourKept,
     SlotPreview,
 )
 from filamentry.filament.schemas_spool import HistoryLineOut, NewSpoolStart, SpoolPage
@@ -43,13 +51,16 @@ from filamentry.filament.schemas_weighing import (
     WeighResult,
 )
 from filamentry.spools import service as spools
-from filamentry.spools.schemas import AdjustmentRequest, SpoolView
+from filamentry.spools.administration import EntryKind
+from filamentry.spools.schemas import AdjustmentRequest
 
 filament_router = APIRouter(prefix="/filament", tags=["filament"])
 # At the address of ``spools``, which can't know the clock of the recorded demo.
 spools_router = APIRouter(prefix="/spools", tags=["spools"])
 
 Text = Annotated[StorableText | None, Query(max_length=60)]
+WeightQuery = Annotated[EnteredGrams, Query()]
+EmptyWeightQuery = Annotated[EmptyWeight, Query()]
 
 
 # --- The page -------------------------------------------------------------------------------------
@@ -67,6 +78,12 @@ def get_new_spool(
 ) -> NewSpoolStart:
     """What the form for a new spool starts with."""
     return service.new_spool_start(session, colour=colour, material=material, brand=brand)
+
+
+@filament_router.get("/new-spool/filament-left")
+def preview_filament_left(gross_g: WeightQuery, tare_g: EmptyWeightQuery) -> FilamentLeft:
+    """What the two weights of a spool that is being added give."""
+    return service.filament_left(gross_g, tare_g)
 
 
 @filament_router.post("/used-up")
@@ -149,24 +166,40 @@ def move_late_swap(
     )
 
 
+@filament_router.get("/slots/late-swap/preview")
+def preview_late_swap(
+    session: SessionDep,
+    to_spool_id: UUID,
+    attempt_id: Annotated[list[UUID], Query(min_length=1, max_length=100)],
+    settlement_number: Annotated[list[int], Query(min_length=1, max_length=100)],
+    from_spool_id: Annotated[list[UUID], Query(min_length=1, max_length=100)],
+) -> LateSwapResult:
+    """Both spools before and after the move. The three lists name one print at each place."""
+    if not len(attempt_id) == len(settlement_number) == len(from_spool_id):
+        raise InvalidInputError("Name each print with its number and its spool.")
+
+    moves = [
+        LateSwapMove(attempt_id=print_id, settlement_number=number, from_spool_id=spool_id)
+        for print_id, number, spool_id in zip(
+            attempt_id, settlement_number, from_spool_id, strict=True
+        )
+    ]
+
+    return service.preview_late_swap(session, LateSwapRequest(to_spool_id=to_spool_id, moves=moves))
+
+
 @filament_router.put("/slots/colour-answer")
 def answer_slot_colour(
     session: SessionDep, actor: OwnerDep, key: IdempotencyKey, request: ColourAnswerRequest
-) -> FilamentSlots:
+) -> SlotColourKept:
     """The spool is right, although the printer reports another colour there."""
-
-    def keep() -> FilamentSlots:
-        service.keep_spool_in_slot(session, actor, request)
-
-        return service.filament_slots(session)
-
     return run_once(
         session,
         scope="filament.slot_colour",
         key=key,
         request=request,
-        result_type=FilamentSlots,
-        operation=keep,
+        result_type=SlotColourKept,
+        operation=lambda: service.answer_slot_colour(session, actor, request),
     )
 
 
@@ -243,6 +276,31 @@ def use_spool_again(
     )
 
 
+@filament_router.get("/spools/{spool_id}/adjustments/preview")
+def preview_adjustment(
+    session: SessionDep, spool_id: UUID, kind: EntryKind, grams: WeightQuery
+) -> AmountPreview:
+    """What adding or throwing away would leave."""
+    request = AdjustmentRequest(kind=kind, grams=grams)
+
+    return service.preview_adjustment(session, spool_id, request)
+
+
+@filament_router.delete("/spools/{spool_id}")
+def delete_spool(
+    session: SessionDep, actor: OwnerDep, key: IdempotencyKey, spool_id: UUID
+) -> DeletedSpool:
+    """For good: only a used up spool that no print used (``SpoolPage.can_be_deleted``)."""
+    return run_once(
+        session,
+        scope=f"filament.delete_spool:{spool_id}",
+        key=key,
+        request={"spool_id": str(spool_id)},
+        result_type=DeletedSpool,
+        operation=lambda: service.delete_spool(session, actor, spool_id),
+    )
+
+
 @spools_router.post("/{spool_id}/adjustments", status_code=201)
 def adjust_spool(
     session: SessionDep,
@@ -250,14 +308,14 @@ def adjust_spool(
     key: IdempotencyKey,
     spool_id: UUID,
     request: AdjustmentRequest,
-) -> SpoolView:
+) -> AdjustedSpool:
     """Filament added or thrown away, with an optional note."""
     return run_once(
         session,
         scope=f"spools.adjust:{spool_id}",
         key=key,
         request=request,
-        result_type=SpoolView,
+        result_type=AdjustedSpool,
         operation=lambda: service.adjust_spool(session, actor, spool_id, request),
     )
 

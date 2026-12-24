@@ -1,11 +1,23 @@
 /**
- * "Adding models, 40 of 212": a folder import runs. New models don't move what someone looks at;
- * "Show them" puts them on top, also after the import ended (board G65.8).
+ * New models don't move what someone looks at: "Show them" puts them on top (board G65.8), whether
+ * a folder import added them or another device did. While an import runs on the whole library,
+ * "Adding models, 40 of 212" stands above it.
  */
-import { Component, computed, inject, signal } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { Polling } from '../../../core/data/poller';
+import { focusPageTitle } from '../../../core/shell/page-title-focus';
 import { Button } from '../../../shared/ui/button/button';
 import { Toasts } from '../../../shared/ui/toast';
 import { LibraryStore } from '../data/library-store';
@@ -17,14 +29,14 @@ const REFRESH_MS = 30_000;
   imports: [Button],
   host: { class: 'block empty:hidden' },
   template: `
-    @if (progress() || hasWaiting()) {
+    @if (runningImport() || newModels() > 0) {
       <div class="panel row g12 wrap mb-5 px-4 py-3" role="status">
-        @if (progress()) {
+        @if (runningImport()) {
           <span class="spin" aria-hidden="true"></span>
         }
 
         <span class="grow">
-          @if (progress(); as running) {
+          @if (runningImport(); as running) {
             <span class="b block">Adding models, {{ running.done }} of {{ running.total }}</span>
           }
 
@@ -43,11 +55,20 @@ const REFRESH_MS = 30_000;
   `,
 })
 export class ImportProgress {
+  /** All models without words or filters: the only list that the contents list also counts. */
+  readonly isWholeLibrary = input.required<boolean>();
+
   private readonly api = inject(ApiClient);
 
   private readonly store = inject(LibraryStore);
 
   private readonly toasts = inject(Toasts);
+
+  private readonly document = inject(DOCUMENT);
+
+  private readonly injector = inject(Injector);
+
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   private readonly poller = inject(Polling).watch('import-progress', {
     load: () => this.api.get('/api/v1/imports/progress'),
@@ -56,30 +77,37 @@ export class ImportProgress {
     onData: (progress) => this.follow(!!progress),
   });
 
-  protected readonly progress = computed(() => this.poller.data() ?? null);
+  protected readonly runningImport = computed(() =>
+    this.isWholeLibrary() ? (this.poller.data() ?? null) : null,
+  );
 
   protected readonly isShowing = signal(false);
 
   protected readonly newModels = computed(() => {
-    const all = this.store.contents()?.counts.all_models;
-    const listed = this.store.list.data()?.total;
+    const list = this.store.list.data();
 
-    if (this.store.isOffline() || all === undefined || listed === undefined) {
+    if (this.store.isOffline() || !list) {
       return 0;
     }
 
-    return Math.max(0, all - listed);
-  });
+    // An import reloads the contents list, not the list, so its models show in that count first.
+    const all = this.store.contents()?.counts.all_models;
 
-  protected readonly hasWaiting = computed(
-    () => this.store.imports() !== 'none' && this.newModels() > 0,
-  );
+    if (this.isWholeLibrary() && this.store.imports() !== 'none' && all !== undefined) {
+      return Math.max(list.waiting, all - list.total);
+    }
+
+    return list.waiting;
+  });
 
   protected show(): void {
     this.isShowing.set(true);
 
     this.store.showNewest(this.newModels()).subscribe({
-      next: () => this.isShowing.set(false),
+      next: (firstOnTop) => {
+        this.isShowing.set(false);
+        this.focusAfterShowing(firstOnTop);
+      },
       error: () => {
         this.isShowing.set(false);
         this.toasts.error('The new models didn’t load.', {
@@ -87,6 +115,31 @@ export class ImportProgress {
         });
       },
     });
+  }
+
+  /** The pressed button goes: the first model put on top takes the focus, else the title. */
+  private focusAfterShowing(modelId: string | null): void {
+    afterNextRender(
+      () => {
+        const focused = this.document.activeElement;
+
+        // Not when the owner moved on to something else meanwhile.
+        if (focused !== this.document.body && !this.element.contains(focused)) {
+          return;
+        }
+
+        const link = modelId
+          ? this.document.querySelector<HTMLElement>(`[data-model-link="${modelId}"]`)
+          : null;
+
+        if (link) {
+          link.focus({ preventScroll: true });
+        } else {
+          focusPageTitle(this.document, { preventScroll: true });
+        }
+      },
+      { injector: this.injector },
+    );
   }
 
   private follow(isRunning: boolean): void {

@@ -2,7 +2,6 @@
 
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
-from datetime import datetime
 from decimal import ROUND_FLOOR, Decimal
 from functools import cached_property
 from uuid import UUID
@@ -10,8 +9,9 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from filamentry.core.colours import colour_name
+from filamentry.filament.obstacles import obstacle_out
 from filamentry.filament.reading import FilamentNow
-from filamentry.filament.schemas_amounts import AmountOut, SpoolRefOut
+from filamentry.filament.schemas_amounts import SpoolRefOut
 from filamentry.filament.schemas_list import (
     Choice,
     FilamentList,
@@ -23,16 +23,17 @@ from filamentry.filament.schemas_list import (
     SpoolSort,
     UsedUpRow,
 )
+from filamentry.filament.schemas_spool import ObstacleOut
 from filamentry.filament.why_not_free import prints_in_the_way, why_not_free
-from filamentry.printer import service as printer
-from filamentry.spools.administration import SpoolDetails
+from filamentry.spools import service as spools
+from filamentry.spools.administration import CannotBeUsedUp, SpoolDetails
 from filamentry.spools.free_filament_types import (
     AmountCertainty,
     FreeFilament,
     HeldAs,
     Hold,
-    HoldPhase,
 )
+from filamentry.spools.schemas import AmountOut
 
 MOST_ROWS = 500
 
@@ -170,12 +171,16 @@ class _Listing:
         reasons = {one.stock.spool_id: why_not_free(self._free(one)) for one in counted}
         usable = [one for one in counted if reasons[one.stock.spool_id] is None]
         grams = {one.stock.spool_id: _countable(self._free(one)) for one in usable}
+        # A short spool is known, and counts as 0.
+        is_known = any(
+            self._free(one).free_g is not None or self._free(one).short_g for one in usable
+        )
 
         return ListTotal(
             material=counted[0].stock.material,
             colour_name=_colour(counted[0]) or "",
-            free_g=sum(grams.values(), Decimal(0)),
-            most_on_one_g=max(grams.values(), default=Decimal(0)),
+            free_g=sum(grams.values(), Decimal(0)) if is_known else None,
+            most_on_one_g=max(grams.values()) if is_known else None,
             is_about=any(
                 self._free(one).certainty in _IS_ABOUT
                 for one in usable
@@ -189,6 +194,17 @@ class _Listing:
         )
 
     # --- Rows ---
+
+    @cached_property
+    def _obstacles(self) -> dict[UUID, CannotBeUsedUp]:
+        in_use = [one.stock.spool_id for one in self._now.in_use]
+
+        return {one.spool_id: one for one in spools.used_up_obstacles(self._session, in_use)}
+
+    def _obstacle(self, spool_id: UUID) -> ObstacleOut | None:
+        obstacle = self._obstacles.get(spool_id)
+
+        return None if obstacle is None else obstacle_out(obstacle, self._now.free[spool_id])
 
     def _order(self, one: SpoolDetails) -> tuple[object, ...]:
         """Spools of the same place in the order stand by name."""
@@ -221,34 +237,13 @@ class _Listing:
             brand=one.stock.brand,
             amount=AmountOut.of(free),
             reserved_plates=reserved_plates(free),
+            cannot_be_used_up=self._obstacle(spool_id),
             last_weighing=self._now.last_weighing(spool_id),
             needs_weighing=needs_weighing(free),
             why_not_free=why_not_free(free),
-            is_before_running_print=self._is_before_running_print(one),
+            is_before_running_print=self._now.is_before_running_print(spool_id),
             slot=self._now.place_of(spool_id),
         )
-
-    def _is_before_running_print(self, one: SpoolDetails) -> bool:
-        measured_at = one.stock.measured_at
-
-        return measured_at is not None and any(
-            started_at is not None and measured_at < started_at
-            for hold in self._free(one).holds
-            if hold.phase is HoldPhase.RUNNING and hold.is_certain and hold.print_id is not None
-            for started_at in [self._started.get(hold.print_id)]
-        )
-
-    @cached_property
-    def _started(self) -> dict[UUID, datetime | None]:
-        running = {
-            hold.print_id
-            for free in self._now.free.values()
-            for hold in free.holds
-            if hold.phase is HoldPhase.RUNNING and hold.print_id is not None
-        }
-        answers = printer.print_answers(self._session, running)
-
-        return {print_id: one.started_at for print_id, one in answers.items()}
 
 
 def _used_up_row(one: SpoolDetails, free: FreeFilament) -> UsedUpRow:

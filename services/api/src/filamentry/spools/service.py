@@ -23,6 +23,7 @@ from filamentry.spools.free_filament_types import (
     UsedStretch,
 )
 from filamentry.spools.history import usage as usage_value
+from filamentry.spools.inputs import less_empty_spool
 from filamentry.spools.ledger import adjust_spool, explain_balance, spool_ledger
 from filamentry.spools.preferences import get_preferences, update_preferences
 from filamentry.spools.previews import free_filament
@@ -44,6 +45,7 @@ from filamentry.spools.tares import correct_tare, preview_tare_correction
 from filamentry.spools.undoing import preview_undo, undo
 from filamentry.spools.usage_report import attempt_costs, attempt_usage, last_print_cost
 from filamentry.spools.used_up import (
+    can_be_deleted,
     delete_spool,
     mark_labels_printed,
     restore_spool,
@@ -68,6 +70,7 @@ __all__ = [
     "attempt_costs",
     "attempt_usage",
     "await_settlement",
+    "can_be_deleted",
     "clear_slot",
     "correct_tare",
     "delete_spool",
@@ -80,6 +83,7 @@ __all__ = [
     "get_spool",
     "keep_slot_spool",
     "last_print_cost",
+    "less_empty_spool",
     "link_run",
     "list_stock",
     "lock_for_settlements",

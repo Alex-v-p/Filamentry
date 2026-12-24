@@ -1,0 +1,47 @@
+/** What the toast says after a weighing was stored. */
+import type { WeighResult } from '../data/filament-types';
+import { onSpoolText, roundedGrams } from '../text/amount-text';
+
+export interface SavedMessage {
+  text: string;
+
+  /** The empty weight was left open, so the toast offers "Enter it" instead of "Undo". */
+  asksEmptyWeight: boolean;
+}
+
+export function savedMessage(result: WeighResult, typedGrams: string): SavedMessage {
+  const name = result.spool.label;
+  const left = onSpoolText(result.after);
+  const message = (text: string): SavedMessage => ({ text, asksEmptyWeight: false });
+  const alreadyConfirmed = result.saved_with && result.saved_with.used_g === null;
+
+  if (result.not_counted === 'empty_weight_unknown') {
+    return {
+      text: `${name}: ${typedGrams} g saved. Enter the empty weight to see what is left`,
+      asksEmptyWeight: true,
+    };
+  }
+
+  if (result.not_counted === 'order_unknown') {
+    const amount = left.replace(/^At most/, 'at most');
+
+    return message(`${name}: ${amount}. This weighing isn’t counted`);
+  }
+
+  if (alreadyConfirmed) {
+    const print = result.saved_with!.name ?? 'The print';
+
+    return message(`${print} was already confirmed. ${name}: ${left} left`);
+  }
+
+  const short = result.after.short_g;
+
+  if (short !== null && Number(short) > 0) {
+    const grams = roundedGrams(short, 'short').replace(/ short$/, '');
+    const atLeast = result.after.short_is_at_least ? 'at least ' : '';
+
+    return message(`${name}: ${left} left, ${atLeast}${grams} short for your plan`);
+  }
+
+  return message(`${name}: ${left} left`);
+}

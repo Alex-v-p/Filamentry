@@ -57,6 +57,14 @@ class Printer(IdMixin, TimestampMixin, Base):
     camera_failures: Mapped[int] = mapped_column(default=0)
     camera_retry_after: Mapped[datetime | None]
     diagnostics: Mapped[list[str]] = mapped_column(default=list)
+    # Why the last look failed, as a code. None: it didn't.
+    last_problem: Mapped[str | None]
+    camera_last_problem: Mapped[str | None]
+    # The last time the camera answered at all, also with a picture that couldn't be read.
+    camera_last_contact_at: Mapped[datetime | None]
+    unreadable_frames: Mapped[int] = mapped_column(default=0)
+    # When a page last asked for a picture. Without a viewer the app fetches fewer of them.
+    picture_wanted_at: Mapped[datetime | None]
 
     # Latest value per signal: {name: {value, observed_at, reported}}
     signals: Mapped[dict[str, Any]] = mapped_column(default=dict)
@@ -113,6 +121,29 @@ class Observation(IdMixin, CreatedMixin, Base):
     nozzle_c: Mapped[float | None]
     bed_c: Mapped[float | None]
     job_external_id: Mapped[str | None]
+
+
+class Stretch(IdMixin, CreatedMixin, Base):
+    """A time in which something was different: no status, no picture, paused, not watched.
+
+    One row per gap, written when it begins and extended while it lasts, so a restart or a second
+    look adds none. Never pruned with the observations.
+    """
+
+    __tablename__ = "printer_stretches"
+    __table_args__ = (
+        UniqueConstraint("printer_id", "kind", "began_at"),
+        Index("ix_printer_stretches_attempt_id_began_at", "attempt_id", "began_at"),
+    )
+
+    printer_id: Mapped[UUID] = mapped_column(ForeignKey("printer_printers.id"))
+    attempt_id: Mapped[UUID | None] = mapped_column(ForeignKey("printer_attempts.id"))
+    kind: Mapped[str]
+    began_at: Mapped[datetime]
+    # None: it still goes on.
+    ended_at: Mapped[datetime | None]
+    # What was read before and after it, for a sudden change or an error code.
+    values: Mapped[dict[str, Any]] = mapped_column(default=dict)
 
 
 class Frame(IdMixin, Base):
@@ -189,7 +220,12 @@ class Attempt(IdMixin, TimestampMixin, VersionMixin, Base):
     origin: Mapped[str]
     state: Mapped[str]
     label: Mapped[str | None]
+    # Whether it is a demo print. Decided once, when the record is made (``print_kind``), and it
+    # stays that, whatever the source or the model of the print is later.
     simulated: Mapped[bool] = mapped_column(default=False)
+    # Logged while the recorded demo was the source: the moment on the clock of the recording, which
+    # places it in the plan. ``created_at`` is the real time.
+    logged_on_recording_at: Mapped[datetime | None]
 
     # Cross-module references, checked through the owning module.
     plate_id: Mapped[UUID | None]
@@ -198,11 +234,15 @@ class Attempt(IdMixin, TimestampMixin, VersionMixin, Base):
     photo_media_type: Mapped[str | None]
 
     # When it ran. An end that nobody saw lies between last seen printing (ended_after) and the
-    # first report after it (ended_by). Both are the same moment when the end was seen.
+    # first report after it (ended_by). Both are the same moment when the end was seen. Logged
+    # without an end, it only has the moment of logging as ``ended_by``.
     started_at: Mapped[datetime | None]
     ended_after: Mapped[datetime | None]
     ended_by: Mapped[datetime | None]
     elapsed_s: Mapped[int | None]
+    # How the start is known, and the last moment before it when it is a range.
+    start_is: Mapped[str | None]
+    started_after: Mapped[datetime | None]
     joined_late: Mapped[bool] = mapped_column(default=False)
     possible_duplicate: Mapped[bool] = mapped_column(default=False)
     closed_by_owner: Mapped[bool] = mapped_column(default=False)
@@ -210,8 +250,29 @@ class Attempt(IdMixin, TimestampMixin, VersionMixin, Base):
     merged_into_id: Mapped[UUID | None] = mapped_column(ForeignKey("printer_attempts.id"))
     # False: ``AttemptContentRow`` lists only what is known to have been on the plate, if anything.
     contents_known: Mapped[bool] = mapped_column(default=False)
+    # The last live picture of this print, kept as long as the print.
+    kept_picture_name: Mapped[str | None]
+    kept_picture_media_type: Mapped[str | None]
+    kept_picture_at: Mapped[datetime | None]
 
-    # Confirmed by the owner
+    # Only a print logged by hand: hidden, never erased. ``removed_from_run_id`` is the planned
+    # print it had, for putting it back.
+    removed_at: Mapped[datetime | None]
+    removed_from_run_id: Mapped[UUID | None]
+    # "Later" folds the form on every device.
+    form_folded_at: Mapped[datetime | None]
+
+    # Confirmed by the owner. ``state`` stays what the printer said; for a print logged by hand it
+    # follows this. ``results.outcome_of`` says which of the two counts.
+    owner_result: Mapped[str | None]
+    confirmed_at: Mapped[datetime | None]
+    # A result that was saved but isn't counted: a ``waiting.WaitingForm``, and why it waits. It
+    # booked nothing, and nothing of it is in the fields below.
+    waiting_result: Mapped[dict[str, Any] | None]
+    waiting_because: Mapped[str | None]
+    # The slicer's figures when the print started: ``start_estimates.StartEstimate`` per colour.
+    # Written once, so a later estimate never replaces them. None: not linked to a plate.
+    start_estimates: Mapped[list[Any] | None] = mapped_column(JSONB(none_as_null=True))
     notes: Mapped[str | None] = mapped_column(Text)
     usage_confirmed: Mapped[bool] = mapped_column(default=False)
     settlement_complete: Mapped[bool] = mapped_column(default=False)
@@ -236,6 +297,75 @@ class AttemptContentRow(Base):
     good: Mapped[int | None]
     failed: Mapped[int | None]
     fit: Mapped[str | None]
+    # The fit of the revision before this print's verdict, for taking that back.
+    fit_before: Mapped[str | None]
+
+
+class AttemptSlot(Base):
+    """A slot that the printer reported in use during a print."""
+
+    __tablename__ = "printer_attempt_slots"
+
+    attempt_id: Mapped[UUID] = mapped_column(
+        ForeignKey("printer_attempts.id", ondelete="CASCADE"), primary_key=True
+    )
+    channel: Mapped[int] = mapped_column(primary_key=True)
+    first_seen_at: Mapped[datetime]
+    last_seen_at: Mapped[datetime]
+
+
+class AttemptJob(CreatedMixin, Base):
+    """An earlier job of a print that the printer reported twice and the owner merged.
+
+    ``Attempt.observed_job_id`` is the newest one.
+    """
+
+    __tablename__ = "printer_attempt_jobs"
+
+    attempt_id: Mapped[UUID] = mapped_column(
+        ForeignKey("printer_attempts.id", ondelete="CASCADE"), primary_key=True
+    )
+    job_id: Mapped[UUID] = mapped_column(ForeignKey("printer_jobs.id"), primary_key=True)
+
+
+class PrintPair(CreatedMixin, Base):
+    """The owner said that these two are different prints, so the question is never asked again."""
+
+    __tablename__ = "printer_print_pairs"
+
+    # In ID order, so a pair has one row whichever of the two was open.
+    first_id: Mapped[UUID] = mapped_column(
+        ForeignKey("printer_attempts.id", ondelete="CASCADE"), primary_key=True
+    )
+    second_id: Mapped[UUID] = mapped_column(
+        ForeignKey("printer_attempts.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class UndoStep(IdMixin, CreatedMixin, Base):
+    """What one act of the owner changed about prints, so that all of it can be taken back.
+
+    ``before`` holds a ``undo_steps.Snapshot`` per print. ``after`` has what the act left behind:
+    when a print is different by now, nothing is taken back.
+    """
+
+    __tablename__ = "printer_undo_steps"
+
+    kind: Mapped[str]
+    # Its entry in the history.
+    event_id: Mapped[UUID | None] = mapped_column(index=True)
+    before: Mapped[list[Any]] = mapped_column(JSONB, default=list)
+    after: Mapped[dict[str, Any]]
+    undone_at: Mapped[datetime | None]
+
+
+class LoosePhoto(IdMixin, CreatedMixin, Base):
+    """A photo that was uploaded in a form that isn't saved yet."""
+
+    __tablename__ = "printer_loose_photos"
+
+    file_id: Mapped[UUID]
+    media_type: Mapped[str]
 
 
 class Match(IdMixin, CreatedMixin, Base):

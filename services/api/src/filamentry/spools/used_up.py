@@ -299,11 +299,9 @@ def delete_spool(session: Session, actor: Actor, spool_id: UUID) -> None:
     if spool.retired_at is None:
         raise ConflictError("Mark it as used up first.", code="spool_in_use")
 
-    used = select(SettlementLine.id).where(SettlementLine.spool_id == spool_id).limit(1)
     book = load_book(session, spool_id)
 
-    # Also usage that was corrected or taken back: the history of that print names the spool.
-    if session.scalar(used) is not None or any(one.is_certain for one in book.facts.prints):
+    if _was_used(session, book):
         raise ConflictError(
             f"A print used {spool.label}, so it stays in the history.", code="spool_was_used"
         )
@@ -330,6 +328,20 @@ def delete_spool(session: Session, actor: Actor, spool_id: UUID) -> None:
 
     session.delete(spool)
     session.flush()
+
+
+def can_be_deleted(session: Session, spool_id: UUID) -> bool:
+    """A used up spool that no print ever used."""
+    book = load_book(session, spool_id)
+
+    return book.spool.retired_at is not None and not _was_used(session, book)
+
+
+def _was_used(session: Session, book: SpoolBook) -> bool:
+    """Also usage that was corrected or taken back: the history of that print names the spool."""
+    used = select(SettlementLine.id).where(SettlementLine.spool_id == book.spool.id).limit(1)
+
+    return session.scalar(used) is not None or any(one.is_certain for one in book.facts.prints)
 
 
 def _values_of(session: Session, spool_id: UUID) -> list[str]:

@@ -40,7 +40,11 @@ def missing_files(
 
 
 def new_places(session: Session, missing: Sequence[WatchedFile]) -> dict[UUID, list[WatchedFile]]:
-    """Per missing file every place with the same bytes that no other file of the library uses."""
+    """Per missing file every place with the same bytes that no other file of the library needs.
+
+    A place that is listed as a copy can have a library file of its own, and hold another version of
+    it. That file isn't missing when the place gets this one: the library keeps it.
+    """
     library_copies = _library_copies(session, missing)
     places = session.scalars(
         select(WatchedFile)
@@ -51,8 +55,6 @@ def new_places(session: Session, missing: Sequence[WatchedFile]) -> dict[UUID, l
             ),
             WatchedFile.state.in_([FileState.DUPLICATE, FileState.FORGOTTEN]),
             ~WatchedFile.is_gone,
-            # Not the place of another file of the library, except one that nobody looks for.
-            or_(WatchedFile.model_file_id.is_(None), WatchedFile.state == FileState.FORGOTTEN),
         )
         .order_by(WatchedFile.path)
     ).all()
@@ -72,19 +74,19 @@ def new_places(session: Session, missing: Sequence[WatchedFile]) -> dict[UUID, l
 
 
 def _library_copies(session: Session, missing: Sequence[WatchedFile]) -> dict[UUID, set[UUID]]:
-    """What the library has of each file that was written over.
+    """What the library has of each file.
 
-    That can differ from its last bytes: those may be a newer save whose import still waits.
+    That can differ from its last bytes: those may be a newer save whose import still waits, or an
+    earlier version that was put back.
     """
-    written_over = {file.model_file_id: file.id for file in missing if file.is_displaced}
+    missing_ids = {file.model_file_id: file.id for file in missing if file.model_file_id}
     copies: dict[UUID, set[UUID]] = {file.id: set() for file in missing}
 
-    for model_file_id, stored_file_id in session.execute(
-        select(ImportRecord.model_file_id, ImportRecord.stored_file_id).where(
-            ImportRecord.model_file_id.in_(written_over)
-        )
+    for record in session.scalars(
+        select(ImportRecord).where(ImportRecord.model_file_id.in_(missing_ids))
     ):
-        copies[written_over[model_file_id]].add(stored_file_id)
+        if record.model_file_id is not None:
+            copies[missing_ids[record.model_file_id]].add(record.stored_file_id)
 
     return copies
 

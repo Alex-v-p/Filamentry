@@ -1,0 +1,433 @@
+import { provideHttpClient } from '@angular/common/http';
+import {
+  HttpTestingController,
+  TestRequest,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
+import { ApplicationRef } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+
+import { fakeSaving, forgetKeptSaves } from '../../../core/saves/save-testing';
+import { FakeSurfaces } from '../../../shared/ui/forms/fake-surfaces';
+import { FORM_SURFACES } from '../../../shared/ui/forms';
+import { Surfaces } from '../../../shared/ui/surface';
+import type { FilamentSlots, SlotAddress, SlotOut } from '../data/filament-types';
+import type { SpoolRow } from '../picker/spool-options';
+import { amount, weighing } from '../text/test-amounts';
+import { spoolRef } from '../weigh/weigh-testing';
+import { openSlotDrawer } from './slot-drawer';
+import type { ConfirmedPrint, SlotChanged, SlotPreview } from './slot-types';
+
+const SLOTS_URL = '/api/v1/filament/slots';
+const NOW = '2026-01-15T17:16:00Z';
+
+const blackA = spoolRef({ id: 'spool-a', label: 'Black A', code: 'B-01' });
+const blackC = spoolRef({ id: 'spool-c', label: 'Black C', code: 'B-03' });
+const blackD = spoolRef({ id: 'spool-d', label: 'Black D', code: 'B-04' });
+
+function row(spool = blackA): SpoolRow {
+  return {
+    spool,
+    brand: null,
+    amount: amount(),
+    reserved_plates: 0,
+    cannot_be_used_up: null,
+    last_weighing: weighing(),
+    needs_weighing: false,
+    why_not_free: null,
+    is_before_running_print: false,
+    slot: null,
+  };
+}
+
+function place(channel: number | null, spool: SlotOut['spool'] = null): SlotOut {
+  return {
+    amount: spool ? amount() : null,
+    channel,
+    colour_note: null,
+    content: spool ? 'spool' : 'empty',
+    in_use: false,
+    is_before_running_print: false,
+    since: null,
+    since_unknown: false,
+    slot_kind: channel === null ? 'external' : 'feeder',
+    spool,
+  };
+}
+
+const SLOTS: FilamentSlots = {
+  active_channel: null,
+  active_is_fresh: false,
+  active_seen_at: null,
+  has_unreported_slots: false,
+  holder: place(null),
+  now: NOW,
+  printer_id: 'printer-1',
+  slots: [place(1, blackA), place(2), place(3), place(4)],
+  source: 'own',
+};
+
+const NOTHING_LEFT: SlotPreview = { leaves: null, prints: [], spools: [] };
+
+const FROM_SLOT_1: SlotPreview = {
+  ...NOTHING_LEFT,
+  leaves: { slot_kind: 'feeder', channel: 1 },
+};
+
+const TEST_CLIP: ConfirmedPrint = {
+  attempt_id: 'print-1',
+  name: 'Test clip',
+  grams: '7',
+  settlement_number: 2,
+  from_spool: blackA,
+};
+
+function changed(changes: Partial<SlotChanged> = {}): SlotChanged {
+  return {
+    changed: true,
+    confirmed_prints: [],
+    event_id: 'event-1',
+    left: null,
+    reopened_prints: [],
+    since: NOW,
+    slot: { slot_kind: 'feeder', channel: 1 },
+    ...changes,
+  };
+}
+
+describe('the slot drawer', () => {
+  let http: HttpTestingController;
+  let surfaces: FakeSurfaces;
+
+  /** Black D can only be found once it was added. */
+  let rows: SpoolRow[];
+
+  const current = () => surfaces.current!.element;
+  const labels = () => [...current().querySelectorAll('label')];
+  const radio = (text: string) =>
+    labels()
+      .find((label) => label.textContent?.includes(text))!
+      .querySelector('input')!;
+
+  async function settle(ms = 0): Promise<void> {
+    await vi.advanceTimersByTimeAsync(ms);
+    TestBed.inject(ApplicationRef).tick();
+    await vi.advanceTimersByTimeAsync(20);
+
+    http
+      .match(({ method, url }) => method === 'GET' && url === '/api/v1/filament')
+      .filter((request) => !request.cancelled)
+      .forEach((request) => request.flush({ items: rows, total: rows.length }));
+    TestBed.inject(ApplicationRef).tick();
+    await vi.advanceTimersByTimeAsync(20);
+  }
+
+  async function open(slot: SlotAddress = 1): Promise<HTMLElement> {
+    openSlotDrawer(TestBed.inject(Surfaces), { slot });
+    http
+      .match(({ method, url }) => method === 'GET' && url === SLOTS_URL)
+      .filter((request) => !request.cancelled)
+      .forEach((request) => request.flush(SLOTS));
+    await settle();
+
+    return current();
+  }
+
+  async function press(label: string, element = current()): Promise<void> {
+    [...element.querySelectorAll('button')]
+      .find((button) => button.textContent?.trim().startsWith(label))!
+      .click();
+    await settle();
+  }
+
+  /** The fake shows one surface at a time, so the list hides the drawer for a moment. */
+  async function pick(drawer: HTMLElement, choose: (list: HTMLElement) => void): Promise<void> {
+    const below = surfaces.current;
+
+    drawer.querySelector<HTMLElement>('app-spool-picker button')!.click();
+    await settle();
+    choose(current());
+    await settle();
+    surfaces.current ??= below;
+    await settle(300);
+  }
+
+  const option = (name: string) => (list: HTMLElement) =>
+    [...list.querySelectorAll<HTMLElement>('[role=option]')]
+      .find((one) => one.textContent?.includes(name))!
+      .click();
+
+  async function answerPreview(preview = NOTHING_LEFT): Promise<void> {
+    http
+      .match(`${SLOTS_URL}/preview`)
+      .filter((request) => !request.cancelled)
+      .forEach((request) => request.flush(preview));
+    await settle();
+  }
+
+  const saves = (): TestRequest[] =>
+    http.match(({ method, url }) => method === 'PUT' && url === SLOTS_URL);
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: Date.parse(NOW) });
+    rows = [row(blackA), row(blackC)];
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: Surfaces, useExisting: FakeSurfaces },
+        { provide: FORM_SURFACES, useExisting: FakeSurfaces },
+        ...fakeSaving().providers,
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+    surfaces = TestBed.inject(FakeSurfaces);
+  });
+
+  afterEach(() => {
+    forgetKeptSaves();
+    vi.useRealTimers();
+  });
+
+  it.each([3, 'holder'] as const)(
+    'moves a spool out of its slot into %s only after the owner says so',
+    async (slot) => {
+      const drawer = await open(slot);
+
+      await pick(drawer, option('Black A'));
+      await answerPreview(FROM_SLOT_1);
+      await press('Save change', drawer);
+      expect(saves()).toHaveLength(0);
+
+      radio('Move Black A to').click();
+      await settle();
+      await press('Save change', drawer);
+
+      const [save] = saves();
+
+      expect(save.request.body).toMatchObject({
+        printer_id: 'printer-1',
+        slot_kind: slot === 'holder' ? 'external' : 'feeder',
+        channel: slot === 'holder' ? null : slot,
+        spool_id: 'spool-a',
+        move: true,
+      });
+    },
+  );
+
+  it('keeps what was sent until the result is known', async () => {
+    const drawer = await open();
+
+    await pick(drawer, option('Black C'));
+    await answerPreview();
+    await press('Save change', drawer);
+
+    const [first] = saves();
+
+    first.flush(null, { status: 503, statusText: 'Unavailable' });
+    await settle();
+
+    expect(radio('Just now').disabled).toBe(true);
+    drawer.querySelector<HTMLElement>('app-spool-picker button')!.click();
+    await settle();
+    expect(current()).toBe(drawer);
+
+    await press('Save change', drawer);
+
+    const [second] = saves();
+
+    expect(second.request.body).toEqual(first.request.body);
+    expect(second.request.headers.get('Idempotency-Key')).toBe(
+      first.request.headers.get('Idempotency-Key'),
+    );
+  });
+
+  it('can send a move without an answer again after the drawer was closed', async () => {
+    const drawer = await open(3);
+
+    await pick(drawer, option('Black A'));
+    await answerPreview(FROM_SLOT_1);
+    radio('Move Black A to').click();
+    await settle();
+    await press('Save change', drawer);
+
+    const [first] = saves();
+
+    first.flush(null, { status: 503, statusText: 'Unavailable' });
+    await settle();
+    surfaces.current!.ref.close();
+    await settle();
+
+    const reopened = await open(3);
+
+    await answerPreview(FROM_SLOT_1);
+    await press('Save change', reopened);
+
+    const [second] = saves();
+
+    expect(second.request.body).toEqual(first.request.body);
+  });
+
+  it('saves an added spool before its name is read, and keeps a later choice', async () => {
+    const drawer = await open();
+    const below = surfaces.current;
+
+    drawer.querySelector<HTMLElement>('app-spool-picker button')!.click();
+    await settle();
+
+    const search = current().querySelector('input')!;
+
+    search.value = 'Blakc D';
+    search.dispatchEvent(new Event('input'));
+    await settle();
+    await press('Add a spool called');
+    rows = [...rows, row(blackD)];
+    surfaces.current!.ref.close({ spoolId: 'spool-d' });
+    surfaces.current = below;
+    await settle();
+
+    const name = http.expectOne('/api/v1/spools/spool-d');
+
+    await pick(drawer, option('Black C'));
+    name.flush({ label: 'Black D' });
+    await settle();
+    await answerPreview();
+    await press('Save change', drawer);
+
+    expect(saves()[0].request.body).toMatchObject({ spool_id: 'spool-c' });
+  });
+
+  it('offers to move the grams of a confirmed print to the spool that was saved', async () => {
+    const drawer = await open();
+
+    await pick(drawer, option('Black C'));
+    await answerPreview();
+    await press('Save change', drawer);
+    saves()[0].flush(changed({ confirmed_prints: [TEST_CLIP] }));
+    await settle();
+
+    expect(surfaces.current!.options.title).toBe('Move Test clip to Black C?');
+    await press('Move 7 g');
+
+    const { request } = http.expectOne(`${SLOTS_URL}/late-swap`);
+
+    expect(request.body).toEqual({
+      to_spool_id: 'spool-c',
+      moves: [{ attempt_id: 'print-1', settlement_number: 2, from_spool_id: 'spool-a' }],
+    });
+  });
+
+  it('names an added spool, not the one that was picked before it', async () => {
+    const drawer = await open();
+    const below = surfaces.current;
+
+    await pick(drawer, option('Black C'));
+    await answerPreview();
+
+    // "Add a spool called …" in the list opens the add drawer.
+    drawer.querySelector<HTMLElement>('app-spool-picker button')!.click();
+    await settle();
+
+    const search = current().querySelector('input')!;
+
+    search.value = 'Blakc D';
+    search.dispatchEvent(new Event('input'));
+    await settle();
+    await press('Add a spool called');
+    rows = [...rows, row(blackD)];
+    surfaces.current!.ref.close({ spoolId: 'spool-d' });
+    await settle();
+    http.expectOne('/api/v1/spools/spool-d').flush({ label: 'Black D' });
+    surfaces.current = below;
+    await settle(300);
+    await answerPreview();
+    await press('Save change', drawer);
+
+    const [save] = saves();
+
+    expect(save.request.body).toMatchObject({ spool_id: 'spool-d' });
+    save.flush(changed({ confirmed_prints: [TEST_CLIP] }));
+    await settle();
+
+    expect(surfaces.current!.options.title).toBe('Move Test clip to Black D?');
+    await press('Move 7 g');
+    expect(http.expectOne(`${SLOTS_URL}/late-swap`).request.body).toMatchObject({
+      to_spool_id: 'spool-d',
+    });
+  });
+
+  it('does not choose "Slot is empty" for a name that no spool has', async () => {
+    const drawer = await open();
+
+    await pick(drawer, (list) => {
+      const search = list.querySelector('input')!;
+
+      search.value = 'Blakc';
+      search.dispatchEvent(new Event('input'));
+      search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+      expect(surfaces.current).not.toBeNull();
+      surfaces.current!.ref.close();
+    });
+    await press('Save change', drawer);
+
+    expect(saves()).toHaveLength(0);
+  });
+
+  describe('with "Earlier"', () => {
+    const field = (label: string) =>
+      labels()
+        .find((one) => one.textContent?.trim() === label)!
+        .closest('app-field-frame')!
+        .querySelector('input')!;
+
+    async function enter(label: string, value: string): Promise<void> {
+      field(label).value = value;
+      field(label).dispatchEvent(new Event('input'));
+      await settle();
+    }
+
+    let drawer: HTMLElement;
+
+    beforeEach(async () => {
+      drawer = await open();
+      await pick(drawer, option('Black C'));
+      radio('Earlier').click();
+      await settle();
+    });
+
+    it('sends the day and time as an instant', async () => {
+      await enter('Time', '18:00');
+      await press('Save change', drawer);
+
+      expect(saves()[0].request.body).toMatchObject({ since: '2026-01-15T17:00:00.000Z' });
+    });
+
+    it('sends nothing without a time, and says so at the field', async () => {
+      await press('Save change', drawer);
+
+      expect(saves()).toHaveLength(0);
+      expect(drawer.textContent).toContain('Enter the time.');
+    });
+
+    it('sends nothing without a day, and goes to that field', async () => {
+      await enter('Time', '18:00');
+      await enter('Day', '');
+      await press('Save change', drawer);
+
+      expect(saves()).toHaveLength(0);
+      expect(document.activeElement).toBe(field('Day'));
+      expect(drawer.textContent).toContain('Enter the day.');
+    });
+
+    it('refuses a time that the clock skipped', async () => {
+      await enter('Day', '30-3-2025');
+      await enter('Time', '02:30');
+      await press('Save change', drawer);
+
+      expect(saves()).toHaveLength(0);
+      expect(drawer.textContent).toContain('the clock went forward. Choose another.');
+    });
+  });
+});
