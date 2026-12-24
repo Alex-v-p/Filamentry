@@ -10,7 +10,8 @@ import {
   descriptionBody,
   descriptionRules,
 } from '../forms/description';
-import { exactGrams, isLess } from '../forms/preview-grams';
+import { isLess } from '../text/compare-grams';
+import { exactGrams } from '../text/amount-text';
 
 /** "How much is on it?" */
 export type HowMuch = 'weigh' | 'rough' | 'unknown';

@@ -6,7 +6,7 @@ import type { FieldDescriptions, FilamentColour } from '../../../shared/ui/forms
 import { lengthProblem, nameRule } from '../../../shared/ui/forms/values/text-rules';
 import { SWATCHES } from '../../../shared/ui/forms/values/colour';
 import { sameGrams } from '../../../shared/ui/forms/values/grams-text';
-import { isLess, isPositive } from './preview-grams';
+import { isLess, isPositive } from '../text/compare-grams';
 
 export const OTHER = 'Other';
 

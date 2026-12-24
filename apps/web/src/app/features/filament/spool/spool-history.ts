@@ -150,9 +150,6 @@ export class SpoolHistory {
 
   readonly canCorrect = input.required<boolean>();
 
-  /** The entry that takes back the newest empty weight, when the server allows that. */
-  readonly emptyWeightUndo = input<string | null>(null);
-
   readonly undo = output<string>();
 
   readonly correct = output<void>();
@@ -167,7 +164,7 @@ export class SpoolHistory {
 
     return lines.map((line) => ({
       line,
-      undoEventId: line.id === undoable ? this.emptyWeightUndo() : null,
+      undoEventId: line.id === undoable ? line.undo_event_id : null,
       when: lineMoment(line.happened_at, now),
       words: lineWords(line, this.holds()),
     }));

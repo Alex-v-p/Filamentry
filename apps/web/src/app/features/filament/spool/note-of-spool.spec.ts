@@ -33,24 +33,20 @@ describe('the one note of a spool', () => {
       'how much came off',
     );
     expect(text({ amount: reserved })).toContain('again after the print');
-    expect(text({ amount: atMost, last_weighing: weighing({ during_print: true }) })).toContain(
-      'new plates can’t use it yet',
-    );
+    expect(text({ amount: atMost })).toContain('new plates can’t use it yet');
   });
 
-  // After "I'm not sure" the print holds the spool too, but the last counted weighing is older.
-  it.each(['print_running', 'print_not_confirmed'] as const)(
-    'says that a weighing isn’t counted, also while %s',
-    (whyNot) => {
-      const atMost = amount({ certainty: 'at_most', net_g: '192' });
-      const data = { amount: atMost, why_not_free: whyNot, holds: [hold({ phase: 'running' })] };
+  // After "I'm not sure" the print holds the spool too.
+  it('says that a weighing isn’t counted when the server names that as the reason', () => {
+    const atMost = amount({
+      certainty: 'at_most',
+      net_g: '192',
+      uncounted_weighing_is_reason: true,
+    });
+    const data = { amount: atMost, holds: [hold({ phase: 'running' })] };
 
-      expect(note({ ...data, last_weighing: weighing() })?.text).toContain('isn’t counted');
-      expect(note({ ...data, last_weighing: weighing({ during_print: true }) })?.text).toContain(
-        'new plates can’t use it yet',
-      );
-    },
-  );
+    expect(note(data)?.text).toContain('isn’t counted');
+  });
 
   it('draws only a shortage, at most, empty and old readings as warnings', () => {
     const rough = note({ amount: amount({ certainty: 'rough' }) });

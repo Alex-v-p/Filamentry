@@ -25,8 +25,9 @@ import {
 } from '../../../shared/ui/surface';
 import { dayMonth } from './dates';
 import { emptyWeightNote } from './plan-words';
-import { exactGrams, isLess } from './preview-grams';
 import { SpoolChanges } from './spool-changes';
+import { isLess } from '../text/compare-grams';
+import { exactGrams } from '../text/amount-text';
 
 type Correction = components['schemas']['TareCorrectionView'];
 
@@ -243,7 +244,7 @@ export class EmptyWeightDialog {
     const page = this.page.data();
     const change = this.preview.data();
 
-    return page && change ? emptyWeightNote(page, change.net_g) : null;
+    return page && change ? emptyWeightNote(page, change) : null;
   });
 
   protected readonly buttonText = computed(() => {
@@ -301,7 +302,7 @@ export class EmptyWeightDialog {
 
     this.changes.changed();
     this.surface.close({ tareG: correction.tare_g });
-    void this.changes.announce(text, this.spoolId, ['spool.tare_corrected']);
+    this.changes.announce(text, correction.event_id);
   }
 }
 

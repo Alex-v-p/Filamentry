@@ -4,7 +4,7 @@ import { ApiClient } from '../../../core/api/api-client';
 import { SaveActions } from '../../../core/saves/save-actions';
 import { Button } from '../../../shared/ui/button/button';
 import { Icon } from '../../../shared/ui/icon/icon';
-import { FilamentStore } from '../data/filament-store';
+import { SpoolChanges } from '../forms/spool-changes';
 import type { SlotOut } from '../data/filament-types';
 import { addressOf, slotName } from './slot-words';
 
@@ -66,7 +66,7 @@ export class SlotColourNote {
 
   private readonly saves = inject(SaveActions);
 
-  private readonly store = inject(FilamentStore);
+  private readonly changes = inject(SpoolChanges);
 
   protected readonly name = computed(() => slotName(addressOf(this.place())));
 
@@ -85,9 +85,19 @@ export class SlotColourNote {
       notDone: 'The slot isn’t saved.',
       send: (idempotencyKey) =>
         this.api.put('/api/v1/filament/slots/colour-answer', { body, idempotencyKey }),
-      done: () => {
-        this.store.reload();
+      done: (answer) => {
+        const eventId = answer?.event_id;
+        const slot = this.name().toLowerCase();
+
+        this.changes.changed();
         this.answered.emit();
+
+        return eventId
+          ? {
+              text: `${place.spool!.label} stays in ${slot}`,
+              undo: this.changes.undo(eventId, `keeping ${place.spool!.label} in ${slot}`),
+            }
+          : undefined;
       },
     });
   }

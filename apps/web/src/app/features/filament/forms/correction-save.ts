@@ -3,16 +3,15 @@ import { Observable, map } from 'rxjs';
 
 import type { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
-import { onSpoolText, roundedGrams } from '../text/amount-text';
+import { onSpoolText, roundedGrams, exactGrams } from '../text/amount-text';
 import type { CorrectionValues, WeighPreview } from './correction';
-import { exactGrams } from './preview-grams';
-import type { SpoolEntry } from './spool-changes';
 
 type Schemas = components['schemas'];
 
 export type Saved =
   | { kind: 'weighing'; result: Schemas['WeighResult'] }
-  | { kind: 'change'; spool: Schemas['SpoolView'] };
+  // Thrown away and added. No entry: the answer of a look-up is the spool alone.
+  | { kind: 'change'; spool: Schemas['SpoolView'] & { event_id?: string } };
 
 /** What the dialog showed when the save was pressed. */
 export interface Shown {
@@ -61,23 +60,20 @@ export function sendCorrection(
     .pipe(map((result): Saved => ({ kind: 'weighing', result })));
 }
 
-/** The message, and the entries of Activity that its Undo looks among. */
+/** The message, and the entry of Activity that its Undo takes back. */
 export function savedChange(
   saved: Saved,
   { kind, grams, when }: CorrectionValues,
   label: string,
-): { text: string; entries: SpoolEntry[]; eventId: string | undefined } {
+): { text: string; eventId: string | undefined } {
   let text = `${label} saved`;
-  let entries: SpoolEntry[] = ['ledger.adjusted', 'spool.amount_estimated', 'spool.weighed'];
-  // A new amount names its own entry; thrown away and added have to be looked up.
-  const eventId = saved.kind === 'weighing' ? saved.result.event_id : undefined;
+  const eventId = saved.kind === 'weighing' ? saved.result.event_id : saved.spool.event_id;
 
   if (saved.kind === 'change' && kind === 'disposal') {
     const left = saved.spool.net_g;
     const rest = left === null ? '' : `, ${roundedGrams(left, 'onSpool')} left`;
 
     text = `${exactGrams(grams)} taken off ${label}${rest}`;
-    entries = ['ledger.adjusted'];
   } else if (saved.kind === 'weighing' && saved.result.not_counted) {
     const amount = onSpoolText(saved.result.after).replace('At most', 'at most');
 
@@ -86,5 +82,5 @@ export function savedChange(
     text = `${label} set to ${exactGrams(grams)}, rough`;
   }
 
-  return { text, entries, eventId };
+  return { text, eventId };
 }

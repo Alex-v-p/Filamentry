@@ -2,6 +2,7 @@
 import { Component, computed, inject } from '@angular/core';
 
 import { ApiClient } from '../../../core/api/api-client';
+import { createResource } from '../../../core/data/resource';
 import { SaveActions } from '../../../core/saves/save-actions';
 import { Button } from '../../../shared/ui/button/button';
 import { formatGramsAmount } from '../../../shared/ui/numbers/amounts';
@@ -14,6 +15,8 @@ import {
 } from '../../../shared/ui/surface';
 import { SpoolChanges } from '../forms/spool-changes';
 import type { SpoolRef } from '../data/filament-types';
+import { onSpoolText, roundedGrams } from '../text/amount-text';
+import { isPositive } from '../text/compare-grams';
 import type { ConfirmedPrint } from './slot-types';
 
 export interface LateSwapData {
@@ -35,6 +38,14 @@ export interface LateSwapData {
 
         @for (line of lines; track $index) {
           <p>{{ line }}</p>
+        }
+
+        @for (line of amounts(); track $index) {
+          <p>{{ line }}</p>
+        }
+
+        @if (planText(); as text) {
+          <p>Your plan: {{ text }}</p>
         }
       </div>
 
@@ -60,6 +71,51 @@ export class LateSwapDialog {
     return print.grams === null
       ? `How much ${name} used of ${from} is unknown.`
       : `${name} is confirmed with ${formatGramsAmount(print.grams, 'used')} on ${from}.`;
+  });
+
+  /** Both spools before and after the move, as the server works it out. */
+  private readonly preview = createResource({
+    params: () => this.surface.data,
+    load: ({ prints, toSpool }) =>
+      this.api.get('/api/v1/filament/slots/late-swap/preview', {
+        query: {
+          to_spool_id: toSpool.id,
+          attempt_id: prints.map((print) => print.attempt_id),
+          settlement_number: prints.map((print) => print.settlement_number),
+          from_spool_id: prints.map((print) => print.from_spool.id),
+        },
+      }),
+  });
+
+  protected readonly amounts = computed(() =>
+    (this.preview.data()?.spools ?? []).map(
+      ({ spool, before, after }) =>
+        `${spool.label} ${onSpoolText(before)} becomes ${onSpoolText(after)}`,
+    ),
+  );
+
+  /** What the plan of the spool that gets the grams says afterwards. */
+  protected readonly planText = computed(() => {
+    const { toSpool } = this.surface.data;
+    const after = this.preview.data()?.spools.find((one) => one.spool.id === toSpool.id)?.after;
+
+    if (!after || !isPositive(after.reserved_g)) {
+      return null;
+    }
+
+    if (after.short_g !== null && isPositive(after.short_g)) {
+      return `${roundedGrams(after.short_g, 'short')} short on ${toSpool.label}`;
+    }
+
+    if (after.free_unknown_until !== null) {
+      return null;
+    }
+
+    if (after.reserved_misses_waste) {
+      return 'Still fits, without colour-change waste. Weigh it after the print.';
+    }
+
+    return `Still fits, ${toSpool.label} needs ${roundedGrams(after.reserved_g, 'reserved')}`;
   });
 
   protected readonly moveWords = computed(() => {

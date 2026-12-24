@@ -13,8 +13,7 @@ import { filamentLinks } from '../data/filament-links';
 import { openEditSpoolDrawer } from '../forms/edit-spool-drawer';
 import { openEmptyWeightDialog } from '../forms/empty-weight-dialog';
 import { UsedUp, usedUpReason } from '../forms/used-up';
-import { isPositive } from '../forms/preview-grams';
-import { onSpoolText, roundedGrams } from '../text/amount-text';
+import { onSpoolText } from '../text/amount-text';
 import { SpoolData, onSpoolCaption, spoolSentence } from './spool-words';
 
 @Component({
@@ -167,7 +166,6 @@ export class SpoolHeader {
     });
   }
 
-  /** Deleting for good has no route yet, so a used up spool offers only the label and Activity. */
   private entries(origin: HTMLElement): MenuEntry[] {
     const labels = filamentLinks.labels([this.spool().id]);
     const printLabel: MenuEntry = {
@@ -177,7 +175,13 @@ export class SpoolHeader {
     const activity: MenuEntry = { text: 'All activity', link: filamentLinks.activity };
 
     if (this.page().retired_at) {
-      return [printLabel, activity];
+      // Left out when prints used it: it stays in their history.
+      const remove: MenuEntry = {
+        text: 'Delete for good',
+        run: () => this.usedUp.deleteForGood(this.page().spool, origin),
+      };
+
+      return this.page().can_be_deleted ? [printLabel, activity, remove] : [printLabel, activity];
     }
 
     return [
@@ -198,26 +202,6 @@ export class SpoolHeader {
   private whyNotUsedUp(): string | undefined {
     const obstacle = this.page().cannot_be_used_up;
 
-    if (!obstacle) {
-      return undefined;
-    }
-
-    if (obstacle.obstacle !== 'open_reservations') {
-      return usedUpReason(obstacle);
-    }
-
-    // The page knows the grams and the plates, which the obstacle alone doesn't.
-    const reserved = this.page().amount.reserved_g;
-    const plates = this.page()
-      .holds.filter((hold) => hold.held_as === 'reservation' && hold.label)
-      .map((hold) => hold.label);
-
-    if (!isPositive(reserved) || plates.length === 0) {
-      return usedUpReason(obstacle);
-    }
-
-    const grams = roundedGrams(reserved, 'reserved');
-
-    return `${grams} is reserved for ${plates.join(' and ')}. Make a plan without it first.`;
+    return obstacle ? usedUpReason(obstacle) : undefined;
   }
 }

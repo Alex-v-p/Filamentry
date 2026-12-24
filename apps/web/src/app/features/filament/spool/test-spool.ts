@@ -34,6 +34,7 @@ export function spoolData(changes: Partial<Page> = {}): SpoolData {
       material: 'PETG',
       colour_name: 'Black',
       colour_hex: null,
+      derived_colour_name: null,
       is_demo: false,
     },
     amount: amount(),
@@ -46,6 +47,7 @@ export function spoolData(changes: Partial<Page> = {}): SpoolData {
     slots: [],
     last_print: null,
     cannot_be_used_up: null,
+    can_be_deleted: false,
     retired_at: null,
     ...changes,
   };

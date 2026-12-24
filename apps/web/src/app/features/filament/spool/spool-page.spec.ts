@@ -34,6 +34,7 @@ const change = {
   is_estimate: false,
   waste_missing: false,
   note: null,
+  undo_event_id: 'event-9',
 };
 
 describe('the page of one spool', () => {
@@ -60,9 +61,6 @@ describe('the page of one spool', () => {
     await answer(PAGE, spoolData({ amount: amount() }).page);
     await answer(SPOOL, { id: 'black-a', label: 'Black A' });
     await answer(`${PAGE}/history`, { items: [change], total: 1 });
-    await answer('/api/v1/activity', {
-      items: [{ id: 'event-9', undo: { availability: 'possible' } }],
-    });
   });
 
   it('takes back the change of the empty weight with "Undo the change"', async () => {

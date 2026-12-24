@@ -9,6 +9,8 @@ const BLACK_A = amount({
   listed_g: '174',
   free_g: '18',
   expected_left_g: '37.32',
+  estimated_use_g: '154.68',
+  extra_held_g: '19.32',
 });
 
 function bar(changes: Parameters<typeof amount>[0] = {}) {
@@ -28,7 +30,7 @@ describe('the share bar of a spool', () => {
   });
 
   it('has no free part and no sentence when the spool is short', () => {
-    const short = bar({ net_g: '160', free_g: '0', expected_left_g: '5.32', short_g: '14' })!;
+    const short = bar({ net_g: '160', free_g: '0', short_g: '14' })!;
 
     expect(short.parts.map((part) => part.kind)).toEqual(['use', 'extra']);
     expect(short.sentence).toBeNull();

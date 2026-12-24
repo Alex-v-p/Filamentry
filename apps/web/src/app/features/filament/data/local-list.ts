@@ -42,7 +42,10 @@ export function hasAllRows(list: FilamentList): boolean {
  */
 export function localList(wanted: ListView, loaded: readonly LoadedList[]): LocalList | null {
   const newestFirst = [...loaded].reverse();
-  const base = newestFirst.find((one) => holdsRowsFor(one, wanted));
+  const holding = newestFirst.filter((one) => holdsRowsFor(one, wanted));
+  // The server's own filtering is better than a newer answer that has to be filtered here.
+  const base =
+    holding.find((one) => hasSameFilters(viewFromQuery(one.question), wanted)) ?? holding[0];
 
   if (!base) {
     return null;
@@ -98,11 +101,9 @@ export function localList(wanted: ListView, loaded: readonly LoadedList[]): Loca
 }
 
 /** The same filters or none, and no search or the same one. */
-function holdsRowsFor({ question, list }: LoadedList, wanted: ListView): boolean {
+function holdsRowsFor({ question }: LoadedList, wanted: ListView): boolean {
   const held = viewFromQuery(question);
-  const isUnfiltered = !isNarrowed({ ...held, q: '' });
-  const canFilter =
-    hasSameFilters(held, wanted) || (isUnfiltered && knowsColours(list, wanted.colour));
+  const canFilter = hasSameFilters(held, wanted) || !isNarrowed({ ...held, q: '' });
 
   return canFilter && (held.q === '' || held.q === wanted.q) && (held.usedup || !wanted.usedup);
 }
@@ -114,19 +115,6 @@ function hasSameFilters(first: ListView, second: ListView): boolean {
   return filtersOf(first) === filtersOf(second);
 }
 
-/**
- * The server names a colour that only has a code after the nearest swatch, and doesn't send that
- * name with the row. A colour filter can't be worked out here while there is such a spool.
- */
-function knowsColours(list: FilamentList, wantedColours: readonly string[]): boolean {
-  return (
-    wantedColours.length === 0 ||
-    [...list.items, ...list.used_up].every(
-      ({ spool }) => !!spool.colour_name?.trim() || !spool.colour_hex,
-    )
-  );
-}
-
 /** As the server filters: one of the materials, and one of the colours, capitals ignored. */
 function isOfKind({ spool }: Pick<SpoolRow, 'spool'>, { material, colour }: ListView): boolean {
   const isOneOf = (value: string | null, wanted: readonly string[]) => {
@@ -135,7 +123,10 @@ function isOfKind({ spool }: Pick<SpoolRow, 'spool'>, { material, colour }: List
     return wanted.length === 0 || wanted.some((one) => one.toLowerCase() === written);
   };
 
-  return isOneOf(spool.material, material) && isOneOf(spool.colour_name, colour);
+  // A spool with only a colour code is compared by the name that the server gives it.
+  const colourName = spool.colour_name?.trim() ? spool.colour_name : spool.derived_colour_name;
+
+  return isOneOf(spool.material, material) && isOneOf(colourName, colour);
 }
 
 function passesFilters(row: SpoolRow, wanted: ListView): boolean {

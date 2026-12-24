@@ -4,9 +4,9 @@
  */
 import { toThousandths } from '../../../core/format/decimal';
 import { formatWhen } from '../../../shared/ui/numbers/times';
-import { isPositive } from '../forms/preview-grams';
 import { roundedGrams } from '../text/amount-text';
 import { SpoolData } from './spool-words';
+import { isPositive } from '../text/compare-grams';
 
 export type NoteAction =
   { kind: 'weigh' } | { kind: 'empty_weight' } | { kind: 'confirm'; attemptId: string };
@@ -70,7 +70,10 @@ function atMost({ page }: SpoolData): SpoolNoteText | null {
     return null;
   }
 
-  let text = 'Your last weighing isn’t counted, because you weren’t sure if the print had started.';
+  // A weighing during the print, without a reservation for that print.
+  let text =
+    'You weighed it during a print, so new plates can’t use it yet. ' +
+    'Weigh it after the print, or confirm the print.';
 
   if (holds.some((hold) => hold.phase === 'grams_unknown')) {
     text =
@@ -78,17 +81,10 @@ function atMost({ page }: SpoolData): SpoolNoteText | null {
       'Weigh it, or enter the grams.';
   } else if (holds.some((hold) => hold.held_as === 'unsplit_total')) {
     text = 'You don’t know how much came off after you weighed it. Weigh it again.';
+  } else if (amount.uncounted_weighing_is_reason) {
+    text = 'Your last weighing isn’t counted, because you weren’t sure if the print had started.';
   } else if (amount.free_unknown_until !== null) {
     text = 'You weighed it during a print. Weigh it again after the print to be sure.';
-  } else if (page.last_weighing?.during_print) {
-    // A weighing that isn't counted is never the last one, so this one was counted.
-    // ASSUMPTION(last-weighing-reason): `during_print` means that weighing is why the amount is
-    // "at most". It is also set for one made before a print that is confirmed by now; if the owner
-    // then weighs again with "I'm not sure", this text shows instead of "isn't counted". The API
-    // has no fact for the reason yet.
-    text =
-      'You weighed it during a print, so new plates can’t use it yet. ' +
-      'Weigh it after the print, or confirm the print.';
   }
 
   const title = `At most ${roundedGrams(amount.net_g, 'onSpool')}`;

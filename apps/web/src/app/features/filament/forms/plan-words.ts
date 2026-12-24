@@ -1,7 +1,7 @@
 /** What a new amount means for the plan and the running print (H18.6, H18.8, H18.15). */
 import type { components } from '../../../core/api/generated/api';
 import { roundedGrams } from '../text/amount-text';
-import { isLess, isPositive, takeGrams } from './preview-grams';
+import { isLess, isPositive } from '../text/compare-grams';
 
 export type SpoolPageData = components['schemas']['SpoolPage'];
 
@@ -78,18 +78,29 @@ export interface PlanNote {
   text: string;
 }
 
-/** The note under a new empty weight. */
-export function emptyWeightNote(page: SpoolPageData, newNetG: string | null): PlanNote | null {
-  const reserved = page.amount.reserved_g;
+/** What the server says a new empty weight leaves. */
+export type NewEmptyWeight = Pick<
+  components['schemas']['TareCorrectionView'],
+  'net_g' | 'short_g' | 'free_unknown_until'
+>;
 
-  // The print that was weighed halfway has a part of its reservation in the amount already.
-  if (page.amount.free_unknown_until !== null || !isPositive(reserved) || newNetG === null) {
+/** The note under a new empty weight. */
+export function emptyWeightNote(page: SpoolPageData, change: NewEmptyWeight): PlanNote | null {
+  const reserved = page.amount.reserved_g;
+  const { net_g: newNetG, short_g: shortG } = change;
+
+  if (!isPositive(reserved) || newNetG === null) {
     return null;
   }
 
   const needed = roundedGrams(reserved, 'reserved');
 
-  if (!isLess(newNetG, reserved)) {
+  if (shortG === null || !isPositive(shortG)) {
+    // The print that was weighed halfway leaves open whether the plan fits.
+    if (change.free_unknown_until !== null) {
+      return null;
+    }
+
     // Never the green note: the plan may need more than its estimates say.
     if (page.amount.reserved_misses_waste) {
       return { kind: 'info', title: FITS_WITHOUT_WASTE, text: WEIGH_AFTER };
@@ -105,7 +116,7 @@ export function emptyWeightNote(page: SpoolPageData, newNetG: string | null): Pl
   }
 
   const left = roundedGrams(newNetG, 'onSpool');
-  const short = roundedGrams(takeGrams(reserved, newNetG)!, 'short');
+  const short = roundedGrams(shortG, 'short');
   const labels = plates(page);
   const verb = labels.length > 1 ? 'need' : 'needs';
   const together = labels.length > 1 ? ' together' : '';

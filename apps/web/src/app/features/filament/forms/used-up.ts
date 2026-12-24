@@ -5,12 +5,13 @@ import { firstValueFrom } from 'rxjs';
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { SaveActions } from '../../../core/saves/save-actions';
-import { Surfaces } from '../../../shared/ui/surface';
+import { Surfaces, confirmDelete } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { filamentLinks } from '../data/filament-links';
 import type { ObstacleOut, SpoolRef } from '../data/filament-types';
 import { SpoolChanges, UndoResult } from './spool-changes';
 import { openUseAgainDialog } from './use-again-dialog';
+import { roundedGrams } from '../text/amount-text';
 
 type UsedUpResult = components['schemas']['UsedUpResult'];
 
@@ -20,8 +21,7 @@ export function usedUpReason(obstacle: ObstacleOut): string {
 
   switch (obstacle.obstacle) {
     case 'open_reservations':
-      // The obstacle names no grams or plate; the spool page has them and says them itself.
-      return 'Filament is reserved on it. Make a plan without it first.';
+      return `${reservedText(obstacle)}. Make a plan without it first.`;
     case 'print_running':
       return 'It’s printing now.';
     case 'print_not_confirmed':
@@ -29,6 +29,15 @@ export function usedUpReason(obstacle: ObstacleOut): string {
     case 'grams_unknown':
       return `How much ${print} used is unknown. Weigh the spool, or enter the grams first.`;
   }
+}
+
+/** "150 g is reserved for plate 06" */
+function reservedText({ reserved_g: grams, plates }: ObstacleOut): string {
+  const amount = grams ? roundedGrams(grams, 'reserved') : 'Filament';
+
+  return plates?.length
+    ? `${amount} is reserved for ${plates.join(' and ')}`
+    : `${amount} is reserved`;
 }
 
 /** "Black D is used up, slot 4 is empty", "3 spools are used up". */
@@ -131,6 +140,37 @@ export class UsedUp {
           resolve(true);
         },
       });
+    });
+  }
+
+  /** Asks first: it can't be undone (H18.11). Only for a spool that no print used. */
+  deleteForGood(spool: SpoolRef, origin?: HTMLElement): void {
+    const deleted = (): void => {
+      this.changes.changed();
+      this.toasts.success(`${spool.label} deleted`);
+      void this.router.navigate([filamentLinks.filament], { queryParams: { usedup: '1' } });
+    };
+
+    const dialog = confirmDelete(this.surfaces, {
+      title: `Delete ${spool.label}?`,
+      names: [],
+      consequence: 'It has no prints. Its weighings go too. This can’t be undone.',
+      keep: 'Keep spool',
+      delete: `Delete ${spool.label}`,
+      run: (idempotencyKey) =>
+        this.api.delete('/api/v1/filament/spools/{spool_id}', {
+          path: { spool_id: spool.id },
+          idempotencyKey,
+        }),
+      stillThere: `${spool.label} is still there.`,
+      deletedLater: deleted,
+      origin,
+    });
+
+    void dialog.closed.then((isDeleted) => {
+      if (isDeleted) {
+        deleted();
+      }
     });
   }
 

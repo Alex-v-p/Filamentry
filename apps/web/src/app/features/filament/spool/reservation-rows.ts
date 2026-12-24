@@ -1,6 +1,6 @@
 /** The rows of "Reserved for your plan" (H1, H33.20). */
-import { exactGrams } from '../forms/preview-grams';
 import type { SpoolPageData } from '../forms/plan-words';
+import { exactGrams } from '../text/amount-text';
 
 export interface ReservationRow {
   plate: string;
@@ -29,7 +29,9 @@ export function reservationRows(page: SpoolPageData): ReservationRow[] {
 function nowText(hold: Hold): string {
   // A later weighing already saw what the print took, so the row no longer lowers anything.
   if (!hold.counts) {
-    return 'Already in the weighing';
+    const hasFailed = hold.phase === 'ended' && hold.result === 'failed';
+
+    return hasFailed ? 'Failed, not confirmed. Already in the weighing' : 'Already in the weighing';
   }
 
   const others = hold.other_spools.map((spool) => spool.label).join(' and ');
@@ -46,9 +48,24 @@ function nowText(hold: Hold): string {
     return `Printing now, planned on ${others}`;
   }
 
-  // Not said for a plate that prints from another spool ("on_another_spool"): whether that
-  // print still runs is only known on the other spool, and missing information is no end.
+  if (hold.phase === 'on_another_spool') {
+    return elsewhereText(hold, others);
+  }
+
   return hold.phase === 'ended' ? `Printed, planned on ${others}, confirm it` : '';
+}
+
+/** On the spool that a plate was planned on, while it prints from another one. */
+function elsewhereText(hold: Hold, others: string): string {
+  switch (hold.other_phase) {
+    case 'running':
+      return `Printing from ${others}, released when you confirm`;
+    case 'ended':
+      return `Printed from ${others}, confirm it`;
+    default:
+      // Missing information is no end.
+      return '';
+  }
 }
 
 /** A listed row that the totals leave out. */

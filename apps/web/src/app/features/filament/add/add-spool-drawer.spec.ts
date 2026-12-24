@@ -75,7 +75,9 @@ describe('"Add a spool"', () => {
     await open();
 
     // The look-up of the first try says it never arrived, and the form sends it again.
-    for (const request of http.match((one) => one.url !== SPOOLS)) {
+    const lookUps = http.match((one) => one.url !== SPOOLS);
+
+    for (const request of lookUps.filter((one) => !one.cancelled)) {
       request.flush(
         { code: 'request_not_found', detail: 'Never arrived.', status: 404, about_key: true },
         { status: 404, statusText: 'Not found' },

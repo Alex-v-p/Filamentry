@@ -1,7 +1,7 @@
 /** The details of one spool in words (H1, H36). */
 import type { components } from '../../../core/api/generated/api';
-import { exactGrams } from '../forms/preview-grams';
 import type { SpoolPageData } from '../forms/plan-words';
+import { exactGrams } from '../text/amount-text';
 
 type SpoolView = components['schemas']['SpoolView'];
 

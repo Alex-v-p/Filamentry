@@ -1,8 +1,8 @@
 /** The share bar of one spool: what its plates should use, the extra, and what is free (H1). */
 import { toThousandths } from '../../../core/format/decimal';
-import { isLess, isPositive, takeGrams } from '../forms/preview-grams';
 import { runningPrint, SpoolPageData } from '../forms/plan-words';
 import { roundedGrams } from '../text/amount-text';
+import { isLess, isPositive } from '../text/compare-grams';
 
 export interface SharePart {
   kind: 'use' | 'extra' | 'free';
@@ -24,17 +24,15 @@ export interface ShareBar {
 /** Null where the design leaves the bar out: no reservations, or the free grams can't be told. */
 export function shareBar(page: SpoolPageData): ShareBar | null {
   const { amount } = page;
-  const { reserved_g: reserved, expected_left_g: expectedLeft, net_g: net } = amount;
+  const { reserved_g: reserved, net_g: net } = amount;
+  const { estimated_use_g: use, extra_held_g: extra } = amount;
 
-  const isTold = amount.free_unknown_until === null && expectedLeft !== null && net !== null;
+  const isTold = amount.free_unknown_until === null && use !== null && extra !== null;
 
   if (!isTold || !isPositive(reserved) || amount.certainty === 'probably_empty') {
     return null;
   }
 
-  // The server's expected left is the amount less the estimates of the prints that count.
-  const use = takeGrams(net, expectedLeft)!;
-  const extra = takeGrams(reserved, use)!;
   const isShort = isLess(net, reserved);
   const free = amount.free_g;
 
