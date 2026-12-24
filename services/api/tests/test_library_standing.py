@@ -432,3 +432,13 @@ def test_what_a_preview_waits_for(session: Session) -> None:
         session, stored_id, DerivativeKind.THUMBNAIL, "imports/x.webp", "image/webp"
     )
     assert shown() == PreviewState.READY
+
+
+def test_a_list_row_holds_the_other_names(session: Session) -> None:
+    created = library.create_model(
+        session, OWNER, NewModel("Split sleeve", aliases=("network cable", "Kabelmof"))
+    )
+
+    [summary] = library.model_summaries(session, [created.model_id])
+
+    assert summary.other_names == ["Kabelmof", "network cable"]

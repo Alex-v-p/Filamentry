@@ -309,6 +309,17 @@ def pictured_files(references: Sequence[ModelFile], in_use: set[UUID]) -> list[M
     )
 
 
+def model_files_of(session: Session, model_ids: Sequence[UUID]) -> list[tuple[UUID, str]]:
+    """The stored file and name of every model file of these models."""
+    rows = session.execute(
+        select(ModelFile.stored_file_id, ModelFile.display_name)
+        .where(ModelFile.model_id.in_(model_ids), ModelFile.role == FileRole.MODEL)
+        .order_by(ModelFile.created_at, ModelFile.id)
+    )
+
+    return [(stored_file_id, name) for stored_file_id, name in rows]
+
+
 def is_previewable(session: Session, stored_file_id: UUID) -> bool:
     """Whether some reference to these bytes is of a kind that gets pictures."""
     return (

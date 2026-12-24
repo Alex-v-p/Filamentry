@@ -166,6 +166,8 @@ class DerivativeKind(StrEnum):
     THUMBNAIL = "thumbnail"  # small image for browsing
     PREVIEW_MESH = "preview_mesh"  # light mesh for the viewer
     COMPONENT_LIST = "component_list"
+    # A read that ended without a picture. Its path names no file.
+    NO_THUMBNAIL = "no_thumbnail"
 
 
 class PrintOutcome(StrEnum):

@@ -40,8 +40,10 @@ from filamentry.library.entered_facts import (
 from filamentry.library.file_moves import move_file_to_model, move_file_to_revision
 from filamentry.library.files import (
     attach_file,
+    get_derivative,
     hold_file,
     mark_file_missing,
+    model_files_of,
     record_derivative,
     record_geometry,
     record_parse_problem,
@@ -159,6 +161,7 @@ __all__ = [
     "description_value",
     "filter_choices",
     "find_source",
+    "get_derivative",
     "hold_file",
     "is_as_accepted",
     "is_chosen",
@@ -180,6 +183,7 @@ __all__ = [
     "merge_parts",
     "merge_tags",
     "model_context",
+    "model_files_of",
     "model_summaries",
     "move_file_to_model",
     "move_file_to_revision",

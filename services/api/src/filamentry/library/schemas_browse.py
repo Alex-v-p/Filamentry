@@ -104,6 +104,8 @@ class ModelSummary(OldSummary):
     is_demo: bool
     collections: list[NamedItem]  # A to Z
     tags: list[str]
+    # So that the copy on the owner's device finds a model by them too.
+    other_names: list[str] = Field(default_factory=list)
     favourite: bool
     archived_at: UtcInstant | None
     added_at: UtcInstant

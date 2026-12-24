@@ -82,6 +82,10 @@ def load_demo(session: Session) -> Loaded:
         )
 
     if present:
+        # For a demo from before its files got pictures, or whose job never got to its end.
+        for stored_file_id, name in library.model_files_of(session, model_ids):
+            imports.queue_pictures(session, stored_file_id, name)
+
         return Loaded.ALREADY_THERE
 
     for spool in _missing_spools(session):
@@ -292,6 +296,9 @@ def _attach(
         # The model was made from its first file, and its own entry says so.
         record_event=file.name != _first_file(data),
     )
+    if not is_drawing:
+        imports.queue_pictures(session, stored.id, file.name)
+
     size = file.size or file.box
 
     if size is not None:

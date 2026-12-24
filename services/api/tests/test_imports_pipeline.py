@@ -16,8 +16,10 @@ from filamentry.imports.contracts import (
     PlateReadiness,
 )
 from filamentry.imports.models import ImportRecord, Slice, SlicerProject
-from filamentry.imports.parsing.types import ImportKind, ParsedFile, ParseRefused
+from filamentry.imports.parsing.types import ImportKind, ParsedFile, ParseProblem, ParseRefused
 from filamentry.library import models as library_models
+from filamentry.library import service as library
+from filamentry.library.schemas_browse import PreviewState
 from tests.test_imports_support import (
     FakeReader,
     Importer,
@@ -350,3 +352,27 @@ def test_tags_are_suggested_by_rule_with_a_stable_proposal(
 
     assert {tag for tag, _ in first_run} == {"small", "petg", "multi-colour", "multi-plate"}
     assert first_run <= {(s.tag, s.proposal_id) for s in library_notes.tags[4:]}
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize(
+    ("problems", "state"),
+    [
+        ((), PreviewState.NO_PREVIEW),
+        ((ParseProblem(code="thumbnail_failed", message="No thumbnail."),), PreviewState.FAILED),
+    ],
+)
+def test_a_read_without_a_picture_leaves_nothing_to_wait_for(
+    importer: Importer,
+    session_factory: sessionmaker[Session],
+    problems: tuple[ParseProblem, ...],
+    state: PreviewState,
+) -> None:
+    parsed = project(plate("1", grams="5", seconds=60)).model_copy(update={"problems": problems})
+
+    record = importer.one("a.3mf", b"same", parsed)
+
+    with session_factory() as session:
+        [summary] = library.model_summaries(session, [record.model_id])
+
+    assert summary.preview_state == state
