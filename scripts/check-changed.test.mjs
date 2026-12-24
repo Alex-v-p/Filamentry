@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { combineStatuses, countParts, failedTests, splitIntoParts } from './check-changed-parts.mjs'
 
 // CI runs only this file of the scripts tests, so the others come along.
+import './api-test-part.test.mjs'
 import './compose.test.mjs'
 
 const script = fileURLToPath(new URL('./check-changed.mjs', import.meta.url))
