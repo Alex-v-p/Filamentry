@@ -15,12 +15,19 @@ from filamentry.imports.figures.facts import (
     Confirmation,
     FigureSet,
     Filament,
+    Line,
     Origin,
     PlateFacts,
     ShapeAnswer,
     with_filaments,
 )
-from filamentry.imports.figures.fill_in import in_all_facts, name_filaments
+from filamentry.imports.figures.fill_in import (
+    Change,
+    in_figures,
+    name_filaments,
+    named_lines,
+    with_shape_of,
+)
 from filamentry.imports.figures.fold_project import Applied, join_project
 from filamentry.imports.figures.place import ChoiceReason, Place, is_same_set, must_ask
 from filamentry.imports.figures.plate_state import (
@@ -40,7 +47,10 @@ def file_joined(state: PlateState, event: FileJoined, number: int) -> Applied:
 
     if event.project is not None and for_filaments is None:
         question = ProjectQuestion(
-            frozenset(), event.project, event.is_whole_project, event.is_same_project_again
+            frozenset(),
+            event.project,
+            event.is_whole_project or event.has_one_part,
+            event.is_same_project_again,
         )
         state = join_project(state, question)
 
@@ -105,7 +115,7 @@ def _added(state: PlateState, figures: FigureSet) -> Applied:
     """New figures take over when they are current, unless the owner is asked which count."""
     there = state.in_use(figures.for_filaments)
 
-    if there is not None and is_same_set(there.figures, figures):
+    if there is not None and _joins_first_set(state, there, figures):
         same = replace(there, more_files=(*there.more_files, figures.file or figures.id))
         sets = {**state.sets, there.figures.id: same}
 
@@ -139,6 +149,18 @@ def _added(state: PlateState, figures: FigureSet) -> Applied:
     return replace(state, sets={**state.sets, figures.id: unchosen}), None
 
 
+def _joins_first_set(state: PlateState, there: SetState, figures: FigureSet) -> bool:
+    """The same figures are no second set, unless their file brings what the first one misses."""
+    if not is_same_set(there.figures, figures):
+        return False
+
+    if state.verdict(there.figures.id).state is State.CURRENT:
+        return True
+
+    # A tick or another slicing date can make these count where the first ones don't.
+    return not figures.confirmations and figures.sliced_at == there.figures.sliced_at
+
+
 def figures_typed(state: PlateState, event: FiguresTyped, number: int) -> Applied:
     """Made for the plate as it is now, so typed figures that are complete are current."""
     figures = event.figures
@@ -150,7 +172,7 @@ def figures_typed(state: PlateState, event: FiguresTyped, number: int) -> Applie
     figures = replace(
         figures,
         number=number,
-        made_for=now,
+        made_for=_with_used(now, figures.lines),
     )
     figures = _joined(state, figures)
     there = state.in_use(figures.for_filaments)
@@ -161,6 +183,20 @@ def figures_typed(state: PlateState, event: FiguresTyped, number: int) -> Applie
         return _put_in_use(state, figures.id), None
 
     return state, figures.id
+
+
+def _with_used(plate: PlateFacts, lines: tuple[Line, ...]) -> PlateFacts:
+    """A filament that the owner gives grams for is surely used, also when the project can't say."""
+    given = {line.channel for line in lines if not line.not_used and line.grams != 0}
+
+    if plate.filaments is None:
+        return plate
+
+    filaments = tuple(
+        replace(one, is_used=one.is_used or one.channel in given) for one in plate.filaments
+    )
+
+    return replace(plate, filaments=filaments)
 
 
 def _put_in_use(state: PlateState, set_id: str) -> PlateState:
@@ -233,11 +269,32 @@ def figures_completed(state: PlateState, event: FiguresCompleted, number: int) -
         has_time_conflict=event.has_time_conflict,
     )
 
+    named = named_lines(entry.figures.lines, event.lines)
+
+    if named:
+        name = name_filaments(named)
+        # Also in what a file without a shape says: the owner completes that file here.
+        figures = replace(in_figures(figures, name), made_for=name(figures.made_for))
+        state = _named_on_plate(state, entry, name)
+
     state = replace(state, sets={**state.sets, event.figures: replace(entry, figures=figures)})
-    # A name that nobody knew is filled in on both sides, so the figures stay as current as before.
-    state = in_all_facts(state, name_filaments(event.lines))
 
     return state, event.figures if entry.place is Place.BESIDE else None
+
+
+def _named_on_plate(state: PlateState, entry: SetState, name: Change) -> PlateState:
+    """A name that the plate didn't know either is filled in there too, so that the figures stay as
+    current as before. Nothing was said about other sets, projects and versions."""
+    if entry.figures.for_filaments is not None:
+        return state
+
+    here = state.project_of(state.contents_with(state.compared_with(entry)))
+    projects = tuple(
+        replace(one, file=replace(one.file, facts=name(one.file.facts))) if one is here else one
+        for one in state.projects
+    )
+
+    return replace(state, projects=projects)
 
 
 # --- "Is this the shape you sliced?" --------------------------------------------------------------
@@ -254,22 +311,9 @@ def shape_answered(state: PlateState, event: ShapeAnswered, number: int) -> Appl
     figures = replace(entry.figures, shape_answers={**entry.figures.shape_answers, **answers})
 
     if event.answer is ShapeAnswer.YES:
-        figures = _with_shape(figures, now)
+        # Only the shape is filled in, so the state stays what it was.
+        figures = in_figures(figures, with_shape_of(now))
     else:
         figures = replace(figures, refused_number=number)
 
     return replace(state, sets={**state.sets, event.figures: replace(entry, figures=figures)}), None
-
-
-def _with_shape(figures: FigureSet, now: PlateFacts) -> FigureSet:
-    """The shape is filled in where there was none, so the state stays what it was."""
-
-    def filled(facts: PlateFacts) -> PlateFacts:
-        had_shape = any(one.shape or one.unread_in for one in facts.objects or ())
-
-        return facts if had_shape else replace(facts, objects=now.objects)
-
-    confirmations = tuple(replace(one, plate=filled(one.plate)) for one in figures.confirmations)
-    made_for = filled(figures.made_for) if figures.holds_shape else figures.made_for
-
-    return replace(figures, made_for=made_for, confirmations=confirmations)

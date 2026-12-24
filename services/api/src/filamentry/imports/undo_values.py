@@ -41,6 +41,11 @@ def file_place(model_file_id: UUID) -> str:
     return f"file.place:{model_file_id}"
 
 
+def file_revision(model_file_id: UUID) -> str:
+    """Which revision a file of the library is with, or that it was deleted."""
+    return f"file.revision:{model_file_id}"
+
+
 def folder_models(acceptance_id: str) -> str:
     """The models that were added when files of a watched folder were accepted in one step."""
     return f"folder.models:{acceptance_id}"

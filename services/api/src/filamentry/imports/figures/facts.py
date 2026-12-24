@@ -55,6 +55,14 @@ class Placement:
     placed_shape: str | None = None
 
 
+def copies_of(placements: tuple[Placement, ...], copies: int) -> tuple[Placement, ...]:
+    """Another number of copies, lying like the first one."""
+    if sum(one.copies for one in placements) == copies or not placements:
+        return placements
+
+    return (replace(placements[0], copies=copies),)
+
+
 NONE = "none"
 
 
@@ -106,6 +114,8 @@ class PlateFacts:
     content: str | None = None
     # A project or sliced file with settings of its own, or a plate that has a project.
     has_project: bool = False
+    # The file has objects, but doesn't say which of them are on this plate.
+    leaves_objects_out: bool = False
 
     @property
     def materials(self) -> frozenset[str]:
@@ -212,6 +222,8 @@ class FigureSet:
     joined_with: frozenset[tuple[str, str]] = frozenset()
     # The plate had no shape then, so a shape that comes later is asked about (E12).
     joined_without_shape: bool = False
+    # False: nobody knows which plate they were made for, as for a print without a start.
+    is_plate_known: bool = True
     sliced_at: Moment | None = None
     is_sliced_later_than_now: bool = False
     file: str | None = None

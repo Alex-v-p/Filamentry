@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import replace
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import UUID
 
 from sqlalchemy import select
@@ -23,11 +23,22 @@ from filamentry.imports import history, history_text, undo_values
 from filamentry.imports.history_format import figures as figures_in_words
 from filamentry.imports.history_format import sentence_case
 from filamentry.imports.models import Estimate, ImportRecord, Plate
+from filamentry.library import service as library
 
 # In the facts of an entry: the events of the plates that its undo takes back.
 TASK = "figures_task"
 _PLATES = "plate_ids"
 _IS_TAKEN_BACK = "is_taken_back"
+# What the undo needs of a file that moved or was deleted.
+_FILE = "figures_file"
+
+
+class Undoable(NamedTuple):
+    task: UUID
+    plate_ids: list[UUID]
+    # Undoing it puts the task back again.
+    is_put_back: bool
+    file: dict[str, Any] | None
 
 
 def plate_project(plate_id: UUID) -> str:
@@ -174,6 +185,72 @@ def record_plate_changed(
     )
 
 
+def record_file_moved(
+    session: Session,
+    actor: Actor,
+    model_file_id: UUID,
+    revision_ids: tuple[UUID, UUID],
+    task: UUID,
+    plate_ids: Sequence[UUID],
+    move: dict[str, Any],
+) -> None:
+    refs = library.revision_refs(session, revision_ids)
+    old, new = (refs[one] for one in revision_ids)
+    file = file_item(session, model_file_id)
+    model = history.model_item(session, new.model_id)
+    detail = f"Revision {old.revision_label} to revision {new.revision_label}."
+    own = replace(
+        model, sentence=t"You moved {file} to revision {new.revision_label}", detail=detail
+    )
+    revisions = [
+        LinkedItem(
+            "revision",
+            ref.revision_id,
+            f"{ref.part_name or ref.model_name}, revision {ref.revision_label}",
+        )
+        for ref in (old, new)
+    ]
+    history.log(
+        session,
+        actor,
+        "file.moved_to_revision",
+        t"Moved {file} to revision {new.revision_label} of {model}",
+        detail,
+        target=file,
+        items=[own, *revisions],
+        changes={"revision": change(str(old.revision_id), str(new.revision_id))},
+        facts={**_facts(task, plate_ids), _FILE: move},
+        changed_values=[undo_values.file_revision(model_file_id)],
+        can_undo=True,
+    )
+
+
+def record_file_deleted(
+    session: Session,
+    actor: Actor,
+    model_id: UUID,
+    model_file_id: UUID,
+    task: UUID,
+    plate_ids: Sequence[UUID],
+    move: dict[str, Any],
+) -> None:
+    file = file_item(session, model_file_id)
+    model = history.model_item(session, model_id)
+    own = replace(model, sentence=t"You deleted {file}")
+    history.log(
+        session,
+        actor,
+        "file.deleted",
+        t"Deleted {file} from {model}",
+        None,
+        target=file,
+        items=[own],
+        facts={**_facts(task, plate_ids), _FILE: move},
+        changed_values=[undo_values.file_revision(model_file_id)],
+        can_undo=True,
+    )
+
+
 def _facts(task: UUID, plate_ids: Sequence[UUID]) -> dict[str, Any]:
     return {TASK: str(task), _PLATES: [str(plate_id) for plate_id in plate_ids]}
 
@@ -181,8 +258,7 @@ def _facts(task: UUID, plate_ids: Sequence[UUID]) -> dict[str, Any]:
 # --- Undo -----------------------------------------------------------------------------------------
 
 
-def undoable(session: Session, event_id: UUID) -> tuple[UUID, list[UUID], bool]:
-    """The task and plates of an entry, and whether undoing it puts the task back again."""
+def undoable(session: Session, event_id: UUID) -> Undoable:
     entry = activity.require_undoable(session, event_id)
     task = entry.facts.get(TASK)
 
@@ -195,10 +271,12 @@ def undoable(session: Session, event_id: UUID) -> tuple[UUID, list[UUID], bool]:
 
     plate_ids = [UUID(one) for one in entry.facts.get(_PLATES, [])]
 
-    if not plate_ids and entry.target_id is not None:
+    if _PLATES not in entry.facts and entry.target_id is not None:
         plate_ids = [entry.target_id]
 
-    return UUID(task), plate_ids, bool(entry.facts.get(_IS_TAKEN_BACK))
+    return Undoable(
+        UUID(task), plate_ids, bool(entry.facts.get(_IS_TAKEN_BACK)), entry.facts.get(_FILE)
+    )
 
 
 def record_undone(session: Session, actor: Actor, event_id: UUID, *, is_put_back: bool) -> UUID:

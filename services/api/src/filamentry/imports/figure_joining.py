@@ -136,7 +136,10 @@ def joining_file(
         given_to=given_to,
         named_parts={str(one): str(refs[one].part_id) for one in given_to if one in refs},
         is_same_project_again=is_same_project_again,
-        is_whole_project=is_same_project_again or has_one_part,
+        # With one part it can also be the same shape for another filament (M73 of D2), so the rule
+        # looks at that first.
+        is_whole_project=is_same_project_again and not has_one_part,
+        has_one_part=has_one_part,
     )
     shapes.note_file(session, file, accepted_part_ids=rules.accepted_part_ids)
 

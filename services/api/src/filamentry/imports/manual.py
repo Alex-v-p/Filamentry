@@ -35,10 +35,10 @@ from filamentry.imports.contracts import (
     PlateContent,
 )
 from filamentry.imports.estimate_state import judge_plates
+from filamentry.imports.figure_catch_up import present_states
 from filamentry.imports.history_format import figures, part_item, pieces, sentence_case
 from filamentry.imports.history_text import PlateChange, Words
 from filamentry.imports.models import Estimate, Plate
-from filamentry.imports.values import channel_to_json
 from filamentry.library import service as library
 
 # The column is a 32-bit integer.
@@ -218,7 +218,7 @@ def set_manual_estimate(
 ) -> UUID:
     """Becomes the estimate in use, made for the plate as it is now. The one before stays.
 
-    Figures that already count change nothing. When those were outdated, this confirms them.
+    Figures that already count change nothing. When those didn't count any more, this confirms them.
     ``not_used``: channels that the owner left out, which is not the same as unknown.
     ``for_filaments``: they are for another filament than the plate has.
     ``grams_include_waste``: the answer about filament flushed between colours.
@@ -230,19 +230,30 @@ def set_manual_estimate(
     if total_grams is None and duration_s is None and all(c.grams is None for c in channels):
         raise InvalidInputError("Enter the grams or the print time.")
 
-    judged = judge_plates(session, [plate_id]).get(plate_id)
+    states = present_states(session, [plate_id])
+    judged = judge_plates(session, [plate_id], states).get(plate_id)
     before = judged.estimate if judged else None
+    # What the owner left out is unknown, and stored as such.
+    filaments = figure_events.filaments_for(
+        states[plate_id], figure_events.as_filaments(for_filaments)
+    )
+    channels = figure_events.with_every_filament(filaments, channels)
     is_same = (
         before is not None
-        and not not_used
         and for_filaments is None
         and before.source == Provenance.MANUAL
-        and before.channels == [channel_to_json(channel) for channel in channels]
+        and before.channels == figure_events.typed_channels(channels, not_used)
         and (before.total_grams, before.duration_s) == (total_grams, duration_s)
         and before.grams_include_waste == grams_include_waste
     )
 
-    if judged and before is not None and is_same and judged.state is not EstimateState.OLD:
+    # Old figures, or ones that couldn't be compared, count again once the owner enters them again.
+    is_settled = judged is not None and judged.state in (
+        EstimateState.CURRENT,
+        EstimateState.INCOMPLETE,
+    )
+
+    if before is not None and is_same and is_settled:
         return before.id
 
     task = figure_store.new_task()
@@ -276,12 +287,14 @@ def set_manual_estimate(
 
 def accept_estimate(session: Session, actor: Actor, estimate_id: UUID) -> UUID:
     """ "Use these figures": puts them in use, which only current ones can be. Returns the plate."""
-    estimate = session.get(Estimate, estimate_id, with_for_update=True)
+    plate_id = session.scalar(select(Estimate.plate_id).where(Estimate.id == estimate_id))
 
-    if estimate is None:
+    if plate_id is None:
         raise NotFoundError("This estimate does not exist.")
 
-    plate = load_plate(session, estimate.plate_id)
+    # The plate goes first, as everywhere: two acts on one plate never wait for each other.
+    plate = load_plate(session, plate_id, lock=True)
+    estimate = session.get_one(Estimate, estimate_id, populate_existing=True)
 
     task = figure_store.new_task()
     current = plates.current_estimate(session, plate.id)

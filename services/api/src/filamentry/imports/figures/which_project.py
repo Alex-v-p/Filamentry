@@ -50,7 +50,7 @@ def which_is_project(here: ProjectFile | None, new: ProjectFile) -> Decision:
     if here is None:
         return Decision(True, ProjectReason.ONLY)
 
-    if compare(here.facts, new.facts).is_same:
+    if compare(here.facts, new.facts, are_two_files=True).is_same:
         return Decision(not _is_saved_before(new, here), ProjectReason.SAME)
 
     if _is_saved_before(here, new):

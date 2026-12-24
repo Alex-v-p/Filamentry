@@ -85,8 +85,9 @@ class JoiningFile:
     named_parts: Mapping[str, str] = field(default_factory=dict)  # their parts, by revision
     # A new version of the project that the plate comes from.
     is_same_project_again: bool = False
-    # The whole project came again, or the model has one part: changes made here go.
+    # The whole project of a model with several parts came again: changes made here go.
     is_whole_project: bool = False
+    has_one_part: bool = False
 
     @property
     def content(self) -> str:
@@ -112,6 +113,7 @@ def plate_facts(
     """The plate as the project in the file has it."""
     return PlateFacts(
         objects=_objects(parsed, plate, content, links),
+        leaves_objects_out=bool(parsed.objects) and not plate.objects,
         filaments=_filaments(plate.filaments),
         settings=plate.settings,
         content=f"{content}#{plate.slicer_plate_id}",
@@ -132,6 +134,7 @@ def sliced_facts(
 
     return PlateFacts(
         objects=project.objects if holds_shape(parsed) else _named_objects(plate, links),
+        leaves_objects_out=project.leaves_objects_out,
         filaments=_filaments(plate.sliced_filaments) or project.filaments,
         settings={**plate.settings, **plate.sliced_settings},
         content=project.content if is_as_sliced else None,

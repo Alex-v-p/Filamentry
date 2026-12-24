@@ -12,6 +12,7 @@ from filamentry.imports.figures.facts import (
     Placement,
     PlateFacts,
     PlateObject,
+    copies_of,
     with_filaments,
 )
 from filamentry.imports.figures.findings import Difference
@@ -55,6 +56,11 @@ class RevisionShapes:
     given: frozenset[str] = frozenset()
     # The file that gave the shape is gone, and there is no other.
     is_file_gone: bool = False
+
+    @property
+    def files(self) -> frozenset[str]:
+        """The files that hold its shape, or one that it had, and are still with it."""
+        return frozenset(file for one in self.known for file in one.files)
 
     @property
     def current(self) -> RevisionShape | None:
@@ -211,7 +217,7 @@ class PlateState:
             objects += [
                 replace(
                     shape,
-                    placements=_copies_of(shape.placements, one.copies),
+                    placements=copies_of(shape.placements, one.copies),
                     part=one.part,
                     revision=one.revision,
                     accepted=self._accepted(one.revision),
@@ -248,7 +254,7 @@ class PlateState:
 
         if changes.copies and facts.objects is not None:
             objects = tuple(
-                replace(one, placements=_copies_of(one.placements, changes.copies[one.part]))
+                replace(one, placements=copies_of(one.placements, changes.copies[one.part]))
                 if one.part and one.part in changes.copies
                 else one
                 for one in facts.objects
@@ -288,9 +294,13 @@ class PlateState:
     def plate_for(self, entry: SetState) -> PlateNow:
         """Figures that wait for a revision are compared with the plate that has it. Once they
         were in use they are about this plate, and old when another revision comes back."""
+        return self.now(self.compared_with(entry))
+
+    def compared_with(self, entry: SetState) -> frozenset[str]:
+        """The revisions that take the place of the ones in use, for figures that wait for them."""
         waits = entry.place is Place.BESIDE and self.waits_for_revision(entry.figures)
 
-        return self.now(entry.figures.given_to if waits else frozenset())
+        return entry.figures.given_to if waits else frozenset()
 
     def asks_shape(self, set_id: str) -> bool:
         """ "Is this the shape you sliced?" (E12): the shape came after the figures.
@@ -360,11 +370,3 @@ def as_contents(objects: Sequence[PlateObject]) -> tuple[PlateObject, ...]:
         for (part, revision), number in copies.items()
         if part and revision
     )
-
-
-def _copies_of(placements: tuple[Placement, ...], copies: int) -> tuple[Placement, ...]:
-    """Another number of copies, lying like the first one."""
-    if sum(one.copies for one in placements) == copies or not placements:
-        return placements
-
-    return (replace(placements[0], copies=copies),)

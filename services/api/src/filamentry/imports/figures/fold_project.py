@@ -168,6 +168,16 @@ def project_answered(state: PlateState, event: ProjectAnswered, number: int) -> 
 
 
 def file_gone(state: PlateState, event: FileGone, number: int) -> Applied:
+    if event.revision is not None:
+        shapes = state.revisions.get(event.revision)
+
+        if shapes is None:
+            return state, None
+
+        without = {event.revision: _without_file(shapes, event.file)}
+
+        return replace(state, revisions={**state.revisions, **without}), None
+
     projects = tuple(
         replace(here, file=replace(here.file, gone=event.how))
         if here.file.file == event.file

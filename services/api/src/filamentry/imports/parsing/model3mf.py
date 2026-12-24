@@ -43,6 +43,8 @@ class Paint:
 
     triangles: array[int] = field(default_factory=lambda: array("i"))
     strokes: array[int] = field(default_factory=lambda: array("Q"))
+    # The filament slots in the strokes, for painted colours only.
+    slots: set[int] = field(default_factory=set)
 
 
 @dataclass(eq=False)
@@ -70,6 +72,44 @@ PAINT_ATTRIBUTES = {SUPPORTS: PAINTED_SUPPORTS, COLOURS: PAINTED_COLOURS}
 @lru_cache(maxsize=4096)
 def _stroke_number(stroke: str) -> int:
     return int.from_bytes(hashlib.blake2b(stroke.encode(), digest_size=8).digest())
+
+
+@lru_cache(maxsize=4096)
+def painted_slots(stroke: str) -> frozenset[int]:
+    """The filament slots in the paint of one triangle.
+
+    ASSUMPTION(paint-slots): OrcaSlicer writes a triangle as PrusaSlicer does, not checked with a
+    real file. The hexadecimal digits are read from the last to the first. The two low bits of a
+    digit say in how many pieces the triangle is split; the digits of the pieces follow. When they
+    are 0, the high bits are the slot, and 3 means that it is the next digit plus 3. Slot 0 isn't
+    painted.
+    """
+    try:
+        digits = iter([int(digit, 16) for digit in reversed(stroke)])
+    except ValueError:
+        return frozenset()
+
+    slots = set()
+
+    for digit in digits:
+        if digit & 0b11:
+            continue
+
+        slot = digit >> 2
+
+        if slot == 3:
+            more = next(digits, 0)
+
+            # Fifteen says that another digit has the rest.
+            while more == 15:
+                slot += more
+                more = next(digits, 0)
+
+            slot += more
+
+        slots.add(slot)
+
+    return frozenset(slots - {0})
 
 
 def resolve_part(source_part: str, target: str) -> str:
@@ -215,6 +255,9 @@ class _PartReader:
             paint = painted.painted.setdefault(kind, Paint())
             paint.triangles.append(len(self.indices) // 3 - 1)
             paint.strokes.append(_stroke_number(stroke))
+
+            if kind == COLOURS:
+                paint.slots |= painted_slots(stroke)
 
     def _reference(self, attributes: dict[str, str]) -> Reference:
         part = self.part

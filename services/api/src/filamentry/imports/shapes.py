@@ -6,7 +6,7 @@ from dataclasses import replace
 from uuid import UUID
 
 from pydantic import TypeAdapter
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -75,8 +75,12 @@ def register(
     batch_id: UUID | None = None,
     has_save_date: bool = False,
     is_accepted_beside: bool = False,
+    comes_back: bool = False,
 ) -> None:
-    """Notes that this file holds these shapes for the revision. A repeat changes nothing."""
+    """Notes that this file holds these shapes for the revision. A repeat changes nothing.
+
+    ``comes_back``: the file is with the revision now, also when it had left it before.
+    """
     known = _under_known_names(session, found)
 
     for fingerprint in {one.shape for one in known if one.shape}:
@@ -100,9 +104,16 @@ def register(
         .on_conflict_do_nothing()
     )
 
+    if comes_back:
+        set_gone(session, model_file_id, [revision_id], is_gone=False)
+
 
 def note_file(
-    session: Session, file: JoiningFile, *, accepted_part_ids: Collection[UUID] = ()
+    session: Session,
+    file: JoiningFile,
+    *,
+    accepted_part_ids: Collection[UUID] = (),
+    comes_back: bool = False,
 ) -> None:
     """Notes the shapes of a file with the revisions that its objects are.
 
@@ -138,6 +149,7 @@ def note_file(
                 batch_id=file.batch_id,
                 has_save_date=has_save_date,
                 is_accepted_beside=not holds_it,
+                comes_back=comes_back,
             )
 
 
@@ -167,11 +179,52 @@ def replace_shapes(
     )
 
 
-def mark_gone(session: Session, model_file_id: UUID) -> None:
+def mark_gone(session: Session, model_file_id: UUID) -> list[UUID]:
+    """Returns the revisions that the file was with until now."""
+    left = [
+        revision_id
+        for revision_id, is_gone in revisions_of_file(session, model_file_id).items()
+        if not is_gone
+    ]
+    set_gone(session, model_file_id, left, is_gone=True)
+
+    return left
+
+
+def revisions_of_file(session: Session, model_file_id: UUID) -> dict[UUID, bool]:
+    """Every revision that the file is or was with, and whether it left it."""
+    rows = session.execute(
+        select(RevisionShapeRow.revision_id, RevisionShapeRow.gone_at)
+        .where(RevisionShapeRow.model_file_id == model_file_id)
+        .order_by(RevisionShapeRow.id)
+    )
+
+    return {row.revision_id: row.gone_at is not None for row in rows}
+
+
+def set_gone(
+    session: Session, model_file_id: UUID, revision_ids: Collection[UUID], *, is_gone: bool
+) -> None:
     session.execute(
         update(RevisionShapeRow)
-        .where(RevisionShapeRow.model_file_id == model_file_id, RevisionShapeRow.gone_at.is_(None))
-        .values(gone_at=utc_now())
+        .where(
+            RevisionShapeRow.model_file_id == model_file_id,
+            RevisionShapeRow.revision_id.in_(revision_ids),
+            RevisionShapeRow.gone_at.is_(None)
+            if is_gone
+            else RevisionShapeRow.gone_at.is_not(None),
+        )
+        .values(gone_at=utc_now() if is_gone else None)
+    )
+
+
+def forget(session: Session, model_file_id: UUID, revision_ids: Collection[UUID]) -> None:
+    """The file never was with these revisions, for the undo of a move."""
+    session.execute(
+        delete(RevisionShapeRow).where(
+            RevisionShapeRow.model_file_id == model_file_id,
+            RevisionShapeRow.revision_id.in_(revision_ids),
+        )
     )
 
 
@@ -190,10 +243,19 @@ def rows_of(session: Session, revision_ids: Collection[UUID]) -> dict[UUID, list
 
 
 def events_of(
-    rows: Sequence[RevisionShapeRow], part_id: UUID, known: Collection[str]
+    rows: Sequence[RevisionShapeRow],
+    revision_id: UUID,
+    part_id: UUID,
+    known: RevisionShapes | None,
 ) -> list[Event]:
-    """What a plate has to be told about these files. ``known``: the keys of what it was told."""
+    """What a plate has to be told about the files of one revision.
+
+    ``known``: what the plate knows of that revision. A file that comes back is told again, and
+    one that left takes only its shape here along.
+    """
     events: list[Event] = []
+    known = known or RevisionShapes(str(part_id))
+    files_there = known.files
 
     for row in rows:
         given = ShapeGiven(
@@ -210,13 +272,26 @@ def events_of(
             is_accepted_beside=row.is_accepted_beside,
         )
 
-        if given.key in known:
+        is_told = given.key in known.given
+
+        # An accepted shape stays accepted, whatever happens to its file.
+        if row.is_accepted_beside:
+            events += [] if is_told else [given]
             continue
 
-        events.append(given)
+        is_there = given.file in files_there
 
-        if row.gone_at is not None:
-            events.append(FileGone(given.file, Gone.DELETED))
+        if not is_told or (row.gone_at is None and not is_there):
+            events.append(given)
+
+        if row.gone_at is not None and (is_there or not is_told):
+            events.append(FileGone(given.file, Gone.DELETED, given.revision))
+
+    # The move that brought these was undone.
+    noted = {str(row.model_file_id) for row in rows}
+    events += [
+        FileGone(file, Gone.DELETED, str(revision_id)) for file in sorted(files_there - noted)
+    ]
 
     return events
 
@@ -226,7 +301,7 @@ def of_revisions(session: Session, revision_ids: Collection[UUID]) -> dict[UUID,
     found = {}
 
     for revision_id, rows in rows_of(session, revision_ids).items():
-        events = events_of(rows, revision_id, ())
+        events = events_of(rows, revision_id, revision_id, None)
         state = fold(Numbered(number, event) for number, event in enumerate(events, start=1))
         shapes = state.revisions.get(str(revision_id))
 

@@ -20,8 +20,15 @@ class _Pair:
     made_for: PlateObject
 
 
-def compare_objects(findings: Findings, now: PlateFacts, made_for: PlateFacts) -> ShapeReading:
+def compare_objects(
+    findings: Findings, now: PlateFacts, made_for: PlateFacts, *, are_two_files: bool = False
+) -> ShapeReading:
     """Notes what differs. Says apart whether a shape that a file has couldn't be read."""
+    leaves_out = now.leaves_objects_out or made_for.leaves_objects_out
+
+    if are_two_files and leaves_out and not now.objects and not made_for.objects:
+        return ShapeReading.NOT_READ_IN_BOTH
+
     if not now.objects or not made_for.objects:
         _note_missing(findings, Row.SHAPE, now.objects, made_for.objects)
 

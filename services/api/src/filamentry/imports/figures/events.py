@@ -53,6 +53,8 @@ class ContentsSet:
     at: Moment
     # False: it was not known before, so it is filled in and nothing changed (E11).
     is_change: bool = False
+    # The owner entered them here: these copies count, and the shapes were known all along.
+    is_entered: bool = False
     # Which part each object of the files is, by its name; the copies don't count here.
     links: tuple[PlateObject, ...] = ()
 
@@ -65,9 +67,11 @@ class FileJoined:
     # Set for a 3MF with the shapes and settings of the plate, never for a sliced file.
     project: ProjectFile | None = None
     figures: FigureSet | None = None
-    # The whole project came again, or the model has one part: then the file counts, and what was
-    # changed here goes.
+    # The whole project came again: the file counts, and what was changed here goes.
     is_whole_project: bool = False
+    # The model has one part, so any 3MF of it is the whole project, unless it was sliced for
+    # another filament.
+    has_one_part: bool = False
     # A new version of a project that the plate comes from, so its parts and copies can differ.
     is_same_project_again: bool = False
     # The part of each revision in it, or that the owner named for it.
@@ -150,6 +154,8 @@ class FileGone:
 
     file: str
     how: Gone
+    # Set: only this revision loses it. The file can be with another revision of the plate by now.
+    revision: str | None = None
 
 
 @dataclass(frozen=True)

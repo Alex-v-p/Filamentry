@@ -11,6 +11,8 @@ from filamentry.imports import (
     estimate_state,
     figure_answers,
     figure_files,
+    figure_last_print,
+    figure_moves,
     figure_views,
     history,
     manual,
@@ -72,15 +74,15 @@ change_plate = figure_answers.change_plate
 undo_event = figure_answers.undo_event
 
 # What happens to the files of a plate, for the module that moves or deletes them.
-file_moved = figure_files.file_moved
-file_deleted = figure_files.file_deleted
-file_replaced = figure_files.file_replaced
+file_moved = figure_moves.file_moved
+file_deleted = figure_moves.file_deleted
+file_replaced = figure_moves.file_replaced
 read_again = figure_files.read_again
 shape_given = figure_files.shape_given
 unit_changed = figure_files.unit_changed
 
 # The last good print of a plate, as figures that count while nothing else does.
-record_last_print = figure_files.record_last_print
+record_last_print = figure_last_print.record_last_print
 
 # The shape of a revision, for merging parts and for the 3D view.
 shapes_of = shapes.shapes_of

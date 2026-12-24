@@ -1,6 +1,7 @@
 """What the owner says about the figures and the project of a plate: E4, E5, E11, E12, E20, E21."""
 
-from collections.abc import Collection, Sequence
+from collections import Counter
+from collections.abc import Collection, Mapping, Sequence
 from uuid import UUID
 
 from sqlalchemy import select
@@ -10,12 +11,13 @@ from filamentry.activity.contracts import Actor
 from filamentry.core.clock import local_timezone, utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
 from filamentry.core.quantities import format_decimal
-from filamentry.imports import figure_history, figure_store
+from filamentry.imports import figure_history, figure_moves, figure_store
 from filamentry.imports.contracts import EstimateState, PlateChange
 from filamentry.imports.estimate_state import outcome_key
 from filamentry.imports.figure_catch_up import catch_up
 from filamentry.imports.figure_events import as_filaments
 from filamentry.imports.figure_facts import moment_at
+from filamentry.imports.figures.compare import compare
 from filamentry.imports.figures.events import (
     FiguresChosen,
     FiguresCompleted,
@@ -24,7 +26,7 @@ from filamentry.imports.figures.events import (
     ProjectAnswered,
     ShapeAnswered,
 )
-from filamentry.imports.figures.facts import Line, ShapeAnswer
+from filamentry.imports.figures.facts import Line, PlateFacts, ShapeAnswer
 from filamentry.imports.figures.fold import apply
 from filamentry.imports.figures.plate_state import PlateState
 from filamentry.imports.models import Estimate, Plate, PlateStateRow
@@ -255,11 +257,14 @@ def change_plate(session: Session, actor: Actor, plate_id: UUID, change: PlateCh
 
     state = catch_up(session, [plate_id])[plate_id]
     event = plate_changed(session, change)
-    before = _in_words(state)
-    after = _in_words(apply(state, event, 0))
+    changed = apply(state, event, 0)
 
-    if after == before:
+    if not _is_another_plate(changed, state):
         return
+
+    names = _part_names(session, state)
+    before = _in_words(state, names)
+    after = _in_words(changed, names)
 
     task = figure_store.new_task()
     figure_store.append(session, actor, plate_id, [event], task)
@@ -292,10 +297,41 @@ def plate_changed(session: Session, change: PlateChange) -> PlateChanged:
     )
 
 
-def _in_words(state: PlateState) -> str:
+def _is_another_plate(changed: PlateState, before: PlateState) -> bool:
+    """By the values that the rule compares. The words of the history leave some of them out."""
+    if changed.contents != before.contents:
+        return True
+
+    found = compare(changed.now().facts, before.now().facts)
+
+    return bool(found.differences or found.missing_on_one_side)
+
+
+def _part_names(session: Session, state: PlateState) -> dict[str, str]:
+    revision_ids = [UUID(one.revision) for one in state.contents if one.revision]
+    refs = library.revision_refs(session, revision_ids)
+
+    return {str(ref.part_id): ref.part_name or ref.model_name for ref in refs.values()}
+
+
+def _copies_in_words(facts: PlateFacts, names: Mapping[str, str]) -> str:
+    """``2 copies``, or per part when there are several: ``2 × Frame and 3 × Rail``."""
+    copies: Counter[str] = Counter()
+
+    for one in facts.objects or ():
+        copies[names.get(one.part or "", "other shape")] += one.copies
+
+    if len(copies) > 1:
+        return " and ".join(f"{number} × {name}" for name, number in sorted(copies.items()))
+
+    number = copies.total()
+
+    return f"{number} {'copy' if number == 1 else 'copies'}" if number else ""
+
+
+def _in_words(state: PlateState, names: Mapping[str, str]) -> str:
     """Copies, filaments, printer and nozzle: what can be changed on the plate itself."""
     facts = state.now().facts
-    copies = sum(one.copies for one in facts.objects or ())
     filaments = [
         " ".join(part for part in (one.colour, one.material) if part)
         for one in facts.filaments or ()
@@ -303,7 +339,7 @@ def _in_words(state: PlateState) -> str:
     ]
     nozzle = facts.settings.get("nozzle")
     known = [
-        f"{copies} {'copy' if copies == 1 else 'copies'}" if copies else "",
+        _copies_in_words(facts, names),
         " and ".join(one for one in filaments if one),
         facts.settings.get("printer", ""),
         f"{nozzle} mm nozzle" if nozzle else "",
@@ -320,15 +356,20 @@ def undo_event(session: Session, actor: Actor, event_id: UUID) -> UUID:
 
     Undoing the undo puts it back. Returns the entry about it.
     """
-    task, plate_ids, is_put_back = figure_history.undoable(session, event_id)
-    catch_up(session, plate_ids)
+    act = figure_history.undoable(session, event_id)
+    catch_up(session, act.plate_ids)
 
-    for plate_id in sorted(plate_ids):
-        if is_put_back:
-            figure_store.put_back(session, plate_id, task)
+    for plate_id in sorted(act.plate_ids):
+        if act.is_put_back:
+            figure_store.put_back(session, plate_id, act.task)
         else:
-            figure_store.take_back(session, plate_id, task)
+            figure_store.take_back(session, plate_id, act.task)
 
-    catch_up(session, plate_ids)
+    if act.file is not None:
+        move = figure_moves.FileMove.from_facts(act.file)
+        change_shapes = figure_moves.leave_again if act.is_put_back else figure_moves.restore_shapes
+        change_shapes(session, move)
 
-    return figure_history.record_undone(session, actor, event_id, is_put_back=is_put_back)
+    catch_up(session, act.plate_ids)
+
+    return figure_history.record_undone(session, actor, event_id, is_put_back=act.is_put_back)

@@ -75,6 +75,7 @@ def state_of(figures: FigureSet, plate: PlateNow, *, is_undecided: bool = False)
         figures.made_for,
         holds_shape=figures.holds_shape,
         other_material=plate.other_material,
+        are_two_files=_is_another_file(figures, plate),
     )
     verdict = _judge(figures, plate, comparison, is_undecided)
 
@@ -101,6 +102,16 @@ def state_of(figures: FigureSet, plate: PlateNow, *, is_undecided: bool = False)
         not_compared=comparison.not_compared,
         has_project=comparison.has_project,
     )
+
+
+def _is_another_file(figures: FigureSet, plate: PlateNow) -> bool:
+    """Whether the figures came from another file than the project of the plate."""
+    project = plate.history.project
+
+    if project is None or not figures.origin.is_slicer:
+        return False
+
+    return project.content is None or project.content != figures.made_for.content
 
 
 def _plate_with_their_filament(figures: FigureSet, plate: PlateNow) -> PlateNow:

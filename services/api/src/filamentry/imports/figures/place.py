@@ -126,6 +126,11 @@ def is_same_set(first: FigureSet, second: FigureSet) -> bool:
         replace(first.made_for, has_project=True, content=None),
         replace(second.made_for, has_project=True, content=None),
         holds_shape=first.holds_shape,
+        are_two_files=(
+            first.origin.is_slicer
+            and second.origin.is_slicer
+            and first.made_for.content != second.made_for.content
+        ),
     ).is_same
 
 

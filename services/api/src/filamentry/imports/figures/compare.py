@@ -83,6 +83,13 @@ class _Rows:
             if now != made_for:
                 self.findings.differences.append(Difference(row, now, made_for, key))
 
+    def perhaps_used(self, row: Row, now: str | None, made_for: str | None) -> None:
+        """Of a filament that neither plate surely uses. Another value may matter or not, so it is
+        no difference, but nobody can say that the plates are the same."""
+        if now != made_for:
+            self.findings.missing_here.add(row)
+            self.findings.missing_there.add(row)
+
 
 def compare(
     now: PlateFacts,
@@ -90,8 +97,12 @@ def compare(
     *,
     holds_shape: bool = True,
     other_material: bool = False,
+    are_two_files: bool = False,
 ) -> Comparison:
     """``holds_shape`` False: figures of a file without a shape, so its shape rows aren't listed.
+
+    ``are_two_files``: each side is what another file says, so objects that they leave out aren't
+    the same shape. A plate without any shape, for which figures were typed, stays the same.
 
     ``other_material``: the owner chose another material than that of the project.
     """
@@ -104,7 +115,7 @@ def compare(
         )
 
     rows = _Rows()
-    shape = compare_objects(rows.findings, now, made_for)
+    shape = compare_objects(rows.findings, now, made_for, are_two_files=are_two_files)
     _compare_filaments(rows, now.filaments, made_for.filaments)
     _compare_settings(rows, now, made_for, holds_shape=holds_shape)
     # A row of several values is only named as missing when neither side says any of them.
@@ -174,6 +185,15 @@ def _compare_filaments(
         return
 
     for one, other in pairs:
+        if not one.is_used and not other.is_used:
+            rows.perhaps_used(Row.MATERIAL, _folded(one.material), _folded(other.material))
+            rows.perhaps_used(Row.COLOUR, _folded(one.colour), _folded(other.colour))
+
+            for key, row in FILAMENT_KEYS.items():
+                rows.perhaps_used(row, one.settings.get(key), other.settings.get(key))
+
+            continue
+
         rows.value(Row.MATERIAL, _folded(one.material), _folded(other.material))
         rows.value(Row.COLOUR, _folded(one.colour), _folded(other.colour))
 
@@ -209,9 +229,6 @@ def pair_filaments(
             pairs.append((one, fitting[0]))
             left.remove(one)
             right.remove(fitting[0])
-
-    # Two filaments that no plate surely uses say nothing about it.
-    pairs = [pair for pair in pairs if pair[0].is_used or pair[1].is_used]
 
     return pairs, [one for one in left if one.is_used], [one for one in right if one.is_used]
 

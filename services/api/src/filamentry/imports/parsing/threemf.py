@@ -28,6 +28,7 @@ from filamentry.imports.parsing.own_settings import (
     OwnSettings,
     object_numbers,
     placed_items,
+    slots_in_paint,
     used_slots,
 )
 from filamentry.imports.parsing.plate_settings import (
@@ -218,7 +219,7 @@ def _assign_objects(
             numbers = [objects.number_of(*instance) for instance in instances]
             source.items = [number for number in numbers if number is not None]
             object_ids = {object_id for object_id, _ in instances}
-            source.used_slots = used_slots(own.layout, object_ids)
+            source.used_slots = used_slots(own.layout, object_ids, own.painted_slots)
 
             if has_settings:
                 ranges = {own.ranges.get(own.numbers.get(one, 0), "") for one in object_ids}
@@ -321,6 +322,7 @@ def read_3mf(archive: Archive, limits: ParseLimits, file_name: str = "") -> Thre
         read_height_profiles(archive),
         read_height_ranges(archive, budget),
         object_numbers(assembly),
+        slots_in_paint(assembly),
     )
     items = placed_items(assembly, groups, own)
 

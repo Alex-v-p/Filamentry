@@ -6,9 +6,12 @@ from dataclasses import replace
 from filamentry.imports.figures.facts import (
     FigureSet,
     Line,
+    Origin,
+    Placement,
     PlateFacts,
     PlateFilament,
     PlateObject,
+    copies_of,
 )
 from filamentry.imports.figures.plate_state import PlateState
 
@@ -20,7 +23,7 @@ def in_all_figures(
 ) -> PlateState:
     """``change`` in what every set was made for, and in the plate of every confirmation."""
     sets = {
-        set_id: replace(entry, figures=_figures_with(entry.figures, change))
+        set_id: replace(entry, figures=in_figures(entry.figures, change))
         if only is None or only(entry.figures)
         else entry
         for set_id, entry in state.sets.items()
@@ -29,7 +32,8 @@ def in_all_figures(
     return replace(state, sets=sets)
 
 
-def _figures_with(figures: FigureSet, change: Change) -> FigureSet:
+def in_figures(figures: FigureSet, change: Change) -> FigureSet:
+    """``change`` in what one set was made for, and in the plate of its confirmations."""
     confirmations = tuple(replace(one, plate=change(one.plate)) for one in figures.confirmations)
 
     # What a file without a shape says stays what it says.
@@ -89,6 +93,112 @@ def link_objects(contents: Sequence[PlateObject]) -> Change:
     return linked
 
 
+def with_shape_of(now: PlateFacts) -> Change:
+    """The shape of the plate now, for objects that had none.
+
+    Only the shape and how it lies: another number of copies or another revision stays a
+    difference, and paint that nobody knew stays unknown.
+    """
+
+    def with_shape(facts: PlateFacts) -> PlateFacts:
+        if not facts.objects:
+            objects = [_only_shape(one) for one in now.objects or ()]
+        else:
+            objects = [
+                found for one in facts.objects for found in _shape_filled_in(one, now.objects or ())
+            ]
+
+        return replace(facts, objects=tuple(objects) or None)
+
+    return with_shape
+
+
+def _only_shape(one: PlateObject) -> PlateObject:
+    return PlateObject(
+        one.placements,
+        one.shape,
+        one.unread_in,
+        part=one.part,
+        revision=one.revision,
+        name=one.name,
+    )
+
+
+def _shape_filled_in(known: PlateObject, now: Sequence[PlateObject]) -> list[PlateObject]:
+    """One entry for each shape that its revision has."""
+    if known.shape or known.unread_in or known.part is None:
+        return [known]
+
+    of_revision = [one for one in now if (one.part, one.revision) == (known.part, known.revision)]
+    # Together they are as many as before, so they lie as they do now.
+    has_all_copies = sum(one.copies for one in of_revision) == known.copies
+
+    return [
+        replace(
+            known,
+            shape=one.shape,
+            unread_in=one.unread_in,
+            placements=(
+                one.placements if has_all_copies else copies_of(one.placements, known.copies)
+            ),
+        )
+        for one in of_revision
+    ] or [known]
+
+
+def contents_filled_in(state: PlateState, now: PlateFacts, *, with_shapes: bool) -> PlateState:
+    """What is on the plate, for figures from before anybody said it (E11).
+
+    ``with_shapes`` False: the shape came with the contents, so the owner is asked about it (E12).
+    What a file says about its own plate stays what it says.
+    """
+    objects = now.objects
+
+    if objects and not with_shapes:
+        objects = tuple(
+            replace(one, shape=None, unread_in=None, placements=_bare(one)) for one in objects
+        )
+
+    def filled(facts: PlateFacts) -> PlateFacts:
+        return facts if facts.objects else replace(facts, objects=objects)
+
+    def with_contents(figures: FigureSet) -> FigureSet:
+        confirmations = tuple(
+            replace(one, plate=filled(one.plate)) for one in figures.confirmations
+        )
+        is_about_plate = figures.origin in (Origin.TYPED, Origin.LAST_PRINT)
+        made_for = (
+            filled(figures.made_for)
+            if is_about_plate and figures.is_plate_known
+            else figures.made_for
+        )
+
+        return replace(figures, made_for=made_for, confirmations=confirmations)
+
+    sets = {
+        set_id: replace(entry, figures=with_contents(entry.figures))
+        for set_id, entry in state.sets.items()
+    }
+
+    return replace(state, sets=sets)
+
+
+def _bare(one: PlateObject) -> tuple[Placement, ...]:
+    return (Placement(one.copies),)
+
+
+def named_lines(before: Sequence[Line], after: Sequence[Line]) -> list[Line]:
+    """The lines that got a material or colour which they didn't have."""
+    known = {line.channel: line for line in before}
+
+    return [
+        line
+        for line in after
+        if (old := known.get(line.channel)) is not None
+        and (old.material or line.material, old.colour or line.colour) != (old.material, old.colour)
+    ]
+
+
 def name_filaments(lines: Sequence[Line]) -> Change:
     """The material and colour of filaments that a file or the plate left unnamed."""
     named = {line.channel: line for line in lines}
@@ -104,6 +214,7 @@ def name_filaments(lines: Sequence[Line]) -> Change:
                 colour=one.colour or line.colour,
             )
             if (line := named.get(one.channel or 0)) is not None
+            and _is_same_material(one.material, line.material)
             else one
             for one in facts.filaments
         )
@@ -111,6 +222,11 @@ def name_filaments(lines: Sequence[Line]) -> Change:
         return replace(facts, filaments=filaments)
 
     return with_names
+
+
+def _is_same_material(one: str | None, other: str | None) -> bool:
+    """Or not known to be another one: slots can be numbered differently in two files."""
+    return one is None or other is None or one.casefold() == other.casefold()
 
 
 def fill_in(facts: PlateFacts, before: PlateFacts, after: PlateFacts) -> PlateFacts:

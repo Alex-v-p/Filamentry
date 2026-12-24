@@ -58,7 +58,11 @@ def present_states(session: Session, plate_ids: Collection[UUID]) -> dict[UUID, 
 
 
 def catch_up(
-    session: Session, plate_ids: Collection[UUID], *, revision_ids: Collection[UUID] = ()
+    session: Session,
+    plate_ids: Collection[UUID],
+    *,
+    revision_ids: Collection[UUID] = (),
+    task: UUID | None = None,
 ) -> dict[UUID, PlateState]:
     """The same, stored. The plates are locked in ID order first.
 
@@ -66,8 +70,9 @@ def catch_up(
     have to know the shapes of those as well.
 
     These events are a task of their own: undoing what the owner did next leaves them alone.
+    ``task``: they follow from that act, so its undo takes them back too.
     """
-    task = figure_store.new_task()
+    task = task or figure_store.new_task()
     figure_store.lock_plates(session, plate_ids)
     states = figure_store.read_states(session, plate_ids)
     around = _read_around(session, plate_ids, states, revision_ids)
@@ -149,7 +154,7 @@ def missing_events(
 
         if part_id is not None:
             rows = around.shapes.get(revision_id, ())
-            events += shapes.events_of(rows, part_id, known.given if known else ())
+            events += shapes.events_of(rows, revision_id, part_id, known)
 
     wanted = tuple(_content(one, around) for one in contents)
     links = _links(around.links.get(plate_id, {}), around)

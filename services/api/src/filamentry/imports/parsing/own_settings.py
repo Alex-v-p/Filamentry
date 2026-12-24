@@ -1,5 +1,6 @@
 """What a 3MF sets on its objects only: paint, layer heights, settings and extra shapes."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -24,6 +25,8 @@ class OwnSettings:
     profiles: dict[int, str]
     ranges: dict[int, str]
     numbers: dict[str, int] = field(default_factory=dict)
+    # The filament slots in the paint of each object.
+    painted_slots: dict[str, set[int]] = field(default_factory=dict)
 
     def profile(self, object_id: str) -> str:
         return self.profiles.get(self.numbers.get(object_id, 0), NONE)
@@ -98,9 +101,23 @@ def _extras(
     return {f"part {place}": text for place, text in enumerate(sorted(found), start=1)}
 
 
-def used_slots(layout: ModelSettings, object_ids: set[str]) -> set[int]:
-    """An object without a slot of its own is printed with the first one."""
-    slots = set()
+def slots_in_paint(assembly: Assembly) -> dict[str, set[int]]:
+    """By object id, the filament slots that the object is painted with."""
+    slots: dict[str, set[int]] = {}
+
+    for number, (_, object_id) in enumerate(assembly.item_keys):
+        for member in assembly.item_members[number]:
+            if (paint := member.painted.get(COLOURS)) is not None:
+                slots.setdefault(object_id, set()).update(paint.slots)
+
+    return slots
+
+
+def used_slots(
+    layout: ModelSettings, object_ids: set[str], painted: Mapping[str, set[int]]
+) -> set[int]:
+    """An object without a slot of its own is printed with the first one, except for its paint."""
+    slots = set().union(*(painted.get(object_id, set()) for object_id in object_ids))
 
     for object_id in object_ids:
         of_parts = [

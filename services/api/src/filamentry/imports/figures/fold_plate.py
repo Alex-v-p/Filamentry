@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 
 from filamentry.imports.figures.by_date import ChangeHere, ShapeSource
-from filamentry.imports.figures.compare import compare
+from filamentry.imports.figures.compare import compare, pair_filaments
 from filamentry.imports.figures.events import (
     ContentsSet,
     PlateChanged,
@@ -13,13 +13,16 @@ from filamentry.imports.figures.events import (
     UnitChanged,
 )
 from filamentry.imports.figures.facts import (
+    FigureSet,
     Moment,
     Origin,
     Placement,
     PlateFacts,
+    PlateFilament,
     PlateObject,
 )
 from filamentry.imports.figures.fill_in import (
+    contents_filled_in,
     fill_in,
     in_all_facts,
     in_all_figures,
@@ -146,9 +149,11 @@ def contents_set(state: PlateState, event: ContentsSet, number: int) -> Applied:
         for one in (*event.objects, *event.links)
         if one.revision and one.part
     }
+    changes = _without_copies_of(state.changes, event) if event.is_entered else state.changes
     changed = replace(
         state,
-        contents=_with_copies_set_here(as_contents(event.objects), state),
+        changes=changes,
+        contents=_with_copies_set_here(as_contents(event.objects), changes),
         # Parts can be merged or split, and then a revision belongs to another part.
         revisions={
             revision: replace(shapes, part=parts.get(revision, shapes.part))
@@ -163,13 +168,25 @@ def contents_set(state: PlateState, event: ContentsSet, number: int) -> Applied:
     # The parts were linked, or are known now: that fills in both sides.
     linked = in_all_facts(changed, link_objects(event.links or event.objects))
 
+    if not state.contents:
+        now = linked.now().facts
+        linked = contents_filled_in(linked, now, with_shapes=event.is_entered)
+
     return _projects_moved_along(state, linked), None
 
 
+def _without_copies_of(changes: Changes, event: ContentsSet) -> Changes:
+    """What was set earlier makes way for the number that the owner enters now."""
+    entered = {one.part for one in event.objects}
+    copies = {part: number for part, number in changes.copies.items() if part not in entered}
+
+    return replace(changes, copies=copies)
+
+
 def _with_copies_set_here(
-    contents: tuple[PlateObject, ...], state: PlateState
+    contents: tuple[PlateObject, ...], changes: Changes
 ) -> tuple[PlateObject, ...]:
-    copies = state.changes.copies
+    copies = changes.copies
 
     return tuple(
         replace(one, placements=(Placement(copies[one.part]),))
@@ -180,9 +197,12 @@ def _with_copies_set_here(
 
 
 def revision_in_use(state: PlateState, event: RevisionInUse, number: int) -> Applied:
-    contents = tuple(
-        replace(one, revision=event.revision) if one.part == event.part else one
-        for one in state.contents
+    # After merging parts two entries can become the same one, with the copies of both.
+    contents = as_contents(
+        [
+            replace(one, revision=event.revision) if one.part == event.part else one
+            for one in state.contents
+        ]
     )
 
     if contents == state.contents:
@@ -224,9 +244,32 @@ def plate_changed(state: PlateState, event: PlateChanged, number: int) -> Applie
     after = changed.now().facts
 
     # What was never known isn't changed but filled in, on both sides (E11).
-    changed = in_all_figures(changed, lambda facts: fill_in(facts, before, after))
+    changed = in_all_figures(
+        changed,
+        lambda facts: fill_in(facts, before, after),
+        only=lambda one: not _names_another_filament(one, after),
+    )
 
     if compare(after, before).differences:
         return _logged(state, changed, event.at), None
 
     return changed, None
+
+
+def _names_another_filament(figures: FigureSet, plate: PlateFacts) -> bool:
+    """Their own lines say what they were made with, also when the plate never did."""
+    named = [
+        PlateFilament(one.material, one.colour, one.channel)
+        for one in figures.lines
+        if not one.not_used and one.grams != 0
+    ]
+    pairs, _, _ = pair_filaments(plate.filaments or (), named)
+
+    return any(
+        _is_another(on_plate.material, line.material) or _is_another(on_plate.colour, line.colour)
+        for on_plate, line in pairs
+    )
+
+
+def _is_another(one: str | None, other: str | None) -> bool:
+    return one is not None and other is not None and one.casefold() != other.casefold()

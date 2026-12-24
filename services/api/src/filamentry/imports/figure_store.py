@@ -4,6 +4,7 @@ The events are the source. Their sum is stored beside them, so that a list of hu
 needs a fixed number of queries; whether figures count is still worked out at every read.
 """
 
+from collections import Counter
 from collections.abc import Collection, Sequence
 from datetime import datetime
 from uuid import UUID
@@ -254,19 +255,37 @@ def follow_slice(session: Session, plate_id: UUID) -> None:
 def _store_contents(session: Session, plate_id: UUID, state: PlateState) -> None:
     """The plate holds the revisions in use (E9), and the copies of its project."""
     before = plates.contents_of(session, plate_id)
-    wanted = {UUID(one.revision): one.copies for one in state.contents if one.revision is not None}
+    wanted: Counter[UUID] = Counter()
+
+    for one in state.contents:
+        if one.revision is not None:
+            wanted[UUID(one.revision)] += one.copies
 
     if wanted == {one.revision_id: one.copies for one in before}:
         return
 
-    channels = {one.revision_id: one.channels for one in before}
-
-    # Another revision of the only part is printed in the same filaments.
-    if len(before) == 1 and len(wanted) == 1:
-        channels[next(iter(wanted))] = before[0].channels
-
     plates.set_contents(
         session,
         plate_id,
-        [PlateContent(one, copies, channels.get(one)) for one, copies in wanted.items()],
+        [
+            PlateContent(revision_id, copies, _channels_of(state, revision_id, before))
+            for revision_id, copies in wanted.items()
+        ],
     )
+
+
+def _channels_of(
+    state: PlateState, revision_id: UUID, before: Sequence[PlateContent]
+) -> tuple[int, ...] | None:
+    """Another revision of a part is printed in the same filaments, and so are the pieces of two
+    parts that are one part now."""
+    part = state.part_of.get(str(revision_id))
+    of_part = [
+        PlateContent(revision_id, one.copies, one.channels)
+        for one in before
+        if one.revision_id == revision_id
+        or (part is not None and state.part_of.get(str(one.revision_id)) == part)
+    ]
+    merged = plates.merged_contents(of_part)
+
+    return merged[0].channels if merged else None

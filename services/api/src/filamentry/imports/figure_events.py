@@ -35,8 +35,11 @@ from filamentry.imports.figures.facts import (
     Moment,
     Origin,
     Placement,
+    PlateFilament,
     PlateObject,
+    with_filaments,
 )
+from filamentry.imports.figures.left_out import filaments_left_out
 from filamentry.imports.figures.plate_state import PlateState
 from filamentry.imports.figures.which_project import ProjectFile
 from filamentry.imports.models import Estimate, ImportRecord, Plate, ProjectObject
@@ -77,6 +80,7 @@ def join_plate(
         project=project,
         figures=figures,
         is_whole_project=file.is_whole_project,
+        has_one_part=file.has_one_part,
         is_same_project_again=file.is_same_project_again,
         part_of=file.part_of,
         is_confirmed=is_confirmed,
@@ -196,6 +200,7 @@ def type_figures(
     """Made for the plate as it is now, so they count at once when they are complete."""
     state = catch_up(session, [plate.id])[plate.id]
     chosen = as_filaments(for_filaments)
+    channels = with_every_filament(filaments_for(state, chosen), channels)
     before = state.in_use(chosen)
     used = [one for one in channels if one.channel not in not_used and one.grams != 0]
     # The mark goes with the owner's "Yes" to flushed filament, and with nothing else.
@@ -212,10 +217,7 @@ def type_figures(
         model_file_id=None,
         source=provenance,
         origin=Origin.TYPED,
-        channels=[
-            {**channel_to_json(one), **({"not_used": True} if one.channel in not_used else {})}
-            for one in channels
-        ],
+        channels=typed_channels(channels, not_used),
         total_grams=total_grams,
         duration_s=duration_s,
         grams_include_waste=grams_include_waste,
@@ -240,6 +242,48 @@ def type_figures(
         plates.report_filaments(session, plate.model_id)
 
     return row
+
+
+def typed_channels(
+    channels: Sequence[ChannelRequirement], not_used: Collection[int] = ()
+) -> list[dict[str, Any]]:
+    """As the row of the figures keeps them."""
+    return [
+        {**channel_to_json(one), **({"not_used": True} if one.channel in not_used else {})}
+        for one in channels
+    ]
+
+
+def filaments_for(
+    state: PlateState, chosen: tuple[Filament, ...] | None
+) -> tuple[PlateFilament, ...]:
+    """What the plate prints with, or would with another filament chosen for it."""
+    facts = state.now().facts
+
+    if chosen is not None:
+        facts = with_filaments(facts, chosen)
+
+    return facts.filaments or ()
+
+
+def with_every_filament(
+    filaments: Sequence[PlateFilament], channels: Sequence[ChannelRequirement]
+) -> list[ChannelRequirement]:
+    """The given channels, and one with unknown grams for every filament that is surely used but
+    wasn't named: a colour without grams is unknown, never none (D2)."""
+    completed = list(channels)
+    taken = {one.channel for one in channels}
+
+    for filament in filaments_left_out(filaments, as_lines(channels)):
+        number = filament.channel
+
+        if number is None or number in taken:
+            number = max(taken, default=0) + 1
+
+        taken.add(number)
+        completed.append(ChannelRequirement(number, filament.material, filament.colour, None, None))
+
+    return completed
 
 
 def as_lines(
@@ -269,7 +313,9 @@ def change_contents(
 ) -> None:
     """E11, for a plate by hand: other parts or copies. Filling in the unknown is no change."""
     task = figure_store.new_task()
-    state = catch_up(session, [plate.id])[plate.id]
+    # The plate knows the shapes of these revisions before they are on it.
+    revision_ids = [one.revision_id for one in contents]
+    state = catch_up(session, [plate.id], revision_ids=revision_ids)[plate.id]
     plates.set_contents(session, plate.id, contents)
     refs = library.revision_refs(session, [one.revision_id for one in contents])
     objects = tuple(
@@ -280,7 +326,9 @@ def change_contents(
         )
         for one in contents
     )
-    event = ContentsSet(objects, local_moment(utc_now()), is_change=bool(state.contents))
+    event = ContentsSet(
+        objects, local_moment(utc_now()), is_change=bool(state.contents), is_entered=True
+    )
     figure_store.append(session, actor, plate.id, [event], task)
     # The plate prints the revision in use, also when an older one was entered.
     catch_up(session, [plate.id])

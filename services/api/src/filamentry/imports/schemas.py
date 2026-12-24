@@ -1,10 +1,10 @@
 """Request and response shapes of the imports routes."""
 
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from filamentry.core.quantities import Grams, Seconds, UtcInstant
 from filamentry.core.signals import Provenance
@@ -251,13 +251,20 @@ class EstimateIn(BaseModel):
 
 class ManualEstimateIn(EstimateIn):
     # Channels that these figures leave out, which is not the same as unknown grams.
-    not_used: list[int] = []
+    not_used: Annotated[list[Annotated[int, Field(ge=1)]], Field(max_length=16)] = []
     # Another filament than the plate has. Null: the plate's own.
     for_filaments: (
         Annotated[list[FilamentChoiceModel], Field(min_length=1, max_length=16)] | None
     ) = None
     # "Do the grams include filament flushed between colours?" Null: don't know.
     grams_include_waste: bool | None = None
+
+    @model_validator(mode="after")
+    def what_is_left_out_is_named(self) -> Self:
+        if not set(self.not_used) <= {channel.channel for channel in self.channels}:
+            raise ValueError("A colour that is not used has to be one of the colours.")
+
+        return self
 
 
 class PlateIn(EstimateIn):
