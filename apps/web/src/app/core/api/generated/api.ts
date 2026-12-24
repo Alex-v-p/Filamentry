@@ -3891,6 +3891,12 @@ export interface components {
             material?: string | null;
             /** Needed G */
             needed_g?: string | null;
+            /** Part Name */
+            part_name?: string | null;
+            /** Pieces Held */
+            pieces_held?: number | null;
+            /** Pieces Needed */
+            pieces_needed?: number | null;
             plate?: components["schemas"]["PlateRef"] | null;
             /** Plates */
             plates?: number | null;
@@ -3903,7 +3909,7 @@ export interface components {
          * @description Why nobody can tell. The first that applies, in the order of docs/design/D1.md.
          * @enum {string}
          */
-        CannotJudgeCode: "no_file" | "no_material" | "no_colour" | "old_estimate" | "not_confirmed" | "no_estimate" | "incomplete_estimate" | "never_weighed" | "slot_unknown" | "spool_in_use" | "check_ran_out";
+        CannotJudgeCode: "no_file" | "no_material" | "no_colour" | "old_estimate" | "not_confirmed" | "no_estimate" | "incomplete_estimate" | "too_few_pieces" | "never_weighed" | "slot_unknown" | "spool_in_use" | "check_ran_out";
         /**
          * Capability
          * @enum {string}
@@ -4039,7 +4045,7 @@ export interface components {
          * ClosedBy
          * @enum {string}
          */
-        ClosedBy: "problem" | "owner" | "monitoring_paused";
+        ClosedBy: "problem" | "owner" | "monitoring_paused" | "no_longer_watched";
         /** CollectionCreate */
         CollectionCreate: {
             /** Name */
@@ -4619,6 +4625,8 @@ export interface components {
             at_least: boolean;
             /** Colour Name */
             colour_name: string | null;
+            /** Copy */
+            copy?: number | null;
             /** Material */
             material: string | null;
             /**
@@ -5323,6 +5331,8 @@ export interface components {
              * @default false
              */
             colour_change_waste_missing: boolean;
+            /** Distinct Plates */
+            distinct_plates: number;
             least_left?: components["schemas"]["SpoolLeft"] | null;
             /**
              * Left Out Optional
@@ -5834,6 +5844,8 @@ export interface components {
             is_complete: boolean;
             /** Known G */
             known_g: string | null;
+            /** Pieces Not Counted */
+            pieces_not_counted: number;
             source: components["schemas"]["GramsSource"] | null;
             /** Unknown Plates */
             unknown_plates: components["schemas"]["PlateRef"][];
@@ -8171,6 +8183,7 @@ export interface components {
             model_id: string;
             /** Model Name */
             model_name: string;
+            origin: components["schemas"]["SuggestionOrigin"];
             /**
              * Proposal Id
              * Format: uuid
@@ -8189,6 +8202,11 @@ export interface components {
              */
             type: "suggested_tag";
         };
+        /**
+         * SuggestionOrigin
+         * @enum {string}
+         */
+        SuggestionOrigin: "ai" | "sample_ai" | "rule";
         /**
          * Suggestions
          * @description At most 4 models, 3 tags and 3 collections, each the best first.
