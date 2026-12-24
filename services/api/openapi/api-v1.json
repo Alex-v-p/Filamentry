@@ -19225,6 +19225,7 @@
           "name",
           "state",
           "state_since",
+          "disk_question_id",
           "last_scan_at",
           "last_successful_scan_at",
           "preview_accepted_at",

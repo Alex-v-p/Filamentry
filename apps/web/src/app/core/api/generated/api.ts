@@ -9921,7 +9921,7 @@ export interface components {
          */
         WatchedOut: {
             /** Disk Question Id */
-            disk_question_id?: string | null;
+            disk_question_id: string | null;
             /** Duplicate Files */
             duplicate_files: string[];
             /** Last Scan At */
