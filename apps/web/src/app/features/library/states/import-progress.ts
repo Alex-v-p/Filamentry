@@ -3,10 +3,21 @@
  * a folder import added them or another device did. While an import runs on the whole library,
  * "Adding models, 40 of 212" stands above it.
  */
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { Polling } from '../../../core/data/poller';
+import { focusPageTitle } from '../../../core/shell/page-title-focus';
 import { Button } from '../../../shared/ui/button/button';
 import { Toasts } from '../../../shared/ui/toast';
 import { LibraryStore } from '../data/library-store';
@@ -53,6 +64,12 @@ export class ImportProgress {
 
   private readonly toasts = inject(Toasts);
 
+  private readonly document = inject(DOCUMENT);
+
+  private readonly injector = inject(Injector);
+
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
   private readonly poller = inject(Polling).watch('import-progress', {
     load: () => this.api.get('/api/v1/imports/progress'),
     intervalMs: REFRESH_MS,
@@ -87,7 +104,10 @@ export class ImportProgress {
     this.isShowing.set(true);
 
     this.store.showNewest(this.newModels()).subscribe({
-      next: () => this.isShowing.set(false),
+      next: (firstOnTop) => {
+        this.isShowing.set(false);
+        this.focusAfterShowing(firstOnTop);
+      },
       error: () => {
         this.isShowing.set(false);
         this.toasts.error('The new models didn’t load.', {
@@ -95,6 +115,31 @@ export class ImportProgress {
         });
       },
     });
+  }
+
+  /** The pressed button goes: the first model put on top takes the focus, else the title. */
+  private focusAfterShowing(modelId: string | null): void {
+    afterNextRender(
+      () => {
+        const focused = this.document.activeElement;
+
+        // Not when the owner moved on to something else meanwhile.
+        if (focused !== this.document.body && !this.element.contains(focused)) {
+          return;
+        }
+
+        const link = modelId
+          ? this.document.querySelector<HTMLElement>(`[data-model-link="${modelId}"]`)
+          : null;
+
+        if (link) {
+          link.focus({ preventScroll: true });
+        } else {
+          focusPageTitle(this.document, { preventScroll: true });
+        }
+      },
+      { injector: this.injector },
+    );
   }
 
   private follow(isRunning: boolean): void {

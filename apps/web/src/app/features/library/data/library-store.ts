@@ -5,7 +5,7 @@
  */
 import { DOCUMENT } from '@angular/common';
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
-import { Observable, map, of } from 'rxjs';
+import { Observable, map, of, switchMap, tap } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
@@ -355,40 +355,73 @@ export class LibraryStore {
     };
   }
 
-  /** "Show them": the newest models on top, until the next visit. */
-  showNewest(count: number): Observable<unknown> {
+  /**
+   * "Show them": the newest models on top, until the next visit. Emits the first one put on top,
+   * or null when the list started again instead.
+   */
+  showNewest(count: number): Observable<string | null> {
     const wanted = this.wanted();
+    const asked = this.list.data();
 
-    if (!wanted?.question) {
+    if (!wanted?.question || !asked) {
       return of(null);
     }
 
-    const query = { ...catalogueQuery(wanted.question), sort: 'added' as const, reverse: false };
-    const asked = this.list.data();
+    const query = catalogueQuery(wanted.question);
     // A list that shows all it has can ask for everything, and so also finds an older model that
     // joined it, such as one that was added to the open collection.
-    const isWholeList = !!asked && asked.items.length >= asked.total;
-    const limit = isWholeList ? asked.total + count : count;
+    const isWholeList = asked.items.length >= asked.total;
+    const newestFirst = { ...query, sort: 'added' as const, reverse: false };
 
-    return loadList(this.api, query, limit).pipe(
-      map((newest) => {
-        const list = this.list.data();
+    return loadList(this.api, newestFirst, isWholeList ? asked.total + count : count).pipe(
+      switchMap((newest) => {
+        const known = new Set(asked.items.map((item) => item.id));
+        // On a list that is only partly shown, a row that isn't on screen may be an old one of
+        // the list. Only a model added after the list was read is surely new to it.
+        const fresh = newest.items.filter(
+          (item) => !known.has(item.id) && (isWholeList || Date.parse(item.added_at) > asked.since),
+        );
 
-        // Only onto the rows of the list it was asked for.
-        if (list && list.place === asked?.place && list.question === asked.question) {
-          const known = new Set(list.items.map((item) => item.id));
-          const fresh = newest.items.filter((item) => !known.has(item.id));
-
-          this.rows.change((rows) => ({
-            ...rows,
-            items: [...fresh, ...rows.items],
-            total: newest.total,
-            waiting: 0,
-          }));
-          this.refreshContents();
+        if (fresh.length < count) {
+          return this.startAgain(asked, query);
         }
+
+        this.changeRowsOf(asked, (rows) => {
+          const listed = new Set(rows.items.map((item) => item.id));
+          const onTop = fresh.filter((item) => !listed.has(item.id));
+
+          return { ...rows, items: [...onTop, ...rows.items], total: newest.total, waiting: 0 };
+        });
+
+        return of(fresh[0].id);
+      }),
+      tap(() => this.refreshContents()),
+    );
+  }
+
+  /** The waiting models may be old ones, so the server's order says where they are. */
+  private startAgain(asked: ListRows, query: CatalogueQuery): Observable<null> {
+    return loadList(this.api, query, asked.shown).pipe(
+      map((answer) => {
+        this.changeRowsOf(asked, (rows) => ({
+          ...rows,
+          ...answer,
+          waiting: 0,
+          since: Date.now(),
+        }));
+
+        return null;
       }),
     );
+  }
+
+  /** Only onto the rows of the list that was asked about: another one may be open by now. */
+  private changeRowsOf(asked: ListRows, change: (rows: ListRows) => ListRows): void {
+    const list = this.list.data();
+
+    if (list && list.place === asked.place && list.question === asked.question) {
+      this.rows.change(change);
+    }
   }
 
   private refreshQuietly(): void {

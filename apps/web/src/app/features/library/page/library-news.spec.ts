@@ -73,6 +73,7 @@ describe('the library page around its list', () => {
       await page.settled(() => expect(showThem()).toBeDefined());
       expect(page.names()).toEqual(['Cable comb']);
 
+      showThem()!.focus();
       showThem()!.click();
 
       const request = await page.answer(MODELS, listAnswer([hook, comb]));
@@ -80,6 +81,7 @@ describe('the library page around its list', () => {
       expect(request.params.get('sort')).toBe('added');
       await page.settled(() => expect(page.names()).toEqual(['Headphone hook', 'Cable comb']));
       expect(showThem()).toBeUndefined();
+      await page.settled(() => expect(page.focused().dataset['modelLink']).toBe('hook'));
     },
   );
 

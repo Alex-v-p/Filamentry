@@ -230,8 +230,13 @@ export class LibraryPage {
 
   protected readonly showsStrip = computed(() => this.viewport.isPhone() && this.isWholeLibrary());
 
-  /** Search results and the sections of the two filament filters have no place for new models. */
-  protected readonly showsImports = computed(() => !this.words() && this.form() === 'models');
+  /**
+   * Search results and the sections of the two filament filters have no place for new models, and
+   * on "Recently opened" an old model that was opened elsewhere isn't a new one.
+   */
+  protected readonly showsImports = computed(
+    () => this.place().kind !== 'recent' && !this.words() && this.form() === 'models',
+  );
 
   constructor() {
     inject(PageChrome).describe(() =>

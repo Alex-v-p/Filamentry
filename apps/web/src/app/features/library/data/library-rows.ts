@@ -32,6 +32,9 @@ export interface ListRows extends CatalogueList {
 
   /** Models that the server's answer has and the list leaves out until "Show them". */
   waiting: number;
+
+  /** When these rows were first read from the server's order, in milliseconds. */
+  since: number;
 }
 
 export function placeKey(place: LibraryPlace): string {
@@ -80,7 +83,7 @@ export function mergeRows(
   const kept = rowsToKeep(previous, asked);
 
   if (!kept) {
-    return { ...answer, ...about, waiting: 0 };
+    return { ...answer, ...about, waiting: 0, since: Date.now() };
   }
 
   const fresh = new Map(answer.items.map((item) => [item.id, item]));
@@ -115,7 +118,14 @@ export function mergeRows(
 
   const waiting = answer.total - total;
 
-  return { ...answer, ...about, items: items.slice(0, rowsToAsk(previous, asked)), total, waiting };
+  return {
+    ...answer,
+    ...about,
+    items: items.slice(0, rowsToAsk(previous, asked)),
+    total,
+    waiting,
+    since: kept.since,
+  };
 }
 
 /**
