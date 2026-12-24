@@ -64,10 +64,14 @@ def _page_scheme(request: Request) -> str:
     return request.url.scheme
 
 
-def is_plain_http(request: Request) -> bool:
-    """Plain HTTP where a browser drops Secure cookies. Loopback is the exception browsers make."""
+def is_loopback(request: Request) -> bool:
+    """Opened on the server itself, where nothing crosses a network."""
     parts = _host_and_port(f"//{request.headers.get('host', '')}", 80)
     hostname = parts[0] if parts else ""
-    loopback = hostname in {"localhost", "127.0.0.1", "::1"} or hostname.endswith(".localhost")
 
-    return _page_scheme(request) == "http" and not loopback
+    return hostname in {"localhost", "127.0.0.1", "::1"} or hostname.endswith(".localhost")
+
+
+def is_plain_http(request: Request) -> bool:
+    """Plain HTTP where a browser drops Secure cookies. Loopback is the exception browsers make."""
+    return _page_scheme(request) == "http" and not is_loopback(request)

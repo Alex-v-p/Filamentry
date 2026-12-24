@@ -22,7 +22,11 @@ def _installation(request: Request) -> dict[str, Any]:
             and settings.session_cookie_secure
             and transport.is_plain_http(request)
         ),
-        "insecure_cookie": settings.auth_enabled and not settings.session_cookie_secure,
+        "insecure_cookie": (
+            settings.auth_enabled
+            and not settings.session_cookie_secure
+            and not transport.is_loopback(request)
+        ),
         "https_address": known_https_address(),
     }
 

@@ -35,7 +35,7 @@ class SessionState(BaseModel):
     csrf_token: str | None = None
     # The page is on plain HTTP but the cookie is Secure: signing in cannot work here.
     insecure_transport: bool = False
-    # The owner turned the Secure flag off; the app keeps saying so.
+    # The owner turned the Secure flag off; the app keeps saying so, except on the server itself.
     insecure_cookie: bool = False
     # Where the app can be opened safely, when that was set at installation.
     https_address: str | None = None
