@@ -89,19 +89,45 @@ def times_of(attempt: Attempt) -> AttemptTimes:
     )
 
 
-def report_same_prints(session: Session, attempt: Attempt) -> None:
-    """The prints that may be the same as this one wait for that answer too."""
-    for other_id in sorted(same_print.merge_candidates(session, attempt)):
-        report(session, session.get_one(Attempt, other_id, with_for_update=True))
+def hold_prints(session: Session, attempt_ids: Collection[UUID]) -> None:
+    """Locks these prints until the transaction ends, in ID order.
+
+    A report can lock spools, and prints are locked before those everywhere. So a transaction about
+    several prints holds all of them before its first report.
+    """
+    session.scalars(
+        select(Attempt.id).where(Attempt.id.in_(attempt_ids)).order_by(Attempt.id).with_for_update()
+    ).all()
 
 
-def report_open_prints(session: Session) -> None:
+def hold_same_prints(session: Session, attempt: Attempt) -> list[UUID]:
+    """Locks the prints that may be the same as this one, for ``report_same_prints``."""
+    same_ids = sorted(same_print.merge_candidates(session, attempt))
+    hold_prints(session, same_ids)
+
+    return same_ids
+
+
+def report_same_prints(session: Session, same_ids: Collection[UUID]) -> None:
+    """The prints that may be the same as another one wait for that answer too.
+
+    Requires their locks. One that turned up since is told by the report of every minute.
+    """
+    for same_id in same_ids:
+        report(session, session.get_one(Attempt, same_id, with_for_update=True))
+
+
+def report_open_prints(session: Session, also_hold: Collection[UUID] = ()) -> None:
     """Every print that runs or waits for its grams, in one transaction.
 
     For whoever is about to rely on what is free: a new plan, a weighing. One that is refused keeps
-    what was told about it before, and never stops what the owner is doing.
+    what was told about it before, and never stops what the owner is doing. ``also_hold``: prints
+    that the caller changes afterwards, locked together with these.
     """
-    for attempt_id in _open_print_ids(session):
+    open_ids = _open_print_ids(session)
+    hold_prints(session, {*open_ids, *also_hold})
+
+    for attempt_id in open_ids:
         attempt = session.get_one(Attempt, attempt_id, with_for_update=True)
 
         try:

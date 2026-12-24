@@ -12,6 +12,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER, ActivityFilter
+from filamentry.alerts import inbox
+from filamentry.alerts import service as alerts
+from filamentry.alerts.contracts import AlertCategory
 from filamentry.core.errors import ConflictError
 from filamentry.core.signals import Provenance, SignalState
 from filamentry.imports import service as imports
@@ -38,6 +41,7 @@ from filamentry.spools.contracts import DemoSpool, SlotChange, SlotKind, UsageLi
 from filamentry.spools.free_filament_types import HeldAs
 from filamentry.spools.print_contracts import PrintReport
 from tests.filament_scene import Scene, at, empty_scene, enclosure_scene
+from tests.test_alerts_support import signal
 from tests.test_printer_support import (
     Others,
     look,
@@ -523,12 +527,52 @@ def test_fewer_slots_end_what_was_in_the_others(scene: Scene) -> None:
     ]
 
 
+def test_a_look_that_reports_a_print_leaves_missing_slots_to_the_next_one(scene: Scene) -> None:
+    """Slots are locked before spools, and the report of the print can have locked those."""
+
+    def look_with_one_slot(seconds: int, *, after_s: int) -> int:
+        seen = _look(seconds, PrinterStatus.PRINTING, 1, progress=9)
+        one_slot = (ObservedChannel(channel=1, condition="loaded"),)
+        seen = seen.model_copy(update={"channels": reading(one_slot, seen.observed_at)})
+        _track(scene, seen, after_s=after_s)
+        loaded = spools.slots_at(scene.session, scene.printer.id, seen.observed_at)
+
+        return len([slot for slot in loaded if slot.spool_id is not None])
+
+    _track(scene, _look(0, PrinterStatus.PRINTING, 1, progress=0))
+
+    # The status was away for five minutes, so this look tells about the print.
+    assert look_with_one_slot(305, after_s=300) == 2
+    assert look_with_one_slot(310, after_s=5) == 1
+
+
 @pytest.mark.parametrize("state", [SignalState.UNAVAILABLE, SignalState.UNSUPPORTED])
 def test_slots_that_cannot_be_read_end_nothing(scene: Scene, state: SignalState) -> None:
     seen = _look(600, PrinterStatus.IDLE, progress=0)
     _track(scene, seen.model_copy(update={"channels": reading(None, seen.observed_at, state)}))
 
     assert len(spools.slot_states(scene.session, scene.printer.id).slots) == 3
+
+
+# --- What the camera thinks -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("judgement", ["confirmed", "dismissed"])
+def test_a35_a_camera_finding_changes_no_result_spool_or_reservation(
+    scene: Scene, judgement: str
+) -> None:
+    scene.load(1, "Black B", "08:06")
+    hood = scene.start_print("Front hood and grille", 1, run="Plate 06")
+    before = (scene.free("Black B"), hood.state, hood.version)
+    assert before[0].reserved_g == 150
+
+    found = alerts.report(
+        scene.session, signal(AlertCategory.VISUAL_FAILURE, 1, attempt_id=hood.id)
+    )
+    inbox.answer(scene.session, OWNER, found.incident_id, value=judgement)
+    scene.tell(hood)
+
+    assert (scene.free("Black B"), hood.state, hood.version) == before
 
 
 # --- The copy that the print keeps ----------------------------------------------------------------

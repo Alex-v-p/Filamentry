@@ -343,13 +343,13 @@ def track(
     ``had_contact``: the observation before this one, at ``last_look_at``, had a status.
     """
     before = open_attempt(session, printer.id)
-    attempt = _follow(
+    attempt, has_reported = _follow(
         session, printer, observation, had_contact=had_contact, last_look_at=last_look_at
     )
 
-    # Not in the same step as a print that starts or ends: slots are locked before spools, and that
-    # step has locked spools by now. The next look tells the same.
-    if attempt is before:
+    # Slots are locked before spools, and telling about a print can have locked spools by now. The
+    # next look tells the same about the slots.
+    if attempt is before and not has_reported:
         filament_use.end_missing_slots(session, printer, observation)
 
     return attempt
@@ -362,13 +362,14 @@ def _follow(
     *,
     had_contact: bool,
     last_look_at: datetime | None,
-) -> Attempt | None:
+) -> tuple[Attempt | None, bool]:
+    """The attempt that is running afterwards, and whether ``spools`` was told about a print."""
     status = observation.status.value
     # A print that is new now had not begun yet at the last look that saw anything.
     not_yet_at = last_look_at if had_contact else None
 
     if observation.status.state is not SignalState.FRESH or status in (None, PrinterStatus.UNKNOWN):
-        return None
+        return None, False
 
     attempt = open_attempt(session, printer.id)
     job = session.get_one(Job, attempt.observed_job_id) if attempt else None
@@ -379,13 +380,14 @@ def _follow(
             if _is_same_job(job, seen, observation):
                 slots_before = job.channels
                 _update_job(session, job, seen, observation)
-
-                if job.channels != slots_before or _was_lost(
+                has_news = job.channels != slots_before or _was_lost(
                     observation, had_contact, last_look_at
-                ):
+                )
+
+                if has_news:
                     filament_use.report(session, attempt)
 
-                return attempt
+                return attempt, has_news
 
             _close(
                 session,
@@ -408,9 +410,13 @@ def _follow(
             and _closed_by_owner(session, latest)
         ):
             _update_job(session, latest, seen, observation)
-            return None
+            has_closed_another = attempt is not None
 
-        return _start(session, printer, seen or _NAMELESS, observation, latest, not_yet_at)
+            return None, has_closed_another
+
+        started = _start(session, printer, seen or _NAMELESS, observation, latest, not_yet_at)
+
+        return started, True
 
     if attempt is None or job is None:
         latest = _latest_job(session, printer.id)
@@ -419,7 +425,7 @@ def _follow(
         if latest is not None:
             latest.last_state = str(status)
 
-        return None
+        return None, False
 
     outcome = _OUTCOMES.get(status)
     running_until = job.last_seen_at
@@ -451,4 +457,4 @@ def _follow(
         end_seen=end_seen,
     )
 
-    return None
+    return None, True

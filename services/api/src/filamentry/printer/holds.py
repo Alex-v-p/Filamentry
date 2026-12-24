@@ -377,9 +377,11 @@ class _SpoolSearch:
 
 
 def _reported_channels(printer: Printer | None, job: Job | None) -> list[int]:
-    """STOPGAP: ``Job.channels`` isn't filled in yet, so this reads the job that the printer shows
-    now. Once another job stands there, or none, the slots of a print are unknown. So they are for
-    a printer that never names them, such as the Centauri Carbon 2."""
+    """For a job without its own ``channels``: those of the job that the printer shows now.
+
+    Only the recorded printer names the slots of a job. The Centauri Carbon 2 only says which slot
+    is active now, which doesn't tell all slots of a print in several colours. So the slots of its
+    prints stay unknown, and every spool that fits may be the one."""
     shown = (printer.signals.get("job") or {}).get("value") if printer is not None else None
 
     if job is None or not shown:

@@ -53,6 +53,9 @@ unsettled_prints = holds.unsettled_prints
 report_open_prints = filament_use.report_open_prints
 read_open_usage = filament_use.read_open_usage
 
+# Before ``spools`` changes the usage of prints: prints are locked first everywhere.
+hold_prints = filament_use.hold_prints
+
 # "Yes" on "Save the 44 g with that print?", and taking both back.
 confirm_from_weighing = from_weighing.confirm_from_weighing
 undo_with_print = from_weighing.undo_with_print
@@ -171,14 +174,6 @@ def attempts_for_runs(session: Session, planned_run_ids: Sequence[UUID]) -> list
         )
         for attempt in attempts
     ]
-
-
-def hold_prints(session: Session, attempt_ids: Collection[UUID]) -> None:
-    """Locks these prints until the transaction ends. Before ``spools`` changes their usage or a
-    weighing is saved with one: prints are locked first everywhere."""
-    session.scalars(
-        select(Attempt.id).where(Attempt.id.in_(attempt_ids)).order_by(Attempt.id).with_for_update()
-    ).all()
 
 
 def print_answers(session: Session, attempt_ids: Collection[UUID]) -> dict[UUID, PrintAnswers]:

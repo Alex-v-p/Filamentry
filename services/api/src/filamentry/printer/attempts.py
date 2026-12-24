@@ -144,6 +144,7 @@ def log(session: Session, actor: Actor, new: NewAttempt) -> Attempt:
     )
     session.add(attempt)
     session.flush()
+    same_ids = filament_use.hold_same_prints(session, attempt)
 
     if new.planned_run_id is not None:
         # Before the first report, which can lock spools: planned runs go before those.
@@ -164,7 +165,7 @@ def log(session: Session, actor: Actor, new: NewAttempt) -> Attempt:
     if new.planned_run_id is not None:
         matching.link_run(session, attempt, new.planned_run_id)
 
-    filament_use.report_same_prints(session, attempt)
+    filament_use.report_same_prints(session, same_ids)
 
     if new.imported:
         facts.report(session, attempt)
