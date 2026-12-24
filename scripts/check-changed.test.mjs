@@ -9,6 +9,9 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { combineStatuses, countParts, failedTests, splitIntoParts } from './check-changed-parts.mjs'
 
+// CI runs only this file of the scripts tests, so the others come along.
+import './compose.test.mjs'
+
 const script = fileURLToPath(new URL('./check-changed.mjs', import.meta.url))
 
 // Stands in for Docker: every command passes, except pytest, which ends as the test asks.

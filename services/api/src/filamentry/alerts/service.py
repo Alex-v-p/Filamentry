@@ -152,7 +152,8 @@ def resolve(
 def stop_watching(session: Session, incident_key: str, at: datetime) -> None:
     """Nobody is looking any more: the alert closes, but the problem was not seen to end.
 
-    It follows from pausing the monitoring, which is the one entry in the history.
+    It follows from pausing the monitoring, which is the one entry in the history, or from a
+    printer that is no longer in the settings, which has no entry.
     """
     lock_incident_key(session, incident_key)
     incident = _open_incident(session, incident_key)

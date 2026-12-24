@@ -556,6 +556,10 @@ function checkCompose(changed) {
     for (const files of variants.filter((parts) => parts.every((part) => part === '-f' || exists(part)))) {
       runStep(area, `config ${files.filter((part) => part !== '-f').join(' + ') || 'default'}`, 'docker', ['compose', ...envFile, ...files, 'config', '--quiet'])
     }
+
+    if (exists('scripts/compose.test.mjs')) {
+      runStep(area, 'node --test scripts/compose.test.mjs', 'node', ['--test', 'scripts/compose.test.mjs'])
+    }
   }
 
   if (changed.some((file) => file.startsWith('infra/caddy/'))) {
@@ -578,7 +582,7 @@ function checkHooksAndScripts(changed, existing) {
 
   for (const script of scripts) runStep('scripts', `node --check ${script}`, 'node', ['--check', script])
 
-  if (scripts.some((script) => script.startsWith('scripts/check-changed'))) {
+  if (scripts.some((script) => /^scripts\/(check-changed|compose\.test)/.test(script))) {
     runStep('scripts', 'node --test scripts/check-changed.test.mjs', 'node', ['--test', 'scripts/check-changed.test.mjs'])
   }
 }
