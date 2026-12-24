@@ -11,7 +11,7 @@ def reason_in_file(needs: ModelNeeds) -> CannotJudge | None:
         return CannotJudge(CannotJudgeCode.NO_FILE)
 
     # A part with too few pieces has figures, so it is no missing estimate.
-    without_any_piece = needs.parts_without_plate - len(needs.short_parts)
+    without_any_piece = needs.parts_on_no_plate
 
     return reason_on_plates(needs.needed_plates, without_any_piece) or _too_few_pieces(needs)
 

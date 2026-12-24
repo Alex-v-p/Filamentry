@@ -142,7 +142,7 @@ def _needs(
     short_parts = tuple(
         ShortPart(
             part_id=part.part_id,
-            name=part.part_name if len(needed) > 1 else None,
+            name=None if model.is_simple else part.part_name,
             pieces_held=held[part.part_id],
             pieces_needed=part.quantity,
         )

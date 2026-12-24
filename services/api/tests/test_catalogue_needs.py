@@ -346,7 +346,7 @@ def test_too_few_pieces_on_several_plates_name_the_first_short_part_and_count_th
     assert (total.known_g, total.pieces_not_counted, total.is_complete) == (Decimal(20), 2, False)
 
 
-def test_a_model_with_one_needed_part_gives_no_part_name(made_library: MadeLibrary) -> None:
+def test_a_model_with_only_one_part_gives_no_part_name(made_library: MadeLibrary) -> None:
     feet = made_library.add("Plant pot feet", BLACK, quantity=3)
     made_library.plate(feet, "1", {BLACK: "10"})
     made_library.plate(feet, "2", {BLACK: "10"})
@@ -354,6 +354,20 @@ def test_a_model_with_one_needed_part_gives_no_part_name(made_library: MadeLibra
     [short] = needs_of(made_library, feet).short_parts
 
     assert (short.name, short.pieces_held, short.pieces_needed) == (None, 2, 3)
+
+
+def test_a_short_part_is_named_beside_an_optional_part(
+    made_library: MadeLibrary, session: Session
+) -> None:
+    kit = made_library.add("Kit", BLACK, parts={"Rail": PartKind.NEEDED, "Clip": PartKind.OPTIONAL})
+    [rail] = [one for one in library.parts_of(session, kit.model_id) if one.name == "Rail"]
+    library.update_part(session, OWNER, rail.part_id, quantity=3)
+    made_library.plate(kit, "1", {BLACK: "10"}, "Rail")
+    made_library.plate(kit, "2", {BLACK: "10"}, "Rail")
+
+    [short] = needs_of(made_library, kit).short_parts
+
+    assert short.name == "Rail"
 
 
 def test_a_needed_plate_is_not_printed_again_for_an_optional_part(

@@ -171,6 +171,25 @@ def stop_watching(
     session.flush()
 
 
+def stop_watching_visits(session: Session, printer_id: UUID, at: datetime) -> None:
+    """The printer is no longer watched, so its visits that left their window close too (D7).
+
+    They are kept per visit, not per print, so the caller cannot name them.
+    """
+    incident_keys = session.scalars(
+        select(Incident.incident_key)
+        .where(
+            Incident.printer_id == printer_id,
+            Incident.category == AlertCategory.VISIT_MOVED,
+            Incident.resolved_at.is_(None),
+        )
+        .order_by(Incident.incident_key)
+    ).all()
+
+    for incident_key in incident_keys:
+        stop_watching(session, incident_key, at, printer_removed=True)
+
+
 def is_still_there(session: Session, incident_key: str) -> bool:
     """Whether the problem was reported and not seen to end since, also if the owner closed it.
 

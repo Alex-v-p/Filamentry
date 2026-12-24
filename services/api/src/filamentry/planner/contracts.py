@@ -40,7 +40,7 @@ class ShortPart:
     """A needed part whose plates hold fewer pieces than one model needs."""
 
     part_id: UUID
-    name: str | None  # None for a model with one needed part
+    name: str | None  # None for a model with only one part
     pieces_held: int  # on all plates together, each as often as it is printed
     pieces_needed: int
 
@@ -107,6 +107,11 @@ class ModelNeeds:
     short_parts: tuple[ShortPart, ...] = ()
     # Pieces of needed parts that no plate holds, so that no total counts them.
     pieces_not_counted: int = 0
+
+    @property
+    def parts_on_no_plate(self) -> int:
+        """Needed parts without any figures. One with too few pieces has figures."""
+        return self.parts_without_plate - len(self.short_parts)
 
     @property
     def needed_plates(self) -> tuple[PlateNeed, ...]:
@@ -192,7 +197,7 @@ class CannotJudge:
     # The lowest unknown one. Of the kind ``unknown`` when the printer never said which it has.
     slot: SlotRef | None = None
     print: PrintRef | None = None
-    # For too few pieces: of the first part that is short. The name is None with one needed part.
+    # For too few pieces: of the first part that is short. The name is None with only one part.
     part_name: str | None = None
     pieces_held: int | None = None
     pieces_needed: int | None = None

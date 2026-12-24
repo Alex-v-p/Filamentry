@@ -1,10 +1,13 @@
 """An own printer that is no longer watched (D7): what its open alerts say afterwards."""
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from sqlalchemy import select
 
 from filamentry.activity.contracts import OWNER
-from filamentry.alerts.contracts import AlertCategory
+from filamentry.alerts import service as alerts
+from filamentry.alerts.contracts import AlertCategory, VisitForecast
 from filamentry.printer import registry
 from filamentry.printer import service as printers
 from filamentry.printer.contracts import PrinterStatus
@@ -90,6 +93,28 @@ def test_a_finish_alert_that_stayed_through_a_pause_closes_when_the_printer_leav
     assert _closing(bench, AlertCategory.FINISH_SHIFTED) == "no_longer_watched"
     # What the pause closed stays closed by the pause.
     assert _closing(bench, AlertCategory.TEMPERATURE) == "monitoring_paused"
+
+
+def test_a_visit_that_left_its_window_closes_when_the_printer_leaves(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bench.see(look(0))
+    window_start = datetime(2026, 3, 2, 18, tzinfo=UTC)
+
+    with bench.factory.begin() as session:
+        forecast = VisitForecast(
+            visit_key="evening",
+            window_start_at=window_start,
+            window_end_at=window_start + timedelta(hours=1),
+            needed_at=window_start + timedelta(hours=3),
+            observed_at=window_start - timedelta(hours=2),
+            printer_id=session.scalars(select(Printer.id)).one(),
+        )
+        alerts.report_visit(session, forecast)
+
+    _remove_the_printer(bench, monkeypatch)
+
+    assert _closing(bench, AlertCategory.VISIT_MOVED) == "no_longer_watched"
 
 
 def test_alerts_of_a_demo_printer_do_not_say_no_longer_watched(

@@ -157,7 +157,7 @@ def _has_plate_without_figures(needs: ModelNeeds) -> bool:
     """Something of the model has no grams, and no filament either that could rule it out."""
     without = [plate for plate in needs.plates if not plate.filaments]
 
-    return bool(without or needs.parts_without_plate) or not needs.plates
+    return bool(without or needs.parts_on_no_plate) or not needs.plates
 
 
 class _GramRows:

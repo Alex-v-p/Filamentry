@@ -266,6 +266,7 @@ def close_outages(
 
     if printer_removed:
         categories.append(AlertCategory.FINISH_SHIFTED)
+        alerts.stop_watching_visits(session, printer.id, at)
 
     for attempt_id in running:
         for category in categories:

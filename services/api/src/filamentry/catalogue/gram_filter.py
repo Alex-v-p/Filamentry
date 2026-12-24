@@ -136,7 +136,7 @@ def estimate_choices_of(needs: ModelNeeds) -> set[EstimateChoice]:
         for plate in needs.needed_plates
     }
 
-    if not needs.needed_plates or needs.parts_without_plate:
+    if not needs.needed_plates or needs.parts_on_no_plate:
         found.add(EstimateChoice.NONE)
 
     return found
