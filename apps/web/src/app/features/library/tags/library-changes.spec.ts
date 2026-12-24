@@ -7,18 +7,23 @@ import { LibraryChanges } from './library-changes';
 describe('Undo', () => {
   afterEach(cleanUpPage);
 
-  it('offers no second try when the server says it can never work', async () => {
+  it.each([
+    ['cannot_be_undone', 'It changed since.'],
+    ['planned', 'It’s in your plan. Take it out first.'],
+  ])('offers no second try after the refusal %s', async (code, detail) => {
+    sessionStorage.clear();
+
     const http = await setUpOrganise();
 
     TestBed.inject(LibraryChanges).undo('event-1');
     await answer(
       http,
       '/api/v1/library/undo/event-1',
-      { code: 'cannot_be_undone', detail: 'It changed since.', status: 409, about_key: true },
+      { code, detail, status: 409, about_key: true },
       409,
     );
 
-    expect(toastText()).toContain('It changed since.');
+    expect(toastText()).toContain(detail);
     expect(() => button('Try again')).toThrow();
   });
 });
