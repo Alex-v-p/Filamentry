@@ -24,7 +24,7 @@ from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.core.settings import get_settings
-from filamentry.library import history_text
+from filamentry.library import history_text, in_use
 from filamentry.library.contracts import FitNote, FitResult, NewRevision, RevisionRef
 from filamentry.library.history_text import FieldChange, Words
 from filamentry.library.indexing import reindex
@@ -76,6 +76,7 @@ def _check_label_is_free(session: Session, part_id: UUID, label: str, own_id: UU
         raise ConflictError(f"There is already a revision “{label}”.", code="label_taken")
 
 
+@in_use.announced(in_use.of_new_revision)
 def add_revision(session: Session, actor: Actor, new: NewRevision) -> UUID:
     """Adds a revision. It comes into use, unless the owner's choice or a fit says otherwise."""
     revision_id = _add_revision(session, actor, new)
@@ -84,6 +85,7 @@ def add_revision(session: Session, actor: Actor, new: NewRevision) -> UUID:
     return revision_id
 
 
+@in_use.announced(in_use.of_new_revision)
 def add_older_revision(session: Session, actor: Actor, new: NewRevision) -> UUID:
     """Adds the revision of a file that is older than the one in use, which stays in use.
 
@@ -203,6 +205,7 @@ def _owner(model: Model, part: Part) -> Wording:
     return history_text.piece(model_item(model), named_part(model, part))
 
 
+@in_use.announced(in_use.of_revision)
 def update_revision(
     session: Session,
     actor: Actor,
@@ -305,6 +308,7 @@ def _in_words(field: str, values: Mapping[str, Any]) -> FieldChange:
     return FieldChange("name" if field == "label" else "note", old, new)
 
 
+@in_use.announced(in_use.of_revision)
 def set_preferred(session: Session, actor: Actor, revision_id: UUID, preferred: bool) -> None:
     """The owner's choice of which revision to use; at most one per part."""
     model, part, revision = lock_revision(session, revision_id)
@@ -409,6 +413,7 @@ def values_changed_by_fit(session: Session, note: FitNote) -> dict[str, str]:
     return ends_undo
 
 
+@in_use.announced(in_use.of_fit)
 def record_fit(
     session: Session,
     actor: Actor,

@@ -12,7 +12,7 @@ from filamentry.activity.contracts import CHANGED_SINCE, Actor
 from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
-from filamentry.library import history_text
+from filamentry.library import history_text, in_use
 from filamentry.library.history_text import MoveEffects
 from filamentry.library.indexing import reindex
 from filamentry.library.models import Part, Revision
@@ -137,6 +137,7 @@ def _move_revisions(
     return RevisionMove(source.id, target.id, revisions, renamed, preferred, target_preferred)
 
 
+@in_use.announced(in_use.of_part)
 def merge_parts(session: Session, actor: Actor, part_id: UUID, into_part_id: UUID) -> None:
     """Moves every revision of one part to another and archives the emptied part."""
     model, source = lock_part(session, part_id)
@@ -181,6 +182,7 @@ def merge_parts(session: Session, actor: Actor, part_id: UUID, into_part_id: UUI
     reindex(session, model.id)
 
 
+@in_use.announced(in_use.of_part)
 def split_part(
     session: Session,
     actor: Actor,
