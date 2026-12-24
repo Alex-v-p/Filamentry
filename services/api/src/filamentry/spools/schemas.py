@@ -1,6 +1,7 @@
 """Request and response shapes of the spools routes. Grams travel as strings such as "12.5"."""
 
 from dataclasses import asdict
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Self
 from uuid import UUID
@@ -173,10 +174,10 @@ class SpoolSettingsView(_FromService):
 
 
 class SpoolSettingsRequest(BaseModel):
-    """``low_stock_g`` null turns the low-stock check off. Days left out stay as they are."""
+    """``low_stock_g`` null turns the low-stock check off. After how many days a weight is old is
+    saved with the settings of the planner."""
 
     low_stock_g: Grams | None
-    weight_old_after_days: Annotated[int, Field(ge=1, le=365)] | None = None
     version: int
 
 
@@ -217,12 +218,14 @@ class AdjustmentRequest(BaseModel):
     reason: CorrectionNote = ""
     occurred_at: UtcInstant | None = None
 
-    def to_adjustment(self) -> NewAdjustment:
+    def to_adjustment(self, place_at: datetime | None) -> NewAdjustment:
+        """``place_at``: only for a sample spool, its place on the clock of the recording."""
         return NewAdjustment(
             kind=self.kind,
             grams=self.grams,
             reason=self.reason,
             occurred_at=self.occurred_at,
+            place_at=place_at,
         )
 
 

@@ -1,7 +1,8 @@
 """HTTP routes of the Filament pages. Thin: validation and calls to the service.
 
-Adding, editing, the empty weight, throwing away and deleting are below ``/spools``. The fixed paths
-come before ``/spools/{spool_id}``.
+Adding, editing, the empty weight and deleting are in ``spools``. Throwing filament away is served
+here at the address of that module, because a sample spool needs the clock of the recording. The
+fixed paths come before ``/spools/{spool_id}``.
 """
 
 from typing import Annotated
@@ -42,8 +43,11 @@ from filamentry.filament.schemas_weighing import (
     WeighResult,
 )
 from filamentry.spools import service as spools
+from filamentry.spools.schemas import AdjustmentRequest, SpoolView
 
-router = APIRouter(prefix="/filament", tags=["filament"])
+filament_router = APIRouter(prefix="/filament", tags=["filament"])
+# At the address of ``spools``, which can't know the clock of the recorded demo.
+spools_router = APIRouter(prefix="/spools", tags=["spools"])
 
 Text = Annotated[StorableText | None, Query(max_length=60)]
 
@@ -51,13 +55,13 @@ Text = Annotated[StorableText | None, Query(max_length=60)]
 # --- The page -------------------------------------------------------------------------------------
 
 
-@router.get("")
+@filament_router.get("")
 def list_filament(session: SessionDep, view: Annotated[ListView, Query()]) -> FilamentList:
     """Every spool that matches, with the counts of the filters and what is in the way."""
     return service.list_filament(session, view)
 
 
-@router.get("/new-spool")
+@filament_router.get("/new-spool")
 def get_new_spool(
     session: SessionDep, colour: Text = None, material: Text = None, brand: Text = None
 ) -> NewSpoolStart:
@@ -65,7 +69,7 @@ def get_new_spool(
     return service.new_spool_start(session, colour=colour, material=material, brand=brand)
 
 
-@router.post("/used-up")
+@filament_router.post("/used-up")
 def mark_used_up(
     session: SessionDep, actor: OwnerDep, key: IdempotencyKey, request: SpoolsRequest
 ) -> UsedUpResult:
@@ -80,7 +84,7 @@ def mark_used_up(
     )
 
 
-@router.post("/labels/printed")
+@filament_router.post("/labels/printed")
 def mark_labels_printed(
     session: SessionDep, key: IdempotencyKey, request: SpoolsRequest
 ) -> LabelsPrinted:
@@ -104,19 +108,19 @@ def mark_labels_printed(
 # --- Slots ----------------------------------------------------------------------------------------
 
 
-@router.get("/slots")
+@filament_router.get("/slots")
 def get_slots(session: SessionDep) -> FilamentSlots:
     """What is in the printer that is followed. Without one there is only the spool holder."""
     return service.filament_slots(session)
 
 
-@router.post("/slots/preview")
+@filament_router.post("/slots/preview")
 def preview_slot_change(session: SessionDep, request: SlotChangeRequest) -> SlotPreview:
     """Which prints get another or a second spool. Stores nothing."""
     return service.preview_slot_change(session, request)
 
 
-@router.put("/slots")
+@filament_router.put("/slots")
 def change_slot(
     session: SessionDep, actor: OwnerDep, key: IdempotencyKey, request: SlotChangeRequest
 ) -> SlotChanged:
@@ -130,7 +134,7 @@ def change_slot(
     )
 
 
-@router.post("/slots/late-swap")
+@filament_router.post("/slots/late-swap")
 def move_late_swap(
     session: SessionDep, actor: OwnerDep, key: IdempotencyKey, request: LateSwapRequest
 ) -> LateSwapResult:
@@ -145,7 +149,7 @@ def move_late_swap(
     )
 
 
-@router.put("/slots/colour-answer")
+@filament_router.put("/slots/colour-answer")
 def answer_slot_colour(
     session: SessionDep, actor: OwnerDep, key: IdempotencyKey, request: ColourAnswerRequest
 ) -> FilamentSlots:
@@ -169,7 +173,7 @@ def answer_slot_colour(
 # --- Weighing -------------------------------------------------------------------------------------
 
 
-@router.get("/weigh/next")
+@filament_router.get("/weigh/next")
 def get_spool_to_weigh(
     session: SessionDep,
     weighed: Annotated[list[UUID] | None, Query(alias="not", max_length=500)] = None,
@@ -179,13 +183,13 @@ def get_spool_to_weigh(
     return service.spool_to_weigh(session, weighed=weighed or (), is_next=weighed is not None)
 
 
-@router.post("/spools/{spool_id}/weigh-ins/preview")
+@filament_router.post("/spools/{spool_id}/weigh-ins/preview")
 def preview_weigh_in(session: SessionDep, spool_id: UUID, request: WeighRequest) -> WeighPreview:
     """What saving would do, and the question that comes with it. Stores nothing."""
     return service.preview_weighing(session, spool_id, request)
 
 
-@router.post("/spools/{spool_id}/weigh-ins", status_code=201)
+@filament_router.post("/spools/{spool_id}/weigh-ins", status_code=201)
 def add_weigh_in(
     session: SessionDep,
     actor: OwnerDep,
@@ -207,13 +211,13 @@ def add_weigh_in(
 # --- One spool ------------------------------------------------------------------------------------
 
 
-@router.get("/spools/{spool_id}")
+@filament_router.get("/spools/{spool_id}")
 def get_spool_page(session: SessionDep, spool_id: UUID) -> SpoolPage:
     """The figures of one spool. Its description is at ``GET /spools/{spool_id}``."""
     return service.spool_page(session, spool_id)
 
 
-@router.get("/spools/{spool_id}/history")
+@filament_router.get("/spools/{spool_id}/history")
 def list_spool_history(
     session: SessionDep, spool_id: UUID, limit: Limit = 24, offset: Offset = 0
 ) -> Page[HistoryLineOut]:
@@ -221,7 +225,7 @@ def list_spool_history(
     return service.spool_history(session, spool_id, limit=limit, offset=offset)
 
 
-@router.post("/spools/{spool_id}/use-again")
+@filament_router.post("/spools/{spool_id}/use-again")
 def use_spool_again(
     session: SessionDep,
     actor: OwnerDep,
@@ -239,16 +243,35 @@ def use_spool_again(
     )
 
 
+@spools_router.post("/{spool_id}/adjustments", status_code=201)
+def adjust_spool(
+    session: SessionDep,
+    actor: OwnerDep,
+    key: IdempotencyKey,
+    spool_id: UUID,
+    request: AdjustmentRequest,
+) -> SpoolView:
+    """Filament added or thrown away, with an optional note."""
+    return run_once(
+        session,
+        scope=f"spools.adjust:{spool_id}",
+        key=key,
+        request=request,
+        result_type=SpoolView,
+        operation=lambda: service.adjust_spool(session, actor, spool_id, request),
+    )
+
+
 # --- Undo -----------------------------------------------------------------------------------------
 
 
-@router.post("/undo/{event_id}/preview")
+@filament_router.post("/undo/{event_id}/preview")
 def preview_undo(session: SessionDep, event_id: UUID, request: UndoRequest) -> UndoResult:
     """The amounts before and after, or the refusal. Stores nothing."""
     return service.preview_undo(session, [event_id, *request.also])
 
 
-@router.post("/undo/{event_id}")
+@filament_router.post("/undo/{event_id}")
 def undo_entry(
     session: SessionDep,
     actor: OwnerDep,
@@ -265,3 +288,8 @@ def undo_entry(
         result_type=UndoResult,
         operation=lambda: service.undo(session, actor, [event_id, *request.also]),
     )
+
+
+router = APIRouter()
+router.include_router(filament_router)
+router.include_router(spools_router)

@@ -34,14 +34,20 @@ class Anchor:
     placed_at: datetime
     read_at: datetime
     kind: AnchorKind = AnchorKind.WEIGHED
+    # When it was recorded. Decides the order with a ``Change`` at the same place.
+    saved_at: datetime | None = None
 
 
 @dataclass(frozen=True)
 class Change:
-    """Filament thrown away (below 0) or added (above 0). Use by prints is a ``UsedStretch``."""
+    """Filament thrown away (below 0) or added (above 0). Use by prints is a ``UsedStretch``.
+
+    ``saved_at`` is when it was recorded; for an undo, when the change that it takes back was.
+    """
 
     grams: Decimal
     changed_at: datetime
+    saved_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -90,6 +96,8 @@ class UsedStretch:
     # this colour on this spool, so its reservation ended and doesn't come back. Whoever reads the
     # facts from the history sets it; ``with_print`` sets it for a correction it is asked about.
     reservation_ended: bool = False
+    # The part after a weighing during the print, as the owner entered it.
+    follows_weighing: bool = False
 
 
 @dataclass(frozen=True)
@@ -126,6 +134,13 @@ class PrintOnSpool:
     # When the last weighing was saved that is kept but not counted, because the owner wasn't sure
     # if this print had started. A counted weighing saved after it answers the question.
     uncounted_weighing_at: datetime | None = None
+    # Other records of the same print, merged into this one.
+    merged_ids: frozenset[UUID] = frozenset()
+
+    @property
+    def record_ids(self) -> frozenset[UUID]:
+        """Every ID under which the owner may have been asked about this print."""
+        return self.merged_ids | {self.print_id}
 
     def __post_init__(self) -> None:
         if self.used is None:

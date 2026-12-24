@@ -19,6 +19,7 @@ from filamentry.core.errors import ConflictError
 from filamentry.spools import history
 from filamentry.spools.administration import EntryKind
 from filamentry.spools.attempts import active_lines, lock_attempt
+from filamentry.spools.books import in_order
 from filamentry.spools.catalogue import save_with_unique_label
 from filamentry.spools.contracts import (
     SETTLEMENT_NUMBER_FACT,
@@ -26,6 +27,7 @@ from filamentry.spools.contracts import (
     Settlement,
     UsageLine,
 )
+from filamentry.spools.measuring import counted_readings
 from filamentry.spools.models import (
     LedgerEntry,
     SettlementLine,
@@ -37,7 +39,7 @@ from filamentry.spools.models import (
     WeighIn,
 )
 from filamentry.spools.settlements import as_usage, settle_now
-from filamentry.spools.stock import mark_stock_changed, refuse_retired
+from filamentry.spools.stock import current_tares, mark_stock_changed, refuse_retired
 from filamentry.spools.used_up import TakenOut, take_out_of_use
 
 
@@ -69,11 +71,45 @@ def _weigh_in(session: Session, step: UndoStep) -> None:
         )
 
     _keep_or_drop_saved_tare(session, step.facts)
+    _go_by_last_weighing(session, reading.spool_id)
+
+
+def _go_by_last_weighing(session: Session, spool_id: UUID) -> None:
+    """The saved empty weight fits the weighing that is now the last one on the scale.
+
+    A newer weighing can have gone by another empty weight while the one of an older weighing was
+    undone. Which of the two is saved changes when that newer weighing is undone or put back.
+    """
+    session.flush()
+    last = _last_on_scale(session, spool_id)
+
+    if last is None or last.tare is None:
+        return
+
+    last.tare.undone_at = None
+    session.flush()
+    saved = current_tares(session, [spool_id])[spool_id]
+
+    # One that was told after this weighing stays.
+    if saved is not last.tare and saved.created_at < last.created_at:
+        saved.undone_at = utc_now()
+
+
+def _last_on_scale(session: Session, spool_id: UUID) -> WeighIn | None:
+    """Of the weighings that count."""
+    on_scale = [one for one in counted_readings(session, spool_id) if one.tare is not None]
+
+    return on_scale[-1] if on_scale else None
 
 
 def _keep_or_drop_saved_tare(session: Session, weighing_facts: Mapping[str, Any]) -> None:
     """An empty weight that was saved with a weighing exists as long as that weighing does, or
-    longer when a newer weighing goes by it. ``weighing_facts``: of the entry of the weighing."""
+    longer when a newer weighing goes by it. ``weighing_facts``: of the entry of the weighing.
+
+    Putting the weighing back doesn't bring it back as the saved one when a newer weighing goes by
+    another empty weight: the next weighing would show more or less filament than there is. The
+    weighing itself keeps it.
+    """
     if (tare_id := weighing_facts.get("tare_id")) is None:
         return
 
@@ -84,7 +120,10 @@ def _keep_or_drop_saved_tare(session: Session, weighing_facts: Mapping[str, Any]
     waited = session.scalars(select(WeighIn).where(WeighIn.id.in_(waited_ids))).all()
     is_kept = reading.undone_at is None or _is_used_beside(session, tare, [reading.id, *waited_ids])
 
-    tare.undone_at = None if is_kept else reading.undone_at
+    if not is_kept:
+        tare.undone_at = reading.undone_at
+    elif not _newer_goes_by_another(session, reading, tare):
+        tare.undone_at = None
 
     # A weighing that got another empty weight since, by a correction, keeps that one.
     for other in waited:
@@ -92,6 +131,14 @@ def _keep_or_drop_saved_tare(session: Session, weighing_facts: Mapping[str, Any]
             other.tare = tare
         elif not is_kept and other.tare is tare:
             other.tare = None
+
+
+def _newer_goes_by_another(session: Session, reading: WeighIn, tare: Tare) -> bool:
+    """Whether the last weighing on the scale that counts came after this one, with another empty
+    weight."""
+    last = _last_on_scale(session, reading.spool_id)
+
+    return last is not None and last.tare is not tare and in_order(last) > in_order(reading)
 
 
 def _is_used_beside(session: Session, tare: Tare, reading_ids: list[UUID]) -> bool:

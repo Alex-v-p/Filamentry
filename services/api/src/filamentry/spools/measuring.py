@@ -6,7 +6,6 @@ taken from the spool in between (D4, "Which question comes with a weighing", row
 
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -16,22 +15,29 @@ from sqlalchemy.orm import Session
 from filamentry.spools.administration import UnconfirmedPrint, UsageSuggestion
 from filamentry.spools.books import counts, in_order, load_books, to_anchor
 from filamentry.spools.free_filament import what_is_free
-from filamentry.spools.free_filament_order import Order, judge
+from filamentry.spools.free_filament_order import Order, comes_after, judge
 from filamentry.spools.free_filament_types import (
     AmountCertainty,
     Anchor,
     AnchorKind,
+    Change,
     PrintOnSpool,
     SpoolFacts,
+    UsedStretch,
 )
-from filamentry.spools.models import AttemptUsage, LedgerEntry, WeighIn
+from filamentry.spools.models import AttemptUsage, LedgerEntry, SettlementLine, WeighIn
 from filamentry.spools.print_contracts import Measured, NotMeasured, NotMeasuredReason
-from filamentry.spools.print_facts import SpoolReadings, with_answers
+from filamentry.spools.print_facts import SpoolReadings, is_after_split, with_answers
+from filamentry.spools.print_rows import merged_records
 
 
 def counted_readings(session: Session, spool_id: UUID) -> list[WeighIn]:
     """Every weigh-in of the spool that counts, in its place in the history."""
-    rows = session.scalars(select(WeighIn).where(WeighIn.spool_id == spool_id, counts()))
+    rows = session.scalars(
+        select(WeighIn)
+        .where(WeighIn.spool_id == spool_id, counts())
+        .execution_options(populate_existing=True)
+    )
 
     return sorted(rows, key=in_order)
 
@@ -43,22 +49,39 @@ def order_against(on_spool: PrintOnSpool, reading: WeighIn) -> Order:
     return judge(answered, to_anchor(reading)).order
 
 
-def entry_order(entry: LedgerEntry, attempt: AttemptUsage | None, reading: WeighIn) -> Order:
-    """A ledger entry compared with a weigh-in. ``attempt``: the print, if it is one's use."""
-    if attempt is None:
-        is_contained = entry.occurred_at <= reading.place_at
+def change_order(change: Change, reading: WeighIn) -> Order:
+    """What was thrown away or added, compared with a weigh-in."""
+    anchor = to_anchor(reading)
+    is_after = anchor is None or comes_after(change, anchor)
 
-        return Order.BEFORE_ANCHOR if is_contained else Order.AFTER_ANCHOR
+    return Order.AFTER_ANCHOR if is_after else Order.BEFORE_ANCHOR
 
+
+def entry_order(
+    entry: LedgerEntry, line: SettlementLine, attempt: AttemptUsage, reading: WeighIn
+) -> Order:
+    """What a print took off, one ledger entry of its line, compared with a weigh-in."""
+    stretch = UsedStretch(
+        grams=abs(entry.grams),
+        began_at=entry.began_at,
+        ended_at=entry.occurred_at,
+        follows_weighing=is_after_split(entry, line),
+    )
     part = PrintOnSpool(
         print_id=attempt.attempt_id,
         label=None,
+        merged_ids=merged_records(attempt),
         began_at=entry.began_at,
         seen_running_until=attempt.ended_after,
         ended_by=entry.occurred_at,
+        used=(stretch,),
     )
+    judged = judge(with_answers(part, SpoolReadings(reading, ())), to_anchor(reading))
 
-    return order_against(part, reading)
+    if judged.came_off:
+        return Order.AFTER_ANCHOR
+
+    return Order.AROUND_ANCHOR if judged.unsplit else Order.BEFORE_ANCHOR
 
 
 def used_until(
@@ -79,7 +102,7 @@ def used_until(
     others = [
         on_spool
         for on_spool in book.facts.prints
-        if on_spool.print_id != attempt_id and not _began_after(on_spool, reading.place_at)
+        if on_spool.print_id != attempt_id and not _began_after(on_spool, reading)
     ]
     own = [
         replace(on_spool, used=None)
@@ -89,7 +112,9 @@ def used_until(
     before = SpoolFacts(
         anchor=anchor,
         changes=tuple(
-            change for change in book.facts.changes if change.changed_at <= reading.place_at
+            change
+            for change in book.facts.changes
+            if change_order(change, reading) is Order.BEFORE_ANCHOR
         ),
         prints=(*others, *own),
     )
@@ -119,8 +144,11 @@ def compare(
     return Measured(used_g) if used_g > 0 else NotMeasured(NotMeasuredReason.NOT_LIGHTER)
 
 
-def _began_after(on_spool: PrintOnSpool, moment: datetime) -> bool:
-    return on_spool.began_at is not None and on_spool.began_at >= moment
+def _began_after(on_spool: PrintOnSpool, reading: WeighIn) -> bool:
+    """Also by what the owner said about this print with this weigh-in."""
+    began_at = with_answers(on_spool, SpoolReadings(reading, ())).began_at
+
+    return began_at is not None and began_at >= reading.place_at
 
 
 def _why_unreliable(
@@ -159,7 +187,7 @@ def suggest_usage(session: Session, reading: WeighIn) -> UsageSuggestion | None:
         for on_spool in book.facts.prints
         if (judged := judge(on_spool, book.facts.anchor)).order is not Order.BEFORE_ANCHOR
         and (judged.is_unconfirmed or judged.grams_unknown)
-        and not _began_after(on_spool, reading.place_at)
+        and not _began_after(on_spool, reading)
     ]
 
     if len(waiting) != 1:

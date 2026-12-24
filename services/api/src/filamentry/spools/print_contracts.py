@@ -46,6 +46,10 @@ class PrintReport:
     print is gone (removed, or merged into another one) and holds nothing. Its confirmed usage is
     taken back with ``void_usage``.
 
+    ``merged_ids``: every record that was merged into this one, also through another record that was
+    merged itself. What the owner answered about one of them, when weighing a spool, is about this
+    print. After an undo of the merge the record is no longer in it.
+
     Send the first report before ``link_run``: only then is it known whether the print is a demo
     print. Refused: a chosen spool, or a plate, of the other kind.
     """
@@ -63,6 +67,7 @@ class PrintReport:
     removed: bool = False
     # "Is it the same print?" waits for an answer, so a weighing never offers to confirm it.
     same_print_open: bool = False
+    merged_ids: tuple[UUID, ...] = ()
 
 
 @dataclass(frozen=True)

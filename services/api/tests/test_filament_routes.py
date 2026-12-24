@@ -166,6 +166,17 @@ def test_grams_outside_the_limits_are_refused(
     assert client.post(url, json={"gross_g": grams}).status_code == 422
 
 
+@pytest.mark.parametrize("path", ["weigh-ins", "weigh-ins/preview"])
+def test_a_wrong_number_needs_the_grams_and_not_a_weight(
+    client: TestClient, ids: dict[str, str], path: str
+) -> None:
+    body = {"gross_g": "356", "corrects_amount": True}
+    refused = client.post(f"{URL}/spools/{ids['Black A']}/{path}", json=body)
+
+    assert (refused.status_code, refused.json()["code"]) == (422, "grams_needed")
+    assert on_spool(client, ids["Black A"]) == "192"
+
+
 def test_the_next_spool_and_labels(client: TestClient, ids: dict[str, str]) -> None:
     assert client.get(f"{URL}/weigh/next").json() == {"spool": None}
 

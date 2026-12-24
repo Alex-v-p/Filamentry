@@ -1,9 +1,9 @@
 """One print and one spool, as the rule for free filament wants to hear about it. Pure."""
 
 from collections import defaultdict
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from filamentry.core.signals import Provenance
@@ -20,7 +20,7 @@ from filamentry.spools.models import (
     WeighIn,
 )
 from filamentry.spools.print_contracts import PrintUse
-from filamentry.spools.print_rows import PrintRows, stretch_of, uses_of
+from filamentry.spools.print_rows import PrintRows, merged_records, stretch_of, uses_of
 from filamentry.spools.print_spools import SpoolInPrint, certain_spools, possible_spools
 
 # A weight, or grams the owner typed. All other usage is an estimate.
@@ -61,7 +61,9 @@ def open_uses(rows: PrintRows, attempt: AttemptUsage) -> list[OpenUse]:
         spool
         for use, of_use in found
         if of_use.has_gap
-        for spool in possible_spools(use, stretch, slots, stock, besides=known)
+        for spool in possible_spools(
+            use, stretch, slots, stock, besides=known, began_at=of_use.gap_began_at
+        )
     ]
 
     return [OpenUse(spool) for spool in (*certain, *possible)]
@@ -108,13 +110,18 @@ def _for_unknown_spools(
         of_channel = [use for use in uses if line.channel is None or use.channel == line.channel]
 
         for use in of_channel or [PrintUse()]:
+            of_use = certain_spools(use, stretch, slots, stock)
             were_in_slot = [
                 replace(spool, is_certain=False, estimate_g=None)
-                for spool in certain_spools(use, stretch, slots, stock).spools
+                for spool in of_use.spools
                 if spool.spool_id not in named
             ]
             besides = named | {spool.spool_id for spool in were_in_slot}
-            found += [*were_in_slot, *possible_spools(use, stretch, slots, stock, besides)]
+            began_at = of_use.gap_began_at if of_use.has_gap else stretch.began_at
+            found += [
+                *were_in_slot,
+                *possible_spools(use, stretch, slots, stock, besides, began_at=began_at),
+            ]
 
     return [OpenUse(spool) for spool in found]
 
@@ -176,7 +183,7 @@ def _confirmed(
     used = tuple(
         stretch
         for line in lines
-        for stretch in _used_stretches(
+        for stretch in used_stretches(
             line,
             rows.entries.get(line.id, []),
             attempt.effective_at,
@@ -187,7 +194,8 @@ def _confirmed(
     return PrintOnSpool(
         print_id=attempt.attempt_id,
         label=attempt.label,
-        began_at=_earliest(line.began_at for line in lines),
+        merged_ids=merged_records(attempt),
+        began_at=earliest(line.began_at for line in lines),
         seen_running_until=attempt.ended_after,
         ended_by=attempt.effective_at,
         is_estimated=bool(estimates or reserved),
@@ -196,12 +204,12 @@ def _confirmed(
     )
 
 
-def _used_stretches(
+def used_stretches(
     line: SettlementLine,
     entries: Sequence[LedgerEntry],
     ended_at: datetime | None,
     *,
-    reservation_ended: bool,
+    reservation_ended: bool = False,
 ) -> list[UsedStretch]:
     """What came off, and the part that nobody knows."""
     stretches = [
@@ -212,6 +220,7 @@ def _used_stretches(
             is_estimate=Provenance(entry.provenance) not in CONFIRMED_AMOUNTS,
             waste_missing=line.waste_missing,
             channel=line.channel,
+            follows_weighing=is_after_split(entry, line),
         )
         for entry in entries
     ]
@@ -233,6 +242,11 @@ def _used_stretches(
     return stretches or [
         UsedStretch(line.grams, line.began_at, ended_at, channel=line.channel),
     ]
+
+
+def is_after_split(entry: LedgerEntry, line: SettlementLine) -> bool:
+    """Whether these are the grams that came off after the weighing which divided the line."""
+    return entry.began_at is not None and entry.began_at == line.split_at
 
 
 def _estimates_for(
@@ -274,7 +288,8 @@ def _not_confirmed(
     return PrintOnSpool(
         print_id=attempt.attempt_id,
         label=attempt.label,
-        began_at=_earliest(spool.began_at for spool in counted),
+        merged_ids=merged_records(attempt),
+        began_at=earliest(spool.began_at for spool in counted),
         seen_running_until=last_seen_running(attempt),
         ended_by=attempt.reported_ended_by if is_open else attempt.effective_at,
         is_estimated=bool(certain) and is_covered and len(estimated) == len(counted),
@@ -318,38 +333,55 @@ def with_answers(on_spool: PrintOnSpool, readings: SpoolReadings) -> PrintOnSpoo
     unsure = [
         reading.measured_at
         for reading in readings.uncounted
-        if reading.during_attempt_id == on_spool.print_id
+        if reading.during_attempt_id in on_spool.record_ids
         and reading.why_not_counted is NotCountedReason.ORDER_UNKNOWN
     ]
     on_spool = replace(on_spool, uncounted_weighing_at=max(unsure, default=None))
 
-    if anchor is None or anchor.during_attempt_id != on_spool.print_id:
+    if anchor is None or anchor.during_attempt_id not in on_spool.record_ids:
         return on_spool
+
+    if anchor.relation == WeighedWhen.BEFORE:
+        # Also when the start turns out to be earlier, or was never known.
+        return _began(on_spool, lambda moment: _not_before(moment, anchor.place_at))
+
+    if anchor.relation in (WeighedWhen.AFTER_START, WeighedWhen.AFTER_END):
+        # Also when the owner only told later that this spool was in the slot. "After it ended" says
+        # so too, for when the printer turns out to have been printing after it.
+        on_spool = _began(on_spool, lambda moment: began_by(moment, anchor.place_at))
 
     if anchor.relation == WeighedWhen.AFTER_END:
         return replace(on_spool, said_ended_before=anchor.place_at)
 
-    if anchor.relation == WeighedWhen.BEFORE:
-        # Also when the start turns out to be earlier, or was never known.
-        used = tuple(
-            replace(stretch, began_at=_not_before(stretch.began_at, anchor.place_at))
-            for stretch in on_spool.used or ()
-        )
-
-        return replace(
-            on_spool,
-            began_at=_not_before(on_spool.began_at, anchor.place_at),
-            used=used or None,
-        )
-
     return on_spool
+
+
+def _began(
+    on_spool: PrintOnSpool, corrected: Callable[[datetime | None], datetime | None]
+) -> PrintOnSpool:
+    """The print on this spool with another start. The part of its use that is known to follow a
+    weighing keeps its own."""
+    used = tuple(
+        stretch
+        if stretch.follows_weighing
+        else replace(stretch, began_at=corrected(stretch.began_at))
+        for stretch in on_spool.used or ()
+    )
+
+    return replace(on_spool, began_at=corrected(on_spool.began_at), used=used or None)
+
+
+def began_by(moment: datetime | None, place: datetime) -> datetime | None:
+    """A start that surely lies before a weighing at ``place``. None: the start is unknown."""
+    # The smallest step the database keeps.
+    return None if moment is None else min(moment, place - timedelta(microseconds=1))
 
 
 def _not_before(moment: datetime | None, place: datetime) -> datetime:
     return place if moment is None else max(moment, place)
 
 
-def _earliest(moments: Iterable[datetime | None]) -> datetime | None:
+def earliest(moments: Iterable[datetime | None]) -> datetime | None:
     """None when one of them is unknown."""
     known = list(moments)
 

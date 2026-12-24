@@ -212,3 +212,63 @@ def test_an_empty_weight_that_only_the_undone_yes_had_does_not_come_back(scene: 
     filament.undo(scene.session, OWNER, [correction])
 
     assert net_and_tare(scene, "Grey") == (170, None)
+
+
+def test_yes_put_back_after_a_newer_weighing_leaves_the_saved_empty_weight(
+    scene: Scene, plate_06: Attempt
+) -> None:
+    saved = save(scene, "Black B", 315, tare_g=195, yes_for=plate_06)
+    undone = filament.undo(scene.session, OWNER, [saved.event_id])
+    # Goes by the 201 g from before again.
+    save(scene, "Black B", 310, use_for_print=False)
+    assert net_and_tare(scene, "Black B") == (109, 201)
+
+    filament.undo(scene.session, OWNER, undone.event_ids[:1])
+
+    assert plate_06.usage_confirmed
+    assert net_and_tare(scene, "Black B") == (109, 201)
+
+    # 1 g less on the scale is 1 g less on the spool.
+    save(scene, "Black B", 309)
+    assert net_and_tare(scene, "Black B") == (108, 201)
+
+
+def test_yes_put_back_without_a_newer_weighing_brings_its_empty_weight_back(
+    scene: Scene, plate_06: Attempt
+) -> None:
+    saved = save(scene, "Black B", 315, tare_g=195, yes_for=plate_06)
+    undone = filament.undo(scene.session, OWNER, [saved.event_id])
+    assert net_and_tare(scene, "Black B") == (158, 201)
+
+    filament.undo(scene.session, OWNER, undone.event_ids[:1])
+
+    assert net_and_tare(scene, "Black B") == (120, 195)
+
+
+def test_undoing_the_newer_weighing_saves_the_empty_weight_of_the_one_before(
+    scene: Scene, plate_06: Attempt
+) -> None:
+    saved = save(scene, "Black B", 315, tare_g=195, yes_for=plate_06)
+    undone = filament.undo(scene.session, OWNER, [saved.event_id])
+    newer = save(scene, "Black B", 310, use_for_print=False)
+    filament.undo(scene.session, OWNER, undone.event_ids[:1])
+
+    newer_undone = filament.undo(scene.session, OWNER, [newer.event_id])
+    assert net_and_tare(scene, "Black B") == (120, 195)
+
+    filament.undo(scene.session, OWNER, newer_undone.event_ids[:1])
+    assert net_and_tare(scene, "Black B") == (109, 201)
+
+
+def test_the_next_weighing_goes_by_the_empty_weight_of_the_last_one_left(
+    scene: Scene, plate_06: Attempt
+) -> None:
+    saved = save(scene, "Black B", 315, tare_g=195, yes_for=plate_06)
+    undone = filament.undo(scene.session, OWNER, [saved.event_id])
+    newer = save(scene, "Black B", 310, use_for_print=False)
+    filament.undo(scene.session, OWNER, undone.event_ids[:1])
+    filament.undo(scene.session, OWNER, [newer.event_id])
+
+    # 1 g less on the scale is 1 g less on the spool.
+    save(scene, "Black B", 314)
+    assert net_and_tare(scene, "Black B") == (119, 195)
