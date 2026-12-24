@@ -1011,6 +1011,325 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/filament": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Filament
+         * @description Every spool that matches, with the counts of the filters and what is in the way.
+         */
+        get: operations["filament_list_filament"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/filament/labels/printed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Labels Printed
+         * @description The print window opened with these labels.
+         */
+        post: operations["filament_mark_labels_printed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/filament/new-spool": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get New Spool
+         * @description What the form for a new spool starts with.
+         */
+        get: operations["filament_get_new_spool"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/filament/slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Slots
+         * @description What is in the printer that is followed. Without one there is only the spool holder.
+         */
+        get: operations["filament_get_slots"];
+        /** Change Slot */
+        put: operations["filament_change_slot"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/filament/slots/colour-answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Answer Slot Colour
+         * @description The spool is right, although the printer reports another colour there.
+         */
+        put: operations["filament_answer_slot_colour"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/filament/slots/late-swap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move Late Swap
+         * @description Moves the grams of confirmed prints to the spool that was in the slot after all.
+         */
+        post: operations["filament_move_late_swap"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/filament/slots/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Slot Change
+         * @description Which prints get another or a second spool. Stores nothing.
+         */
+        post: operations["filament_preview_slot_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/filament/spools/{spool_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Spool Page
+         * @description The figures of one spool. Its description is at ``GET /spools/{spool_id}``.
+         */
+        get: operations["filament_get_spool_page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/filament/spools/{spool_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Spool History
+         * @description What went on and off, newest first.
+         */
+        get: operations["filament_list_spool_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/filament/spools/{spool_id}/use-again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Use Spool Again */
+        post: operations["filament_use_spool_again"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/filament/spools/{spool_id}/weigh-ins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Weigh In
+         * @description 409 ``question_changed`` with a new preview when another question applies by now.
+         */
+        post: operations["filament_add_weigh_in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/filament/spools/{spool_id}/weigh-ins/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Weigh In
+         * @description What saving would do, and the question that comes with it. Stores nothing.
+         */
+        post: operations["filament_preview_weigh_in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/filament/undo/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Entry
+         * @description Undoes an entry about filament, together with the others of the same step.
+         */
+        post: operations["filament_undo_entry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/filament/undo/{event_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Undo
+         * @description The amounts before and after, or the refusal. Stores nothing.
+         */
+        post: operations["filament_preview_undo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/filament/used-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Used Up
+         * @description All of these spools, or none.
+         */
+        post: operations["filament_mark_used_up"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/filament/weigh/next": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Spool To Weigh
+         * @description The spool to suggest. With ``not``, the spools weighed since the drawer opened, the one for
+         *     "Save and weigh next".
+         */
+        get: operations["filament_get_spool_to_weigh"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/imports/estimates/{estimate_id}/accept": {
         parameters: {
             query?: never;
@@ -2795,7 +3114,7 @@ export interface paths {
         put?: never;
         /**
          * Adjust Spool
-         * @description A receipt, a disposal or a correction by hand, with a reason.
+         * @description Added, thrown away, or "the number was wrong", with an optional note.
          */
         post: operations["spools_adjust_spool"];
         delete?: never;
@@ -3249,6 +3568,8 @@ export interface components {
         /**
          * AddSpoolRequest
          * @description Without a reading the amount is unknown. ``tare_g`` saves an empty weight without one.
+         *
+         *     ``tare_copied_from`` names the similar spool whose empty weight was taken over: a guess.
          */
         AddSpoolRequest: {
             /** Bought Net G */
@@ -3265,6 +3586,8 @@ export interface components {
             finish?: string | null;
             /** Label */
             label: string;
+            /** Lot */
+            lot?: string | null;
             /** Material */
             material: string;
             /** Notes */
@@ -3272,12 +3595,14 @@ export interface components {
             /** Price */
             price?: string | null;
             reading?: components["schemas"]["ReadingRequest"] | null;
+            /** Tare Copied From */
+            tare_copied_from?: string | null;
             /** Tare G */
             tare_g?: string | null;
         };
         /**
          * AdjustmentRequest
-         * @description ``grams`` is positive for a receipt or a disposal, and signed for a correction.
+         * @description ``grams`` is what was added or thrown away, or for a correction what is really left.
          */
         AdjustmentRequest: {
             /**
@@ -3289,7 +3614,10 @@ export interface components {
             kind: components["schemas"]["EntryKind"];
             /** Occurred At */
             occurred_at?: string | null;
-            /** Reason */
+            /**
+             * Reason
+             * @default
+             */
             reason: string;
         };
         /**
@@ -3513,11 +3841,69 @@ export interface components {
             changed: number;
         };
         /**
-         * AmountState
-         * @description How the remaining amount is known. ``unknown`` spools stay out of plans and are named.
+         * AmountCertainty
+         * @description How the amount is known. The first that applies, in this order.
          * @enum {string}
          */
-        AmountState: "unknown" | "rough" | "measured";
+        AmountCertainty: "unknown" | "probably_empty" | "at_most" | "rough" | "old_reading" | "estimated" | "measured";
+        /**
+         * AmountOut
+         * @description Unrounded. ``free_g`` is for the owner; a new plate can only use ``new_plates_g``.
+         *
+         *     ``free_g`` null on a known amount: ``free_unknown_until`` says when it can be told.
+         *     ``short_g`` above 0: that much too little for what is reserved.
+         */
+        AmountOut: {
+            /** Amount Misses Waste */
+            amount_misses_waste: boolean;
+            certainty: components["schemas"]["AmountCertainty"];
+            /**
+             * Estimated Since G
+             * Format: decimal
+             * @example 12.5
+             */
+            estimated_since_g: string;
+            /** Expected Left G */
+            expected_left_g: string | null;
+            /** Free G */
+            free_g: string | null;
+            free_unknown_until: components["schemas"]["FreeUnknownUntil"] | null;
+            /** Is Upper Bound */
+            is_upper_bound: boolean;
+            /**
+             * Listed G
+             * Format: decimal
+             * @example 12.5
+             */
+            listed_g: string;
+            /** Net G */
+            net_g: string | null;
+            /** New Plates G */
+            new_plates_g: string | null;
+            /** Prints Miss Waste */
+            prints_miss_waste: boolean;
+            /**
+             * Reserved G
+             * Format: decimal
+             * @example 12.5
+             */
+            reserved_g: string;
+            /** Reserved Misses Waste */
+            reserved_misses_waste: boolean;
+            /** Short G */
+            short_g: string | null;
+            /** Short Is At Least */
+            short_is_at_least: boolean;
+        };
+        /**
+         * AmountState
+         * @description How the remaining amount is known, worst first (D4, "States of an amount").
+         *
+         *     The same values as ``free_filament_types.AmountCertainty``. ``unknown`` spools stay out of
+         *     plans and are named.
+         * @enum {string}
+         */
+        AmountState: "unknown" | "probably_empty" | "at_most" | "rough" | "old_reading" | "estimated" | "measured";
         /** Answer */
         Answer: {
             /**
@@ -3641,6 +4027,8 @@ export interface components {
         AttemptCostView: {
             /** Complete */
             complete: boolean;
+            /** Is Minimum */
+            is_minimum: boolean;
             /** Known Cost */
             known_cost: string | null;
         };
@@ -3695,6 +4083,10 @@ export interface components {
             settlement_number: number;
             /** Simulated */
             simulated: boolean;
+            /** Total G */
+            total_g: string | null;
+            /** Total Is Minimum */
+            total_is_minimum: boolean;
         };
         /** AttemptView */
         AttemptView: {
@@ -3756,6 +4148,17 @@ export interface components {
             usage_lines: components["schemas"]["UsageLineView"][];
             /** Version */
             version: number;
+        };
+        /**
+         * BackInSlot
+         * @description ``is_back`` false: the spool is not in a slot now. ``left``: the slot it was taken out of,
+         *     because undoing marks it as used up again.
+         */
+        BackInSlot: {
+            /** Is Back */
+            is_back: boolean;
+            left: components["schemas"]["SlotRefOut"] | null;
+            spool: components["schemas"]["SpoolRefOut"];
         };
         /**
          * BalanceExplanationView
@@ -3969,7 +4372,7 @@ export interface components {
          */
         CatalogueChoices: {
             /** Estimates */
-            estimates: components["schemas"]["Choice"][];
+            estimates: components["schemas"]["filamentry__library__contracts_browse__Choice"][];
             library: components["schemas"]["FilterChoices"];
             on_hand: components["schemas"]["OnHandCounts"] | null;
             /** Total */
@@ -4017,6 +4420,30 @@ export interface components {
             id: string;
             /** Models */
             models?: number | null;
+        };
+        /**
+         * ChangedPrint
+         * @description ``has_unknown_spool``: for a part of the print nobody will know what was in the slot.
+         */
+        ChangedPrint: {
+            /** After */
+            after: components["schemas"]["SpoolRefOut"][];
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /** Before */
+            before: components["schemas"]["SpoolRefOut"][];
+            change: components["schemas"]["PrintChange"];
+            /** Has Unknown Spool */
+            has_unknown_spool: boolean;
+            /** Is Running */
+            is_running: boolean;
+            /** Name */
+            name: string | null;
+            /** Started At */
+            started_at: string | null;
         };
         /** ChangePasswordRequest */
         ChangePasswordRequest: {
@@ -4073,18 +4500,6 @@ export interface components {
             verdicts: components["schemas"]["MaterialVerdict"][];
         };
         /**
-         * Choice
-         * @description One choice of a filter. ``value`` is what the query takes: a name, an ID or a code.
-         */
-        Choice: {
-            /** Count */
-            count: number;
-            /** Label */
-            label: string;
-            /** Value */
-            value: string;
-        };
-        /**
          * ClosedBy
          * @enum {string}
          */
@@ -4120,6 +4535,27 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * ColourAnswerRequest
+         * @description "White is right", although the printer reports this colour there.
+         */
+        ColourAnswerRequest: {
+            /** Channel */
+            channel?: number | null;
+            /**
+             * Printer Id
+             * Format: uuid
+             */
+            printer_id: string;
+            /** Reported Colour */
+            reported_colour: string;
+            slot_kind: components["schemas"]["SlotKind"];
+            /**
+             * Spool Id
+             * Format: uuid
+             */
+            spool_id: string;
+        };
         /** ComparedSide */
         ComparedSide: {
             fit: components["schemas"]["FitResult"];
@@ -4147,6 +4583,24 @@ export interface components {
          * @enum {string}
          */
         Confidence: "certain" | "likely" | "unsure";
+        /**
+         * ConfirmedPrint
+         * @description A confirmed print whose grams came off a spool that wasn't in the slot after all.
+         */
+        ConfirmedPrint: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            from_spool: components["schemas"]["SpoolRefOut"];
+            /** Grams */
+            grams: string | null;
+            /** Name */
+            name: string | null;
+            /** Settlement Number */
+            settlement_number: number;
+        };
         /** ConfirmRequest */
         ConfirmRequest: {
             /**
@@ -4605,6 +5059,37 @@ export interface components {
             grams: components["schemas"]["NeededGrams"];
             on_hand: components["schemas"]["MaterialVerdict"];
         };
+        /**
+         * FilamentList
+         * @description At most 500 spools; ``total`` is how many match.
+         *
+         *     ``counts_own_only``: as soon as there is a spool of the owner's own, every count and total
+         *     leaves the samples out, and ``sample_spools`` says how many. The rows keep them.
+         */
+        FilamentList: {
+            choices: components["schemas"]["ListChoices"];
+            /** Counts Own Only */
+            counts_own_only: boolean;
+            free_total: components["schemas"]["ListTotal"] | null;
+            /** In The Way */
+            in_the_way: components["schemas"]["PrintInTheWay"][];
+            /** Items */
+            items: components["schemas"]["SpoolRow"][];
+            /** Matching */
+            matching: number;
+            /** Matching Samples */
+            matching_samples: number;
+            /** Sample Spools */
+            sample_spools: number;
+            /** Spools In Use */
+            spools_in_use: number;
+            /** Total */
+            total: number;
+            /** Used Up */
+            used_up: components["schemas"]["UsedUpRow"][];
+            /** Used Up Count */
+            used_up_count: number;
+        };
         /** FilamentNameIn */
         FilamentNameIn: {
             /** Channel */
@@ -4671,6 +5156,60 @@ export interface components {
              */
             shortfall_g: string;
         };
+        /** SlotOut */
+        filamentry__catalogue__schemas__SlotOut: {
+            /** Channel */
+            channel: number | null;
+            content: components["schemas"]["SlotContent"];
+            slot_kind: components["schemas"]["SlotKind"];
+            spool: components["schemas"]["SpoolRef"] | null;
+        };
+        /**
+         * Choice
+         * @description A value of a filter, with the number of spools it would leave.
+         */
+        filamentry__filament__schemas_list__Choice: {
+            /** Count */
+            count: number;
+            /** Value */
+            value: string;
+        };
+        /**
+         * SlotOut
+         * @description One place. ``in_use``: the printer says that this slot is active; look at the page's
+         *     ``active_is_fresh`` for whether that is now or was then.
+         *
+         *     ``colour_note``: the colour that the printer reports there, when that is another one than the
+         *     spool has and the owner didn't say yet that the spool is right.
+         */
+        filamentry__filament__schemas_slots__SlotOut: {
+            amount: components["schemas"]["AmountOut"] | null;
+            /** Channel */
+            channel: number | null;
+            /** Colour Note */
+            colour_note: string | null;
+            content: components["schemas"]["SlotContent"];
+            /** In Use */
+            in_use: boolean;
+            /** Since */
+            since: string | null;
+            /** Since Unknown */
+            since_unknown: boolean;
+            slot_kind: components["schemas"]["SlotKind"];
+            spool: components["schemas"]["SpoolRefOut"] | null;
+        };
+        /**
+         * Choice
+         * @description One choice of a filter. ``value`` is what the query takes: a name, an ID or a code.
+         */
+        filamentry__library__contracts_browse__Choice: {
+            /** Count */
+            count: number;
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
         /**
          * SourceKind
          * @enum {string}
@@ -4714,6 +5253,39 @@ export interface components {
          * @enum {string}
          */
         filamentry__printer__contracts__SourceKind: "off" | "demo" | "own";
+        /**
+         * FilamentSlots
+         * @description The slots of the printer that is followed, and the spool holder. Send ``printer_id`` back
+         *     with a change.
+         *
+         *     ``now`` is the present for slot changes: the furthest moment of the recorded demo, else the real
+         *     time. ``active_channel`` null: nobody knows which slot is in use. ``active_seen_at`` is when
+         *     the printer last said something about its slots.
+         */
+        FilamentSlots: {
+            /** Active Channel */
+            active_channel: number | null;
+            /** Active Is Fresh */
+            active_is_fresh: boolean;
+            /** Active Seen At */
+            active_seen_at: string | null;
+            /** Has Unreported Slots */
+            has_unreported_slots: boolean;
+            holder: components["schemas"]["filamentry__filament__schemas_slots__SlotOut"];
+            /**
+             * Now
+             * Format: date-time
+             */
+            now: string;
+            /**
+             * Printer Id
+             * Format: uuid
+             */
+            printer_id: string;
+            /** Slots */
+            slots: components["schemas"]["filamentry__filament__schemas_slots__SlotOut"][];
+            source: components["schemas"]["filamentry__printer__contracts__SourceKind"];
+        };
         /** FileFacts */
         FileFacts: {
             /** Folder Offline Since */
@@ -4762,31 +5334,31 @@ export interface components {
          */
         FilterChoices: {
             /** Collections */
-            collections: components["schemas"]["Choice"][];
+            collections: components["schemas"]["filamentry__library__contracts_browse__Choice"][];
             /** Colours */
-            colours: components["schemas"]["Choice"][];
+            colours: components["schemas"]["filamentry__library__contracts_browse__Choice"][];
             /** Creators */
-            creators: components["schemas"]["Choice"][];
+            creators: components["schemas"]["filamentry__library__contracts_browse__Choice"][];
             /** Fits */
-            fits: components["schemas"]["Choice"][];
+            fits: components["schemas"]["filamentry__library__contracts_browse__Choice"][];
             /** Last Results */
-            last_results: components["schemas"]["Choice"][];
+            last_results: components["schemas"]["filamentry__library__contracts_browse__Choice"][];
             /** Licence Groups */
-            licence_groups: components["schemas"]["Choice"][];
+            licence_groups: components["schemas"]["filamentry__library__contracts_browse__Choice"][];
             /** Materials */
-            materials: components["schemas"]["Choice"][];
+            materials: components["schemas"]["filamentry__library__contracts_browse__Choice"][];
             /** Part Counts */
-            part_counts: components["schemas"]["Choice"][];
+            part_counts: components["schemas"]["filamentry__library__contracts_browse__Choice"][];
             /** Printed Within */
-            printed_within: components["schemas"]["Choice"][];
+            printed_within: components["schemas"]["filamentry__library__contracts_browse__Choice"][];
             /** Printers */
-            printers: components["schemas"]["Choice"][];
+            printers: components["schemas"]["filamentry__library__contracts_browse__Choice"][];
             /** Sizes */
-            sizes: components["schemas"]["Choice"][];
+            sizes: components["schemas"]["filamentry__library__contracts_browse__Choice"][];
             /** Source Kinds */
-            source_kinds: components["schemas"]["Choice"][];
+            source_kinds: components["schemas"]["filamentry__library__contracts_browse__Choice"][];
             /** Tags */
-            tags: components["schemas"]["Choice"][];
+            tags: components["schemas"]["filamentry__library__contracts_browse__Choice"][];
             /** Total */
             total: number;
         };
@@ -4885,6 +5457,11 @@ export interface components {
             /** Problems */
             problems: components["schemas"]["ParseProblemOut"][];
         };
+        /**
+         * FreeUnknownUntil
+         * @enum {string}
+         */
+        FreeUnknownUntil: "print_ends" | "print_confirmed" | "weighed";
         /**
          * GramRow
          * @description One model, for its plate that needs the least of the chosen filament.
@@ -4998,6 +5575,105 @@ export interface components {
             /** Status */
             status: string;
         };
+        /**
+         * HeldAs
+         * @enum {string}
+         */
+        HeldAs: "reservation" | "linked_estimate" | "whole_spool" | "unsplit_total";
+        /**
+         * HistoryKind
+         * @description Every kind of line of H40.
+         * @enum {string}
+         */
+        HistoryKind: "first_amount" | "weighed" | "rough_amount" | "number_was_wrong" | "weighed_not_counted" | "empty_weight_changed" | "threw_away" | "added" | "undone" | "print" | "print_open" | "print_corrected" | "print_moved" | "print_removed" | "print_put_back" | "print_taken_back" | "already_recorded";
+        /**
+         * HistoryLineOut
+         * @description One line of what went on and off. ``change_g`` null: unknown, "0" is "No change".
+         */
+        HistoryLineOut: {
+            /** Already Weighed */
+            already_weighed: boolean;
+            /** Attempt Id */
+            attempt_id: string | null;
+            /** Change G */
+            change_g: string | null;
+            /** During Attempt Id */
+            during_attempt_id: string | null;
+            /** Gross G */
+            gross_g: string | null;
+            /** Happened At */
+            happened_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Estimate */
+            is_estimate: boolean;
+            kind: components["schemas"]["HistoryKind"];
+            /** Left G */
+            left_g: string | null;
+            /** Left Is At Most */
+            left_is_at_most: boolean;
+            not_counted: components["schemas"]["NotCountedReason"] | null;
+            /** Note */
+            note: string | null;
+            other_spool?: components["schemas"]["SpoolRefOut"] | null;
+            /** Previous Net G */
+            previous_net_g: string | null;
+            /** Previous Tare G */
+            previous_tare_g: string | null;
+            /** Print Label */
+            print_label: string | null;
+            /** Tare G */
+            tare_g: string | null;
+            /** Tare Is Guess */
+            tare_is_guess: boolean;
+            /** Used G */
+            used_g: string | null;
+            /** Waste Missing */
+            waste_missing: boolean;
+        };
+        /**
+         * HoldOut
+         * @description One thing that keeps filament on a spool: a plate of the plan, or a print.
+         *
+         *     ``grams`` null: the whole spool. ``counts`` false: still listed until the print is confirmed,
+         *     but a later weighing already saw the loss. ``other_spools``: where the same print is, or was,
+         *     printing from.
+         */
+        HoldOut: {
+            /** Channel */
+            channel: number | null;
+            /** Counts */
+            counts: boolean;
+            /** Estimate G */
+            estimate_g: string | null;
+            /** Grams */
+            grams: string | null;
+            held_as: components["schemas"]["HeldAs"];
+            /** Is Certain */
+            is_certain: boolean;
+            /** Label */
+            label: string | null;
+            /**
+             * Other Spools
+             * @default []
+             */
+            other_spools: components["schemas"]["SpoolRefOut"][];
+            phase: components["schemas"]["HoldPhase"];
+            /** Planned Run Id */
+            planned_run_id: string | null;
+            /** Print Id */
+            print_id: string | null;
+            /** Waste Missing */
+            waste_missing: boolean;
+        };
+        /**
+         * HoldPhase
+         * @enum {string}
+         */
+        HoldPhase: "planned" | "on_another_spool" | "running" | "ended" | "grams_unknown" | "confirmed";
         /** ImportOut */
         ImportOut: {
             /**
@@ -5104,6 +5780,11 @@ export interface components {
             count: number;
             kind: components["schemas"]["AlertKind"];
         };
+        /** LabelsPrinted */
+        LabelsPrinted: {
+            /** Spool Ids */
+            spool_ids: string[];
+        };
         /**
          * LastKnown
          * @description What was true when the printer last said something.
@@ -5119,6 +5800,100 @@ export interface components {
              */
             observed_at: string;
             status: components["schemas"]["PrinterStatus"];
+        };
+        /**
+         * LastPrintOut
+         * @description What the last confirmed print took from this spool. ``cost`` null: the spool has no price.
+         */
+        LastPrintOut: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /** Cost */
+            cost: string | null;
+            /**
+             * Grams
+             * Format: decimal
+             * @example 12.5
+             */
+            grams: string;
+            /** Is Minimum */
+            is_minimum: boolean;
+            /** Label */
+            label: string | null;
+        };
+        /**
+         * LastWeighing
+         * @description The last amount that counts. For a spool that never had one, a weighing that waits.
+         *
+         *     ``gross_g`` null: the owner typed the amount. ``is_whole_story``: nothing changed the amount
+         *     since, so "392 less 200 empty" is the number that is shown.
+         */
+        LastWeighing: {
+            /** During Print */
+            during_print: boolean;
+            /** Empty Weight Missing */
+            empty_weight_missing: boolean;
+            /** Gross G */
+            gross_g: string | null;
+            /** Is Whole Story */
+            is_whole_story: boolean;
+            /**
+             * Measured At
+             * Format: date-time
+             */
+            measured_at: string;
+            /** Tare G */
+            tare_g: string | null;
+            /** Tare Is Guess */
+            tare_is_guess: boolean;
+        };
+        /** LateSwapMove */
+        LateSwapMove: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /**
+             * From Spool Id
+             * Format: uuid
+             */
+            from_spool_id: string;
+            /** Settlement Number */
+            settlement_number: number;
+        };
+        /**
+         * LateSwapRequest
+         * @description "Move it to Black C": the grams of these confirmed prints, in one step.
+         */
+        LateSwapRequest: {
+            /** Moves */
+            moves: components["schemas"]["LateSwapMove"][];
+            /**
+             * To Spool Id
+             * Format: uuid
+             */
+            to_spool_id: string;
+        };
+        /**
+         * LateSwapResult
+         * @description ``event_ids``: one entry per print, to undo together; empty when that isn't possible.
+         *
+         *     ``left_out``: prints that were corrected or moved in the meantime, so this no longer applies to
+         *     them.
+         */
+        LateSwapResult: {
+            /** Event Ids */
+            event_ids: string[];
+            /** Left Out */
+            left_out: string[];
+            /** Moved */
+            moved: string[];
+            /** Spools */
+            spools: components["schemas"]["SpoolAfter"][];
         };
         /**
          * LedgerStepView
@@ -5283,6 +6058,50 @@ export interface components {
             type: "link";
         };
         /**
+         * ListChoices
+         * @description Counts follow the search and the other choices, never the choice itself.
+         */
+        ListChoices: {
+            /** Colours */
+            colours: components["schemas"]["filamentry__filament__schemas_list__Choice"][];
+            /** Everything */
+            everything: number;
+            /** Loaded */
+            loaded: number;
+            /** Materials */
+            materials: components["schemas"]["filamentry__filament__schemas_list__Choice"][];
+            /** Needs Weighing */
+            needs_weighing: number;
+        };
+        /**
+         * ListTotal
+         * @description Only when the filters leave one material and one colour. Whole grams, each rounded down.
+         *
+         *     ``is_about``: a rough, estimated or at most amount is in it.
+         */
+        ListTotal: {
+            /** Colour Name */
+            colour_name: string;
+            /**
+             * Free G
+             * Format: decimal
+             * @example 12.5
+             */
+            free_g: string;
+            /** Is About */
+            is_about: boolean;
+            /** Material */
+            material: string;
+            /**
+             * Most On One G
+             * Format: decimal
+             * @example 12.5
+             */
+            most_on_one_g: string;
+            /** Not Counted */
+            not_counted: components["schemas"]["NotCounted"][];
+        };
+        /**
          * LoadedSpools
          * @description The line under "Only spools in the printer".
          */
@@ -5291,9 +6110,9 @@ export interface components {
             can_be_chosen: boolean;
             /** Has Printer */
             has_printer: boolean;
-            holder: components["schemas"]["SlotOut"];
+            holder: components["schemas"]["filamentry__catalogue__schemas__SlotOut"];
             /** Slots */
-            slots: components["schemas"]["SlotOut"][];
+            slots: components["schemas"]["filamentry__catalogue__schemas__SlotOut"][];
             /** Slots Known */
             slots_known: boolean;
             source: components["schemas"]["filamentry__printer__contracts__SourceKind"];
@@ -5425,6 +6244,15 @@ export interface components {
             reason?: components["schemas"]["CannotJudge"] | null;
             shortfall?: components["schemas"]["filamentry__planner__contracts__Shortfall"] | null;
             state: components["schemas"]["MaterialState"];
+        };
+        /**
+         * MeasuredOut
+         * @description What this weighing says about the print of the form: its grams, or why it says nothing.
+         */
+        MeasuredOut: {
+            reason: components["schemas"]["NotMeasuredReason"] | null;
+            /** Used G */
+            used_g: string | null;
         };
         /** MergeInto */
         MergeInto: {
@@ -5929,11 +6757,37 @@ export interface components {
              */
             place_id: string;
         };
+        /**
+         * NewSpoolStart
+         * @description ``expected_code`` is only final after saving: another spool can be added in between.
+         */
+        NewSpoolStart: {
+            empty_weight: components["schemas"]["SimilarEmptyWeight"] | null;
+            /** Expected Code */
+            expected_code: string;
+            /** Name */
+            name: string | null;
+        };
         /** NewTag */
         NewTag: {
             /** Tag */
             tag: string;
         };
+        /** NotCounted */
+        NotCounted: {
+            reason: components["schemas"]["WhyNotFree"];
+            spool: components["schemas"]["SpoolRefOut"];
+        };
+        /**
+         * NotCountedReason
+         * @enum {string}
+         */
+        NotCountedReason: "order_unknown" | "empty_weight_unknown" | "undone";
+        /**
+         * NotMeasuredReason
+         * @enum {string}
+         */
+        NotMeasuredReason: "not_weighed" | "unknown" | "at_most" | "rough" | "estimated" | "other_print" | "not_lighter";
         /** ObservationView */
         ObservationView: {
             /** Bed C */
@@ -5970,6 +6824,17 @@ export interface components {
             condition: string;
             /** Label */
             label?: string | null;
+        };
+        /**
+         * ObstacleOut
+         * @description Why the spool can't be marked as used up now.
+         */
+        ObstacleOut: {
+            /** Attempt Id */
+            attempt_id: string | null;
+            obstacle: components["schemas"]["UsedUpObstacle"];
+            /** Print Label */
+            print_label: string | null;
         };
         /** OldCount */
         OldCount: {
@@ -6086,6 +6951,17 @@ export interface components {
         Page_EstimateOut_: {
             /** Items */
             items: components["schemas"]["EstimateOut"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** Page[HistoryLineOut] */
+        Page_HistoryLineOut_: {
+            /** Items */
+            items: components["schemas"]["HistoryLineOut"][];
             /** Limit */
             limit: number;
             /** Offset */
@@ -6632,6 +7508,12 @@ export interface components {
          * @enum {string}
          */
         PreviewState: "ready" | "making" | "failed" | "unreadable" | "link_only" | "no_file" | "no_preview";
+        /**
+         * PrintChange
+         * @description What happens to a running or unconfirmed print.
+         * @enum {string}
+         */
+        PrintChange: "moves" | "joins" | "asks";
         /** PrintCheck */
         PrintCheck: {
             /**
@@ -6742,6 +7624,57 @@ export interface components {
             running: components["schemas"]["RunningPrint"] | null;
             /** To Confirm */
             to_confirm: number;
+        };
+        /**
+         * PrintInQuestion
+         * @description ``can_have_ended``: the status isn't fresh, so "After it ended" is an answer too.
+         *
+         *     ``is_certain`` false: it may be using this spool. ``has_estimate``: only that much is held.
+         */
+        PrintInQuestion: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /** Can Have Ended */
+            can_have_ended: boolean;
+            /** Has Estimate */
+            has_estimate: boolean;
+            /** Is Certain */
+            is_certain: boolean;
+            /** Name */
+            name: string | null;
+            /** Result Known */
+            result_known: boolean;
+            /** Same Print Open */
+            same_print_open: boolean;
+            /** Started At */
+            started_at: string | null;
+        };
+        /**
+         * PrintInTheWay
+         * @description One print that keeps whole spools from new plates; the page makes one sentence of it.
+         *
+         *     ``spools`` surely gave filament to it, and ``may_use`` only may have. ``unknown_slot``: nobody
+         *     knows what was in that slot; null while the slot isn't known either, or when every spool is.
+         */
+        PrintInTheWay: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /** Has Unknown Spool */
+            has_unknown_spool: boolean;
+            /** May Use */
+            may_use: components["schemas"]["SpoolRefOut"][];
+            /** Name */
+            name: string | null;
+            phase: components["schemas"]["HoldPhase"];
+            /** Spools */
+            spools: components["schemas"]["SpoolRefOut"][];
+            unknown_slot: components["schemas"]["SlotRefOut"] | null;
         };
         /** PrintOut */
         PrintOut: {
@@ -7031,22 +7964,15 @@ export interface components {
         };
         /** ReadingResultView */
         ReadingResultView: {
-            /**
-             * Available G
-             * Format: decimal
-             * @example 12.5
-             */
-            available_g: string;
+            /** Available G */
+            available_g: string | null;
             /** Delta G */
             delta_g: string | null;
             /** Is Latest */
             is_latest: boolean;
-            /**
-             * Net G
-             * Format: decimal
-             * @example 12.5
-             */
-            net_g: string;
+            /** Net G */
+            net_g: string | null;
+            not_counted: components["schemas"]["NotCountedReason"] | null;
             /**
              * Over Reserved G
              * Format: decimal
@@ -7055,12 +7981,8 @@ export interface components {
             over_reserved_g: string;
             /** Previous Net G */
             previous_net_g: string | null;
-            /**
-             * Reading Net G
-             * Format: decimal
-             * @example 12.5
-             */
-            reading_net_g: string;
+            /** Reading Net G */
+            reading_net_g: string | null;
             /**
              * Reserved G
              * Format: decimal
@@ -7155,12 +8077,8 @@ export interface components {
              * @example 12.5
              */
             net_g: string;
-            /**
-             * Previous Net G
-             * Format: decimal
-             * @example 12.5
-             */
-            previous_net_g: string;
+            /** Previous Net G */
+            previous_net_g: string | null;
             /**
              * Weigh In Id
              * Format: uuid
@@ -7673,6 +8591,23 @@ export interface components {
          */
         SavedSort: "relevance" | "recent" | "last_printed" | "added" | "name" | "least_filament";
         /**
+         * SavedWithPrint
+         * @description ``used_g`` null: the print was already confirmed, so the weighing was saved alone.
+         */
+        SavedWithPrint: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /** Is Complete */
+            is_complete: boolean;
+            /** Name */
+            name: string | null;
+            /** Used G */
+            used_g: string | null;
+        };
+        /**
          * SaveOutcome
          * @description What happened to one save. ``result`` belongs to done, ``problem`` to refused.
          */
@@ -7754,10 +8689,18 @@ export interface components {
         SessionStatus: "setup_required" | "signed_out" | "signed_in";
         /** SettledUsageLineView */
         SettledUsageLineView: {
+            /** After Weigh In G */
+            after_weigh_in_g: string | null;
             /** Channel */
             channel: number | null;
+            /** Estimate G */
+            estimate_g: string | null;
+            /** Estimate Was Current */
+            estimate_was_current: boolean | null;
             /** Grams */
             grams: string | null;
+            /** Part After Unknown */
+            part_after_unknown: boolean;
             provenance: components["schemas"]["Provenance"];
             /**
              * Recorded At
@@ -7770,6 +8713,8 @@ export interface components {
             spool_id: string | null;
             /** Superseded By */
             superseded_by: number | null;
+            /** Waste Missing */
+            waste_missing: boolean;
         };
         /**
          * SetupCodeKind
@@ -7822,6 +8767,20 @@ export interface components {
              * Format: password
              */
             password: string;
+        };
+        /**
+         * SimilarEmptyWeight
+         * @description The empty weight of the last added spool of the same kind, to start from. It is a guess.
+         */
+        SimilarEmptyWeight: {
+            /** Label */
+            label: string;
+            /**
+             * Tare G
+             * Format: decimal
+             * @example 12.5
+             */
+            tare_g: string;
         };
         /**
          * Size
@@ -7887,9 +8846,63 @@ export interface components {
              * Format: uuid
              */
             printer_id: string;
+            /** Since Unknown */
+            since_unknown: boolean;
             slot_kind: components["schemas"]["SlotKind"];
             /** Spool Id */
             spool_id: string | null;
+        };
+        /**
+         * SlotChanged
+         * @description ``event_id`` null: nothing changed. ``confirmed_prints``: ask what to do with their grams.
+         *
+         *     ``reopened_prints`` are confirmed and got a second spool, so they wait for its grams.
+         */
+        SlotChanged: {
+            /** Changed */
+            changed: boolean;
+            /** Confirmed Prints */
+            confirmed_prints: components["schemas"]["ConfirmedPrint"][];
+            /** Event Id */
+            event_id: string | null;
+            left: components["schemas"]["SlotRefOut"] | null;
+            /** Reopened Prints */
+            reopened_prints: string[];
+            /** Since */
+            since: string | null;
+            slot: components["schemas"]["SlotRefOut"];
+        };
+        /**
+         * SlotChangeRequest
+         * @description What the owner says is in a slot, and since when.
+         *
+         *     ``since`` null is "Just now", ``since_unknown`` "I don't know". ``move`` takes the spool out of
+         *     the slot it is in now; without it that is refused (409 ``spool_in_other_slot``).
+         */
+        SlotChangeRequest: {
+            /** Channel */
+            channel?: number | null;
+            content: components["schemas"]["SlotContent"];
+            /**
+             * Move
+             * @default false
+             */
+            move: boolean;
+            /**
+             * Printer Id
+             * Format: uuid
+             */
+            printer_id: string;
+            /** Since */
+            since?: string | null;
+            /**
+             * Since Unknown
+             * @default false
+             */
+            since_unknown: boolean;
+            slot_kind: components["schemas"]["SlotKind"];
+            /** Spool Id */
+            spool_id?: string | null;
         };
         /**
          * SlotChangeView
@@ -7901,6 +8914,8 @@ export interface components {
             attempts_to_review: components["schemas"]["AttemptToReviewView"][];
             /** Changed */
             changed: boolean;
+            /** Prints With Open Lines */
+            prints_with_open_lines: string[];
         };
         /** SlotClearedView */
         SlotClearedView: {
@@ -7919,16 +8934,25 @@ export interface components {
          * @enum {string}
          */
         SlotKind: "feeder" | "external" | "unknown";
-        /** SlotOut */
-        SlotOut: {
-            /** Channel */
-            channel: number | null;
-            content: components["schemas"]["SlotContent"];
-            slot_kind: components["schemas"]["SlotKind"];
-            spool: components["schemas"]["SpoolRef"] | null;
+        /**
+         * SlotPreview
+         * @description ``leaves``: where the chosen spool is now. ``spools``: those of which the figures change.
+         */
+        SlotPreview: {
+            leaves: components["schemas"]["SlotRefOut"] | null;
+            /** Prints */
+            prints: components["schemas"]["ChangedPrint"][];
+            /** Spools */
+            spools: components["schemas"]["SpoolAfter"][];
         };
         /** SlotRef */
         SlotRef: {
+            /** Channel */
+            channel: number | null;
+            slot_kind: components["schemas"]["SlotKind"];
+        };
+        /** SlotRefOut */
+        SlotRefOut: {
             /** Channel */
             channel: number | null;
             slot_kind: components["schemas"]["SlotKind"];
@@ -7952,9 +8976,32 @@ export interface components {
             printer_id: string;
             /** Since */
             since?: string | null;
+            /**
+             * Since Unknown
+             * @default false
+             */
+            since_unknown: boolean;
             slot_kind: components["schemas"]["SlotKind"];
             /** Spool Id */
             spool_id?: string | null;
+        };
+        /**
+         * SlotStay
+         * @description A time that the spool was in a slot. ``loaded_until`` null: it is there now.
+         */
+        SlotStay: {
+            /** Channel */
+            channel: number | null;
+            /**
+             * Loaded From
+             * Format: date-time
+             */
+            loaded_from: string;
+            /** Loaded Until */
+            loaded_until: string | null;
+            /** Since Unknown */
+            since_unknown: boolean;
+            slot_kind: components["schemas"]["SlotKind"];
         };
         /** SlotsView */
         SlotsView: {
@@ -8013,6 +9060,12 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** SpoolAfter */
+        SpoolAfter: {
+            after: components["schemas"]["AmountOut"];
+            before: components["schemas"]["AmountOut"];
+            spool: components["schemas"]["SpoolRefOut"];
+        };
         /**
          * SpoolLeft
          * @description The spool with the least left after every plate, with the spare taken off.
@@ -8038,6 +9091,31 @@ export interface components {
             needed_g: string;
             spool: components["schemas"]["SpoolRef"];
         };
+        /**
+         * SpoolPage
+         * @description What the page of a spool shows beside its description, which ``GET /spools/{id}`` has.
+         *
+         *     ``slots``: newest first, of the printer that is followed.
+         */
+        SpoolPage: {
+            amount: components["schemas"]["AmountOut"];
+            cannot_be_used_up: components["schemas"]["ObstacleOut"] | null;
+            /** Holds */
+            holds: components["schemas"]["HoldOut"][];
+            last_print: components["schemas"]["LastPrintOut"] | null;
+            last_weighing: components["schemas"]["LastWeighing"] | null;
+            /** Needs Weighing */
+            needs_weighing: boolean;
+            /** Prints In The Way */
+            prints_in_the_way: components["schemas"]["PrintInTheWay"][];
+            /** Retired At */
+            retired_at: string | null;
+            slot: components["schemas"]["SlotRefOut"] | null;
+            /** Slots */
+            slots: components["schemas"]["SlotStay"][];
+            spool: components["schemas"]["SpoolRefOut"];
+            why_not_free: components["schemas"]["WhyNotFree"] | null;
+        };
         /** SpoolRef */
         SpoolRef: {
             /** Code */
@@ -8049,6 +9127,29 @@ export interface components {
              * Format: uuid
              */
             spool_id: string;
+        };
+        /**
+         * SpoolRefOut
+         * @description A spool as it is told apart everywhere: by its name and its short code.
+         */
+        SpoolRefOut: {
+            /** Code */
+            code: string | null;
+            /** Colour Hex */
+            colour_hex: string | null;
+            /** Colour Name */
+            colour_name: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Demo */
+            is_demo: boolean;
+            /** Label */
+            label: string;
+            /** Material */
+            material: string;
         };
         /** SpoolReservationView */
         SpoolReservationView: {
@@ -8078,6 +9179,25 @@ export interface components {
             state: components["schemas"]["ReservationState"];
         };
         /**
+         * SpoolRow
+         * @description ``is_before_running_print``: a running print uses it, and it was last weighed before that.
+         */
+        SpoolRow: {
+            amount: components["schemas"]["AmountOut"];
+            /** Brand */
+            brand: string | null;
+            /** Is Before Running Print */
+            is_before_running_print: boolean;
+            last_weighing: components["schemas"]["LastWeighing"] | null;
+            /** Needs Weighing */
+            needs_weighing: boolean;
+            /** Reserved Plates */
+            reserved_plates: number;
+            slot: components["schemas"]["SlotRefOut"] | null;
+            spool: components["schemas"]["SpoolRefOut"];
+            why_not_free: components["schemas"]["WhyNotFree"] | null;
+        };
+        /**
          * SpoolScope
          * @description Which filament "Fits filament on hand" may count on.
          * @enum {string}
@@ -8085,13 +9205,15 @@ export interface components {
         SpoolScope: "free" | "all";
         /**
          * SpoolSettingsRequest
-         * @description ``low_stock_g`` null turns the low-stock check off.
+         * @description ``low_stock_g`` null turns the low-stock check off. Days left out stay as they are.
          */
         SpoolSettingsRequest: {
             /** Low Stock G */
             low_stock_g: string | null;
             /** Version */
             version: number;
+            /** Weight Old After Days */
+            weight_old_after_days?: number | null;
         };
         /** SpoolSettingsView */
         SpoolSettingsView: {
@@ -8099,6 +9221,18 @@ export interface components {
             low_stock_g: string | null;
             /** Version */
             version: number;
+            /** Weight Old After Days */
+            weight_old_after_days: number;
+        };
+        /**
+         * SpoolSort
+         * @enum {string}
+         */
+        SpoolSort: "plan" | "name" | "free" | "least" | "weighed" | "added";
+        /** SpoolsRequest */
+        SpoolsRequest: {
+            /** Spool Ids */
+            spool_ids: string[];
         };
         /** SpoolSuggestion */
         SpoolSuggestion: {
@@ -8115,6 +9249,13 @@ export interface components {
             /** Net G */
             net_g: string | null;
             spool: components["schemas"]["SpoolRef"];
+        };
+        /**
+         * SpoolToWeigh
+         * @description Null: nothing to suggest, so the owner picks one.
+         */
+        SpoolToWeigh: {
+            spool: components["schemas"]["SpoolRefOut"] | null;
         };
         /**
          * SpoolView
@@ -8158,8 +9299,14 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Is Upper Bound */
+            is_upper_bound: boolean;
             /** Label */
             label: string;
+            /** Label Printed At */
+            label_printed_at: string | null;
+            /** Lot */
+            lot: string | null;
             /** Material */
             material: string;
             /** Measured At */
@@ -8172,6 +9319,8 @@ export interface components {
             over_reserved_g: string | null;
             /** Price */
             price: string | null;
+            /** Prints Miss Waste */
+            prints_miss_waste: boolean;
             /**
              * Reserved G
              * Format: decimal
@@ -8182,10 +9331,16 @@ export interface components {
             retired_at: string | null;
             /** Saved Tare G */
             saved_tare_g: string | null;
+            /** Simulated */
+            simulated: boolean;
             /** Stock Revision */
             stock_revision: number;
+            /** Tare Copied From */
+            tare_copied_from: string | null;
             /** Tare G */
             tare_g: string | null;
+            /** Tare Is Guess */
+            tare_is_guess: boolean;
             /** Version */
             version: number;
             /**
@@ -8575,6 +9730,40 @@ export interface components {
          */
         UndoAvailability: "possible" | "undone" | "impossible";
         /**
+         * UndoneAmount
+         * @description Equal amounts are "No change": the spool was weighed since.
+         */
+        UndoneAmount: {
+            /** Net G After */
+            net_g_after: string | null;
+            /** Net G Before */
+            net_g_before: string | null;
+            spool: components["schemas"]["SpoolRefOut"];
+        };
+        /**
+         * UndoRequest
+         * @description ``also``: other entries of the same step, such as several prints that moved together.
+         */
+        UndoRequest: {
+            /**
+             * Also
+             * @default []
+             */
+            also: string[];
+        };
+        /**
+         * UndoResult
+         * @description ``event_ids`` are the entries of the undo, empty in a preview.
+         */
+        UndoResult: {
+            /** Amounts */
+            amounts: components["schemas"]["UndoneAmount"][];
+            /** Back In Slot */
+            back_in_slot: components["schemas"]["BackInSlot"][];
+            /** Event Ids */
+            event_ids: string[];
+        };
+        /**
          * UndoSeveral
          * @description The entries of one action that was made in several tries.
          */
@@ -8608,6 +9797,8 @@ export interface components {
             finish?: string | null;
             /** Label */
             label: string;
+            /** Lot */
+            lot?: string | null;
             /** Material */
             material: string;
             /** Notes */
@@ -8667,6 +9858,58 @@ export interface components {
              */
             used_g: string;
         };
+        /**
+         * UseAgainRequest
+         * @description ``new_label`` for when another spool in use has its name by now.
+         */
+        UseAgainRequest: {
+            /** New Label */
+            new_label?: string | null;
+        };
+        /** UseAgainResult */
+        UseAgainResult: {
+            /** Net G */
+            net_g: string | null;
+            spool: components["schemas"]["SpoolRefOut"];
+        };
+        /**
+         * UsedUpObstacle
+         * @description Why a spool can't be marked as used up. The first that applies, in this order.
+         * @enum {string}
+         */
+        UsedUpObstacle: "open_reservations" | "print_running" | "print_not_confirmed" | "grams_unknown";
+        /**
+         * UsedUpResult
+         * @description ``event_id`` null: all of them were used up already.
+         */
+        UsedUpResult: {
+            /** Event Id */
+            event_id: string | null;
+            /** Spools */
+            spools: components["schemas"]["UsedUpSpool"][];
+        };
+        /** UsedUpRow */
+        UsedUpRow: {
+            amount: components["schemas"]["AmountOut"];
+            /** Brand */
+            brand: string | null;
+            /**
+             * Retired At
+             * Format: date-time
+             */
+            retired_at: string;
+            spool: components["schemas"]["SpoolRefOut"];
+        };
+        /**
+         * UsedUpSpool
+         * @description ``left``: the slot that it was in, which it leaves in the same step.
+         */
+        UsedUpSpool: {
+            left: components["schemas"]["SlotRefOut"] | null;
+            /** Net G */
+            net_g: string | null;
+            spool: components["schemas"]["SpoolRefOut"];
+        };
         /** VersionRequest */
         VersionRequest: {
             /** Version */
@@ -8709,6 +9952,121 @@ export interface components {
             /** Path */
             path: string;
         };
+        /**
+         * WeighedWhen
+         * @description The owner's answer when a print was using the spool ("After weighing during a print", D4).
+         * @enum {string}
+         */
+        WeighedWhen: "before" | "after_start" | "after_end" | "not_sure";
+        /**
+         * WeighPreview
+         * @description What saving would do, and the question that has to be answered or seen first.
+         *
+         *     ``after`` null: it can't be saved (``below_empty``). ``delta_g`` null: the amount was or stays
+         *     unknown. ``other_spool_stays_open``: "Yes" settles the print for this spool only.
+         */
+        WeighPreview: {
+            after: components["schemas"]["AmountOut"] | null;
+            before: components["schemas"]["AmountOut"];
+            /** Below Empty By G */
+            below_empty_by_g: string | null;
+            /** Delta G */
+            delta_g: string | null;
+            /** Holds */
+            holds: components["schemas"]["HoldOut"][];
+            measures: components["schemas"]["MeasuredOut"] | null;
+            not_counted: components["schemas"]["NotCountedReason"] | null;
+            /** Other Spool Stays Open */
+            other_spool_stays_open: boolean;
+            /** Prints */
+            prints: components["schemas"]["PrintInQuestion"][];
+            question: components["schemas"]["WeighQuestion"] | null;
+            /** Reading Net G */
+            reading_net_g: string | null;
+            spool: components["schemas"]["SpoolRefOut"];
+            /** Used G */
+            used_g: string | null;
+        };
+        /**
+         * WeighQuestion
+         * @description In the order of D4, "Which question comes with a weighing". One at a time.
+         * @enum {string}
+         */
+        WeighQuestion: "below_empty" | "print_running" | "measured_print" | "unconfirmed_prints" | "heavier" | "short";
+        /**
+         * WeighRequest
+         * @description Give ``gross_g`` (the weight on the scale) or ``stated_net_g`` (grams the owner types).
+         *
+         *     ``corrects_amount``: "The number was wrong". ``seen_question`` is the one the page showed when
+         *     Save was pressed, and ``seen_attempt_id`` the print it was about. ``seen_attempt_ids``: every
+         *     print in ``WeighPreview.prints`` of the preview that the page showed; an ended print that isn't
+         *     among them is asked about first. ``for_attempt_id``: opened from the result form of this print,
+         *     which then isn't asked about.
+         */
+        WeighRequest: {
+            /**
+             * Corrects Amount
+             * @default false
+             */
+            corrects_amount: boolean;
+            /** For Attempt Id */
+            for_attempt_id?: string | null;
+            /** Gross G */
+            gross_g?: string | null;
+            /**
+             * Heavier Is Right
+             * @default false
+             */
+            heavier_is_right: boolean;
+            /** Note */
+            note?: string | null;
+            /** Seen Attempt Id */
+            seen_attempt_id?: string | null;
+            /**
+             * Seen Attempt Ids
+             * @default []
+             */
+            seen_attempt_ids: string[];
+            seen_question?: components["schemas"]["WeighQuestion"] | null;
+            /** Stated Net G */
+            stated_net_g?: string | null;
+            /** Tare G */
+            tare_g?: string | null;
+            /** Use For Print */
+            use_for_print?: boolean | null;
+            when?: components["schemas"]["WeighedWhen"] | null;
+        };
+        /**
+         * WeighResult
+         * @description ``event_id`` is the entry in the history, for Undo.
+         */
+        WeighResult: {
+            after: components["schemas"]["AmountOut"];
+            before: components["schemas"]["AmountOut"];
+            /** Delta G */
+            delta_g: string | null;
+            /**
+             * Event Id
+             * Format: uuid
+             */
+            event_id: string;
+            measures: components["schemas"]["MeasuredOut"] | null;
+            not_counted: components["schemas"]["NotCountedReason"] | null;
+            /** Reading Net G */
+            reading_net_g: string | null;
+            saved_with: components["schemas"]["SavedWithPrint"] | null;
+            spool: components["schemas"]["SpoolRefOut"];
+            /**
+             * Weigh In Id
+             * Format: uuid
+             */
+            weigh_in_id: string;
+        };
+        /**
+         * WhyNotFree
+         * @enum {string}
+         */
+        WhyNotFree: "print_running" | "print_not_confirmed" | "print_may_use" | "grams_unknown";
         /**
          * WithoutFilter
          * @description What the same query finds when one filter goes.
@@ -10719,6 +12077,591 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CatalogueSuggestions"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    filament_list_filament: {
+        parameters: {
+            query?: {
+                colour?: string[];
+                free?: string | null;
+                loaded?: boolean;
+                material?: string[];
+                needs?: boolean;
+                q?: string;
+                sort?: components["schemas"]["SpoolSort"];
+                usedup?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilamentList"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    filament_mark_labels_printed: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpoolsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelsPrinted"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    filament_get_new_spool: {
+        parameters: {
+            query?: {
+                brand?: string | null;
+                colour?: string | null;
+                material?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewSpoolStart"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    filament_get_slots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilamentSlots"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    filament_change_slot: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SlotChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlotChanged"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    filament_answer_slot_colour: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ColourAnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilamentSlots"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    filament_move_late_swap: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LateSwapRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LateSwapResult"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    filament_preview_slot_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SlotChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlotPreview"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    filament_get_spool_page: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolPage"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    filament_list_spool_history: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                spool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_HistoryLineOut_"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    filament_use_spool_again: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                spool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UseAgainRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UseAgainResult"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    filament_add_weigh_in: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                spool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WeighRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeighResult"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    filament_preview_weigh_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WeighRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeighPreview"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    filament_undo_entry: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UndoRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UndoResult"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    filament_preview_undo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UndoRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UndoResult"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    filament_mark_used_up: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpoolsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsedUpResult"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    filament_get_spool_to_weigh: {
+        parameters: {
+            query?: {
+                not?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolToWeigh"];
                 };
             };
             /** @description Any failure */
