@@ -1,6 +1,6 @@
 /** "Set colour" and "Set material": the grams are shown, only the name is chosen (B26.11). */
 import { Component, computed, effect, inject, untracked } from '@angular/core';
-import { validate } from '@angular/forms/signals';
+import { FieldTree, FormField, applyEach, validate } from '@angular/forms/signals';
 import { of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
@@ -36,9 +36,12 @@ export interface FilamentNameData {
   reopen: () => void;
 }
 
-/** What was chosen, by filament number; one without a choice has no entry. */
+/** A swatch or own colour, or a material; null and '' are nothing chosen. */
+type Choice = FilamentColour | string | null;
+
+/** By filament number. Every filament that is asked about gets an entry, for its field. */
 interface NameValues {
-  chosen: Record<number, FilamentColour | string>;
+  chosen: Record<number, Choice>;
 }
 
 /** Trying again can't help with these: the file names the filament, or there is no estimate. */
@@ -50,6 +53,7 @@ const FINAL_REFUSALS = new Set(['named_by_file', 'no_estimate']);
     Button,
     ColourField,
     EditFormDirective,
+    FormField,
     SaveProblem,
     SurfaceFrame,
     SurfaceMain,
@@ -70,20 +74,17 @@ const FINAL_REFUSALS = new Set(['named_by_file', 'no_estimate']);
               <p class="s m">{{ about(filament) }}</p>
 
               @if (data.fact === 'colour') {
-                <app-colour-field
-                  [label]="words.field"
-                  [mistake]="isMissing(filament) ? 'Choose a colour.' : null"
-                  [value]="colourOf(filament.channel)"
-                  (valueChange)="choose(filament.channel, $event)"
-                />
+                @if (colourField(filament.channel); as field) {
+                  <app-colour-field [label]="words.field" [formField]="field" />
+                }
               } @else {
-                <app-text-field
-                  [label]="words.field"
-                  hint="Such as PLA or PETG"
-                  [mistake]="isMissing(filament) ? 'Enter the material.' : null"
-                  [value]="materialOf(filament.channel)"
-                  (valueChange)="choose(filament.channel, $event)"
-                />
+                @if (materialField(filament.channel); as field) {
+                  <app-text-field
+                    [label]="words.field"
+                    hint="Such as PLA or PETG"
+                    [formField]="field"
+                  />
+                }
               }
             </div>
           } @empty {
@@ -156,18 +157,30 @@ export class FilamentNameDialog {
   protected readonly form = createEditForm<NameValues, unknown>({
     id: `library-filament-${this.data.fact}-${this.data.plateId}`,
     record: { values: { chosen: {} }, version: null },
-    fields: { chosen: { label: this.words.field, noun: `the ${this.data.fact}` } },
+    fields: {
+      chosen: {
+        label: this.words.field,
+        noun: `the ${this.data.fact}`,
+        // An empty field that was only added for its filament is no change.
+        same: (first, second) =>
+          JSON.stringify(this.namesIn(first)) === JSON.stringify(this.namesIn(second)),
+      },
+    },
     rules: (path) => {
-      validate(path.chosen, () =>
-        this.filaments().some((filament) => !this.nameOf(filament))
-          ? { kind: 'missing', message: `Name the ${this.data.fact} of every filament.` }
-          : undefined,
-      );
+      applyEach(path.chosen, (choice) => {
+        validate(choice, ({ key, value }) => {
+          const isAsked = this.filaments().some(({ channel }) => String(channel) === key());
+
+          return isAsked && !this.nameIn(Number(key()), value())
+            ? { kind: 'missing', message: this.words.missing }
+            : undefined;
+        });
+      });
     },
     send: (request) =>
       this.api.post('/api/v1/imports/plates/{plate_id}/filament-names', {
         path: { plate_id: this.data.plateId },
-        body: { channels: this.namesOf(request.values) },
+        body: { channels: this.namesIn(request.values.chosen) },
         idempotencyKey: request.idempotencyKey,
       }),
     readStored: (result) => of(result),
@@ -192,6 +205,24 @@ export class FilamentNameDialog {
   );
 
   constructor() {
+    // A field needs its entry first. Again after the form starts over, which empties them.
+    effect(() => {
+      const { chosen } = this.form.values();
+
+      const added = this.filaments().filter(({ channel }) => !(channel in chosen));
+
+      if (added.length > 0) {
+        const empty = this.data.fact === 'colour' ? null : '';
+
+        untracked(() =>
+          this.form.fields.chosen().value.update((current) => ({
+            ...current,
+            ...Object.fromEntries(added.map(({ channel }) => [channel, empty])),
+          })),
+        );
+      }
+    });
+
     // The file got a name or lost its estimate meanwhile: the list behind is read again.
     effect(() => {
       if (this.isRefusedForGood()) {
@@ -206,54 +237,27 @@ export class FilamentNameDialog {
     return this.filaments().length > 1 ? `Filament ${channel}, ${amount}` : amount;
   }
 
-  protected colourOf(channel: number): FilamentColour | null {
-    const chosen = this.form.values().chosen[channel];
-
-    return typeof chosen === 'object' ? chosen : null;
+  protected colourField(channel: number): FieldTree<FilamentColour | null> | undefined {
+    return this.form.fields.chosen[channel] as FieldTree<FilamentColour | null> | undefined;
   }
 
-  protected materialOf(channel: number): string {
-    const chosen = this.form.values().chosen[channel];
-
-    return typeof chosen === 'string' ? chosen : '';
+  protected materialField(channel: number): FieldTree<string> | undefined {
+    return this.form.fields.chosen[channel] as FieldTree<string> | undefined;
   }
 
-  protected choose(channel: number, value: FilamentColour | string | null): void {
-    this.form.fields.chosen().value.update((chosen) => {
-      const next = { ...chosen };
-
-      // Emptying a field again is no change, so closing then asks nothing.
-      if (value) {
-        next[channel] = value;
-      } else {
-        delete next[channel];
-      }
-
-      return next;
-    });
+  /** What is sent: from the values alone, so that a second try never differs from the first. */
+  private namesIn(chosen: NameValues['chosen']): FilamentName[] {
+    return Object.entries(chosen).flatMap(
+      ([channel, choice]) => this.nameIn(Number(channel), choice) ?? [],
+    );
   }
 
-  /** From the first "Save" on, an empty field says so. */
-  protected isMissing(filament: UnnamedFilament): boolean {
-    return this.form.attempts() > 0 && this.nameOf(filament) === null;
-  }
-
-  private nameOf(filament: UnnamedFilament): FilamentName | null {
-    return this.nameIn(this.form.values(), filament);
-  }
-
-  private namesOf(values: NameValues): FilamentName[] {
-    return this.filaments().flatMap((filament) => this.nameIn(values, filament) ?? []);
-  }
-
-  private nameIn({ chosen }: NameValues, { channel }: UnnamedFilament): FilamentName | null {
-    const value = chosen[channel];
-
+  private nameIn(channel: number, choice: Choice): FilamentName | null {
     if (this.data.fact === 'colour') {
-      return value && typeof value === 'object' ? colourName(channel, value) : null;
+      return choice && typeof choice === 'object' ? colourName(channel, choice) : null;
     }
 
-    const material = typeof value === 'string' ? value.trim() : '';
+    const material = typeof choice === 'string' ? choice.trim() : '';
 
     return material ? { channel, material } : null;
   }

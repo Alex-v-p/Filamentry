@@ -16,16 +16,26 @@ interface FactWords {
 
   saved: string;
 
+  /** Under a field that was left empty. */
+  missing: string;
+
   /** For "The colour isn’t saved". */
   what: string;
 }
 
 export const FACT_WORDS: Record<FilamentFact, FactWords> = {
-  colour: { title: 'Set colour', field: 'Colour', saved: 'Colour saved', what: 'The colour' },
+  colour: {
+    title: 'Set colour',
+    field: 'Colour',
+    saved: 'Colour saved',
+    missing: 'Choose a colour.',
+    what: 'The colour',
+  },
   material: {
     title: 'Set material',
     field: 'Material',
     saved: 'Material saved',
+    missing: 'Enter the material.',
     what: 'The material',
   },
 };

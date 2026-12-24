@@ -1,6 +1,7 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
+import { fakeSaving } from '../../../core/saves/save-testing';
 import { cleanUpPage, find, openPanes, settle } from '../../../shared/ui/surface/surface-testing';
 import { answer, button, dialogText, press, setUpOrganise, type } from '../select/organise-testing';
 import { FilamentNaming } from './filament-naming';
@@ -19,7 +20,7 @@ describe('naming the filament of a plate', () => {
 
   beforeEach(async () => {
     sessionStorage.clear();
-    http = await setUpOrganise();
+    http = await setUpOrganise(fakeSaving().providers);
   });
 
   afterEach(cleanUpPage);
@@ -127,5 +128,58 @@ describe('naming the filament of a plate', () => {
 
     expect(document.querySelectorAll('[role=radiogroup]')).toHaveLength(0);
     expect(button('Save').hasAttribute('disabled')).toBe(true);
+  });
+
+  async function open(fact: 'colour' | 'material' = 'colour'): Promise<void> {
+    TestBed.inject(FilamentNaming).open('plate-1', fact, find('#opener'));
+    await answer(http, PLATE, plate);
+  }
+
+  const code = 'input[id$="-code"]';
+
+  it('sends nothing with a code that can’t be read after a chosen colour', async () => {
+    await open();
+    find('[role=radio]:nth-child(2)').click();
+    await settle();
+    await type(code, '#2F5G');
+    await press('Save');
+
+    http.expectNone(NAMES);
+    expect(openPanes()).toHaveLength(1);
+  });
+
+  it('asks before closing with only text that can’t be read', async () => {
+    await open();
+    await type(code, '#2F5G');
+    await press('Cancel');
+
+    expect(dialogText()).toContain('Leave without saving?');
+  });
+
+  it('sends the same request on a second try after a reload', async () => {
+    await chooseBlack();
+    const first = http.expectOne(NAMES);
+    first.error(new ProgressEvent('error'));
+    await settle();
+
+    // A page that goes doesn't get to clean up: only what the browser kept is left.
+    const kept = { ...sessionStorage };
+
+    cleanUpPage();
+    sessionStorage.clear();
+    Object.entries(kept).forEach(([key, value]) => sessionStorage.setItem(key, String(value)));
+    http = await setUpOrganise(fakeSaving().providers);
+
+    // The plate hasn't loaded yet.
+    TestBed.inject(FilamentNaming).open('plate-1', 'colour', find('#opener'));
+    await settle();
+    await press('Save');
+
+    const second = http.expectOne(NAMES).request;
+
+    expect(second.body).toEqual(first.request.body);
+    expect(second.headers.get('Idempotency-Key')).toBe(
+      first.request.headers.get('Idempotency-Key'),
+    );
   });
 });
