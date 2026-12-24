@@ -14,6 +14,7 @@ from filamentry.printer import (
     demo_state,
     estimates,
     matching,
+    results,
     same_print,
     service,
     signals,
@@ -223,6 +224,10 @@ def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
                 printer_id=attempt.printer_id,
                 origin=attempt.origin,
                 state=attempt.state,
+                end=results.end_of(session, attempt),
+                owner_result=attempt.owner_result,
+                confirmed_at=attempt.confirmed_at,
+                waiting_because=attempt.waiting_because,
                 label=attempt.label,
                 simulated=attempt.simulated,
                 is_demo=attempt.id in demo_prints,
@@ -259,6 +264,8 @@ def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
                 if open_usage
                 else [],
                 merge_candidates=same_print.merge_candidates(session, attempt),
+                removed_at=attempt.removed_at,
+                form_is_folded=attempt.form_folded_at is not None,
             )
         )
 

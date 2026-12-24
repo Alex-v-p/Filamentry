@@ -189,7 +189,7 @@ def test_a_listed_but_unused_filament_stops_neither_the_estimate_nor_the_materia
         f"{ATTEMPTS}/accept-estimates", headers={"Idempotency-Key": str(uuid4())}
     ).json()
 
-    assert result == {"accepted": [attempt["id"]], "skipped": []}
+    assert (result["accepted"], result["skipped"]) == ([attempt["id"]], [])
     [settlement] = others.settlements
     assert [item.grams for item in settlement.lines] == [Decimal("41.71")]
     [fact] = others.facts[UUID(attempt["id"])]

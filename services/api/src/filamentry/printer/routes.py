@@ -18,8 +18,10 @@ from filamentry.core.signals import SignalState
 from filamentry.printer import (
     attempt_routes,
     demo_state,
+    fact_routes,
     frames,
     header_status,
+    result_routes,
     service,
     signals,
     views,
@@ -152,4 +154,7 @@ def get_camera_frame(session: SessionDep, printer_id: UUID) -> Response:
     return Response(frame.data, media_type=frame.media_type, headers=headers)
 
 
+# Before the routes of one print: a fixed word in the place of its ID comes first.
+router.include_router(result_routes.router)
+router.include_router(fact_routes.router)
 router.include_router(attempt_routes.router)

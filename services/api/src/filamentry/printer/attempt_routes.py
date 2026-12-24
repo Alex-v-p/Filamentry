@@ -35,6 +35,7 @@ router = APIRouter()
 _HASH_CHUNK_BYTES = 1024 * 1024
 
 _LOGGED_STATES = {
+    None: AttemptState.SUCCEEDED,
     "started": AttemptState.RUNNING,
     "finished": AttemptState.SUCCEEDED,
     "failed": AttemptState.FAILED,
@@ -102,7 +103,17 @@ def log_attempt(
     def operation() -> AttemptReference:
         new = attempts.NewAttempt(
             state=_LOGGED_STATES[request.status],
-            **request.model_dump(exclude={"status"}),
+            **request.model_dump(
+                exclude={
+                    "status",
+                    "result",
+                    "lines",
+                    "contents",
+                    "photo",
+                    "revision_id",
+                    "copies",
+                }
+            ),
         )
 
         return AttemptReference(id=attempts.log(session, actor, new).id)
@@ -242,7 +253,7 @@ def confirm_attempt(
     def operation() -> AttemptReference:
         attempt = attempts.for_edit(session, attempt_id, request.version)
         form = completion.Confirmation(
-            outcome=request.outcome,
+            outcome=None if request.outcome is None else AttemptState(request.outcome),
             lines=None
             if request.lines is None
             else tuple(UsageLine(**line.model_dump()) for line in request.lines),
