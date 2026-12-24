@@ -6,10 +6,11 @@ import { Signal, computed, signal, untracked } from '@angular/core';
 
 import type { Seen, WeighValues } from './weigh-form';
 import { NOTHING_SHOWN, withPreview } from './weigh-shown';
-import type { WeighPreview } from './weigh-types';
+import type { WeighPreview, WeighedWhen } from './weigh-types';
 import { weighView } from './weigh-view';
 
 export interface QuestionSources {
+  /** What is in the fields, as it would be sent. */
   values: Signal<WeighValues | null>;
 
   /** The server's answer for what is in the fields. */
@@ -33,14 +34,36 @@ export function createQuestion(sources: QuestionSources) {
     return kept.spoolId === values()?.spoolId ? kept : NOTHING_SHOWN;
   });
 
+  /** The latest answer of the server is for the grams that are in the fields now. */
+  const isForTheseGrams = computed(() => {
+    const now = values();
+    const { entered } = shown();
+
+    return !!now && now.weight === entered?.weight && now.tare === entered.tare;
+  });
+
+  /** The answer to "When did you weigh it?", only when it is about the print in question. */
+  const when = computed<WeighedWhen | null>(() => {
+    const answer = values()?.when ?? null;
+
+    return answer && answer.attemptId === shown().running?.attempt_id ? answer.value : null;
+  });
+
+  /** "Yes" is chosen beforehand, for every print anew. */
+  const useForPrint = computed(() => {
+    const answer = values()?.useForPrint ?? null;
+
+    return answer && answer.attemptId === shown().measured?.attempt_id ? answer.value : true;
+  });
+
   const view = computed(() =>
     weighView({
       preview: preview(),
-      asked: shown().weight === values()?.weight ? shown().preview : null,
+      asked: isForTheseGrams() ? shown().preview : null,
       running: shown().running,
       measured: shown().measured,
-      when: values()?.when ?? null,
-      useForPrint: values()?.useForPrint ?? true,
+      when: when(),
+      useForPrint: useForPrint(),
       printId: sources.printId(),
       words: sources.words(),
       slot: sources.slot(),
@@ -50,25 +73,62 @@ export function createQuestion(sources: QuestionSources) {
   return {
     view,
     shown,
+    when,
+    useForPrint,
 
     remember(answer: WeighPreview): void {
-      const weight = untracked(values)?.weight ?? '';
+      const now = untracked(values);
 
-      memory.update((kept) => withPreview(kept, answer, weight));
+      // An answer about another spool says nothing about this one.
+      if (!now || answer.spool.id !== now.spoolId) {
+        return;
+      }
+
+      const entered = { weight: now.weight, tare: now.tare };
+      const answered = {
+        when: now.when?.attemptId ?? null,
+        use: now.useForPrint?.attemptId ?? null,
+      };
+
+      memory.update((kept) => withPreview(kept, answer, entered, answered));
     },
 
     forget: () => memory.set(NOTHING_SHOWN),
 
-    /** What the page showed, for the save. */
-    seen(): Seen {
-      const { running, measured, attemptIds } = shown();
-      const asked = running ? 'print_running' : measured ? 'measured_print' : null;
+    /** The answers that are about another print than the one in question, or can't be given now. */
+    outdated(): { when: boolean; useForPrint: boolean } {
+      const answers = values();
+      const { running, measured } = shown();
+      const isPossible = answers?.when?.value !== 'after_end' || !!running?.can_have_ended;
 
       return {
-        question: preview()?.question ?? asked,
-        attemptId: (running ?? measured)?.attempt_id ?? null,
+        when: !!answers?.when && (when() === null || !isPossible),
+        useForPrint:
+          !!answers?.useForPrint &&
+          measured !== null &&
+          answers.useForPrint.attemptId !== measured.attempt_id,
+      };
+    },
+
+    /** What the page showed, for the save. */
+    seen(): Seen {
+      const { running, attemptIds } = shown();
+      const isForThese = isForTheseGrams();
+      const answeredPrint = values()?.when?.attemptId ?? null;
+
+      // "Yes" is about the grams on screen, so it doesn't count for a weight typed after them.
+      const measured = !answeredPrint && isForThese ? shown().measured : null;
+      const latest = isForThese ? (shown().preview?.question ?? null) : null;
+      const answered = running ? 'print_running' : measured ? 'measured_print' : null;
+
+      return {
+        question: latest ?? answered,
+        attemptId: answeredPrint ?? measured?.attempt_id ?? null,
         attemptIds,
+        useForPrint: measured ? useForPrint() : null,
       };
     },
   };
 }
+
+export type WeighQuestionState = ReturnType<typeof createQuestion>;

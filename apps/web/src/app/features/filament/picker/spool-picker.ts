@@ -44,6 +44,8 @@ export type PickedSpool =
         #field
         type="button"
         class="input gap-3 text-left"
+        [class]="locked() ? 'border-line bg-hover text-ink-2' : ''"
+        [attr.aria-disabled]="locked() || null"
         aria-haspopup="listbox"
         aria-describedby="spool-field-label"
         (click)="open()"
@@ -76,6 +78,9 @@ export class SpoolPicker {
 
   /** For a slot: also offers "Slot is empty" and "I don't know" (H15.5). */
   readonly offersSlotContents = input(false);
+
+  /** A save is under way or has no answer: the spool can't be changed. */
+  readonly locked = input(false);
 
   readonly picked = output<PickedSpool>();
 
@@ -117,6 +122,10 @@ export class SpoolPicker {
 
   /** Opens the list, as pressing the field does. */
   async open(): Promise<void> {
+    if (this.locked()) {
+      return;
+    }
+
     // Amounts may have changed since the field was drawn.
     this.list.reload();
 
@@ -130,7 +139,7 @@ export class SpoolPicker {
       detail: (row) => this.detailOf(row, false),
     }).closed;
 
-    if (!result) {
+    if (!result || this.locked()) {
       return;
     }
 

@@ -19,7 +19,7 @@ import type { ConfirmedPrint } from './slot-types';
 export interface LateSwapData {
   prints: ConfirmedPrint[];
 
-  toSpool: SpoolRef;
+  toSpool: Pick<SpoolRef, 'id' | 'label'>;
 
   /** "Black C was in slot 1 since 18:50." */
   since: string;

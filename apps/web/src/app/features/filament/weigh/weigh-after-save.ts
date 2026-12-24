@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, map, of, switchMap } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
+import { withAnswerLimit } from '../../../core/saves/answer-limit';
 import { Surfaces } from '../../../shared/ui/surface';
 import { ToastAction, Toasts } from '../../../shared/ui/toast';
 import { FilamentStore } from '../data/filament-store';
@@ -35,12 +36,18 @@ export class AfterWeighing {
 
   /**
    * For "Save and weigh next": gives the next spool, or null when there is none, and says which of
-   * the two it was. `weighed` are the spools weighed since the drawer opened.
+   * the two it was. `weighed` are the spools weighed since the drawer opened, `typed` is as in
+   * `tell`.
    */
-  next(result: WeighResult, weighed: readonly string[]): Observable<SpoolRef | null> {
+  next(
+    result: WeighResult,
+    typed: string,
+    weighed: readonly string[],
+  ): Observable<SpoolRef | null> {
     const action = this.undoAction(result);
+    const next = this.api.get('/api/v1/filament/weigh/next', { query: { not: [...weighed] } });
 
-    return this.api.get('/api/v1/filament/weigh/next', { query: { not: [...weighed] } }).pipe(
+    return withAnswerLimit(next).pipe(
       switchMap(({ spool }) => {
         if (spool) {
           this.toasts.success(`Saved. Next: ${spool.label}`, { action });
@@ -48,7 +55,9 @@ export class AfterWeighing {
           return of(spool);
         }
 
-        return this.api.get('/api/v1/filament', { query: { needs: true } }).pipe(
+        const waiting = this.api.get('/api/v1/filament', { query: { needs: true } });
+
+        return withAnswerLimit(waiting).pipe(
           map(({ total }) => {
             this.toasts.success(total > 0 ? 'Weights saved' : 'All spools weighed', { action });
 
@@ -58,7 +67,7 @@ export class AfterWeighing {
       }),
       // The weighing is stored; only the next spool isn't known.
       catchError(() => {
-        this.tell(result, '');
+        this.tell(result, typed);
 
         return of(null);
       }),

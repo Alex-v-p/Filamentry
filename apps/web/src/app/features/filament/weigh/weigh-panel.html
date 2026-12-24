@@ -4,6 +4,7 @@
       class="order-1"
       [spoolId]="values()!.spoolId"
       [offers]="offers()"
+      [locked]="locked()"
       (picked)="picked($event)"
       (addRequested)="addSpool($event)"
     />
@@ -29,7 +30,7 @@
           data-surface-focus
           aria-describedby="weigh-weight-hint"
           [attr.aria-invalid]="weightProblem() || view().fieldProblem ? true : null"
-          [readOnly]="form.saving() || form.noAnswer()"
+          [readOnly]="locked()"
           [value]="values()!.weight"
           (input)="type('weight', $event)"
           (blur)="isChecked.set(!!values()!.weight)"
@@ -105,8 +106,8 @@
               <input
                 type="radio"
                 name="weigh-answer"
-                [checked]="isChosen(choices.kind, option.value)"
-                [disabled]="form.saving() || form.noAnswer()"
+                [checked]="answers.isChosen(choices.kind, option.value)"
+                [disabled]="locked()"
                 (change)="choose(choices.kind, option.value)"
               />
 
@@ -144,7 +145,7 @@
               [kind]="button.primary ? 'primary' : 'normal'"
               [class.max-md:hidden]="button.computerOnly"
               [class.grow]="!!button.primary"
-              [saving]="!!button.primary && form.saving()"
+              [saving]="!!button.primary && (form.saving() || isStored())"
               [unavailable]="!!button.unavailable"
               [reasonId]="button.unavailable ? 'weigh-reason' : null"
               (click)="press(button)"
@@ -181,7 +182,7 @@
             <button
               appButton
               small
-              [unavailable]="form.saving() || form.noAnswer()"
+              [unavailable]="locked()"
               (click)="changeEmptyWeight($any($event.currentTarget))"
             >
               {{ tare.button }}
@@ -198,7 +199,7 @@
                 inputmode="decimal"
                 autocomplete="off"
                 aria-describedby="weigh-tare-hint"
-                [readOnly]="form.saving() || form.noAnswer()"
+                [readOnly]="locked()"
                 [value]="values()!.tare"
                 (input)="type('tare', $event)"
                 (keydown.enter)="submit()"

@@ -80,7 +80,7 @@ interface Option {
           </button>
         } @else if (!surface.data.rows()) {
           <p class="s m" role="status">Loading your spools</p>
-        } @else if (typed() && !found().length) {
+        } @else if (findsNothing()) {
           <p class="b" role="status">No spool called “{{ typed().trim() }}”</p>
 
           <p class="s m">Check the spelling, or add it now.</p>
@@ -146,6 +146,10 @@ class SpoolList {
 
   protected readonly found = computed(() => findRows(this.offered(), this.typed()));
 
+  protected readonly findsNothing = computed(
+    () => this.typed().trim() !== '' && this.found().length === 0,
+  );
+
   protected readonly noneOfOwn = computed(() => {
     const rows = this.surface.data.rows() ?? [];
 
@@ -159,7 +163,8 @@ class SpoolList {
       row,
     }));
 
-    if (!this.surface.data.offersSlotContents) {
+    // Enter on a misspelled name may not choose "Slot is empty".
+    if (!this.surface.data.offersSlotContents || this.findsNothing()) {
       return spools;
     }
 

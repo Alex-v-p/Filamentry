@@ -16,9 +16,24 @@ export interface Seen {
   attemptId: string | null;
 
   attemptIds: string[];
+
+  /** The answer for the grams that were on screen; null when no such question was. */
+  useForPrint: boolean | null;
 }
 
-export const NOTHING_SEEN: Seen = { question: null, attemptId: null, attemptIds: [] };
+export const NOTHING_SEEN: Seen = {
+  question: null,
+  attemptId: null,
+  attemptIds: [],
+  useForPrint: null,
+};
+
+/** An answer only counts for the print that the question was about. */
+export interface AnswerAboutPrint<Value> {
+  attemptId: string;
+
+  value: Value;
+}
 
 export interface WeighValues {
   spoolId: string | null;
@@ -28,10 +43,10 @@ export interface WeighValues {
 
   tare: string;
 
-  when: WeighedWhen | null;
+  when: AnswerAboutPrint<WeighedWhen> | null;
 
   /** Null is "Yes", which is chosen beforehand. */
-  useForPrint: boolean | null;
+  useForPrint: AnswerAboutPrint<boolean> | null;
 
   isHeavierRight: boolean;
 
@@ -53,13 +68,27 @@ export function emptyValues(spoolId: string | null, forAttemptId: string | null)
   };
 }
 
+/** What was shown only counts when saving; a preview asks the question anew. */
+export function previewRequest(values: WeighValues): WeighRequest {
+  const { when, useForPrint } = values;
+
+  return weighRequest({
+    ...values,
+    seen: {
+      ...NOTHING_SEEN,
+      attemptId: (when ?? useForPrint)?.attemptId ?? null,
+      useForPrint: when ? null : (useForPrint?.value ?? null),
+    },
+  });
+}
+
 export function weighRequest(values: WeighValues): WeighRequest {
   return {
     gross_g: readGrams(values.weight, SCALE_WEIGHT).value,
     tare_g: readGrams(values.tare, EMPTY_SPOOL_WEIGHT).value,
     corrects_amount: false,
-    when: values.when,
-    use_for_print: values.useForPrint,
+    when: values.when?.value ?? null,
+    use_for_print: values.seen.useForPrint,
     heavier_is_right: values.isHeavierRight,
     seen_question: values.seen.question,
     seen_attempt_id: values.seen.attemptId,

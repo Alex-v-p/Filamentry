@@ -7,14 +7,23 @@ import {
   inject,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { FormField } from '@angular/forms/signals';
+import { catchError, firstValueFrom, map, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { Clock } from '../../../core/format/clock';
 import { formatTime } from '../../../core/format/instant';
+import { withAnswerLimit } from '../../../core/saves/answer-limit';
 import { Button } from '../../../shared/ui/button/button';
-import { DateField, SaveProblem, TimeField, localMoment } from '../../../shared/ui/forms';
+import {
+  DateField,
+  EditFormDirective,
+  SaveProblem,
+  TimeField,
+  localMoment,
+} from '../../../shared/ui/forms';
 import { Icon } from '../../../shared/ui/icon/icon';
 import {
   SurfaceFrame,
@@ -27,7 +36,7 @@ import {
 import { Toasts } from '../../../shared/ui/toast';
 import { openAddSpoolDrawer } from '../add/add-spool-drawer';
 import { FilamentStore } from '../data/filament-store';
-import type { SlotAddress, SpoolRef } from '../data/filament-types';
+import type { SlotAddress } from '../data/filament-types';
 import { PickedSpool, SpoolPicker } from '../picker/spool-picker';
 import { onSpoolText } from '../text/amount-text';
 import { UndoFilamentEntry } from '../weigh/undo-entry';
@@ -50,6 +59,7 @@ const PREVIEW_AFTER_MS = 250;
   imports: [
     Button,
     DateField,
+    EditFormDirective,
     FormField,
     Icon,
     SaveProblem,
@@ -106,8 +116,6 @@ export class SlotDrawer {
 
   protected readonly preview = signal<SlotPreview | null>(null);
 
-  private readonly pickedSpool = signal<SpoolRef | null>(null);
-
   protected readonly form = createSlotForm({
     slot: this.slot,
     now: () => this.slots()?.now ?? null,
@@ -119,6 +127,11 @@ export class SlotDrawer {
   });
 
   protected readonly values = this.form.values;
+
+  /** What was sent may not change under it. */
+  protected readonly locked = computed(() => this.form.saving() || this.form.noAnswer());
+
+  private readonly editForm = viewChild(EditFormDirective);
 
   protected readonly unsaved = computed(() =>
     this.form.changed() && !this.form.noAnswer() ? 'You haven’t saved this slot.' : null,
@@ -192,6 +205,14 @@ export class SlotDrawer {
     this.store.watchSlots();
 
     this.followPreview();
+
+    effect(() => {
+      const printerId = this.slots()?.printer_id;
+
+      if (printerId && !this.locked()) {
+        untracked(() => this.form.fields.printerId().value.set(printerId));
+      }
+    });
   }
 
   /** "18:00" today, else "12 Jan, 19:10". */
@@ -266,31 +287,45 @@ export class SlotDrawer {
   }
 
   protected picked(choice: PickedSpool): void {
+    // Also from a list that was opened before the save.
+    if (this.locked()) {
+      return;
+    }
+
     const fields = this.form.fields;
 
     fields.content().value.set(choice.kind);
     fields.spoolId().value.set(choice.kind === 'spool' ? choice.spool.id : null);
     fields.spoolName().value.set(choice.kind === 'spool' ? choice.spool.label : '');
-    this.pickedSpool.set(choice.kind === 'spool' ? choice.spool : null);
   }
 
   protected async addSpool(name: string): Promise<void> {
     const added = await openAddSpoolDrawer(this.surfaces, { name }).closed;
 
-    if (added) {
+    if (!added) {
+      return;
+    }
+
+    // The spool and its name change together: the messages after saving name the one that was sent.
+    const label = await this.nameOf(added.spoolId, name);
+
+    if (!this.locked()) {
       this.form.fields.content().value.set('spool');
       this.form.fields.spoolId().value.set(added.spoolId);
-      this.readName(added.spoolId);
+      this.form.fields.spoolName().value.set(label);
     }
   }
 
-  /** The name can differ from what was typed into the picker. */
-  private readName(spoolId: string): void {
-    this.api.get('/api/v1/spools/{spool_id}', { path: { spool_id: spoolId } }).subscribe({
-      next: (spool) => this.form.fields.spoolName().value.set(spool.label),
-      // The slot can be saved all the same; only the message would miss the name.
-      error: () => undefined,
-    });
+  /** It can differ from what was typed into the picker, which is what is left without an answer. */
+  private nameOf(spoolId: string, typed: string): Promise<string> {
+    const spool = this.api.get('/api/v1/spools/{spool_id}', { path: { spool_id: spoolId } });
+
+    return firstValueFrom(
+      withAnswerLimit(spool).pipe(
+        map(({ label }) => label),
+        catchError(() => of(typed)),
+      ),
+    );
   }
 
   protected chooseWhen(when: SinceWhen): void {
@@ -318,13 +353,12 @@ export class SlotDrawer {
       return;
     }
 
-    this.form.fields.printerId().value.set(this.slots()?.printer_id ?? null);
-    void this.form.save();
+    // Not there before the slots are read, when there is nothing to save yet.
+    void this.editForm()?.save();
   }
 
   private stored(changed: SlotChanged): void {
     const values = this.values();
-    const spool = this.pickedSpool();
     const nowMs = Date.parse(this.slots()?.now ?? new Date(this.clock.now()).toISOString());
     const left = changed.left ? (changed.left.channel ?? 'holder') : null;
 
@@ -355,15 +389,16 @@ export class SlotDrawer {
       });
     }
 
-    if (changed.confirmed_prints.length && spool) {
+    if (changed.confirmed_prints.length && values.spoolId) {
+      const toSpool = { id: values.spoolId, label: values.spoolName };
       const since = changed.since ? ` since ${shortMoment(changed.since, nowMs)}` : '';
       const prints = changed.confirmed_prints;
 
       void this.surface.closed.then(() =>
         openLateSwapDialog(this.surfaces, {
           prints,
-          toSpool: spool,
-          since: `${spool.label} was in ${this.slotWords}${since}.`,
+          toSpool,
+          since: `${toSpool.label} was in ${this.slotWords}${since}.`,
         }),
       );
     }

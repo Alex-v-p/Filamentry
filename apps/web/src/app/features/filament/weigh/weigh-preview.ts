@@ -6,6 +6,8 @@ import { Signal, computed, effect, inject, signal, untracked } from '@angular/co
 import { Subscription } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
+import { SCALE_WEIGHT, readGrams } from './grams-entry';
+import { WeighValues, previewRequest } from './weigh-form';
 import type { WeighPreview, WeighRequest } from './weigh-types';
 
 export const ASK_AFTER_MS = 250;
@@ -21,6 +23,15 @@ export interface PreviewQuery {
   body: WeighRequest;
 }
 
+/** Null while there is no spool or no usable weight. */
+export function previewQuery(values: WeighValues | null): PreviewQuery | null {
+  if (!values?.spoolId || readGrams(values.weight, SCALE_WEIGHT).value === null) {
+    return null;
+  }
+
+  return { spoolId: values.spoolId, body: previewRequest(values) };
+}
+
 interface Answer {
   key: string;
 
@@ -31,7 +42,7 @@ export interface LivePreview {
   /** Null while there is nothing for the values in the fields. */
   readonly preview: Signal<WeighPreview | null>;
 
-  /** A question that the server came back with when saving. */
+  /** A question that the server came back with when saving. One about another spool is dropped. */
   replace(preview: WeighPreview): void;
 
   refresh(): void;
@@ -117,7 +128,7 @@ export function createLivePreview(
     replace(replacement) {
       const wanted = untracked(key);
 
-      if (wanted !== null) {
+      if (wanted !== null && untracked(query)?.spoolId === replacement.spool.id) {
         answer.set({ key: wanted, preview: replacement });
         isQuiet.set(true);
       }

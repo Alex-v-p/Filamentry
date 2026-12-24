@@ -17,7 +17,8 @@ export function earlierInstant(day: LocalDay | null, time: LocalTime | null): st
 }
 
 /**
- * `now` is the server's present, which follows the recording in the demo. `lastChange` is the latest
+ * What is wrong with a day and time that are both there and exist; those two have rules of their
+ * own. `now` is the server's present, which follows the recording in the demo. `lastChange` is the latest
  * change of this slot, or of the slot the spool comes from.
  */
 export function earlierProblem(
@@ -32,6 +33,7 @@ export function earlierProblem(
 
   const instant = earlierInstant(day, time);
 
+  // No day, or a time that the clock skips.
   if (instant === null) {
     return null;
   }
