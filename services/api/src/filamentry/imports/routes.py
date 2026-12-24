@@ -15,7 +15,15 @@ from filamentry.core.idempotency import IdempotencyKey, change_once, hold_key, r
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.core.settings import get_settings
 from filamentry.core.text import VisibleName
-from filamentry.imports import decisions, intake, manual, service, views, watched_routes
+from filamentry.imports import (
+    decisions,
+    filament_names,
+    intake,
+    manual,
+    service,
+    views,
+    watched_routes,
+)
 from filamentry.imports.contracts import (
     ChannelRequirement,
     ImportProgress,
@@ -32,6 +40,7 @@ from filamentry.imports.schemas import (
     CreatedId,
     EstimateIn,
     EstimateOut,
+    FilamentNamesIn,
     ImportOut,
     ModelPlatesOut,
     PartChoiceIn,
@@ -398,6 +407,31 @@ def add_manual_estimate(
         request=estimate,
         result_type=CreatedId,
         operation=add,
+    )
+
+    return views.one_plate(session, plate_id)
+
+
+@router.post("/plates/{plate_id}/filament-names")
+def set_filament_names(
+    session: SessionDep, plate_id: UUID, key: IdempotencyKey, names: FilamentNamesIn
+) -> PlateOut:
+    """ "Set colour" and "Set material": only the names change, the figures stay whose they are."""
+
+    def name() -> CreatedId:
+        channels = [
+            ChannelRequirement(**channel.model_dump(), grams=None) for channel in names.channels
+        ]
+
+        return CreatedId(id=filament_names.set_filament_names(session, OWNER, plate_id, channels))
+
+    run_once(
+        session,
+        scope=f"imports.filament_names:{plate_id}",
+        key=key,
+        request=names,
+        result_type=CreatedId,
+        operation=name,
     )
 
     return views.one_plate(session, plate_id)
