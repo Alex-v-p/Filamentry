@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -17,7 +17,14 @@ def _get_or_create(session: Session, name: str) -> Collection:
     name = clean_label(name, "A collection name")
     session.execute(
         insert(Collection)
-        .values(id=new_id(), name=name, key=fold(name), created_at=utc_now())
+        .values(
+            id=new_id(),
+            name=name,
+            key=fold(name),
+            created_at=utc_now(),
+            last_used_at=utc_now(),
+            version=1,
+        )
         .on_conflict_do_nothing(index_elements=[Collection.key])
     )
 
@@ -26,7 +33,10 @@ def _get_or_create(session: Session, name: str) -> Collection:
 
 def join_collection(session: Session, model_id: UUID, name: str) -> Collection | None:
     """The collection, or None when the model was in it already."""
-    collection = _get_or_create(session, name)
+    return join(session, model_id, _get_or_create(session, name))
+
+
+def join(session: Session, model_id: UUID, collection: Collection) -> Collection | None:
     joined = session.execute(
         insert(CollectionMember)
         .values(collection_id=collection.id, model_id=model_id)
@@ -34,16 +44,22 @@ def join_collection(session: Session, model_id: UUID, name: str) -> Collection |
         .returning(CollectionMember.model_id)
     ).scalar_one_or_none()
 
-    return collection if joined is not None else None
+    if joined is None:
+        return None
+
+    mark_used(session, collection.id)
+
+    return collection
 
 
 def leave_collection(session: Session, model_id: UUID, name: str) -> Collection | None:
     """The collection, or None when the model was not in it."""
     collection = session.scalar(select(Collection).where(Collection.key == fold(name)))
 
-    if collection is None:
-        return None
+    return None if collection is None else leave(session, model_id, collection)
 
+
+def leave(session: Session, model_id: UUID, collection: Collection) -> Collection | None:
     left = session.execute(
         delete(CollectionMember)
         .where(
@@ -71,8 +87,11 @@ def collection_names(session: Session, model_id: UUID) -> list[str]:
     return [collection.name for collection in collections_of(session, model_id)]
 
 
-def list_collection_names(session: Session) -> list[str]:
-    return list(session.scalars(select(Collection.name).order_by(Collection.key)))
+def mark_used(session: Session, collection_id: UUID) -> None:
+    """Opened, or a model added. It is no edit, so its version stays."""
+    session.execute(
+        update(Collection).where(Collection.id == collection_id).values(last_used_at=utc_now())
+    )
 
 
 def not_in(some: Sequence[Collection], others: Sequence[Collection]) -> list[Collection]:

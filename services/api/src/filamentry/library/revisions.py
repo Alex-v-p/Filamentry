@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -36,6 +36,7 @@ from filamentry.library.records import (
     lock_revision,
     log,
     model_item,
+    moment_of_change,
     named_part,
     part_item,
     revision_item,
@@ -43,6 +44,7 @@ from filamentry.library.records import (
 )
 from filamentry.library.standings import load_standings, revision_ref
 from filamentry.library.text import clean_label, text_or_none
+from filamentry.library.undo_rows import rows_of
 from filamentry.library.undo_values import (
     fit_record_value,
     part_revisions,
@@ -55,8 +57,12 @@ from filamentry.library.undo_values import (
 _FIT_RECORDED = "fit_recorded"
 
 
+def _local_day(moment: datetime) -> date:
+    return moment.astimezone(ZoneInfo(get_settings().timezone)).date()
+
+
 def local_today() -> date:
-    return utc_now().astimezone(ZoneInfo(get_settings().timezone)).date()
+    return _local_day(utc_now())
 
 
 def _check_label_is_free(session: Session, part_id: UUID, label: str, own_id: UUID | None) -> None:
@@ -150,14 +156,23 @@ def _add_revision(session: Session, actor: Actor, new: NewRevision) -> UUID:
         raise ConflictError("Restore this part before adding a revision.", code="part_archived")
 
     _check_label_is_free(session, part.id, label, None)
-    revision = Revision(part_id=part.id, label=label, notes=notes, fit=FitResult.UNTESTED)
+    before = rows_of(session, [model.id])
+    revision = Revision(
+        part_id=part.id,
+        label=label,
+        notes=notes,
+        fit=FitResult.UNTESTED,
+        created_at=moment_of_change(),
+    )
     session.add(revision)
     session.flush()
     # A first verdict is part of the same save, so it has no entry of its own.
     changes = {"notes": change(None, notes)} if notes else {}
 
     if new.fit is not FitResult.UNTESTED:
-        _add_fit_record(session, revision, FitNote(revision.id, new.fit, None, local_today()))
+        _add_fit_record(
+            session, revision, FitNote(revision.id, new.fit, None, _local_day(moment_of_change()))
+        )
         changes["fit"] = change(FitResult.UNTESTED, new.fit)
 
     item = revision_item(model, part, revision)
@@ -170,6 +185,7 @@ def _add_revision(session: Session, actor: Actor, new: NewRevision) -> UUID:
         words.sentence,
         words.detail,
         models=[model_item(model)],
+        before=before,
         items=[item, part_item(model, part)],
         changes=changes,
         changed_values=[revision_value(revision.id, "archived")],
@@ -200,6 +216,7 @@ def update_revision(
     """Replaces the editable values. Revisions are archived, never deleted."""
     model, part, revision = lock_revision(session, revision_id)
     revision.check_version(version)
+    before = rows_of(session, [model.id])
     label = clean_label(label, "A revision label")
     notes = text_or_none(notes)
     old_notes = text_or_none(revision.notes)
@@ -244,6 +261,7 @@ def update_revision(
         words.sentence,
         words.detail,
         models=[model_item(model)],
+        before=before,
         items=[item, part_item(model, part)],
         changes=changes,
         facts={"was_preferred": loses_preference},
@@ -300,6 +318,7 @@ def set_preferred(session: Session, actor: Actor, revision_id: UUID, preferred: 
         if not is_taken_over:
             return
 
+    before = rows_of(session, [model.id])
     previous: Revision | None = None if preferred else revision
 
     if preferred:
@@ -335,6 +354,7 @@ def set_preferred(session: Session, actor: Actor, revision_id: UUID, preferred: 
         words.sentence,
         words.detail,
         models=[model_item(model)],
+        before=before,
         items=[
             item,
             *([revision_item(model, part, previous)] if previous and preferred else []),
@@ -424,6 +444,7 @@ def record_fit(
     ):
         return last.id
 
+    before = rows_of(session, [model.id])
     previous = FitResult(revision.fit)
     record = _add_fit_record(session, revision, replace(note, note=text))
     now = FitResult(revision.fit)
@@ -453,6 +474,7 @@ def record_fit(
             words.sentence,
             words.detail,
             models=[model_item(model)],
+            before=before,
             items=[item, part_item(model, part), *tried_on],
             changes={"fit": change(previous, now)} if now is not previous else {},
             facts={

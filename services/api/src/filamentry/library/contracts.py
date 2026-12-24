@@ -8,6 +8,132 @@ from typing import Any
 from uuid import UUID
 
 from filamentry.core.signals import Provenance
+from filamentry.library.contracts_browse import (
+    NOT_PRINTED,
+    RECENTLY_OPENED,
+    UNKNOWN,
+    WITHOUT_COLLECTION,
+    ArchivedMatch,
+    Choice,
+    Correction,
+    FilterChoices,
+    FitState,
+    LibraryCounts,
+    LibraryQuery,
+    LibrarySort,
+    LicenceGroup,
+    ModelSuggestion,
+    NameOffer,
+    NameSuggestion,
+    NearMisses,
+    PartCount,
+    PrintedWithin,
+    PrintResult,
+    Ranking,
+    Reason,
+    RecentSearch,
+    ResultChoice,
+    ResultLayout,
+    SearchOutcome,
+    SizeClass,
+    SourceKind,
+    SuggestedTagMatch,
+    Suggestions,
+    TextRange,
+    WithoutFilter,
+)
+from filamentry.library.contracts_names import (
+    BulkItem,
+    BulkResult,
+    CollectionInfo,
+    DeletedFile,
+    DeletionPreview,
+    KeptFile,
+    LostFilter,
+    OtherName,
+    Refusal,
+    SavedChange,
+    TagAddedBy,
+    TagInfo,
+    TagOverview,
+)
+
+# The parts about browsing and names stand in their own files.
+__all__ = [
+    "NOT_PRINTED",
+    "RECENTLY_OPENED",
+    "UNKNOWN",
+    "WITHOUT_COLLECTION",
+    "ArchivedMatch",
+    "BulkItem",
+    "BulkResult",
+    "Choice",
+    "CollectionInfo",
+    "Correction",
+    "CreatedModel",
+    "DeletedFile",
+    "DeletionPreview",
+    "DerivativeKind",
+    "Filament",
+    "FileRole",
+    "FilterChoices",
+    "FitNote",
+    "FitResult",
+    "FitState",
+    "GeometryFacts",
+    "ImportedPrint",
+    "KeptFile",
+    "LibraryCounts",
+    "LibraryQuery",
+    "LibrarySort",
+    "LicenceGroup",
+    "LostFilter",
+    "ModelContext",
+    "ModelSuggestion",
+    "NameOffer",
+    "NameSuggestion",
+    "NearMisses",
+    "NewModel",
+    "NewModelFile",
+    "NewPart",
+    "NewRevision",
+    "OtherName",
+    "PartContext",
+    "PartCount",
+    "PartInfo",
+    "PartKind",
+    "PrintFact",
+    "PrintOutcome",
+    "PrintResult",
+    "PrintedWithin",
+    "Ranking",
+    "Reason",
+    "RecentSearch",
+    "Refusal",
+    "ResultChoice",
+    "ResultLayout",
+    "RevisionContext",
+    "RevisionRef",
+    "SavedChange",
+    "SearchHit",
+    "SearchOutcome",
+    "SizeClass",
+    "SizeMm",
+    "SourceKind",
+    "StoredFileInfo",
+    "SuggestedTagMatch",
+    "SuggestionOrigin",
+    "Suggestions",
+    "TagAddedBy",
+    "TagAppliedBy",
+    "TagInfo",
+    "TagOverview",
+    "TagState",
+    "TagSuggestion",
+    "TextRange",
+    "UnknownContentsPrint",
+    "WithoutFilter",
+]
 
 
 class FitResult(StrEnum):
@@ -124,7 +250,10 @@ class NewModelFile:
 
 @dataclass(frozen=True)
 class GeometryFacts:
-    """``unit`` is None when the format does not say; ``unit_provenance`` tells who decided."""
+    """``unit`` is None when the format does not say; ``unit_provenance`` tells who decided.
+
+    ``is_closed`` False: the mesh has holes. None: nobody checked.
+    """
 
     size_x: Decimal
     size_y: Decimal
@@ -133,6 +262,25 @@ class GeometryFacts:
     unit_provenance: Provenance | None
     triangle_count: int
     component_count: int | None
+    is_closed: bool | None = None
+
+
+@dataclass(frozen=True)
+class Filament:
+    """A filament that a part or a model needs. A value that nobody knows is None."""
+
+    material: str | None
+    colour_name: str | None
+    colour_hex: str | None = None
+
+
+@dataclass(frozen=True)
+class SizeMm:
+    """The outside size in millimetres."""
+
+    x: Decimal
+    y: Decimal
+    z: Decimal
 
 
 @dataclass(frozen=True)
@@ -234,14 +382,6 @@ class TagAppliedBy(StrEnum):
     AUTOMATIC = "automatic"
 
 
-class LibrarySort(StrEnum):
-    RELEVANCE = "relevance"  # only meaningful with search text
-    RECENT = "recent"  # last opened first
-    ADDED = "added"
-    UPDATED = "updated"
-    NAME = "name"
-
-
 class SuggestionOrigin(StrEnum):
     AI = "ai"
     SAMPLE_AI = "sample_ai"  # canned output of the fake provider
@@ -261,29 +401,6 @@ class TagSuggestion:
 
 
 @dataclass(frozen=True)
-class LibraryQuery:
-    """The library's filters. The owner's screen and AI proposals use the same ones."""
-
-    text: str | None = None
-    tags: tuple[str, ...] = ()
-    collection: str | None = None
-    material: str | None = None
-    colour_name: str | None = None
-    printer_name: str | None = None
-    fit: FitResult | None = None
-    last_outcome: PrintOutcome | None = None
-    favourites_only: bool = False
-    include_archived: bool = False
-    creator: str | None = None
-    # The longest side of the model, in millimetres. Models of unknown size never match.
-    min_size_mm: Decimal | None = None
-    max_size_mm: Decimal | None = None
-    recent_only: bool = False  # opened at least once
-    archived_only: bool = False
-    sort: LibrarySort | None = None  # None: relevance with text, otherwise recent
-
-
-@dataclass(frozen=True)
 class ImportedPrint:
     """History from before the app, which has no attempt. Everything unknown stays None."""
 
@@ -296,6 +413,10 @@ class ImportedPrint:
     grams: Decimal | None = None
     notes: str | None = None
     simulated: bool = False
+    # How many were on the plate. The grams of one follow from it.
+    copies: int | None = None
+    copies_good: int | None = None
+    copies_failed: int | None = None
 
 
 @dataclass(frozen=True)
@@ -308,7 +429,7 @@ class SearchHit:
 
     model_id: UUID
     model_name: str
-    score: float
+    score: float  # higher is better; only comparable within one answer
     matched: dict[str, str]
     best_revisions: tuple[RevisionRef, ...]
 

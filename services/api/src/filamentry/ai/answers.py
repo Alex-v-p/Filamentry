@@ -8,13 +8,33 @@ from pydantic import BaseModel, Field
 
 from filamentry.ai.text import PlainText
 from filamentry.core.quantities import Grams
-from filamentry.library.contracts import FitResult, LibraryQuery, PrintOutcome
+from filamentry.library.contracts import (
+    FitResult,
+    FitState,
+    LibraryQuery,
+    PrintOutcome,
+    ResultChoice,
+)
 
 # Filters come from the owner's screen and from a model reply, so both are bounded.
 MAX_DURATION_S = 31 * 24 * 3600
 SearchText = Annotated[PlainText, Field(max_length=500)]
 Term = Annotated[PlainText, Field(max_length=100)]
 Tags = Annotated[list[Term], Field(max_length=20)]
+
+# The library's filter has one choice for "nothing better than a poor fit or a failure".
+_FIT_STATES = {
+    FitResult.FIT_CONFIRMED: FitState.FITS,
+    FitResult.POOR_FIT: FitState.POOR_OR_FAILED,
+    FitResult.FAILED: FitState.POOR_OR_FAILED,
+    FitResult.UNTESTED: FitState.NOT_CHECKED,
+}
+_RESULTS = {
+    PrintOutcome.SUCCESS: ResultChoice.GOOD,
+    PrintOutcome.FAILED: ResultChoice.FAILED,
+    PrintOutcome.CANCELLED: ResultChoice.CANCELLED,
+    PrintOutcome.UNKNOWN: ResultChoice.UNKNOWN,
+}
 
 
 class LibraryFilter(BaseModel):
@@ -32,10 +52,21 @@ class LibraryFilter(BaseModel):
     include_archived: bool = False
 
     def query(self) -> LibraryQuery:
-        values = self.model_dump()
-        values["tags"] = tuple(self.tags)
+        def chosen[T](value: T | None) -> tuple[T, ...]:
+            return () if value is None else (value,)
 
-        return LibraryQuery(**values)
+        return LibraryQuery(
+            text=self.text,
+            tags=tuple(self.tags),
+            collections=chosen(self.collection),
+            materials=chosen(self.material),
+            colours=chosen(self.colour_name),
+            printers=chosen(self.printer_name),
+            fits=chosen(_FIT_STATES[self.fit] if self.fit else None),
+            last_results=chosen(_RESULTS[self.last_outcome] if self.last_outcome else None),
+            favourites_only=self.favourites_only,
+            include_archived=self.include_archived,
+        )
 
 
 class PlateFilter(BaseModel):

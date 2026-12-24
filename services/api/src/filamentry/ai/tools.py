@@ -35,6 +35,7 @@ from filamentry.imports.contracts import PlateQuery, PlateRequirement
 from filamentry.library import service as library
 from filamentry.library.contracts import (
     FitResult,
+    FitState,
     LibraryQuery,
 )
 from filamentry.printer import service as printer
@@ -210,7 +211,7 @@ def compare_versions(session: Session, args: ModelArgs, asked: Asked) -> Answer:
 
     if not model_ids and not args.model_text:
         confirmed, _ = library.search(
-            session, LibraryQuery(fit=FitResult.FIT_CONFIRMED), limit=EVIDENCE_LIMIT
+            session, LibraryQuery(fits=(FitState.FITS,)), limit=EVIDENCE_LIMIT
         )
         model_ids = [hit.model_id for hit in confirmed]
         gaps.append("No model was named: showing models with a confirmed fit and several versions.")

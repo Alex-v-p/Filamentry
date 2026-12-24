@@ -101,21 +101,14 @@ def test_an_unknown_tag_suggestion_is_not_found(client: TestClient) -> None:
     assert answer.status_code == 404
 
 
-def test_an_archived_model_is_out_of_the_list_until_it_is_restored(client: TestClient) -> None:
+def test_the_library_has_no_route_to_archive_by_itself(client: TestClient) -> None:
+    """It doesn't know plans and prints, so that request goes to the module that does."""
     model_id = create(client, "Clip")
-    path = f"{BASE}/models/{model_id}/archived"
 
-    def listed() -> int:
-        total: int = client.get(f"{BASE}/models").json()["total"]
+    refused = client.put(f"{BASE}/models/{model_id}/archived", json={"archived": True})
 
-        return total
-
-    client.put(path, json={"archived": True})
-    assert listed() == 0
-    assert client.get(f"{BASE}/models/{model_id}").status_code == 200
-
-    client.put(path, json={"archived": False})
-    assert listed() == 1
+    assert refused.status_code == 404
+    assert client.get(f"{BASE}/models").json()["total"] == 1
 
 
 def test_the_preferred_revision_is_in_use_until_the_owner_lets_go(client: TestClient) -> None:

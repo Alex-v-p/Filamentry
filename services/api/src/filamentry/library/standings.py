@@ -15,7 +15,7 @@ from filamentry.library.models import FitRecord, Model, Part, PrintRecord, Revis
 
 @dataclass(frozen=True)
 class CopyCounts:
-    """Copies of real prints. A total is None when some print is not checked or not known."""
+    """Copies of the prints that count. A total is None when one is not checked or not known."""
 
     good: int | None
     failed: int | None
@@ -24,7 +24,7 @@ class CopyCounts:
     prints_without_counts: int
     # Prints of the model with something unknown on the plate: it may have been this revision.
     prints_with_unknown_contents: int
-    simulated_prints: int  # shown in the print list, counted nowhere else
+    simulated_prints: int  # they only count for a sample model
 
 
 @dataclass
@@ -34,6 +34,8 @@ class RevisionStanding:
     prints: list[PrintRecord] = field(default_factory=list)  # oldest first, undated first
     # Those of the whole model, see ``load_unknown_contents``.
     unknown_contents: Sequence[PrintRecord] = ()
+    # Of a model that came with the sample data: its demo prints count like any other.
+    is_demo: bool = False
 
     @property
     def fit(self) -> FitResult:
@@ -50,24 +52,30 @@ class RevisionStanding:
         return max(confirmations, default=(date.min, self.revision.created_at))
 
     @property
-    def real_prints(self) -> list[PrintRecord]:
-        """Simulated prints are no evidence about the design."""
-        return [record for record in self.prints if not record.simulated]
+    def counted_prints(self) -> list[PrintRecord]:
+        return [record for record in self.prints if counts(record, is_demo=self.is_demo)]
+
+    @property
+    def has_failed(self) -> bool:
+        """The verdict says so, or it was printed and never came out well."""
+        return self.fit is FitResult.FAILED or self.known_to_have_failed
 
     @property
     def known_to_have_failed(self) -> bool:
-        outcomes = {record.outcome for record in self.real_prints}
+        outcomes = {record.outcome for record in self.counted_prints}
 
         return PrintOutcome.FAILED in outcomes and PrintOutcome.SUCCESS not in outcomes
 
     @property
     def copies(self) -> CopyCounts:
-        prints = self.real_prints
+        prints = self.counted_prints
         good = [record.copies_good for record in prints]
         failed = [record.copies_failed for record in prints]
         confirmed_good = sum(count for count in good if count is not None)
         confirmed_failed = sum(count for count in failed if count is not None)
-        unknown_prints = sum(not record.simulated for record in self.unknown_contents)
+        unknown_prints = sum(
+            counts(record, is_demo=self.is_demo) for record in self.unknown_contents
+        )
 
         return CopyCounts(
             good=None if unknown_prints or None in good else confirmed_good,
@@ -78,7 +86,7 @@ class RevisionStanding:
                 record.copies_good is None or record.copies_failed is None for record in prints
             ),
             prints_with_unknown_contents=unknown_prints,
-            simulated_prints=len(self.prints) - len(prints),
+            simulated_prints=sum(record.simulated for record in self.prints),
         )
 
 
@@ -89,8 +97,9 @@ class PartStanding:
 
     @property
     def best(self) -> RevisionStanding | None:
-        """The owner's preference, else the newest confirmed fit, else the newest untried one."""
-        live = [item for item in self.revisions if item.revision.archived_at is None]
+        """The revision in use (D2): the owner's choice, else the newest that fits, else the newest
+        that hasn't failed, else the newest."""
+        live = self.live_revisions
         preferred = [item for item in live if item.revision.preferred_at is not None]
 
         if preferred:
@@ -101,13 +110,14 @@ class PartStanding:
         if confirmed:
             return max(confirmed, key=lambda item: item.confirmed_at)
 
-        untested = [
-            item
-            for item in live
-            if item.fit is FitResult.UNTESTED and not item.known_to_have_failed
-        ]
+        not_failed = [item for item in live if not item.has_failed]
 
-        return untested[-1] if untested else None
+        return next(reversed(not_failed or live), None)
+
+    @property
+    def live_revisions(self) -> list[RevisionStanding]:
+        """Without archived ones, oldest first."""
+        return [item for item in self.revisions if item.revision.archived_at is None]
 
     @property
     def is_proven(self) -> bool:
@@ -117,8 +127,18 @@ class PartStanding:
         )
 
 
+def counts(record: PrintRecord, *, is_demo: bool) -> bool:
+    """A simulated print says something about a sample model, and nothing about the owner's own."""
+    return is_demo or not record.simulated
+
+
+def needed_parts(parts: Sequence[PartStanding]) -> list[PartStanding]:
+    return [item for item in parts if item.part.kind == PartKind.NEEDED]
+
+
 def model_is_proven(parts: Sequence[PartStanding]) -> bool:
-    required = [item for item in parts if item.part.kind == PartKind.NEEDED]
+    """Every needed part has a revision that fits. A model without needed parts isn't proven."""
+    required = needed_parts(parts)
 
     return bool(required) and all(item.is_proven for item in required)
 
@@ -165,10 +185,14 @@ def load_standings(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, li
         .order_by(Revision.created_at, Revision.id)
     ).all()
     unknown_contents = load_unknown_contents(session, model_ids)
+    demo_models = set(
+        session.scalars(select(Model.id).where(Model.id.in_(model_ids), Model.is_demo))
+    )
     by_revision = {
         revision.id: RevisionStanding(
             revision,
             unknown_contents=unknown_contents.get(by_part[revision.part_id].part.model_id, ()),
+            is_demo=by_part[revision.part_id].part.model_id in demo_models,
         )
         for revision in revisions
     }

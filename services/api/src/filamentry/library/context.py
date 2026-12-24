@@ -41,6 +41,7 @@ def _geometry(facts: FileFacts) -> GeometryFacts | None:
         unit_provenance=Provenance(facts.unit_provenance) if facts.unit_provenance else None,
         triangle_count=facts.triangle_count,
         component_count=facts.component_count,
+        is_closed=facts.is_closed,
     )
 
 

@@ -177,6 +177,7 @@ def to_stock(book: SpoolBook) -> SpoolStock:
         code=spool.code,
         family=spool.family,
         retired=spool.retired_at is not None,
+        simulated=spool.simulated,
     )
 
 

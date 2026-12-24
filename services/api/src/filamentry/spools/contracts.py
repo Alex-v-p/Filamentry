@@ -50,6 +50,16 @@ class SpoolStock:
     code: str | None = None  # short code on the spool's label, such as "B-07"
     family: str | None = None
     retired: bool = False
+    # A sample spool, which came with the demo data. Demo prints use only these.
+    simulated: bool = False
+
+
+@dataclass(frozen=True)
+class DemoSpool:
+    """Marks a spool as sample data, with its fixed code and the moment on the demo's clock."""
+
+    code: str
+    added_at: datetime
 
 
 class ReservationState(StrEnum):
@@ -270,6 +280,33 @@ class SlotChange:
     move: bool = False
     moves_print: LinkedItem | None = None
     running_print: LinkedItem | None = None
+
+
+class SlotContent(StrEnum):
+    """What the owner said about a place. Unknown is never treated as empty."""
+
+    SPOOL = "spool"
+    EMPTY = "empty"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class SlotState:
+    """One place of a printer. ``spool_id`` is only set when there is a spool in it."""
+
+    slot_kind: SlotKind
+    channel: int | None
+    content: SlotContent
+    spool_id: UUID | None = None
+
+
+@dataclass(frozen=True)
+class SlotStates:
+    """Every place of one printer: the slots in their order, and the spool holder last."""
+
+    printer_id: UUID
+    slots: tuple[SlotState, ...]
+    holder: SlotState
 
 
 @dataclass(frozen=True)
