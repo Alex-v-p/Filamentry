@@ -128,7 +128,7 @@ interface PageLoadData {
     '[class]': "surface.data.canClose ? '' : '[&_[aria-label=Close]]:hidden'",
   },
   template: `
-    <app-surface-frame>
+    <app-surface-frame [hasCross]="surface.data.canClose">
       @if (surface.data.failure === 'away') {
         <p>
           Your library is safe. Check that the server is on, and that this device is on your home

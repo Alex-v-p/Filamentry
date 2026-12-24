@@ -1,7 +1,7 @@
-import { Injectable, inject } from '@angular/core';
+import { DOCUMENT, Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
-import { RememberedPlace } from '../../shared/ui/surface/focus-return';
+import { RememberedPlace, keepFocusNear } from '../../shared/ui/surface/focus-return';
 import { ToastAction } from '../../shared/ui/toast/toast-types';
 import { Toasts } from '../../shared/ui/toast/toasts';
 import { ApiProblem } from '../api/problem';
@@ -22,6 +22,9 @@ export interface ActionDone {
 export interface SaveAction<Result> {
   /** What it does to what, after "No answer about": "archiving Fan guard". */
   doing: string;
+
+  /** Tells one thing from another, when `doing` is the same for several. Default: `doing`. */
+  subject?: string;
 
   /** "Fan guard isn’t archived.", "Couldn’t undo this." The reason follows it. */
   notDone: string;
@@ -66,7 +69,11 @@ export class SaveActions {
 
   private readonly toasts = inject(Toasts);
 
+  private readonly document = inject(DOCUMENT);
+
   async run<Result>(action: SaveAction<Result>): Promise<ActionOutcome> {
+    this.keepFocus(action.about);
+
     const save = this.pending.start<Result | null>({
       send: action.send,
       readSaved: action.readStored,
@@ -91,24 +98,43 @@ export class SaveActions {
     return 'no_answer';
   }
 
+  /**
+   * The change may take the control that asked for it off the page, such as "Put back" on a row.
+   * A control in a menu or dialog is left to that surface, which returns the focus itself.
+   */
+  private keepFocus(about: SaveAction<unknown>['about']): void {
+    const control = about instanceof HTMLElement ? about : this.document.activeElement;
+    const isOnPage =
+      control instanceof HTMLElement &&
+      control !== this.document.body &&
+      !control.closest('.cdk-overlay-container');
+
+    if (isOnPage) {
+      keepFocusNear(control);
+    }
+  }
+
   /** `toastId` is the "No answer" that this result takes the place of. */
   private report<Result>(
     action: SaveAction<Result>,
     end: SaveEnd<Result | null>,
     toastId: number | null,
   ): ActionOutcome {
-    const { about } = action;
+    const { about, subject = action.doing } = action;
 
     if (end.kind === 'refused' || end.kind === 'closed') {
       this.toasts.error(`${action.notDone} ${end.problem.detail}`, {
         action: action.refusedAction ?? { label: 'Try again', run: () => void this.run(action) },
         about,
+        subject,
         inPlaceOf: toastId,
       });
       action.refused?.(end.problem);
 
       return 'refused';
     }
+
+    this.toasts.worked(subject);
 
     const done = action.done(end.kind === 'done' ? end.saved : null);
     const undo = done?.undo;

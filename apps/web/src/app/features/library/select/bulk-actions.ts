@@ -77,6 +77,8 @@ export class BulkActions {
 
     void this.saves.run<BulkAnswer | ApiProblem>({
       doing: `changing ${modelsText(modelIds.length)}`,
+      // The same change of the same models, whatever their number.
+      subject: JSON.stringify([change.action, modelIds]),
       notDone: earlier ? 'The other models aren’t changed.' : 'The models aren’t changed.',
       send: (key) => {
         const sent = change.send(modelIds, key);

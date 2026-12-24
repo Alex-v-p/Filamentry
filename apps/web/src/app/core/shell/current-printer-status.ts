@@ -24,6 +24,7 @@ export function currentPrinterStatus(): Signal<PrinterStatus> {
     return printerStatus({
       serverReachable: !connection.isOffline() && !isUnanswered,
       snapshot,
+      lastSeenAt: source.lastSeenAt?.(),
       nowMs:
         snapshot?.clockOffsetMs === undefined ? realNowMs : clock.now() + snapshot.clockOffsetMs,
       realNowMs,

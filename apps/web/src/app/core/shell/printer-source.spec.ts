@@ -47,6 +47,8 @@ class Watcher {
 describe('the printer status from the API', () => {
   afterEach(() => vi.useRealTimers());
 
+  beforeEach(() => localStorage.clear());
+
   function setup() {
     vi.useFakeTimers();
     TestBed.configureTestingModule({
@@ -88,6 +90,20 @@ describe('the printer status from the API', () => {
     TestBed.tick();
 
     expect(lines()).toEqual(['Status unknown', null]);
+  });
+
+  it('still says when the printer was last seen after a reload without the server', () => {
+    setup().answer(headerStatus());
+    TestBed.resetTestingModule();
+
+    const { http, lines } = setup();
+
+    http
+      .expectOne((request) => request.url === STATUS)
+      .flush(null, { status: 500, statusText: 'Failed' });
+    TestBed.tick();
+
+    expect(lines()[1]).toContain('last seen');
   });
 
   it('reads the times on the clock of the printer and asks again every 5 s', () => {

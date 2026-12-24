@@ -4,11 +4,48 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { Connection } from '../../../core/shell/connection';
-import { DEVICE_STORAGE } from './device-storage';
+import { DEVICE_STORAGE, StoredLibrary } from './device-storage';
 import { LibraryFacts } from './library-facts';
 import { memoryStorage } from './library-testing';
 
+/** What a reload without the server finds on the device. */
+const kept: StoredLibrary = {
+  models: [],
+  contents: null,
+  tags: {},
+  savedAt: 0,
+  tiles: {
+    'model-1': {
+      model_id: 'model-1',
+      prints: { state: 'ready', value: { running: null, to_confirm: 1 } },
+      plan: { state: 'ready', value: null },
+      filament: { state: 'ready', value: null },
+      files: { state: 'ready', value: null },
+    },
+  },
+};
+
 describe('the facts of a tile', () => {
+  it('are the last known ones without the server, also after a reload', async () => {
+    const { storage } = memoryStorage(kept);
+
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: DEVICE_STORAGE, useValue: storage },
+      ],
+    });
+
+    const facts = TestBed.inject(LibraryFacts).of(signal('model-1'));
+    const connection = TestBed.inject(Connection);
+
+    connection.missed();
+    connection.missed();
+
+    await vi.waitFor(() => expect(facts()).toMatchObject({ state: 'ready' }));
+  });
+
   it('count as not loaded once the server can’t be reached, instead of loading on', () => {
     TestBed.configureTestingModule({
       providers: [

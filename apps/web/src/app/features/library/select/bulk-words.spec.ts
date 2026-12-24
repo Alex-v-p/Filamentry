@@ -1,4 +1,4 @@
-import { partlyTitle, retryable, stateWord } from './bulk-words';
+import { doneText, partlyTitle, retryable, stateWord } from './bulk-words';
 
 describe('a change that only partly worked', () => {
   it('says that a star was taken away, not given', () => {
@@ -13,6 +13,12 @@ describe('a change that only partly worked', () => {
 
     expect(partlyTitle(action, 2, 3)).toContain('lost the tag');
     expect(stateWord(action, true)).toBe('Tag taken off');
+  });
+
+  it('doesn’t call adding to two collections a change', () => {
+    const action = { kind: 'collections', added: ['Workshop', 'Garden'], removed: [] } as const;
+
+    expect(doneText(action, 3)).toContain('added to 2 collections');
   });
 
   it('offers no second try for a model that is in the plan', () => {

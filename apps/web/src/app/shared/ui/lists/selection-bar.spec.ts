@@ -26,6 +26,43 @@ class Host {
   readonly selection = createSelection();
 }
 
+@Component({
+  imports: [SelectionBar],
+  template: `
+    <main>
+      <button type="button" class="opener" (click)="selection.start()">Select</button>
+
+      @if (selection.selecting()) {
+        <app-selection-bar label="Selected models" form="floating" [selection]="selection" />
+      }
+    </main>
+  `,
+})
+class PageWithBar {
+  readonly selection = createSelection();
+}
+
+describe('the focus after selecting', () => {
+  it('goes back to where it came from, not to the page body', async () => {
+    const fixture = TestBed.createComponent(PageWithBar);
+
+    document.body.append(fixture.nativeElement);
+    fixture.componentInstance.selection.start();
+    fixture.detectChanges();
+
+    const element = fixture.nativeElement as HTMLElement;
+    const opener = element.querySelector<HTMLElement>('.opener')!;
+
+    opener.focus();
+    element.querySelector<HTMLElement>('[aria-label="Stop selecting"]')!.focus();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await fixture.whenStable();
+
+    expect(document.activeElement).toBe(opener);
+    element.remove();
+  });
+});
+
 @Component({ imports: [RouterOutlet], template: '<router-outlet />' })
 class App {}
 

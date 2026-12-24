@@ -61,6 +61,14 @@ export function doneText(
         return `${models} removed from ${removed[0]}`;
       }
 
+      if (removed.length === 0) {
+        return `${models} added to ${added.length} collections`;
+      }
+
+      if (added.length === 0) {
+        return `${models} removed from ${removed.length} collections`;
+      }
+
       return `Collections changed on ${models}`;
     }
 

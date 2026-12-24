@@ -80,6 +80,15 @@ describe('an action without a form', () => {
     expect(shown()).toBe('Fan guard is back in the library');
   });
 
+  it('closes its older error once the same thing works', async () => {
+    const { actions, archive } = await setup();
+
+    await actions.run(archive(apiProblem('disk_full', 507)));
+    await actions.run(archive(of(null)));
+
+    expect(shown()).toBe('Fan guard archived');
+  });
+
   it('says why the server refused it; trying again is a new save', async () => {
     const { actions, archive, keys } = await setup();
 

@@ -7,10 +7,14 @@ import {
   UrlTree,
 } from '@angular/router';
 
+import { hasDeviceCopy } from '../../features/library/data/clear-device-copy';
+import { Connection } from '../shell/connection';
 import { PageHold } from './page-hold';
 import { RETURN_URL_PARAM, SETUP_PATH, SIGN_IN_PATH, safeReturnUrl } from './return-url';
 import { SessionState, SessionStore } from './session-store';
 import { SessionWait } from './session-wait';
+
+const SESSION_WAIT_WITH_COPY_MS = 5_000;
 
 /**
  * Allows a route in one session state and sends the others where they belong. When the session
@@ -22,8 +26,14 @@ function requireState(required: SessionState): CanActivateFn {
     const store = inject(SessionStore);
     const router = inject(Router);
     const sessionWait = inject(SessionWait);
+    const connection = inject(Connection);
 
-    await sessionWait.during(store.ensureLoaded());
+    // With a library kept on this device there is something to show without the server.
+    const hasSomethingToShow =
+      required === 'signed_in' && store.state() === 'unknown' && hasDeviceCopy();
+    const read = store.ensureLoaded();
+
+    await sessionWait.during(hasSomethingToShow ? waitBriefly(read, connection) : read);
 
     const state = store.state();
 
@@ -33,6 +43,25 @@ function requireState(required: SessionState): CanActivateFn {
 
     return redirectFor(router, state, navigation.url, route.queryParams[RETURN_URL_PARAM]);
   };
+}
+
+/**
+ * Waits no longer than a status request gets (docs/design/D0.md, "Offline"). A small status request
+ * goes along, so that a server that doesn't answer has missed two and the banner can show at once.
+ */
+async function waitBriefly(read: Promise<void>, connection: Connection): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLong = new Promise<'too long'>((resolve) => {
+    timer = setTimeout(() => resolve('too long'), SESSION_WAIT_WITH_COPY_MS);
+  });
+
+  connection.tryNow();
+
+  if ((await Promise.race([read, tooLong])) === 'too long') {
+    connection.missed();
+  }
+
+  clearTimeout(timer);
 }
 
 function redirectFor(

@@ -24,12 +24,20 @@ const REFRESH_MS = 5_000;
 /** Without an answer by then the request counts as failed, well before the status is stale. */
 const ANSWER_WITHIN_MS = 10_000;
 
+const LAST_SEEN_KEY = 'filamentry.printer-last-seen';
+
 export interface PrinterStatusSource {
   /** `null` while no printer is set up, `undefined` until that is known. */
   readonly snapshot: Signal<PrinterSnapshot | null | undefined>;
 
   /** Nothing is known because the server didn't answer as it should. */
   readonly isUnanswered?: Signal<boolean>;
+
+  /**
+   * When the printer last sent a status, also from before a reload, for "last seen" while the
+   * server is away. `null` when it never did.
+   */
+  readonly lastSeenAt?: Signal<string | null>;
 
   /** Keeps asking until the caller is destroyed. Call in an injection context. */
   watch?(): void;
@@ -38,15 +46,18 @@ export interface PrinterStatusSource {
 export function apiPrinterStatusSource(): PrinterStatusSource {
   const snapshot = signal<PrinterSnapshot | null | undefined>(undefined);
   const isUnanswered = signal(false);
+  const lastSeenAt = signal(readLastSeen());
 
   inject(SessionCache).register(() => {
     snapshot.set(undefined);
     isUnanswered.set(false);
+    lastSeenAt.set(keepLastSeen(null));
   });
 
   return {
     snapshot,
     isUnanswered,
+    lastSeenAt,
     watch: () => {
       const api = inject(ApiClient);
       const connection = inject(Connection);
@@ -56,6 +67,7 @@ export function apiPrinterStatusSource(): PrinterStatusSource {
         timeoutMs: ANSWER_WITHIN_MS,
         onData: (data) => {
           snapshot.set(data);
+          lastSeenAt.set(keepLastSeen(data?.lastStatusAt ?? null));
           isUnanswered.set(false);
         },
       });
@@ -74,6 +86,29 @@ export function apiPrinterStatusSource(): PrinterStatusSource {
       });
     },
   };
+}
+
+/** Only the time is kept. Storage can be blocked; "last seen" is then left out after a reload. */
+function keepLastSeen(instant: string | null): string | null {
+  try {
+    if (instant === null) {
+      localStorage.removeItem(LAST_SEEN_KEY);
+    } else {
+      localStorage.setItem(LAST_SEEN_KEY, instant);
+    }
+  } catch {
+    // Nothing to do without storage.
+  }
+
+  return instant;
+}
+
+function readLastSeen(): string | null {
+  try {
+    return localStorage.getItem(LAST_SEEN_KEY);
+  } catch {
+    return null;
+  }
 }
 
 function loadSnapshot(api: ApiClient): Observable<PrinterSnapshot | null> {

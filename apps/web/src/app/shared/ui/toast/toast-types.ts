@@ -24,6 +24,9 @@ export interface ToastOptions {
 
   /** The "No answer" toast that this is the result of: it takes its place at once. */
   inPlaceOf?: number | null;
+
+  /** What was done to what, so that an error can be closed once the same thing works. */
+  subject?: string;
 }
 
 /**
@@ -39,6 +42,7 @@ export interface Toast {
   text: string;
   action?: ToastAction;
   place: RememberedPlace | null;
+  subject?: string;
 
   /** The close button and Escape ask this instead of closing. */
   askToClose?: () => void;

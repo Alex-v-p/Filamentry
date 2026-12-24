@@ -3,7 +3,7 @@ import { InjectionToken } from '@angular/core';
 
 import { DEVICE_COPY_DATABASE, deleteDeviceCopy } from './clear-device-copy';
 import type { KeptFacts } from './kept-facts';
-import type { CatalogueContents, ModelSummary } from './library-types';
+import type { CatalogueContents, ModelFacts, ModelSummary } from './library-types';
 
 export interface StoredLibrary {
   /** The models loaded last come first. */
@@ -16,6 +16,9 @@ export interface StoredLibrary {
 
   /** Model id to its total grams, only where the total is complete; for "Least filament first". */
   grams?: Record<string, string>;
+
+  /** Model id to what its tile last showed about prints, plan, filament and files. */
+  tiles?: Record<string, ModelFacts>;
 
   /** What the server last said about filament, for the filters without a connection. */
   facts?: KeptFacts;

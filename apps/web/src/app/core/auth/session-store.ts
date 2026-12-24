@@ -113,6 +113,11 @@ export class SessionStore {
     return this.loading && !this.problem() ? this.loading : this.load();
   }
 
+  /** A read of the session was started and no answer has come yet. */
+  isUnanswered(): boolean {
+    return this.loading !== null && untracked(this.info) === null;
+  }
+
   load(): Promise<void> {
     const revision = ++this.revision;
 

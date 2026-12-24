@@ -101,6 +101,15 @@ export class ToastQueue {
     }
   }
 
+  /** Closes the error about this subject, so that a message waiting behind it shows. */
+  closeError(subject: string): void {
+    const current = this.shown();
+
+    if (current?.tone === 'error' && current.subject === subject) {
+      this.showNext();
+    }
+  }
+
   /** The time stands still while the pointer or the focus is on the toast. */
   hold(isHeld: boolean): void {
     this.isHeld = isHeld;

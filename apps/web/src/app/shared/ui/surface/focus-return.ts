@@ -16,12 +16,36 @@ export interface RememberedPlace {
 
 /** Remembers where a control stands, so that the focus finds its way back when it is gone. */
 export function rememberPlace(control: HTMLElement): RememberedPlace {
-  const row = control.closest<HTMLElement>(ROW);
+  const focusBest = bestFocusFor(control);
+
+  return {
+    restore: () => {
+      focusBest();
+
+      if (control.isConnected) {
+        followWhenRemoved(control, focusBest);
+      }
+    },
+  };
+}
+
+/**
+ * For a change that may take a control off the page. Nothing moves now; only when the control goes
+ * and takes the focus with it, the focus moves on as after `restore`.
+ */
+export function keepFocusNear(control: HTMLElement): void {
+  followWhenRemoved(control, bestFocusFor(control));
+}
+
+/** What to focus, worked out now, while the control still has its neighbours. */
+function bestFocusFor(control: HTMLElement): () => void {
+  // A tile marks itself with `data-row`: the card inside it has no neighbours of its own.
+  const row = control.closest<HTMLElement>('[data-row]') ?? control.closest<HTMLElement>(ROW);
   const nextRows = row ? siblingsOf(row, 'nextElementSibling') : [];
   const previousRows = row ? siblingsOf(row, 'previousElementSibling') : [];
   const title = titleBefore(control);
 
-  const focusBest = () => {
+  return () => {
     if (control.isConnected) {
       control.focus();
       return;
@@ -36,22 +60,19 @@ export function rememberPlace(control: HTMLElement): RememberedPlace {
       }
     }
 
-    const heading = title?.isConnected
-      ? title
-      : control.ownerDocument.querySelector<HTMLElement>('main h1, h1');
-
-    focusHeading(heading);
+    if (title?.isConnected) {
+      focusHeading(title);
+    } else {
+      focusPage(control.ownerDocument);
+    }
   };
+}
 
-  return {
-    restore: () => {
-      focusBest();
-
-      if (control.isConnected) {
-        followWhenRemoved(control, focusBest);
-      }
-    },
-  };
+/** The page's heading, or the page itself where it has none: never the body. */
+export function focusPage(document: Document): void {
+  focusHeading(
+    document.querySelector<HTMLElement>('main h1, h1') ?? document.querySelector('main'),
+  );
 }
 
 /** Headings take no focus by themselves. */
@@ -94,7 +115,9 @@ function titleBefore(control: HTMLElement): HTMLElement | null {
   const list = control.closest('table, ul, ol, [role="table"], [role="list"]') ?? control;
   const headings = [...control.ownerDocument.querySelectorAll<HTMLElement>(HEADING)];
 
+  // The heading of a tile or row names one item, not the list.
   const isBefore = (heading: HTMLElement) =>
+    !heading.closest(ROW) &&
     (list.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_PRECEDING) !== 0;
 
   return headings.filter(isBefore).at(-1) ?? null;

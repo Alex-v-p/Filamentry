@@ -69,10 +69,17 @@ export class LibraryFacts {
 
   of(modelId: Signal<string>): Signal<FactsState> {
     return computed(() => {
-      // Without a connection nothing is on its way, so what never arrived is unknown.
-      const missing = this.connection.isOffline() ? FAILED : LOADING;
+      const state = this.states().get(modelId());
 
-      return this.states().get(modelId()) ?? missing;
+      if (state?.state === 'ready' || !this.connection.isOffline()) {
+        return state ?? LOADING;
+      }
+
+      // Nothing is on its way: what was kept on this device, else it is unknown. The banner says
+      // how old the library on screen is.
+      const kept = this.deviceCopy.library()?.tiles?.[modelId()];
+
+      return kept ? { state: 'ready', facts: kept } : FAILED;
     });
   }
 
@@ -124,7 +131,7 @@ export class LibraryFacts {
       next: (answers) => {
         if (generation === this.generation) {
           this.store(answers.map((facts) => [facts.model_id, { state: 'ready', facts }]));
-          this.keepGrams(answers);
+          this.deviceCopy.rememberFacts(answers);
         }
       },
       error: () => {
@@ -138,21 +145,6 @@ export class LibraryFacts {
         this.store(unknown.map((id) => [id, { state: 'failed' }]));
       },
     });
-  }
-
-  private keepGrams(answers: ModelFacts[]): void {
-    const totals = answers.flatMap((facts) => {
-      if (facts.filament.state !== 'ready') {
-        return [];
-      }
-
-      const grams = facts.filament.value?.grams;
-      const total = grams?.is_complete ? (grams.known_g ?? null) : null;
-
-      return [[facts.model_id, total] as const];
-    });
-
-    this.deviceCopy.rememberGrams(new Map(totals));
   }
 
   private store(entries: [string, FactsState][]): void {
