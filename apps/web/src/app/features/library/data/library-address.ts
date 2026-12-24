@@ -179,6 +179,8 @@ export class LibraryAddress {
     void this.url.tidy();
     this.store.open();
 
+    effect(() => this.takeLostFromAddress());
+
     effect(() => {
       const question = this.question();
       const place = this.place();
@@ -208,7 +210,28 @@ export class LibraryAddress {
 
     const base = this.url.values().changed ? {} : filtersFromSaved(saved.filters);
 
-    return this.url.set({ ...base, ...changes, ...dropped, changed: true });
+    // A deleted tag or collection never goes into the address: once the search is saved without
+    // it, the address would be the only thing that still names it, and it would filter again.
+    const { tag, collection } = this.filters();
+    const kept = saved.lost_filters.length > 0 ? { tag, collection } : {};
+
+    return this.url.set({ ...base, ...kept, ...changes, ...dropped, changed: true });
+  }
+
+  /** An address that already names a deleted tag or collection, such as a bookmarked one. */
+  private takeLostFromAddress(): void {
+    const saved = this.savedSearch();
+    const address = this.url.values();
+
+    if (!saved || !address.changed) {
+      return;
+    }
+
+    const { tag, collection } = withoutLost(address, saved);
+
+    if (tag.length < address.tag.length || collection.length < address.collection.length) {
+      untracked(() => void this.url.replace({ tag, collection }));
+    }
   }
 
   /** `was` stays while only filters change: an order is chosen or other words are searched. */

@@ -15,7 +15,7 @@
         }
       </div>
 
-      @if (!viewport.isPhone() && answer.total() === 0) {
+      @if (hasClearSearch()) {
         <button type="button" class="btn flex-none" (click)="clearSearch()">Clear search</button>
       }
     </div>

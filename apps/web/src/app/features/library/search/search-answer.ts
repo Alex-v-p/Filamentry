@@ -10,10 +10,18 @@ import { Viewport } from '../../../core/shell/viewport';
 import { LibraryAddress } from '../data/library-address';
 import { catalogueQuery } from '../data/library-query';
 import { LibraryStore } from '../data/library-store';
+import { askedNow } from '../filters/shown-answers';
+import { FitResults } from '../fits/fit-results';
+import { GramResults } from '../grams/gram-results';
 import { correctionLine, matchedLine, resultsTitle } from './search-words';
 
 /** The most that "Search for … anyway" lists. */
 const EXACT_LIMIT = 200;
+
+/** Models, not rows: a model that stands in two answers counts once. */
+function countModels(...sections: (readonly { model: { id: string } }[] | undefined)[]): number {
+  return new Set(sections.flatMap((rows) => rows?.map((row) => row.model.id) ?? [])).size;
+}
 
 @Injectable()
 export class SearchAnswer {
@@ -24,6 +32,10 @@ export class SearchAnswer {
   private readonly viewport = inject(Viewport);
 
   private readonly api = inject(ApiClient);
+
+  private readonly fits = inject(FitResults).answer;
+
+  private readonly grams = inject(GramResults).answer;
 
   /** Empty on a page without a search. */
   readonly text = computed(() => this.address.filters().q.trim());
@@ -56,9 +68,21 @@ export class SearchAnswer {
     this.exactShown() ? this.exact.data()!.items : this.store.models(),
   );
 
-  readonly total = computed(() =>
-    this.exactShown() ? this.exact.data()!.total : this.store.total(),
-  );
+  /** "Fits filament on hand" and "Filament needed" have parts of their own on the page. */
+  readonly hasOwnSections = computed(() => {
+    const { fits, maxg } = this.address.filters();
+
+    return !!fits || !!maxg;
+  });
+
+  /** How many models match the words, in whichever section they stand. Null while unknown. */
+  readonly total = computed(() => {
+    if (this.hasOwnSections()) {
+      return this.store.isOffline() ? this.totalInKeptSections() : this.totalInSections();
+    }
+
+    return this.exactShown() ? this.exact.data()!.total : this.store.total();
+  });
 
   readonly outcome = computed(() =>
     this.exactShown() ? this.exact.data()!.search : this.store.search(),
@@ -74,17 +98,7 @@ export class SearchAnswer {
   /** The list failed while its rows still answer other words, as on a page opened anew. */
   readonly hasFailed = computed(() => this.isSearching() && this.store.list.refreshFailed());
 
-  /** "Fits filament on hand" and "Filament needed" have parts of their own on the page. */
-  private readonly hasOwnSections = computed(() => {
-    const { fits, maxg } = this.address.filters();
-
-    return !!fits || !!maxg;
-  });
-
-  /**
-   * Null while unknown, and when nothing counts on a page with sections of its own: models can
-   * still stand under "Can't tell", so "Nothing matches" could be untrue there.
-   */
+  /** Null while unknown. */
   readonly title = computed(() => {
     const total = this.total();
 
@@ -92,11 +106,14 @@ export class SearchAnswer {
       return null;
     }
 
-    if (total === 0 && this.hasOwnSections()) {
-      return null;
+    let outcome = this.outcome();
+
+    // With sections there is never one large match (D1, "Search"), so no "strong match" either.
+    if (this.hasOwnSections() && outcome?.layout === 'one') {
+      outcome = null;
     }
 
-    return resultsTitle(this.outcome(), total, this.text(), this.viewport.isPhone());
+    return resultsTitle(outcome, total, this.text(), this.viewport.isPhone());
   });
 
   readonly matched = computed(() => {
@@ -123,6 +140,48 @@ export class SearchAnswer {
 
     return isLarge ? (this.models()[0] ?? null) : null;
   });
+
+  private totalInSections(): number | null {
+    const { fits, maxg } = this.address.filters();
+    const asked = askedNow(this.address);
+    const needed = [...(fits ? [this.fits] : []), ...(maxg ? [this.grams] : [])];
+
+    // An answer to other words would count other models.
+    if (needed.some((answer) => !answer.data() || answer.loadedFor() !== asked)) {
+      return null;
+    }
+
+    const fitAnswer = fits ? this.fits.data() : undefined;
+    const gramAnswer = maxg ? this.grams.data() : undefined;
+
+    return countModels(
+      fitAnswer?.fits,
+      fitAnswer?.cannot_judge,
+      fitAnswer?.does_not_fit,
+      gramAnswer?.matches,
+      gramAnswer?.no_estimate,
+      gramAnswer?.material_unknown,
+    );
+  }
+
+  private totalInKeptSections(): number | null {
+    const view = this.store.offlineView();
+
+    // With nothing kept on this device, or no kept answer for the filter, nothing is known.
+    if (!view || view.missing || this.store.totalKept() === 0) {
+      return null;
+    }
+
+    return countModels(
+      view.fits?.fits,
+      view.fits?.cannot_judge,
+      view.fits?.does_not_fit,
+      view.grams?.matches,
+      view.grams?.no_estimate,
+      view.grams?.material_unknown,
+      view.unchecked,
+    );
+  }
 
   searchExactly(): void {
     this.exactWords.set(this.text());

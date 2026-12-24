@@ -1,6 +1,6 @@
 import type { StoredLibrary } from '../data/device-storage';
 import { model, question } from '../data/library-testing';
-import { deviceChoices } from './device-choices';
+import { NOT_COUNTED, deviceChoices } from './device-choices';
 
 const copy: StoredLibrary = {
   models: [
@@ -43,5 +43,34 @@ describe('the filter choices without a connection', () => {
 
     expect(isCounted).toBe(false);
     expect(choices.library.materials.map((choice) => choice.value)).toEqual(['PETG', 'PLA']);
+  });
+
+  it('never calls a model that was never printed "Unknown", or a choice it can’t find "0"', () => {
+    const unprinted = model({ id: 'clip', filaments: [] });
+    const { choices } = deviceChoices({ ...copy, models: [unprinted] }, question());
+    const { printers, materials, colours } = choices.library;
+
+    expect(printers.map((choice) => choice.value)).not.toContain('unknown');
+    expect([...printers, ...materials, ...colours].map((choice) => choice.count)).not.toContain(0);
+  });
+
+  it('offers "Unknown" for a print on a printer without a name', () => {
+    const printed = model({
+      id: 'clip',
+      last_print: { finished_at: '2026-01-02T10:00:00Z', printer_name: null } as never,
+    });
+    const { choices } = deviceChoices({ ...copy, models: [printed] }, question());
+
+    expect(numbers(choices.library.printers)).toEqual({ unknown: 1 });
+  });
+
+  it('gives no number, rather than 0, while some models were never checked', () => {
+    const checkedNone: StoredLibrary = {
+      ...copy,
+      facts: { fits: { 'free:false': { at: 0, models: {} } } },
+    };
+    const { choices } = deviceChoices(checkedNone, question({ fits: 'free' }));
+
+    expect(numbers(choices.library.materials)).toEqual({ PETG: NOT_COUNTED, PLA: NOT_COUNTED });
   });
 });

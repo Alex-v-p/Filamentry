@@ -38,6 +38,9 @@ export class SaveSearch {
 
   private readonly toasts = inject(Toasts);
 
+  /** The saved searches that a save is on its way for. */
+  private readonly inFlight = new Set<string>();
+
   /** The page's question while it changed the filters of its saved search, else null. */
   private readonly changedQuestion = signal<LibraryQuestion | null>(null);
 
@@ -143,6 +146,20 @@ export class SaveSearch {
     });
   }
 
+  /**
+   * The answer can come long after the click, when the owner is somewhere else or has picked other
+   * filters. Then the app stays where it is.
+   */
+  private isStillShown(searchId: string, filters: SavedFiltersInput): boolean {
+    const question = this.changedQuestion();
+
+    return (
+      this.isOnPageOf(searchId) &&
+      !!question &&
+      JSON.stringify(savedFiltersOf(question)) === JSON.stringify(filters)
+    );
+  }
+
   /** "Save without it": the saved search drops the deleted tag or collection, and nothing else. */
   saveWithoutLost(search: SavedSearch): void {
     const lost = new Set(search.lost_filters.map((one) => one.id));
@@ -163,26 +180,39 @@ export class SaveSearch {
     filters: SavedFiltersInput,
     { doing, notDone, saved }: { doing: string; notDone: string; saved?: () => void },
   ): void {
+    // A second click would send the same version again, which reads as "another device".
+    if (this.inFlight.has(search.id)) {
+      return;
+    }
+
     void this.saves.run<Change | ApiProblem>({
       doing,
       notDone,
-      send: (idempotencyKey) =>
-        this.api
-          .put('/api/v1/library/saved-searches/{search_id}', {
-            path: { search_id: search.id },
-            body: { name: search.name, version: search.version, filters },
-            idempotencyKey,
-          })
-          // Sending the same version again can't work, so this isn't the usual "Try again".
-          .pipe(
-            catchError((error) => {
-              const problem = ApiProblem.from(error);
+      send: (idempotencyKey) => {
+        this.inFlight.add(search.id);
 
-              return isStale(problem) ? of(problem) : throwError(() => error);
-            }),
-          ),
+        return (
+          this.api
+            .put('/api/v1/library/saved-searches/{search_id}', {
+              path: { search_id: search.id },
+              body: { name: search.name, version: search.version, filters },
+              idempotencyKey,
+            })
+            // Sending the same version again can't work, so this isn't the usual "Try again".
+            .pipe(
+              catchError((error) => {
+                const problem = ApiProblem.from(error);
+
+                return isStale(problem) ? of(problem) : throwError(() => error);
+              }),
+            )
+        );
+      },
       readStored: (result) => of(result as unknown as Change),
+      refused: () => this.inFlight.delete(search.id),
       done: (answer) => {
+        this.inFlight.delete(search.id);
+
         if (answer instanceof ApiProblem) {
           this.toasts.error('Changed on another device', {
             action: { label: 'Show newest', run: () => this.showNewest(search.id) },
@@ -190,7 +220,9 @@ export class SaveSearch {
           return;
         }
 
-        saved?.();
+        if (this.isStillShown(search.id, filters)) {
+          saved?.();
+        }
 
         if (answer) {
           this.changes.report(answer, { text: () => 'Search saved' });

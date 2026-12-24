@@ -24,12 +24,24 @@ export class SearchHeading {
 
   private readonly document = inject(DOCUMENT);
 
-  /** On a phone the "Nothing matches" block holds its own title, under its icon (board G76). */
+  /**
+   * On a phone the "Nothing matches" block holds its own title, under its icon (board G76). The
+   * pages with sections don't have that block.
+   */
+  private readonly hasOwnBlock = computed(
+    () => this.viewport.isPhone() && !this.answer.hasOwnSections(),
+  );
+
   protected readonly isShown = computed(() => {
-    const isOwnBlock = this.viewport.isPhone() && this.answer.total() === 0;
+    const isOwnBlock = this.hasOwnBlock() && this.answer.total() === 0;
 
     return !!this.answer.title() && !this.answer.hasFailed() && !isOwnBlock;
   });
+
+  /** Next to the title; the "Nothing matches" block of a phone has its own button. */
+  protected readonly hasClearSearch = computed(
+    () => this.answer.total() === 0 && !this.hasOwnBlock(),
+  );
 
   protected clearSearch(): void {
     // The title of the list only shows once the words are gone.
