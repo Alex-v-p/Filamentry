@@ -191,6 +191,15 @@ describe('setup page', () => {
     expect(inputs()[0].getAttribute('aria-invalid')).toBeNull();
   });
 
+  it('leaves the typed code alone: no spell check, correction or capitals', async () => {
+    const { inputs } = await openSetup();
+    const code = inputs()[0];
+
+    expect(code.getAttribute('spellcheck')).toBe('false');
+    expect(code.getAttribute('autocorrect')).toBe('off');
+    expect(code.getAttribute('autocapitalize')).toBe('off');
+  });
+
   it('sends nothing while a field has a mistake', async () => {
     const { http, fill, finish } = await openSetup();
 
