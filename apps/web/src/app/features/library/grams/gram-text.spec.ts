@@ -1,0 +1,69 @@
+import { GramRow, gramsWords, rowName, spoolWords } from './gram-text';
+
+function row(changes: Partial<GramRow> = {}): GramRow {
+  return {
+    model: {
+      id: 'model-1',
+      name: 'Sleeve',
+      is_demo: false,
+      favourite: false,
+      preview_state: 'no_file',
+      preview_file_id: null,
+      needed_parts: 1,
+      good_prints: 1,
+      has_file: true,
+    },
+    plate: null,
+    plates_total: 1,
+    more_matching_plates: 0,
+    material: 'PETG',
+    colour_name: 'Black',
+    grams: '12.5',
+    source: 'slicer',
+    estimate_state: 'current',
+    waste_missing: false,
+    reserve_g: '17',
+    on_spools: null,
+    ...changes,
+  };
+}
+
+const verdict: NonNullable<GramRow['on_spools']> = {
+  model_id: 'model-1',
+  state: 'cannot_judge',
+  plates_total: 1,
+  plates_fitting: null,
+  left_out_optional: [],
+  other_spool_has_enough: false,
+  colour_change_waste_missing: false,
+};
+
+describe('a row of "Filament needed"', () => {
+  it('never shows unknown grams as a number', () => {
+    expect(gramsWords(row({ grams: null }))).toBe('Unknown');
+  });
+
+  it('names the plate only when the model has several', () => {
+    const plate = { plate_id: 'p', name: 'Clip test', number: '01' };
+
+    expect(rowName(row({ plate }))).toBe('Sleeve');
+    expect(rowName(row({ plate, plates_total: 12 }))).toBe('Sleeve, plate 01');
+  });
+
+  it('says nothing about the spools for an estimate without a verdict', () => {
+    expect(spoolWords(row())).toEqual({ text: '17 g with spare.', isAmber: false, warning: null });
+  });
+
+  it('says which print holds the spool', () => {
+    const reason = {
+      code: 'spool_in_use' as const,
+      is_only_spool: false,
+      spool: { spool_id: 'b', label: 'Black A', code: 'B-04' },
+      print: { attempt_id: 'a', name: 'Two-tone label', end: 'running' as const },
+    };
+
+    expect(spoolWords(row({ on_spools: { ...verdict, reason } }))?.warning).toBe(
+      'Can’t say yet: Two-tone label is still printing from Black A B-04.',
+    );
+  });
+});

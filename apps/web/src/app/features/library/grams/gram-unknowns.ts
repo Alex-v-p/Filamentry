@@ -1,0 +1,51 @@
+/**
+ * The models that could match but aren't counted: "No estimate yet" and "Material unknown", with
+ * "How grams are counted" beside them.
+ */
+import { NgTemplateOutlet } from '@angular/common';
+import { Component, computed, inject, input } from '@angular/core';
+
+import { Viewport } from '../../../core/shell/viewport';
+import { Status } from '../../../shared/ui/feedback';
+import { andList } from '../filters/filter-words';
+import { LibraryAddress } from '../data/library-address';
+import { ModelRow } from '../list/model-row';
+import { GramRow, gramsWords } from './gram-text';
+import type { GramsAnswer } from './gram-results';
+import { countingRules } from './counting-rules';
+
+@Component({
+  selector: 'app-gram-unknowns',
+  imports: [ModelRow, NgTemplateOutlet, Status],
+  templateUrl: './gram-unknowns.html',
+  host: { class: 'block' },
+})
+export class GramUnknowns {
+  readonly answer = input.required<GramsAnswer>();
+
+  protected readonly viewport = inject(Viewport);
+
+  private readonly address = inject(LibraryAddress);
+
+  protected readonly limit = computed(() => `${this.address.filters().maxg} g`);
+
+  protected readonly rules = computed(() => countingRules(this.address.filters()));
+
+  protected readonly listedIds = computed(() => {
+    const { matches, no_estimate, material_unknown } = this.answer();
+
+    return [...matches, ...no_estimate, ...material_unknown].map((row) => row.model.id);
+  });
+
+  protected filament(row: GramRow): string {
+    return [row.colour_name, row.material].filter(Boolean).join(' ');
+  }
+
+  /** "12.50 g of black, but the file doesn't say it's PETG." */
+  protected unsaidMaterial(row: GramRow): string {
+    const colour = row.colour_name ? ` of ${row.colour_name.toLowerCase()}` : '';
+    const wanted = andList(this.address.filters().material).replace(/ and /, ' or ');
+
+    return `${gramsWords(row)}${colour}, but the file doesn’t say it’s ${wanted}.`;
+  }
+}

@@ -1,0 +1,85 @@
+/** One model of "Fits filament on hand" as a row: the reason, and its button when there is one. */
+import { Component, computed, inject, input, output } from '@angular/core';
+import { RouterLink } from '@angular/router';
+
+import { Button } from '../../../shared/ui/button/button';
+import { Status } from '../../../shared/ui/feedback';
+import { libraryLinks } from '../data/library-links';
+import { LibraryAddress } from '../data/library-address';
+import { ModelRow } from '../list/model-row';
+import type { FitRow } from './fit-results';
+import { fitLine, fitStatus, reasonSentence, shortfallSentence } from './fit-words';
+
+@Component({
+  selector: 'app-fit-row',
+  imports: [Button, ModelRow, RouterLink, Status],
+  host: { class: 'block' },
+  template: `
+    <app-model-row [model]="row().model" [listedIds]="listedIds()">
+      @if (sentence(); as text) {
+        <p class="s m">{{ text }}</p>
+      }
+
+      @if (status(); as state) {
+        <app-status [kind]="state.kind" [icon]="state.icon" [words]="state.words" />
+      }
+
+      <!--
+        The forms behind "Add file", "Add estimate", "Weigh", "Set slot" and "Add spool" aren't
+        built yet, so their buttons are left out.
+      -->
+      @switch (row().verdict.reason?.code) {
+        @case ('old_estimate') {
+          <a rowEnd class="btn sm relative" [routerLink]="modelLink()">Open model</a>
+        }
+
+        @case ('check_ran_out') {
+          <button
+            rowEnd
+            appButton
+            small
+            class="relative"
+            [busy]="isChecking()"
+            busyText="Checking"
+            (click)="checkAgain.emit()"
+          >
+            Check again
+          </button>
+        }
+      }
+    </app-model-row>
+  `,
+})
+export class FitRowView {
+  readonly row = input.required<FitRow>();
+
+  readonly listedIds = input<readonly string[]>([]);
+
+  readonly isChecking = input(false);
+
+  readonly checkAgain = output<void>();
+
+  private readonly address = inject(LibraryAddress);
+
+  protected readonly modelLink = computed(() => libraryLinks.model(this.row().model.id));
+
+  protected readonly sentence = computed(() => {
+    const { verdict } = this.row();
+
+    if (verdict.state === 'fits') {
+      return fitLine(verdict);
+    }
+
+    if (verdict.state === 'does_not_fit') {
+      return shortfallSentence(verdict, this.address.filters().loaded);
+    }
+
+    return verdict.reason ? reasonSentence(verdict.reason) : null;
+  });
+
+  protected readonly status = computed(() => {
+    const { verdict } = this.row();
+
+    return verdict.state === 'fits' ? fitStatus(verdict) : null;
+  });
+}
