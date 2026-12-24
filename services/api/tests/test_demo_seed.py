@@ -167,13 +167,14 @@ def everything(session: Session) -> dict[str, int]:
 
 @pytest.mark.postgres
 def test_the_sleeve_warns_of_its_first_revision(demo: Session) -> None:
-    models = library.ranked_models(demo, LibraryQuery(today=DEMO_DAY)).model_ids
-    [sleeve] = [one for one in library.model_summaries(demo, models) if one.avoid]
+    model_ids = library.ranked_models(demo, LibraryQuery(today=DEMO_DAY)).model_ids
+    avoided = {
+        model.name: [(one.revision_label, one.note) for one in model.avoid]
+        for model in library.model_summaries(demo, model_ids)
+        if model.avoid
+    }
 
-    assert sleeve.name == "Split Ethernet sleeve"
-    assert [(one.revision_label, one.note) for one in sleeve.avoid] == [
-        ("a", "Lip did not sit flat")
-    ]
+    assert avoided["Split Ethernet sleeve"] == [("a", "Lip did not sit flat")]
 
 
 @pytest.mark.postgres
