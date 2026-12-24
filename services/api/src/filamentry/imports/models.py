@@ -203,9 +203,6 @@ class WatchedFile(IdMixin, TimestampMixin, Base):
     is_displaced: Mapped[bool] = mapped_column(default=False)
     # A copy that was written over such a file, so it may be that of one of two swapped names.
     replaced_library_file: Mapped[bool] = mapped_column(default=False)
-    # The folders above it that were on a file system of their own, each with a "/" at the end, and
-    # which file system that was.
-    mount_points: Mapped[dict[str, str]] = mapped_column(JSONB(none_as_null=True), default=dict)
     # Checks that were completed without it.
     absent_scans: Mapped[int] = mapped_column(default=0)
     missing_since: Mapped[datetime | None]
@@ -230,4 +227,38 @@ class WatchedFolder(Base):
     last_scan_at: Mapped[datetime | None]
     last_successful_scan_at: Mapped[datetime | None]
     preview_accepted_at: Mapped[datetime | None]
+    # Since when it is out of reach or on another disk, whichever of the two it is now.
+    lost_since: Mapped[datetime | None]
+    lost_reason: Mapped[str | None]  # which of the two, and since when it is that one
+    reason_since: Mapped[datetime | None]
+    # What the alert about that says, see ``watched_alerts.py``. None: there is no alert.
+    alerted_reason: Mapped[str | None]
     skipped: Mapped[list[str]]  # links and unreadable entries of the last scan
+
+
+class WatchedSubfolder(IdMixin, Base):
+    """A folder inside the watched one that is, or was, on a disk of its own, such as a share.
+
+    See ``watched_subfolders.py``.
+    """
+
+    __tablename__ = "imports_watched_subfolders"
+
+    path: Mapped[str] = mapped_column(
+        unique=True
+    )  # inside the watched folder, with a "/" at the end
+    # The disk of the last good check, or the one the owner confirmed. None: the disk of the folder
+    # around it, so it is an ordinary folder.
+    disk: Mapped[str | None]
+    # What is there now and waits for the owner's answer; None is an ordinary folder here too.
+    other_disk: Mapped[str | None]
+    # Which question that is: a new one for every change, so an old page answers nothing.
+    question_id: Mapped[UUID | None]
+    state: Mapped[str]
+    lost_since: Mapped[datetime | None]
+    lost_reason: Mapped[str | None]  # which of the two, and since when it is that one
+    reason_since: Mapped[datetime | None]
+    alerted_reason: Mapped[str | None]
+    # The owner said "It really is empty" or "Yes, it's gone".
+    is_empty_confirmed: Mapped[bool] = mapped_column(default=False)
+    is_gone_confirmed: Mapped[bool] = mapped_column(default=False)

@@ -36,6 +36,7 @@ KINDS = {
     AlertKind.HOURS: "Finish outside your hours",
     AlertKind.FILAMENT: "Filament for the plan",
     AlertKind.ENDED: "Print ended",
+    AlertKind.FOLDERS: "Folder out of reach",
 }
 
 # --- Times --------------------------------------------------------------------------------------

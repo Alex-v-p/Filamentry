@@ -384,8 +384,26 @@ def folder_reached_again(folder: str) -> Words:
     return Words(sentence=t"Reached the folder {NamePart(folder)} again")
 
 
-def folder_confirmed(folder: str) -> Words:
+_COPIES_STAY = "Files that were copied stay."
+
+
+def folder_confirmed(folder: str, subfolder: str | None = None) -> Words:
+    """``subfolder``: a share inside the watched folder, by its place in it."""
+    name = NamePart(folder)
+    what = t"{NamePart(subfolder)} in {name}" if subfolder else t"{name}"
+
+    return Words(sentence=t"Confirmed the folder {what} on another disk", detail=_COPIES_STAY)
+
+
+def subfolder_gone(folder: str, subfolder: str) -> Words:
     return Words(
-        sentence=t"Confirmed the folder {NamePart(folder)} on another disk",
-        detail="Files that were copied stay.",
+        sentence=t"Confirmed that the folder {NamePart(subfolder)} in {NamePart(folder)} is gone",
+        detail=_COPIES_STAY,
+    )
+
+
+def subfolder_emptied(folder: str, subfolder: str) -> Words:
+    return Words(
+        sentence=t"Confirmed that the folder {NamePart(subfolder)} in {NamePart(folder)} is empty",
+        detail=_COPIES_STAY,
     )

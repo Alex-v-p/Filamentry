@@ -12,7 +12,14 @@ from filamentry.imports import plates, queries, service, watched
 from filamentry.imports.attaching import QuestionKind
 from filamentry.imports.contracts import ImportStatus, PlateRequirement
 from filamentry.imports.matching import project_candidates
-from filamentry.imports.models import Estimate, ImportRecord, Plate, WatchedFile, WatchedFolder
+from filamentry.imports.models import (
+    Estimate,
+    ImportRecord,
+    Plate,
+    WatchedFile,
+    WatchedFolder,
+    WatchedSubfolder,
+)
 from filamentry.imports.parsing.types import ParsedFile
 from filamentry.imports.schemas import (
     ChannelOut,
@@ -26,10 +33,12 @@ from filamentry.imports.schemas import (
     QuestionOut,
     TotalsOut,
     WatchedOut,
+    WatchedSubfolderOut,
 )
 from filamentry.imports.values import channel_from_json, total_of
 from filamentry.imports.watched_disk import FolderState
 from filamentry.imports.watched_states import FileState
+from filamentry.imports.watched_subfolders import LOST_STATES, SubfolderState
 
 
 def import_out(session: Session, record: ImportRecord) -> ImportOut:
@@ -164,6 +173,31 @@ def estimates_of(session: Session, plate_id: UUID) -> list[EstimateOut]:
     return results
 
 
+def _waiting_subfolders(
+    session: Session, folder: WatchedFolder | None
+) -> list[WatchedSubfolderOut]:
+    """Only the outer one of shares inside each other, by name."""
+    if folder is None or folder.state in (FolderState.UNAVAILABLE, FolderState.OTHER_DISK):
+        return []
+
+    waiting = select(WatchedSubfolder).where(WatchedSubfolder.state.in_(LOST_STATES))
+    shown: list[WatchedSubfolder] = []
+
+    for record in session.scalars(waiting.order_by(WatchedSubfolder.path)):
+        if not record.path.startswith(tuple(one.path for one in shown)):
+            shown.append(record)
+
+    return [
+        WatchedSubfolderOut(
+            path=record.path.rstrip("/"),
+            state=SubfolderState(record.state),
+            state_since=record.reason_since,
+            question_id=record.question_id,
+        )
+        for record in shown
+    ]
+
+
 def watched_status(session: Session) -> WatchedOut:
     folder = session.get(WatchedFolder, 1)
     proposed = session.scalar(
@@ -190,6 +224,7 @@ def watched_status(session: Session) -> WatchedOut:
         state=FolderState(folder.state) if folder else FolderState.NOT_SCANNED,
         state_since=folder.state_since if folder else None,
         disk_question_id=folder.disk_question_id if folder else None,
+        subfolders=_waiting_subfolders(session, folder),
         last_scan_at=folder.last_scan_at if folder else None,
         last_successful_scan_at=folder.last_successful_scan_at if folder else None,
         preview_accepted_at=folder.preview_accepted_at if folder else None,

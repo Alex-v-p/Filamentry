@@ -16,7 +16,7 @@ from filamentry.activity.contracts import APP, ActivityOutcome, LinkedItem
 from filamentry.activity.sentences import change
 from filamentry.imports import history, history_text, undo_values
 from filamentry.imports.contracts import ImportStatus
-from filamentry.imports.folder_reading import content_hash
+from filamentry.imports.folder_reading import Listing, content_hash
 from filamentry.imports.models import ImportRecord, WatchedFile
 from filamentry.imports.watched_states import CURRENT_CONTENT, FileState, file_name_of
 from filamentry.library import service as library
@@ -25,6 +25,7 @@ from filamentry.library import service as library
 def follow(
     session: Session,
     root: Path,
+    listing: Listing,
     new: WatchedFile,
     *,
     only_displaced: bool = False,
@@ -57,7 +58,7 @@ def follow(
     for row in (old, new, *unread):
         session.refresh(row)
 
-    if _has_unread_copy(root, new, old, unread):
+    if _has_unread_copy(root, listing, new, old, unread):
         return False
 
     old_path = old.path
@@ -177,7 +178,11 @@ def _unread_files(session: Session, new: WatchedFile) -> Sequence[WatchedFile]:
 
 
 def _has_unread_copy(
-    root: Path, new: WatchedFile, old: WatchedFile, unread: Sequence[WatchedFile]
+    root: Path,
+    listing: Listing,
+    new: WatchedFile,
+    old: WatchedFile,
+    unread: Sequence[WatchedFile],
 ) -> bool:
     """Whether one of those files has the same bytes."""
     found = False
@@ -185,6 +190,11 @@ def _has_unread_copy(
     for file in unread:
         # An answer that we waited for can have given it its place in the library.
         if file.state in CURRENT_CONTENT:
+            continue
+
+        # Nothing in such a share is read, so it may be a copy.
+        if listing.is_blocked(file.path):
+            found = True
             continue
 
         try:
