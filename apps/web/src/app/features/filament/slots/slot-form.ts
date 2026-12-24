@@ -1,0 +1,138 @@
+/** The values of the slot drawer and what is sent of them. */
+import { applyWhen, validate } from '@angular/forms/signals';
+import { Observable, of } from 'rxjs';
+
+import { LocalDay, LocalTime, createEditForm, existingTimeRule } from '../../../shared/ui/forms';
+import type { SlotAddress } from '../data/filament-types';
+import { SinceWhen, earlierInstant, earlierProblem } from './slot-since';
+import type { SlotChangeRequest, SlotChanged, SlotContent } from './slot-types';
+
+export interface SlotValues {
+  content: SlotContent | null;
+
+  spoolId: string | null;
+
+  /** For the message after saving. */
+  spoolName: string;
+
+  /** For a spool that is in another slot: move it here, or pick another one. */
+  move: 'move' | 'other' | null;
+
+  when: SinceWhen;
+
+  day: LocalDay | null;
+
+  time: LocalTime | null;
+
+  printerId: string | null;
+}
+
+export const NEW_SLOT_VALUES: SlotValues = {
+  content: null,
+  spoolId: null,
+  spoolName: '',
+  move: null,
+  when: 'now',
+  day: null,
+  time: null,
+  printerId: null,
+};
+
+/** Null while there is nothing that can be asked or sent. */
+export function slotRequest(values: SlotValues, slot: SlotAddress): SlotChangeRequest | null {
+  const { content, spoolId, printerId, when } = values;
+  const since = when === 'earlier' ? earlierInstant(values.day, values.time) : null;
+
+  if (!content || !printerId || (content === 'spool' && !spoolId)) {
+    return null;
+  }
+
+  if (when === 'earlier' && since === null) {
+    return null;
+  }
+
+  return {
+    printer_id: printerId,
+    slot_kind: slot === 'holder' ? 'external' : 'feeder',
+    channel: slot === 'holder' ? null : slot,
+    content,
+    spool_id: content === 'spool' ? spoolId : null,
+    since,
+    since_unknown: when === 'unknown',
+    move: values.move === 'move',
+  };
+}
+
+export interface SlotFormOptions {
+  slot: SlotAddress;
+
+  /** The server's present; null before the slots are read. */
+  now: () => string | null;
+
+  /** The latest change of this slot or of the one the spool comes from. */
+  lastChange: () => string | null;
+
+  send: (request: SlotChangeRequest, key: string) => Observable<SlotChanged>;
+
+  reopen: () => void;
+
+  saved: (changed: SlotChanged) => void;
+}
+
+/** Call in an injection context. */
+export function createSlotForm(options: SlotFormOptions) {
+  // These follow from another field, or are not the owner's change.
+  const same = () => true;
+
+  return createEditForm<SlotValues, SlotChanged>({
+    id: `filament-slot-${options.slot}`,
+    record: { values: NEW_SLOT_VALUES, version: null },
+    fields: {
+      content: { label: 'New spool', noun: 'the spool' },
+      spoolId: { label: 'New spool', noun: 'the spool' },
+      spoolName: { label: 'Name', noun: 'the name', same },
+      move: { label: 'What do you want to do?', noun: 'the answer' },
+      when: { label: 'Since when?', noun: 'the time' },
+      day: { label: 'Day', noun: 'the day' },
+      time: { label: 'Time', noun: 'the time' },
+      printerId: { label: 'Printer', noun: 'the printer', same },
+    },
+    rules: (path) => {
+      validate(path.content, ({ value, valueOf }) => {
+        const isChosen = value() === 'spool' ? valueOf(path.spoolId) !== null : value() !== null;
+
+        return isChosen ? null : { kind: 'choose', message: 'Choose a spool.' };
+      });
+      applyWhen(
+        path,
+        ({ value }) => value().when === 'earlier',
+        (earlier) => {
+          // The designs have no words for an empty day, so saving only puts the focus there.
+          validate(earlier.day, ({ value }) => (value() === null ? { kind: 'no-day' } : null));
+          existingTimeRule(earlier.day, earlier.time);
+        },
+      );
+      validate(path.time, ({ value, valueOf }) => {
+        const now = options.now();
+
+        if (valueOf(path.when) !== 'earlier' || now === null) {
+          return null;
+        }
+
+        const problem = earlierProblem(valueOf(path.day), value(), now, options.lastChange());
+
+        return problem ? { kind: 'since', message: problem } : null;
+      });
+    },
+    send: ({ values, idempotencyKey }) =>
+      options.send(slotRequest(values, options.slot)!, idempotencyKey),
+    readStored: (result) => of(result as unknown as SlotChanged),
+    whenClosed: {
+      name: () => 'the slot',
+      about: options.slot === 'holder' ? 'Spool holder' : `Slot ${options.slot}`,
+      reopen: options.reopen,
+      saved: options.saved,
+    },
+    onSaved: options.saved,
+  });
+}

@@ -1,0 +1,179 @@
+<app-surface-frame [heading]="heading()" [unsaved]="unsaved()">
+  @if (!slots()) {
+    <p class="s m" role="status">Loading</p>
+  } @else {
+    <form class="col g16" [appEditForm]="form" [saveUnavailable]="saveUnavailable()">
+      @if (current(); as current) {
+        <div>
+          <p class="s m">
+            {{
+              current.since ? 'In ' + slotWords + ' since ' + current.since : 'Now in ' + slotWords
+            }}
+          </p>
+
+          <p>
+            <span class="b">{{ current.spool.label }}</span>
+            <span class="s m"> {{ current.spool.code }}</span>
+          </p>
+
+          <p class="s m">{{ current.detail }}</p>
+        </div>
+      }
+
+      <div class="col g4">
+        <app-spool-picker
+          #picker
+          [offersSlotContents]="true"
+          [spoolId]="values().spoolId"
+          [offers]="offers()"
+          [locked]="locked()"
+          (picked)="picked($event)"
+          (addRequested)="addSpool($event)"
+        />
+
+        @if (values().content === 'empty') {
+          <p class="s m">Slot is empty</p>
+        }
+
+        @if (values().content === 'unknown') {
+          <p class="s m">I don’t know what’s in it</p>
+        }
+
+        @if (spoolProblem()) {
+          <p class="err-t" role="alert">
+            <app-icon name="warn" [size]="16" />
+            <span>{{ spoolProblem() }}</span>
+          </p>
+        }
+      </div>
+
+      @if (taken(); as taken) {
+        <div class="col g8">
+          <div class="note warn" role="status">
+            <app-icon name="warn" />
+
+            <div class="grow">
+              <p class="b">{{ taken.title }}</p>
+              <p class="s">{{ taken.text }}</p>
+            </div>
+          </div>
+
+          <fieldset class="col g4">
+            <legend class="lab">What do you want to do?</legend>
+
+            <label class="radio">
+              <input
+                type="radio"
+                name="slot-move"
+                [checked]="false"
+                [disabled]="locked()"
+                (change)="chooseMove('other', picker)"
+              />
+              <span>{{ taken.pickOther }}</span>
+            </label>
+
+            <label class="radio">
+              <input
+                type="radio"
+                name="slot-move"
+                [checked]="values().move === 'move'"
+                [disabled]="locked()"
+                (change)="chooseMove('move', picker)"
+              />
+
+              <span>
+                {{ taken.move }}
+                <span class="s m block">{{ taken.emptied }}</span>
+              </span>
+            </label>
+          </fieldset>
+        </div>
+      }
+
+      <fieldset class="col g4">
+        <legend class="lab">Since when?</legend>
+
+        <label class="radio">
+          <input
+            type="radio"
+            name="slot-when"
+            [checked]="values().when === 'now'"
+            [disabled]="locked()"
+            (change)="chooseWhen('now')"
+          />
+          <span>Just now</span>
+        </label>
+
+        <label class="radio">
+          <input
+            type="radio"
+            name="slot-when"
+            [checked]="values().when === 'earlier'"
+            [disabled]="locked()"
+            (change)="chooseWhen('earlier')"
+          />
+          <span>Earlier</span>
+        </label>
+
+        @if (values().when === 'earlier') {
+          <div class="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
+            <app-date-field label="Day" short [formField]="form.fields.day" [latest]="today()" />
+
+            <app-time-field label="Time" [formField]="form.fields.time" />
+          </div>
+        }
+
+        <label class="radio">
+          <input
+            type="radio"
+            name="slot-when"
+            [checked]="values().when === 'unknown'"
+            [disabled]="locked()"
+            (change)="chooseWhen('unknown')"
+          />
+
+          <span>
+            I don’t know
+            <span class="s m block">The print then asks how much came from each spool</span>
+          </span>
+        </label>
+      </fieldset>
+
+      @for (note of notes(); track note.text) {
+        <div class="note" role="status">
+          <app-icon name="info" />
+
+          <div class="grow">
+            @if (note.heading) {
+              <p class="b">{{ note.heading }}</p>
+            }
+
+            <p class="s">{{ note.text }}</p>
+          </div>
+        </div>
+      }
+
+      <app-save-problem [form]="form" what="The slot" />
+
+      @if (saveUnavailable()) {
+        <p class="s m" id="slot-save-reason">Choose what to do first</p>
+      }
+    </form>
+  }
+
+  <button appButton surfaceOther (click)="surface.requestClose()">
+    {{ form.noAnswer() ? 'Close' : 'Cancel' }}
+  </button>
+
+  <button
+    appButton
+    surfaceMain
+    kind="primary"
+    [saving]="form.saving()"
+    [unavailable]="saveUnavailable()"
+    [reasonId]="saveUnavailable() ? 'slot-save-reason' : null"
+    (click)="save()"
+  >
+    Save change
+  </button>
+</app-surface-frame>
