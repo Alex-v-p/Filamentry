@@ -44,6 +44,13 @@ def follow(
     if old is None or (only_displaced and not old.is_displaced):
         return False
 
+    # This place holds another version of its own library file. Only a file of the same model takes
+    # it over: the version that was here stays in the library and isn't missing.
+    is_other_model = old.model_file_id is None or old.model_id != new.model_id
+
+    if new.model_file_id is not None and is_other_model:
+        return False
+
     if _replaced_a_lost_import(session, new):
         return False
 
@@ -271,21 +278,26 @@ def take_over(session: Session, old: WatchedFile, new: WatchedFile) -> None:
     lock_waiting_imports(session, old.path, new.path, displaced_ids=[old.id])
     release_path(session, new.path)
 
-    if old.is_displaced:
-        # The imports at its path are about what is there now, so it has its own.
-        for record in lock_waiting_imports(session, displaced_ids=[old.id]):
-            record.displaced_file_id = None
+    # The imports at the path of a displaced file are about what is there now, so it has its own.
+    waiting = (
+        lock_waiting_imports(session, displaced_ids=[old.id])
+        if old.is_displaced
+        else lock_waiting_imports(session, old.path)
+    )
 
-            # With its earlier bytes, the newer save that waits isn't in the folder any more.
-            if new.sha256 == old.sha256:
-                record.watched_path = new.path
-    else:
-        for record in lock_waiting_imports(session, old.path):
-            record.watched_path = new.path
+    for record in waiting:
+        record.displaced_file_id = None
+        # With its earlier bytes, the newer save that waits isn't in the folder any more.
+        record.watched_path = new.path if new.sha256 == old.sha256 else None
 
     # An answer that was just being saved may have given it its place in the library.
     session.refresh(old)
     _move_placed_imports(session, old, new.path)
+
+    if new.missing_since is not None and new.model_file_id is not None:
+        # Nothing looks for the version that was here any more. The library keeps it.
+        library.mark_file_missing(session, new.model_file_id, False, record_event=False)
+        new.missing_since = None
 
     new.model_id = old.model_id
     new.model_file_id = old.model_file_id

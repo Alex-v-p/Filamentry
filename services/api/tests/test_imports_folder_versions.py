@@ -1,13 +1,16 @@
 """A watched file that goes back to an earlier version, and one that gets another part's bytes."""
 
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.imports.models import ImportRecord
 from filamentry.imports.watched_states import FileState
+from filamentry.library import service as library
 from tests.test_imports_folder_bytes import (
     files_in_place,
     library_files,
@@ -160,47 +163,63 @@ def test_a_file_that_was_written_over_and_then_gets_an_earlier_version_is_found_
     assert not any(library_notes.missing.values())
 
 
-@pytest.mark.parametrize("is_seen_halfway", [False, True])
-def test_two_versions_of_one_part_that_swap_names_are_both_followed(
-    two_versions: Folder,
-    session_factory: Factory,
-    client: TestClient,
-    library_notes: LibraryNotes,
-    is_seen_halfway: bool,
-) -> None:
-    two_versions.write("old.stl", b"content of old", shape="old")
-    two_versions.settle()
-    # ``a.stl`` gets one more version, and ``first.stl`` is a library file with the one before it.
+def part_of(session_factory: Factory, path: str) -> UUID:
+    """The part that the library file at this place is a version of."""
+    row = files_in_place(session_factory)[path]
+
+    with session_factory() as session:
+        revision_id = session.scalars(
+            select(ImportRecord.revision_id).where(ImportRecord.model_file_id == row.model_file_id)
+        ).one()
+        assert revision_id is not None
+
+        return library.revision_refs(session, [revision_id])[revision_id].part_id
+
+
+@pytest.fixture
+def two_versions_in_place(
+    two_versions: Folder, client: TestClient, session_factory: Factory
+) -> Folder:
+    """``a.stl`` and ``first.stl`` are both library files of one part."""
     model_id = files_in_place(session_factory)["a.stl"].model_id
-    two_versions.write("first.stl", b"a, third", shape="a-3")
-    two_versions.settle()
-    record = newest_record(session_factory)
+    record = save_version(two_versions, "first.stl", b"a, third", "a-2")
     answer = client.post(
         f"/api/v1/imports/records/{record.id}/belongs-to",
         json={"version": record.version, "model_id": str(model_id)},
     )
     assert answer.status_code == 200, answer.text
     two_versions.settle()
-    newest = newest_record(session_factory)
+    assert newest_record(session_factory).question is None
+    assert part_of(session_factory, "a.stl") == part_of(session_factory, "first.stl")
 
-    if newest.question is not None:
-        answer_new_revision(client, newest)
+    return two_versions
 
-    two_versions.settle()
+
+@pytest.mark.parametrize("seen_halfway_at", [None, "a.stl", "first.stl"])
+def test_two_versions_of_one_part_that_swap_names_are_both_followed(
+    two_versions_in_place: Folder,
+    session_factory: Factory,
+    client: TestClient,
+    library_notes: LibraryNotes,
+    seen_halfway_at: str | None,
+) -> None:
+    folder = two_versions_in_place
     before = library_files(session_factory)
     rows_before = library_rows(session_factory)
-    first, second = two_versions.root / "a.stl", two_versions.root / "first.stl"
-    assert None not in (before["a.stl"], before["first.stl"])
+    places = {folder.root / "a.stl", folder.root / "first.stl"}
 
-    if is_seen_halfway:
-        content_of_first = first.read_bytes()
-        first.write_bytes(second.read_bytes())
-        two_versions.settle()
-        second.write_bytes(content_of_first)
+    if seen_halfway_at is None:
+        swap(*places)
     else:
-        swap(first, second)
+        written_first = folder.root / seen_halfway_at
+        [written_last] = places - {written_first}
+        content_of_first = written_first.read_bytes()
+        written_first.write_bytes(written_last.read_bytes())
+        folder.settle()
+        assert library_files(session_factory) == before
+        written_last.write_bytes(content_of_first)
 
-    scan_often(two_versions)
+    scan_often(folder)
 
     assert library_files(session_factory) == {
         **before,

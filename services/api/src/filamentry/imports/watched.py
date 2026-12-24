@@ -20,7 +20,13 @@ from filamentry.core.database import unit_of_work
 from filamentry.core.errors import DomainError
 from filamentry.core.jobs import JobCancelled, JobReleased
 from filamentry.core.settings import get_settings
-from filamentry.imports import history, history_text, watched_acceptance, watched_known
+from filamentry.imports import (
+    history,
+    history_text,
+    watched_acceptance,
+    watched_known,
+    watched_versions,
+)
 from filamentry.imports.folder_reading import Listing, identity_of, read_root
 from filamentry.imports.models import WatchedFile, WatchedFolder
 from filamentry.imports.watched_alerts import LostReason, keep_alert
@@ -127,6 +133,10 @@ def _scan(
 
     # After every file was read, so that the order of the files doesn't matter.
     if is_same_disk and listing.is_complete:
+        with unit_of_work(factory) as session:
+            lock_folder(session)
+            summary.renamed += watched_versions.follow_swapped_versions(session, root, listing)
+
         for path in watched_known.copies_to_follow(factory, summary.copied_to):
             if listing.is_blocked(path):
                 continue
