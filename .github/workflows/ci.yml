@@ -50,14 +50,36 @@ jobs:
           docker run --name openapi "$IMAGE" python scripts/generate_openapi.py
           docker cp openapi:/app/services/api/openapi/api-v1.json "$RUNNER_TEMP/api-v1.json"
           diff -u services/api/openapi/api-v1.json "$RUNNER_TEMP/api-v1.json"
+
+  # The suite is too long for one job, so its files are split over four that run side by side.
+  api-tests:
+    name: API tests (part ${{ matrix.part }} of 4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    env:
+      IMAGE: filamentry-api-check
+      COMPOSE: docker compose -p filamentry-ci-api --env-file .env.example
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Build the development image
+        run: docker build --target development -t "$IMAGE" -f services/api/Dockerfile .
       - name: Tests, with a disposable PostgreSQL
         run: |
+          # Assigned first, so a failing split stops the step. The number of parts is the matrix's.
+          files="$(node scripts/api-test-part.mjs ${{ matrix.part }} ${{ strategy.job-total }})"
           # Only the database values: the file is meant for Compose, not for a shell.
           eval "$(grep -E '^POSTGRES_[A-Z]+=[A-Za-z0-9_-]+$' .env.example)"
           $COMPOSE up -d --wait postgres
           docker run --rm --network filamentry-ci-api_default \
             --env "FILAMENTRY_TEST_DATABASE_URL=postgresql+psycopg://$POSTGRES_USER:$POSTGRES_PASSWORD@postgres:5432/$POSTGRES_DB" \
-            "$IMAGE" pytest -q
+            "$IMAGE" pytest -q $files
       - name: Remove the test database
         if: always()
         run: $COMPOSE down --volumes
