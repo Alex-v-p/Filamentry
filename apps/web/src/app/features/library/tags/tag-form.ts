@@ -13,7 +13,7 @@ import { BulkActions, BulkAnswer, BulkChange } from '../select/bulk-actions';
 import { SelectableModel, SelectedModels } from '../select/selected-models';
 import { tagChangeSentence, tagsOn, tagsToAdd } from './tag-changes';
 import { TagInput } from './tag-input';
-import { LONGEST_TAG, isTooLong, sameTag } from './tag-suggestions';
+import { TAG_TOO_LONG, isTooLong, sameTag } from './tag-suggestions';
 import { hashOf } from './text-hash';
 
 export interface TagFormData {
@@ -161,7 +161,7 @@ export class TagForm {
         isTooLong(value())
           ? {
               kind: 'long',
-              message: `A tag has at most ${LONGEST_TAG} characters. Put longer text in the notes.`,
+              message: TAG_TOO_LONG,
             }
           : undefined,
       );

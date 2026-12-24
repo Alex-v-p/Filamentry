@@ -30,6 +30,9 @@ export interface NameFormOptions {
   /** Null for a new one. */
   version: number | null;
 
+  /** A shorter limit than that of most names, with its own words. */
+  limit?: { length: number; message: string };
+
   /** "The collection", for "The collection isn’t saved". */
   what: string;
 
@@ -54,15 +57,18 @@ export function createNameForm(options: NameFormOptions) {
   const existing = signal<Existing | null>(null);
   let sentName = options.initial;
 
+  const limit = options.limit ?? {
+    length: LONGEST_NAME,
+    message: `A name has at most ${LONGEST_NAME} characters.`,
+  };
+
   const form = createEditForm<NameValues, Change>({
     id: options.id,
     record: { values: { name: options.initial }, version: options.version },
     fields: { name: { label: 'Name', noun: 'the name' } },
     rules: (path) => {
       required(path.name, { message: 'Enter a name.' });
-      maxLength(path.name, LONGEST_NAME, {
-        message: `A name has at most ${LONGEST_NAME} characters.`,
-      });
+      maxLength(path.name, limit.length, { message: limit.message });
     },
     send: (request) => {
       sentName = request.values.name;

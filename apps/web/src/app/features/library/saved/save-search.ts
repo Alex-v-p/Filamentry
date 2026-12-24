@@ -1,11 +1,15 @@
 /** "Save this search" and the menu of a saved search: board G52. */
 import { Injectable, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { catchError, map, of } from 'rxjs';
+import { catchError, map, of, throwError } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
+import { ApiProblem } from '../../../core/api/problem';
+import { SaveActions } from '../../../core/saves/save-actions';
+import { isStale } from '../../../core/saves/save-rules';
 import { Connection } from '../../../core/shell/connection';
 import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
+import { Toasts } from '../../../shared/ui/toast';
 import { libraryLinks } from '../data/library-links';
 import type { LibraryQuestion } from '../data/library-query';
 import { LibraryStore } from '../data/library-store';
@@ -29,6 +33,10 @@ export class SaveSearch {
   private readonly router = inject(Router);
 
   private readonly connection = inject(Connection);
+
+  private readonly saves = inject(SaveActions);
+
+  private readonly toasts = inject(Toasts);
 
   /** The page's question while it changed the filters of its saved search, else null. */
   private readonly changedQuestion = signal<LibraryQuestion | null>(null);
@@ -95,8 +103,7 @@ export class SaveSearch {
       return;
     }
 
-    const isOnItsPage = this.router.url.split('?')[0] === libraryLinks.savedSearch(searchId);
-    const changed = isOnItsPage ? this.changedQuestion() : null;
+    const changed = this.isOnPageOf(searchId) ? this.changedQuestion() : null;
     const offline = this.connection.isOffline() ? 'Needs a connection' : undefined;
     const entries: MenuEntry[] = [
       {
@@ -128,30 +135,83 @@ export class SaveSearch {
 
   /** "Save changes": the saved search takes the filters of the page. */
   saveChanges(search: SavedSearch, question: LibraryQuestion): void {
-    this.changes.run({
+    this.storeFilters(search, savedFiltersOf(question), {
       doing: `saving your changes to ${search.name}`,
       notDone: 'Your changes aren’t saved.',
+      // The saved search now is what the page shows, so the address needs no filters.
+      saved: () => void this.router.navigateByUrl(libraryLinks.savedSearch(search.id)),
+    });
+  }
+
+  /** "Save without it": the saved search drops the deleted tag or collection, and nothing else. */
+  saveWithoutLost(search: SavedSearch): void {
+    const lost = new Set(search.lost_filters.map((one) => one.id));
+    const filters = {
+      ...search.filters,
+      tag_ids: search.filters.tag_ids.filter((id) => !lost.has(id)),
+      collection_ids: search.filters.collection_ids.filter((id) => !lost.has(id)),
+    } as SavedFiltersInput;
+
+    this.storeFilters(search, filters, {
+      doing: `saving the search ${search.name}`,
+      notDone: 'The search isn’t saved.',
+    });
+  }
+
+  private storeFilters(
+    search: SavedSearch,
+    filters: SavedFiltersInput,
+    { doing, notDone, saved }: { doing: string; notDone: string; saved?: () => void },
+  ): void {
+    void this.saves.run<Change | ApiProblem>({
+      doing,
+      notDone,
       send: (idempotencyKey) =>
         this.api
           .put('/api/v1/library/saved-searches/{search_id}', {
             path: { search_id: search.id },
-            body: {
-              name: search.name,
-              version: search.version,
-              filters: savedFiltersOf(question),
-            },
+            body: { name: search.name, version: search.version, filters },
             idempotencyKey,
           })
-          // The saved search now is what the page shows, so the address needs no filters.
+          // Sending the same version again can't work, so this isn't the usual "Try again".
           .pipe(
-            map((change) => {
-              void this.router.navigateByUrl(libraryLinks.savedSearch(search.id));
+            catchError((error) => {
+              const problem = ApiProblem.from(error);
 
-              return change;
+              return isStale(problem) ? of(problem) : throwError(() => error);
             }),
           ),
-      text: () => 'Search saved',
+      readStored: (result) => of(result as unknown as Change),
+      done: (answer) => {
+        if (answer instanceof ApiProblem) {
+          this.toasts.error('Changed on another device', {
+            action: { label: 'Show newest', run: () => this.showNewest(search.id) },
+          });
+          return;
+        }
+
+        saved?.();
+
+        if (answer) {
+          this.changes.report(answer, { text: () => 'Search saved' });
+        } else {
+          this.changes.changed();
+        }
+      },
     });
+  }
+
+  /** The saved search as it is now; on its page the changes that weren't saved are dropped. */
+  private showNewest(searchId: string): void {
+    this.store.refreshContents();
+
+    if (this.isOnPageOf(searchId)) {
+      void this.router.navigateByUrl(libraryLinks.savedSearch(searchId));
+    }
+  }
+
+  private isOnPageOf(searchId: string): boolean {
+    return this.router.url.split('?')[0] === libraryLinks.savedSearch(searchId);
   }
 
   private rename(search: SavedSearch, origin?: HTMLElement): void {
@@ -230,7 +290,7 @@ export class SaveSearch {
           })
           .pipe(
             map((change) => {
-              if (this.router.url.split('?')[0] === libraryLinks.savedSearch(search.id)) {
+              if (this.isOnPageOf(search.id)) {
                 void this.router.navigateByUrl(libraryLinks.allModels);
               }
 

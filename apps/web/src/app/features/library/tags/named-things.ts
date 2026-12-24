@@ -12,6 +12,7 @@ import { modelsText } from '../select/bulk-words';
 import { LibraryChanges } from './library-changes';
 import { openMergeDialog } from './merge-dialog';
 import { openNameDialog } from './name-dialog';
+import { LONGEST_TAG, TAG_TOO_LONG } from './tag-suggestions';
 import type { Existing } from './name-form';
 
 export type NamedKind = 'tag' | 'collection';
@@ -72,6 +73,7 @@ export class NamedThings {
         what: words.what,
         button: 'Rename',
         busyText: 'Saving',
+        limit: kind === 'tag' ? { length: LONGEST_TAG, message: TAG_TOO_LONG } : undefined,
         hint: () => (kind === 'tag' ? `Changes it on ${modelsText(thing.models)}.` : ''),
         unsaved: () => 'The new name isn’t saved.',
         send: (name, idempotencyKey, version) =>

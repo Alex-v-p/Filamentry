@@ -1,45 +1,19 @@
-<p class="sr" role="status">{{ isSearching() ? '' : title() }}</p>
-
-@if (hasFailed()) {
+@if (answer.hasFailed()) {
   <app-problem-block icon="warn" heading="The search didn’t load" text="It tries again by itself.">
     <button type="button" class="btn pri" (click)="store.list.reload()">
       <app-icon name="reset" />
       Try again
     </button>
   </app-problem-block>
-} @else if (isSearching()) {
-  <h2 class="t2 mb-4">Searching for “{{ text() }}”</h2>
-} @else if (total() === 0) {
-  <app-nothing-found [words]="text()" [exact]="exactShown()" />
+} @else if (answer.isSearching()) {
+  <h2 class="t2 mb-4">Searching for “{{ answer.text() }}”</h2>
+} @else if (answer.total() === 0) {
+  <app-nothing-found [words]="answer.text()" [exact]="answer.exactShown()" />
 } @else {
-  <div class="row sp wrap g8 mb-2 top">
-    <div class="col min-w-0">
-      @if (viewport.isPhone()) {
-        <h2 class="t2" data-page-title>{{ title() }}</h2>
-      } @else {
-        <h1 class="t1 [overflow-wrap:anywhere]" data-page-title>{{ title() }}</h1>
-      }
-
-      @if (matched(); as line) {
-        <p class="m">{{ line }}</p>
-      }
-    </div>
-  </div>
-
-  @if (correction(); as line) {
-    <div class="col g8 mb-4 items-start">
-      <p class="m">{{ line }}</p>
-
-      <button type="button" class="btn sm" (click)="searchExactly()">
-        Search for “{{ text() }}” anyway
-      </button>
-    </div>
-  }
-
   @if (showsList()) {
-    <app-model-table [models]="models()" />
+    <app-model-table [models]="answer.models()" />
   } @else {
-    @if (clearMatch(); as model) {
+    @if (answer.clearMatch(); as model) {
       <app-large-match class="mb-11" [model]="model" />
 
       @if (tiles().length > 0) {
@@ -61,12 +35,12 @@
     </div>
   }
 
-  @if (!clearMatch() && !exactShown() && total(); as count) {
+  @if (!answer.clearMatch() && !answer.exactShown() && answer.total(); as count) {
     <app-show-more
       class="mt-9"
       noun="models"
       endText="That’s everything."
-      [shown]="models().length"
+      [shown]="answer.models().length"
       [total]="count"
       [busy]="store.list.busy()"
       [failed]="store.moreFailed()"

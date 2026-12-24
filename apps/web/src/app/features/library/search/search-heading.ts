@@ -1,0 +1,38 @@
+/**
+ * The title block of every search page, above the chips: what was found, the fields that matched
+ * and the corrected word (boards A3, A5, G22, G23 and G75).
+ */
+import { DOCUMENT } from '@angular/common';
+import { Component, computed, inject } from '@angular/core';
+
+import { focusPageTitle } from '../../../core/shell/page-title-focus';
+import { ShellSearch } from '../../../core/shell/shell-search';
+import { Viewport } from '../../../core/shell/viewport';
+import { SearchAnswer } from './search-answer';
+
+@Component({
+  selector: 'app-search-heading',
+  templateUrl: './search-heading.html',
+  host: { class: 'block' },
+})
+export class SearchHeading {
+  protected readonly answer = inject(SearchAnswer);
+
+  protected readonly viewport = inject(Viewport);
+
+  private readonly search = inject(ShellSearch);
+
+  private readonly document = inject(DOCUMENT);
+
+  /** On a phone the "Nothing matches" block holds its own title, under its icon (board G76). */
+  protected readonly isShown = computed(() => {
+    const isOwnBlock = this.viewport.isPhone() && this.answer.total() === 0;
+
+    return !!this.answer.title() && !this.answer.hasFailed() && !isOwnBlock;
+  });
+
+  protected clearSearch(): void {
+    // The title of the list only shows once the words are gone.
+    void this.search.showAllModels().then(() => setTimeout(() => focusPageTitle(this.document)));
+  }
+}

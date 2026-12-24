@@ -37,6 +37,10 @@
         </div>
       }
 
+      @if (words()) {
+        <app-search-heading />
+      }
+
       @if (store.isOffline() && store.totalKept() > 0 && !store.needsConnection()) {
         <p class="s m mb-3" role="status">
           Only the models on this device, {{ store.total() }} of {{ countOfList() }}
@@ -44,6 +48,8 @@
       }
 
       <app-filter-bar />
+
+      <app-lost-filters />
 
       @if (showsStrip()) {
         <app-phone-printer-bar class="mb-4" />
@@ -135,7 +141,7 @@
 
 <ng-template #models>
   @if (words()) {
-    <app-search-results [text]="words()" />
+    <app-search-results />
   } @else if (store.total() === 0 && address.isNarrowed()) {
     <app-filter-no-match />
   } @else {

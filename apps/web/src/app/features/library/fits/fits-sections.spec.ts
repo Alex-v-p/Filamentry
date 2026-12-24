@@ -309,6 +309,7 @@ describe('Fits filament on hand', () => {
       id: 's1',
       name: 'What fits',
       filters: savedFilters({ fits_on_hand: 'free' }),
+      lost_filters: [],
       models: 1,
       version: 1,
     };

@@ -14,6 +14,8 @@ const MOST_SUGGESTIONS = 6;
 
 export const LONGEST_TAG = 40;
 
+export const TAG_TOO_LONG = `A tag has at most ${LONGEST_TAG} characters. Put longer text in the notes.`;
+
 export function isTooLong(word: string): boolean {
   return word.trim().length > LONGEST_TAG;
 }
