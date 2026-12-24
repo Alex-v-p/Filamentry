@@ -21091,6 +21091,9 @@
       },
       "TareCorrectionView": {
         "properties": {
+          "after": {
+            "$ref": "#/components/schemas/AmountOut"
+          },
           "event_id": {
             "anyOf": [
               {
@@ -21102,16 +21105,6 @@
               }
             ],
             "title": "Event Id"
-          },
-          "free_unknown_until": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/FreeUnknownUntil"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "net_g": {
             "anyOf": [
@@ -21168,22 +21161,6 @@
             "title": "Readings",
             "type": "array"
           },
-          "short_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Short G"
-          },
           "spool_id": {
             "format": "uuid",
             "title": "Spool Id",
@@ -21206,8 +21183,7 @@
           "readings",
           "previous_net_g",
           "net_g",
-          "short_g",
-          "free_unknown_until",
+          "after",
           "event_id"
         ],
         "title": "TareCorrectionView",

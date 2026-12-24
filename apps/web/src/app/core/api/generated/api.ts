@@ -10994,9 +10994,9 @@ export interface components {
         TagState: "manual" | "suggested" | "accepted" | "rejected" | "locked";
         /** TareCorrectionView */
         TareCorrectionView: {
+            after: components["schemas"]["AmountOut"];
             /** Event Id */
             event_id: string | null;
-            free_unknown_until: components["schemas"]["FreeUnknownUntil"] | null;
             /** Net G */
             net_g: string | null;
             /** Previous Net G */
@@ -11005,8 +11005,6 @@ export interface components {
             previous_tare_g: string | null;
             /** Readings */
             readings: components["schemas"]["RestatedReadingView"][];
-            /** Short G */
-            short_g: string | null;
             /**
              * Spool Id
              * Format: uuid
