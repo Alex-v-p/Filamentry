@@ -3,7 +3,8 @@ import { InjectionToken } from '@angular/core';
 
 import { DEVICE_COPY_DATABASE, deleteDeviceCopy } from './clear-device-copy';
 import type { KeptFacts } from './kept-facts';
-import type { CatalogueContents, ModelFacts, ModelSummary } from './library-types';
+import type { CatalogueContents, ModelSummary } from './library-types';
+import type { KeptTile } from './tile-facts';
 
 export interface StoredLibrary {
   /** The models loaded last come first. */
@@ -18,7 +19,7 @@ export interface StoredLibrary {
   grams?: Record<string, string>;
 
   /** Model id to what its tile last showed about prints, plan, filament and files. */
-  tiles?: Record<string, ModelFacts>;
+  tiles?: Record<string, KeptTile>;
 
   /** What the server last said about filament, for the filters without a connection. */
   facts?: KeptFacts;

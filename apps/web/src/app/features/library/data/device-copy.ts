@@ -12,6 +12,7 @@ import { markDeviceCopy } from './clear-device-copy';
 import { DEVICE_STORAGE, StoredLibrary } from './device-storage';
 import type { KeptFacts } from './kept-facts';
 import type { CatalogueContents, ModelFacts, ModelSummary } from './library-types';
+import { withAnswer } from './tile-facts';
 
 export const MOST_MODELS_KEPT = 500;
 
@@ -64,6 +65,9 @@ export class DeviceCopy {
   ): Promise<void> {
     const generation = this.generation;
 
+    // Taken now: the work ahead in the queue, such as fetching pictures, can take a while.
+    const savedAt = Date.now();
+
     this.work = this.work.then(async () => {
       if (generation !== this.generation) {
         return;
@@ -79,7 +83,7 @@ export class DeviceCopy {
         facts: previous?.facts,
         contents: contents ?? previous?.contents ?? null,
         tags: { ...previous?.tags, ...tags },
-        savedAt: Date.now(),
+        savedAt,
       };
 
       this.current.set(library);
@@ -96,6 +100,8 @@ export class DeviceCopy {
    * and the complete totals of grams among it; an incomplete total takes an earlier one away.
    */
   rememberFacts(answers: readonly ModelFacts[]): void {
+    const arrivedMs = Date.now();
+
     this.work = this.work.then(async () => {
       const previous = this.current();
 
@@ -107,7 +113,7 @@ export class DeviceCopy {
       const grams = { ...previous.grams };
 
       for (const facts of answers) {
-        tiles[facts.model_id] = facts;
+        tiles[facts.model_id] = withAnswer(tiles[facts.model_id], facts, arrivedMs);
 
         if (facts.filament.state !== 'ready') {
           continue;
@@ -122,16 +128,11 @@ export class DeviceCopy {
         }
       }
 
-      const isSame =
-        JSON.stringify([tiles, grams]) ===
-        JSON.stringify([previous.tiles ?? {}, previous.grams ?? {}]);
+      // Written also when the facts say the same: how new they are is kept with them.
+      const library = { ...previous, tiles, grams };
 
-      if (!isSame) {
-        const library = { ...previous, tiles, grams };
-
-        this.current.set(library);
-        await this.storage.write(library);
-      }
+      this.current.set(library);
+      await this.storage.write(library);
     });
   }
 

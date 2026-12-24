@@ -12,6 +12,7 @@ import { SessionCache } from '../../../core/data/session-cache';
 import { Connection } from '../../../core/shell/connection';
 import { DeviceCopy } from './device-copy';
 import type { ModelFacts } from './library-types';
+import { KeptTile, factsAsOf, withAnswer } from './tile-facts';
 
 export type FactsState =
   { state: 'loading' } | { state: 'failed' } | { state: 'ready'; facts: ModelFacts };
@@ -40,6 +41,9 @@ export class LibraryFacts {
 
   private readonly states = signal<ReadonlyMap<string, FactsState>>(new Map());
 
+  /** What arrived since the app was opened, for when the server is gone. */
+  private readonly lastKnown = new Map<string, KeptTile>();
+
   /** How many tiles show each model. */
   private readonly watched = new Map<string, number>();
 
@@ -58,6 +62,7 @@ export class LibraryFacts {
     const timer = setInterval(refresh, FACTS_REFRESH_MS);
     const unregister = inject(SessionCache).register(() => {
       this.generation++;
+      this.lastKnown.clear();
       this.states.set(new Map());
     });
 
@@ -71,16 +76,25 @@ export class LibraryFacts {
     return computed(() => {
       const state = this.states().get(modelId());
 
-      if (state?.state === 'ready' || !this.connection.isOffline()) {
+      if (!this.connection.isOffline()) {
         return state ?? LOADING;
       }
 
-      // Nothing is on its way: what was kept on this device, else it is unknown. The banner says
-      // how old the library on screen is.
-      const kept = this.deviceCopy.library()?.tiles?.[modelId()];
+      // Nothing is on its way: what is known and no older than the banner says, else unknown.
+      const known = this.known(modelId());
 
-      return kept ? { state: 'ready', facts: kept } : FAILED;
+      if (!known) {
+        return FAILED;
+      }
+
+      const bannerMs = this.connection.loadedAt() ?? 0;
+
+      return { state: 'ready', facts: factsAsOf(known, bannerMs) };
     });
+  }
+
+  private known(modelId: string): KeptTile | undefined {
+    return this.lastKnown.get(modelId) ?? this.deviceCopy.library()?.tiles?.[modelId];
   }
 
   /** Call the result when the tile is gone. */
@@ -130,6 +144,14 @@ export class LibraryFacts {
     request.pipe(timeout(FACTS_ANSWER_WITHIN_MS)).subscribe({
       next: (answers) => {
         if (generation === this.generation) {
+          const arrivedMs = Date.now();
+
+          for (const facts of answers) {
+            const earlier = this.known(facts.model_id);
+
+            this.lastKnown.set(facts.model_id, withAnswer(earlier, facts, arrivedMs));
+          }
+
           this.store(answers.map((facts) => [facts.model_id, { state: 'ready', facts }]));
           this.deviceCopy.rememberFacts(answers);
         }

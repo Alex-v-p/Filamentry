@@ -20,13 +20,16 @@ export function currentPrinterStatus(): Signal<PrinterStatus> {
     const isUnanswered = source.isUnanswered?.() === true;
 
     const realNowMs = clock.now() + serverClock.offsetMs();
+    const lastSeen = source.lastSeen?.();
+
+    // Without a snapshot, as after a reload, the kept time is read on the clock kept with it.
+    const clockOffsetMs = snapshot ? snapshot.clockOffsetMs : lastSeen?.clockOffsetMs;
 
     return printerStatus({
       serverReachable: !connection.isOffline() && !isUnanswered,
       snapshot,
-      lastSeenAt: source.lastSeenAt?.(),
-      nowMs:
-        snapshot?.clockOffsetMs === undefined ? realNowMs : clock.now() + snapshot.clockOffsetMs,
+      lastSeenAt: lastSeen?.at,
+      nowMs: clockOffsetMs === undefined ? realNowMs : clock.now() + clockOffsetMs,
       realNowMs,
     });
   });

@@ -21,7 +21,6 @@ import { Status } from '../../../shared/ui/feedback';
 import { FilamentDot } from '../../../shared/ui/filament';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
-import { Toasts } from '../../../shared/ui/toast';
 import { LibraryAddress } from '../data/library-address';
 import { LibraryFacts } from '../data/library-facts';
 import { libraryLinks } from '../data/library-links';
@@ -82,8 +81,6 @@ export class ModelTile {
   protected readonly selection = inject(LibrarySelection, { optional: true });
 
   protected readonly connection = inject(Connection);
-
-  private readonly toasts = inject(Toasts);
 
   protected readonly offlineReason = 'Needs a connection';
 
@@ -154,22 +151,17 @@ export class ModelTile {
     this.selection?.toggle(this.modelId(), listed, range);
   }
 
-  private toggleStar(event: Event): void {
+  protected pressStar(event: Event): void {
+    // Not available: a press does nothing, the banner and the title say why (D0).
+    if (this.connection.isOffline()) {
+      return;
+    }
+
     const model = this.model();
     const place = this.address?.place().kind ?? 'all';
 
     // The button, not the icon in it that may have been clicked.
     this.actions.setFavourite(model, !model.favourite, place, event.currentTarget as HTMLElement);
-  }
-
-  protected pressStar(event: Event): void {
-    if (this.connection.isOffline()) {
-      // A phone shows no tooltip: a press says why nothing happens.
-      this.toasts.success(this.offlineReason);
-      return;
-    }
-
-    this.toggleStar(event);
   }
 
   protected openMenu(origin?: HTMLElement): void {

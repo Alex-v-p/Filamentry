@@ -106,6 +106,24 @@ describe('the printer status from the API', () => {
     expect(lines()[1]).toContain('last seen');
   });
 
+  it('reads the kept time on the clock of the recording after a reload', () => {
+    const first = setup();
+
+    vi.setSystemTime(new Date('2026-12-24T17:00:00Z'));
+    first.answer(headerStatus());
+    TestBed.resetTestingModule();
+
+    const { http, lines } = setup();
+
+    http
+      .expectOne((request) => request.url === STATUS)
+      .flush(null, { status: 500, statusText: 'Failed' });
+    TestBed.tick();
+
+    // A time of day, not a date of almost a year ago.
+    expect(lines()[1]).toBe('last seen 19:40');
+  });
+
   it('reads the times on the clock of the printer and asks again every 5 s', () => {
     const { answer, lines } = setup();
 

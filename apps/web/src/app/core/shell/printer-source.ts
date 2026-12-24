@@ -26,6 +26,14 @@ const ANSWER_WITHIN_MS = 10_000;
 
 const LAST_SEEN_KEY = 'filamentry.printer-last-seen';
 
+export interface LastSeen {
+  /** When the printer last sent a status, on the clock of `clockOffsetMs`. */
+  at: string;
+
+  /** How far that clock was from this device's; the recording has a clock of its own. */
+  clockOffsetMs: number;
+}
+
 export interface PrinterStatusSource {
   /** `null` while no printer is set up, `undefined` until that is known. */
   readonly snapshot: Signal<PrinterSnapshot | null | undefined>;
@@ -37,7 +45,7 @@ export interface PrinterStatusSource {
    * When the printer last sent a status, also from before a reload, for "last seen" while the
    * server is away. `null` when it never did.
    */
-  readonly lastSeenAt?: Signal<string | null>;
+  readonly lastSeen?: Signal<LastSeen | null>;
 
   /** Keeps asking until the caller is destroyed. Call in an injection context. */
   watch?(): void;
@@ -46,18 +54,18 @@ export interface PrinterStatusSource {
 export function apiPrinterStatusSource(): PrinterStatusSource {
   const snapshot = signal<PrinterSnapshot | null | undefined>(undefined);
   const isUnanswered = signal(false);
-  const lastSeenAt = signal(readLastSeen());
+  const lastSeen = signal(readLastSeen());
 
   inject(SessionCache).register(() => {
     snapshot.set(undefined);
     isUnanswered.set(false);
-    lastSeenAt.set(keepLastSeen(null));
+    lastSeen.set(keepLastSeen(null));
   });
 
   return {
     snapshot,
     isUnanswered,
-    lastSeenAt,
+    lastSeen,
     watch: () => {
       const api = inject(ApiClient);
       const connection = inject(Connection);
@@ -67,7 +75,7 @@ export function apiPrinterStatusSource(): PrinterStatusSource {
         timeoutMs: ANSWER_WITHIN_MS,
         onData: (data) => {
           snapshot.set(data);
-          lastSeenAt.set(keepLastSeen(data?.lastStatusAt ?? null));
+          lastSeen.set(keepLastSeen(lastSeenIn(data)));
           isUnanswered.set(false);
         },
       });
@@ -88,24 +96,34 @@ export function apiPrinterStatusSource(): PrinterStatusSource {
   };
 }
 
-/** Only the time is kept. Storage can be blocked; "last seen" is then left out after a reload. */
-function keepLastSeen(instant: string | null): string | null {
+function lastSeenIn(snapshot: PrinterSnapshot | null): LastSeen | null {
+  if (!snapshot?.lastStatusAt) {
+    return null;
+  }
+
+  return { at: snapshot.lastStatusAt, clockOffsetMs: snapshot.clockOffsetMs ?? 0 };
+}
+
+/** Only the time and its clock are kept. Storage can be blocked; "last seen" is then left out. */
+function keepLastSeen(lastSeen: LastSeen | null): LastSeen | null {
   try {
-    if (instant === null) {
+    if (lastSeen === null) {
       localStorage.removeItem(LAST_SEEN_KEY);
     } else {
-      localStorage.setItem(LAST_SEEN_KEY, instant);
+      localStorage.setItem(LAST_SEEN_KEY, JSON.stringify(lastSeen));
     }
   } catch {
     // Nothing to do without storage.
   }
 
-  return instant;
+  return lastSeen;
 }
 
-function readLastSeen(): string | null {
+function readLastSeen(): LastSeen | null {
   try {
-    return localStorage.getItem(LAST_SEEN_KEY);
+    const stored = localStorage.getItem(LAST_SEEN_KEY);
+
+    return stored === null ? null : (JSON.parse(stored) as LastSeen);
   } catch {
     return null;
   }
