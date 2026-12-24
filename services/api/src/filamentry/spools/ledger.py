@@ -255,7 +255,7 @@ def _reading_step(row: WeighIn, latest: WeighIn | None, before_g: Decimal | None
         kind=None,
         occurred_at=row.measured_at,
         recorded_at=row.created_at,
-        grams=None if before_g is None else row.net_g - before_g,
+        grams=None if before_g is None else (row.net_g or Decimal(0)) - before_g,
         balance_g=row.net_g,
         counts=latest is not None and row.id == latest.id,
         provenance=Provenance.MEASURED if measured else Provenance.MANUAL,

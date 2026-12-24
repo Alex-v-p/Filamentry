@@ -383,7 +383,10 @@ def retire_spool(session: Session, actor: Actor, spool_id: UUID) -> None:
     )
 
 
-def restore_spool(session: Session, actor: Actor, spool_id: UUID) -> None:
+def restore_spool(
+    session: Session, actor: Actor, spool_id: UUID, new_label: str | None = None
+) -> None:
+    """Brings a used up spool back, not in a slot. ``new_label`` for when its name is taken."""
     spool = lock_spool(session, spool_id)
 
     if spool.retired_at is None:

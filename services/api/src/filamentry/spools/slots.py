@@ -1,6 +1,6 @@
 """Which spool is in which slot, as the owner says it. Never derived from a printer report."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from uuid import UUID
 
@@ -18,6 +18,7 @@ from filamentry.spools.contracts import (
     SlotAssignment,
     SlotChange,
     SlotChangeResult,
+    SlotColourAnswer,
     SlotKind,
     SlotState,
     SlotStates,
@@ -299,6 +300,27 @@ def clear_slot(session: Session, actor: Actor, change: SlotChange) -> bool:
     )
 
     return True
+
+
+def end_slots(
+    session: Session, printer_id: UUID, keep: Collection[int], at: datetime
+) -> list[SlotAssignment]:
+    """The printer reports fewer slots: what was in the others left them at that moment.
+
+    Returns what ended. ``keep`` are the channels that are still there; the spool holder always
+    is. Repeating it changes nothing. Writes no history: the page of the printer says it.
+    """
+    raise NotImplementedError
+
+
+def keep_slot_spool(session: Session, actor: Actor, answer: SlotColourAnswer) -> bool:
+    """ "White is right". False when that was already said."""
+    raise NotImplementedError
+
+
+def slot_colour_answers(session: Session, printer_id: UUID) -> list[SlotColourAnswer]:
+    """The answers that still count for the spools now in the slots of this printer."""
+    raise NotImplementedError
 
 
 def unload_spool(session: Session, spool_id: UUID, at: datetime) -> Sequence[SlotInterval]:

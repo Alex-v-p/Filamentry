@@ -77,7 +77,7 @@ def calculate_balance(
 
     return Balance(
         amount_state=AmountState.UNKNOWN if reading is None else reading.amount_state,
-        net_g=None if reading is None else reading.net_g + change_g,
+        net_g=None if reading is None else (reading.net_g or ZERO) + change_g,
         reserved_g=sum((hold.reserved_g for hold in open_holds), ZERO),
         reserved_estimate_g=sum((hold.estimate_g for hold in open_holds), ZERO),
         weighed_holds_g=sum((hold.reserved_g for hold in weighed_holds), ZERO),

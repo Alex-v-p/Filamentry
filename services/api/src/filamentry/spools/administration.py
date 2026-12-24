@@ -11,6 +11,9 @@ from uuid import UUID
 
 from filamentry.core.signals import Provenance
 from filamentry.spools.contracts import ReservationState, SpoolStock
+from filamentry.spools.history_contracts import NotCountedReason
+
+DEFAULT_WEIGHT_OLD_AFTER_DAYS = 30
 
 # --- Spools -------------------------------------------------------------------------------------
 
@@ -33,29 +36,55 @@ class SpoolDescription:
     price: Decimal | None = None
     bought_net_g: Decimal | None = None
     notes: str | None = None
+    lot: str | None = None
+
+
+class WeighedWhen(StrEnum):
+    """The owner's answer when a print was using the spool ("After weighing during a print", D4)."""
+
+    BEFORE = "before"
+    AFTER_START = "after_start"
+    AFTER_END = "after_end"  # counts for this spool only
+    NOT_SURE = "not_sure"  # the reading is kept and doesn't count
 
 
 @dataclass(frozen=True)
 class NewReading:
-    """Either a scale reading (``gross_g``) or an amount the owner estimates (``rough_net_g``).
+    """Either a scale reading (``gross_g``) or an amount the owner types (``rough_net_g``).
 
     ``tare_g`` None uses the empty weight saved with the spool. Another value is saved as a new
-    version for this and later readings; older readings keep theirs. ``measured_at`` None is now.
+    version for this and later readings; older readings keep theirs. Without any empty weight a
+    scale reading is kept, and counts as soon as that weight is entered. ``measured_at`` None is
+    now.
+
+    ``when`` goes with ``during_attempt_id``, the print it is about. ``place_at`` is only for a
+    sample spool: the place in its history on the clock of the recording, while ``measured_at``
+    stays the real time. ``corrects_amount``: "The number was wrong", with an optional ``note``.
     """
 
     gross_g: Decimal | None = None
     rough_net_g: Decimal | None = None
     tare_g: Decimal | None = None
     measured_at: datetime | None = None
+    when: WeighedWhen | None = None
+    during_attempt_id: UUID | None = None
+    place_at: datetime | None = None
+    corrects_amount: bool = False
+    note: str | None = None
 
 
 @dataclass(frozen=True)
 class NewSpool:
-    """``reading`` None: the amount is unknown. ``tare_g`` saves an empty weight without one."""
+    """``reading`` None: the amount is unknown. ``tare_g`` saves an empty weight without one.
+
+    ``tare_copied_from``: the empty weight is that of a similar spool, by this name, so it is a
+    guess until the owner confirms it.
+    """
 
     description: SpoolDescription
     reading: NewReading | None = None
     tare_g: Decimal | None = None
+    tare_copied_from: str | None = None
 
 
 @dataclass(frozen=True)
@@ -74,6 +103,9 @@ class SpoolDetails:
     retired_at: datetime | None
     created_at: datetime
     version: int
+    tare_is_guess: bool = False  # of the current empty weight
+    tare_copied_from: str | None = None
+    label_printed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -86,10 +118,47 @@ class SpoolFilter:
 
 @dataclass(frozen=True)
 class SpoolPreferences:
-    """``low_stock_g`` None turns the low-stock check off."""
+    """``low_stock_g`` None turns the low-stock check off.
+
+    A weighing older than ``weight_old_after_days`` is an "Old reading".
+    """
 
     low_stock_g: Decimal | None
     version: int
+    weight_old_after_days: int = DEFAULT_WEIGHT_OLD_AFTER_DAYS
+
+
+class UsedUpObstacle(StrEnum):
+    """Why a spool can't be marked as used up. The first that applies, in this order."""
+
+    OPEN_RESERVATIONS = "open_reservations"
+    PRINT_RUNNING = "print_running"
+    PRINT_NOT_CONFIRMED = "print_not_confirmed"
+    GRAMS_UNKNOWN = "grams_unknown"  # confirmed with "Don't know yet"
+
+
+@dataclass(frozen=True)
+class CannotBeUsedUp:
+    """``attempt_id`` and ``print_label``: the print that stands in the way, if it is one."""
+
+    spool_id: UUID
+    obstacle: UsedUpObstacle
+    attempt_id: UUID | None = None
+    print_label: str | None = None
+
+
+@dataclass(frozen=True)
+class LastPrintCost:
+    """The last confirmed print with known grams from this spool, for its own part only.
+
+    ``cost`` None: the spool has no price. ``is_minimum``: "At least", a part is unknown.
+    """
+
+    attempt_id: UUID
+    label: str | None
+    grams: Decimal
+    cost: Decimal | None
+    is_minimum: bool
 
 
 # --- Weigh-ins ----------------------------------------------------------------------------------
@@ -105,36 +174,38 @@ class UnconfirmedPrint:
 
 @dataclass(frozen=True)
 class UsageSuggestion:
-    """The scale shows what unconfirmed prints used. Only a proposal: nothing is settled by it.
+    """The scale shows what an unconfirmed print used. Only a proposal: nothing is settled by it.
 
-    ``used_g`` is the usage of the one print in ``prints``. With several prints it is their total,
-    and only the owner can divide it.
+    Only given for exactly one print, with a known result, on a spool whose amount before was
+    reliable: measured, without estimates since. So ``prints`` has one print, and
+    ``includes_estimates`` is always False.
     """
 
     used_g: Decimal
     prints: tuple[UnconfirmedPrint, ...]
-    # Other prints since the previous weigh-in were deducted by estimate; their error is in here.
-    includes_estimates: bool
+    includes_estimates: bool = False
 
 
 @dataclass(frozen=True)
 class ReadingResult:
     """What a reading does, both for the preview and after saving.
 
-    ``is_latest`` False: a newer reading exists, so this one is history and changes no balance.
+    ``is_latest`` False: it changes no balance, because a newer amount counts or because it is kept
+    without counting (``not_counted``). ``reading_net_g`` None: the empty weight isn't known.
     """
 
     spool_id: UUID
     weigh_in_id: UUID | None  # None in a preview
     is_latest: bool
-    reading_net_g: Decimal
+    reading_net_g: Decimal | None
     previous_net_g: Decimal | None
-    delta_g: Decimal | None  # None when the amount was unknown before
-    net_g: Decimal
+    delta_g: Decimal | None  # None when the amount was or stays unknown
+    net_g: Decimal | None
     reserved_g: Decimal
-    available_g: Decimal
+    available_g: Decimal | None
     over_reserved_g: Decimal
     suggestion: UsageSuggestion | None
+    not_counted: NotCountedReason | None = None
 
 
 @dataclass(frozen=True)
@@ -142,7 +213,7 @@ class RestatedReading:
     weigh_in_id: UUID
     measured_at: datetime
     gross_g: Decimal
-    previous_net_g: Decimal
+    previous_net_g: Decimal | None  # None: it had no empty weight, so it didn't count
     net_g: Decimal
 
 
@@ -170,12 +241,15 @@ class EntryKind(StrEnum):
 
 @dataclass(frozen=True)
 class NewAdjustment:
-    """A change by hand. ``grams`` is positive for a receipt and a disposal, signed for a
-    correction."""
+    """A change by hand. ``grams`` is what was added (receipt) or thrown away (disposal).
+
+    For a correction, "The number was wrong", it is what is really on the spool. That is a new
+    absolute amount, so a print that ended before it doesn't come off again.
+    """
 
     kind: EntryKind
     grams: Decimal
-    reason: str
+    reason: str = ""  # an optional note
     occurred_at: datetime | None = None
 
 

@@ -11,6 +11,7 @@ from filamentry.spools import history_reservation_text, run_outcomes
 from filamentry.spools.attempts import active_lines, lock_attempt
 from filamentry.spools.contracts import AttemptTimes, ReservationNote, ReservationState
 from filamentry.spools.models import AttemptUsage, ReservationRow, Spool
+from filamentry.spools.print_contracts import ReturnReservation
 from filamentry.spools.reservation_rows import held_filament, lock_runs
 from filamentry.spools.stock import lock_spools, mark_stock_changed
 
@@ -46,7 +47,12 @@ def link_run(session: Session, attempt_id: UUID, planned_run_id: UUID) -> Reserv
     return ReservationNote()
 
 
-def unlink_run(session: Session, attempt_id: UUID, planned_run_id: UUID) -> ReservationNote:
+def unlink_run(
+    session: Session,
+    attempt_id: UUID,
+    planned_run_id: UUID,
+    reservation: ReturnReservation = ReturnReservation.ALWAYS,
+) -> ReservationNote:
     """The link was wrong: restore the run's reservation and keep the attempt's settlement.
 
     Does nothing when the two are not linked, so a late repeat cannot make a printed run plannable

@@ -1,8 +1,9 @@
 """Loading and locking spools. Everything that changes a balance goes through ``lock_spools``."""
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import func, or_, select, update
@@ -12,7 +13,8 @@ from sqlalchemy.orm import Session
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.core.quantities import format_decimal
 from filamentry.spools.balance import ACTIVE_STATES, ZERO, Balance, calculate_balance
-from filamentry.spools.contracts import SpoolStock
+from filamentry.spools.contracts import Settlement, SpoolStock
+from filamentry.spools.free_filament_types import FreeFilament
 from filamentry.spools.models import LedgerEntry, ReservationRow, Spool, Tare, WeighIn
 
 
@@ -144,6 +146,22 @@ def load_books(session: Session, spool_ids: Iterable[UUID]) -> dict[UUID, SpoolB
         )
         for spool in spools
     }
+
+
+def free_filament(
+    session: Session,
+    spool_ids: Iterable[UUID] | None = None,
+    *,
+    if_settled: Sequence[Settlement] = (),
+    demo_now: datetime | None = None,
+) -> dict[UUID, FreeFilament]:
+    """What is on each spool, what holds it and what is free, by the one rule.
+
+    ``spool_ids`` None: every spool in use. ``if_settled`` answers as if these had been saved, one
+    after the other, and leaves nothing behind; it raises what saving would raise. ``demo_now`` is
+    the clock of the recorded demo. Without it, sample spools never have an old reading.
+    """
+    raise NotImplementedError
 
 
 def load_book(session: Session, spool_id: UUID) -> SpoolBook:

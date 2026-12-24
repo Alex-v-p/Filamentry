@@ -87,6 +87,7 @@ def spool_weighed(actor: Actor, spool: Spool, reading: WeighIn, result: ReadingR
 
 
 def amount_estimated(actor: Actor, spool: Spool, reading: WeighIn, result: ReadingResult) -> Words:
+    assert result.reading_net_g is not None  # noqa: S101 - the owner typed it
     about = f"about {amount(result.reading_net_g)}"
 
     if result.is_latest:

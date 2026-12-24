@@ -54,6 +54,7 @@ def preview_reading(session: Session, spool_id: UUID, new: NewReading) -> Readin
     reading = WeighIn(
         spool_id=spool_id,
         measured_at=prepared.measured_at,
+        place_at=prepared.measured_at,
         gross_g=prepared.gross_g,
         stated_net_g=prepared.stated_net_g,
         tare=tare,
@@ -137,6 +138,7 @@ def save_reading(session: Session, spool: Spool, new: NewReading) -> WeighIn:
     reading = WeighIn(
         spool_id=spool.id,
         measured_at=prepared.measured_at,
+        place_at=prepared.measured_at,
         gross_g=prepared.gross_g,
         stated_net_g=prepared.stated_net_g,
         tare=tare,

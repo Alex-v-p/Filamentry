@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.core.errors import NotFoundError
 from filamentry.core.signals import Provenance
+from filamentry.spools.administration import LastPrintCost
 from filamentry.spools.attempts import is_complete
 from filamentry.spools.contracts import AttemptCost, AttemptUsageReport, SettledUsageLine
 from filamentry.spools.models import AttemptUsage, SettlementLine, SettlementRow, Spool
@@ -65,6 +66,11 @@ def _line_cost(line: SettlementLine, spools: dict[UUID, Spool]) -> Decimal | Non
         return None
 
     return spool.price * line.grams / spool.bought_net_g
+
+
+def last_print_cost(session: Session, spool_id: UUID) -> LastPrintCost | None:
+    """What the last confirmed print with known grams from this spool cost. None: no such print."""
+    raise NotImplementedError
 
 
 def attempt_usage(session: Session, attempt_id: UUID) -> AttemptUsageReport:
