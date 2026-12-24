@@ -16,7 +16,8 @@ export const WIDE_ONLY = 'min-[900px]:max-[1099px]:hidden';
   imports: [ModelTableRow],
   host: { class: 'block' },
   template: `
-    <table class="t panel s">
+    <!-- Below 1440 px the columns have to fit beside the contents list, so the table is tighter. -->
+    <table class="t panel s max-[1439px]:[&_td]:px-1.5 max-[1439px]:[&_th]:px-1.5 max-[1439px]:[&_th_.btn]:px-1.5 max-[1439px]:[&_tr>:first-child]:pl-3 max-[1439px]:[&_tr>:last-child]:pr-1.5">
       <thead>
         <tr>
           <th scope="col" [attr.aria-sort]="direction('name')">

@@ -1,6 +1,6 @@
 <th scope="row">
-  <span class="row g12">
-    <span class="relative h-12 w-[60px] flex-none">
+  <span class="row g12 max-[1439px]:gap-2">
+    <span class="relative h-12 w-[60px] flex-none max-[1439px]:w-11">
       <span class="tile absolute inset-0">
         <app-model-preview [model]="model()" />
       </span>
@@ -23,7 +23,7 @@
     </span>
 
     <a
-      class="min-w-36 [overflow-wrap:anywhere]"
+      class="min-w-36 [overflow-wrap:anywhere] max-[1439px]:min-w-24"
       [routerLink]="link()"
       [attr.data-model-link]="model().id"
     >
@@ -54,9 +54,9 @@
   </span>
 </td>
 
-<td class="nw min-[900px]:max-[1099px]:hidden">{{ size() }}</td>
+<td class="min-[900px]:max-[1099px]:hidden min-[1440px]:whitespace-nowrap">{{ size() }}</td>
 
-<td>
+<td class="min-w-28">
   @if (status(); as state) {
     <app-status [kind]="state.kind" [icon]="state.icon" [words]="state.words" />
   } @else {
@@ -64,9 +64,9 @@
   }
 </td>
 
-<td class="nw">{{ lastPrint() }}</td>
+<td class="min-[1440px]:whitespace-nowrap">{{ lastPrint() }}</td>
 
-<td class="r">{{ grams() }}</td>
+<td class="r max-[1439px]:min-w-20">{{ grams() }}</td>
 
 <td>
   <button
