@@ -87,9 +87,10 @@ def slot_states(
 ) -> SlotStates:
     """What the owner said is in each place now. Unknown is never the same as empty.
 
-    ``channels`` are the slots that the printer last reported; without any there is only the spool
-    holder. A spool that is in the printer in an unknown place stands behind the slots, as a place
-    of the kind ``unknown``. ``printer_id`` None: no printer is connected.
+    ``channels`` are the slots that the printer last reported. A slot that the owner filled in is
+    there too, whether or not the printer ever reported it. A spool that is in the printer in an
+    unknown place stands behind the slots, as a place of the kind ``unknown``. ``printer_id`` None:
+    no printer is connected.
     """
     printer_id = printer_id or NO_PRINTER
     rows = session.scalars(
@@ -110,6 +111,9 @@ def slot_states(
     def state(kind: SlotKind, channel: int | None) -> SlotState:
         return _state(kind, channel, known.get((kind, channel)))
 
+    filled_in = {
+        channel for kind, channel in known if kind is SlotKind.FEEDER and channel is not None
+    }
     in_unknown_place = [
         _state(SlotKind.UNKNOWN, None, row) for row in rows if row.slot_kind == SlotKind.UNKNOWN
     ]
@@ -117,7 +121,7 @@ def slot_states(
     return SlotStates(
         printer_id=printer_id,
         slots=(
-            *(state(SlotKind.FEEDER, channel) for channel in sorted(channels)),
+            *(state(SlotKind.FEEDER, channel) for channel in sorted({*channels, *filled_in})),
             *in_unknown_place,
         ),
         holder=state(SlotKind.EXTERNAL, None),

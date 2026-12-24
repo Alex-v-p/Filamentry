@@ -14,7 +14,7 @@ from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import PrinterSource
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import InvalidInputError, NotFoundError
-from filamentry.core.signals import Reading
+from filamentry.core.signals import Reading, SignalState
 from filamentry.printer import alerting, contents, frames, history_text, holds, signals
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contracts import (
@@ -36,6 +36,9 @@ unsettled_prints = holds.unsettled_prints
 
 # For ``catalogue``, before a model is deleted for good: its prints stay, with their names.
 keep_names = contents.keep_names
+
+# Before it is judged whether a model is printing now, to archive or delete it.
+hold_running_contents = contents.hold_running_contents
 
 _SOURCE_KINDS = {
     PrinterSource.OFF: SourceKind.OFF,
@@ -267,15 +270,24 @@ def source_state(session: Session) -> SourceState:
     printer = followed_printer(session, kind)
 
     if printer is None:
-        return SourceState(kind=kind, printer_id=None, now=utc_now())
+        return SourceState(
+            kind=kind,
+            printer_id=None,
+            now=utc_now(),
+            has_unreported_slots=kind is not SourceKind.OFF,
+        )
 
     reported = printer.signals.get("channels") or {}
+    says_no_slots = reported.get("reported") == SignalState.UNSUPPORTED
 
     return SourceState(
         kind=kind,
         printer_id=printer.id,
         now=signals.step_reached(printer),
         channels=tuple(sorted(channel["channel"] for channel in reported.get("value") or ())),
+        has_unreported_slots=(
+            reported.get("value") is None and holds.has_slots(printer) and not says_no_slots
+        ),
     )
 
 

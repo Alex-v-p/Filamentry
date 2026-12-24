@@ -30,7 +30,12 @@ def archive(
     The planned ones follow with the planner; an open project never stands in the way (D5).
     """
     model_ids = list(dict.fromkeys(model_ids))
-    refused = printing_now(session, model_ids) if archived else set()
+    refused = set()
+
+    if archived:
+        _let_no_print_start(session, model_ids)
+        refused = printing_now(session, model_ids)
+
     allowed = [one for one in model_ids if one not in refused]
     done = BulkResult(())
 
@@ -59,6 +64,7 @@ def deletion_of(session: Session, model_id: UUID) -> DeletionOut:
 
 def delete_model(session: Session, actor: Actor, model_id: UUID) -> None:
     """Everything in one transaction. Its prints stay in the history, with their names."""
+    _let_no_print_start(session, [model_id])
     refusal = _refusal(session, model_id)
 
     if refusal is not None:
@@ -71,6 +77,12 @@ def delete_model(session: Session, actor: Actor, model_id: UUID) -> None:
     printer.keep_names(session, revision_ids)
     imports.remove_model(session, model_id, revision_ids)
     library.delete_model(session, actor, model_id, still_used=still_used)
+
+
+def _let_no_print_start(session: Session, model_ids: Sequence[UUID]) -> None:
+    """A print that is linked to one of these models in between waits until this is done."""
+    library.lock_models_of_prints(session, model_ids=model_ids)
+    printer.hold_running_contents(session)
 
 
 def _refusal(session: Session, model_id: UUID) -> Refusal | None:
