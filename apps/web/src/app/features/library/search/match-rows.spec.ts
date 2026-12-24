@@ -51,17 +51,35 @@ describe('the rows under a clear match', () => {
     ).toBe('12 January, black PETG');
   });
 
-  it('names a revision to avoid although a newer one fits', () => {
-    const sleeve = model({
-      avoid: [{ revision_label: 'a', kind: 'poor_fit', note: 'Lip did not sit flat.' }],
-    });
+  const row = {
+    part_name: null,
+    revision_label: 'a',
+    kind: 'poor_fit' as const,
+    note: 'Lip did not sit flat.',
+    note_says_why: true,
+  };
 
-    expect(avoidText(sleeve)).toBe('Revision a: Lip did not sit flat');
+  it('gives the reason as the owner wrote it', () => {
+    expect(avoidText(model({ avoid: [row] }))).toBe('Revision a: Lip did not sit flat');
   });
 
-  it('names each revision to avoid once, also without a note', () => {
-    const failed = { revision_label: 'a', kind: 'failed' as const, note: null };
+  it('still says what was wrong when the note may only describe the revision', () => {
+    const described = { ...row, note: '2 mm chamfer added', note_says_why: false };
 
-    expect(avoidText(model({ avoid: [failed, failed] }))).toBe('Revision a failed');
+    expect(avoidText(model({ avoid: [described] }))).toBe(
+      'Revision a fits poorly: 2 mm chamfer added',
+    );
+  });
+
+  it('names the part and the revision as the status line does, without a note', () => {
+    const failed = { ...row, kind: 'failed' as const, note: null, note_says_why: false };
+    const rail = model({
+      avoid: [
+        { ...failed, revision_label: 'r1' },
+        { ...failed, part_name: 'Lid', revision_label: '1' },
+      ],
+    });
+
+    expect(avoidText(rail)).toBe('r1 failed. Lid, revision 1 failed');
   });
 });

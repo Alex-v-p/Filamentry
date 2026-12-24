@@ -48,9 +48,12 @@ class Trouble(BaseModel):
 class AvoidRevision(BaseModel):
     """A revision that failed or fits poorly, also when a newer one fits (D1, "Avoid")."""
 
+    part_name: str | None  # None: the model has one part
     revision_label: str
     kind: TroubleKind
-    note: str | None  # the owner's words; None: he wrote none
+    note: str | None  # the owner's words, cut to one short line; None: he wrote none
+    # False: the note is the revision's own, which may not say what was wrong.
+    note_says_why: bool
 
 
 class PartStandingOut(BaseModel):

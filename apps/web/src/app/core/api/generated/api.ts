@@ -4157,6 +4157,10 @@ export interface components {
             kind: components["schemas"]["TroubleKind"];
             /** Note */
             note: string | null;
+            /** Note Says Why */
+            note_says_why: boolean;
+            /** Part Name */
+            part_name: string | null;
             /** Revision Label */
             revision_label: string;
         };

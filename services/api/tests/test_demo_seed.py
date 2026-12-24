@@ -37,6 +37,7 @@ from filamentry.library.contracts import (
 )
 from filamentry.library.schemas_browse import PreviewState
 from filamentry.printer import service as printer
+from filamentry.printer.models import Printer
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewSpool, SpoolDescription
 from filamentry.spools.contracts import SlotChange, SlotContent, SlotKind
@@ -277,6 +278,36 @@ def test_a_demo_from_before_the_recording_gets_its_slots_once(
 
     assert slots == {1: "B-04", 2: "W-02", 3: None, None: None}
     assert everything(session) == before
+
+
+@pytest.mark.postgres
+def test_loading_again_leaves_a_spool_where_the_owner_put_it(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    load_demo(session)
+    other = Printer(
+        key="other",
+        provider="replay",
+        display_name="Other printer",
+        simulated=True,
+        verified_hardware=False,
+        capabilities={},
+    )
+    session.add(other)
+    session.flush()
+    [spool] = [one for one in spools.list_stock(session) if one.code == "B-04"]
+    change = SlotChange(other.id, SlotKind.FEEDER, 1, spool.spool_id, None)
+    spools.assign_slot(session, OWNER, change)
+
+    monkeypatch.setenv("FILAMENTRY_REPLAY_URL", "http://replay.internal.test:8793")
+    get_settings.cache_clear()
+    load_demo(session)
+
+    _, slots = recorded_slots(session)
+    [there, *_] = spools.slot_states(session, other.id).slots
+    assert there.spool_id == spool.spool_id
+    # Slot 1 of the recorded printer stays unknown.
+    assert slots == {2: "W-02", 3: None, None: None}
 
 
 @pytest.mark.postgres

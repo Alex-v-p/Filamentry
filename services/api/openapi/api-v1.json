@@ -2230,15 +2230,32 @@
             ],
             "title": "Note"
           },
+          "note_says_why": {
+            "title": "Note Says Why",
+            "type": "boolean"
+          },
+          "part_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Name"
+          },
           "revision_label": {
             "title": "Revision Label",
             "type": "string"
           }
         },
         "required": [
+          "part_name",
           "revision_label",
           "kind",
-          "note"
+          "note",
+          "note_says_why"
         ],
         "title": "AvoidRevision",
         "type": "object"

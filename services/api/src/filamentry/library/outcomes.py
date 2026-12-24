@@ -14,11 +14,18 @@ from filamentry.core.settings import get_settings
 from filamentry.library.contracts import FitResult, PrintOutcome, PrintResult
 from filamentry.library.models import Model, PrintRecord
 from filamentry.library.schemas_browse import AvoidRevision, Trouble, TroubleKind
-from filamentry.library.standings import PartStanding, RevisionStanding, counts
+from filamentry.library.standings import (
+    PartStanding,
+    RevisionStanding,
+    counts,
+    needed_parts,
+)
 
 _LONG_AGO = datetime.min.replace(tzinfo=UTC)
 # The rows under a match stay short, also for a model that was reworked many times.
 _AVOID_AT_MOST = 3
+# Characters of the owner's note in such a row. A note itself may be pages long.
+_AVOID_NOTE_AT_MOST = 200
 _RESULTS = {
     PrintOutcome.SUCCESS: PrintResult.GOOD,
     PrintOutcome.FAILED: PrintResult.FAILED,
@@ -132,13 +139,19 @@ def _good_prints(item: RevisionStanding) -> list[datetime]:
 
 def has_open_failure(part: PartStanding, item: RevisionStanding) -> bool:
     """Whether this revision failed, and no newer good print of it or a newer one followed."""
+    revisions = part.revisions[part.revisions.index(item) :]
+
+    return _failed_since_good_print(item, revisions)
+
+
+def _failed_since_good_print(item: RevisionStanding, clearing: Sequence[RevisionStanding]) -> bool:
+    """Whether this revision failed after the last good print of the ``clearing`` revisions."""
     failures = _failures(item)
 
     if not failures:
         return False
 
-    revisions = part.revisions[part.revisions.index(item) :]
-    good = [moment for one in revisions for moment in _good_prints(one)]
+    good = [moment for one in clearing for moment in _good_prints(one)]
 
     return not any(moment > max(failures) for moment in good)
 
@@ -175,57 +188,99 @@ def trouble_of(part: PartStanding) -> Trouble | None:
 
 
 def revisions_to_avoid(parts: Sequence[PartStanding]) -> list[AvoidRevision]:
-    """The revisions of these parts that failed or fit poorly, the newest first.
+    """The revisions of the needed parts that failed or fit poorly, the newest first.
 
-    A newer revision that fits doesn't hide them, unlike in ``trouble_of``.
+    Unlike in ``trouble_of``, a newer revision that fits or printed well doesn't hide them.
     """
+    has_one_part = len(parts) == 1
     found = [
-        (item.revision.created_at, item.revision.id, avoided)
-        for part in parts
+        (item.revision.created_at, item.revision.id, part, item, kind)
+        for part in needed_parts(parts)
         for item in part.live_revisions
-        if (avoided := _avoided(item)) is not None
+        if (kind := _reason_to_avoid(item)) is not None
     ]
     newest_first = sorted(found, key=lambda one: one[:2], reverse=True)
+    rows: list[AvoidRevision] = []
 
-    return [avoided for _, _, avoided in newest_first[:_AVOID_AT_MOST]]
+    for _, _, part, item, kind in newest_first[:_AVOID_AT_MOST]:
+        note, note_says_why = _avoid_note(item, kind)
+        rows.append(
+            AvoidRevision(
+                part_name=None if has_one_part else part.part.name,
+                revision_label=item.revision.label,
+                kind=kind,
+                note=note,
+                note_says_why=note_says_why,
+            )
+        )
+
+    return rows
 
 
-def _avoided(item: RevisionStanding) -> AvoidRevision | None:
+def _reason_to_avoid(item: RevisionStanding) -> TroubleKind | None:
     # The owner's verdict that it fits outweighs a print that failed once.
     if item.fit is FitResult.FIT_CONFIRMED:
         return None
 
     if item.fit is FitResult.POOR_FIT:
-        kind = TroubleKind.POOR_FIT
-    elif item.has_failed:
-        kind = TroubleKind.FAILED
-    else:
-        return None
+        return TroubleKind.POOR_FIT
 
-    return AvoidRevision(revision_label=item.revision.label, kind=kind, note=_avoid_note(item))
+    # Only a newer good print of this very revision ends its failure.
+    return TroubleKind.FAILED if _failed_since_good_print(item, [item]) else None
 
 
-def _avoid_note(item: RevisionStanding) -> str | None:
-    """Why, as the owner wrote it: with the verdict, with the failed print, else on the revision.
+def _avoid_note(item: RevisionStanding, kind: TroubleKind) -> tuple[str | None, bool]:
+    """The note for the row, and whether it was written about what went wrong.
 
-    ASSUMPTION(avoid-note-source): the notes of a revision say what was wrong with it when neither
-    its verdict nor its failed print has a note, as for the sample sleeve.
+    ASSUMPTION(avoid-note-source): without a note on the verdict or the failed print, the notes of
+    the revision are shown, as for the sample sleeve. They may only describe the revision, so the
+    page then still says what was wrong with it.
     """
-    verdict = item.fit_records[-1] if item.fit_records else None
+    about_fault = _one_line(_fault_note(item, kind))
 
-    if verdict is not None and verdict.verdict == item.fit and verdict.note:
-        return verdict.note
+    if about_fault:
+        return about_fault, True
+
+    return _one_line(item.revision.notes), False
+
+
+def _fault_note(item: RevisionStanding, kind: TroubleKind) -> str | None:
+    """What the owner wrote with the verdict, else with the failed print."""
+    good_at = max(_good_prints(item), default=None)
+
+    def is_current(moment: datetime) -> bool:
+        return good_at is None or moment > good_at
+
+    if item.fit in (FitResult.POOR_FIT, FitResult.FAILED) and item.fit_records:
+        verdict = item.fit_records[-1]
+        # A newer good print ends a failure, and with it what was said about it.
+        still_holds = kind is TroubleKind.POOR_FIT or is_current(_verdict_moment(item))
+
+        if verdict.verdict == item.fit and verdict.note and still_holds:
+            return verdict.note
+
+    if kind is TroubleKind.POOR_FIT:
+        return None
 
     of_failed_prints = [
         record.notes
         for record in item.counted_prints
-        if record.outcome == PrintOutcome.FAILED and record.notes
+        if (record.outcome == PrintOutcome.FAILED or record.copies_failed)
+        and record.notes
+        and is_current(record.finished_at or _LONG_AGO)
     ]
 
-    if of_failed_prints and item.fit is not FitResult.POOR_FIT:
-        return of_failed_prints[-1]
+    return of_failed_prints[-1] if of_failed_prints else None
 
-    return item.revision.notes
+
+def _one_line(note: str | None) -> str | None:
+    """A note as a short single line. None: there are no words."""
+    words = " ".join((note or "").split())
+
+    if len(words) > _AVOID_NOTE_AT_MOST:
+        words = words[: _AVOID_NOTE_AT_MOST - 1].rstrip() + "\u2026"
+
+    return words or None
 
 
 def good_pieces(item: RevisionStanding) -> int:
