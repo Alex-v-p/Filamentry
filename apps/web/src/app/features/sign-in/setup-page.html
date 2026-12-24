@@ -19,7 +19,16 @@
     </div>
   } @else if (phase() === 'saved') {
     <div class="panel col g16 p-6">
-      <app-note kind="ok" heading="Your password was already saved" body="Sign in with it." />
+      <!-- A note of its own, because its heading is the title of the page. -->
+      <div class="note ok" role="status">
+        <app-icon name="check" />
+
+        <div class="grow">
+          <h1 class="b">Your password was already saved</h1>
+
+          <p class="s">Sign in with it.</p>
+        </div>
+      </div>
 
       <div class="col g8">
         @if (isAway()) {

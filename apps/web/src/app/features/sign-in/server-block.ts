@@ -3,7 +3,6 @@ import { Component, Signal, computed, inject, input } from '@angular/core';
 import type { ApiProblem } from '../../core/api/problem';
 import { SessionStore } from '../../core/auth/session-store';
 import { Button } from '../../shared/ui/button/button';
-import { Note } from '../../shared/ui/feedback/note';
 import { Icon } from '../../shared/ui/icon/icon';
 import { GuideLink } from '../guide/guide-link';
 
@@ -47,17 +46,24 @@ export function awayKind(problem: ApiProblem): 'starting' | 'unreachable' {
 
 @Component({
   selector: 'app-server-block',
-  imports: [Button, GuideLink, Icon, Note],
+  imports: [Button, GuideLink, Icon],
   host: { class: 'col g16' },
   template: `
     @switch (kind()) {
       @case ('http') {
-        <app-note
-          kind="warn"
-          icon="lock"
-          heading="Use the secure address"
-          body="You opened Filamentry with http. Your sign-in can’t be kept safely this way, so signing in is off."
-        />
+        <!-- Notes of their own, because their heading is the title of the page. -->
+        <div class="note warn" role="status">
+          <app-icon name="lock" />
+
+          <div class="grow">
+            <h1 class="b">Use the secure address</h1>
+
+            <p class="s">
+              You opened Filamentry with http. Your sign-in can’t be kept safely this way, so
+              signing in is off.
+            </p>
+          </div>
+        </div>
 
         @if (secureAddress(); as address) {
           <a class="btn pri" [href]="address">Open the https address</a>
@@ -69,12 +75,18 @@ export function awayKind(problem: ApiProblem): 'starting' | 'unreachable' {
       }
 
       @case ('unreachable') {
-        <app-note
-          kind="bad"
-          icon="nolink"
-          heading="Filamentry isn’t answering"
-          body="Your library is safe. Check that the server is on, and that this device is on your home network or VPN."
-        />
+        <div class="note bad" role="alert">
+          <app-icon name="nolink" />
+
+          <div class="grow">
+            <h1 class="b">Filamentry isn’t answering</h1>
+
+            <p class="s">
+              Your library is safe. Check that the server is on, and that this device is on your
+              home network or VPN.
+            </p>
+          </div>
+        </div>
 
         <button appButton type="button" (click)="retry()">
           <app-icon name="reset" />
@@ -89,10 +101,11 @@ export function awayKind(problem: ApiProblem): 'starting' | 'unreachable' {
         <div class="panel row g12 p-4" role="status">
           <span class="spin" aria-hidden="true"></span>
 
-          <p>
-            <b>Filamentry is starting.</b>
+          <div>
+            <h1 class="b inline">Filamentry is starting.</h1>
+
             <span class="m">This can take a minute after an update.</span>
-          </p>
+          </div>
         </div>
       }
     }

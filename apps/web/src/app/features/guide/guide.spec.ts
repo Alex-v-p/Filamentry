@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, provideRouter } from '@angular/router';
 
 import guide from '../../../../../../docs/guide.md' with { loader: 'text' };
 import { GUIDE_SECTIONS } from './guide-link';
@@ -28,6 +28,25 @@ describe('the setup guide', () => {
         { kind: 'code', text: '<b>' },
       ],
     });
+  });
+
+  it('puts the keyboard at the section it was opened at', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: ActivatedRoute, useValue: { snapshot: { fragment: 'reset' } } },
+      ],
+    });
+    // jsdom lays nothing out, so it has no scrolling of its own.
+    Element.prototype.scrollIntoView = () => undefined;
+
+    const fixture = TestBed.createComponent(GuidePage);
+
+    document.body.append(fixture.nativeElement);
+    await fixture.whenStable();
+
+    expect(document.activeElement?.id).toBe('reset');
+    fixture.nativeElement.remove();
   });
 
   it('says so when the browser does not let a command be copied', async () => {

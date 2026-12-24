@@ -157,7 +157,9 @@ describe('setup page', () => {
     await answerSession('signed_out');
 
     expect(page().querySelector('form')).toBeNull();
-    expect(page().querySelector('app-note')).not.toBeNull();
+    // The form and the focus in it are gone, so the title that replaces them takes the focus.
+    await vi.waitFor(() => expect(document.activeElement).toBe(page().querySelector('h1')));
+    expect(document.activeElement).not.toBeNull();
   });
 
   it('marks a refused code and sends a new key with the next try', async () => {

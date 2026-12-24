@@ -37,9 +37,15 @@ export class GuidePage {
     // A link from the app opens the guide at its section, which exists only after this page draws.
     afterNextRender(() => {
       const anchor = route.snapshot.fragment;
-      const section = anchor ? element.querySelector(`#${CSS.escape(anchor)}`) : null;
+      const section = anchor ? element.querySelector<HTMLElement>(`#${CSS.escape(anchor)}`) : null;
 
-      section?.scrollIntoView();
+      if (section) {
+        section.scrollIntoView();
+        // Otherwise Tab and Enter would start at the top, on another section's command. A heading
+        // takes focus only by script, so it gets no place in the tab order.
+        section.tabIndex = -1;
+        section.focus({ preventScroll: true });
+      }
     });
   }
 

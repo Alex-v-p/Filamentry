@@ -54,6 +54,11 @@ export class SessionStore {
 
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
 
+  /** A sign-out that got no answer. The next answer about the session shows whether it worked. */
+  private unansweredSignOut: SessionEnding | null = null;
+
+  private afterUnansweredSignOut: () => void = () => undefined;
+
   private readonly info = signal<SessionInfo | null>(null);
 
   private readonly problem = signal<ApiProblem | null>(null);
@@ -163,14 +168,19 @@ export class SessionStore {
     this.retryWhileAway();
   }
 
+  /** `discard` runs when a sign-out without an answer turns out to have worked. */
+  whenUnansweredSignOutWorked(discard: () => void): void {
+    this.afterUnansweredSignOut = discard;
+  }
+
   signOut(): Promise<void> {
-    return this.change(this.api.post('/api/v1/auth/sign-out'), 'signed_out');
+    return this.endOwnSession(this.api.post('/api/v1/auth/sign-out'), 'signed_out');
   }
 
   signOutEverywhere(): Promise<void> {
     const request = this.api.post('/api/v1/auth/sign-out-everywhere');
 
-    return this.change(request, 'signed_out_everywhere');
+    return this.endOwnSession(request, 'signed_out_everywhere');
   }
 
   /** As `setup`: the key belongs to the form that asks. */
@@ -214,6 +224,22 @@ export class SessionStore {
         this.channel?.postMessage('changed');
       }
     });
+  }
+
+  private async endOwnSession(
+    request: Observable<SessionInfo>,
+    ending: SessionEnding,
+  ): Promise<void> {
+    try {
+      await this.change(request, ending);
+    } catch (error) {
+      if (isAnswerLost(ApiProblem.from(error))) {
+        this.unansweredSignOut = ending;
+        void this.load();
+      }
+
+      throw error;
+    }
   }
 
   private async change(request: Observable<SessionInfo>, ending?: SessionEnding): Promise<void> {
@@ -262,7 +288,7 @@ export class SessionStore {
    * answer may have worked, so ask again.
    */
   private retryWhileAway(): void {
-    if (this.info() && !this.signInProblem()) {
+    if (this.info() && !this.signInProblem() && !this.unansweredSignOut) {
       return;
     }
 
@@ -272,6 +298,9 @@ export class SessionStore {
 
   private apply(info: SessionInfo, ending: SessionEnding = 'ended'): void {
     const previous = untracked(this.info)?.state;
+    const askedSignOut = this.unansweredSignOut;
+
+    this.unansweredSignOut = null;
 
     clearTimeout(this.retryTimer);
     this.csrf.value = info.csrf_token ?? null;
@@ -280,7 +309,11 @@ export class SessionStore {
     this.info.set(info);
 
     if (previous === 'signed_in' && info.state !== 'signed_in') {
-      this.endSession(ending);
+      this.endSession(askedSignOut ?? ending);
+
+      if (askedSignOut) {
+        this.afterUnansweredSignOut();
+      }
     }
 
     if (info.state === 'signed_in') {
@@ -305,4 +338,9 @@ export class SessionStore {
 
     this.cache.clear();
   }
+}
+
+/** The request may have been carried out all the same: a server error can come after the change. */
+function isAnswerLost(problem: ApiProblem): boolean {
+  return problem.kind !== 'problem' || problem.status === 500 || problem.code === 'internal_error';
 }

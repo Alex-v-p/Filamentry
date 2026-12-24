@@ -32,14 +32,14 @@ const TRIES_WITH_BOTH = 2;
     <form novalidate (submit)="submit($event)">
       <app-surface-frame>
         <div class="col g16">
-          <p>Your session ended.</p>
-
           @if (signInAgain.mayHaveChangedPassword()) {
+            <p>Your session ended.</p>
+
             <p>
               Your password may have been changed just now. Try the new one first, then the old one.
             </p>
           } @else {
-            <p>{{ surface.data.kept }}</p>
+            <p>Your session ended. {{ surface.data.kept }}</p>
           }
 
           @if (session.unansweredSignIn()) {
