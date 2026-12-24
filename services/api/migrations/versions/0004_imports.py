@@ -62,7 +62,6 @@ def upgrade() -> None:
         sa.Column("is_gone", sa.Boolean(), nullable=False),
         sa.Column("is_displaced", sa.Boolean(), nullable=False),
         sa.Column("replaced_library_file", sa.Boolean(), nullable=False),
-        sa.Column("mount_points", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("absent_scans", sa.Integer(), nullable=False),
         sa.Column("missing_since", sa.DateTime(timezone=True), nullable=True),
         sa.Column("note", sa.String(), nullable=True),
@@ -94,7 +93,24 @@ def upgrade() -> None:
         sa.Column("last_successful_scan_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("preview_accepted_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("skipped", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("lost_since", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("alerted_reason", sa.String(), nullable=True),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_imports_watched_folder")),
+    )
+    op.create_table(
+        "imports_watched_subfolders",
+        sa.Column("path", sa.String(), nullable=False),
+        sa.Column("disk", sa.String(), nullable=True),
+        sa.Column("other_disk", sa.String(), nullable=True),
+        sa.Column("question_id", sa.Uuid(), nullable=True),
+        sa.Column("state", sa.String(), nullable=False),
+        sa.Column("lost_since", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("alerted_reason", sa.String(), nullable=True),
+        sa.Column("is_empty_confirmed", sa.Boolean(), nullable=False),
+        sa.Column("is_gone_confirmed", sa.Boolean(), nullable=False),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_imports_watched_subfolders")),
+        sa.UniqueConstraint("path", name=op.f("uq_imports_watched_subfolders_path")),
     )
     op.create_table(
         "imports_plates",
@@ -308,6 +324,7 @@ def downgrade() -> None:
     op.drop_table("imports_records")
     op.drop_index(op.f("ix_imports_plates_model_id"), table_name="imports_plates")
     op.drop_table("imports_plates")
+    op.drop_table("imports_watched_subfolders")
     op.drop_table("imports_watched_folder")
     op.drop_index(op.f("ix_imports_watched_files_sha256"), table_name="imports_watched_files")
     op.drop_index("uq_imports_watched_files_path", table_name="imports_watched_files")

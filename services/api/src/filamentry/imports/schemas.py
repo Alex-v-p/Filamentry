@@ -15,6 +15,8 @@ from filamentry.imports.decisions import RevisionAction
 from filamentry.imports.grouping import Confidence, PartChange, ReasonCode
 from filamentry.imports.manual import MAX_DURATION_S
 from filamentry.imports.watched_disk import FolderState
+from filamentry.imports.watched_subfolder_answers import SubfolderAnswer
+from filamentry.imports.watched_subfolders import SubfolderState
 from filamentry.library.contracts import PartKind
 
 # What the owner types. Names that come from files are only shown, so they aren't checked again.
@@ -323,6 +325,19 @@ class AcceptPreviewOut(BaseModel):
     accepted_files: int
 
 
+class WatchedSubfolderOut(BaseModel):
+    """A share inside the watched folder that waits. ``other_disk``: "Part of it is on another
+    disk"; every other state: "Part of it is offline". "Try again" is a new scan.
+    """
+
+    path: str  # inside the watched folder
+    state: SubfolderState
+    state_since: UtcInstant | None
+    # Goes back with the answer. ``other_disk`` takes "use_folder", ``empty`` takes "empty",
+    # ``gone`` takes "gone" and ``unreachable`` takes none.
+    question_id: UUID | None
+
+
 class WatchedOut(BaseModel):
     """``other_disk`` waits for the owner's answer (``trust-root``); "try again" is a new scan."""
 
@@ -331,6 +346,8 @@ class WatchedOut(BaseModel):
     state_since: UtcInstant | None  # how long it has been out of reach, or on another disk
     # Goes back with the answer about another disk. Every other disk is a new question.
     disk_question_id: UUID | None
+    # Empty while the whole folder is out of reach or on another disk: only that question counts.
+    subfolders: list[WatchedSubfolderOut]
     last_scan_at: UtcInstant | None
     last_successful_scan_at: UtcInstant | None
     preview_accepted_at: UtcInstant | None
@@ -338,6 +355,11 @@ class WatchedOut(BaseModel):
     missing_files: list[str]
     duplicate_files: list[str]
     skipped: list[str]
+
+
+class SubfolderAnswerIn(BaseModel):
+    question_id: UUID
+    answer: SubfolderAnswer
 
 
 class TrustFolderIn(BaseModel):

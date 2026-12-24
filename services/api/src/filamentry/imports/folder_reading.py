@@ -28,8 +28,8 @@ class Listing:
     # The folders on another file system than the folder around them, such as a mounted share, with
     # the identity of that file system.
     mounts: dict[str, str] = field(default_factory=dict)
-    # Known files whose own file system isn't there now; see ``watched_disk.offline_files``.
-    offline: set[str] = field(default_factory=set)
+    # Subfolders that wait for their disk or for an answer; see ``watched_subfolders.py``.
+    blocked: set[str] = field(default_factory=set)
 
     @property
     def is_complete(self) -> bool:
@@ -37,10 +37,23 @@ class Listing:
 
     def may_hold(self, path: str) -> bool:
         """Whether the file can be there after all, in a part that could not be looked at."""
-        return path in self.offline or any(
+        return self.is_blocked(path) or self.is_unreadable(path)
+
+    def is_blocked(self, path: str) -> bool:
+        return any(path.startswith(subfolder) for subfolder in self.blocked)
+
+    def is_unreadable(self, path: str) -> bool:
+        return any(
             path.startswith(place) if place.endswith("/") else path == place
             for place in self.unreadable
         )
+
+    def block(self, subfolders: set[str]) -> None:
+        """Takes their files off the list, so that nothing reads them."""
+        self.blocked.update(subfolders)
+
+        for path in [path for path in self.files if self.is_blocked(path)]:
+            del self.files[path]
 
     def mounts_around(self, path: str) -> dict[str, str]:
         return {

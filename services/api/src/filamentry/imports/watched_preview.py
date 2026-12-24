@@ -17,6 +17,7 @@ from filamentry.core.text import visible_text
 from filamentry.imports import history, history_text, watched, watched_acceptance
 from filamentry.imports.models import WatchedFile
 from filamentry.imports.values import file_stem, normalised_name
+from filamentry.imports.watched_alerts import keep_alert
 from filamentry.imports.watched_disk import FolderState, ask_about_disk, set_state
 from filamentry.imports.watched_states import FileState
 
@@ -116,6 +117,7 @@ def answer_disk_question(session: Session, actor: Actor, question_id: UUID) -> N
     folder.root_identity = folder.other_identity
     ask_about_disk(folder, None)
     set_state(folder, FolderState.CHECKING, utc_now())
+    keep_alert(session, folder, watched.folder_name(), None, utc_now())
     request_scan(session)
     words = history_text.folder_confirmed(watched.folder_name())
     history.log(

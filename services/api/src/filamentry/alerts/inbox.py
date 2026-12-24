@@ -37,6 +37,7 @@ _CLOSE_BY_THEMSELVES = (
     AlertCategory.FINISH_SHIFTED,
     AlertCategory.VISIT_MOVED,
     AlertCategory.LOW_STOCK,
+    AlertCategory.FOLDER_OUT_OF_REACH,
 )
 
 

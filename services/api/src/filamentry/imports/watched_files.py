@@ -124,7 +124,7 @@ def take_in(
         watched_known.displace(session, row, previous_sha256)
 
     # In a part that could not be read there may be a second new file, or the old one after all.
-    if listing.is_complete and watched_moves.follow(session, root, row):
+    if listing.is_complete and watched_moves.follow(session, root, listing, row):
         summary.renamed += 1
     else:
         is_first_read = previous_sha256 is None

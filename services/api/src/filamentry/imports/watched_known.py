@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.core.database import unit_of_work
 from filamentry.imports.contracts import ImportStatus
+from filamentry.imports.folder_reading import Listing
 from filamentry.imports.models import ImportRecord, WatchedFile
 from filamentry.imports.watched_moves import follow, lock_waiting_imports, release_path
 from filamentry.imports.watched_states import FileState, file_name_of
@@ -95,7 +96,6 @@ def displace(session: Session, row: WatchedFile, previous_sha256: str | None) ->
         group_key=row.group_key,
         group_name=row.group_name,
         added_model_id=row.added_model_id,
-        mount_points=row.mount_points,
         missing_since=row.missing_since,
         is_displaced=True,
         is_gone=True,
@@ -145,7 +145,9 @@ def copies_to_follow(factory: sessionmaker[Session], copied_to: Collection[str])
         )
 
 
-def follow_copy(session: Session, root: Path, path: str, is_new_copy: bool) -> bool:
+def follow_copy(
+    session: Session, root: Path, listing: Listing, path: str, is_new_copy: bool
+) -> bool:
     """Whether the copy is a gone file in its new place."""
     # A path with an import of its own isn't a new place.
     if lock_waiting_imports(session, path):
@@ -162,4 +164,6 @@ def follow_copy(session: Session, root: Path, path: str, is_new_copy: bool) -> b
     if row is None:
         return False
 
-    return follow(session, root, row, only_displaced=not is_new_copy, is_every_file_read=True)
+    return follow(
+        session, root, listing, row, only_displaced=not is_new_copy, is_every_file_read=True
+    )

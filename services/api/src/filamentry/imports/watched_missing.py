@@ -18,6 +18,7 @@ from filamentry.imports.watched import lock_folder
 from filamentry.imports.watched_disk import FolderState
 from filamentry.imports.watched_moves import library_items, place_values, take_over
 from filamentry.imports.watched_states import FileState, file_name_of
+from filamentry.imports.watched_subfolders import lost_subfolders
 from filamentry.library import service as library
 
 
@@ -55,6 +56,10 @@ def new_places(session: Session, missing: Sequence[WatchedFile]) -> dict[UUID, l
         )
         .order_by(WatchedFile.path)
     ).all()
+
+    # Nothing in a share that waits is offered: it may hold something else by now.
+    waiting = tuple(lost_subfolders(session))
+    places = [place for place in places if not place.path.startswith(waiting)]
 
     return {
         file.id: [
