@@ -16,6 +16,7 @@ function spool(label: string): SpoolRef {
     material: 'PETG',
     colour_name: 'Black',
     colour_hex: null,
+    derived_colour_name: null,
     is_demo: false,
   };
 }
@@ -29,6 +30,20 @@ describe('used up', () => {
     expect(reason('print_not_confirmed')).toBe('Confirm Desk hook first.');
     expect(reason('grams_unknown')).toContain('How much Desk hook used is unknown.');
     expect(reason('open_reservations')).toContain('Make a plan without it first.');
+  });
+
+  it('names the grams and the plate of a reservation', () => {
+    const obstacle = {
+      obstacle: 'open_reservations' as const,
+      attempt_id: null,
+      print_label: null,
+      reserved_g: '150',
+      plates: ['plate 06'],
+    };
+
+    expect(usedUpReason(obstacle)).toBe(
+      '150 g is reserved for plate 06. Make a plan without it first.',
+    );
   });
 
   it('names the slot that was emptied, and counts several spools', () => {

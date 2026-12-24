@@ -1,9 +1,9 @@
 import { Component, computed, inject, input } from '@angular/core';
 
 import { Viewport } from '../../../core/shell/viewport';
-import { exactGrams, takeGrams } from '../forms/preview-grams';
 import type { SpoolPageData } from '../forms/plan-words';
 import { hasUncountedRow, reservationRows } from './reservation-rows';
+import { exactGrams } from '../text/amount-text';
 
 @Component({
   selector: 'app-spool-reservations',
@@ -99,12 +99,12 @@ export class SpoolReservations {
 
   /** The server's totals; null where they can't be told or wouldn't add up to the rows. */
   protected readonly together = computed(() => {
-    const { net_g: net, expected_left_g: expected, reserved_g: reserved } = this.page().amount;
+    const { estimated_use_g: estimate, reserved_g: reserved } = this.page().amount;
 
-    if (net === null || expected === null || hasUncountedRow(this.page())) {
+    if (estimate === null || hasUncountedRow(this.page())) {
       return null;
     }
 
-    return { estimate: exactGrams(takeGrams(net, expected)), reserved: exactGrams(reserved) };
+    return { estimate: exactGrams(estimate), reserved: exactGrams(reserved) };
   });
 }

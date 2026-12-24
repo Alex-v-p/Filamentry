@@ -1,7 +1,7 @@
 /** The words of every kind of line of "What went on and off" (H40). */
 import type { components } from '../../../core/api/generated/api';
 import { toThousandths } from '../../../core/format/decimal';
-import { exactGrams } from '../forms/preview-grams';
+import { exactGrams } from '../text/amount-text';
 
 export type HistoryLine = components['schemas']['HistoryLineOut'];
 
@@ -72,8 +72,7 @@ function wordsOfKind(line: HistoryLine, holds: readonly HistoryHold[]): KindWord
       };
     case 'weighed_not_counted':
       return {
-        // Without a weight on the scale the grams were typed, and the line doesn't have them.
-        what: line.gross_g === null ? 'Amount entered' : `Weighed, ${scale(line)}`,
+        what: line.gross_g === null ? typedText(line) : `Weighed, ${scale(line)}`,
         under: notCountedReason(line),
         how: line.not_counted === 'undone' ? 'Undone' : 'Not counted',
         change: 'No change',
@@ -129,6 +128,13 @@ function wordsOfKind(line: HistoryLine, holds: readonly HistoryHold[]): KindWord
   }
 }
 
+/** Grams that the owner typed instead of weighing. */
+function typedText(line: HistoryLine): string {
+  const kind = line.corrects_amount ? 'The number was wrong' : 'Rough amount';
+
+  return `${kind}, ${exactGrams(line.stated_g)}`;
+}
+
 /** "392 g less 200 g empty"; only the weight while the empty weight isn't known. */
 function scale(line: HistoryLine): string {
   if (line.gross_g === null || line.tare_g === null) {
@@ -154,14 +160,12 @@ function notCountedReason(line: HistoryLine): string[] {
 }
 
 /**
- * The line that "Undo the change" stands under: a change of the empty weight that isn't undone,
- * with nothing saved after it. Prints that wait stand on top and don't count. Newest first.
+ * The line that "Undo the change" stands under: a change of the empty weight that the server can
+ * still undo, with nothing saved after it. Prints that wait stand on top and don't count. Newest first.
  */
 export function undoableEmptyWeightLine(lines: readonly HistoryLine[]): string | null {
   const newest = lines.find((line) => line.kind !== 'print_open');
-  const isInForce = newest?.kind === 'empty_weight_changed' && newest.not_counted !== 'undone';
-
-  return isInForce ? newest.id : null;
+  return newest?.kind === 'empty_weight_changed' && newest.undo_event_id ? newest.id : null;
 }
 
 /** The line names what was taken back by the direction of its change. */

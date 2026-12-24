@@ -22,6 +22,7 @@ from filamentry.core.database import Base, CreatedMixin, IdMixin, TimestampMixin
 from filamentry.spools.administration import DEFAULT_WEIGHT_OLD_AFTER_DAYS
 from filamentry.spools.contracts import AmountState, SlotKind
 from filamentry.spools.history_contracts import NotCountedReason
+from filamentry.spools.inputs import less_empty_spool
 
 # --- Spools -------------------------------------------------------------------------------------
 
@@ -157,7 +158,7 @@ class WeighIn(IdMixin, CreatedMixin, Base):
         if self.gross_g is None:
             return self.stated_net_g
 
-        return None if self.tare is None else self.gross_g - self.tare.tare_g
+        return None if self.tare is None else less_empty_spool(self.gross_g, self.tare.tare_g)
 
     @property
     def amount_state(self) -> AmountState:

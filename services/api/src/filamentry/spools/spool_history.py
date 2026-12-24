@@ -240,6 +240,8 @@ def _weighing(reading: WeighIn, tares: Sequence[Tare], *, is_first: bool) -> His
             tare_g=None if reading.tare is None else reading.tare.tare_g,
             tare_is_guess=reading.tare is not None and reading.tare.is_guess,
             previous_net_g=_net_when_saved(reading, tares),
+            stated_g=reading.stated_net_g,
+            corrects_amount=reading.corrects_amount,
             not_counted=not_counted,
             during_attempt_id=reading.during_attempt_id,
             note=reading.note,

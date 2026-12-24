@@ -26,6 +26,23 @@ describe('the rows of "Reserved for your plan"', () => {
     expect(now(elsewhere, unrelated)[0]).toBe('');
   });
 
+  it('says where a plate is printing, or printed, once the server knows', () => {
+    const elsewhere = { ...shared, phase: 'on_another_spool' as const };
+
+    expect(now({ ...elsewhere, other_phase: 'running' })).toEqual([
+      'Printing from Black C, released when you confirm',
+    ]);
+    expect(now({ ...elsewhere, other_phase: 'ended' })).toEqual([
+      'Printed from Black C, confirm it',
+    ]);
+  });
+
+  it('says that a failed print is already in the weighing', () => {
+    const seen = { ...planned, phase: 'ended' as const, counts: false, result: 'failed' as const };
+
+    expect(now(seen)).toEqual(['Failed, not confirmed. Already in the weighing']);
+  });
+
   it('names the planned spool while the print runs here, and after it ended', () => {
     expect(now({ ...shared, phase: 'running' })).toEqual(['Printing now, planned on Black C']);
     expect(now({ ...shared, phase: 'ended' })).toEqual(['Printed, planned on Black C, confirm it']);

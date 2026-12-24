@@ -1,14 +1,16 @@
 /** The rules and words of "Correct the amount" and "Enter a rough amount" (H18.6 to H18.20). */
 import type { components } from '../../../core/api/generated/api';
 import type { Choice } from '../../../shared/ui/forms';
-import { onSpoolText, roundedGrams } from '../text/amount-text';
+import { onSpoolText, roundedGrams, exactGrams } from '../text/amount-text';
 import { whenAnswers } from '../text/when-answers';
 import { SpoolPageData, stillFitsSentence } from './plan-words';
-import { addGrams, exactGrams, isLess, isPositive, takeGrams } from './preview-grams';
+import { isLess, isPositive } from '../text/compare-grams';
 
 type Schemas = components['schemas'];
 
 export type WeighPreview = Schemas['WeighPreview'];
+
+export type AdjustmentPreview = Schemas['AmountPreview'];
 
 export type WeighedWhen = Schemas['WeighedWhen'];
 
@@ -119,6 +121,7 @@ export function effectText(
   values: CorrectionValues,
   page: SpoolPageData,
   preview: WeighPreview | undefined,
+  adjustment?: AdjustmentPreview,
 ): string | null {
   const { kind, grams } = values;
   const label = page.spool.label;
@@ -142,15 +145,13 @@ export function effectText(
     return sentences(label, preview.before.net_g, after.net_g, page, after);
   }
 
-  const before = page.amount.net_g;
-
-  if (kind === 'disposal' && tooMuchText(page, grams)) {
+  if (!adjustment) {
     return null;
   }
 
-  const after = kind === 'disposal' ? takeGrams(before, grams) : addGrams(before, grams);
+  const { before, after } = adjustment;
 
-  return sentences(label, before, after, page);
+  return sentences(label, before.net_g, after.net_g, page, after);
 }
 
 function sentences(
@@ -158,7 +159,7 @@ function sentences(
   before: string | null,
   after: string | null,
   page: SpoolPageData,
-  plannedWith: SpoolPageData['amount'] = page.amount,
+  plannedWith: SpoolPageData['amount'],
 ): string | null {
   if (before === null || after === null) {
     return null;

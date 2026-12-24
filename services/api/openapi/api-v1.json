@@ -1,6 +1,24 @@
 {
   "components": {
     "schemas": {
+      "AcceptEstimatesRequest": {
+        "properties": {
+          "prints": {
+            "items": {
+              "$ref": "#/components/schemas/AcceptedPrint"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Prints",
+            "type": "array"
+          }
+        },
+        "required": [
+          "prints"
+        ],
+        "title": "AcceptEstimatesRequest",
+        "type": "object"
+      },
       "AcceptEstimatesResult": {
         "properties": {
           "accepted": {
@@ -17,6 +35,18 @@
             },
             "title": "Skipped",
             "type": "array"
+          },
+          "undo_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Id"
           }
         },
         "required": [
@@ -96,6 +126,31 @@
           }
         },
         "title": "AcceptRequest",
+        "type": "object"
+      },
+      "AcceptedPrint": {
+        "description": "One print of the list that the owner saw.",
+        "properties": {
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "basis": {
+            "title": "Basis",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "attempt_id",
+          "basis"
+        ],
+        "title": "AcceptedPrint",
         "type": "object"
       },
       "AcceptedTagPart": {
@@ -668,8 +723,402 @@
         "title": "AddSpoolRequest",
         "type": "object"
       },
+      "AdjustedSpool": {
+        "description": "The spool after filament was added or thrown away, with the entry that Undo takes back.",
+        "properties": {
+          "amount_state": {
+            "$ref": "#/components/schemas/AmountState"
+          },
+          "available_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available G"
+          },
+          "bought_net_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bought Net G"
+          },
+          "brand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "colour_hex": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Hex"
+          },
+          "colour_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Name"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "estimated_since_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Estimated Since G",
+            "type": "string"
+          },
+          "event_id": {
+            "format": "uuid",
+            "title": "Event Id",
+            "type": "string"
+          },
+          "expected_leftover_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Leftover G"
+          },
+          "family": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Family"
+          },
+          "finish": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish"
+          },
+          "gross_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross G"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_upper_bound": {
+            "title": "Is Upper Bound",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "label_printed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Printed At"
+          },
+          "lot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lot"
+          },
+          "material": {
+            "title": "Material",
+            "type": "string"
+          },
+          "measured_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured At"
+          },
+          "net_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net G"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "over_reserved_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Over Reserved G"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "examples": [
+                  "19.95"
+                ],
+                "format": "decimal",
+                "pattern": "^\\d+(\\.\\d{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "prints_miss_waste": {
+            "title": "Prints Miss Waste",
+            "type": "boolean"
+          },
+          "reserved_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Reserved G",
+            "type": "string"
+          },
+          "retired_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retired At"
+          },
+          "saved_tare_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved Tare G"
+          },
+          "simulated": {
+            "title": "Simulated",
+            "type": "boolean"
+          },
+          "stock_revision": {
+            "title": "Stock Revision",
+            "type": "integer"
+          },
+          "tare_copied_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tare Copied From"
+          },
+          "tare_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tare G"
+          },
+          "tare_is_guess": {
+            "title": "Tare Is Guess",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "weighed_holds_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Weighed Holds G",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "label",
+          "material",
+          "colour_name",
+          "colour_hex",
+          "brand",
+          "finish",
+          "family",
+          "lot",
+          "price",
+          "bought_net_g",
+          "notes",
+          "amount_state",
+          "gross_g",
+          "tare_g",
+          "saved_tare_g",
+          "tare_is_guess",
+          "tare_copied_from",
+          "net_g",
+          "reserved_g",
+          "available_g",
+          "expected_leftover_g",
+          "over_reserved_g",
+          "weighed_holds_g",
+          "measured_at",
+          "estimated_since_g",
+          "is_upper_bound",
+          "prints_miss_waste",
+          "simulated",
+          "label_printed_at",
+          "stock_revision",
+          "retired_at",
+          "created_at",
+          "version",
+          "event_id"
+        ],
+        "title": "AdjustedSpool",
+        "type": "object"
+      },
       "AdjustmentRequest": {
-        "description": "``grams`` is what was added or thrown away, or for a correction what is really left.",
+        "description": "``grams`` is what was added or thrown away. A wrong number is corrected by weighing the spool\nor typing what is left (``filament``).",
         "properties": {
           "grams": {
             "examples": [
@@ -743,7 +1192,8 @@
           "print_finished",
           "print_ended_unknown",
           "print_cancelled",
-          "visit_moved"
+          "visit_moved",
+          "folder_out_of_reach"
         ],
         "title": "AlertCategory",
         "type": "string"
@@ -980,7 +1430,8 @@
           "status",
           "hours",
           "filament",
-          "ended"
+          "ended",
+          "folders"
         ],
         "title": "AlertKind",
         "type": "string"
@@ -1313,6 +1764,22 @@
             "title": "Estimated Since G",
             "type": "string"
           },
+          "estimated_use_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Use G"
+          },
           "expected_left_g": {
             "anyOf": [
               {
@@ -1328,6 +1795,22 @@
               }
             ],
             "title": "Expected Left G"
+          },
+          "extra_held_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Held G"
           },
           "free_g": {
             "anyOf": [
@@ -1436,6 +1919,10 @@
           "short_is_at_least": {
             "title": "Short Is At Least",
             "type": "boolean"
+          },
+          "uncounted_weighing_is_reason": {
+            "title": "Uncounted Weighing Is Reason",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1451,11 +1938,31 @@
           "short_g",
           "short_is_at_least",
           "expected_left_g",
+          "estimated_use_g",
+          "extra_held_g",
+          "uncounted_weighing_is_reason",
           "amount_misses_waste",
           "reserved_misses_waste",
           "prints_miss_waste"
         ],
         "title": "AmountOut",
+        "type": "object"
+      },
+      "AmountPreview": {
+        "description": "What a change would do to one spool. Stores nothing.",
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/AmountOut"
+          },
+          "before": {
+            "$ref": "#/components/schemas/AmountOut"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "AmountPreview",
         "type": "object"
       },
       "AmountState": {
@@ -1826,48 +2333,6 @@
         "title": "AttemptState",
         "type": "string"
       },
-      "AttemptToReviewView": {
-        "properties": {
-          "attempt_id": {
-            "format": "uuid",
-            "title": "Attempt Id",
-            "type": "string"
-          },
-          "charged_spool_id": {
-            "format": "uuid",
-            "title": "Charged Spool Id",
-            "type": "string"
-          },
-          "grams": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Grams"
-          },
-          "settlement_number": {
-            "title": "Settlement Number",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "attempt_id",
-          "settlement_number",
-          "charged_spool_id",
-          "grams"
-        ],
-        "title": "AttemptToReviewView",
-        "type": "object"
-      },
       "AttemptUsageView": {
         "description": "``complete`` false is \"partly settled\". ``history`` holds the corrected lines.",
         "properties": {
@@ -1955,6 +2420,18 @@
       },
       "AttemptView": {
         "properties": {
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
           "contents": {
             "items": {
               "$ref": "#/components/schemas/ContentView"
@@ -1977,6 +2454,9 @@
               }
             ],
             "title": "Elapsed S"
+          },
+          "end": {
+            "$ref": "#/components/schemas/PrintEnd"
           },
           "end_seen": {
             "title": "End Seen",
@@ -2005,6 +2485,10 @@
               }
             ],
             "title": "Ended By"
+          },
+          "form_is_folded": {
+            "title": "Form Is Folded",
+            "type": "boolean"
           },
           "has_photo": {
             "title": "Has Photo",
@@ -2082,6 +2566,16 @@
           "origin": {
             "$ref": "#/components/schemas/AttemptOrigin"
           },
+          "owner_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnerResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "planned_run_id": {
             "anyOf": [
               {
@@ -2121,6 +2615,18 @@
               }
             ],
             "title": "Printer Id"
+          },
+          "removed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed At"
           },
           "settlement_complete": {
             "title": "Settlement Complete",
@@ -2163,6 +2669,18 @@
             "title": "Suggested Lines",
             "type": "array"
           },
+          "undo_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Id"
+          },
           "usage_confirmed": {
             "title": "Usage Confirmed",
             "type": "boolean"
@@ -2177,6 +2695,16 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "waiting_because": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaitingBecause"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2185,6 +2713,10 @@
           "printer_id",
           "origin",
           "state",
+          "end",
+          "owner_result",
+          "confirmed_at",
+          "waiting_because",
           "label",
           "simulated",
           "is_demo",
@@ -2208,7 +2740,9 @@
           "usage_lines",
           "history_grams",
           "suggested_lines",
-          "merge_candidates"
+          "merge_candidates",
+          "removed_at",
+          "form_is_folded"
         ],
         "title": "AttemptView",
         "type": "object"
@@ -2559,6 +3093,21 @@
           "photo"
         ],
         "title": "Body_printer_add_attempt_photo",
+        "type": "object"
+      },
+      "Body_printer_upload_print_photo": {
+        "properties": {
+          "photo": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "Photo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "photo"
+        ],
+        "title": "Body_printer_upload_print_photo",
         "type": "object"
       },
       "BulkAnswer": {
@@ -2919,7 +3468,7 @@
           "spool": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/SpoolRef"
+                "$ref": "#/components/schemas/filamentry__planner__contracts__SpoolRef"
               },
               {
                 "type": "null"
@@ -3631,6 +4180,17 @@
       },
       "ConfirmRequest": {
         "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
           "contents": {
             "default": [],
             "items": {
@@ -3679,6 +4239,15 @@
             ],
             "title": "Lines"
           },
+          "not_used": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/KeptValue"
+            },
+            "maxItems": 50,
+            "title": "Not Used",
+            "type": "array"
+          },
           "notes": {
             "anyOf": [
               {
@@ -3694,7 +4263,43 @@
           "outcome": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/AttemptState"
+                "enum": [
+                  "succeeded",
+                  "failed",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoChoice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnerResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "times": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimesRequest"
               },
               {
                 "type": "null"
@@ -3764,6 +4369,52 @@
         ],
         "title": "ConfirmedPrint",
         "type": "object"
+      },
+      "ConnectionDetails": {
+        "properties": {
+          "camera": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StreamDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "printer": {
+            "$ref": "#/components/schemas/PrinterView"
+          },
+          "status": {
+            "$ref": "#/components/schemas/StreamDetails"
+          },
+          "support": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CapabilitySupport"
+            },
+            "title": "Support",
+            "type": "object"
+          }
+        },
+        "required": [
+          "printer",
+          "status",
+          "camera",
+          "support"
+        ],
+        "title": "ConnectionDetails",
+        "type": "object"
+      },
+      "ConnectionProblem": {
+        "enum": [
+          "no_answer",
+          "refused",
+          "damaged_pictures",
+          "same_picture",
+          "no_free_connection"
+        ],
+        "title": "ConnectionProblem",
+        "type": "string"
       },
       "ConnectionView": {
         "properties": {
@@ -4036,6 +4687,15 @@
             "default": false,
             "title": "Is Everything",
             "type": "boolean"
+          },
+          "not_used": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/KeptValue"
+            },
+            "maxItems": 50,
+            "title": "Not Used",
+            "type": "array"
           },
           "version": {
             "title": "Version",
@@ -4416,6 +5076,214 @@
         "title": "CoverageOut",
         "type": "object"
       },
+      "DateKind": {
+        "enum": [
+          "away",
+          "home"
+        ],
+        "title": "DateKind",
+        "type": "string"
+      },
+      "DatesChange": {
+        "properties": {
+          "first_day": {
+            "format": "date",
+            "title": "First Day",
+            "type": "string"
+          },
+          "from_time": {
+            "title": "From Time",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DateKind"
+          },
+          "last_day": {
+            "format": "date",
+            "title": "Last Day",
+            "type": "string"
+          },
+          "until_time": {
+            "title": "Until Time",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "first_day",
+          "from_time",
+          "last_day",
+          "until_time",
+          "version"
+        ],
+        "title": "DatesChange",
+        "type": "object"
+      },
+      "DatesRemoved": {
+        "properties": {
+          "event_id": {
+            "format": "uuid",
+            "title": "Event Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id"
+        ],
+        "title": "DatesRemoved",
+        "type": "object"
+      },
+      "DatesRequest": {
+        "properties": {
+          "first_day": {
+            "format": "date",
+            "title": "First Day",
+            "type": "string"
+          },
+          "from_time": {
+            "title": "From Time",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DateKind"
+          },
+          "last_day": {
+            "format": "date",
+            "title": "Last Day",
+            "type": "string"
+          },
+          "until_time": {
+            "title": "Until Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "first_day",
+          "from_time",
+          "last_day",
+          "until_time"
+        ],
+        "title": "DatesRequest",
+        "type": "object"
+      },
+      "DatesSaved": {
+        "properties": {
+          "event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "first_day": {
+            "format": "date",
+            "title": "First Day",
+            "type": "string"
+          },
+          "from_time": {
+            "title": "From Time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_demo": {
+            "title": "Is Demo",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DateKind"
+          },
+          "last_day": {
+            "format": "date",
+            "title": "Last Day",
+            "type": "string"
+          },
+          "until_time": {
+            "title": "Until Time",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "first_day",
+          "from_time",
+          "last_day",
+          "until_time",
+          "is_demo",
+          "version",
+          "event_id"
+        ],
+        "title": "DatesSaved",
+        "type": "object"
+      },
+      "DatesView": {
+        "properties": {
+          "first_day": {
+            "format": "date",
+            "title": "First Day",
+            "type": "string"
+          },
+          "from_time": {
+            "title": "From Time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_demo": {
+            "title": "Is Demo",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DateKind"
+          },
+          "last_day": {
+            "format": "date",
+            "title": "Last Day",
+            "type": "string"
+          },
+          "until_time": {
+            "title": "Until Time",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "first_day",
+          "from_time",
+          "last_day",
+          "until_time",
+          "is_demo",
+          "version"
+        ],
+        "title": "DatesView",
+        "type": "object"
+      },
       "Decision": {
         "properties": {
           "accept": {
@@ -4576,6 +5444,20 @@
           "size_bytes"
         ],
         "title": "DeletedFile",
+        "type": "object"
+      },
+      "DeletedSpool": {
+        "properties": {
+          "spool_id": {
+            "format": "uuid",
+            "title": "Spool Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spool_id"
+        ],
+        "title": "DeletedSpool",
         "type": "object"
       },
       "DeletionOut": {
@@ -4761,6 +5643,58 @@
           "event_ids"
         ],
         "title": "DoneSeveral",
+        "type": "object"
+      },
+      "EmptyBecause": {
+        "description": "Why no grams are filled in.",
+        "enum": [
+          "estimate_old",
+          "not_confirmed",
+          "changed_during_print",
+          "other_result",
+          "none"
+        ],
+        "title": "EmptyBecause",
+        "type": "string"
+      },
+      "EndView": {
+        "description": "When a print ended. ``earliest_at`` None: nobody knows the end of a print logged by hand.",
+        "properties": {
+          "earliest_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earliest At"
+          },
+          "ended_by": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended By"
+          },
+          "is_seen": {
+            "title": "Is Seen",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ended_by",
+          "earliest_at",
+          "is_seen"
+        ],
+        "title": "EndView",
         "type": "object"
       },
       "EntryKind": {
@@ -5131,6 +6065,32 @@
           "on_hand"
         ],
         "title": "FilamentFacts",
+        "type": "object"
+      },
+      "FilamentLeft": {
+        "description": "What the weights of a new spool give. Null: unknown, or less than the empty spool.",
+        "properties": {
+          "net_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net G"
+          }
+        },
+        "required": [
+          "net_g"
+        ],
+        "title": "FilamentLeft",
         "type": "object"
       },
       "FilamentList": {
@@ -5818,6 +6778,19 @@
         "title": "FitsAnswer",
         "type": "object"
       },
+      "FoldedRequest": {
+        "properties": {
+          "is_folded": {
+            "title": "Is Folded",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "is_folded"
+        ],
+        "title": "FoldedRequest",
+        "type": "object"
+      },
       "FolderState": {
         "enum": [
           "not_scanned",
@@ -5828,6 +6801,166 @@
         ],
         "title": "FolderState",
         "type": "string"
+      },
+      "FormLine": {
+        "description": "One spool of the print. ``spool`` None: \"Unknown spool\".",
+        "properties": {
+          "before_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before G"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "empty_because": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmptyBecause"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "estimate_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimate G"
+          },
+          "in_slot_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Slot From"
+          },
+          "in_slot_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Slot Until"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GramsOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WeighingQuestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shape_not_checked": {
+            "default": false,
+            "title": "Shape Not Checked",
+            "type": "boolean"
+          },
+          "spool": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/filamentry__printer__result_contracts__SpoolRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggested_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested G"
+          },
+          "together_estimate_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Together Estimate G"
+          },
+          "waste_missing": {
+            "default": false,
+            "title": "Waste Missing",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "spool",
+          "channel"
+        ],
+        "title": "FormLine",
+        "type": "object"
       },
       "FoundOut": {
         "description": "What the file held. Unknown figures are counted, never added as zero.",
@@ -6061,6 +7194,16 @@
         ],
         "title": "GramsAnswer",
         "type": "object"
+      },
+      "GramsOrigin": {
+        "description": "Where the grams of a line come from.",
+        "enum": [
+          "slicer",
+          "measured",
+          "typed"
+        ],
+        "title": "GramsOrigin",
+        "type": "string"
       },
       "GramsSource": {
         "description": "Where the grams of a plate come from, the best one first.",
@@ -6386,6 +7529,10 @@
             ],
             "title": "Change G"
           },
+          "corrects_amount": {
+            "title": "Corrects Amount",
+            "type": "boolean"
+          },
           "during_attempt_id": {
             "anyOf": [
               {
@@ -6532,6 +7679,22 @@
             ],
             "title": "Print Label"
           },
+          "stated_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stated G"
+          },
           "tare_g": {
             "anyOf": [
               {
@@ -6551,6 +7714,18 @@
           "tare_is_guess": {
             "title": "Tare Is Guess",
             "type": "boolean"
+          },
+          "undo_event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Event Id"
           },
           "used_g": {
             "anyOf": [
@@ -6587,6 +7762,8 @@
           "tare_is_guess",
           "previous_tare_g",
           "previous_net_g",
+          "stated_g",
+          "corrects_amount",
           "not_counted",
           "during_attempt_id",
           "attempt_id",
@@ -6666,6 +7843,16 @@
             ],
             "title": "Label"
           },
+          "other_phase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HoldPhase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "other_spools": {
             "default": [],
             "items": {
@@ -6701,6 +7888,28 @@
             ],
             "title": "Print Id"
           },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttemptState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
           "waste_missing": {
             "title": "Waste Missing",
             "type": "boolean"
@@ -6732,6 +7941,33 @@
           "confirmed"
         ],
         "title": "HoldPhase",
+        "type": "string"
+      },
+      "HourLineBody": {
+        "description": "Local times as \"HH:MM\". An end at or before the start is on the next day.",
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "HourLineBody",
+        "type": "object"
+      },
+      "HoursOwner": {
+        "enum": [
+          "owner",
+          "demo"
+        ],
+        "title": "HoursOwner",
         "type": "string"
       },
       "ImportOut": {
@@ -6969,6 +8205,38 @@
           "used_by"
         ],
         "title": "KeptFile",
+        "type": "object"
+      },
+      "KeptValue": {
+        "description": "One field of the question \"This changed on another device\", as the page showed it.\n\n``was_typed_here``: the value that wasn't used was the owner's own, typed on this device.",
+        "properties": {
+          "field": {
+            "maxLength": 100,
+            "title": "Field",
+            "type": "string"
+          },
+          "kept": {
+            "maxLength": 4000,
+            "title": "Kept",
+            "type": "string"
+          },
+          "not_used": {
+            "maxLength": 4000,
+            "title": "Not Used",
+            "type": "string"
+          },
+          "was_typed_here": {
+            "default": false,
+            "title": "Was Typed Here",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "field",
+          "kept",
+          "not_used"
+        ],
+        "title": "KeptValue",
         "type": "object"
       },
       "KindChoiceRequest": {
@@ -7923,20 +9191,27 @@
         "type": "object"
       },
       "ListTotal": {
-        "description": "Only when the filters leave one material and one colour. Whole grams, each rounded down.\n\n``is_about``: a rough, estimated or at most amount is in it.",
+        "description": "Only when the filters leave one material and one colour. Whole grams, each rounded down.\n\n``free_g`` and ``most_on_one_g`` null: of no spool is a free amount known, because each is\nunknown or can't be used now. ``is_about``: a rough, estimated or at most amount is in it.",
         "properties": {
           "colour_name": {
             "title": "Colour Name",
             "type": "string"
           },
           "free_g": {
-            "examples": [
-              "12.5"
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "format": "decimal",
-            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-            "title": "Free G",
-            "type": "string"
+            "title": "Free G"
           },
           "is_about": {
             "title": "Is About",
@@ -7947,13 +9222,20 @@
             "type": "string"
           },
           "most_on_one_g": {
-            "examples": [
-              "12.5"
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "format": "decimal",
-            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-            "title": "Most On One G",
-            "type": "string"
+            "title": "Most On One G"
           },
           "not_counted": {
             "items": {
@@ -8015,7 +9297,24 @@
         "type": "object"
       },
       "LogAttemptRequest": {
+        "description": "What was printed: a name, a plate, or ``copies`` of a revision.",
         "properties": {
+          "contents": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ContentResultRequest"
+            },
+            "maxItems": 200,
+            "title": "Contents",
+            "type": "array"
+          },
+          "copies": {
+            "default": 1,
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Copies",
+            "type": "integer"
+          },
           "ended_at": {
             "anyOf": [
               {
@@ -8049,6 +9348,21 @@
             "title": "Imported",
             "type": "boolean"
           },
+          "lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/UsageLineRequest"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lines"
+          },
           "name": {
             "anyOf": [
               {
@@ -8072,6 +9386,16 @@
               }
             ],
             "title": "Notes"
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoChoice"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "planned_run_id": {
             "anyOf": [
@@ -8109,6 +9433,28 @@
             ],
             "title": "Printer Id"
           },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnerResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Id"
+          },
           "started_at": {
             "anyOf": [
               {
@@ -8122,19 +9468,37 @@
             "title": "Started At"
           },
           "status": {
-            "enum": [
-              "started",
-              "finished",
-              "failed"
+            "anyOf": [
+              {
+                "enum": [
+                  "started",
+                  "finished",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Status",
+            "title": "Status"
+          }
+        },
+        "title": "LogAttemptRequest",
+        "type": "object"
+      },
+      "LoosePhotoView": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
             "type": "string"
           }
         },
         "required": [
-          "status"
+          "id"
         ],
-        "title": "LogAttemptRequest",
+        "title": "LoosePhotoView",
         "type": "object"
       },
       "LostFilter": {
@@ -8212,6 +9576,15 @@
             "default": false,
             "title": "Not In Library",
             "type": "boolean"
+          },
+          "not_used": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/KeptValue"
+            },
+            "maxItems": 50,
+            "title": "Not Used",
+            "type": "array"
           },
           "planned_run_id": {
             "anyOf": [
@@ -8436,10 +9809,33 @@
       },
       "MergeRequest": {
         "properties": {
+          "keep_result": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep Result"
+          },
           "other_attempt_id": {
             "format": "uuid",
             "title": "Other Attempt Id",
             "type": "string"
+          },
+          "other_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Version"
           },
           "version": {
             "title": "Version",
@@ -9856,6 +11252,27 @@
         "title": "NeededGrams",
         "type": "object"
       },
+      "NeedsNumber": {
+        "description": "Why a print needs a number from the owner. The first that applies (J15.18).",
+        "enum": [
+          "result_not_known",
+          "still_printing",
+          "same_print",
+          "merged",
+          "part_not_recognised",
+          "spool_unknown",
+          "spool_changed",
+          "weighed_in_between",
+          "no_estimate",
+          "estimate_old",
+          "estimate_not_confirmed",
+          "more_than_left",
+          "spool_still_open",
+          "not_confirmed"
+        ],
+        "title": "NeedsNumber",
+        "type": "string"
+      },
       "NewPlaceIn": {
         "properties": {
           "place_id": {
@@ -10098,6 +11515,13 @@
           "obstacle": {
             "$ref": "#/components/schemas/UsedUpObstacle"
           },
+          "plates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Plates",
+            "type": "array"
+          },
           "print_label": {
             "anyOf": [
               {
@@ -10108,6 +11532,22 @@
               }
             ],
             "title": "Print Label"
+          },
+          "reserved_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reserved G"
           }
         },
         "required": [
@@ -10293,6 +11733,58 @@
         "title": "OtherNameRename",
         "type": "object"
       },
+      "OtherPrintRequest": {
+        "properties": {
+          "other_attempt_id": {
+            "format": "uuid",
+            "title": "Other Attempt Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "other_attempt_id"
+        ],
+        "title": "OtherPrintRequest",
+        "type": "object"
+      },
+      "OwnerResult": {
+        "description": "How the owner says a print went. ``unknown`` is \"Don't know yet\": nothing counts then.",
+        "enum": [
+          "good",
+          "partly_good",
+          "failed",
+          "cancelled",
+          "unknown"
+        ],
+        "title": "OwnerResult",
+        "type": "string"
+      },
+      "PageState": {
+        "description": "The rows of \"What the Printer page shows per state\" (D6). The first that applies.",
+        "enum": [
+          "no_printer",
+          "paused_by_owner",
+          "connecting",
+          "no_free_connection",
+          "status_lost",
+          "state_unknown",
+          "preparing",
+          "printing",
+          "paused",
+          "failed",
+          "cancelled",
+          "finished",
+          "ended_unknown",
+          "idle"
+        ],
+        "title": "PageState",
+        "type": "string"
+      },
       "Page_ActivityEventOut_": {
         "properties": {
           "items": {
@@ -10384,6 +11876,37 @@
           "offset"
         ],
         "title": "Page[AttemptView]",
+        "type": "object"
+      },
+      "Page_DatesView_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DatesView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[DatesView]",
         "type": "object"
       },
       "Page_EstimateOut_": {
@@ -10789,6 +12312,37 @@
         "title": "Page[SpoolView]",
         "type": "object"
       },
+      "Page_StretchView_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StretchView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[StretchView]",
+        "type": "object"
+      },
       "Page_TrialOut_": {
         "properties": {
           "items": {
@@ -10960,6 +12514,101 @@
         ],
         "title": "PartKind",
         "type": "string"
+      },
+      "PartLine": {
+        "properties": {
+          "asks_fit": {
+            "title": "Asks Fit",
+            "type": "boolean"
+          },
+          "copies": {
+            "title": "Copies",
+            "type": "integer"
+          },
+          "failed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FitResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "good": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Good"
+          },
+          "model_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Name"
+          },
+          "part_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Name"
+          },
+          "revision_id": {
+            "format": "uuid",
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "revision_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Label"
+          }
+        },
+        "required": [
+          "revision_id",
+          "model_name",
+          "part_name",
+          "revision_label",
+          "copies",
+          "good",
+          "failed",
+          "fit",
+          "asks_fit"
+        ],
+        "title": "PartLine",
+        "type": "object"
       },
       "PartMerge": {
         "properties": {
@@ -11494,6 +13143,40 @@
         ],
         "title": "PasswordChanged",
         "type": "object"
+      },
+      "PhotoChoice": {
+        "description": "A photo that was uploaded before (``POST /uploads/print-photos``), or the camera's.",
+        "properties": {
+          "upload_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upload Id"
+          },
+          "use_camera_picture": {
+            "default": false,
+            "title": "Use Camera Picture",
+            "type": "boolean"
+          }
+        },
+        "title": "PhotoChoice",
+        "type": "object"
+      },
+      "PictureOfPrint": {
+        "enum": [
+          "photo",
+          "camera",
+          "model",
+          "none"
+        ],
+        "title": "PictureOfPrint",
+        "type": "string"
       },
       "PlanFacts": {
         "description": "What the accepted plan says about one model.",
@@ -12448,6 +14131,16 @@
         "title": "PrintInTheWay",
         "type": "object"
       },
+      "PrintOrder": {
+        "enum": [
+          "newest",
+          "oldest",
+          "longest",
+          "most_filament"
+        ],
+        "title": "PrintOrder",
+        "type": "string"
+      },
       "PrintOut": {
         "properties": {
           "attempt_id": {
@@ -12656,6 +14349,99 @@
         "title": "PrintOutcome",
         "type": "string"
       },
+      "PrintPage": {
+        "description": "One print. ``cost`` is in the currency of the settings.",
+        "properties": {
+          "attempt": {
+            "$ref": "#/components/schemas/AttemptView"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "cost_is_estimate": {
+            "title": "Cost Is Estimate",
+            "type": "boolean"
+          },
+          "cost_is_minimum": {
+            "title": "Cost Is Minimum",
+            "type": "boolean"
+          },
+          "duration_is_minimum": {
+            "title": "Duration Is Minimum",
+            "type": "boolean"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "end": {
+            "$ref": "#/components/schemas/EndView"
+          },
+          "picture": {
+            "$ref": "#/components/schemas/PictureOfPrint"
+          },
+          "spools_at_start": {
+            "items": {
+              "$ref": "#/components/schemas/filamentry__printer__result_contracts__SpoolRef"
+            },
+            "title": "Spools At Start",
+            "type": "array"
+          },
+          "start_is": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StartKnown"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_after": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started After"
+          }
+        },
+        "required": [
+          "attempt",
+          "start_is",
+          "started_after",
+          "end",
+          "duration_s",
+          "duration_is_minimum",
+          "spools_at_start",
+          "cost",
+          "cost_is_minimum",
+          "cost_is_estimate",
+          "picture"
+        ],
+        "title": "PrintPage",
+        "type": "object"
+      },
       "PrintRef": {
         "properties": {
           "attempt_id": {
@@ -12698,6 +14484,189 @@
         "title": "PrintResult",
         "type": "string"
       },
+      "PrintRow": {
+        "properties": {
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "copies": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copies"
+          },
+          "duration_is_minimum": {
+            "title": "Duration Is Minimum",
+            "type": "boolean"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "end": {
+            "$ref": "#/components/schemas/EndView"
+          },
+          "good": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Good"
+          },
+          "is_by_hand": {
+            "title": "Is By Hand",
+            "type": "boolean"
+          },
+          "is_demo": {
+            "title": "Is Demo",
+            "type": "boolean"
+          },
+          "model_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Name"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "needs_you": {
+            "title": "Needs You",
+            "type": "boolean"
+          },
+          "part_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Part Names",
+            "type": "array"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnerResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spools": {
+            "items": {
+              "$ref": "#/components/schemas/filamentry__printer__result_contracts__SpoolRef"
+            },
+            "title": "Spools",
+            "type": "array"
+          },
+          "used_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used G"
+          },
+          "used_is_minimum": {
+            "title": "Used Is Minimum",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "name",
+          "model_name",
+          "part_names",
+          "end",
+          "duration_s",
+          "duration_is_minimum",
+          "result",
+          "good",
+          "copies",
+          "needs_you",
+          "used_g",
+          "used_is_minimum",
+          "spools",
+          "is_demo",
+          "is_by_hand"
+        ],
+        "title": "PrintRow",
+        "type": "object"
+      },
+      "PrintTotals": {
+        "description": "Per filter, whatever else is chosen.",
+        "properties": {
+          "by_hand": {
+            "title": "By Hand",
+            "type": "integer"
+          },
+          "needs_you": {
+            "title": "Needs You",
+            "type": "integer"
+          },
+          "results": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/OwnerResult"
+            },
+            "title": "Results",
+            "type": "object"
+          },
+          "without_model": {
+            "title": "Without Model",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "results",
+          "needs_you",
+          "without_model",
+          "by_hand"
+        ],
+        "title": "PrintTotals",
+        "type": "object"
+      },
       "PrintedWithin": {
         "description": "Counted in local days, today included.",
         "enum": [
@@ -12708,6 +14677,88 @@
         ],
         "title": "PrintedWithin",
         "type": "string"
+      },
+      "PrinterPage": {
+        "properties": {
+          "earlier": {
+            "items": {
+              "$ref": "#/components/schemas/AttemptView"
+            },
+            "title": "Earlier",
+            "type": "array"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "headline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttemptView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "needs_you": {
+            "title": "Needs You",
+            "type": "integer"
+          },
+          "needs_you_print": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttemptView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "printer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrinterView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "progress_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress Pct"
+          },
+          "state": {
+            "$ref": "#/components/schemas/PageState"
+          }
+        },
+        "required": [
+          "state",
+          "printer",
+          "headline",
+          "progress_pct",
+          "error_code",
+          "needs_you",
+          "needs_you_print",
+          "earlier"
+        ],
+        "title": "PrinterPage",
+        "type": "object"
       },
       "PrinterSource": {
         "description": "Which printer the app follows. ``demo`` is the recorded demo, ``cc2`` the owner's own.",
@@ -12878,6 +14929,90 @@
           "active_attempt_id"
         ],
         "title": "PrinterView",
+        "type": "object"
+      },
+      "PrintsPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PrintRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PrintTotals"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset",
+          "totals"
+        ],
+        "title": "PrintsPage",
+        "type": "object"
+      },
+      "PrintsToConfirm": {
+        "description": "Newest end first, an unknown end last.",
+        "properties": {
+          "already_weighed": {
+            "items": {
+              "$ref": "#/components/schemas/filamentry__printer__result_contracts__SpoolRef"
+            },
+            "title": "Already Weighed",
+            "type": "array"
+          },
+          "needs_number": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingPrint"
+            },
+            "title": "Needs Number",
+            "type": "array"
+          },
+          "releases": {
+            "items": {
+              "$ref": "#/components/schemas/SpoolGrams"
+            },
+            "title": "Releases",
+            "type": "array"
+          },
+          "takes": {
+            "items": {
+              "$ref": "#/components/schemas/SpoolGrams"
+            },
+            "title": "Takes",
+            "type": "array"
+          },
+          "with_estimate": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingPrint"
+            },
+            "title": "With Estimate",
+            "type": "array"
+          }
+        },
+        "required": [
+          "with_estimate",
+          "needs_number",
+          "takes",
+          "already_weighed",
+          "releases"
+        ],
+        "title": "PrintsToConfirm",
         "type": "object"
       },
       "Problem": {
@@ -13369,165 +15504,6 @@
         "title": "ReadingRequest",
         "type": "object"
       },
-      "ReadingResultView": {
-        "properties": {
-          "available_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Available G"
-          },
-          "delta_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Delta G"
-          },
-          "is_latest": {
-            "title": "Is Latest",
-            "type": "boolean"
-          },
-          "net_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Net G"
-          },
-          "not_counted": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/NotCountedReason"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "over_reserved_g": {
-            "examples": [
-              "12.5"
-            ],
-            "format": "decimal",
-            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-            "title": "Over Reserved G",
-            "type": "string"
-          },
-          "previous_net_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Previous Net G"
-          },
-          "reading_net_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reading Net G"
-          },
-          "reserved_g": {
-            "examples": [
-              "12.5"
-            ],
-            "format": "decimal",
-            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-            "title": "Reserved G",
-            "type": "string"
-          },
-          "spool_id": {
-            "format": "uuid",
-            "title": "Spool Id",
-            "type": "string"
-          },
-          "suggestion": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/UsageSuggestionView"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "weigh_in_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Weigh In Id"
-          }
-        },
-        "required": [
-          "spool_id",
-          "weigh_in_id",
-          "is_latest",
-          "reading_net_g",
-          "previous_net_g",
-          "delta_g",
-          "net_g",
-          "reserved_g",
-          "available_g",
-          "over_reserved_g",
-          "suggestion",
-          "not_counted"
-        ],
-        "title": "ReadingResultView",
-        "type": "object"
-      },
       "Reading_PrinterStatus_": {
         "properties": {
           "observed_at": {
@@ -13918,6 +15894,154 @@
         ],
         "title": "ResultChoice",
         "type": "string"
+      },
+      "ResultEffect": {
+        "properties": {
+          "held_unknown_spool": {
+            "title": "Held Unknown Spool",
+            "type": "boolean"
+          },
+          "is_saved_as": {
+            "$ref": "#/components/schemas/SavedAs"
+          },
+          "plan": {
+            "title": "Plan",
+            "type": "null"
+          },
+          "spools": {
+            "items": {
+              "$ref": "#/components/schemas/SpoolEffect"
+            },
+            "title": "Spools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "spools",
+          "is_saved_as",
+          "held_unknown_spool"
+        ],
+        "title": "ResultEffect",
+        "type": "object"
+      },
+      "ResultFormFacts": {
+        "description": "Everything the form is filled with. ``basis`` goes back with the save.",
+        "properties": {
+          "attempt_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id"
+          },
+          "basis": {
+            "title": "Basis",
+            "type": "string"
+          },
+          "camera_picture": {
+            "title": "Camera Picture",
+            "type": "boolean"
+          },
+          "can_weigh": {
+            "title": "Can Weigh",
+            "type": "boolean"
+          },
+          "end": {
+            "$ref": "#/components/schemas/EndView"
+          },
+          "is_demo": {
+            "title": "Is Demo",
+            "type": "boolean"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/FormLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/PartLine"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "said": {
+            "$ref": "#/components/schemas/Said"
+          },
+          "same_print": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SamePrintQuestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "saved": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unrecognised_objects": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unrecognised Objects",
+            "type": "array"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "version",
+          "basis",
+          "said",
+          "end",
+          "parts",
+          "unrecognised_objects",
+          "lines",
+          "same_print",
+          "proposal",
+          "saved",
+          "camera_picture",
+          "can_weigh",
+          "is_demo"
+        ],
+        "title": "ResultFormFacts",
+        "type": "object"
       },
       "ResultLayout": {
         "enum": [
@@ -14471,6 +16595,18 @@
         "title": "RunningPrint",
         "type": "object"
       },
+      "Said": {
+        "description": "Where the form starts from.",
+        "enum": [
+          "finished",
+          "failed",
+          "cancelled",
+          "ended_unseen",
+          "by_hand"
+        ],
+        "title": "Said",
+        "type": "string"
+      },
       "SameFile": {
         "description": "Another model that holds identical bytes. Never merged by the app.",
         "properties": {
@@ -14497,6 +16633,80 @@
           "collections"
         ],
         "title": "SameFile",
+        "type": "object"
+      },
+      "SamePrintKind": {
+        "enum": [
+          "by_hand",
+          "possibly_the_same"
+        ],
+        "title": "SamePrintKind",
+        "type": "string"
+      },
+      "SamePrintQuestion": {
+        "description": "\"Is it the same print?\" The longest overlap is asked about first.",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/SamePrintKind"
+          },
+          "other_attempt_id": {
+            "format": "uuid",
+            "title": "Other Attempt Id",
+            "type": "string"
+          },
+          "other_ended_by": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Ended By"
+          },
+          "other_is_counted": {
+            "title": "Other Is Counted",
+            "type": "boolean"
+          },
+          "other_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Name"
+          },
+          "other_started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Started At"
+          },
+          "runs": {
+            "$ref": "#/components/schemas/PrintEnd"
+          }
+        },
+        "required": [
+          "kind",
+          "other_attempt_id",
+          "other_name",
+          "other_started_at",
+          "other_ended_by",
+          "other_is_counted",
+          "runs"
+        ],
+        "title": "SamePrintQuestion",
         "type": "object"
       },
       "SampleOut": {
@@ -14630,6 +16840,15 @@
           "closed"
         ],
         "title": "SaveState",
+        "type": "string"
+      },
+      "SavedAs": {
+        "enum": [
+          "done",
+          "stays_in_list",
+          "not_counted"
+        ],
+        "title": "SavedAs",
         "type": "string"
       },
       "SavedFilters-Input": {
@@ -15100,6 +17319,108 @@
         "title": "SavedFilters",
         "type": "object"
       },
+      "SavedPart": {
+        "properties": {
+          "failed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FitResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "good": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Good"
+          },
+          "revision_id": {
+            "format": "uuid",
+            "title": "Revision Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision_id",
+          "good",
+          "failed",
+          "fit"
+        ],
+        "title": "SavedPart",
+        "type": "object"
+      },
+      "SavedResult": {
+        "properties": {
+          "before_the_end": {
+            "default": false,
+            "title": "Before The End",
+            "type": "boolean"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/UsageLineView"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/SavedPart"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnerResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "saved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved At"
+          }
+        },
+        "required": [
+          "result",
+          "parts",
+          "lines",
+          "saved_at"
+        ],
+        "title": "SavedResult",
+        "type": "object"
+      },
       "SavedSearchCount": {
         "properties": {
           "id": {
@@ -15473,6 +17794,438 @@
         ],
         "title": "SessionStatus",
         "type": "string"
+      },
+      "SettingsRequest": {
+        "description": "The whole record. The two switches of the planner's rules page may be left out.",
+        "properties": {
+          "avoid_leftovers": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avoid Leftovers"
+          },
+          "avoid_night_ends": {
+            "title": "Avoid Night Ends",
+            "type": "boolean"
+          },
+          "extra_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Extra G",
+            "type": "string"
+          },
+          "extra_percent": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Extra Percent",
+            "type": "string"
+          },
+          "fewer_loads": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fewer Loads"
+          },
+          "finish_later_s": {
+            "title": "Finish Later S",
+            "type": "integer"
+          },
+          "prints_may_run_overnight": {
+            "title": "Prints May Run Overnight",
+            "type": "boolean"
+          },
+          "sleep_hours": {
+            "$ref": "#/components/schemas/HourLineBody"
+          },
+          "swap_time_s": {
+            "title": "Swap Time S",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "weekday_hours": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/HourLineBody"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekday Hours"
+          },
+          "weekend_hours": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/HourLineBody"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekend Hours"
+          },
+          "weigh_old_after_days": {
+            "title": "Weigh Old After Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "weekday_hours",
+          "weekend_hours",
+          "sleep_hours",
+          "prints_may_run_overnight",
+          "avoid_night_ends",
+          "finish_later_s",
+          "swap_time_s",
+          "extra_percent",
+          "extra_g",
+          "weigh_old_after_days",
+          "version"
+        ],
+        "title": "SettingsRequest",
+        "type": "object"
+      },
+      "SettingsSaved": {
+        "properties": {
+          "avoid_leftovers": {
+            "title": "Avoid Leftovers",
+            "type": "boolean"
+          },
+          "avoid_night_ends": {
+            "title": "Avoid Night Ends",
+            "type": "boolean"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "extra_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Extra G",
+            "type": "string"
+          },
+          "extra_percent": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Extra Percent",
+            "type": "string"
+          },
+          "fewer_loads": {
+            "title": "Fewer Loads",
+            "type": "boolean"
+          },
+          "finish_later_s": {
+            "title": "Finish Later S",
+            "type": "integer"
+          },
+          "hours_owner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HoursOwner"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plan_effect": {
+            "title": "Plan Effect",
+            "type": "null"
+          },
+          "prints_may_run_overnight": {
+            "title": "Prints May Run Overnight",
+            "type": "boolean"
+          },
+          "sleep_hours": {
+            "$ref": "#/components/schemas/HourLineBody"
+          },
+          "swap_time_s": {
+            "title": "Swap Time S",
+            "type": "integer"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActorType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "weekday_hours": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/HourLineBody"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekday Hours"
+          },
+          "weekend_hours": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/HourLineBody"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekend Hours"
+          },
+          "weigh_old_after_days": {
+            "title": "Weigh Old After Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "weekday_hours",
+          "weekend_hours",
+          "sleep_hours",
+          "prints_may_run_overnight",
+          "avoid_night_ends",
+          "fewer_loads",
+          "avoid_leftovers",
+          "finish_later_s",
+          "swap_time_s",
+          "extra_percent",
+          "extra_g",
+          "weigh_old_after_days",
+          "version",
+          "hours_owner",
+          "updated_at",
+          "updated_by",
+          "timezone",
+          "today",
+          "event_id"
+        ],
+        "title": "SettingsSaved",
+        "type": "object"
+      },
+      "SettingsView": {
+        "properties": {
+          "avoid_leftovers": {
+            "title": "Avoid Leftovers",
+            "type": "boolean"
+          },
+          "avoid_night_ends": {
+            "title": "Avoid Night Ends",
+            "type": "boolean"
+          },
+          "extra_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Extra G",
+            "type": "string"
+          },
+          "extra_percent": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Extra Percent",
+            "type": "string"
+          },
+          "fewer_loads": {
+            "title": "Fewer Loads",
+            "type": "boolean"
+          },
+          "finish_later_s": {
+            "title": "Finish Later S",
+            "type": "integer"
+          },
+          "hours_owner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HoursOwner"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plan_effect": {
+            "title": "Plan Effect",
+            "type": "null"
+          },
+          "prints_may_run_overnight": {
+            "title": "Prints May Run Overnight",
+            "type": "boolean"
+          },
+          "sleep_hours": {
+            "$ref": "#/components/schemas/HourLineBody"
+          },
+          "swap_time_s": {
+            "title": "Swap Time S",
+            "type": "integer"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActorType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "weekday_hours": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/HourLineBody"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekday Hours"
+          },
+          "weekend_hours": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/HourLineBody"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekend Hours"
+          },
+          "weigh_old_after_days": {
+            "title": "Weigh Old After Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "weekday_hours",
+          "weekend_hours",
+          "sleep_hours",
+          "prints_may_run_overnight",
+          "avoid_night_ends",
+          "fewer_loads",
+          "avoid_leftovers",
+          "finish_later_s",
+          "swap_time_s",
+          "extra_percent",
+          "extra_g",
+          "weigh_old_after_days",
+          "version",
+          "hours_owner",
+          "updated_at",
+          "updated_by",
+          "timezone",
+          "today"
+        ],
+        "title": "SettingsView",
+        "type": "object"
       },
       "SettledUsageLineView": {
         "properties": {
@@ -15954,41 +18707,6 @@
         "title": "SlotChangeRequest",
         "type": "object"
       },
-      "SlotChangeView": {
-        "description": "``attempts_to_review``: confirmed prints charged to a spool that was not loaded after all.",
-        "properties": {
-          "assignment": {
-            "$ref": "#/components/schemas/SlotAssignmentView"
-          },
-          "attempts_to_review": {
-            "items": {
-              "$ref": "#/components/schemas/AttemptToReviewView"
-            },
-            "title": "Attempts To Review",
-            "type": "array"
-          },
-          "changed": {
-            "title": "Changed",
-            "type": "boolean"
-          },
-          "prints_with_open_lines": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Prints With Open Lines",
-            "type": "array"
-          }
-        },
-        "required": [
-          "changed",
-          "assignment",
-          "attempts_to_review",
-          "prints_with_open_lines"
-        ],
-        "title": "SlotChangeView",
-        "type": "object"
-      },
       "SlotChanged": {
         "description": "``event_id`` null: nothing changed. ``confirmed_prints``: ask what to do with their grams.\n\n``reopened_prints`` are confirmed and got a second spool, so they wait for its grams.",
         "properties": {
@@ -16061,17 +18779,89 @@
         "title": "SlotChanged",
         "type": "object"
       },
-      "SlotClearedView": {
+      "SlotColourKept": {
+        "description": "``event_id`` null: that was said already, so there is nothing to undo.",
         "properties": {
-          "changed": {
-            "title": "Changed",
+          "active_channel": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Channel"
+          },
+          "active_is_fresh": {
+            "title": "Active Is Fresh",
             "type": "boolean"
+          },
+          "active_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Seen At"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "has_unreported_slots": {
+            "title": "Has Unreported Slots",
+            "type": "boolean"
+          },
+          "holder": {
+            "$ref": "#/components/schemas/filamentry__filament__schemas_slots__SlotOut"
+          },
+          "now": {
+            "format": "date-time",
+            "title": "Now",
+            "type": "string"
+          },
+          "printer_id": {
+            "format": "uuid",
+            "title": "Printer Id",
+            "type": "string"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/filamentry__filament__schemas_slots__SlotOut"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/filamentry__printer__contracts__SourceKind"
           }
         },
         "required": [
-          "changed"
+          "source",
+          "printer_id",
+          "now",
+          "has_unreported_slots",
+          "slots",
+          "holder",
+          "active_channel",
+          "active_is_fresh",
+          "active_seen_at",
+          "event_id"
         ],
-        "title": "SlotClearedView",
+        "title": "SlotColourKept",
         "type": "object"
       },
       "SlotContent": {
@@ -16176,72 +18966,6 @@
           "channel"
         ],
         "title": "SlotRefOut",
-        "type": "object"
-      },
-      "SlotRequest": {
-        "description": "``since`` null is now. ``move`` takes the spool out of the slot it is recorded in.",
-        "properties": {
-          "channel": {
-            "anyOf": [
-              {
-                "maximum": 64.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Channel"
-          },
-          "move": {
-            "default": false,
-            "title": "Move",
-            "type": "boolean"
-          },
-          "printer_id": {
-            "format": "uuid",
-            "title": "Printer Id",
-            "type": "string"
-          },
-          "since": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Since"
-          },
-          "since_unknown": {
-            "default": false,
-            "title": "Since Unknown",
-            "type": "boolean"
-          },
-          "slot_kind": {
-            "$ref": "#/components/schemas/SlotKind"
-          },
-          "spool_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Spool Id"
-          }
-        },
-        "required": [
-          "printer_id",
-          "slot_kind"
-        ],
-        "title": "SlotRequest",
         "type": "object"
       },
       "SlotStay": {
@@ -16436,6 +19160,129 @@
         "title": "SpoolAfter",
         "type": "object"
       },
+      "SpoolEffect": {
+        "description": "One spool before and after the save. None: unknown.",
+        "properties": {
+          "after_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After G"
+          },
+          "after_is_at_most": {
+            "title": "After Is At Most",
+            "type": "boolean"
+          },
+          "before_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before G"
+          },
+          "is_held": {
+            "title": "Is Held",
+            "type": "boolean"
+          },
+          "new_plates_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Plates G"
+          },
+          "over_by_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Over By G"
+          },
+          "released_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Released G",
+            "type": "string"
+          },
+          "spool": {
+            "$ref": "#/components/schemas/filamentry__printer__result_contracts__SpoolRef"
+          }
+        },
+        "required": [
+          "spool",
+          "before_g",
+          "after_g",
+          "after_is_at_most",
+          "released_g",
+          "over_by_g",
+          "new_plates_g",
+          "is_held"
+        ],
+        "title": "SpoolEffect",
+        "type": "object"
+      },
+      "SpoolGrams": {
+        "properties": {
+          "grams": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Grams",
+            "type": "string"
+          },
+          "spool": {
+            "$ref": "#/components/schemas/filamentry__printer__result_contracts__SpoolRef"
+          }
+        },
+        "required": [
+          "spool",
+          "grams"
+        ],
+        "title": "SpoolGrams",
+        "type": "object"
+      },
       "SpoolLeft": {
         "description": "The spool with the least left after every plate, with the spare taken off.",
         "properties": {
@@ -16467,7 +19314,7 @@
             "type": "string"
           },
           "spool": {
-            "$ref": "#/components/schemas/SpoolRef"
+            "$ref": "#/components/schemas/filamentry__planner__contracts__SpoolRef"
           }
         },
         "required": [
@@ -16484,6 +19331,10 @@
         "properties": {
           "amount": {
             "$ref": "#/components/schemas/AmountOut"
+          },
+          "can_be_deleted": {
+            "title": "Can Be Deleted",
+            "type": "boolean"
           },
           "cannot_be_used_up": {
             "anyOf": [
@@ -16588,40 +19439,10 @@
           "slots",
           "last_print",
           "cannot_be_used_up",
+          "can_be_deleted",
           "retired_at"
         ],
         "title": "SpoolPage",
-        "type": "object"
-      },
-      "SpoolRef": {
-        "properties": {
-          "code": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Code"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "spool_id": {
-            "format": "uuid",
-            "title": "Spool Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "spool_id",
-          "label",
-          "code"
-        ],
-        "title": "SpoolRef",
         "type": "object"
       },
       "SpoolRefOut": {
@@ -16660,6 +19481,17 @@
             ],
             "title": "Colour Name"
           },
+          "derived_colour_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Derived Colour Name"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -16685,6 +19517,7 @@
           "material",
           "colour_name",
           "colour_hex",
+          "derived_colour_name",
           "is_demo"
         ],
         "title": "SpoolRefOut",
@@ -16767,6 +19600,16 @@
             ],
             "title": "Brand"
           },
+          "cannot_be_used_up": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ObstacleOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "is_before_running_print": {
             "title": "Is Before Running Print",
             "type": "boolean"
@@ -16818,6 +19661,7 @@
           "brand",
           "amount",
           "reserved_plates",
+          "cannot_be_used_up",
           "last_weighing",
           "needs_weighing",
           "why_not_free",
@@ -16837,7 +19681,7 @@
         "type": "string"
       },
       "SpoolSettingsRequest": {
-        "description": "``low_stock_g`` null turns the low-stock check off. Days left out stay as they are.",
+        "description": "``low_stock_g`` null turns the low-stock check off. After how many days a weight is old is\nsaved with the settings of the planner.",
         "properties": {
           "low_stock_g": {
             "anyOf": [
@@ -16858,19 +19702,6 @@
           "version": {
             "title": "Version",
             "type": "integer"
-          },
-          "weight_old_after_days": {
-            "anyOf": [
-              {
-                "maximum": 365.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Weight Old After Days"
           }
         },
         "required": [
@@ -16980,7 +19811,7 @@
             "title": "Net G"
           },
           "spool": {
-            "$ref": "#/components/schemas/SpoolRef"
+            "$ref": "#/components/schemas/filamentry__planner__contracts__SpoolRef"
           }
         },
         "required": [
@@ -17422,6 +20253,16 @@
         "title": "SpoolsRequest",
         "type": "object"
       },
+      "StartKnown": {
+        "enum": [
+          "seen",
+          "range",
+          "first_report",
+          "already_printing"
+        ],
+        "title": "StartKnown",
+        "type": "string"
+      },
       "StatusOut": {
         "properties": {
           "capabilities": {
@@ -17540,6 +20381,188 @@
         "title": "StatusOut",
         "type": "object"
       },
+      "StreamDetails": {
+        "description": "The status or the camera, each on its own.",
+        "properties": {
+          "last_answer_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Answer At"
+          },
+          "last_received_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Received At"
+          },
+          "lost_today": {
+            "title": "Lost Today",
+            "type": "integer"
+          },
+          "next_try_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Try At"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionProblem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tries_since": {
+            "title": "Tries Since",
+            "type": "integer"
+          },
+          "unreadable": {
+            "title": "Unreadable",
+            "type": "integer"
+          },
+          "usual_every_s": {
+            "title": "Usual Every S",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "usual_every_s",
+          "last_received_at",
+          "last_answer_at",
+          "lost_today",
+          "tries_since",
+          "next_try_at",
+          "unreadable",
+          "problem"
+        ],
+        "title": "StreamDetails",
+        "type": "object"
+      },
+      "StretchKind": {
+        "enum": [
+          "status_gap",
+          "camera_gap",
+          "paused",
+          "not_watched",
+          "reading_change",
+          "error_code"
+        ],
+        "title": "StretchKind",
+        "type": "string"
+      },
+      "StretchView": {
+        "properties": {
+          "began_at": {
+            "format": "date-time",
+            "title": "Began At",
+            "type": "string"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StretchKind"
+          },
+          "values": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "began_at",
+          "ended_at",
+          "values"
+        ],
+        "title": "StretchView",
+        "type": "object"
+      },
+      "SubfolderAnswer": {
+        "enum": [
+          "use_folder",
+          "empty",
+          "gone"
+        ],
+        "title": "SubfolderAnswer",
+        "type": "string"
+      },
+      "SubfolderAnswerIn": {
+        "properties": {
+          "answer": {
+            "$ref": "#/components/schemas/SubfolderAnswer"
+          },
+          "question_id": {
+            "format": "uuid",
+            "title": "Question Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question_id",
+          "answer"
+        ],
+        "title": "SubfolderAnswerIn",
+        "type": "object"
+      },
+      "SubfolderState": {
+        "enum": [
+          "available",
+          "empty",
+          "unreachable",
+          "other_disk",
+          "gone",
+          "checking"
+        ],
+        "title": "SubfolderState",
+        "type": "string"
+      },
       "SuggestRequest": {
         "properties": {
           "features": {
@@ -17574,8 +20597,15 @@
       "SuggestedLineView": {
         "properties": {
           "channel": {
-            "title": "Channel",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
           },
           "estimate_g": {
             "anyOf": [
@@ -18061,6 +21091,21 @@
       },
       "TareCorrectionView": {
         "properties": {
+          "after": {
+            "$ref": "#/components/schemas/AmountOut"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
           "net_g": {
             "anyOf": [
               {
@@ -18137,7 +21182,9 @@
           "tare_g",
           "readings",
           "previous_net_g",
-          "net_g"
+          "net_g",
+          "after",
+          "event_id"
         ],
         "title": "TareCorrectionView",
         "type": "object"
@@ -18209,6 +21256,41 @@
           "end"
         ],
         "title": "TextRange",
+        "type": "object"
+      },
+      "TimesRequest": {
+        "description": "The times of a print logged by hand, both as they are now in the form. None: unknown.",
+        "properties": {
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          }
+        },
+        "required": [
+          "started_at",
+          "ended_at"
+        ],
+        "title": "TimesRequest",
         "type": "object"
       },
       "TotalsOut": {
@@ -18426,64 +21508,6 @@
         "title": "TrustFolderIn",
         "type": "object"
       },
-      "UnconfirmedPrintView": {
-        "properties": {
-          "attempt_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Attempt Id"
-          },
-          "channel": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Channel"
-          },
-          "label": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Label"
-          },
-          "planned_run_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Planned Run Id"
-          }
-        },
-        "required": [
-          "planned_run_id",
-          "attempt_id",
-          "channel",
-          "label"
-        ],
-        "title": "UnconfirmedPrintView",
-        "type": "object"
-      },
       "UndoAvailability": {
         "enum": [
           "possible",
@@ -18492,57 +21516,6 @@
         ],
         "title": "UndoAvailability",
         "type": "string"
-      },
-      "UndoRequest": {
-        "description": "``also``: other entries of the same step, such as several prints that moved together.",
-        "properties": {
-          "also": {
-            "default": [],
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "maxItems": 100,
-            "title": "Also",
-            "type": "array"
-          }
-        },
-        "title": "UndoRequest",
-        "type": "object"
-      },
-      "UndoResult": {
-        "description": "``event_ids`` are the entries of the undo, empty in a preview.",
-        "properties": {
-          "amounts": {
-            "items": {
-              "$ref": "#/components/schemas/UndoneAmount"
-            },
-            "title": "Amounts",
-            "type": "array"
-          },
-          "back_in_slot": {
-            "items": {
-              "$ref": "#/components/schemas/BackInSlot"
-            },
-            "title": "Back In Slot",
-            "type": "array"
-          },
-          "event_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Event Ids",
-            "type": "array"
-          }
-        },
-        "required": [
-          "event_ids",
-          "amounts",
-          "back_in_slot"
-        ],
-        "title": "UndoResult",
-        "type": "object"
       },
       "UndoSeveral": {
         "description": "The entries of one action that was made in several tries.",
@@ -18612,6 +21585,48 @@
           "by_occurred_at"
         ],
         "title": "UndoStateOut",
+        "type": "object"
+      },
+      "UndoView": {
+        "properties": {
+          "changes": {
+            "additionalProperties": true,
+            "title": "Changes",
+            "type": "object"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "sample_dates_removed": {
+            "title": "Sample Dates Removed",
+            "type": "boolean"
+          },
+          "sample_hours_removed": {
+            "title": "Sample Hours Removed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "event_id",
+          "changes",
+          "detail",
+          "sample_hours_removed",
+          "sample_dates_removed"
+        ],
+        "title": "UndoView",
         "type": "object"
       },
       "UndoneAmount": {
@@ -18886,6 +21901,11 @@
             ],
             "title": "Grams"
           },
+          "part_after_unknown": {
+            "default": false,
+            "title": "Part After Unknown",
+            "type": "boolean"
+          },
           "provenance": {
             "$ref": "#/components/schemas/Provenance",
             "default": "manual"
@@ -18951,6 +21971,11 @@
             ],
             "title": "Grams"
           },
+          "part_after_unknown": {
+            "default": false,
+            "title": "Part After Unknown",
+            "type": "boolean"
+          },
           "provenance": {
             "$ref": "#/components/schemas/Provenance"
           },
@@ -18975,38 +22000,6 @@
           "after_weigh_in_g"
         ],
         "title": "UsageLineView",
-        "type": "object"
-      },
-      "UsageSuggestionView": {
-        "description": "A proposal: confirm it with the print. Weighing never settles a print by itself.",
-        "properties": {
-          "includes_estimates": {
-            "title": "Includes Estimates",
-            "type": "boolean"
-          },
-          "prints": {
-            "items": {
-              "$ref": "#/components/schemas/UnconfirmedPrintView"
-            },
-            "title": "Prints",
-            "type": "array"
-          },
-          "used_g": {
-            "examples": [
-              "12.5"
-            ],
-            "format": "decimal",
-            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-            "title": "Used G",
-            "type": "string"
-          }
-        },
-        "required": [
-          "used_g",
-          "prints",
-          "includes_estimates"
-        ],
-        "title": "UsageSuggestionView",
         "type": "object"
       },
       "UseAgainRequest": {
@@ -19186,6 +22179,52 @@
         "title": "VersionRequest",
         "type": "object"
       },
+      "WaitingBecause": {
+        "description": "Why a result that the owner saved isn't counted.",
+        "enum": [
+          "same_print",
+          "merged",
+          "changed"
+        ],
+        "title": "WaitingBecause",
+        "type": "string"
+      },
+      "WaitingPrint": {
+        "properties": {
+          "attempt": {
+            "$ref": "#/components/schemas/AttemptView"
+          },
+          "basis": {
+            "title": "Basis",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/FormLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NeedsNumber"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "attempt",
+          "basis",
+          "reason",
+          "lines"
+        ],
+        "title": "WaitingPrint",
+        "type": "object"
+      },
       "WatchedOut": {
         "description": "``other_disk`` waits for the owner's answer (``trust-root``); \"try again\" is a new scan.",
         "properties": {
@@ -19280,6 +22319,13 @@
               }
             ],
             "title": "State Since"
+          },
+          "subfolders": {
+            "items": {
+              "$ref": "#/components/schemas/WatchedSubfolderOut"
+            },
+            "title": "Subfolders",
+            "type": "array"
           }
         },
         "required": [
@@ -19287,6 +22333,7 @@
           "state",
           "state_since",
           "disk_question_id",
+          "subfolders",
           "last_scan_at",
           "last_successful_scan_at",
           "preview_accepted_at",
@@ -19315,6 +22362,50 @@
           "path"
         ],
         "title": "WatchedPlaceOut",
+        "type": "object"
+      },
+      "WatchedSubfolderOut": {
+        "description": "A share inside the watched folder that waits. ``other_disk``: \"Part of it is on another\ndisk\"; every other state: \"Part of it is offline\". \"Try again\" is a new scan.",
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "question_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Id"
+          },
+          "state": {
+            "$ref": "#/components/schemas/SubfolderState"
+          },
+          "state_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State Since"
+          }
+        },
+        "required": [
+          "path",
+          "state",
+          "state_since",
+          "question_id"
+        ],
+        "title": "WatchedSubfolderOut",
         "type": "object"
       },
       "WeighPreview": {
@@ -19732,6 +22823,60 @@
         "title": "WeighedWhen",
         "type": "string"
       },
+      "WeighingQuestion": {
+        "description": "The spool was weighed during the print, or at a moment that may lie before its end.",
+        "properties": {
+          "first_part_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Part G"
+          },
+          "net_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net G"
+          },
+          "seen_running": {
+            "title": "Seen Running",
+            "type": "boolean"
+          },
+          "weighed_at": {
+            "format": "date-time",
+            "title": "Weighed At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "weighed_at",
+          "net_g",
+          "seen_running",
+          "first_part_g"
+        ],
+        "title": "WeighingQuestion",
+        "type": "object"
+      },
       "WhyNotFree": {
         "enum": [
           "print_running",
@@ -19929,7 +23074,7 @@
           "spool": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/SpoolRef"
+                "$ref": "#/components/schemas/filamentry__planner__contracts__SpoolRef"
               },
               {
                 "type": "null"
@@ -19944,6 +23089,57 @@
           "spool"
         ],
         "title": "SlotOut",
+        "type": "object"
+      },
+      "filamentry__filament__schemas_actions__UndoRequest": {
+        "description": "``also``: other entries of the same step, such as several prints that moved together.",
+        "properties": {
+          "also": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Also",
+            "type": "array"
+          }
+        },
+        "title": "UndoRequest",
+        "type": "object"
+      },
+      "filamentry__filament__schemas_actions__UndoResult": {
+        "description": "``event_ids`` are the entries of the undo, empty in a preview.",
+        "properties": {
+          "amounts": {
+            "items": {
+              "$ref": "#/components/schemas/UndoneAmount"
+            },
+            "title": "Amounts",
+            "type": "array"
+          },
+          "back_in_slot": {
+            "items": {
+              "$ref": "#/components/schemas/BackInSlot"
+            },
+            "title": "Back In Slot",
+            "type": "array"
+          },
+          "event_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Event Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "event_ids",
+          "amounts",
+          "back_in_slot"
+        ],
+        "title": "UndoResult",
         "type": "object"
       },
       "filamentry__filament__schemas_list__Choice": {
@@ -20007,6 +23203,10 @@
             "title": "In Use",
             "type": "boolean"
           },
+          "is_before_running_print": {
+            "title": "Is Before Running Print",
+            "type": "boolean"
+          },
           "since": {
             "anyOf": [
               {
@@ -20046,7 +23246,8 @@
           "since",
           "since_unknown",
           "in_use",
-          "colour_note"
+          "colour_note",
+          "is_before_running_print"
         ],
         "title": "SlotOut",
         "type": "object"
@@ -20191,7 +23392,7 @@
           "spool": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/SpoolRef"
+                "$ref": "#/components/schemas/filamentry__planner__contracts__SpoolRef"
               },
               {
                 "type": "null"
@@ -20208,6 +23409,37 @@
         "title": "Shortfall",
         "type": "object"
       },
+      "filamentry__planner__contracts__SpoolRef": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "spool_id": {
+            "format": "uuid",
+            "title": "Spool Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spool_id",
+          "label",
+          "code"
+        ],
+        "title": "SpoolRef",
+        "type": "object"
+      },
       "filamentry__printer__contracts__SourceKind": {
         "enum": [
           "off",
@@ -20216,6 +23448,98 @@
         ],
         "title": "SourceKind",
         "type": "string"
+      },
+      "filamentry__printer__result_contracts__SpoolRef": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "colour_hex": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Hex"
+          },
+          "colour_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Name"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "material": {
+            "title": "Material",
+            "type": "string"
+          },
+          "spool_id": {
+            "format": "uuid",
+            "title": "Spool Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spool_id",
+          "label",
+          "code",
+          "material",
+          "colour_name",
+          "colour_hex"
+        ],
+        "title": "SpoolRef",
+        "type": "object"
+      },
+      "filamentry__printer__schemas__UndoRequest": {
+        "properties": {
+          "undo_id": {
+            "format": "uuid",
+            "title": "Undo Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "undo_id"
+        ],
+        "title": "UndoRequest",
+        "type": "object"
+      },
+      "filamentry__printer__schemas__UndoResult": {
+        "description": "The prints that are as they were again.",
+        "properties": {
+          "attempt_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Attempt Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "attempt_ids"
+        ],
+        "title": "UndoResult",
+        "type": "object"
       }
     }
   },
@@ -25341,6 +28665,68 @@
         ]
       }
     },
+    "/api/v1/filament/new-spool/filament-left": {
+      "get": {
+        "description": "What the two weights of a spool that is being added give.",
+        "operationId": "filament_preview_filament_left",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "gross_g",
+            "required": true,
+            "schema": {
+              "examples": [
+                "12.5"
+              ],
+              "format": "decimal",
+              "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+              "title": "Gross G",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tare_g",
+            "required": true,
+            "schema": {
+              "examples": [
+                "12.5"
+              ],
+              "format": "decimal",
+              "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+              "title": "Tare G",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilamentLeft"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Preview Filament Left",
+        "tags": [
+          "filament"
+        ]
+      }
+    },
     "/api/v1/filament/slots": {
       "get": {
         "description": "What is in the printer that is followed. Without one there is only the spool holder.",
@@ -25459,7 +28845,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FilamentSlots"
+                  "$ref": "#/components/schemas/SlotColourKept"
                 }
               }
             },
@@ -25538,6 +28924,94 @@
         ]
       }
     },
+    "/api/v1/filament/slots/late-swap/preview": {
+      "get": {
+        "description": "Both spools before and after the move. The three lists name one print at each place.",
+        "operationId": "filament_preview_late_swap",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "to_spool_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "To Spool Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "title": "Attempt Id",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "settlement_number",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "integer"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "title": "Settlement Number",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from_spool_id",
+            "required": true,
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "title": "From Spool Id",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LateSwapResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Preview Late Swap",
+        "tags": [
+          "filament"
+        ]
+      }
+    },
     "/api/v1/filament/slots/preview": {
       "post": {
         "description": "Which prints get another or a second spool. Stores nothing.",
@@ -25581,6 +29055,60 @@
       }
     },
     "/api/v1/filament/spools/{spool_id}": {
+      "delete": {
+        "description": "For good: only a used up spool that no print used (``SpoolPage.can_be_deleted``).",
+        "operationId": "filament_delete_spool",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spool_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Spool Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedSpool"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Delete Spool",
+        "tags": [
+          "filament"
+        ]
+      },
       "get": {
         "description": "The figures of one spool. Its description is at ``GET /spools/{spool_id}``.",
         "operationId": "filament_get_spool_page",
@@ -25619,6 +29147,72 @@
           }
         },
         "summary": "Get Spool Page",
+        "tags": [
+          "filament"
+        ]
+      }
+    },
+    "/api/v1/filament/spools/{spool_id}/adjustments/preview": {
+      "get": {
+        "description": "What adding or throwing away would leave.",
+        "operationId": "filament_preview_adjustment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spool_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Spool Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EntryKind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "grams",
+            "required": true,
+            "schema": {
+              "examples": [
+                "12.5"
+              ],
+              "format": "decimal",
+              "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+              "title": "Grams",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AmountPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Preview Adjustment",
         "tags": [
           "filament"
         ]
@@ -25909,7 +29503,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UndoRequest"
+                "$ref": "#/components/schemas/filamentry__filament__schemas_actions__UndoRequest"
               }
             }
           },
@@ -25920,7 +29514,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UndoResult"
+                  "$ref": "#/components/schemas/filamentry__filament__schemas_actions__UndoResult"
                 }
               }
             },
@@ -25963,7 +29557,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UndoRequest"
+                "$ref": "#/components/schemas/filamentry__filament__schemas_actions__UndoRequest"
               }
             }
           },
@@ -25974,7 +29568,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UndoResult"
+                  "$ref": "#/components/schemas/filamentry__filament__schemas_actions__UndoResult"
                 }
               }
             },
@@ -27521,6 +31115,62 @@
           }
         },
         "summary": "Scan Watched Folder",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/watched/subfolders/answer": {
+      "post": {
+        "description": "The answer about one share; 409 when that question isn't open any more.",
+        "operationId": "imports_answer_watched_subfolder",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubfolderAnswerIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Answer Watched Subfolder",
         "tags": [
           "imports"
         ]
@@ -32079,6 +35729,417 @@
         ]
       }
     },
+    "/api/v1/planner/dates": {
+      "get": {
+        "description": "Without the past ones, sorted by start.",
+        "operationId": "planner_list_dates",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_DatesView_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "List Dates",
+        "tags": [
+          "planner"
+        ]
+      },
+      "post": {
+        "operationId": "planner_add_dates",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatesSaved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Add Dates",
+        "tags": [
+          "planner"
+        ]
+      }
+    },
+    "/api/v1/planner/dates/{date_id}": {
+      "delete": {
+        "operationId": "planner_remove_dates",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "date_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Date Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatesRemoved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Remove Dates",
+        "tags": [
+          "planner"
+        ]
+      },
+      "put": {
+        "operationId": "planner_change_dates",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "date_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Date Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatesChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatesSaved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Change Dates",
+        "tags": [
+          "planner"
+        ]
+      }
+    },
+    "/api/v1/planner/settings": {
+      "get": {
+        "operationId": "planner_get_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Get Settings",
+        "tags": [
+          "planner"
+        ]
+      },
+      "put": {
+        "operationId": "planner_update_settings",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsSaved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Update Settings",
+        "tags": [
+          "planner"
+        ]
+      }
+    },
+    "/api/v1/planner/undo/{event_id}": {
+      "get": {
+        "description": "What undoing the entry would do, or why it can't be. Changes nothing.",
+        "operationId": "planner_preview_undo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndoView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Preview Undo",
+        "tags": [
+          "planner"
+        ]
+      },
+      "post": {
+        "description": "Undoes a save of the planner, or an undo. The answer has the new entry, to put it back.",
+        "operationId": "planner_undo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndoView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Undo",
+        "tags": [
+          "planner"
+        ]
+      }
+    },
     "/api/v1/printer/attempts": {
       "get": {
         "operationId": "printer_list_attempts",
@@ -32239,6 +36300,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptEstimatesRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -32267,41 +36338,26 @@
         ]
       }
     },
-    "/api/v1/printer/attempts/to-confirm": {
-      "get": {
-        "operationId": "printer_list_attempts_to_confirm",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "maximum": 200,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
+    "/api/v1/printer/attempts/draft-form": {
+      "post": {
+        "description": "The form for a print that is being logged. Writes nothing.",
+        "operationId": "printer_get_draft_form",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogAttemptRequest"
+              }
             }
           },
-          {
-            "in": "query",
-            "name": "offset",
-            "required": false,
-            "schema": {
-              "default": 0,
-              "maximum": 9223372036854775807,
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
-            }
-          }
-        ],
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_AttemptView_"
+                  "$ref": "#/components/schemas/ResultFormFacts"
                 }
               }
             },
@@ -32318,7 +36374,79 @@
             "description": "Any failure"
           }
         },
-        "summary": "List Attempts To Confirm",
+        "summary": "Get Draft Form",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
+    "/api/v1/printer/attempts/preview": {
+      "post": {
+        "operationId": "printer_preview_log",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogAttemptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultEffect"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Preview Log",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
+    "/api/v1/printer/attempts/to-confirm": {
+      "get": {
+        "operationId": "printer_list_prints_to_confirm",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintsToConfirm"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "List Prints To Confirm",
         "tags": [
           "printer"
         ]
@@ -32362,6 +36490,47 @@
           }
         },
         "summary": "Get Attempt",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
+    "/api/v1/printer/attempts/{attempt_id}/camera-picture": {
+      "get": {
+        "operationId": "printer_get_kept_picture",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {},
+              "image/png": {},
+              "image/svg+xml": {}
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Get Kept Picture",
         "tags": [
           "printer"
         ]
@@ -32479,6 +36648,59 @@
         ]
       }
     },
+    "/api/v1/printer/attempts/{attempt_id}/confirm/preview": {
+      "post": {
+        "operationId": "printer_preview_confirm",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultEffect"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Preview Confirm",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
     "/api/v1/printer/attempts/{attempt_id}/contents": {
       "put": {
         "operationId": "printer_edit_attempt_contents",
@@ -32539,6 +36761,114 @@
           }
         },
         "summary": "Edit Attempt Contents",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
+    "/api/v1/printer/attempts/{attempt_id}/folded": {
+      "put": {
+        "operationId": "printer_fold_form",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FoldedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttemptView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Fold Form",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
+    "/api/v1/printer/attempts/{attempt_id}/form": {
+      "get": {
+        "operationId": "printer_get_result_form",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultFormFacts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Get Result Form",
         "tags": [
           "printer"
         ]
@@ -32739,6 +37069,72 @@
         ]
       }
     },
+    "/api/v1/printer/attempts/{attempt_id}/not-the-same": {
+      "post": {
+        "description": "\"They're two prints\", or \"It's a new print\".",
+        "operationId": "printer_keep_apart",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OtherPrintRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttemptView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Keep Apart",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
     "/api/v1/printer/attempts/{attempt_id}/photo": {
       "get": {
         "operationId": "printer_get_attempt_photo",
@@ -32775,6 +37171,203 @@
         ]
       }
     },
+    "/api/v1/printer/attempts/{attempt_id}/put-back": {
+      "post": {
+        "operationId": "printer_put_print_back",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttemptView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Put Print Back",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
+    "/api/v1/printer/attempts/{attempt_id}/remove": {
+      "post": {
+        "operationId": "printer_remove_print",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttemptView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Remove Print",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
+    "/api/v1/printer/attempts/{attempt_id}/timeline": {
+      "get": {
+        "operationId": "printer_get_timeline",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_StretchView_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Get Timeline",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
     "/api/v1/printer/demo-state": {
       "get": {
         "operationId": "printer_get_demo_state",
@@ -32801,6 +37394,37 @@
           }
         },
         "summary": "Get Demo State",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
+    "/api/v1/printer/page": {
+      "get": {
+        "operationId": "printer_get_page",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrinterPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Get Page",
         "tags": [
           "printer"
         ]
@@ -32947,6 +37571,136 @@
         ]
       }
     },
+    "/api/v1/printer/printers/{printer_id}/connection": {
+      "get": {
+        "operationId": "printer_get_connection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "printer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Printer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionDetails"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Get Connection",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
+    "/api/v1/printer/printers/{printer_id}/diagnostic-file": {
+      "get": {
+        "operationId": "printer_get_diagnostic_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "printer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Printer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {}
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Get Diagnostic File",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
+    "/api/v1/printer/printers/{printer_id}/look-now": {
+      "post": {
+        "operationId": "printer_look_now",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "printer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Printer Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Look Now",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
     "/api/v1/printer/printers/{printer_id}/monitoring": {
       "put": {
         "operationId": "printer_set_monitoring",
@@ -33079,6 +37833,215 @@
         ]
       }
     },
+    "/api/v1/printer/prints": {
+      "get": {
+        "operationId": "printer_list_prints",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Text"
+            }
+          },
+          {
+            "in": "query",
+            "name": "result",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/OwnerResult"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Result"
+            }
+          },
+          {
+            "in": "query",
+            "name": "first_day",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "First Day"
+            }
+          },
+          {
+            "in": "query",
+            "name": "last_day",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last Day"
+            }
+          },
+          {
+            "in": "query",
+            "name": "needs_you",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Needs You",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "without_model",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Without Model",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "by_hand",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "By Hand",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PrintOrder",
+              "default": "newest"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintsPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "List Prints",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
+    "/api/v1/printer/prints/{attempt_id}": {
+      "get": {
+        "operationId": "printer_get_print",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Get Print",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
     "/api/v1/printer/status": {
       "get": {
         "description": "The printer status in the header of every page. Null when no printer is set up.",
@@ -33114,6 +38077,62 @@
           }
         },
         "summary": "Get Status",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
+    "/api/v1/printer/undo": {
+      "post": {
+        "description": "Takes back everything that one change did, for every print it was about or for none.",
+        "operationId": "printer_undo_change",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/filamentry__printer__schemas__UndoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/filamentry__printer__schemas__UndoResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Undo Change",
         "tags": [
           "printer"
         ]
@@ -33179,6 +38198,110 @@
           }
         },
         "summary": "Add Attempt Photo",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
+    "/api/v1/printer/uploads/print-photos": {
+      "post": {
+        "description": "Saving the form attaches it.",
+        "operationId": "printer_upload_print_photo",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_printer_upload_print_photo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoosePhotoView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Upload Print Photo",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
+    "/api/v1/printer/uploads/print-photos/{photo_id}": {
+      "delete": {
+        "operationId": "printer_discard_print_photo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "photo_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Photo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Discard Print Photo",
         "tags": [
           "printer"
         ]
@@ -33534,115 +38657,6 @@
         "tags": [
           "spools"
         ]
-      },
-      "put": {
-        "operationId": "spools_assign_slot",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "maxLength": 200,
-              "minLength": 8,
-              "pattern": "^[A-Za-z0-9._:-]+$",
-              "title": "Idempotency-Key",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SlotRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SlotChangeView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Any failure"
-          }
-        },
-        "summary": "Assign Slot",
-        "tags": [
-          "spools"
-        ]
-      }
-    },
-    "/api/v1/spools/slots/clear": {
-      "post": {
-        "description": "The slot's content becomes unknown, which is not the same as empty.",
-        "operationId": "spools_clear_slot",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "maxLength": 200,
-              "minLength": 8,
-              "pattern": "^[A-Za-z0-9._:-]+$",
-              "title": "Idempotency-Key",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SlotRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SlotClearedView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Any failure"
-          }
-        },
-        "summary": "Clear Slot",
-        "tags": [
-          "spools"
-        ]
       }
     },
     "/api/v1/spools/{spool_id}": {
@@ -33753,7 +38767,7 @@
     },
     "/api/v1/spools/{spool_id}/adjustments": {
       "post": {
-        "description": "Added, thrown away, or \"the number was wrong\", with an optional note.",
+        "description": "Filament added or thrown away, with an optional note.",
         "operationId": "spools_adjust_spool",
         "parameters": [
           {
@@ -33794,7 +38808,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SpoolView"
+                  "$ref": "#/components/schemas/AdjustedSpool"
                 }
               }
             },
@@ -33928,116 +38942,6 @@
         ]
       }
     },
-    "/api/v1/spools/{spool_id}/restore": {
-      "post": {
-        "operationId": "spools_restore_spool",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "spool_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Spool Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "maxLength": 200,
-              "minLength": 8,
-              "pattern": "^[A-Za-z0-9._:-]+$",
-              "title": "Idempotency-Key",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SpoolView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Any failure"
-          }
-        },
-        "summary": "Restore Spool",
-        "tags": [
-          "spools"
-        ]
-      }
-    },
-    "/api/v1/spools/{spool_id}/retire": {
-      "post": {
-        "operationId": "spools_retire_spool",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "spool_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Spool Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "maxLength": 200,
-              "minLength": 8,
-              "pattern": "^[A-Za-z0-9._:-]+$",
-              "title": "Idempotency-Key",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SpoolView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Any failure"
-          }
-        },
-        "summary": "Retire Spool",
-        "tags": [
-          "spools"
-        ]
-      }
-    },
     "/api/v1/spools/{spool_id}/tare": {
       "put": {
         "operationId": "spools_correct_tare",
@@ -34152,125 +39056,6 @@
           }
         },
         "summary": "Preview Tare",
-        "tags": [
-          "spools"
-        ]
-      }
-    },
-    "/api/v1/spools/{spool_id}/weigh-ins": {
-      "post": {
-        "operationId": "spools_add_weigh_in",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "spool_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Spool Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "maxLength": 200,
-              "minLength": 8,
-              "pattern": "^[A-Za-z0-9._:-]+$",
-              "title": "Idempotency-Key",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReadingRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReadingResultView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Any failure"
-          }
-        },
-        "summary": "Add Weigh In",
-        "tags": [
-          "spools"
-        ]
-      }
-    },
-    "/api/v1/spools/{spool_id}/weigh-ins/preview": {
-      "post": {
-        "description": "What saving this reading would do. Stores nothing.",
-        "operationId": "spools_preview_weigh_in",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "spool_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Spool Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReadingRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReadingResultView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Any failure"
-          }
-        },
-        "summary": "Preview Weigh In",
         "tags": [
           "spools"
         ]

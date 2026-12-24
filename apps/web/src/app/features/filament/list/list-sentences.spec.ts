@@ -59,12 +59,16 @@ describe('the line above the list', () => {
     amount: { free_g: null, short_g: null },
   });
 
-  const listOf = (items: unknown[], not_counted: Total['not_counted'] = []) =>
+  const listOf = (
+    items: unknown[],
+    not_counted: Total['not_counted'] = [],
+    grams: string | null = '0',
+  ) =>
     totalSentences({
       items,
       matching: items.length,
       spools_in_use: 14,
-      free_total: { free_g: '0', most_on_one_g: '0', not_counted },
+      free_total: { free_g: grams, most_on_one_g: grams, not_counted },
     } as unknown as FilamentList);
 
   it('names a spool with an unknown amount beside the sum of the others', () => {
@@ -80,6 +84,7 @@ describe('the line above the list', () => {
     const sentences = listOf(
       [busy, unknownRow('Black E')],
       [{ spool: spool('Black A'), reason: 'print_running' }],
+      null,
     );
 
     expect(sentences).toEqual([

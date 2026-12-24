@@ -33,23 +33,6 @@ export function createSpoolData(spoolId: () => string) {
     load: (id) => api.get('/api/v1/spools/{spool_id}', { path: { spool_id: id } }),
   });
 
-  /** The entry of Activity that "Undo the change" takes back; null when it can't be. */
-  const emptyWeightUndo = createResource({
-    params: spoolId,
-    load: (id) =>
-      api
-        .get('/api/v1/activity', {
-          query: { item_id: [id], action: ['spool.tare_corrected'], limit: 1 },
-        })
-        .pipe(
-          map(({ items }) => {
-            const [newest] = items;
-
-            return newest?.undo.availability === 'possible' ? newest.id : null;
-          }),
-        ),
-  });
-
   const history = createResource({
     params: () => ({ id: spoolId(), count: lineCount() }),
     load: ({ id, count }) => readHistory(id, count),
@@ -76,7 +59,7 @@ export function createSpoolData(spoolId: () => string) {
     );
   }
 
-  for (const resource of [page, description, history, emptyWeightUndo]) {
+  for (const resource of [page, description, history]) {
     keepFresh(resource, { everyMs: 30_000 });
   }
 
@@ -84,7 +67,6 @@ export function createSpoolData(spoolId: () => string) {
     page,
     description,
     history,
-    emptyWeightUndo,
 
     showMore: () => lineCount.update((count) => count + LINES_PER_STEP),
 
@@ -92,7 +74,6 @@ export function createSpoolData(spoolId: () => string) {
       page.reload();
       description.reload();
       history.reload();
-      emptyWeightUndo.reload();
     },
   };
 }

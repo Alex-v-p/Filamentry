@@ -8,7 +8,6 @@ import { Status } from '../../../shared/ui/feedback/status';
 import { FilamentDot } from '../../../shared/ui/filament';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { PhoneForm } from '../../../shared/ui/surface/phone-form';
-import { FilamentStore } from '../data/filament-store';
 import type { SlotOut } from '../data/filament-types';
 import { onSpoolText } from '../text/amount-text';
 import { beforePrintText } from '../text/state-text';
@@ -124,8 +123,6 @@ export class SlotCard {
 
   private readonly clock = inject(Clock);
 
-  private readonly store = inject(FilamentStore);
-
   protected readonly phone = inject(PhoneForm);
 
   protected readonly title = computed(() => slotName(addressOf(this.place())));
@@ -166,13 +163,9 @@ export class SlotCard {
     return amount.net_g === null || amount.certainty === 'probably_empty' ? text : `${text} left`;
   });
 
-  /** The slots don't say this, so it comes from the row of the list while that shows the spool. */
-  protected readonly beforePrint = computed(() => {
-    const spoolId = this.place().spool?.id;
-    const row = this.store.list.data()?.items.find((item) => item.spool.id === spoolId);
-
-    return row?.is_before_running_print ? beforePrintText('slot', this.offlineSince()) : null;
-  });
+  protected readonly beforePrint = computed(() =>
+    this.place().is_before_running_print ? beforePrintText('slot', this.offlineSince()) : null,
+  );
 
   protected readonly emptyText = computed(() => {
     const place = this.place();

@@ -27,6 +27,15 @@ export function roundedGrams(grams: string, kind: GramsKind): string {
   return formatGramsAmount(grams, kind) ?? UNKNOWN_TEXT;
 }
 
+/** As it was entered or stored, without trailing zeros: "12.7 g", "1,214 g". */
+export function exactGrams(grams: string | null): string {
+  if ((toThousandths(grams) ?? 0n) < 0n) {
+    return PROBABLY_EMPTY_TEXT;
+  }
+
+  return formatGramsAmount(grams, 'used') ?? UNKNOWN_TEXT;
+}
+
 /** "At most" or "About" in front of the grams, when the amount isn't sure enough to stand alone. */
 export function qualified(amount: AmountOut, grams: string): string {
   if (grams.startsWith('Less than')) {

@@ -68,7 +68,6 @@ import type { SpoolData } from './spool-words';
               [history]="spoolData.history"
               [holds]="data.page.holds"
               [canCorrect]="!data.page.retired_at && data.page.amount.certainty !== 'unknown'"
-              [emptyWeightUndo]="spoolData.emptyWeightUndo.data() ?? null"
               (correct)="correct()"
               (undo)="undo($event)"
               (showMore)="spoolData.showMore()"

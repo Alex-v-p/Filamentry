@@ -1,10 +1,13 @@
 /** The box under the weights that says what they give (H4, H16). */
-import { Component, computed, input, output } from '@angular/core';
+import { Component, computed, inject, input, output } from '@angular/core';
 
+import { ApiClient } from '../../../core/api/api-client';
+import { createResource } from '../../../core/data/resource';
 import { SpoolGlyph } from '../../../shared/ui/filament';
 import type { components } from '../../../core/api/generated/api';
-import { exactGrams, isLess, takeGrams } from '../forms/preview-grams';
 import type { AddValues } from './add-values';
+import { isLess } from '../text/compare-grams';
+import { exactGrams } from '../text/amount-text';
 
 type SimilarEmptyWeight = components['schemas']['SimilarEmptyWeight'];
 
@@ -20,6 +23,12 @@ type SimilarEmptyWeight = components['schemas']['SimilarEmptyWeight'];
         <p class="s m">Filament left</p>
 
         <p class="t2" role="status">{{ text() }}</p>
+
+        @if (hasFailed()) {
+          <p class="s m" role="alert">Couldn’t work this out. You can still add the spool.</p>
+
+          <button type="button" class="btn sm mt-2" (click)="weighed.reload()">Try again</button>
+        }
       </div>
     </div>
 
@@ -46,24 +55,46 @@ export class FilamentLeft {
 
   readonly use = output<SimilarEmptyWeight>();
 
+  private readonly api = inject(ApiClient);
+
+  /** Both weights, once they can give an amount. */
+  private readonly weights = computed(() => {
+    const { howMuch, gross, tare, tareAnswer } = this.values();
+
+    if (howMuch !== 'weigh' || tareAnswer !== 'know' || gross === null || tare === null) {
+      return undefined;
+    }
+
+    return isLess(gross, tare) ? undefined : { gross_g: gross, tare_g: tare };
+  });
+
+  protected readonly weighed = createResource({
+    params: () => this.weights(),
+    load: (query) => this.api.get('/api/v1/filament/new-spool/filament-left', { query }),
+  });
+
+  /** No answer: the weights themselves are fine, so nothing stops the form. */
+  protected readonly hasFailed = computed(() => this.weighed.problem() !== null);
+
   protected readonly left = computed(() => {
-    const { howMuch, gross, tare, tareAnswer, rough } = this.values();
+    const { howMuch, rough } = this.values();
 
     if (howMuch === 'rough') {
       return rough;
     }
 
-    if (howMuch !== 'weigh' || tareAnswer !== 'know' || isLess(gross, tare)) {
-      return null;
-    }
-
-    return takeGrams(gross, tare);
+    return this.weights() ? (this.weighed.data()?.net_g ?? null) : null;
   });
 
   protected readonly text = computed(() => {
     const left = this.left();
 
-    return left === null ? 'Unknown' : exactGrams(left);
+    if (left !== null) {
+      return exactGrams(left);
+    }
+
+    // Nothing while the answer isn't there: that is not the same as unknown.
+    return this.weights() ? '' : 'Unknown';
   });
 
   /** The weight that is kept while the empty weight isn't known. */

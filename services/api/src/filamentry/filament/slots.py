@@ -4,16 +4,22 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import Actor
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import ActivityFilter, Actor
 from filamentry.core.errors import ConflictError
 from filamentry.filament.reading import FilamentNow
-from filamentry.filament.schemas_amounts import AmountOut
-from filamentry.filament.schemas_slots import ColourAnswerRequest, FilamentSlots, SlotOut
+from filamentry.filament.schemas_slots import (
+    ColourAnswerRequest,
+    FilamentSlots,
+    SlotColourKept,
+    SlotOut,
+)
 from filamentry.filament.slot_colours import is_another_colour, reported_name
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import ReportedSlots
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SlotColourAnswer, SlotKind, SlotState
+from filamentry.spools.schemas import AmountOut
 
 
 def filament_slots(session: Session) -> FilamentSlots:
@@ -45,6 +51,7 @@ def filament_slots(session: Session) -> FilamentSlots:
             and place.channel is not None
             and place.channel == reported.active_channel,
             colour_note=note,
+            is_before_running_print=spool_id is not None and now.is_before_running_print(spool_id),
         )
 
     return FilamentSlots(
@@ -95,6 +102,19 @@ def keep_spool_in_slot(session: Session, actor: Actor, request: ColourAnswerRequ
             reported_colour=colour,
         ),
     )
+
+
+def answer_slot_colour(
+    session: Session, actor: Actor, request: ColourAnswerRequest
+) -> SlotColourKept:
+    """Keeps the answer and gives the slots as they are then, with the entry for Undo."""
+    event_id = None
+
+    if keep_spool_in_slot(session, actor, request):
+        [entry], _ = activity.list_events(session, ActivityFilter(actions=("slot.kept",)), limit=1)
+        event_id = entry.id
+
+    return SlotColourKept(**dict(filament_slots(session)), event_id=event_id)
 
 
 def refuse_other_printer(session: Session, reported: ReportedSlots, printer_id: UUID) -> None:

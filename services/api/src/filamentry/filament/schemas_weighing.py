@@ -7,7 +7,6 @@ from pydantic import BaseModel
 
 from filamentry.core.quantities import Grams, SignedGrams, UtcInstant
 from filamentry.filament.schemas_amounts import (
-    AmountOut,
     CorrectionNote,
     EmptyWeight,
     EnteredGrams,
@@ -17,6 +16,7 @@ from filamentry.filament.schemas_amounts import (
 from filamentry.spools.administration import WeighedWhen
 from filamentry.spools.history_contracts import NotCountedReason
 from filamentry.spools.print_contracts import NotMeasuredReason
+from filamentry.spools.schemas import AmountOut
 
 
 class WeighQuestion(StrEnum):

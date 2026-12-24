@@ -11,6 +11,7 @@ export function spoolRef(changes: Partial<SpoolRef> = {}): SpoolRef {
     material: 'PETG',
     colour_name: 'black',
     colour_hex: '#111111',
+    derived_colour_name: null,
     is_demo: false,
     ...changes,
   };

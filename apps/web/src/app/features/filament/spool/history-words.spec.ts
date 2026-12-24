@@ -23,6 +23,9 @@ function line(changes: Partial<HistoryLine>): HistoryLine {
     is_estimate: false,
     waste_missing: false,
     note: null,
+    stated_g: null,
+    corrects_amount: false,
+    undo_event_id: null,
     ...changes,
   };
 }
@@ -84,12 +87,25 @@ describe('a line of the history', () => {
   );
 
   it('offers to undo only an empty weight that nothing was saved after', () => {
-    const changed = line({ id: 'changed', kind: 'empty_weight_changed' });
+    const changed = line({
+      id: 'changed',
+      kind: 'empty_weight_changed',
+      undo_event_id: 'event',
+    });
     const running = line({ id: 'running', kind: 'print_open' });
 
     expect(undoableEmptyWeightLine([running, changed, line({})])).toBe('changed');
     expect(undoableEmptyWeightLine([line({}), changed])).toBeNull();
-    expect(undoableEmptyWeightLine([{ ...changed, not_counted: 'undone' }])).toBeNull();
+    expect(undoableEmptyWeightLine([{ ...changed, undo_event_id: null }])).toBeNull();
+  });
+
+  it('names the typed grams of a weighing that isn’t counted', () => {
+    const typed = { kind: 'weighed_not_counted', gross_g: null, stated_g: '150' } as const;
+
+    expect(lineWords(line(typed), []).what).toBe('Rough amount, 150 g');
+    expect(lineWords(line({ ...typed, corrects_amount: true }), []).what).toBe(
+      'The number was wrong, 150 g',
+    );
   });
 
   it('puts the note under the line', () => {

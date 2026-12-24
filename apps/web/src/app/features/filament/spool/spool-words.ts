@@ -1,9 +1,9 @@
 /** The words around the figures of one spool (H1, H2, H3, H36). */
 import type { components } from '../../../core/api/generated/api';
-import { isPositive } from '../forms/preview-grams';
 import { runningPrint, SpoolPageData } from '../forms/plan-words';
 import { beforePrintText, lastWeighedText } from '../text/state-text';
 import { hasUncountedRow } from './reservation-rows';
+import { isPositive } from '../text/compare-grams';
 
 type SpoolView = components['schemas']['SpoolView'];
 

@@ -37,9 +37,9 @@ import {
   whenChoices,
 } from './correction';
 import { Saved, savedChange, sendCorrection } from './correction-save';
-import { isLess } from './preview-grams';
 import { createPrintQuestion } from './print-question';
 import { SpoolChanges } from './spool-changes';
+import { isLess } from '../text/compare-grams';
 
 export interface CorrectAmountData {
   spoolId: string;
@@ -239,10 +239,14 @@ export class CorrectAmountDialog {
         preview: this.preview.data(),
         print: this.printInQuestion(),
       }),
-    readStored: () =>
-      this.api
+    readStored: (stored) => {
+      // Both kinds of save named their entry, which the spool alone doesn't.
+      const eventId = (stored as { event_id?: string } | null)?.event_id;
+
+      return this.api
         .get('/api/v1/spools/{spool_id}', { path: { spool_id: this.spoolId } })
-        .pipe(map((spool): Saved => ({ kind: 'change', spool }))),
+        .pipe(map((spool): Saved => ({ kind: 'change', spool: { ...spool, event_id: eventId } })));
+    },
     explain: (problem): FieldRefusals<CorrectionValues> | null =>
       problem.code === 'more_than_left' && this.page.data()
         ? {
@@ -296,11 +300,31 @@ export class CorrectAmountDialog {
       }),
   });
 
+  /** Filament thrown away or added that can be saved, to be previewed. */
+  private readonly adjusted = computed(() => {
+    const { kind, grams } = this.form.values();
+
+    if ((kind !== 'disposal' && kind !== 'receipt') || grams === null) {
+      return undefined;
+    }
+
+    return isLess(LARGEST_GRAMS, grams) || this.isTooMuch() ? undefined : { kind, grams };
+  });
+
+  protected readonly adjustment = createResource({
+    params: () => this.adjusted(),
+    load: (query) =>
+      this.api.get('/api/v1/filament/spools/{spool_id}/adjustments/preview', {
+        path: { spool_id: this.spoolId },
+        query,
+      }),
+  });
+
   protected readonly effect = computed(() => {
     const page = this.page.data();
 
-    return page && this.previewed() !== null
-      ? effectText(this.form.values(), page, this.preview.data())
+    return page
+      ? effectText(this.form.values(), page, this.preview.data(), this.adjustment.data())
       : null;
   });
 
@@ -396,11 +420,11 @@ export class CorrectAmountDialog {
   }
 
   private finish(saved: Saved): void {
-    const { text, entries, eventId } = savedChange(saved, this.form.values(), this.label());
+    const { text, eventId } = savedChange(saved, this.form.values(), this.label());
 
     this.changes.changed();
     this.surface.close();
-    void this.changes.announce(text, this.spoolId, entries, eventId);
+    this.changes.announce(text, eventId);
   }
 }
 

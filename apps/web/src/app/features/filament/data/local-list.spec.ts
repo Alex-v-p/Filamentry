@@ -105,12 +105,19 @@ describe('the list out of the loaded rows', () => {
     expect(localList({ ...EMPTY_VIEW, material: ['PETG'] }, [from])!.list.used_up_count).toBeNull();
   });
 
-  it('has no answer for a colour while a spool only has a colour code', () => {
+  it('filters a spool with only a colour code by the name that the server gives it', () => {
     const unnamed = row('1', 'Black A');
 
     unnamed.spool.colour_name = null as unknown as string;
+    unnamed.spool.derived_colour_name = 'Black' as unknown as null;
 
-    expect(labels({ colour: ['Black'] }, [loaded({}, [unnamed])])).toBeNull();
+    expect(labels({ colour: ['black'] }, [loaded({}, [unnamed])])).toEqual(['Black A']);
+  });
+
+  it('prefers the answer with the same filters over a newer unfiltered one', () => {
+    const filtered = loaded({ needs: true }, [ROWS[2]]);
+
+    expect(labels({ needs: true }, [filtered, loaded()])).toEqual(['Black A']);
   });
 
   it('has no answer when only a list with other filters was loaded', () => {

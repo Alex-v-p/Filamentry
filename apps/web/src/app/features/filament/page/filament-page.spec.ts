@@ -10,7 +10,6 @@ import { Connection } from '../../../core/shell/connection';
 import { Toasts } from '../../../shared/ui/toast';
 import { FilamentStore } from '../data/filament-store';
 import type { FilamentList } from '../data/filament-types';
-import { amount } from '../text/test-amounts';
 import { FilamentPage } from './filament-page';
 import { list, row } from './test-list';
 
@@ -212,7 +211,9 @@ describe('the Filament page', () => {
   });
 
   it('says why reserved spools can’t be marked as used up', async () => {
-    const reserved = row('1', 'Black A', { amount: amount({ reserved_g: '174' }) });
+    const reserved = row('1', 'Black A', {
+      cannot_be_used_up: { obstacle: 'open_reservations', reserved_g: '174', plates: ['Plate 06'] },
+    });
 
     await open(false, list({ items: [reserved] }));
     [...page().querySelectorAll('button')]

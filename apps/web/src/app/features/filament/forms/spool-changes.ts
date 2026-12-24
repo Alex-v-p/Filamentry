@@ -1,9 +1,8 @@
 /**
  * What every form and action about one spool does after a save: tell the pages to read again, and
- * find the entry in Activity that Undo takes back.
+ * offer Undo for the entry that the save named.
  */
 import { Injectable, inject, signal } from '@angular/core';
-import { Observable, catchError, firstValueFrom, map, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
@@ -11,11 +10,7 @@ import { SaveActions, SaveAction } from '../../../core/saves/save-actions';
 import { Toasts } from '../../../shared/ui/toast';
 import { FilamentStore } from '../data/filament-store';
 
-export type UndoResult = components['schemas']['UndoResult'];
-
-/** The entries of Activity that the forms of this folder write. */
-export type SpoolEntry =
-  'ledger.adjusted' | 'spool.tare_corrected' | 'spool.amount_estimated' | 'spool.weighed';
+export type UndoResult = components['schemas']['filamentry__filament__schemas_actions__UndoResult'];
 
 @Injectable({ providedIn: 'root' })
 export class SpoolChanges {
@@ -37,28 +32,8 @@ export class SpoolChanges {
     this.store.reload();
   }
 
-  /** The newest entry of one of these kinds about the spool; null when it can't be read. */
-  latestEntry(spoolId: string, actions: readonly SpoolEntry[]): Observable<string | null> {
-    return this.api
-      .get('/api/v1/activity', { query: { item_id: [spoolId], action: [...actions], limit: 1 } })
-      .pipe(
-        map((page) => page.items[0]?.id ?? null),
-        catchError(() => of(null)),
-      );
-  }
-
-  /**
-   * "Saved" with Undo. `savedEventId` is the entry that the save itself named; without it the
-   * newest entry of these kinds is looked up.
-   */
-  async announce(
-    text: string,
-    spoolId: string,
-    actions: readonly SpoolEntry[],
-    savedEventId?: string,
-  ): Promise<void> {
-    const eventId = savedEventId ?? (await firstValueFrom(this.latestEntry(spoolId, actions)));
-
+  /** "Saved", with Undo when the save named its entry of Activity. */
+  announce(text: string, eventId: string | null | undefined): void {
     this.toasts.success(text, {
       action: eventId
         ? { label: 'Undo', run: () => void this.saveActions.run(this.undo(eventId, text)) }

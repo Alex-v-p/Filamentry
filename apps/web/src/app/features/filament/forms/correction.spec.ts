@@ -31,7 +31,12 @@ describe('correcting an amount', () => {
   });
 
   it('says what is left and whether the plan still fits', () => {
-    const text = effectText(values({ kind: 'disposal', grams: '5' }), page, undefined);
+    const adjustment = {
+      before: amount({ net_g: '192', reserved_g: '162' }),
+      after: amount({ net_g: '187', reserved_g: '162' }),
+    };
+    const disposal = values({ kind: 'disposal', grams: '5' });
+    const text = effectText(disposal, page, undefined, adjustment);
 
     expect(text).toBe('Black A goes from 192 g to 187 g. Your plan needs 162 g and still fits.');
   });

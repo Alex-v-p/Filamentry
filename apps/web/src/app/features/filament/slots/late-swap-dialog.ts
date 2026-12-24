@@ -2,6 +2,7 @@
 import { Component, computed, inject } from '@angular/core';
 
 import { ApiClient } from '../../../core/api/api-client';
+import { createResource } from '../../../core/data/resource';
 import { SaveActions } from '../../../core/saves/save-actions';
 import { Button } from '../../../shared/ui/button/button';
 import { formatGramsAmount } from '../../../shared/ui/numbers/amounts';
@@ -12,8 +13,10 @@ import {
   Surfaces,
   injectSurface,
 } from '../../../shared/ui/surface';
+import { planAfterMoveText } from '../forms/plan-words';
 import { SpoolChanges } from '../forms/spool-changes';
 import type { SpoolRef } from '../data/filament-types';
+import { onSpoolText } from '../text/amount-text';
 import type { ConfirmedPrint } from './slot-types';
 
 export interface LateSwapData {
@@ -35,6 +38,14 @@ export interface LateSwapData {
 
         @for (line of lines; track $index) {
           <p>{{ line }}</p>
+        }
+
+        @for (line of amounts(); track $index) {
+          <p>{{ line }}</p>
+        }
+
+        @if (planText(); as text) {
+          <p>Your plan: {{ text }}</p>
         }
       </div>
 
@@ -60,6 +71,43 @@ export class LateSwapDialog {
     return print.grams === null
       ? `How much ${name} used of ${from} is unknown.`
       : `${name} is confirmed with ${formatGramsAmount(print.grams, 'used')} on ${from}.`;
+  });
+
+  /** Both spools before and after the move, as the server works it out. */
+  private readonly preview = createResource({
+    params: () => this.surface.data,
+    load: ({ prints, toSpool }) =>
+      this.api.get('/api/v1/filament/slots/late-swap/preview', {
+        query: {
+          to_spool_id: toSpool.id,
+          attempt_id: prints.map((print) => print.attempt_id),
+          settlement_number: prints.map((print) => print.settlement_number),
+          from_spool_id: prints.map((print) => print.from_spool.id),
+        },
+      }),
+  });
+
+  /** Which print is using the spool that gets the grams. */
+  private readonly page = createResource({
+    params: () => this.surface.data.toSpool.id,
+    load: (id) => this.api.get('/api/v1/filament/spools/{spool_id}', { path: { spool_id: id } }),
+  });
+
+  protected readonly amounts = computed(() =>
+    (this.preview.data()?.spools ?? []).map(
+      ({ spool, before, after }) =>
+        `${spool.label} ${onSpoolText(before)} becomes ${onSpoolText(after)}`,
+    ),
+  );
+
+  /** What the plan of the spool that gets the grams says afterwards. */
+  protected readonly planText = computed(() => {
+    const { toSpool } = this.surface.data;
+    const after = this.preview.data()?.spools.find((one) => one.spool.id === toSpool.id)?.after;
+
+    const page = this.page.data();
+
+    return page && after ? planAfterMoveText(page, after) : null;
   });
 
   protected readonly moveWords = computed(() => {
