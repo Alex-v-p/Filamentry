@@ -102,7 +102,7 @@ def trust_root(session: Session, actor: Actor) -> None:
     """
     folder = watched.lock_folder(session)
 
-    if folder.state != FolderState.OTHER_DISK:
+    if folder.state != FolderState.OTHER_DISK or folder.other_identity is None:
         return
 
     folder.root_identity = folder.other_identity

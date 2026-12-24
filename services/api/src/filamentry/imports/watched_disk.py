@@ -4,6 +4,7 @@
 read or changed before it is known.
 """
 
+from collections import defaultdict
 from collections.abc import Collection
 from datetime import datetime
 from enum import StrEnum
@@ -60,6 +61,40 @@ def _known_files(session: Session) -> Collection[WatchedFile]:
 
 def _are_all_in_place(known: Collection[WatchedFile], listing: Listing) -> bool:
     return all(listing.files.get(file.path) == (file.size_bytes, file.mtime_ns) for file in known)
+
+
+def unmounted_folders(session: Session, listing: Listing) -> list[str]:
+    """Folders that were on a file system of their own, such as a share, which isn't there now.
+
+    ``docs/design/D3.md``, "Offline", for a part of the folder: its files can't be checked, so
+    nothing under it counts as gone. That is a folder that is empty, or one that is an ordinary
+    folder again and has none of the known files. A mount point that was removed altogether is not
+    one, so its files are reported as missing.
+    """
+    known_below: defaultdict[str, list[str]] = defaultdict(list)
+    rows = session.scalars(
+        select(WatchedFile).where(
+            WatchedFile.missing_since.is_(None), WatchedFile.state != FileState.FORGOTTEN
+        )
+    )
+
+    for row in rows:
+        for mount in row.mount_points:
+            known_below[mount].append(row.path)
+
+    unmounted = []
+
+    for mount, paths in sorted(known_below.items()):
+        if mount not in listing.folders:
+            continue
+
+        is_empty = not any(path.startswith(mount) for path in listing.files)
+        is_ordinary_again = mount not in listing.mounts and listing.files.keys().isdisjoint(paths)
+
+        if is_empty or is_ordinary_again:
+            unmounted.append(mount)
+
+    return unmounted
 
 
 def set_state(folder: WatchedFolder, state: FolderState, now: datetime) -> None:

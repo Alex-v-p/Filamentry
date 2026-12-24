@@ -176,6 +176,15 @@ class WatchedFile(IdMixin, TimestampMixin, Base):
     group_name: Mapped[str | None]
     # The model that was made when this file was copied, until that entry is written.
     added_model_id: Mapped[UUID | None]
+    # The content as it was read to compare it with a moved file, while size and time stay.
+    seen_sha256: Mapped[str | None]
+    # A new file that no entry in the history has told of yet.
+    is_untold: Mapped[bool] = mapped_column(default=False)
+    # Not in the last list of the folder, although its part of the folder could be looked at.
+    is_gone: Mapped[bool] = mapped_column(default=False)
+    # The folders above it that were on a file system of their own, each with a "/" at the end.
+    mount_points: Mapped[list[str]] = mapped_column(default=list)
+    # Checks that were completed without it.
     absent_scans: Mapped[int] = mapped_column(default=0)
     missing_since: Mapped[datetime | None]
     note: Mapped[str | None]

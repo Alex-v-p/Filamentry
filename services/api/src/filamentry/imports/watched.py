@@ -23,9 +23,15 @@ from filamentry.core.settings import get_settings
 from filamentry.imports import history, history_text, watched_acceptance
 from filamentry.imports.folder_reading import Listing, identity_of, read_root
 from filamentry.imports.models import WatchedFile, WatchedFolder
-from filamentry.imports.watched_disk import FolderState, set_state, state_of
+from filamentry.imports.watched_disk import (
+    FolderState,
+    set_state,
+    state_of,
+    unmounted_folders,
+)
 from filamentry.imports.watched_files import ScanSummary, take_in
-from filamentry.imports.watched_states import FileState
+from filamentry.imports.watched_moves import lock_waiting_imports
+from filamentry.imports.watched_states import FileState, file_name_of
 from filamentry.library import service as library
 
 logger = logging.getLogger(__name__)
@@ -107,15 +113,19 @@ def _scan(
 
             return summary
 
+        listing.offline.extend(unmounted_folders(session, listing))
         candidates = _observe(session, folder, listing, now)
-        summary.skipped = listing.skipped
+        summary.skipped = [
+            *(f"{mount} (cannot be reached)" for mount in listing.offline),
+            *listing.skipped,
+        ]
 
     try:
         is_same_disk = _take_in_all(factory, root, listing, candidates, summary, between_files)
     except JobCancelled, JobReleased:
         # The files taken in so far stay, and no later scan counts them as found.
         with unit_of_work(factory) as session:
-            _record_found_files(session, summary)
+            _record_found_files(session)
 
         raise
 
@@ -129,7 +139,7 @@ def _scan(
         else:
             summary.available = False
 
-        _record_found_files(session, summary)
+        _record_found_files(session)
 
     return summary
 
@@ -195,6 +205,11 @@ def _stop_at(
 
 def _observe(session: Session, folder: WatchedFolder, listing: Listing, now: datetime) -> list[str]:
     """Updates what is known per path and returns the paths that are ready to be copied."""
+    # The known disk is back, so the question about the other one is gone at once, and an answer
+    # that arrives during this check confirms nothing.
+    if folder.state == FolderState.OTHER_DISK:
+        set_state(folder, FolderState.CHECKING, now)
+
     folder.root_identity = listing.identity
     folder.other_identity = None
     rows = {row.path: row for row in session.scalars(select(WatchedFile))}
@@ -211,16 +226,20 @@ def _observe(session: Session, folder: WatchedFolder, listing: Listing, now: dat
                     mtime_ns=mtime_ns,
                     unchanged_since=now,
                     state=FileState.OBSERVED,
+                    mount_points=listing.mounts_around(path),
                 )
             )
             continue
 
         row.absent_scans = 0
+        row.is_gone = False
+        row.mount_points = listing.mounts_around(path)
 
         if (row.size_bytes, row.mtime_ns) != (size, mtime_ns):
             row.size_bytes = size
             row.mtime_ns = mtime_ns
             row.unchanged_since = now
+            row.seen_sha256 = None
 
             if row.state in (FileState.PROPOSED, FileState.PROPOSED_CHANGED):
                 row.state = FileState.PROPOSED_CHANGED
@@ -234,9 +253,11 @@ def _observe(session: Session, folder: WatchedFolder, listing: Listing, now: dat
         ):
             ready.append(path)
 
+    # Gone, so that its new place can be recognised in this check already. The absence is only
+    # counted when the check is completed.
     for path, row in rows.items():
         if path not in listing.files and not listing.may_hold(path):
-            row.absent_scans += 1
+            row.is_gone = True
 
     # Meshes before sliced files, so a project exists when its export is matched.
     return sorted(ready, key=lambda path: (path.lower().endswith(("gcode", "gcode.3mf")), path))
@@ -246,11 +267,13 @@ def _start_afresh(row: WatchedFile) -> None:
     """Other content where a forgotten file was: a new file, not a new version of that one."""
     row.state = FileState.OBSERVED
     row.sha256 = None
+    row.seen_sha256 = None
     row.model_id = None
     row.model_file_id = None
 
 
 def _note_missing(session: Session, listing: Listing, now: datetime, summary: ScanSummary) -> None:
+    """Counts one absence per completed check, and only where the file could have been seen."""
     looked_for = select(WatchedFile).where(WatchedFile.state != FileState.FORGOTTEN)
 
     for row in list(session.scalars(looked_for)):
@@ -259,15 +282,31 @@ def _note_missing(session: Session, listing: Listing, now: datetime, summary: Sc
                 library.mark_file_missing(session, row.model_file_id, False)
                 row.missing_since = None
                 summary.returned += 1
-        elif row.absent_scans >= ABSENT_SCANS_BEFORE_MISSING:
-            if row.model_file_id is None:
-                # Never imported, so there is nothing to keep, except what the history still needs.
-                if row.added_model_id is None:
-                    session.delete(row)
-            elif row.missing_since is None:
-                library.mark_file_missing(session, row.model_file_id, True)
-                row.missing_since = now
-                summary.missing += 1
+
+            continue
+
+        if listing.may_hold(row.path):
+            continue
+
+        row.absent_scans += 1
+
+        if row.absent_scans < ABSENT_SCANS_BEFORE_MISSING:
+            continue
+
+        if row.model_file_id is None:
+            _drop_row(session, row)
+        elif row.missing_since is None:
+            library.mark_file_missing(session, row.model_file_id, True)
+            row.missing_since = now
+            summary.missing += 1
+
+
+def _drop_row(session: Session, row: WatchedFile) -> None:
+    """A gone file that was never added has nothing to keep, unless something still needs it."""
+    # The history still needs the model that was made for it, and an import that waits for an
+    # answer still finds its file here, which may turn up elsewhere.
+    if row.added_model_id is None and not lock_waiting_imports(session, row.path):
+        session.delete(row)
 
 
 def _finish_scan(
@@ -292,16 +331,32 @@ def _finish_scan(
     folder.skipped = summary.skipped[:MAX_LISTED_SKIPPED]
 
 
-def _record_found_files(session: Session, summary: ScanSummary) -> None:
-    # Changed, moved, missing and returned files have entries of their own.
-    if summary.found:
-        words = history_text.files_found(folder_name(), summary.found)
-        history.log(
-            session,
-            APP,
-            "scan.completed",
-            words.sentence,
-            words.detail,
-            facts={"files": len(summary.found), "waiting": summary.proposed},
-            outcome=ActivityOutcome.SEEN,
-        )
+def _record_found_files(session: Session) -> None:
+    """Tells of every new file that wasn't told of yet, also by a check that was killed.
+
+    Changed, moved, missing and returned files have entries of their own.
+    """
+    session.flush()
+    rows = session.scalars(
+        select(WatchedFile).where(WatchedFile.is_untold).order_by(WatchedFile.path)
+    ).all()
+
+    if not rows:
+        return
+
+    names = [file_name_of(row) for row in rows]
+    waiting = sum(row.state == FileState.PROPOSED for row in rows)
+
+    for row in rows:
+        row.is_untold = False
+
+    words = history_text.files_found(folder_name(), names)
+    history.log(
+        session,
+        APP,
+        "scan.completed",
+        words.sentence,
+        words.detail,
+        facts={"files": len(names), "waiting": waiting},
+        outcome=ActivityOutcome.SEEN,
+    )

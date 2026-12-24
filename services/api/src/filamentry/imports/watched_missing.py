@@ -47,7 +47,7 @@ def new_places(session: Session, missing: Sequence[WatchedFile]) -> dict[UUID, l
         .where(
             WatchedFile.sha256.in_([file.sha256 for file in missing if file.sha256]),
             WatchedFile.state.in_([FileState.DUPLICATE, FileState.FORGOTTEN]),
-            WatchedFile.absent_scans == 0,
+            ~WatchedFile.is_gone,
             # Not the place of another file of the library, except one that nobody looks for.
             or_(WatchedFile.model_file_id.is_(None), WatchedFile.state == FileState.FORGOTTEN),
         )
