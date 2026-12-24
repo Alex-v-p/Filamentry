@@ -1,0 +1,111 @@
+import { HttpTestingController } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+
+import { PendingSaves } from '../../../core/saves/pending-saves';
+
+import { Surfaces } from '../../../shared/ui/surface';
+import { cleanUpPage, find, settle } from '../../../shared/ui/surface/surface-testing';
+import { UnsavedToast } from '../../../shared/ui/toast/unsaved-toast';
+import {
+  CHANGED_ELSEWHERE,
+  answer,
+  dialogText,
+  loseAnswer,
+  press,
+  setUpOrganise,
+  toastText,
+  type,
+} from '../select/organise-testing';
+import { ModelDetail, OtherNamesData, OtherNamesDialog } from './other-names-dialog';
+
+const MODEL = '/api/v1/library/models/comb';
+
+const detail = (changes: Partial<ModelDetail> = {}) =>
+  ({
+    id: 'comb',
+    name: 'Cable comb',
+    version: 1,
+    aliases: ['kabelkam'],
+    collections: [],
+    description: null,
+    creator: null,
+    origin: null,
+    licence: null,
+    attribution: null,
+    notes: null,
+    ...changes,
+  }) as ModelDetail;
+
+describe('other names of a model', () => {
+  let http: HttpTestingController;
+
+  beforeEach(async () => {
+    sessionStorage.clear();
+    http = await setUpOrganise();
+    TestBed.inject(Surfaces).open<OtherNamesDialog, OtherNamesData>(OtherNamesDialog, {
+      kind: 'dialog',
+      title: 'Other names',
+      data: { model: detail(), reopen: () => undefined },
+    });
+    await settle();
+    await type('app-text-field input', 'cable brush');
+  });
+
+  afterEach(cleanUpPage);
+
+  /** Presses Save and says that another device saved first. */
+  async function saveAfter(current: ModelDetail): Promise<void> {
+    await press('Save names');
+    await answer(http, MODEL, CHANGED_ELSEWHERE, 409);
+    await answer(http, MODEL, current);
+  }
+
+  const sentBody = () => http.expectOne(MODEL).request.body;
+
+  it('sends the whole list once', async () => {
+    await press('Save names');
+
+    expect(sentBody()).toMatchObject({ version: 1, aliases: ['kabelkam', 'cable brush'] });
+  });
+
+  it('keeps the notes and collections that another device changed', async () => {
+    await saveAfter(detail({ version: 2, notes: 'Print flat', collections: ['Desk'] }));
+
+    expect(sentBody()).toMatchObject({
+      version: 2,
+      notes: 'Print flat',
+      collections: ['Desk'],
+      aliases: ['kabelkam', 'cable brush'],
+    });
+  });
+
+  it('asks when the names changed on both sides, and saves the answer', async () => {
+    find('[aria-label="Remove kabelkam"]').click();
+    await saveAfter(detail({ version: 2, aliases: ['comb'], notes: 'Print flat' }));
+
+    expect(dialogText()).toContain('Use mine');
+    expect(toastText()).toBe('');
+
+    await press('Use mine');
+
+    expect(sentBody()).toMatchObject({
+      version: 2,
+      notes: 'Print flat',
+      aliases: ['cable brush'],
+    });
+  });
+
+  it('keeps the typed name when it was closed without an answer and not saved', async () => {
+    // As the app does at the start: it offers to open a form again.
+    TestBed.inject(UnsavedToast);
+    await press('Save names');
+    await loseAnswer(http, MODEL);
+    await press('Close');
+    void TestBed.inject(PendingSaves).lookUpNow();
+    await settle();
+    http.expectOne((request) => request.url.endsWith('/outcome')).flush({ state: 'closed' });
+    await settle();
+
+    expect(toastText()).toContain('Open again');
+  });
+});

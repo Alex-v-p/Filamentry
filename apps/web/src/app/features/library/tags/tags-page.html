@@ -1,0 +1,180 @@
+<div class="col g4 mb-5">
+  @if (!viewport.isPhone()) {
+    <h1 class="t1" data-page-title>Tags and names</h1>
+  }
+
+  <p class="s m">Rename, merge or delete them for all models at once.</p>
+</div>
+
+<div class="row sp wrap g12 mb-5">
+  <div class="seg max-w-full overflow-x-auto" role="group" aria-label="What to manage">
+    @for (one of tabs(); track one.id) {
+      <button type="button" [attr.aria-pressed]="tab() === one.id" (click)="choose(one.id)">
+        {{ one.text }} {{ one.count }}
+      </button>
+    }
+  </div>
+
+  <label class="search w-[300px] max-w-full max-md:w-full">
+    <app-icon name="search" />
+
+    <input
+      #find
+      type="search"
+      [attr.aria-label]="findText()"
+      [placeholder]="findText()"
+      [value]="search()"
+      (input)="search.set(find.value)"
+    />
+  </label>
+</div>
+
+@if (tab() === 'tags' && tags.data()?.suggestions_waiting; as waiting) {
+  <div class="note mb-5">
+    <app-icon name="ai" />
+
+    <div class="grow">
+      <p class="b">
+        {{ waiting === 1 ? '1 suggested tag is' : waiting + ' suggested tags are' }} waiting
+      </p>
+
+      <p class="s m">They don’t count until you accept them.</p>
+    </div>
+  </div>
+}
+
+<app-load-state
+  [resource]="current()"
+  failedTitle="Tags and names didn’t load"
+  safeText="Your models and files are safe."
+  what="Loading tags and names"
+>
+  <ng-template appLoadSkeleton>
+    <p class="s m">Loading</p>
+  </ng-template>
+
+  <ng-template appLoadContent>
+    @if (hasNone()) {
+      @if (tab() === 'tags') {
+        <div class="col g12 items-start">
+          <p class="b">No tags yet</p>
+
+          <p class="s m">
+            Tags are optional. Add them on a model, or select several models and choose “Tags”.
+          </p>
+
+          <a class="btn sm" [routerLink]="allModels">Show all models</a>
+        </div>
+      } @else {
+        <p class="b">{{ tab() === 'names' ? 'No other names yet' : 'No collections yet' }}</p>
+      }
+    } @else if (found().length === 0) {
+      <div class="col g12 items-start">
+        <p class="b">
+          No {{ tab() === 'tags' ? 'tag' : tab() === 'names' ? 'name' : 'collection' }} matches “{{
+            search().trim()
+          }}”
+        </p>
+
+        <p class="s m">Check the spelling, or look at other names.</p>
+
+        <button type="button" class="btn sm" (click)="search.set('')">Clear search</button>
+      </div>
+    } @else if (viewport.isPhone()) {
+      <ul class="col">
+        @for (row of rows(); track row.id) {
+          <li class="row g8 min-h-14 border-line not-first:border-t">
+            <span class="min-w-0 grow [overflow-wrap:anywhere]">
+              <b>{{ row.name }}</b>
+
+              <span class="s m block">
+                @if (tab() === 'names') {
+                  {{ row.second }}
+                } @else {
+                  {{ row.second }} {{ row.second === '1' ? 'model' : 'models' }}
+                }
+
+                @if (row.addedBy) {
+                  , {{ row.addedBy }}
+                }
+              </span>
+
+              @if (row.isSample) {
+                <app-sample-mark />
+              }
+            </span>
+
+            <button
+              #more
+              type="button"
+              class="btn quiet icon"
+              [attr.aria-label]="'More for ' + row.name"
+              (click)="row.openMenu(more)"
+            >
+              <app-icon name="more" />
+            </button>
+          </li>
+        }
+      </ul>
+    } @else {
+      <table class="t panel">
+        <thead>
+          <tr>
+            @for (heading of headings(); track heading) {
+              <th scope="col">{{ heading }}</th>
+            }
+
+            <th scope="col">
+              <span class="sr">More</span>
+            </th>
+          </tr>
+        </thead>
+
+        <tbody>
+          @for (row of rows(); track row.id) {
+            <tr>
+              <th scope="row" class="[overflow-wrap:anywhere]">{{ row.name }}</th>
+
+              <td class="[overflow-wrap:anywhere]">{{ row.second }}</td>
+
+              @if (tab() === 'tags') {
+                <td>
+                  <span class="row g8 wrap">
+                    {{ row.addedBy }}
+
+                    @if (row.isSample) {
+                      <app-sample-mark />
+                    }
+                  </span>
+                </td>
+              }
+
+              <td class="r">
+                <button
+                  #more
+                  type="button"
+                  class="btn sm quiet icon"
+                  [attr.aria-label]="'More for ' + row.name"
+                  (click)="row.openMenu(more)"
+                >
+                  <app-icon name="more" />
+                </button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+
+    @if (found().length > rows().length) {
+      <app-show-more
+        class="mt-6"
+        noun="rows"
+        endText=""
+        [shown]="rows().length"
+        [total]="found().length"
+        (more)="showMore()"
+      />
+    }
+  </ng-template>
+</app-load-state>
