@@ -41,6 +41,7 @@ def upgrade() -> None:
             "uses", postgresql.JSONB(none_as_null=True, astext_type=sa.Text()), nullable=True
         ),
         sa.Column("is_removed", sa.Boolean(), nullable=False),
+        sa.Column("same_print_open", sa.Boolean(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("attempt_id", name=op.f("pk_spools_attempts")),

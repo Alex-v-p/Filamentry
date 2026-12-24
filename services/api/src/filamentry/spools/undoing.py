@@ -25,6 +25,7 @@ from filamentry.spools.models import (
     Spool,
 )
 from filamentry.spools.print_contracts import SpoolChange
+from filamentry.spools.reservation_rows import lock_runs
 from filamentry.spools.savepoints import leaving_nothing
 from filamentry.spools.stock import lock_spools_in_use
 from filamentry.spools.stock_watch import StockWatch
@@ -65,10 +66,13 @@ def _step(session: Session, event_id: UUID) -> UndoStep:
 
 
 def _take_back(session: Session, step: UndoStep) -> UndoOutcome:
-    """Prints are locked before slots and spools, as everywhere."""
+    """Prints and planned runs are locked before slots and spools, as everywhere."""
     if step.original.action == "ledger.corrected":
         assert step.original.target_id is not None  # noqa: S101 - it is about a print
-        lock_attempt(session, step.original.target_id)
+        attempt = lock_attempt(session, step.original.target_id)
+
+        if attempt.planned_run_id is not None:
+            lock_runs(session, [attempt.planned_run_id])
 
     slots.lock_slots(session)
     named = {item.id for item in step.original.items if item.kind == "spool"}

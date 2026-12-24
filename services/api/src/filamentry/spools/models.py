@@ -275,6 +275,7 @@ class AttemptUsage(TimestampMixin, Base):
     # The ``PrintUse``s. Null: this print was never reported.
     uses: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
     is_removed: Mapped[bool] = mapped_column(default=False)
+    same_print_open: Mapped[bool] = mapped_column(default=False)
 
     @property
     def is_settled(self) -> bool:

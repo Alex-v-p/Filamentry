@@ -148,7 +148,8 @@ def _may_have_taken(on_spool: PrintOnSpool, anchor: Anchor, reading: WeighIn) ->
 def suggest_usage(session: Session, reading: WeighIn) -> UsageSuggestion | None:
     """The difference that this weigh-in shows, when it can only be the one print that waits.
 
-    Not for a print whose result is unknown: that one is never confirmed from a weighing.
+    Not for a print whose result is unknown, or that may be the same as another one: those are
+    never confirmed from a weighing.
     """
     readings = counted_readings(session, reading.spool_id)
     since = [one.id for one in readings if in_order(one) >= in_order(reading)]
@@ -168,7 +169,10 @@ def suggest_usage(session: Session, reading: WeighIn) -> UsageSuggestion | None:
     attempt = session.get(AttemptUsage, on_spool.print_id)
     is_over = order_against(on_spool, reading) is Order.BEFORE_ANCHOR
 
-    if attempt is None or attempt.result is None or not (on_spool.is_certain and is_over):
+    if attempt is None or attempt.result is None or attempt.same_print_open:
+        return None
+
+    if not (on_spool.is_certain and is_over):
         return None
 
     measured = compare(session, readings, reading, on_spool.print_id)

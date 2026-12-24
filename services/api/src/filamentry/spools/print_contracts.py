@@ -58,6 +58,8 @@ class PrintReport:
     result: str | None = None  # as reported or entered; None: unknown
     uses: tuple[PrintUse, ...] = ()
     removed: bool = False
+    # "Is it the same print?" waits for an answer, so a weighing never offers to confirm it.
+    same_print_open: bool = False
 
 
 @dataclass(frozen=True)

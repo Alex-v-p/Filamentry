@@ -89,6 +89,7 @@ def _as_stored(attempt: AttemptUsage, report: PrintReport) -> dict[str, Any]:
         "result": report.result,
         "uses": stored_uses(report.uses),
         "is_removed": report.removed,
+        "same_print_open": report.same_print_open,
     }
 
 
@@ -104,6 +105,7 @@ def _stored(attempt: AttemptUsage) -> dict[str, Any]:
         "result": attempt.result,
         "uses": attempt.uses,
         "is_removed": attempt.is_removed,
+        "same_print_open": attempt.same_print_open,
     }
 
 

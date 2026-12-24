@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 import pytest
@@ -91,10 +92,12 @@ def test_c6_the_difference_is_the_print_and_only_a_proposal(
     assert free(session, shelf.black_b).net_g == 114
 
 
-def test_nothing_is_proposed_for_a_print_with_an_unknown_result(
-    session: Session, shelf: Shelf, failed: PrintReport
+@pytest.mark.parametrize("change", [{"result": None}, {"same_print_open": True}])
+def test_nothing_is_proposed_for_a_print_that_cannot_be_confirmed_from_here(
+    session: Session, shelf: Shelf, failed: PrintReport, change: dict[str, Any]
 ) -> None:
-    tell(session, replace(failed, result=None))
+    """D4: an unknown result, or an open question "is it the same print?"."""
+    tell(session, replace(failed, **change))
 
     assert _suggested(session, shelf.black_b) is None
 

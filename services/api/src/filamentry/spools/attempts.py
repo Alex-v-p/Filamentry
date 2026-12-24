@@ -22,6 +22,7 @@ def lock_attempt(session: Session, attempt_id: UUID) -> AttemptUsage:
             settlement_number=0,
             is_voided=False,
             is_removed=False,
+            same_print_open=False,
             created_at=now,
             updated_at=now,
         )
