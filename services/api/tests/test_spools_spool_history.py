@@ -136,7 +136,9 @@ def test_a_total_without_its_part_is_no_change_and_at_most(session: Session) -> 
 
     spools.void_usage(session, print_id, "void-key", because=VoidReason.MERGED)
 
-    assert _told(_history(session, black_a))[-2] == (HistoryKind.PRINT_TAKEN_BACK, 0, 188)
+    [*_, taken_back, _open_print] = _history(session, black_a)
+    assert _told([taken_back]) == [(HistoryKind.PRINT_TAKEN_BACK, 0, 188)]
+    assert taken_back.left_is_at_most
 
 
 def test_h3_the_same_confirmation_again_is_a_line_of_its_own(session: Session) -> None:
@@ -268,3 +270,18 @@ def test_not_sure_about_a_spool_that_may_be_the_one_is_at_most(session: Session)
     newest = _history(session, black_a)[-1]
 
     assert (newest.left_g, newest.left_is_at_most) == figures(192, True)
+
+
+def test_a_spool_that_joined_and_was_not_named_is_at_most(session: Session) -> None:
+    """The print has no line on Black C, whose only line is its weighing."""
+    black_a, black_c = spool(session, "Black A", 192), spool(session, "Black C", 176)
+    load(session, black_a, 1, at("08:05"))
+    clip = running(from_slot(1), label="Clip")
+    tell(session, clip)
+    load(session, black_c, 1, at("18:15"))
+    done = over(clip)
+    tell(session, done)
+    confirm(session, done, used(black_a, 6, 1))
+    [weighing] = _history(session, black_c)
+
+    assert (weighing.left_g, weighing.left_is_at_most) == figures(176, True)

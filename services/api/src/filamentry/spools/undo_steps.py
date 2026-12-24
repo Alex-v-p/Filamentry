@@ -39,7 +39,7 @@ from filamentry.spools.models import (
     WeighIn,
 )
 from filamentry.spools.settlements import as_usage, settle_now
-from filamentry.spools.stock import mark_stock_changed, refuse_retired
+from filamentry.spools.stock import current_tares, mark_stock_changed, refuse_retired
 from filamentry.spools.used_up import TakenOut, take_out_of_use
 
 
@@ -71,6 +71,35 @@ def _weigh_in(session: Session, step: UndoStep) -> None:
         )
 
     _keep_or_drop_saved_tare(session, step.facts)
+    _go_by_last_weighing(session, reading.spool_id)
+
+
+def _go_by_last_weighing(session: Session, spool_id: UUID) -> None:
+    """The saved empty weight fits the weighing that is now the last one on the scale.
+
+    A newer weighing can have gone by another empty weight while the one of an older weighing was
+    undone. Which of the two is saved changes when that newer weighing is undone or put back.
+    """
+    session.flush()
+    last = _last_on_scale(session, spool_id)
+
+    if last is None or last.tare is None:
+        return
+
+    last.tare.undone_at = None
+    session.flush()
+    saved = current_tares(session, [spool_id])[spool_id]
+
+    # One that was told after this weighing stays.
+    if saved is not last.tare and saved.created_at < last.created_at:
+        saved.undone_at = utc_now()
+
+
+def _last_on_scale(session: Session, spool_id: UUID) -> WeighIn | None:
+    """Of the weighings that count."""
+    on_scale = [one for one in counted_readings(session, spool_id) if one.tare is not None]
+
+    return on_scale[-1] if on_scale else None
 
 
 def _keep_or_drop_saved_tare(session: Session, weighing_facts: Mapping[str, Any]) -> None:
@@ -107,13 +136,9 @@ def _keep_or_drop_saved_tare(session: Session, weighing_facts: Mapping[str, Any]
 def _newer_goes_by_another(session: Session, reading: WeighIn, tare: Tare) -> bool:
     """Whether the last weighing on the scale that counts came after this one, with another empty
     weight."""
-    on_scale = [one for one in counted_readings(session, reading.spool_id) if one.tare is not None]
+    last = _last_on_scale(session, reading.spool_id)
 
-    return (
-        bool(on_scale)
-        and on_scale[-1].tare is not tare
-        and in_order(on_scale[-1]) > in_order(reading)
-    )
+    return last is not None and last.tare is not tare and in_order(last) > in_order(reading)
 
 
 def _is_used_beside(session: Session, tare: Tare, reading_ids: list[UUID]) -> bool:

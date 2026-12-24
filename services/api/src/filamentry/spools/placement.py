@@ -17,7 +17,7 @@ from filamentry.spools.free_filament_types import PrintOnSpool
 from filamentry.spools.measuring import counted_readings, order_against
 from filamentry.spools.models import AttemptUsage, SettlementLine, Spool, WeighIn
 from filamentry.spools.print_facts import began_by, earliest
-from filamentry.spools.print_rows import load_prints, stretch_of, uses_of
+from filamentry.spools.print_rows import load_prints, merged_records, stretch_of, uses_of
 from filamentry.spools.print_spools import UseOfSpools, certain_spools
 
 type _Confirmed = tuple[UUID | None, int | None, Decimal | None, Decimal | None]
@@ -54,13 +54,15 @@ class Placement:
     """One confirmed print, with its spools and what is known about each.
 
     ``readings`` are the weigh-ins that count, in order. ``earlier_splits`` says of the lines that
-    this print had before which moment divided them.
+    this print had before which moment divided them. ``earlier_whole`` are the lines with a part
+    after a weighing that had nothing to divide.
     """
 
     attempt: AttemptUsage
     joined_at: Mapping[UUID, datetime | None]
     readings: Mapping[UUID, Sequence[WeighIn]]
     earlier_splits: Mapping[_Confirmed, datetime]
+    earlier_whole: Collection[_Confirmed]
 
     def began_at(self, spool_id: UUID) -> datetime | None:
         """When this spool joined: the start of the print, or the swap."""
@@ -134,7 +136,9 @@ class Placement:
         was_over = self.order_of(spool.id) is Order.BEFORE_ANCHOR
         came_after_g = Decimal(0) if was_over else usage.grams
 
-        if usage.after_weigh_in_g == came_after_g:
+        # Also a line that was accepted before and is booked again: a weighing that was added or
+        # undone since makes the owner's words no less true.
+        if usage.after_weigh_in_g == came_after_g or _confirmed(usage) in self.earlier_whole:
             return None
 
         raise ConflictError(
@@ -158,6 +162,7 @@ class Placement:
         on_spool = PrintOnSpool(
             print_id=self.attempt.attempt_id,
             label=None,
+            merged_ids=merged_records(self.attempt),
             began_at=self.began_at(spool_id),
             seen_running_until=self.attempt.ended_after,
             ended_by=self.attempt.effective_at,
@@ -206,10 +211,11 @@ def load_placement(
     earlier = session.scalars(
         select(SettlementLine)
         .where(
-            SettlementLine.attempt_id == attempt.attempt_id, SettlementLine.split_at.is_not(None)
+            SettlementLine.attempt_id == attempt.attempt_id,
+            SettlementLine.after_weigh_in_g.is_not(None),
         )
         .order_by(SettlementLine.id)
-    )
+    ).all()
 
     return Placement(
         attempt=attempt,
@@ -218,6 +224,7 @@ def load_placement(
         earlier_splits={
             _confirmed(line): line.split_at for line in earlier if line.split_at is not None
         },
+        earlier_whole={_confirmed(line) for line in earlier if line.split_at is None},
     )
 
 

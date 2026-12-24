@@ -24,6 +24,7 @@ from filamentry.spools.models import (
 )
 from filamentry.spools.print_contracts import VoidReason
 from filamentry.spools.print_facts import CONFIRMED_AMOUNTS, earliest, used_stretches
+from filamentry.spools.print_rows import merged_records
 
 _ZERO = Decimal(0)
 
@@ -226,6 +227,7 @@ def _confirmed_on_spool(rows: _PrintRows, lines: Sequence[SettlementLine]) -> Pr
     return PrintOnSpool(
         print_id=attempt.attempt_id,
         label=attempt.label,
+        merged_ids=merged_records(attempt),
         began_at=earliest(line.began_at for line in lines) if lines else attempt.started_at,
         seen_running_until=attempt.ended_after,
         ended_by=attempt.effective_at,

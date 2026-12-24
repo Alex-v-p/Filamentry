@@ -28,6 +28,7 @@ from filamentry.spools.free_filament_types import (
 from filamentry.spools.models import AttemptUsage, LedgerEntry, SettlementLine, WeighIn
 from filamentry.spools.print_contracts import Measured, NotMeasured, NotMeasuredReason
 from filamentry.spools.print_facts import SpoolReadings, is_after_split, with_answers
+from filamentry.spools.print_rows import merged_records
 
 
 def counted_readings(session: Session, spool_id: UUID) -> list[WeighIn]:
@@ -69,6 +70,7 @@ def entry_order(
     part = PrintOnSpool(
         print_id=attempt.attempt_id,
         label=None,
+        merged_ids=merged_records(attempt),
         began_at=entry.began_at,
         seen_running_until=attempt.ended_after,
         ended_by=entry.occurred_at,

@@ -20,7 +20,7 @@ from filamentry.spools.models import (
     WeighIn,
 )
 from filamentry.spools.print_contracts import PrintUse
-from filamentry.spools.print_rows import PrintRows, stretch_of, uses_of
+from filamentry.spools.print_rows import PrintRows, merged_records, stretch_of, uses_of
 from filamentry.spools.print_spools import SpoolInPrint, certain_spools, possible_spools
 
 # A weight, or grams the owner typed. All other usage is an estimate.
@@ -194,6 +194,7 @@ def _confirmed(
     return PrintOnSpool(
         print_id=attempt.attempt_id,
         label=attempt.label,
+        merged_ids=merged_records(attempt),
         began_at=earliest(line.began_at for line in lines),
         seen_running_until=attempt.ended_after,
         ended_by=attempt.effective_at,
@@ -287,6 +288,7 @@ def _not_confirmed(
     return PrintOnSpool(
         print_id=attempt.attempt_id,
         label=attempt.label,
+        merged_ids=merged_records(attempt),
         began_at=earliest(spool.began_at for spool in counted),
         seen_running_until=last_seen_running(attempt),
         ended_by=attempt.reported_ended_by if is_open else attempt.effective_at,
@@ -331,12 +333,12 @@ def with_answers(on_spool: PrintOnSpool, readings: SpoolReadings) -> PrintOnSpoo
     unsure = [
         reading.measured_at
         for reading in readings.uncounted
-        if reading.during_attempt_id == on_spool.print_id
+        if reading.during_attempt_id in on_spool.record_ids
         and reading.why_not_counted is NotCountedReason.ORDER_UNKNOWN
     ]
     on_spool = replace(on_spool, uncounted_weighing_at=max(unsure, default=None))
 
-    if anchor is None or anchor.during_attempt_id != on_spool.print_id:
+    if anchor is None or anchor.during_attempt_id not in on_spool.record_ids:
         return on_spool
 
     if anchor.relation == WeighedWhen.BEFORE:

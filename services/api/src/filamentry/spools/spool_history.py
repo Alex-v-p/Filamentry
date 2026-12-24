@@ -61,8 +61,13 @@ def _with_balance(book: SpoolBook, events: Sequence[HistoryEvent]) -> list[Histo
     left_g: Decimal | None = None
     # Prints that took an unknown part since the last amount, so what is left is "at most".
     unknown: set[UUID] = set()
-    open_now = {on_spool.print_id: on_spool for on_spool in book.facts.prints}
-    prints = _latest_by_print(events) | open_now
+    prints = _latest_by_print(events) | {
+        on_spool.print_id: on_spool for on_spool in book.facts.prints
+    }
+    # By every record of it: a weighing can be about one that was merged since.
+    open_now = {
+        record_id: on_spool for on_spool in book.facts.prints for record_id in on_spool.record_ids
+    }
     lines = []
 
     for event in sorted(events, key=lambda one: (one.at, *one.order)):
@@ -95,7 +100,7 @@ def _with_balance(book: SpoolBook, events: Sequence[HistoryEvent]) -> list[Histo
             else:
                 unknown = unknown - {print_id}
         elif event.unsure_about in open_now and _waits(open_now[event.unsure_about], last):
-            unknown = unknown | {event.unsure_about}
+            unknown = unknown | {open_now[event.unsure_about].print_id}
 
         lines.append(
             replace(
@@ -107,7 +112,16 @@ def _with_balance(book: SpoolBook, events: Sequence[HistoryEvent]) -> list[Histo
             )
         )
 
-    return lines
+    return _ending_as_the_spool(lines, book)
+
+
+def _ending_as_the_spool(lines: list[HistoryLine], book: SpoolBook) -> list[HistoryLine]:
+    """The newest line says "at most" exactly when the spool does: a print without a line of its own
+    can be the reason, such as one that this spool joined after a swap."""
+    if not lines or lines[-1].left_g is None:
+        return lines
+
+    return [*lines[:-1], replace(lines[-1], left_is_at_most=book.free.is_upper_bound)]
 
 
 def _latest_by_print(events: Sequence[HistoryEvent]) -> dict[UUID, PrintOnSpool]:
