@@ -73,6 +73,8 @@ auth    → library (only whether it is empty)
 
 `catalogue` exists because the library may not call the others, while its page filters by grams, estimates and filament on hand. It has routes and no tables, jobs or rules: a rule about a plate, a spool or a print belongs to the module that owns it. Nobody calls `catalogue`, except `ai`. Archiving and deleting for good go through it too, because only it can see that a model is printing now. The answers of the library that it passes on (`library/schemas_browse.py`, `schemas_names.py`, `saved_filters.py`) are part of the library's public contract.
 
+The library learns which materials and colours the slicer files of a model need because `imports` reports them (`library.service.record_filaments`, with every slicer estimate it writes).
+
 The library learns about prints because `printer` reports them (`library.service.record_prints`, which replaces everything about one attempt); it never asks the printer. When not everything on the plate is known it is told that too (`unknown_contents`, for the plate's own model and for every other model with a known part on it), so such a print never reads as "never printed". A fit verdict given with a print goes the same way (`record_fit`); one from a simulated print stays on the attempt.
 
 ## Shared contracts
