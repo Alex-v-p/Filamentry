@@ -79,7 +79,21 @@ export const DESCRIPTION_FIELDS: FieldDescriptions<DescriptionValues> = {
   full: { label: 'Full spool holds', noun: 'what a full spool holds', same: sameGrams },
 };
 
-export function descriptionRules(path: SchemaPathTree<DescriptionValues>): void {
+type SpoolView = components['schemas']['SpoolView'];
+
+/** What a stored spool doesn't know. Editing it may leave that unknown. */
+export interface UnknownBefore {
+  colour: () => boolean;
+
+  full: () => boolean;
+}
+
+const ALL_REQUIRED: UnknownBefore = { colour: () => false, full: () => false };
+
+export function descriptionRules(
+  path: SchemaPathTree<DescriptionValues>,
+  unknownBefore: UnknownBefore = ALL_REQUIRED,
+): void {
   nameRule(path.name, 'Give the spool a name.', LONGEST_NAME);
 
   validate(path.material, ({ value }) =>
@@ -98,7 +112,9 @@ export function descriptionRules(path: SchemaPathTree<DescriptionValues>): void 
   });
 
   validate(path.colour, ({ value }) =>
-    value() === null ? { kind: 'required', message: 'Choose a colour.' } : null,
+    value() === null && !unknownBefore.colour()
+      ? { kind: 'required', message: 'Choose a colour.' }
+      : null,
   );
 
   validate(path.otherColour, ({ value, valueOf }) =>
@@ -121,6 +137,11 @@ export function descriptionRules(path: SchemaPathTree<DescriptionValues>): void 
 
   validate(path.full, ({ value }) => {
     const grams = value();
+
+    if (grams === null && unknownBefore.full()) {
+      return null;
+    }
+
     const isInRange = grams !== null && isPositive(grams) && !isLess(grams, '1');
 
     return isInRange && !isLess('10000', grams)
@@ -157,9 +178,16 @@ export function colourOf(values: DescriptionValues): { name: string; hex: string
   return SWATCHES.find((swatch) => swatch.name === values.colour) ?? null;
 }
 
-/** The body of adding and of changing; an empty field is null, never an empty text. */
-export function descriptionBody(values: DescriptionValues) {
-  const colour = colourOf(values);
+/**
+ * The body of adding and of changing; an empty field is null, never an empty text. `stored` is the
+ * spool that is changed.
+ */
+export function descriptionBody(values: DescriptionValues, stored?: SpoolView) {
+  // An unchanged colour is sent as it is stored, also a colour without a code.
+  const colour =
+    stored && isSameColour(values, descriptionOf(stored))
+      ? { name: stored.colour_name, hex: stored.colour_hex }
+      : colourOf(values);
   const text = (typed: string) => typed.trim() || null;
 
   return {
@@ -176,11 +204,28 @@ export function descriptionBody(values: DescriptionValues) {
   };
 }
 
-export function descriptionOf(spool: components['schemas']['SpoolView']): DescriptionValues {
+function isSameColour(first: DescriptionValues, second: DescriptionValues): boolean {
+  return (
+    first.colour === second.colour &&
+    first.otherColour?.name === second.otherColour?.name &&
+    first.otherColour?.hex === second.otherColour?.hex
+  );
+}
+
+/** A chip stands for a stored colour only when its code is the chip's, or there is none. */
+function chipOf(spool: SpoolView): string | null {
+  const chip = SWATCHES.find((swatch) => swatch.name === spool.colour_name);
+  const isOffered = COLOURS.some((one) => one === chip?.name);
+  const hex = spool.colour_hex?.toUpperCase() ?? null;
+
+  return chip && isOffered && (hex === null || hex === chip.hex) ? chip.name : null;
+}
+
+export function descriptionOf(spool: SpoolView): DescriptionValues {
   const material = MATERIALS.find((one) => one === spool.material && one !== OTHER);
-  const swatch = COLOURS.find((one) => one === spool.colour_name && one !== OTHER);
+  const chip = chipOf(spool);
   const otherColour =
-    !swatch && spool.colour_name
+    !chip && spool.colour_name
       ? { name: spool.colour_name, hex: (spool.colour_hex ?? '#FFFFFF').toUpperCase() }
       : null;
 
@@ -188,7 +233,7 @@ export function descriptionOf(spool: components['schemas']['SpoolView']): Descri
     name: spool.label,
     material: material ?? OTHER,
     materialOther: material ? '' : spool.material,
-    colour: swatch ?? (otherColour ? OTHER : null),
+    colour: chip ?? (otherColour ? OTHER : null),
     otherColour,
     brand: spool.brand ?? '',
     family: spool.family ?? '',

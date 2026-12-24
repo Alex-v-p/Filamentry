@@ -29,6 +29,9 @@ export interface AddValues extends DescriptionValues {
   /** The spool whose empty weight was taken over: it is then a guess. */
   tareCopiedFrom: string | null;
 
+  /** The grams that were taken over, kept with the form: another number is the owner's own. */
+  copiedTare: string | null;
+
   rough: string | null;
 }
 
@@ -41,6 +44,7 @@ export function emptyValues(name: string): AddValues {
     tareAnswer: 'know',
     tare: null,
     tareCopiedFrom: null,
+    copiedTare: null,
     rough: null,
   };
 }
@@ -52,6 +56,7 @@ export const ADD_FIELDS: FieldDescriptions<AddValues> = {
   tareAnswer: { label: 'Empty spool', noun: 'the empty weight' },
   tare: { label: 'Empty weight', noun: 'the empty weight' },
   tareCopiedFrom: { label: 'Copied from', noun: 'the empty weight' },
+  copiedTare: { label: 'Copied weight', noun: 'the empty weight' },
   rough: { label: 'About how much?', noun: 'the amount' },
 };
 

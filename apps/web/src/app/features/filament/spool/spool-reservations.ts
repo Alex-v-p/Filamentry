@@ -3,7 +3,7 @@ import { Component, computed, inject, input } from '@angular/core';
 import { Viewport } from '../../../core/shell/viewport';
 import { exactGrams, takeGrams } from '../forms/preview-grams';
 import type { SpoolPageData } from '../forms/plan-words';
-import { reservationRows } from './reservation-rows';
+import { hasUncountedRow, reservationRows } from './reservation-rows';
 
 @Component({
   selector: 'app-spool-reservations',
@@ -97,11 +97,11 @@ export class SpoolReservations {
 
   protected readonly hasNow = computed(() => this.rows().some((row) => row.now !== ''));
 
-  /** The server's totals; null where it can't tell the estimates together. */
+  /** The server's totals; null where they can't be told or wouldn't add up to the rows. */
   protected readonly together = computed(() => {
     const { net_g: net, expected_left_g: expected, reserved_g: reserved } = this.page().amount;
 
-    if (net === null || expected === null) {
+    if (net === null || expected === null || hasUncountedRow(this.page())) {
       return null;
     }
 

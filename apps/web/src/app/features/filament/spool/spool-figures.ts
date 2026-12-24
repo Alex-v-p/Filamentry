@@ -4,6 +4,7 @@
  */
 import { Component, computed, inject, input } from '@angular/core';
 
+import { DemoState } from '../../../core/demo/demo-state';
 import { Clock } from '../../../core/format/clock';
 import { Viewport } from '../../../core/shell/viewport';
 import { Icon } from '../../../shared/ui/icon/icon';
@@ -93,6 +94,8 @@ import {
 export class SpoolFigures {
   private readonly clock = inject(Clock);
 
+  private readonly demoState = inject(DemoState);
+
   protected readonly viewport = inject(Viewport);
 
   readonly data = input.required<SpoolData>();
@@ -107,7 +110,11 @@ export class SpoolFigures {
 
   protected readonly onSpool = computed(() => onSpoolText(this.amount()));
 
-  protected readonly onSpoolNote = computed(() => onSpoolCaption(this.page(), this.clock.now()));
+  protected readonly onSpoolNote = computed(() => {
+    const fullDates = this.page().spool.is_demo && this.demoState.usesFullDates();
+
+    return onSpoolCaption(this.page(), this.clock.now(), fullDates);
+  });
 
   protected readonly reserved = computed(() => reservedText(this.amount(), 1));
 

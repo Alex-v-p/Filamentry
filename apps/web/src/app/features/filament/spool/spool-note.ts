@@ -1,6 +1,7 @@
 import { Component, computed, inject, input } from '@angular/core';
 import { Router } from '@angular/router';
 
+import { DemoState } from '../../../core/demo/demo-state';
 import { Clock } from '../../../core/format/clock';
 import { Note } from '../../../shared/ui/feedback/note';
 import { Surfaces } from '../../../shared/ui/surface';
@@ -21,7 +22,7 @@ const BUTTON_TEXT: Record<NoteAction['kind'], string> = {
   host: { class: 'block empty:hidden' },
   template: `
     @if (note(); as note) {
-      <app-note kind="warn" [heading]="note.title" [body]="note.text">
+      <app-note [kind]="note.kind" [heading]="note.title" [body]="note.text">
         @if (note.action; as action) {
           <button noteAction type="button" class="btn sm" (click)="run(action, $event)">
             {{ buttonText[action.kind] }}
@@ -34,6 +35,8 @@ const BUTTON_TEXT: Record<NoteAction['kind'], string> = {
 export class SpoolNote {
   private readonly clock = inject(Clock);
 
+  private readonly demoState = inject(DemoState);
+
   private readonly router = inject(Router);
 
   private readonly surfaces = inject(Surfaces);
@@ -42,9 +45,17 @@ export class SpoolNote {
 
   protected readonly buttonText = BUTTON_TEXT;
 
-  protected readonly note = computed(() =>
-    this.data().page.retired_at ? null : noteOfSpool(this.data(), this.clock.now()),
-  );
+  protected readonly note = computed(() => {
+    const { page } = this.data();
+
+    if (page.retired_at) {
+      return null;
+    }
+
+    const fullDates = page.spool.is_demo && this.demoState.usesFullDates();
+
+    return noteOfSpool(this.data(), this.clock.now(), fullDates);
+  });
 
   protected run(action: NoteAction, event: Event): void {
     const spoolId = this.data().spool.id;

@@ -27,6 +27,8 @@ const WASTE_MISSING = 'Colour-change waste probably not included';
 
 export function lineWords(line: HistoryLine, holds: readonly HistoryHold[]): LineWords {
   const words = wordsOfKind(line, holds);
+  // The weighing said something else before the empty weight was changed.
+  const before = line.previous_net_g === null ? [] : [`was ${exactGrams(line.previous_net_g)}`];
   const note = line.note ? [`“${line.note}”`] : [];
 
   return {
@@ -34,7 +36,7 @@ export function lineWords(line: HistoryLine, holds: readonly HistoryHold[]): Lin
     left: leftText(line),
     isMeasured: words.how === 'Measured',
     ...words,
-    under: [...words.under, ...note],
+    under: [...words.under, ...before, ...note],
   };
 }
 
@@ -70,9 +72,10 @@ function wordsOfKind(line: HistoryLine, holds: readonly HistoryHold[]): KindWord
       };
     case 'weighed_not_counted':
       return {
-        what: `Weighed, ${scale(line)}`,
+        // Without a weight on the scale the grams were typed, and the line doesn't have them.
+        what: line.gross_g === null ? 'Amount entered' : `Weighed, ${scale(line)}`,
         under: notCountedReason(line),
-        how: 'Not counted',
+        how: line.not_counted === 'undone' ? 'Undone' : 'Not counted',
         change: 'No change',
       };
     case 'empty_weight_changed':
@@ -82,7 +85,7 @@ function wordsOfKind(line: HistoryLine, holds: readonly HistoryHold[]): KindWord
             ? `Empty weight changed, ${exactGrams(line.tare_g)}`
             : `Empty weight changed, ${exactGrams(line.previous_tare_g)} to ${exactGrams(line.tare_g)}`,
         under: line.previous_tare_g === null ? ['Not entered before'] : [],
-        how: 'Entered by you',
+        how: line.not_counted === 'undone' ? 'Undone' : 'Entered by you',
         change: 'No change',
       };
     case 'threw_away':
@@ -128,11 +131,7 @@ function wordsOfKind(line: HistoryLine, holds: readonly HistoryHold[]): KindWord
 
 /** "392 g less 200 g empty"; only the weight while the empty weight isn't known. */
 function scale(line: HistoryLine): string {
-  if (line.gross_g === null) {
-    return exactGrams(line.left_g);
-  }
-
-  if (line.tare_g === null) {
+  if (line.gross_g === null || line.tare_g === null) {
     return exactGrams(line.gross_g);
   }
 
@@ -152,6 +151,17 @@ function notCountedReason(line: HistoryLine): string[] {
     default:
       return [];
   }
+}
+
+/**
+ * The line that "Undo the change" stands under: a change of the empty weight that isn't undone,
+ * with nothing saved after it. Prints that wait stand on top and don't count. Newest first.
+ */
+export function undoableEmptyWeightLine(lines: readonly HistoryLine[]): string | null {
+  const newest = lines.find((line) => line.kind !== 'print_open');
+  const isInForce = newest?.kind === 'empty_weight_changed' && newest.not_counted !== 'undone';
+
+  return isInForce ? newest.id : null;
 }
 
 /** The line names what was taken back by the direction of its change. */

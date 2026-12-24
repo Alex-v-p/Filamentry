@@ -4,6 +4,7 @@ import { NavigationEnd, Router, RouterLink } from '@angular/router';
 import { filter } from 'rxjs';
 
 import { Clock } from '../../../core/format/clock';
+import { SaveActions } from '../../../core/saves/save-actions';
 import { PageChrome } from '../../../core/shell/page-chrome';
 import { Viewport } from '../../../core/shell/viewport';
 import { SkeletonRows } from '../../../shared/ui/feedback/skeletons';
@@ -67,7 +68,9 @@ import type { SpoolData } from './spool-words';
               [history]="spoolData.history"
               [holds]="data.page.holds"
               [canCorrect]="!data.page.retired_at && data.page.amount.certainty !== 'unknown'"
+              [emptyWeightUndo]="spoolData.emptyWeightUndo.data() ?? null"
               (correct)="correct()"
+              (undo)="undo($event)"
               (showMore)="spoolData.showMore()"
             />
           </div>
@@ -106,6 +109,8 @@ export class SpoolPage {
   private readonly usedUp = inject(UsedUp);
 
   private readonly changes = inject(SpoolChanges);
+
+  private readonly saveActions = inject(SaveActions);
 
   private readonly clock = inject(Clock);
 
@@ -164,6 +169,10 @@ export class SpoolPage {
 
   protected useAgain(data: SpoolData): void {
     void this.usedUp.useAgain(data.page.spool);
+  }
+
+  protected undo(eventId: string): void {
+    void this.saveActions.run(this.changes.undo(eventId, 'Empty weight changed'));
   }
 
   protected correct(): void {

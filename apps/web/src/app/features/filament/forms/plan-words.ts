@@ -25,19 +25,43 @@ function names(labels: readonly string[]): string {
   return labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${last}` : (last ?? '');
 }
 
-/** "but Two-tone label is using Black A. Weigh it after the print." */
-function butPrinting(page: SpoolPageData): string | null {
-  const print = runningPrint(page);
+const FITS_WITHOUT_WASTE = 'Still fits, without colour-change waste.';
 
-  return print ? `but ${print} is using ${page.spool.label}. Weigh it after the print.` : null;
+const WEIGH_AFTER = 'Weigh it after the print.';
+
+/**
+ * "but Two-tone label is using Black A. Weigh it after the print." Only for a print without an
+ * estimate, which holds the whole spool; one with a reservation is already in the figures.
+ */
+function butPrinting(page: SpoolPageData): string | null {
+  const print = page.holds.find(
+    (hold) => hold.phase === 'running' && hold.is_certain && hold.held_as === 'whole_spool',
+  );
+
+  return print
+    ? `but ${print.label ?? 'A print'} is using ${page.spool.label}. ${WEIGH_AFTER}`
+    : null;
 }
 
-/** "Your plan needs 174 g and still fits." Null without a plan, or when it no longer fits. */
-export function stillFitsSentence(page: SpoolPageData, newNetG: string | null): string | null {
-  const reserved = page.amount.reserved_g;
+/**
+ * "Your plan needs 174 g and still fits." Null without a plan, when it no longer fits, and while
+ * a print that was weighed halfway leaves open what is free. `plan` has the figures that count
+ * after the save.
+ */
+export function stillFitsSentence(
+  page: SpoolPageData,
+  newNetG: string | null,
+  plan: SpoolPageData['amount'] = page.amount,
+): string | null {
+  const reserved = plan.reserved_g;
+  const isOpen = plan.free_unknown_until !== null;
 
-  if (!isPositive(reserved) || newNetG === null || isLess(newNetG, reserved)) {
+  if (isOpen || !isPositive(reserved) || newNetG === null || isLess(newNetG, reserved)) {
     return null;
+  }
+
+  if (plan.reserved_misses_waste) {
+    return `${FITS_WITHOUT_WASTE} ${WEIGH_AFTER}`;
   }
 
   const start = `Your plan needs ${roundedGrams(reserved, 'reserved')} and still fits`;
@@ -47,7 +71,7 @@ export function stillFitsSentence(page: SpoolPageData, newNetG: string | null): 
 }
 
 export interface PlanNote {
-  kind: 'ok' | 'warn';
+  kind: 'ok' | 'info' | 'warn';
 
   title: string;
 
@@ -58,13 +82,19 @@ export interface PlanNote {
 export function emptyWeightNote(page: SpoolPageData, newNetG: string | null): PlanNote | null {
   const reserved = page.amount.reserved_g;
 
-  if (!isPositive(reserved) || newNetG === null) {
+  // The print that was weighed halfway has a part of its reservation in the amount already.
+  if (page.amount.free_unknown_until !== null || !isPositive(reserved) || newNetG === null) {
     return null;
   }
 
   const needed = roundedGrams(reserved, 'reserved');
 
   if (!isLess(newNetG, reserved)) {
+    // Never the green note: the plan may need more than its estimates say.
+    if (page.amount.reserved_misses_waste) {
+      return { kind: 'info', title: FITS_WITHOUT_WASTE, text: WEIGH_AFTER };
+    }
+
     const but = butPrinting(page);
 
     return {

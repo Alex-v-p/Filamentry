@@ -3,6 +3,7 @@ import type { components } from '../../../core/api/generated/api';
 import { isPositive } from '../forms/preview-grams';
 import { runningPrint, SpoolPageData } from '../forms/plan-words';
 import { beforePrintText, lastWeighedText } from '../text/state-text';
+import { hasUncountedRow } from './reservation-rows';
 
 type SpoolView = components['schemas']['SpoolView'];
 
@@ -41,14 +42,14 @@ export function isBeforeRunningPrint(page: SpoolPageData): boolean {
 }
 
 /** "Measured 2 days ago, before the print running now", "Never weighed". */
-export function onSpoolCaption(page: SpoolPageData, nowMs: number): string {
+export function onSpoolCaption(page: SpoolPageData, nowMs: number, fullDates = false): string {
   const { word, detail } = lastWeighedText(
     {
       certainty: page.amount.certainty,
       lastWeighing: page.last_weighing,
       isBeforeRunningPrint: false,
     },
-    { nowMs, fullDates: false },
+    { nowMs, fullDates },
   );
 
   if (!page.last_weighing) {
@@ -77,12 +78,17 @@ export function reservedPlates(page: SpoolPageData): number {
 
 export function reservedCaption(page: SpoolPageData): string {
   if (!isPositive(page.amount.reserved_g)) {
-    return 'No plan uses it';
+    // A listed row that a weighing already saw: the table below explains it.
+    return hasUncountedRow(page) ? '' : 'No plan uses it';
   }
 
   const plates = reservedPlates(page);
 
-  return plates > 1 ? `For ${plates} plates` : '';
+  if (plates === 0) {
+    return '';
+  }
+
+  return plates === 1 ? 'For 1 plate' : `For ${plates} plates`;
 }
 
 export function freeCaption(page: SpoolPageData): string {

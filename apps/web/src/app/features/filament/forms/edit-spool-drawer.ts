@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, untracked, viewChild } from '@angular/core';
 import { FormField } from '@angular/forms/signals';
-import { map } from 'rxjs';
+import { map, tap } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
@@ -149,6 +149,9 @@ export class EditSpoolDrawer {
 
   private hasFocusedPrice = false;
 
+  /** Read again after a change elsewhere or a lost answer, so newer than what was loaded. */
+  private latest: SpoolView | undefined;
+
   protected readonly spool = createResource({
     params: () => this.spoolId,
     load: (id) => this.api.get('/api/v1/spools/{spool_id}', { path: { spool_id: id } }),
@@ -165,12 +168,16 @@ export class EditSpoolDrawer {
     item: { noun: 'spool', id: this.surface.data.spoolId },
     record: { values: EMPTY_DESCRIPTION, version: 0 },
     fields: DESCRIPTION_FIELDS,
-    rules: descriptionRules,
+    rules: (path) =>
+      descriptionRules(path, {
+        colour: () => this.spool.data()?.colour_name === null,
+        full: () => this.spool.data()?.bought_net_g === null,
+      }),
     send: (request) =>
       this.api.put('/api/v1/spools/{spool_id}', {
         path: { spool_id: this.spoolId },
         body: {
-          ...descriptionBody(request.values),
+          ...descriptionBody(request.values, this.latest ?? this.spool.data()),
           notes: this.spool.data()?.notes ?? null,
           version: request.version!,
         },
@@ -241,7 +248,9 @@ export class EditSpoolDrawer {
   }
 
   private readSpool() {
-    return this.api.get('/api/v1/spools/{spool_id}', { path: { spool_id: this.spoolId } });
+    return this.api
+      .get('/api/v1/spools/{spool_id}', { path: { spool_id: this.spoolId } })
+      .pipe(tap((spool) => (this.latest = spool)));
   }
 
   private finish(spool: SpoolView): void {

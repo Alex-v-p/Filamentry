@@ -8,7 +8,7 @@ import { Icon } from '../../../shared/ui/icon/icon';
 import { ShowMore } from '../../../shared/ui/lists/show-more';
 import { lineMoment } from '../forms/dates';
 import type { SpoolPageData } from '../forms/plan-words';
-import { HistoryLine, lineWords } from './history-words';
+import { HistoryLine, lineWords, undoableEmptyWeightLine } from './history-words';
 import type { HistoryAnswer } from './spool-data';
 
 @Component({
@@ -40,6 +40,12 @@ import type { HistoryAnswer } from './spool-data';
                 }
 
                 <span class="s m block">{{ row.when }}. {{ row.words.how }}</span>
+
+                @if (row.undoEventId; as eventId) {
+                  <button type="button" class="link min-h-6" (click)="undo.emit(eventId)">
+                    Undo the change
+                  </button>
+                }
               </span>
 
               <span class="flex-none text-right">
@@ -77,6 +83,16 @@ import type { HistoryAnswer } from './spool-data';
 
                     @for (text of row.words.under; track $index) {
                       <span class="s m block font-normal">{{ text }}</span>
+                    }
+
+                    @if (row.undoEventId; as eventId) {
+                      <button
+                        type="button"
+                        class="link min-h-6 font-normal"
+                        (click)="undo.emit(eventId)"
+                      >
+                        Undo the change
+                      </button>
                     }
                   </th>
 
@@ -134,6 +150,11 @@ export class SpoolHistory {
 
   readonly canCorrect = input.required<boolean>();
 
+  /** The entry that takes back the newest empty weight, when the server allows that. */
+  readonly emptyWeightUndo = input<string | null>(null);
+
+  readonly undo = output<string>();
+
   readonly correct = output<void>();
 
   readonly showMore = output<void>();
@@ -142,8 +163,11 @@ export class SpoolHistory {
     const now = this.clock.now();
     const lines: readonly HistoryLine[] = this.history().data()?.items ?? [];
 
+    const undoable = undoableEmptyWeightLine(lines);
+
     return lines.map((line) => ({
       line,
+      undoEventId: line.id === undoable ? this.emptyWeightUndo() : null,
       when: lineMoment(line.happened_at, now),
       words: lineWords(line, this.holds()),
     }));

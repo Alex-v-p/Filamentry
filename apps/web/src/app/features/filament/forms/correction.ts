@@ -70,7 +70,8 @@ export function whenChoices(canHaveEnded: boolean): Choice<WeighedWhen>[] {
 
 /** The button says what happens. */
 export function buttonText({ kind, grams, when }: CorrectionValues): string {
-  if (when === 'not_sure') {
+  // An answer only counts for the kinds that ask the question.
+  if (when === 'not_sure' && isNewAmount(kind)) {
     return 'Save, not counted';
   }
 
@@ -128,7 +129,8 @@ export function effectText(
       return `${label} then has ${onSpoolText(after).replace('At most', 'at most')}.`;
     }
 
-    return sentences(label, preview.before.net_g, after.net_g, page);
+    // What the plan needs after this save, which can differ from what it needs now.
+    return sentences(label, preview.before.net_g, after.net_g, page, after);
   }
 
   const before = page.amount.net_g;
@@ -147,6 +149,7 @@ function sentences(
   before: string | null,
   after: string | null,
   page: SpoolPageData,
+  plannedWith: SpoolPageData['amount'] = page.amount,
 ): string | null {
   if (before === null || after === null) {
     return null;
@@ -154,7 +157,7 @@ function sentences(
 
   const from = roundedGrams(before, 'onSpool');
   const to = roundedGrams(after, 'onSpool');
-  const plan = stillFitsSentence(page, after);
+  const plan = stillFitsSentence(page, after, plannedWith);
 
   return `${label} goes from ${from} to ${to}.${plan ? ` ${plan}` : ''}`;
 }

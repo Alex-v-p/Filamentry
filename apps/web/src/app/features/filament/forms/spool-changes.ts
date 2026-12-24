@@ -47,9 +47,17 @@ export class SpoolChanges {
       );
   }
 
-  /** "Saved" with Undo, when the entry of the save can be found. */
-  async announce(text: string, spoolId: string, actions: readonly SpoolEntry[]): Promise<void> {
-    const eventId = await firstValueFrom(this.latestEntry(spoolId, actions));
+  /**
+   * "Saved" with Undo. `savedEventId` is the entry that the save itself named; without it the
+   * newest entry of these kinds is looked up.
+   */
+  async announce(
+    text: string,
+    spoolId: string,
+    actions: readonly SpoolEntry[],
+    savedEventId?: string,
+  ): Promise<void> {
+    const eventId = savedEventId ?? (await firstValueFrom(this.latestEntry(spoolId, actions)));
 
     this.toasts.success(text, {
       action: eventId

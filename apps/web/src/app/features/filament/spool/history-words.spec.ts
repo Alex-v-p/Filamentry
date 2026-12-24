@@ -1,4 +1,4 @@
-import { HistoryLine, lineWords } from './history-words';
+import { HistoryLine, lineWords, undoableEmptyWeightLine } from './history-words';
 import { hold } from './test-spool';
 
 function line(changes: Partial<HistoryLine>): HistoryLine {
@@ -57,6 +57,39 @@ describe('a line of the history', () => {
     expect(ended).toMatchObject({ what: 'Bracket', change: 'Unknown', left: 'Unknown' });
     expect(ended.under).toEqual(['Its 40 g stays reserved until you confirm it']);
     expect(running.what).toBe('Bracket, printing now');
+  });
+
+  it('never shows the old balance as the typed amount of a weighing that isn’t counted', () => {
+    const typed = line({ kind: 'weighed_not_counted', gross_g: null, tare_g: null });
+    const words = lineWords({ ...typed, not_counted: 'order_unknown' }, []);
+
+    expect(words.what).not.toContain('192');
+    expect(words.what).not.toContain('Weighed');
+    expect(words.how).toBe('Not counted');
+  });
+
+  it('says what a weighing was before the empty weight changed', () => {
+    const words = lineWords(line({ previous_net_g: '197' }), []);
+
+    expect(words.under).toContain('was 197 g');
+  });
+
+  it.each(['weighed_not_counted', 'empty_weight_changed'] as const)(
+    'marks %s as undone',
+    (kind) => {
+      const words = lineWords(line({ kind, not_counted: 'undone', previous_tare_g: '200' }), []);
+
+      expect(words.how).toBe('Undone');
+    },
+  );
+
+  it('offers to undo only an empty weight that nothing was saved after', () => {
+    const changed = line({ id: 'changed', kind: 'empty_weight_changed' });
+    const running = line({ id: 'running', kind: 'print_open' });
+
+    expect(undoableEmptyWeightLine([running, changed, line({})])).toBe('changed');
+    expect(undoableEmptyWeightLine([line({}), changed])).toBeNull();
+    expect(undoableEmptyWeightLine([{ ...changed, not_counted: 'undone' }])).toBeNull();
   });
 
   it('puts the note under the line', () => {

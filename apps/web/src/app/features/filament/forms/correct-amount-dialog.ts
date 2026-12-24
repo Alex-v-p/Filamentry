@@ -29,6 +29,7 @@ import { filamentLinks } from '../data/filament-links';
 import { onSpoolText, roundedGrams } from '../text/amount-text';
 import {
   CorrectionValues,
+  WeighPreview,
   buttonText,
   effectText,
   gramsLabel,
@@ -38,6 +39,7 @@ import {
   whenChoices,
 } from './correction';
 import { exactGrams, isLess } from './preview-grams';
+import { createPrintQuestion } from './print-question';
 import { SpoolChanges, SpoolEntry } from './spool-changes';
 
 type WeighResult = components['schemas']['WeighResult'];
@@ -176,10 +178,9 @@ export class CorrectAmountDialog {
 
   protected readonly choices = computed(() => kindChoices(this.page.data()));
 
-  /** The print that was asked about. It stays shown after the answer. */
-  protected readonly printInQuestion = signal<components['schemas']['PrintInQuestion'] | null>(
-    null,
-  );
+  private readonly question = createPrintQuestion(() => this.form.fields.when().value.set(null));
+
+  protected readonly printInQuestion = this.question.print;
 
   protected readonly form = createEditForm<CorrectionValues, Saved>({
     id: `${this.surface.data.mode}-amount-${this.surface.data.spoolId}`,
@@ -262,18 +263,22 @@ export class CorrectAmountDialog {
       return undefined;
     }
 
-    return { grams, when, isCorrection: kind === 'correction' };
+    // An answer is about one print; the server asks again when another one is printing now.
+    const seenAttemptId = this.printInQuestion()?.attempt_id ?? null;
+
+    return { grams, when, seenAttemptId, isCorrection: kind === 'correction' };
   });
 
   protected readonly preview = createResource({
     params: () => this.previewed(),
-    load: ({ grams, when, isCorrection }) =>
+    load: ({ grams, when, seenAttemptId, isCorrection }) =>
       this.api.post('/api/v1/filament/spools/{spool_id}/weigh-ins/preview', {
         path: { spool_id: this.spoolId },
         body: {
           stated_net_g: grams,
           corrects_amount: isCorrection,
           when,
+          seen_attempt_id: seenAttemptId,
           seen_attempt_ids: [],
           heavier_is_right: false,
         },
@@ -313,28 +318,33 @@ export class CorrectAmountDialog {
     effect(() => {
       const preview = this.preview.data();
 
-      untracked(() => {
-        if (preview?.question === 'print_running') {
-          this.printInQuestion.set(preview.prints[0] ?? null);
-        } else if (!isNewAmount(this.form.values().kind)) {
-          this.printInQuestion.set(null);
-        }
-      });
+      untracked(() => this.takeQuestion(preview));
     });
 
-    // Refused because another question applies by now: ask the server again.
+    // Refused because another question applies by now; the refusal carries the new one.
     effect(() => {
-      if (this.form.problem()?.code === 'question_changed') {
-        untracked(() => this.preview.reload());
+      const problem = this.form.problem();
+
+      if (problem?.code === 'question_changed') {
+        untracked(() => {
+          this.takeQuestion(problem.context['preview'] as WeighPreview | undefined);
+          this.preview.reload();
+        });
       }
     });
 
-    // Threw away and added don't ask.
+    // Threw away and added don't ask, so an answer given before doesn't stay behind.
     effect(() => {
       if (!isNewAmount(this.form.values().kind)) {
-        untracked(() => this.printInQuestion.set(null));
+        untracked(() => this.question.ask(null));
       }
     });
+  }
+
+  private takeQuestion(preview: WeighPreview | undefined): void {
+    if (preview?.question === 'print_running' && isNewAmount(this.form.values().kind)) {
+      this.question.ask(preview.prints[0] ?? null);
+    }
   }
 
   protected weighInstead(): void {
@@ -385,6 +395,8 @@ export class CorrectAmountDialog {
     const label = this.label();
     let text = `${label} saved`;
     let entries: SpoolEntry[] = ['ledger.adjusted', 'spool.amount_estimated', 'spool.weighed'];
+    // A new amount names its own entry; thrown away and added have to be looked up.
+    const eventId = saved.kind === 'weighing' ? saved.result.event_id : undefined;
 
     if (saved.kind === 'change' && kind === 'disposal') {
       const left = saved.spool.net_g;
@@ -402,7 +414,7 @@ export class CorrectAmountDialog {
 
     this.changes.changed();
     this.surface.close();
-    void this.changes.announce(text, this.spoolId, entries);
+    void this.changes.announce(text, this.spoolId, entries, eventId);
   }
 }
 

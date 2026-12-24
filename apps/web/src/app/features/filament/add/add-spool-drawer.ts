@@ -27,7 +27,7 @@ import {
 } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { filamentLinks } from '../data/filament-links';
-import { LONGEST_NAME, colourOf, materialOf } from '../forms/description';
+import { colourOf, materialOf } from '../forms/description';
 import { MaterialColourFields } from '../forms/material-colour-fields';
 import { PurchaseFields } from '../forms/purchase-fields';
 import { SpoolChanges } from '../forms/spool-changes';
@@ -167,9 +167,6 @@ export class AddSpoolDrawer {
   /** The name follows the colour until the owner types in it. */
   private suggestedName = '';
 
-  /** The empty weight that was taken over. Another number typed after it is the owner's own. */
-  private copiedTare: string | null = null;
-
   protected readonly form = createEditForm<AddValues, SpoolView>({
     id: 'add-spool',
     record: { values: emptyValues(this.surface.data.name), version: null },
@@ -271,16 +268,16 @@ export class AddSpoolDrawer {
     });
 
     effect(() => {
-      const { tare, tareCopiedFrom } = this.form.values();
+      const { tare, tareCopiedFrom, copiedTare } = this.form.values();
 
-      if (tareCopiedFrom !== null && !sameGrams(tare, this.copiedTare)) {
+      if (tareCopiedFrom !== null && !sameGrams(tare, copiedTare)) {
         untracked(() => this.form.fields.tareCopiedFrom().value.set(null));
       }
     });
   }
 
   protected useEmptyWeight(similar: components['schemas']['SimilarEmptyWeight']): void {
-    this.copiedTare = similar.tare_g;
+    this.form.fields.copiedTare().value.set(similar.tare_g);
     this.form.fields.tareAnswer().value.set('know');
     this.form.fields.tare().value.set(similar.tare_g);
     this.form.fields.tareCopiedFrom().value.set(similar.label);

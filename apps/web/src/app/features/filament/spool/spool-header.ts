@@ -2,6 +2,7 @@
 import { Component, computed, inject, input } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 
+import { DemoState } from '../../../core/demo/demo-state';
 import { Clock } from '../../../core/format/clock';
 import { Viewport } from '../../../core/shell/viewport';
 import { SpoolGlyph } from '../../../shared/ui/filament';
@@ -124,6 +125,8 @@ export class SpoolHeader {
 
   private readonly clock = inject(Clock);
 
+  private readonly demoState = inject(DemoState);
+
   protected readonly viewport = inject(Viewport);
 
   readonly data = input.required<SpoolData>();
@@ -138,7 +141,11 @@ export class SpoolHeader {
 
   protected readonly onSpool = computed(() => onSpoolText(this.page().amount));
 
-  protected readonly caption = computed(() => onSpoolCaption(this.page(), this.clock.now()));
+  protected readonly caption = computed(() => {
+    const fullDates = this.page().spool.is_demo && this.demoState.usesFullDates();
+
+    return onSpoolCaption(this.page(), this.clock.now(), fullDates);
+  });
 
   protected readonly weigh = computed(() => filamentLinks.weigh(this.spool().id));
 

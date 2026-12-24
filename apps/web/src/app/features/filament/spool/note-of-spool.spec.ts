@@ -21,7 +21,7 @@ describe('the one note of a spool', () => {
     expect(note({ amount: empty })?.text).toContain('2 g below nothing');
   });
 
-  it('tells the five reasons for "at most" apart', () => {
+  it('tells the reasons for "at most" apart', () => {
     const atMost = amount({ certainty: 'at_most', net_g: '188' });
     const reserved = { ...atMost, free_unknown_until: 'print_ends' as const };
     const text = (changes: Parameters<typeof spoolData>[0]) => note(changes)!.text;
@@ -33,10 +33,40 @@ describe('the one note of a spool', () => {
       'how much came off',
     );
     expect(text({ amount: reserved })).toContain('again after the print');
-    expect(text({ amount: atMost, why_not_free: 'print_running' })).toContain(
+    expect(text({ amount: atMost, last_weighing: weighing({ during_print: true }) })).toContain(
       'new plates can’t use it yet',
     );
-    expect(text({ amount: atMost })).toContain('isn’t counted');
+  });
+
+  // After "I'm not sure" the print holds the spool too, but the last counted weighing is older.
+  it.each(['print_running', 'print_not_confirmed'] as const)(
+    'says that a weighing isn’t counted, also while %s',
+    (whyNot) => {
+      const atMost = amount({ certainty: 'at_most', net_g: '192' });
+      const data = { amount: atMost, why_not_free: whyNot, holds: [hold({ phase: 'running' })] };
+
+      expect(note({ ...data, last_weighing: weighing() })?.text).toContain('isn’t counted');
+      expect(note({ ...data, last_weighing: weighing({ during_print: true }) })?.text).toContain(
+        'new plates can’t use it yet',
+      );
+    },
+  );
+
+  it('draws only a shortage, at most, empty and old readings as warnings', () => {
+    const rough = note({ amount: amount({ certainty: 'rough' }) });
+    const short = note({ amount: amount({ reserved_g: '200', short_g: '8' }) });
+    const ended = note({ holds: [hold({ phase: 'ended', print_id: 'print-1' })] });
+
+    expect([rough?.kind, short?.kind, ended?.kind]).toEqual(['info', 'warn', 'info']);
+  });
+
+  it('dates an old reading of a sample spool instead of counting days', () => {
+    const data = spoolData({
+      amount: amount({ certainty: 'old_reading' }),
+      last_weighing: weighing(),
+    });
+
+    expect(noteOfSpool(data, NOW, true)?.title).toContain('13 Jan 2026');
   });
 
   it('names the plate that is short, without a button for the planner', () => {
