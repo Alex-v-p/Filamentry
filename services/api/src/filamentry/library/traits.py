@@ -6,7 +6,7 @@ once, for the list, its counts and a saved search.
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -23,6 +23,7 @@ from filamentry.library.contracts import (
     LicenceGroup,
     ResultChoice,
     SourceKind,
+    UnconfirmedPrint,
 )
 from filamentry.library.filaments import needed_filaments
 from filamentry.library.files import file_facts
@@ -31,6 +32,7 @@ from filamentry.library.models import (
     CollectionMember,
     Model,
     ModelFile,
+    PrintRecord,
     SourceLink,
     Tag,
     TagName,
@@ -231,3 +233,53 @@ def _recently_opened(models: Sequence[Model]) -> set[UUID]:
     ]
 
     return {model_id for _, model_id in sorted(opened, reverse=True)[:RECENTLY_OPENED]}
+
+
+def with_unconfirmed(
+    session: Session, traits: Sequence[ModelTraits], prints: Sequence[UnconfirmedPrint]
+) -> list[ModelTraits]:
+    """The traits with the prints that wait for the owner counted as "Don't know yet".
+
+    A print that the library was told about already counts as reported, and a simulated one says
+    nothing about the owner's own models.
+    """
+    if not prints:
+        return list(traits)
+
+    reported = set(
+        session.scalars(
+            select(PrintRecord.attempt_id).where(
+                PrintRecord.attempt_id.in_([one.attempt_id for one in prints])
+            )
+        )
+    )
+    by_model: dict[UUID, list[UnconfirmedPrint]] = defaultdict(list)
+
+    for one in prints:
+        if one.attempt_id not in reported:
+            by_model[one.model_id].append(one)
+
+    return [_with_waiting(model, by_model.get(model.id, ())) for model in traits]
+
+
+def _with_waiting(model: ModelTraits, prints: Iterable[UnconfirmedPrint]) -> ModelTraits:
+    for one in prints:
+        if one.is_demo and not model.is_demo:
+            continue
+
+        # Without a date a print is the oldest, so it only counts as last when it is the only one.
+        is_newest = model.last_result is ResultChoice.NEVER or (
+            one.ended_at is not None
+            and (model.last_printed_at is None or one.ended_at > model.last_printed_at)
+        )
+        model = replace(model, printers=model.printers | {one.printer_name})
+
+        if is_newest:
+            model = replace(
+                model,
+                last_printed_at=one.ended_at,
+                last_print_is_demo=one.is_demo,
+                last_result=ResultChoice.UNKNOWN,
+            )
+
+    return model

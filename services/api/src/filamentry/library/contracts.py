@@ -41,6 +41,7 @@ from filamentry.library.contracts_browse import (
     SuggestionOrigin,
     Suggestions,
     TextRange,
+    UnconfirmedPrint,
     WithoutFilter,
 )
 from filamentry.library.contracts_names import (
@@ -132,6 +133,7 @@ __all__ = [
     "TagState",
     "TagSuggestion",
     "TextRange",
+    "UnconfirmedPrint",
     "UnknownContentsPrint",
     "WithoutFilter",
 ]

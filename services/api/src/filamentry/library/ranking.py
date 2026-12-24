@@ -21,7 +21,7 @@ from filamentry.library.contracts import (
 from filamentry.library.filters import passing, resolve_names
 from filamentry.library.matching import FIELDS, Matches, match_library
 from filamentry.library.models import TagName
-from filamentry.library.traits import ModelTraits, load_traits
+from filamentry.library.traits import ModelTraits, load_traits, with_unconfirmed
 
 # "Related" beside one clear match.
 MAX_RELATED = 6
@@ -128,6 +128,7 @@ def open_library(
 ) -> Library:
     query = resolve_names(session, query)
     models = (cache or ModelCache()).traits(session)
+    models = with_unconfirmed(session, models, query.unconfirmed)
 
     if among is not None:
         allowed = set(among)

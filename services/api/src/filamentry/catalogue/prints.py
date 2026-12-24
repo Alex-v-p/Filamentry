@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.imports import service as imports
 from filamentry.library import service as library
+from filamentry.library.contracts import UnconfirmedPrint
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import PrintEnd, UnsettledPrint
 
@@ -33,3 +34,26 @@ def printing_now(session: Session, model_ids: Collection[UUID]) -> set[UUID]:
     models = models_of_prints(session, running)
 
     return set().union(*models.values()) & set(model_ids)
+
+
+def unconfirmed_prints(session: Session) -> tuple[UnconfirmedPrint, ...]:
+    """The ended prints that wait for a result, once per model. The library wasn't told yet."""
+    waiting = [
+        one
+        for one in printer.unsettled_prints(session)
+        if one.end is PrintEnd.ENDED and not one.usage_confirmed
+    ]
+    models = models_of_prints(session, waiting)
+
+    return tuple(
+        UnconfirmedPrint(
+            attempt_id=one.attempt_id,
+            model_id=model_id,
+            ended_at=one.ended_by or one.seen_running_until,
+            # An unsettled print doesn't say on which printer it was.
+            printer_name=None,
+            is_demo=one.is_demo,
+        )
+        for one in waiting
+        for model_id in sorted(models[one.attempt_id])
+    )

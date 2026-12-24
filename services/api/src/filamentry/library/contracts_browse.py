@@ -5,7 +5,7 @@ Other modules import these from ``contracts.py``.
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
@@ -105,6 +105,18 @@ class PrintedWithin(StrEnum):
 
 
 @dataclass(frozen=True)
+class UnconfirmedPrint:
+    """A print of this model that ended and waits for the owner. For the filters "Last result",
+    "Last printed" and "Printed on" it was printed, and nobody knows how it came out."""
+
+    attempt_id: UUID
+    model_id: UUID
+    ended_at: datetime | None  # the latest moment at which it can have ended
+    printer_name: str | None
+    is_demo: bool
+
+
+@dataclass(frozen=True)
 class LibraryQuery:
     """The library's filters. The owner's screen, saved searches and AI use the same ones.
 
@@ -152,6 +164,8 @@ class LibraryQuery:
     # demo, so the caller gives it. None: today, and for demo prints the same day as for others.
     today: date | None = None
     demo_today: date | None = None
+    # What the library wasn't told yet; the caller knows it from the printer.
+    unconfirmed: tuple[UnconfirmedPrint, ...] = ()
 
     @property
     def fit(self) -> tuple[FitState, ...]:

@@ -17,6 +17,7 @@ from filamentry.catalogue.gram_filter import (
     matching_plates,
     total_needed,
 )
+from filamentry.catalogue.prints import unconfirmed_prints
 from filamentry.catalogue.schemas import (
     CatalogueChoices,
     CatalogueContents,
@@ -35,6 +36,7 @@ from filamentry.library.contracts import (
     LibrarySort,
     Ranking,
     ResultLayout,
+    UnconfirmedPrint,
 )
 from filamentry.library.saved_filters import EstimateChoice, SavedFilters, SavedSort
 from filamentry.planner import service as planner
@@ -60,6 +62,7 @@ class Browser:
         self._needs: dict[UUID, ModelNeeds] = {}
         self._verdicts: dict[bool, dict[UUID, MaterialVerdict]] = {False: {}, True: {}}
         self._days: tuple[date, date | None] | None = None
+        self._unconfirmed: tuple[UnconfirmedPrint, ...] = ()
 
     # --- What the filters go by ---
 
@@ -85,13 +88,16 @@ class Browser:
         return {one: known[one] for one in model_ids if one in known}
 
     def query(self, view: SavedFilters) -> LibraryQuery:
-        """The library's part of the filters, on the right day."""
+        """The library's part of the filters, on the right day and with the waiting prints."""
         if self._days is None:
             self._days = _days(self.session)
+            self._unconfirmed = unconfirmed_prints(self.session)
 
         today, demo_today = self._days
 
-        return replace(view.query(), today=today, demo_today=demo_today)
+        return replace(
+            view.query(), today=today, demo_today=demo_today, unconfirmed=self._unconfirmed
+        )
 
     # --- The filters that the library doesn't know ---
     #
