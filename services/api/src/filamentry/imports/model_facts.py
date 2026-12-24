@@ -4,16 +4,15 @@ The number of queries never grows with the number of models.
 """
 
 from collections import defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
-from importlib import import_module
-from typing import cast
 from uuid import UUID
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from filamentry.core.colours import colour_name
 from filamentry.core.signals import Provenance
 from filamentry.imports.contracts import (
     ChannelRequirement,
@@ -149,20 +148,6 @@ def _plate_facts(
 
 def _named(channel: ChannelRequirement) -> ChannelRequirement:
     return replace(channel, colour_name=colour_name(channel.colour_name, channel.colour_hex))
-
-
-def colour_name(name: str | None, hex_code: str | None) -> str | None:
-    """The name as given, else that of the nearest swatch.
-
-    STOPGAP: ``core/colours.py`` comes with the library's own work. Import its function directly
-    once it is there. Until then a colour without a name is unknown, which never counts as a match.
-    """
-    try:
-        named = import_module("filamentry.core.colours").colour_name
-    except ModuleNotFoundError:
-        return " ".join((name or "").split()) or None
-
-    return cast(Callable[[str | None, str | None], str | None], named)(name, hex_code)
 
 
 # --- The watched folder and files that are read now -----------------------------------------------

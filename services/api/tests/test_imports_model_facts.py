@@ -88,6 +88,68 @@ def facts_of(session: Session, model_id: UUID) -> ModelFileFacts:
     return imports.model_facts(session, [model_id])[model_id]
 
 
+# --- What the library's filters are told --------------------------------------------------------
+
+
+def filaments_of(session: Session, model_id: UUID) -> list[tuple[str | None, str | None]]:
+    [summary] = library.model_summaries(session, [model_id])
+
+    return [(one.material, one.colour_name) for one in summary.filaments]
+
+
+@pytest.mark.postgres
+def test_the_library_is_told_what_the_slicer_files_need(session: Session) -> None:
+    model_id, revision_id = add_model(session)
+    imports.create_plate(
+        session,
+        OWNER,
+        NewPlate(
+            model_id=model_id,
+            name="Plate 1",
+            contents=(PlateContent(revision_id, 1),),
+            channels=(ChannelRequirement(1, "PETG", "Black", None, Decimal(12)),),
+            slicer_plate_id="1",
+            provenance=Provenance.SLICER,
+        ),
+    )
+    imports.create_plate(
+        session,
+        OWNER,
+        NewPlate(
+            model_id=model_id,
+            name="Plate 2",
+            contents=(PlateContent(revision_id, 1),),
+            channels=(
+                # A colour code gets the name of the nearest swatch; 0 g isn't used.
+                ChannelRequirement(1, "PLA", None, "#FFFFFF", Decimal(5)),
+                ChannelRequirement(2, "TPU", "Red", None, Decimal(0)),
+            ),
+            slicer_plate_id="2",
+            provenance=Provenance.SLICER,
+        ),
+    )
+
+    assert filaments_of(session, model_id) == [("PETG", "Black"), ("PLA", "White")]
+
+
+@pytest.mark.postgres
+def test_grams_that_the_owner_typed_are_not_what_a_file_said(session: Session) -> None:
+    model_id, revision_id = add_model(session)
+    imports.create_plate(
+        session,
+        OWNER,
+        NewPlate(
+            model_id=model_id,
+            name="Plate 1",
+            contents=(PlateContent(revision_id, 1),),
+            channels=(ChannelRequirement(1, "PETG", "Black", None, Decimal(10)),),
+            provenance=Provenance.MANUAL,
+        ),
+    )
+
+    assert filaments_of(session, model_id) == []
+
+
 # --- Which estimate counts ----------------------------------------------------------------------
 
 

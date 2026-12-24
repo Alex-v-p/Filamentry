@@ -19,6 +19,8 @@ from filamentry.imports.values import (
     plate_key,
     total_conflict,
 )
+from filamentry.library import service as library
+from filamentry.library.contracts import Filament
 
 # Estimates from these sources count as soon as they exist; the others wait for the owner.
 ACCEPTED_ON_ARRIVAL = (Provenance.SLICER, Provenance.MANUAL)
@@ -289,7 +291,42 @@ def add_estimate(
         if _materials(previous.channels) != _materials(channel_data):
             mark_stale(session, plate_id, "The material changed.", keep_source=source)
 
+    if source is Provenance.SLICER:
+        _report_filaments(session, plate_id)
+
     return estimate
+
+
+def _report_filaments(session: Session, plate_id: UUID) -> None:
+    """Tells the library what the slicer files of the model say it is printed in, in slicer order.
+
+    The filters for material and colour go by that (D1), and the library can't ask for it.
+    """
+    model_id = session.scalars(select(Plate.model_id).where(Plate.id == plate_id)).one()
+    of_model = session.scalars(
+        select(Estimate.channels)
+        .join(Plate, Plate.id == Estimate.plate_id)
+        .where(
+            Plate.model_id == model_id,
+            Plate.archived_at.is_(None),
+            Estimate.source == Provenance.SLICER,
+            Estimate.superseded_by_id.is_(None),
+        )
+        .order_by(Plate.position, Plate.id)
+    )
+    channels = [channel_from_json(data) for estimate in of_model for data in estimate]
+
+    used = [
+        Filament(channel.material, channel.colour_name, channel.colour_hex)
+        for channel in channels
+        # A known 0 g isn't used.
+        if channel.grams != 0
+    ]
+
+    # One that says nothing is just unknown.
+    library.record_filaments(
+        session, model_id, [one for one in used if one != Filament(None, None)]
+    )
 
 
 def _materials(channels: list[dict[str, str]]) -> set[str]:

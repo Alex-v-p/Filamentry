@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from filamentry.core import colours
 from filamentry.imports import (
     estimate_state,
     history,
@@ -42,7 +43,7 @@ plate_unused = undo_values.plate_unused
 model_facts = facts_of_models.model_facts
 models_of_plates = facts_of_models.models_of_plates
 watched_progress = facts_of_models.watched_progress
-colour_name = facts_of_models.colour_name
+colour_name = colours.colour_name
 
 # Whether an estimate is current, old or not confirmed. Nobody else decides that.
 estimate_states = estimate_state.estimate_states
