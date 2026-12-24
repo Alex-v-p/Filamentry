@@ -1,4 +1,8 @@
-""" "Try again" after a failed first read gives what a normal read gives (I420)."""
+""" "Try again" after a failed first read puts the file in its version (I420).
+
+These tests look at the files of the versions only. Unlike after a normal read, the reference of the
+failed read also stays with the model as a whole: see ASSUMPTION(retry-second-reference).
+"""
 
 from typing import Any
 from uuid import UUID

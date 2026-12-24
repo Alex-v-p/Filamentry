@@ -109,6 +109,24 @@ def test_a_return_seen_before_filamentry_stopped_stays_the_end_of_the_outage(ben
     assert "wasn't running" not in _said_when_back(bench)
 
 
+@pytest.mark.parametrize("unanswered_looks", [1, 3])
+def test_a_return_seen_before_the_stop_survives_a_first_look_without_an_answer(
+    bench: Bench, unanswered_looks: int
+) -> None:
+    bench.see(look(0))
+    bench.see(look(200, None))
+    bench.see(look(210))
+    _is_off_for(bench, 3600)
+
+    for number in range(unanswered_looks):
+        bench.see(look(3810 + 2 * number, None))
+
+    _good_minute_from(bench, 3820)
+
+    assert _outage(bench).resolved_at is not None
+    assert _periods(bench) == [(0, 210)]
+
+
 def test_time_off_during_an_outage_is_left_out_of_its_duration_and_named(bench: Bench) -> None:
     bench.see(look(0))
     bench.see(look(600, None))

@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from filamentry.core.quantities import Grams, Seconds, UtcInstant
 from filamentry.core.signals import Provenance
-from filamentry.core.text import VisibleName, visible_text
+from filamentry.core.text import StorableText, VisibleName, visible_text
 from filamentry.imports.attaching import QuestionKind
 from filamentry.imports.contracts import ImportStatus, PlateReadiness
 from filamentry.imports.decisions import RevisionAction
@@ -178,8 +178,8 @@ class ProjectPartsIn(BaseModel):
 
 class ChannelIn(BaseModel):
     channel: Annotated[int, Field(ge=1, le=64)]
-    material: str | None = None
-    colour_name: str | None = None
+    material: StorableText | None = None
+    colour_name: StorableText | None = None
     colour_hex: Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")] | None = None
     grams: Grams | None = None
 
@@ -225,7 +225,7 @@ class PlateIn(EstimateIn):
     model_id: UUID
     name: Name
     contents: list[PlateContentModel] = []
-    slicer_plate_id: Annotated[str, Field(max_length=20)] | None = None
+    slicer_plate_id: Annotated[StorableText, Field(max_length=20)] | None = None
 
     @field_validator("slicer_plate_id")
     @classmethod
@@ -292,7 +292,7 @@ class EstimateOut(BaseModel):
 
 # Also a response, with names from files. ``accept_preview`` checks the names that the owner typed.
 class GroupModel(FromAttributes):
-    name: Annotated[str, Field(min_length=1, max_length=200)]
+    name: Annotated[StorableText, Field(min_length=1, max_length=200)]
     paths: Annotated[list[str], Field(min_length=1)]
 
 

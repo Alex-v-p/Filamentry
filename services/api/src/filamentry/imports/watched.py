@@ -18,6 +18,7 @@ from filamentry.activity.contracts import APP, ActivityOutcome
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import DomainError
+from filamentry.core.jobs import JobCancelled, JobReleased
 from filamentry.core.settings import get_settings
 from filamentry.imports import history, history_text, watched_acceptance
 from filamentry.imports.folder_reading import Listing, identity_of, read_root
@@ -109,7 +110,14 @@ def _scan(
         candidates = _observe(session, folder, listing, now)
         summary.skipped = listing.skipped
 
-    is_same_disk = _take_in_all(factory, root, listing, candidates, summary, between_files)
+    try:
+        is_same_disk = _take_in_all(factory, root, listing, candidates, summary, between_files)
+    except JobCancelled, JobReleased:
+        # The files taken in so far stay, and no later scan counts them as found.
+        with unit_of_work(factory) as session:
+            _record_found_files(session, summary)
+
+        raise
 
     with unit_of_work(factory) as session:
         folder = lock_folder(session)

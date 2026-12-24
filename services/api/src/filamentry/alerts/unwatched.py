@@ -60,9 +60,12 @@ def total(gaps: Sequence[Gap]) -> timedelta:
 def end_of(incident: Incident, period: Period, back_since: datetime) -> datetime:
     """When the problem was gone, for a problem that is now seen to be gone since ``back_since``.
 
-    When the first look after a gap finds it gone, a return that was seen before the gap counts.
+    A return that was seen before a gap stays the end, however many looks after the gap fail. Only
+    a loss that is reported again, which starts a new period, ends that.
     """
-    gaps = _gaps(incident)
-    is_first_look = bool(gaps) and gaps[-1].end == back_since
+    seen_end = period.ended_at
 
-    return period.ended_at if is_first_look and period.ended_at is not None else back_since
+    if seen_end is not None and any(gap.start >= seen_end for gap in _gaps(incident)):
+        return seen_end
+
+    return back_since

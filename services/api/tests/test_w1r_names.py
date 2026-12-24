@@ -1,5 +1,6 @@
 """Names that show nothing are refused everywhere, and an old one never blocks a print (I424)."""
 
+import json
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -51,7 +52,22 @@ def test_text_without_a_visible_character_is_no_text(value: str | None) -> None:
     assert visible_text(value) is None
 
 
-@pytest.mark.parametrize("value", ["Hood", "7", "-", "零件", "👩\u200d🔧", "ab"])
+# Two emoji newer than Python's Unicode tables, and a private-use character.
+@pytest.mark.parametrize(
+    "value",
+    [
+        "Hood",
+        "7",
+        "-",
+        "零件",
+        "👩\u200d🔧",
+        "ab",
+        "\U0001fae9",
+        "\U0001faea",
+        "\U0001f6d8",
+        "\uf8ff",
+    ],
+)
 def test_visible_text_stays_as_typed_without_the_spaces_around_it(value: str) -> None:
     assert visible_text(f"  {value}\n") == value
 
@@ -164,3 +180,35 @@ def test_a_file_that_names_nothing_visible_gets_usable_names(
 
     assert model["name"] == "comb"
     assert [item["name"] for item in plates] == ["Plate 4"]
+
+
+UNSTORABLE_NAMES = ["A\x00B", "A\ud800"]
+
+
+def _post_escaped(client: TestClient, path: str, body: dict[str, Any]) -> Any:
+    """Sent as JSON escapes: half of a character pair has no bytes of its own."""
+    headers = {"Content-Type": "application/json", "Idempotency-Key": str(uuid4())}
+
+    return client.post(path, content=json.dumps(body), headers=headers)
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize("name", UNSTORABLE_NAMES)
+def test_a_typed_text_that_cannot_be_stored_is_refused(
+    client: TestClient, session_factory: sessionmaker[Session], name: str
+) -> None:
+    model_id, _ = _model_with_two_parts(session_factory)
+    spool = {"label": "Black", "material": "PLA"}
+    plate_body = {"model_id": str(model_id), "name": "Rails"}
+    requests = [
+        ("/api/v1/imports/plates", {**plate_body, "name": name}),
+        ("/api/v1/imports/plates", {**plate_body, "slicer_plate_id": name}),
+        ("/api/v1/spools", {**spool, "label": name}),
+        ("/api/v1/spools", {**spool, "brand": name}),
+        ("/api/v1/printer/attempts", {"status": "finished", "name": name}),
+        ("/api/v1/printer/attempts", {"status": "finished", "name": "Rail", "notes": name}),
+    ]
+
+    for path, body in requests:
+        refused = _post_escaped(client, path, body)
+        assert refused.status_code == 422, (path, body, refused.text)
