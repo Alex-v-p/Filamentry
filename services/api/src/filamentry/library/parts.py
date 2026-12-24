@@ -1,6 +1,6 @@
 """Parts of a model: adding, naming, ordering and archiving."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import PurePosixPath
 from typing import Any
 from uuid import UUID
@@ -25,7 +25,7 @@ from filamentry.library.records import (
     model_item,
     part_item,
 )
-from filamentry.library.standings import load_standings, revision_ref
+from filamentry.library.standings import PartStanding, load_standings, revision_ref
 from filamentry.library.text import clean_label
 from filamentry.library.undo_rows import Rows, rows_of
 from filamentry.library.undo_values import model_value, part_revisions, part_value, parts_joined
@@ -386,14 +386,27 @@ def reorder_parts(session: Session, actor: Actor, model_id: UUID, part_ids: Sequ
 def parts_of(session: Session, model_id: UUID) -> list[PartInfo]:
     """The parts in use, in the owner's order, each with its best revision."""
     model = get_model(session, model_id)
+
+    return _part_infos(model, load_standings(session, [model_id]).get(model_id, []))
+
+
+def parts_of_models(session: Session, model_ids: Collection[UUID]) -> dict[UUID, list[PartInfo]]:
+    """``parts_of`` for several models at once. Models that are gone are left out."""
+    models = session.scalars(select(Model).where(Model.id.in_(model_ids))).all()
+    standings = load_standings(session, [model.id for model in models])
+
+    return {model.id: _part_infos(model, standings.get(model.id, [])) for model in models}
+
+
+def _part_infos(model: Model, standings: Sequence[PartStanding]) -> list[PartInfo]:
     infos = []
 
-    for standing in load_standings(session, [model_id]).get(model_id, []):
+    for standing in standings:
         best = standing.best
         infos.append(
             PartInfo(
                 part_id=standing.part.id,
-                model_id=model_id,
+                model_id=model.id,
                 name=standing.part.name,
                 quantity=standing.part.quantity,
                 kind=PartKind(standing.part.kind),
