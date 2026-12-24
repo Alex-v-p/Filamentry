@@ -365,6 +365,7 @@ describe('LibraryPage', () => {
                 model_id: 'comb',
                 state: 'fits',
                 plates_total: 1,
+                distinct_plates: 1,
                 plates_fitting: 1,
                 left_out_optional: [],
                 other_spool_has_enough: false,

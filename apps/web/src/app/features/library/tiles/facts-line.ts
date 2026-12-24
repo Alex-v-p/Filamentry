@@ -2,6 +2,7 @@
  * The line under a tile's name (D1, "Tile"): colours, then one fact. Also the words for a preview
  * that isn't there, and the plate sentence of the large tile.
  */
+import type { components } from '../../../core/api/generated/api';
 import { formatGrams } from '../../../core/format/grams';
 import type { FactsState } from '../data/library-facts';
 import type { ModelSummary } from '../data/library-types';
@@ -156,6 +157,8 @@ function replacingLine(model: ModelSummary, { context, nowMs }: FactsOptions): s
   }
 }
 
+type NeededGrams = components['schemas']['NeededGrams'];
+
 /** "Black, 12.7 g", "At least 12.50 g, plate 2 unknown", "White, grams unknown". */
 function gramsLine(model: ModelSummary, facts: FactsState): string | null {
   const grams = facts.state === 'ready' ? facts.facts.filament.value?.grams : null;
@@ -177,16 +180,27 @@ function gramsLine(model: ModelSummary, facts: FactsState): string | null {
     return `${colours}, ${amount}`;
   }
 
-  const numbers = grams.unknown_plates.map((plate) => plate.number);
+  return [`At least ${amount}`, ...missingFromTotal(grams)].join(', ');
+}
 
-  if (numbers.length === 0) {
-    return `At least ${amount}`;
+/** What a total leaves out: "plate 2 unknown", "1 piece not counted". */
+export function missingFromTotal(grams: NeededGrams): string[] {
+  const numbers = grams.unknown_plates.map((plate) => plate.number);
+  const pieces = grams.pieces_not_counted;
+  const missing = [];
+
+  if (numbers.length > 0) {
+    const last = numbers.pop();
+    const plates = numbers.length ? `plates ${numbers.join(', ')} and ${last}` : `plate ${last}`;
+
+    missing.push(`${plates} unknown`);
   }
 
-  const last = numbers.pop();
-  const plates = numbers.length ? `plates ${numbers.join(', ')} and ${last}` : `plate ${last}`;
+  if (pieces > 0) {
+    missing.push(`${pieces} ${pieces === 1 ? 'piece' : 'pieces'} not counted`);
+  }
 
-  return `At least ${amount}, ${plates} unknown`;
+  return missing;
 }
 
 /** "11 of 12 plates fit your filament." Null when it can't be told for even one plate. */

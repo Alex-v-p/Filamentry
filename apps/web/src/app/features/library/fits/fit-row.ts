@@ -34,6 +34,10 @@ import { fitLine, fitStatus, reasonSentence, shortfallSentence } from './fit-wor
           <a rowEnd class="btn sm relative" [routerLink]="modelLink()">Open model</a>
         }
 
+        @case ('too_few_pieces') {
+          <a rowEnd class="btn sm relative" [routerLink]="modelLink()">Open model</a>
+        }
+
         @case ('check_ran_out') {
           <button
             rowEnd

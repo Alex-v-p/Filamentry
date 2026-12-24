@@ -259,6 +259,7 @@ function uncheckedRow(model: ModelSummary): OfflineFitRow {
       model_id: model.id,
       state: 'cannot_judge',
       plates_total: 0,
+      distinct_plates: 0,
       plates_fitting: null,
       left_out_optional: [],
       other_spool_has_enough: false,

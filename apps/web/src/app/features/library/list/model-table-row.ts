@@ -16,7 +16,7 @@ import { LibraryFacts } from '../data/library-facts';
 import { libraryLinks } from '../data/library-links';
 import type { ModelSummary } from '../data/library-types';
 import { LibrarySelection } from '../select/library-selection';
-import { modelColours, sizeWords } from '../tiles/facts-line';
+import { missingFromTotal, modelColours, sizeWords } from '../tiles/facts-line';
 import { ModelPreview } from '../tiles/model-preview';
 import { statusLine } from '../tiles/status-line';
 import { TileMenu } from '../tiles/tile-menu';
@@ -108,7 +108,16 @@ export class ModelTableRow {
 
     const amount = formatGrams(grams.known_g)!;
 
-    return grams.is_complete ? amount : `At least ${amount}`;
+    if (grams.is_complete) {
+      return amount;
+    }
+
+    // Unknown plates are named on the tile; the column has room for the pieces only.
+    const uncounted = grams.pieces_not_counted
+      ? missingFromTotal({ ...grams, unknown_plates: [] })
+      : [];
+
+    return [`At least ${amount}`, ...uncounted].join(', ');
   });
 
   constructor() {

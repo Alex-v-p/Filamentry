@@ -49,6 +49,7 @@ describe('factsLine', () => {
       known_g: null,
       is_complete: false,
       unknown_plates: [],
+      pieces_not_counted: 0,
       waste_missing: false,
       source: null,
     };
@@ -58,6 +59,26 @@ describe('factsLine', () => {
     }
 
     expect(factsLine(model(), state, options({ context: 'grams' }))).toBe('Black, grams unknown');
+  });
+
+  it('says which pieces a total leaves out', () => {
+    const state = facts();
+    const grams = {
+      known_g: '25.00',
+      is_complete: false,
+      unknown_plates: [],
+      pieces_not_counted: 1,
+      waste_missing: false,
+      source: null,
+    };
+
+    if (state.state === 'ready') {
+      state.facts.filament.value = { grams, on_hand: {} as never };
+    }
+
+    expect(factsLine(model(), state, options({ context: 'grams' }))).toBe(
+      'At least 25.00 g, 1 piece not counted',
+    );
   });
 });
 

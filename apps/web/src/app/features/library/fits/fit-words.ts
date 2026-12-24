@@ -71,7 +71,8 @@ function slotUnknown(reason: CannotJudge): string {
   const needed = formatGramsAmount(reason.needed_g, 'reserved');
   const amount = needed ? ` with ${needed}` : '';
   const slot = reason.slot;
-  let unknown = 'the slots are unknown';
+  // The printer never reported its slots, so no slot can be named.
+  let unknown = 'its other slots are unknown';
 
   if (slot?.slot_kind === 'external') {
     unknown = 'the spool holder is unknown';
@@ -80,6 +81,14 @@ function slotUnknown(reason: CannotJudge): string {
   }
 
   return `No ${spoolOf(reason.material, reason.colour_name)}${amount} in the printer, but ${unknown}`;
+}
+
+/** Several plates hold too few pieces of a part, and nobody knows which one to print again. */
+function tooFewPieces(reason: CannotJudge): string {
+  const held = `The plates hold ${reason.pieces_held} of the ${reason.pieces_needed} pieces`;
+
+  // The name is left out for a model with only one part.
+  return reason.part_name ? `${held} of ${reason.part_name}` : held;
 }
 
 /** One sentence per code of "Can't tell". */
@@ -94,6 +103,7 @@ export const REASON_SENTENCES: Record<CannotJudge['code'], (reason: CannotJudge)
     (reason.plates ?? 1) === 1
       ? 'The estimate for 1 plate isn’t complete'
       : `The estimates for ${reason.plates} plates aren’t complete`,
+  too_few_pieces: tooFewPieces,
   never_weighed: (reason) =>
     reason.is_only_spool || !reason.spool
       ? `The only ${spoolOf(reason.material, reason.colour_name)} was never weighed`
@@ -131,12 +141,21 @@ export function shortfallSentence(verdict: MaterialVerdict, loadedOnly: boolean)
   const amount = shortfall.at_least ? `at least ${short}` : short;
   const on = `on ${shortfall.spool.label}`;
 
-  // A model with one plate leaves "Plate 01" out.
-  if (!shortfall.plate || verdict.plates_total <= 1) {
-    return `${amount.charAt(0).toUpperCase()}${amount.slice(1)} ${on}`;
+  // A model with one plate leaves "Plate 01" out; a plate printed more than once names its copy.
+  const plate =
+    shortfall.plate && verdict.distinct_plates > 1 ? `Plate ${shortfall.plate.number}` : null;
+  const copy = shortfall.copy ? `copy ${shortfall.copy}` : null;
+  const which = [plate, copy].filter(Boolean).join(', ');
+
+  if (!which) {
+    return `${capitalised(amount)} ${on}`;
   }
 
-  return `Plate ${shortfall.plate.number} is ${amount} ${on}`;
+  return `${capitalised(which)} is ${amount} ${on}`;
+}
+
+function capitalised(text: string): string {
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 }
 
 /** "Fits without the nut holder", "Fits without 3 optional parts". */

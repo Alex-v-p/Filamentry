@@ -23,6 +23,7 @@ const verdict = (id: string, state: Schemas['MaterialState']): Schemas['Material
   model_id: id,
   state,
   plates_total: 1,
+  distinct_plates: 1,
   plates_fitting: null,
   left_out_optional: [],
   other_spool_has_enough: false,

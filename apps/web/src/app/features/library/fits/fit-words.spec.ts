@@ -15,6 +15,7 @@ function verdict(changes: Partial<MaterialVerdict> = {}): MaterialVerdict {
     model_id: 'model-1',
     state: 'fits',
     plates_total: 12,
+    distinct_plates: 12,
     plates_fitting: null,
     left_out_optional: [],
     other_spool_has_enough: false,
@@ -82,7 +83,17 @@ describe('the reasons of "Can’t tell"', () => {
         needed_g: '23',
         slot: { slot_kind: 'unknown', channel: null },
       },
-      'No PLA spool with 23 g in the printer, but the slots are unknown',
+      'No PLA spool with 23 g in the printer, but its other slots are unknown',
+    ],
+    [
+      'too few pieces of the only part',
+      { code: 'too_few_pieces', pieces_held: 2, pieces_needed: 3 },
+      'The plates hold 2 of the 3 pieces',
+    ],
+    [
+      'too few pieces of one of several parts',
+      { code: 'too_few_pieces', part_name: 'Drive rail', pieces_held: 2, pieces_needed: 3 },
+      'The plates hold 2 of the 3 pieces of Drive rail',
     ],
     [
       'a running print',
@@ -128,10 +139,27 @@ describe('shortfallSentence', () => {
   it('leaves the plate out for a model with one plate', () => {
     const short = verdict({
       plates_total: 1,
+      distinct_plates: 1,
       shortfall: { ...shortfall, spool, short_g: '16', at_least: true },
     });
 
     expect(shortfallSentence(short, false)).toBe('At least 16 g short on Black B');
+  });
+
+  it('names the copy that falls short', () => {
+    const short = verdict({ shortfall: { ...shortfall, spool, short_g: '12', copy: 3 } });
+
+    expect(shortfallSentence(short, false)).toBe('Plate 06, copy 3 is 12 g short on Black B');
+  });
+
+  it('leaves the plate number out when one plate is printed several times', () => {
+    const short = verdict({
+      plates_total: 3,
+      distinct_plates: 1,
+      shortfall: { ...shortfall, spool, short_g: '12', copy: 3 },
+    });
+
+    expect(shortfallSentence(short, false)).toBe('Copy 3 is 12 g short on Black B');
   });
 
   it('says that there is no such spool, in the printer when only those count', () => {
