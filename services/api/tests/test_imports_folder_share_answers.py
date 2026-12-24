@@ -8,10 +8,12 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
+from filamentry.core.clock import local_timezone
 from filamentry.imports import watched
 from tests.test_imports_folder_share_support import (
     FOLDER,
     Share,
+    alerts,
     answer,
     one_question,
     share,
@@ -27,7 +29,6 @@ pytestmark = pytest.mark.postgres
 
 type Factory = sessionmaker[Session]
 
-ALERTS = "/api/v1/alerts"
 ANSWERED_ACTIONS = ("folder.trusted", "folder.part_empty", "folder.part_gone")
 
 
@@ -40,15 +41,6 @@ def restart(session_factory: Factory) -> None:
 def history(session_factory: Factory) -> list[str]:
     with session_factory() as session:
         return [entry.action for entry in entries(session, *ANSWERED_ACTIONS)]
-
-
-def alerts(client: TestClient) -> list[tuple[str, bool]]:
-    """The text of each alert about a folder, and whether it is closed."""
-    return sorted(
-        (item["detail"], item["state"] == "closed")
-        for item in client.get(ALERTS).json()["items"]
-        if item["category"] == "folder_out_of_reach"
-    )
 
 
 def a_day_later(folder: Folder) -> None:
@@ -182,6 +174,41 @@ def test_an_answer_closes_the_alert_and_says_another_disk(
     answer(client, one_question(client), "use_folder")
 
     assert alerts(client) == [(detail, True)]
+
+
+@pytest.mark.parametrize("starts_on_another_disk", [True, False])
+def test_an_alert_only_says_something_else_when_that_is_true_for_a_day(
+    folder: Folder, share: Share, client: TestClient, starts_on_another_disk: bool
+) -> None:
+    share.mount_another()
+    folder.write("shares/nas/foreign.3mf", b"foreign", shape="foreign")
+    foreign = folder.root.with_name("foreign")
+
+    if not starts_on_another_disk:
+        share.path.rename(foreign)
+
+    folder.scan()
+    a_day_later(folder)
+    [(first, _)] = alerts(client)
+    assert (" on another disk since " in first) is starts_on_another_disk
+
+    if starts_on_another_disk:
+        share.path.rename(foreign)
+    else:
+        foreign.rename(share.path)
+
+    folder.scan()
+    changed_at = folder.now
+    folder.now += timedelta(hours=23)
+    folder.scan()
+    assert alerts(client) == [(first, False)]
+
+    a_day_later(folder)
+    [(second, is_closed)] = alerts(client)
+    since = f"since {changed_at.astimezone(local_timezone()):%A %H:%M}. Nothing was removed."
+    assert second.endswith(since)
+    assert (" on another disk since " in second) is not starts_on_another_disk
+    assert not is_closed
 
 
 def test_the_whole_folder_has_one_alert_of_its_own(

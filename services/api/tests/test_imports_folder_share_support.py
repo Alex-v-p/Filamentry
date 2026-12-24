@@ -1,4 +1,4 @@
-"""``shares/nas`` in the watched folder, and the questions about it.
+"""Shares in the watched folder, such as ``shares/nas``, and the questions about them.
 
 A test can't mount anything, so the device number of the share's folder is replaced. The files and
 folders are real.
@@ -21,10 +21,19 @@ FOLDER = "/api/v1/imports/watched"
 
 
 class Share:
-    """``shares/nas`` in the watched folder. Its files wait outside the folder while unmounted."""
+    """One share in the watched folder. Its files wait outside the folder while unmounted.
 
-    def __init__(self, folder: Folder, away: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        self.path = folder.root / "shares" / "nas"
+    There can be several, also inside each other: each adds to the numbers of the ones before it.
+    """
+
+    def __init__(
+        self,
+        folder: Folder,
+        away: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        place: str = "shares/nas",
+    ) -> None:
+        self.path = folder.root / place
         self.away = away
         self.is_mounted = True
         device_of = folder_reading.device_of
@@ -80,6 +89,40 @@ def one_question(client: TestClient) -> str:
     question_id: str = one["question_id"]
 
     return question_id
+
+
+def question_about(client: TestClient, place: str) -> str:
+    questions = {one["path"]: one["question_id"] for one in client.get(FOLDER).json()["subfolders"]}
+    question_id: str = questions[place]
+
+    return question_id
+
+
+def missing(client: TestClient) -> list[str]:
+    paths: list[str] = client.get(FOLDER).json()["missing_files"]
+
+    return paths
+
+
+def alerts(client: TestClient) -> list[tuple[str, bool]]:
+    """The text of each alert about a folder, and whether it is closed."""
+    return sorted(
+        (item["detail"], item["state"] == "closed")
+        for item in client.get("/api/v1/alerts").json()["items"]
+        if item["category"] == "folder_out_of_reach"
+    )
+
+
+def make_unreadable(share: Share, monkeypatch: pytest.MonkeyPatch) -> None:
+    device_of = folder_reading.device_of
+
+    def without_access(path: Path | str) -> int:
+        if Path(path) == share.path:
+            raise PermissionError("No access.")
+
+        return device_of(path)
+
+    monkeypatch.setattr(folder_reading, "device_of", without_access)
 
 
 def answer(client: TestClient, question_id: str, choice: str) -> Response:

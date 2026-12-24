@@ -191,7 +191,7 @@ def _waiting_subfolders(
         WatchedSubfolderOut(
             path=record.path.rstrip("/"),
             state=SubfolderState(record.state),
-            state_since=record.lost_since,
+            state_since=record.reason_since,
             question_id=record.question_id,
         )
         for record in shown

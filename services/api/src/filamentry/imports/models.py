@@ -229,6 +229,8 @@ class WatchedFolder(Base):
     preview_accepted_at: Mapped[datetime | None]
     # Since when it is out of reach or on another disk, whichever of the two it is now.
     lost_since: Mapped[datetime | None]
+    lost_reason: Mapped[str | None]  # which of the two, and since when it is that one
+    reason_since: Mapped[datetime | None]
     # What the alert about that says, see ``watched_alerts.py``. None: there is no alert.
     alerted_reason: Mapped[str | None]
     skipped: Mapped[list[str]]  # links and unreadable entries of the last scan
@@ -254,6 +256,8 @@ class WatchedSubfolder(IdMixin, Base):
     question_id: Mapped[UUID | None]
     state: Mapped[str]
     lost_since: Mapped[datetime | None]
+    lost_reason: Mapped[str | None]  # which of the two, and since when it is that one
+    reason_since: Mapped[datetime | None]
     alerted_reason: Mapped[str | None]
     # The owner said "It really is empty" or "Yes, it's gone".
     is_empty_confirmed: Mapped[bool] = mapped_column(default=False)

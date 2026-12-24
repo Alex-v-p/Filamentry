@@ -39,16 +39,25 @@ def keep_alert(
 
         record.alerted_reason = None
         record.lost_since = None
+        record.lost_reason = None
+        record.reason_since = None
         return
 
     record.lost_since = record.lost_since or now
 
-    # Said already. The same alert is reported again only when what is wrong changes.
-    if record.alerted_reason == reason or now - record.lost_since < ALERT_AFTER:
+    if record.lost_reason != reason or record.reason_since is None:
+        record.lost_reason = reason
+        record.reason_since = now
+
+    # Said already. An alert says something else only when that is true for a day as well.
+    is_first = record.alerted_reason is None
+    waits_since = record.lost_since if is_first else record.reason_since
+
+    if record.alerted_reason == reason or now - waits_since < ALERT_AFTER:
         return
 
     place = f"{subfolder} in {folder_name}" if subfolder else folder_name
-    since = f"{record.lost_since.astimezone(local_timezone()):%A %H:%M}"
+    since = f"{record.reason_since.astimezone(local_timezone()):%A %H:%M}"
 
     if reason is LostReason.OTHER_DISK:
         title = f"{subfolder or folder_name} is on another disk"

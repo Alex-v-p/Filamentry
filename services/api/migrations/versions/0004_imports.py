@@ -94,6 +94,8 @@ def upgrade() -> None:
         sa.Column("preview_accepted_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("skipped", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("lost_since", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("lost_reason", sa.String(), nullable=True),
+        sa.Column("reason_since", sa.DateTime(timezone=True), nullable=True),
         sa.Column("alerted_reason", sa.String(), nullable=True),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_imports_watched_folder")),
     )
@@ -105,6 +107,8 @@ def upgrade() -> None:
         sa.Column("question_id", sa.Uuid(), nullable=True),
         sa.Column("state", sa.String(), nullable=False),
         sa.Column("lost_since", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("lost_reason", sa.String(), nullable=True),
+        sa.Column("reason_since", sa.DateTime(timezone=True), nullable=True),
         sa.Column("alerted_reason", sa.String(), nullable=True),
         sa.Column("is_empty_confirmed", sa.Boolean(), nullable=False),
         sa.Column("is_gone_confirmed", sa.Boolean(), nullable=False),

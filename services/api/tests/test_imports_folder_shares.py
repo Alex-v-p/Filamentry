@@ -17,6 +17,7 @@ from tests.test_imports_folder_share_support import (
     Share,
     answer,
     known_paths,
+    make_unreadable,
     one_question,
     share,
     waiting,
@@ -291,15 +292,7 @@ def test_it_really_is_empty_lets_the_files_go_and_is_not_asked_again(
 def test_a_share_that_cannot_be_read_only_offers_to_try_again(
     folder: Folder, share: Share, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    device_of = folder_reading.device_of
-
-    def unreadable(path: Path | str) -> int:
-        if Path(path) == share.path:
-            raise PermissionError("No access.")
-
-        return device_of(path)
-
-    monkeypatch.setattr(folder_reading, "device_of", unreadable)
+    make_unreadable(share, monkeypatch)
     folder.settle()
 
     [one] = client.get(FOLDER).json()["subfolders"]

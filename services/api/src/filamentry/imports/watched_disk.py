@@ -8,7 +8,7 @@ from collections.abc import Collection
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.core.ids import new_id
@@ -37,7 +37,7 @@ def state_of(session: Session, folder: WatchedFolder, listing: Listing | None) -
     known = known_files(session)
 
     # Also when all that is left are copies: they were in the folder, and now nothing is. A share
-    # inside the folder that isn't there explains its own files, and has its own question.
+    # inside the folder explains its own files, and has its own question.
     if not listing.files and _are_unexplained(session, known, listing):
         return FolderState.UNAVAILABLE
 
@@ -55,9 +55,17 @@ def state_of(session: Session, folder: WatchedFolder, listing: Listing | None) -
 
 def known_files(session: Session) -> Collection[WatchedFile]:
     """Files that should be in the folder: added to the library, or known to be a copy."""
+    return [file for file in files_in_place(session) if is_known(file)]
+
+
+def is_known(file: WatchedFile) -> bool:
+    return file.model_file_id is not None or file.state in CURRENT_CONTENT
+
+
+def files_in_place(session: Session) -> Collection[WatchedFile]:
+    """Every file that was there when it could last be looked at, also one that was left out."""
     return session.scalars(
         select(WatchedFile).where(
-            or_(WatchedFile.model_file_id.is_not(None), WatchedFile.state.in_(CURRENT_CONTENT)),
             WatchedFile.missing_since.is_(None),
             # A gone file whose import waits for an answer is never called missing.
             WatchedFile.absent_scans < ABSENT_SCANS_BEFORE_MISSING,
@@ -71,20 +79,20 @@ def proves_same_disk(known: Collection[WatchedFile], listing: Listing) -> bool:
     """Every known file is where it was, unchanged. Without a file that was added: no proof."""
     has_added_files = any(file.model_file_id is not None for file in known)
 
-    return has_added_files and all(
-        listing.files.get(file.path) == (file.size_bytes, file.mtime_ns) for file in known
-    )
+    return has_added_files and are_unchanged(known, listing)
+
+
+def are_unchanged(files: Collection[WatchedFile], listing: Listing) -> bool:
+    return all(listing.files.get(file.path) == (file.size_bytes, file.mtime_ns) for file in files)
 
 
 def _are_unexplained(session: Session, known: Collection[WatchedFile], listing: Listing) -> bool:
-    """Whether some known file isn't under a share whose folder is still there."""
-    shares = tuple(
-        path
-        for path in session.scalars(
-            select(WatchedSubfolder.path).where(WatchedSubfolder.disk.is_not(None))
-        )
-        if path in listing.folders
-    )
+    """Whether some known file isn't under a share.
+
+    It doesn't matter what became of that share: ``watched_subfolders.py`` settles it, and keeps its
+    record until the files are counted as missing.
+    """
+    shares = (*session.scalars(select(WatchedSubfolder.path)), *listing.mounts)
 
     return any(not file.path.startswith(shares) for file in known)
 
