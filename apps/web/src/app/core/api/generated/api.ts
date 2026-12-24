@@ -1117,6 +1117,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imports/plates/{plate_id}/filament-names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Filament Names
+         * @description "Set colour" and "Set material": only the names change, the figures stay whose they are.
+         */
+        post: operations["imports_set_filament_names"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/imports/progress": {
         parameters: {
             query?: never;
@@ -2350,6 +2370,26 @@ export interface paths {
         put?: never;
         /** Merge Tags */
         post: operations["library_merge_tags"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Several
+         * @description Undoes every try of one action at once, completely or not at all.
+         */
+        post: operations["library_undo_several"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4438,6 +4478,14 @@ export interface components {
             id: string;
         };
         /**
+         * DoneSeveral
+         * @description One new entry per undone one; sending these puts everything back.
+         */
+        DoneSeveral: {
+            /** Event Ids */
+            event_ids: string[];
+        };
+        /**
          * EntryKind
          * @enum {string}
          */
@@ -4553,6 +4601,24 @@ export interface components {
         FilamentFacts: {
             grams: components["schemas"]["NeededGrams"];
             on_hand: components["schemas"]["MaterialVerdict"];
+        };
+        /** FilamentNameIn */
+        FilamentNameIn: {
+            /** Channel */
+            channel: number;
+            /** Colour Hex */
+            colour_hex?: string | null;
+            /** Colour Name */
+            colour_name?: string | null;
+            /** Grams */
+            grams?: null;
+            /** Material */
+            material?: string | null;
+        };
+        /** FilamentNamesIn */
+        FilamentNamesIn: {
+            /** Channels */
+            channels: components["schemas"]["FilamentNameIn"][];
         };
         /** Comparison */
         filamentry__ai__answers__Comparison: {
@@ -8497,6 +8563,14 @@ export interface components {
          * @enum {string}
          */
         UndoAvailability: "possible" | "undone" | "impossible";
+        /**
+         * UndoSeveral
+         * @description The entries of one action that was made in several tries.
+         */
+        UndoSeveral: {
+            /** Event Ids */
+            event_ids: string[];
+        };
         /** UndoStateOut */
         UndoStateOut: {
             availability: components["schemas"]["UndoAvailability"];
@@ -10865,6 +10939,43 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlateOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_set_filament_names: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                plate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilamentNamesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13673,6 +13784,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Change"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    library_undo_several: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UndoSeveral"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DoneSeveral"];
                 };
             };
             /** @description Any failure */
