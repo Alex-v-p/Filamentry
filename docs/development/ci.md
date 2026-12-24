@@ -7,6 +7,8 @@
 - Read-only repository permission, synthetic values from `.env.example`, disposable Compose projects that are removed afterwards. CI never deploys.
 - Branch protection is configured on GitHub, not in the workflow file.
 
-Jobs: tooling checks, API checks (with a disposable PostgreSQL), web checks, and a start of the production-style demo stack.
+Jobs: tooling checks, API checks (lint, types, migration head, contract), API tests, web checks, and a start of the production-style demo stack.
+
+The API tests run as four jobs side by side, "API tests (part 1 of 4)" to "(part 4 of 4)", each with its own disposable PostgreSQL. `scripts/api-test-part.mjs` gives each job its test files; to change the number of parts, change the matrix and the job name.
 
 When an application area gets its first code, the same change adds its CI job.
