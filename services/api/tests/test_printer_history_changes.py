@@ -1,6 +1,7 @@
 """What an entry about a print stores beside its sentence, and which forms are a result (D9)."""
 
 from collections.abc import Callable
+from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
@@ -70,14 +71,18 @@ def _mark_end_alert_as_new(factory: Factory, attempt: dict[str, Any]) -> None:
 # --- Which form is a result -----------------------------------------------------------------------
 
 
-def test_an_empty_form_leaves_no_entry(
+def test_an_empty_form_confirms_the_print_as_it_was_reported_once(
     client: TestClient, session_factory: Factory, comb: Comb
 ) -> None:
     attempt = log_print(client, plate_id=str(comb.plate))
     saved = confirm(client, attempt).json()
     confirm(client, saved)
 
-    assert [entry.action for entry in history_of(session_factory, attempt)] == ["attempt.logged"]
+    assert saved["owner_result"] == "good"
+    assert [entry.action for entry in history_of(session_factory, attempt)] == [
+        "attempt.logged",
+        "attempt.updated",
+    ]
 
 
 def test_a_duration_is_not_the_result_yet(
@@ -161,8 +166,9 @@ def test_unlinking_and_linking_again_store_the_counts_that_go(
     assert entry.changes["contents_known"] == {"from": True, "to": False}
 
     linked = change(client, unlinked, "match", plate_id=str(comb.plate))
-    uncounted = {str(comb.revision): _part(3, None, None, "untested")}
-    assert last_of(session_factory, attempt).changes["contents"] == {"from": {}, "to": uncounted}
+    # The print was good, so every piece of the plate counts; whether it fits is asked again.
+    good_again = {str(comb.revision): _part(3, 3, 0, "untested")}
+    assert last_of(session_factory, attempt).changes["contents"] == {"from": {}, "to": good_again}
 
     recounted = confirm(client, linked, **form).json()
     change(client, recounted, "match", plate_id=str(enclosure.plate))
@@ -218,7 +224,7 @@ def _merge(
     return change(client, seen, "merge", other_attempt_id=logged["id"])
 
 
-def test_merging_says_and_stores_the_result_that_is_taken_over(
+def test_merging_says_which_result_is_to_be_confirmed(
     bench: Bench, client: TestClient, comb: Comb
 ) -> None:
     form: dict[str, Any] = {
@@ -230,75 +236,16 @@ def test_merging_says_and_stores_the_result_that_is_taken_over(
     merged = _merge(client, bench, comb, PrinterStatus.IDLE, **form)
     entry = last_of(bench.factory, merged)
 
-    assert reads(entry)[1].endswith(". Partly good, poor fit.")
-    assert entry.changes["state"] == {"from": "ended_unknown", "to": "failed"}
-    assert entry.changes["notes"] == {"from": None, "to": "Warped"}
-    assert entry.changes["contents"]["to"] == {str(comb.revision): _part(3, 1, 2, "poor_fit")}
-    assert entry.facts[RESULT_FACT] == "failed"
-
-    # The answer is known, so the same again is a repeat and another one a correction.
-    again = confirm(client, merged, **form).json()
-    assert last_of(bench.factory, merged).id == entry.id
-
-    confirm(client, again, outcome="cancelled")
-    assert last_of(bench.factory, merged).corrects_event_id == entry.id
-
-
-@pytest.mark.parametrize(
-    ("end", "dropped", "said_before"),
-    [
-        (PrinterStatus.FINISHED, "failed", "Failed"),
-        # The printer still shows it as printing, so nobody saw it end yet.
-        (PrinterStatus.PRINTING, "succeeded", "Good"),
-    ],
-)
-@pytest.mark.parametrize("has_counts", [False, True])
-def test_a_result_that_merging_drops_is_not_the_answer_for_the_print(
-    bench: Bench,
-    client: TestClient,
-    comb: Comb,
-    end: PrinterStatus,
-    dropped: str,
-    said_before: str,
-    has_counts: bool,
-) -> None:
-    pieces = (0, 3, "failed") if dropped == "failed" else (3, 0, "fit_confirmed")
-    answer = _part(3, *pieces) if has_counts else _part(3, None, None, "untested")
-    contents = [counts(comb.revision, *pieces)] if has_counts else []
-    merged = _merge(client, bench, comb, end, outcome=dropped, contents=contents)
-    entry = last_of(bench.factory, merged)
-    times, _, rest = reads(entry)[1].partition(". ")
-
-    assert " and " in times
-    assert rest == f"Not kept: {said_before}."
-    assert "state" not in entry.changes
-    assert entry.changes["contents"]["to"] == {str(comb.revision): answer}
+    assert reads(entry)[1].endswith(". To confirm: Partly good, poor fit.")
     assert RESULT_FACT not in entry.facts
+    assert (merged["state"], merged["owner_result"]) == ("ended_unknown", None)
+    assert merged["notes"] == "Warped"
 
-    if end is PrinterStatus.PRINTING:
-        bench.see(look(1860, PrinterStatus.FINISHED, progress=100))
-        [merged] = client.get(ATTEMPTS).json()["items"]
-
-    entries_before = len(history_of(bench.factory, merged))
-    confirm(client, merged, outcome="succeeded")
+    # The merge confirmed nothing, so saving the form is the first answer.
+    confirm(client, merged, **form)
     result = last_of(bench.factory, merged)
-
-    assert len(history_of(bench.factory, merged)) == entries_before + 1
     assert reads(result)[0].startswith("Saved the result of")
     assert result.corrects_event_id is None
-
-
-def test_a_merge_with_a_result_ends_the_undo_of_marking_the_alert_of_its_end_as_new(
-    bench: Bench, client: TestClient, comb: Comb
-) -> None:
-    def mark_as_new(seen: dict[str, Any]) -> None:
-        _mark_end_alert_as_new(bench.factory, seen)
-
-    form = {"outcome": "succeeded"}
-    merged = _merge(client, bench, comb, PrinterStatus.FINISHED, before_merging=mark_as_new, **form)
-    marked = _entry(bench.factory, "alert.marked_new")
-
-    assert marked.undo.by_event_id == last_of(bench.factory, merged).id
 
 
 # --- Older entries after a confirmation with grams ------------------------------------------------
@@ -317,7 +264,11 @@ def test_marked_as_started_cannot_be_undone_after_a_result_with_grams(
     client: TestClient, session_factory: Factory, comb: Comb, black_b: UUID
 ) -> None:
     attempt = log_print(
-        client, plate_id=str(comb.plate), status="started", ended_at=None, started_at=None
+        client,
+        plate_id=str(comb.plate),
+        status="started",
+        started_at=(utc_now() - timedelta(hours=1)).isoformat(),
+        ended_at=None,
     )
     started = last_of(session_factory, attempt)
     form = {"outcome": "failed", "lines": [line(black_b, "5")]}
