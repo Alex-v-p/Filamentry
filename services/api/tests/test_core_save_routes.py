@@ -24,7 +24,6 @@ WITHOUT_A_KEY = {
     "filament_preview_slot_change": "changes nothing",
     "filament_preview_undo": "changes nothing",
     "filament_preview_weigh_in": "changes nothing",
-    "spools_preview_weigh_in": "changes nothing",
     "spools_preview_tare": "changes nothing",
     # Refreshed by the app itself as well; nobody retries them.
     "ai_check_status": "stores only the latest state of the AI service",

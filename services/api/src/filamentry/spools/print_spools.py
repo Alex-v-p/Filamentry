@@ -123,11 +123,11 @@ def _in_slot(
             joined_during = row.loaded_from > looked_from
             began_at = row.loaded_from if joined_during else stretch.began_at
 
-            if follows_gap and _may_be_of(stock[row.spool_id], use):
+            if follows_gap and row.counts_from_saving:
                 unknown_since = stretch.began_at if gaps[-1] <= looked_from else gaps[-1]
                 left_at = _left_another_slot(row, use, slots)
-                # It was only told now that this spool is in the slot, and it can have been there
-                # since nobody knew. So a weighing in between isn't surely from before it joined.
+                # Naming the spool doesn't say when it went in: it can have been there since nobody
+                # knew. So a weighing in between isn't surely from before it joined.
                 was_elsewhere = left_at is not None and left_at > gaps[-1]
                 began_at = left_at if was_elsewhere else unknown_since
 

@@ -134,6 +134,17 @@ def load(
     )
 
 
+def name_now(
+    session: Session, spool_id: UUID, channel: int, now: datetime, *, since_unknown: bool = False
+) -> SlotChangeResult:
+    """Names the spool in the slot with "Just now", or with "I don't know", saved at ``now``."""
+    change = SlotChange(
+        PRINTER, SlotKind.FEEDER, channel, spool_id, since_unknown=since_unknown, now=now
+    )
+
+    return spools.assign_slot(session, OWNER, change)
+
+
 def from_slot(channel: int, estimate_g: str | None = None, *, colour: str = "Black") -> PrintUse:
     return PrintUse(
         material="PETG",

@@ -74,7 +74,7 @@ def test_a_merged_print_still_asks_what_came_after_the_weighing(
         when=WeighedWhen.AFTER_START,
     )
     filament.save_weighing(session, OWNER, black_a, request, str(uuid4()))
-    named = SlotChange(scene.printer.id, SlotKind.FEEDER, 1, black_a, utc_now())
+    named = SlotChange(scene.printer.id, SlotKind.FEEDER, 1, black_a)
     spools.assign_slot(session, OWNER, named)
 
     merged = merging.merge(session, OWNER, logged.id, observed.id, logged.version)

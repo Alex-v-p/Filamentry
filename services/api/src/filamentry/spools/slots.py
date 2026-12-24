@@ -116,6 +116,8 @@ def assign_slot(
             spool_id=change.spool_id,
             loaded_from=since,
             since_unknown=change.since_unknown,
+            # "Just now" is told from an entered time by this (``counts_from_saving``).
+            created_at=since if change.since is None else utc_now(),
         )
         session.add(interval)
         session.flush()

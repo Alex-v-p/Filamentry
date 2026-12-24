@@ -81,7 +81,7 @@ def test_a4_a6_confirming_the_same_again_leaves_no_trace(
     [
         {"grams": "45"},
         {"provenance": "measured"},
-        {"after_weigh_in_g": "10"},
+        {"after_weigh_in_g": "44"},
         {"channel": 2},
         {"spool_id": None},
     ],

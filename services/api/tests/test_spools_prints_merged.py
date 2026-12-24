@@ -26,6 +26,7 @@ from tests.test_spools_shelf_support import (
     free,
     from_slot,
     load,
+    name_now,
     over,
     running,
     spool,
@@ -155,7 +156,7 @@ def test_another_print_from_the_unknown_slot_asks_what_came_after_too(
     weigh_scale(
         session, black_a, 372, WEIGHED_DURING, WeighedWhen.AFTER_START, asked_about.attempt_id
     )
-    load(session, black_a, 1, NAMED)
+    name_now(session, black_a, 1, NAMED)
 
     first, second = over(asked_about), over(other)
     tell(session, first)
@@ -209,6 +210,6 @@ def test_a_spool_can_have_joined_from_when_the_slot_became_unknown(
     clip(session)
     spools.clear_slot(session, OWNER, SlotChange(PRINTER, SlotKind.FEEDER, 1, None, at("18:10")))
     weigh_scale(session, black_c, 370, at(weighed))
-    load(session, black_c, 1, NAMED)
+    name_now(session, black_c, 1, NAMED)
 
     assert amount(session, black_c) == (170, at_most)

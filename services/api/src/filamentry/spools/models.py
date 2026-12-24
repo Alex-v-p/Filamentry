@@ -186,6 +186,8 @@ class SlotInterval(IdMixin, CreatedMixin, Base):
 
     ``spool_id`` null: the slot was empty. No row at all: nobody has said, so it is unknown.
     ``voided_at`` marks a row that a later statement about an earlier time replaced.
+    ``created_at`` equals ``loaded_from`` when the owner said "Just now": both are then the moment
+    of saving, on the clock of the printer.
     """
 
     __tablename__ = "spools_slot_intervals"
@@ -225,6 +227,11 @@ class SlotInterval(IdMixin, CreatedMixin, Base):
     loaded_until: Mapped[datetime | None]
     voided_at: Mapped[datetime | None]
     since_unknown: Mapped[bool] = mapped_column(default=False)
+
+    @property
+    def counts_from_saving(self) -> bool:
+        """ "Just now" or "I don't know": the owner gave no time at which it went in."""
+        return self.since_unknown or self.loaded_from == self.created_at
 
 
 class SlotColour(CreatedMixin, Base):
