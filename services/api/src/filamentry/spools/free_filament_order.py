@@ -30,9 +30,13 @@ class JudgedPrint:
     # Confirmed use that surely came off after the anchor.
     came_off: tuple[UsedStretch, ...]
     # Confirmed use of which nobody knows how much the anchor already contains.
-    unsplit_g: Decimal
+    unsplit: tuple[UsedStretch, ...]
     # Confirmed as "Don't know yet", and not already in the anchor.
     unknown_use: tuple[UsedStretch, ...]
+
+    @property
+    def unsplit_g(self) -> Decimal:
+        return total_grams(stretch.grams for stretch in self.unsplit)
 
     @property
     def grams_unknown(self) -> bool:
@@ -89,8 +93,10 @@ def judge(on_spool: PrintOnSpool, anchor: Anchor | None) -> JudgedPrint:
             for stretch, order in used
             if order == Order.AFTER_ANCHOR and stretch.grams is not None
         ),
-        unsplit_g=total_grams(
-            stretch.grams for stretch, order in used if order == Order.AROUND_ANCHOR
+        unsplit=tuple(
+            stretch
+            for stretch, order in used
+            if order == Order.AROUND_ANCHOR and stretch.grams is not None
         ),
         unknown_use=tuple(
             stretch

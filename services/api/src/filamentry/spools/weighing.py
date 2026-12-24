@@ -1,80 +1,69 @@
 """Readings: a weight on the scale, or an amount the owner states. Preview first, then save."""
 
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import replace
+from datetime import datetime, timedelta
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor, UndoRule
+from filamentry.activity.contracts import ActivityEvent, Actor, LinkedItem, UndoRule
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.spools import history, history_text
-from filamentry.spools.administration import NewReading, ReadingResult
-from filamentry.spools.balance import ZERO, Balance, calculate_balance
+from filamentry.spools.administration import (
+    EntryKind,
+    NewReading,
+    ReadingResult,
+    WeighedWhen,
+)
+from filamentry.spools.books import SpoolBook, load_book
+from filamentry.spools.history_contracts import NotCountedReason
 from filamentry.spools.inputs import grams_change, grams_text, not_negative_grams, past_instant
+from filamentry.spools.measuring import suggest_usage
 from filamentry.spools.models import AttemptUsage, SettlementLine, Spool, Tare, WeighIn
+from filamentry.spools.savepoints import leaving_nothing
 from filamentry.spools.stock import (
-    SpoolBook,
     current_tares,
-    load_book,
     lock_spool,
     mark_stock_changed,
     refuse_retired,
 )
 from filamentry.spools.tares import add_tare
-from filamentry.spools.weigh_to_confirm import suggest_usage
 
+ZERO = Decimal(0)
 
-@dataclass(frozen=True)
-class _PreparedReading:
-    """A checked reading that is not stored yet. ``new_tare_g``: save this empty weight first."""
-
-    measured_at: datetime
-    gross_g: Decimal | None
-    stated_net_g: Decimal | None
-    tare: Tare | None
-    new_tare_g: Decimal | None
+# D4, "Correct the amount".
+_LONGEST_NOTE = 200
 
 
 def preview_reading(session: Session, spool_id: UUID, new: NewReading) -> ReadingResult:
     """What saving this reading would do. Writes nothing."""
-    book = load_book(session, spool_id)
-    refuse_retired(book.spool)
-    prepared = _prepare(session, book.spool, new)
-    tare = prepared.tare
+    with leaving_nothing(session):
+        spool = lock_spool(session, spool_id)
+        refuse_retired(spool)
+        before = load_book(session, spool_id)
+        reading = save_reading(session, spool, new)
 
-    if prepared.new_tare_g is not None:
-        tare = Tare(spool_id=spool_id, tare_g=prepared.new_tare_g)
-
-    # Never added to the session: it only takes part in the arithmetic.
-    reading = WeighIn(
-        spool_id=spool_id,
-        measured_at=prepared.measured_at,
-        place_at=prepared.measured_at,
-        gross_g=prepared.gross_g,
-        stated_net_g=prepared.stated_net_g,
-        tare=tare,
-    )
-
-    return _result(session, book, reading, weigh_in_id=None)
+        return replace(_result(session, before, reading), weigh_in_id=None)
 
 
 def record_reading(
     session: Session, actor: Actor, spool_id: UUID, new: NewReading
 ) -> ReadingResult:
-    """Saves a reading. It becomes the new start of the balance unless a newer one exists."""
+    """Saves a reading. It becomes the new start of the balance, unless a newer one exists or it
+    doesn't count (``ReadingResult.not_counted``)."""
     spool = lock_spool(session, spool_id)
     refuse_retired(spool)
     before = load_book(session, spool_id)
     tare_before = current_tares(session, [spool_id]).get(spool_id)
     reading = save_reading(session, spool, new)
-    result = _result(session, before, reading, weigh_in_id=reading.id)
+    result = _result(session, before, reading)
 
-    _record_event(session, actor, spool, reading, result, tare_before)
+    _record_event(session, actor, before, reading, result, tare_before)
 
     return result
 
@@ -82,114 +71,191 @@ def record_reading(
 def _record_event(
     session: Session,
     actor: Actor,
-    spool: Spool,
+    before: SpoolBook,
     reading: WeighIn,
     result: ReadingResult,
     tare_before: Tare | None,
 ) -> None:
-    measured = reading.gross_g is not None
-
-    if measured:
-        words = history_text.spool_weighed(actor, spool, reading, result)
-    else:
-        words = history_text.amount_estimated(actor, spool, reading, result)
-
+    spool = before.spool
+    during = _print_of(session, reading)
     changes = {"net_g": grams_change(result.previous_net_g, result.net_g)}
-    anchor = history.anchor(spool.id)
+    facts: dict[str, Any] = {
+        "weigh_in_id": str(reading.id),
+        "measured_at": reading.measured_at.isoformat(),
+    }
     ends_undo: dict[str, str] = {}
+    corrected = None
+
+    if reading.corrects_amount:
+        action = "ledger.adjusted"
+        words = history_text.amount_corrected(actor, spool, reading, result)
+        facts["kind"] = EntryKind.CORRECTION.value
+    elif reading.gross_g is None:
+        action = "spool.amount_estimated"
+        words = history_text.amount_estimated(actor, spool, reading, result, during)
+    else:
+        action = "spool.weighed"
+        words = history_text.spool_weighed(actor, spool, reading, result, during)
 
     if result.is_latest:
-        ends_undo[anchor] = history.NEWER_AMOUNT
+        anchor = history.anchor(spool.id)
+        ends_undo[anchor] = (
+            history.CORRECTED_SINCE if reading.corrects_amount else history.NEWER_AMOUNT
+        )
 
-    if reading.tare is not None and reading.tare is not tare_before:
+    if reading.corrects_amount and result.is_latest and before.reading is not None:
+        corrected = history.entry_of_reading(session, before.reading)
+
+    if reading.tare is not None and (tare_before is None or reading.tare.id != tare_before.id):
         previous_tare_g = None if tare_before is None else tare_before.tare_g
         changes["tare_g"] = grams_change(previous_tare_g, reading.tare.tare_g)
+        facts["tare_id"] = str(reading.tare.id)
+        facts["weighings_that_waited"] = _others_with(session, reading)
         ends_undo |= history.changed(history.empty_weight(spool.id))
 
     activity.record(
         session,
         ActivityEvent(
             actor=actor,
-            action="spool.weighed" if measured else "spool.amount_estimated",
+            action=action,
             target_type="spool",
             target_id=spool.id,
             target_label=spool.label,
             sentence=words.sentence,
             detail=words.detail,
-            items=words.items,
+            items=(*words.items, *(() if during is None else (during,))),
             changes=changes,
-            facts={"weigh_in_id": str(reading.id), "measured_at": reading.measured_at.isoformat()},
-            undo=history.while_unchanged(anchor)
-            if result.is_latest
-            else UndoRule(possible=False, reason=history.NEWER_AMOUNT),
+            facts=facts,
+            corrects_event_id=corrected.id if corrected else None,
+            undo=_undo_rule(spool, result),
             ends_undo=ends_undo,
         ),
     )
 
 
-def save_reading(session: Session, spool: Spool, new: NewReading) -> WeighIn:
-    """Stores the reading without its activity event. Requires the lock on the spool."""
-    prepared = _prepare(session, spool, new)
-    tare = prepared.tare
+def _others_with(session: Session, reading: WeighIn) -> list[str]:
+    """Earlier weighings that got their empty weight from this one."""
+    others = select(WeighIn.id).where(WeighIn.tare_id == reading.tare_id, WeighIn.id != reading.id)
 
-    if prepared.new_tare_g is not None:
-        tare = add_tare(session, spool.id, prepared.new_tare_g, reason=None)
+    return [str(reading_id) for reading_id in session.scalars(others)]
+
+
+def _undo_rule(spool: Spool, result: ReadingResult) -> UndoRule:
+    if result.is_latest:
+        return history.while_unchanged(history.anchor(spool.id))
+    if result.not_counted is None:
+        return UndoRule(possible=False, reason=history.NEWER_AMOUNT)
+
+    # It changed nothing, so nothing newer can stand in the way; entering the empty weight can.
+    return history.while_unchanged(history.empty_weight(spool.id))
+
+
+def _print_of(session: Session, reading: WeighIn) -> LinkedItem | None:
+    """The print that was using the spool, as the owner answered."""
+    if reading.during_attempt_id is None:
+        return None
+
+    attempt = session.get_one(AttemptUsage, reading.during_attempt_id)
+
+    return LinkedItem("attempt", attempt.attempt_id, attempt.label)
+
+
+def save_reading(
+    session: Session, spool: Spool, new: NewReading, tare_copied_from: str | None = None
+) -> WeighIn:
+    """Stores the reading without its activity event. Requires the lock on the spool.
+
+    ``tare_copied_from``: the empty weight given with it is a guess, copied from this spool.
+    """
+    measured_at = past_instant(new.measured_at, utc_now())
+
+    if (new.gross_g is None) == (new.rough_net_g is None):
+        raise InvalidInputError("Give the weight on the scale or an estimate of what is left.")
 
     reading = WeighIn(
         spool_id=spool.id,
-        measured_at=prepared.measured_at,
-        place_at=prepared.measured_at,
-        gross_g=prepared.gross_g,
-        stated_net_g=prepared.stated_net_g,
-        tare=tare,
+        measured_at=measured_at,
+        place_at=_place_in_history(session, spool, new, measured_at),
+        corrects_amount=new.corrects_amount,
+        note=checked_note(new.note),
+        during_attempt_id=new.during_attempt_id,
+        relation=new.when,
+        not_counted=(NotCountedReason.ORDER_UNKNOWN if new.when is WeighedWhen.NOT_SURE else None),
     )
+
+    if reading.not_counted is None:
+        _refuse_reading_during_settled_print(session, spool, reading.place_at)
+
+    if new.rough_net_g is not None:
+        if new.tare_g is not None:
+            raise InvalidInputError("An estimate of what is left needs no empty weight.")
+
+        reading.stated_net_g = not_negative_grams(new.rough_net_g, "amount left")
+    else:
+        assert new.gross_g is not None  # noqa: S101 - checked above
+        reading.gross_g = not_negative_grams(new.gross_g, "weight on the scale")
+        reading.tare = _tare_for(session, spool, new, tare_copied_from)
+
+        if reading.net_g is not None and reading.net_g < 0:
+            assert reading.tare is not None  # noqa: S101 - without it there is no net weight
+            raise InvalidInputError(
+                f"That is less than the empty spool, {grams_text(reading.tare.tare_g)}. Check the"
+                " scale or change the empty weight.",
+                code="below_empty_weight",
+            )
+
     session.add(reading)
     mark_stock_changed(session, [spool.id])
 
     return reading
 
 
-def _prepare(session: Session, spool: Spool, new: NewReading) -> _PreparedReading:
-    measured_at = past_instant(new.measured_at, utc_now())
+def checked_note(note: str | None) -> str | None:
+    text = (note or "").strip()
 
-    if (new.gross_g is None) == (new.rough_net_g is None):
-        raise InvalidInputError("Give the weight on the scale or an estimate of what is left.")
+    if len(text) > _LONGEST_NOTE:
+        raise InvalidInputError(f"A note has at most {_LONGEST_NOTE} characters.")
 
-    _refuse_reading_during_settled_print(session, spool, measured_at)
+    return text or None
 
-    if new.rough_net_g is not None:
-        if new.tare_g is not None:
-            raise InvalidInputError("An estimate of what is left needs no empty weight.")
 
-        stated_net_g = not_negative_grams(new.rough_net_g, "amount left")
-
-        return _PreparedReading(measured_at, None, stated_net_g, None, None)
-
-    assert new.gross_g is not None  # noqa: S101 - checked above
-    gross_g = not_negative_grams(new.gross_g, "weight on the scale")
+def _tare_for(
+    session: Session, spool: Spool, new: NewReading, copied_from: str | None
+) -> Tare | None:
+    """The empty weight that this reading goes by. None: nobody knows it yet."""
     saved = current_tares(session, [spool.id]).get(spool.id)
 
-    if new.tare_g is None and saved is None:
-        raise InvalidInputError(
-            "The weight of the empty spool is not known yet. Enter it, or estimate what is left.",
-            code="tare_unknown",
-        )
-
     if new.tare_g is None or (saved is not None and saved.tare_g == new.tare_g):
-        assert saved is not None  # noqa: S101 - the case without one was refused above
-        tare, new_tare_g, tare_g = saved, None, saved.tare_g
-    else:
-        tare_g = not_negative_grams(new.tare_g, "empty weight")
-        tare, new_tare_g = None, tare_g
+        return saved
 
-    if gross_g < tare_g:
-        raise InvalidInputError(
-            f"That is less than the empty spool, {grams_text(tare_g)}. Check the scale or change"
-            " the empty weight.",
-            code="below_empty_weight",
-        )
+    return add_tare(session, spool.id, new.tare_g, reason=None, copied_from=copied_from)
 
-    return _PreparedReading(measured_at, gross_g, None, tare, new_tare_g)
+
+def _place_in_history(
+    session: Session, spool: Spool, new: NewReading, measured_at: datetime
+) -> datetime:
+    """Decides which use the reading already contains, whatever the time that is shown."""
+    if new.place_at is not None and not spool.simulated:
+        raise InvalidInputError("Only a sample spool goes by the clock of the recording.")
+
+    place_at = new.place_at or measured_at
+
+    if new.when is None:
+        return place_at
+
+    if new.during_attempt_id is None:
+        raise InvalidInputError("Say which print was using the spool.")
+
+    attempt = session.get(AttemptUsage, new.during_attempt_id, populate_existing=True)
+
+    if attempt is None:
+        raise ConflictError("Nothing is known about this print.", code="print_unknown")
+
+    if new.when is WeighedWhen.BEFORE and attempt.reported_started_at is not None:
+        # The smallest step the database keeps: nothing else can stand in between.
+        return min(place_at, attempt.reported_started_at - timedelta(microseconds=1))
+
+    return place_at
 
 
 def _refuse_reading_during_settled_print(
@@ -206,7 +272,7 @@ def _refuse_reading_during_settled_print(
             SettlementLine.spool_id == spool.id,
             SettlementLine.superseded_by_id.is_(None),
             SettlementLine.grams > 0,
-            AttemptUsage.simulated.is_(False),
+            AttemptUsage.is_voided.is_(False),
             AttemptUsage.effective_at > measured_at,
             or_(AttemptUsage.started_at.is_(None), AttemptUsage.started_at < measured_at),
         )
@@ -221,35 +287,26 @@ def _refuse_reading_during_settled_print(
         )
 
 
-def _result(
-    session: Session, before: SpoolBook, reading: WeighIn, weigh_in_id: UUID | None
-) -> ReadingResult:
-    is_latest = before.reading is None or reading.measured_at >= before.reading.measured_at
-    after: Balance = before.balance
-    delta_g: Decimal | None = ZERO
+def _result(session: Session, before: SpoolBook, reading: WeighIn) -> ReadingResult:
+    after = load_book(session, before.spool.id)
+    is_latest = after.reading is not None and after.reading.id == reading.id
+    net_before, net_after = before.free.net_g, after.free.net_g
     suggestion = None
 
-    if is_latest:
-        after = calculate_balance(reading, before.entries, before.holds)
-        suggestion = suggest_usage(session, before, reading, after)
-
-    assert after.net_g is not None  # noqa: S101 - there is a reading, so the amount is known
-
-    if before.balance.net_g is None:
-        delta_g = None
-    elif is_latest:
-        delta_g = after.net_g - before.balance.net_g
+    if is_latest and reading.gross_g is not None:
+        suggestion = suggest_usage(session, reading)
 
     return ReadingResult(
         spool_id=before.spool.id,
-        weigh_in_id=weigh_in_id,
+        weigh_in_id=reading.id,
         is_latest=is_latest,
         reading_net_g=reading.net_g,
-        previous_net_g=before.balance.net_g,
-        delta_g=delta_g,
-        net_g=after.net_g,
-        reserved_g=after.reserved_g,
-        available_g=after.available_g or ZERO,
-        over_reserved_g=after.over_reserved_g or ZERO,
+        previous_net_g=net_before,
+        delta_g=None if net_before is None or net_after is None else net_after - net_before,
+        net_g=net_after,
+        reserved_g=after.free.reserved_g,
+        available_g=after.free.new_plates_g,
+        over_reserved_g=after.free.short_g or ZERO,
         suggestion=suggestion,
+        not_counted=reading.why_not_counted,
     )

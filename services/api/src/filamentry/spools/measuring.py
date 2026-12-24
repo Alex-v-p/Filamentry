@@ -1,0 +1,189 @@
+"""What a weighing says about the print before it: the amount before, less the amount after.
+
+That only is what the print used when the amount before was reliable and nothing else can have
+taken from the spool in between (D4, "Which question comes with a weighing", row 3).
+"""
+
+from collections.abc import Sequence
+from dataclasses import replace
+from datetime import datetime
+from decimal import Decimal
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from filamentry.spools.administration import UnconfirmedPrint, UsageSuggestion
+from filamentry.spools.books import counts, in_order, load_books, to_anchor
+from filamentry.spools.free_filament import what_is_free
+from filamentry.spools.free_filament_order import Order, judge
+from filamentry.spools.free_filament_types import (
+    AmountCertainty,
+    Anchor,
+    AnchorKind,
+    PrintOnSpool,
+    SpoolFacts,
+)
+from filamentry.spools.models import AttemptUsage, LedgerEntry, WeighIn
+from filamentry.spools.print_contracts import Measured, NotMeasured, NotMeasuredReason
+from filamentry.spools.print_facts import SpoolReadings, with_answers
+
+
+def counted_readings(session: Session, spool_id: UUID) -> list[WeighIn]:
+    """Every weigh-in of the spool that counts, in its place in the history."""
+    rows = session.scalars(select(WeighIn).where(WeighIn.spool_id == spool_id, counts()))
+
+    return sorted(rows, key=in_order)
+
+
+def order_against(on_spool: PrintOnSpool, reading: WeighIn) -> Order:
+    """The print compared with this weigh-in, as if it were the last one."""
+    answered = with_answers(on_spool, SpoolReadings(reading, ()))
+
+    return judge(answered, to_anchor(reading)).order
+
+
+def entry_order(entry: LedgerEntry, attempt: AttemptUsage | None, reading: WeighIn) -> Order:
+    """A ledger entry compared with a weigh-in. ``attempt``: the print, if it is one's use."""
+    if attempt is None:
+        is_contained = entry.occurred_at <= reading.place_at
+
+        return Order.BEFORE_ANCHOR if is_contained else Order.AFTER_ANCHOR
+
+    part = PrintOnSpool(
+        print_id=attempt.attempt_id,
+        label=None,
+        began_at=entry.began_at,
+        seen_running_until=attempt.ended_after,
+        ended_by=entry.occurred_at,
+    )
+
+    return order_against(part, reading)
+
+
+def used_until(
+    session: Session, readings: Sequence[WeighIn], reading: WeighIn, attempt_id: UUID
+) -> Decimal | NotMeasuredReason:
+    """What this print took between the weigh-in before ``reading`` and this one, or why not.
+
+    ``readings``: all that count, in order. The result can be 0 or below: the spool didn't get
+    lighter.
+    """
+    since = [one.id for one in readings if in_order(one) >= in_order(reading)]
+    book = load_books(session, [reading.spool_id], without_readings=since)[reading.spool_id]
+    anchor = book.facts.anchor
+
+    if anchor is None:
+        return NotMeasuredReason.UNKNOWN
+
+    others = [
+        on_spool
+        for on_spool in book.facts.prints
+        if on_spool.print_id != attempt_id and not _began_after(on_spool, reading.place_at)
+    ]
+    own = [
+        replace(on_spool, used=None)
+        for on_spool in book.facts.prints
+        if on_spool.print_id == attempt_id
+    ]
+    before = SpoolFacts(
+        anchor=anchor,
+        changes=tuple(
+            change for change in book.facts.changes if change.changed_at <= reading.place_at
+        ),
+        prints=(*others, *own),
+    )
+    free = what_is_free(before, now=reading.measured_at)
+    unreliable = _why_unreliable(free.certainty, anchor, reading, free.estimated_since_g)
+
+    if unreliable is not None:
+        return unreliable
+
+    if any(_may_have_taken(on_spool, anchor, reading) for on_spool in others):
+        return NotMeasuredReason.OTHER_PRINT
+
+    assert free.net_g is not None  # noqa: S101 - there is an anchor
+    assert reading.net_g is not None  # noqa: S101 - it counts
+
+    return free.net_g - reading.net_g
+
+
+def compare(
+    session: Session, readings: Sequence[WeighIn], reading: WeighIn, attempt_id: UUID
+) -> Measured | NotMeasured:
+    used_g = used_until(session, readings, reading, attempt_id)
+
+    if isinstance(used_g, NotMeasuredReason):
+        return NotMeasured(used_g)
+
+    return Measured(used_g) if used_g > 0 else NotMeasured(NotMeasuredReason.NOT_LIGHTER)
+
+
+def _began_after(on_spool: PrintOnSpool, moment: datetime) -> bool:
+    return on_spool.began_at is not None and on_spool.began_at >= moment
+
+
+def _why_unreliable(
+    certainty: AmountCertainty, anchor: Anchor, reading: WeighIn, estimated_g: Decimal
+) -> NotMeasuredReason | None:
+    if certainty is AmountCertainty.AT_MOST:
+        return NotMeasuredReason.AT_MOST
+    if anchor.kind is AnchorKind.ROUGH or reading.is_rough:
+        return NotMeasuredReason.ROUGH
+
+    return NotMeasuredReason.ESTIMATED if estimated_g > 0 else None
+
+
+def _may_have_taken(on_spool: PrintOnSpool, anchor: Anchor, reading: WeighIn) -> bool:
+    """Whether another print took an unknown amount between the two weigh-ins."""
+    judged = judge(on_spool, anchor)
+
+    if judged.is_unconfirmed or judged.grams_unknown:
+        return judged.order is not Order.BEFORE_ANCHOR
+
+    # Its grams are known, but nobody knows how many of them this weigh-in already saw.
+    return order_against(on_spool, reading) is Order.AROUND_ANCHOR
+
+
+def suggest_usage(session: Session, reading: WeighIn) -> UsageSuggestion | None:
+    """The difference that this weigh-in shows, when it can only be the one print that waits.
+
+    Not for a print whose result is unknown: that one is never confirmed from a weighing.
+    """
+    readings = counted_readings(session, reading.spool_id)
+    since = [one.id for one in readings if in_order(one) >= in_order(reading)]
+    book = load_books(session, [reading.spool_id], without_readings=since)[reading.spool_id]
+    waiting = [
+        on_spool
+        for on_spool in book.facts.prints
+        if (judged := judge(on_spool, book.facts.anchor)).order is not Order.BEFORE_ANCHOR
+        and (judged.is_unconfirmed or judged.grams_unknown)
+        and not _began_after(on_spool, reading.place_at)
+    ]
+
+    if len(waiting) != 1:
+        return None
+
+    [on_spool] = waiting
+    attempt = session.get(AttemptUsage, on_spool.print_id)
+    is_over = order_against(on_spool, reading) is Order.BEFORE_ANCHOR
+
+    if attempt is None or attempt.result is None or not (on_spool.is_certain and is_over):
+        return None
+
+    measured = compare(session, readings, reading, on_spool.print_id)
+
+    if isinstance(measured, NotMeasured):
+        return None
+
+    return UsageSuggestion(
+        used_g=measured.used_g,
+        prints=(
+            UnconfirmedPrint(
+                planned_run_id=attempt.planned_run_id,
+                attempt_id=attempt.attempt_id,
+                channel=None,
+                label=attempt.label,
+            ),
+        ),
+    )

@@ -5,15 +5,15 @@ from collections.abc import Iterable, Sequence
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.core.errors import NotFoundError
 from filamentry.core.signals import Provenance
 from filamentry.spools.administration import LastPrintCost
-from filamentry.spools.attempts import is_complete
 from filamentry.spools.contracts import AttemptCost, AttemptUsageReport, SettledUsageLine
 from filamentry.spools.models import AttemptUsage, SettlementLine, SettlementRow, Spool
+from filamentry.spools.settlement_result import is_complete
 
 _CENT = Decimal("0.01")
 
@@ -47,37 +47,97 @@ def attempt_costs(session: Session, attempt_ids: Sequence[UUID]) -> dict[UUID, A
 
 def _cost(lines: Iterable[SettlementLine], spools: dict[UUID, Spool]) -> AttemptCost:
     costs = [_line_cost(line, spools) for line in lines]
-    known = [cost for cost in costs if cost is not None]
+    known = [cost for cost, _ in costs if cost is not None]
+
+    is_complete = all(cost is not None and not is_minimum for cost, is_minimum in costs)
 
     # Rounded once, at the end, so the parts of a print add up.
     return AttemptCost(
         known_cost=sum(known, Decimal(0)).quantize(_CENT, ROUND_HALF_UP) if known else None,
-        complete=len(known) == len(costs),
+        complete=is_complete,
+        is_minimum=bool(known) and not is_complete,
     )
 
 
-def _line_cost(line: SettlementLine, spools: dict[UUID, Spool]) -> Decimal | None:
-    if line.spool_id is None or line.grams is None:
-        return None
+def _known_grams(line: SettlementLine) -> tuple[Decimal | None, bool]:
+    """What this line used, and whether that is "at least" so much.
+
+    Of a spool that was weighed during the print sometimes only the part after it is known. 0 g
+    after it says nothing about the whole print.
+    """
+    if line.grams is not None:
+        return line.grams, False
+
+    return line.after_weigh_in_g or None, True
+
+
+def _line_cost(line: SettlementLine, spools: dict[UUID, Spool]) -> tuple[Decimal | None, bool]:
+    grams, is_minimum = _known_grams(line)
+
+    # 0 g on an unknown spool: there was no other spool, so it cost nothing.
+    if line.spool_id is None:
+        return (Decimal(0), False) if grams == 0 else (None, True)
 
     spool = spools[line.spool_id]
 
-    if spool.price is None or spool.bought_net_g is None:
-        return None
+    if grams is None or spool.price is None or spool.bought_net_g is None:
+        return None, True
 
-    return spool.price * line.grams / spool.bought_net_g
+    return spool.price * grams / spool.bought_net_g, is_minimum
 
 
 def last_print_cost(session: Session, spool_id: UUID) -> LastPrintCost | None:
     """What the last confirmed print with known grams from this spool cost. None: no such print."""
-    raise NotImplementedError
+    line = session.scalars(
+        select(SettlementLine)
+        .join(AttemptUsage, AttemptUsage.attempt_id == SettlementLine.attempt_id)
+        .where(
+            SettlementLine.spool_id == spool_id,
+            SettlementLine.superseded_by_id.is_(None),
+            or_(SettlementLine.grams.is_not(None), SettlementLine.after_weigh_in_g > 0),
+        )
+        .order_by(AttemptUsage.effective_at.desc(), SettlementLine.id.desc())
+        .limit(1)
+    ).one_or_none()
+
+    if line is None:
+        return None
+
+    # Two colours of one print can come from the same spool.
+    of_print = session.scalars(
+        select(SettlementLine).where(
+            SettlementLine.attempt_id == line.attempt_id,
+            SettlementLine.spool_id == spool_id,
+            SettlementLine.superseded_by_id.is_(None),
+        )
+    ).all()
+    total_g, is_minimum = _total(of_print)
+    assert total_g is not None  # noqa: S101 - it was looked up by its grams
+    cost = _cost(of_print, {spool_id: session.get_one(Spool, spool_id)})
+
+    return LastPrintCost(
+        attempt_id=line.attempt_id,
+        label=session.get_one(AttemptUsage, line.attempt_id).label,
+        grams=total_g,
+        cost=cost.known_cost,
+        is_minimum=is_minimum,
+    )
+
+
+def _total(lines: Iterable[SettlementLine]) -> tuple[Decimal | None, bool]:
+    """What is known, added up. None: nothing is."""
+    found = [_known_grams(line) for line in lines]
+    known = [grams for grams, _ in found if grams is not None]
+    total_g = sum(known, Decimal(0)) if known else None
+
+    return total_g, total_g is not None and any(is_minimum for _, is_minimum in found)
 
 
 def attempt_usage(session: Session, attempt_id: UUID) -> AttemptUsageReport:
     """The confirmed usage of an attempt, with every line that a correction replaced."""
     attempt = session.get(AttemptUsage, attempt_id)
 
-    if attempt is None or attempt.settlement_number == 0:
+    if attempt is None or not attempt.is_settled:
         raise NotFoundError("No usage is confirmed for this print.", code="usage_not_confirmed")
 
     numbers = {
@@ -93,16 +153,19 @@ def attempt_usage(session: Session, attempt_id: UUID) -> AttemptUsageReport:
     ).all()
     current = [row for row in rows if row.superseded_by_id is None]
     replaced = [row for row in rows if row.superseded_by_id is not None]
+    total_g, is_minimum = _total(current)
 
     return AttemptUsageReport(
         attempt_id=attempt_id,
         planned_run_id=attempt.planned_run_id,
         settlement_number=attempt.settlement_number,
         simulated=attempt.simulated,
-        complete=is_complete(current),
+        complete=is_complete(session, attempt_id),
         lines=tuple(_described(row, numbers) for row in current),
         history=tuple(_described(row, numbers) for row in replaced),
         cost=attempt_costs(session, [attempt_id])[attempt_id],
+        total_g=total_g,
+        total_is_minimum=is_minimum,
     )
 
 
@@ -117,4 +180,9 @@ def _described(line: SettlementLine, numbers: dict[UUID, int]) -> SettledUsageLi
         channel=line.channel,
         grams=line.grams,
         provenance=Provenance(line.provenance),
+        after_weigh_in_g=line.after_weigh_in_g,
+        part_after_unknown=line.part_after_unknown,
+        waste_missing=line.waste_missing,
+        estimate_g=line.estimate_g,
+        estimate_was_current=line.estimate_was_current,
     )

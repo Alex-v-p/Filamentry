@@ -1,0 +1,219 @@
+"""Which spools a print uses or may use, from what the owner said was in the slots.
+
+Pure: works on loaded rows. The rules are those of D4, "Slots": a spool that was in a used slot
+during the print certainly took part. For a stretch in which nobody knows what was in the slot,
+every spool of the same kind that fits and isn't in another known slot may be the one.
+"""
+
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+from uuid import UUID
+
+from filamentry.core.colours import colour_name
+from filamentry.spools.contracts import SlotKind
+from filamentry.spools.models import SlotInterval, Spool
+from filamentry.spools.print_contracts import PrintUse
+
+
+@dataclass(frozen=True)
+class PrintStretch:
+    """When a print ran, as far as anybody knows.
+
+    ``looked_from`` is where to start looking in the slots: the start, or else the first moment it
+    was certainly there. ``began_at`` None: the start is unknown. ``ended_by`` None: it runs.
+    """
+
+    looked_from: datetime | None
+    began_at: datetime | None
+    ended_by: datetime | None
+
+
+@dataclass(frozen=True)
+class SpoolInPrint:
+    """One spool for one filament of a print.
+
+    ``is_certain`` False: only one of those it may be. ``began_at`` is when this spool joined, None
+    when that is unknown. ``estimate_g`` is only there when it says what this spool gives.
+    """
+
+    spool_id: UUID
+    use: PrintUse
+    is_certain: bool
+    began_at: datetime | None
+    joined_during: bool = False
+    estimate_g: Decimal | None = None
+    in_slot_from: datetime | None = None
+    in_slot_until: datetime | None = None
+
+
+@dataclass(frozen=True)
+class UseOfSpools:
+    """``has_gap``: for a part of the print, nobody knows which spool it was."""
+
+    spools: tuple[SpoolInPrint, ...]
+    has_gap: bool
+
+
+def certain_spools(
+    use: PrintUse, stretch: PrintStretch, slots: Sequence[SlotInterval], stock: Collection[Spool]
+) -> UseOfSpools:
+    """The spools that surely gave this filament. ``stock``: every spool of the print's kind."""
+    by_id = {spool.id: spool for spool in stock}
+
+    if use.chosen_spool_id is not None:
+        chosen = by_id.get(use.chosen_spool_id)
+        spool = SpoolInPrint(
+            use.chosen_spool_id,
+            use,
+            is_certain=True,
+            began_at=stretch.began_at,
+            estimate_g=use.estimate_g if chosen is not None and _is_of(chosen, use) else None,
+        )
+
+        return UseOfSpools((spool,), has_gap=False)
+
+    if use.slot_kind is None or stretch.looked_from is None:
+        return UseOfSpools((), has_gap=True)
+
+    return _in_slot(use, stretch, stretch.looked_from, slots, by_id)
+
+
+def _in_slot(
+    use: PrintUse,
+    stretch: PrintStretch,
+    looked_from: datetime,
+    slots: Sequence[SlotInterval],
+    stock: dict[UUID, Spool],
+) -> UseOfSpools:
+    found: dict[UUID, SpoolInPrint] = {}
+    known_until: datetime | None = looked_from
+    has_gap = False
+    was_emptied = False
+
+    for row in slots:
+        if not (_is_slot(row, use) and _overlaps(row, looked_from, stretch.ended_by)):
+            continue
+
+        if known_until is not None and row.loaded_from > known_until:
+            has_gap = True
+
+        if row.spool_id is None:
+            # Emptied during the print: the one that is put in next joins. Empty from the start:
+            # it must have used something that nobody told.
+            has_gap = has_gap or not found
+            was_emptied = True
+        elif row.spool_id not in stock:
+            has_gap = True
+        else:
+            joined_during = row.loaded_from > looked_from
+            found.setdefault(
+                row.spool_id,
+                SpoolInPrint(
+                    row.spool_id,
+                    use,
+                    is_certain=True,
+                    began_at=row.loaded_from if joined_during else stretch.began_at,
+                    joined_during=joined_during,
+                    in_slot_from=row.loaded_from if joined_during else None,
+                    in_slot_until=_left_during(row, stretch),
+                ),
+            )
+
+        known_until = row.loaded_until
+
+    if known_until is not None and (stretch.ended_by is None or known_until < stretch.ended_by):
+        has_gap = True
+
+    spools = tuple(found.values())
+
+    # An estimate is for the whole print, so it says nothing once the spool was changed.
+    if len(spools) == 1 and not (has_gap or was_emptied) and _is_of(stock[spools[0].spool_id], use):
+        [only] = spools
+        spools = (
+            SpoolInPrint(
+                only.spool_id,
+                use,
+                is_certain=True,
+                began_at=only.began_at,
+                estimate_g=use.estimate_g,
+            ),
+        )
+
+    return UseOfSpools(spools, has_gap)
+
+
+def possible_spools(
+    use: PrintUse,
+    stretch: PrintStretch,
+    slots: Sequence[SlotInterval],
+    stock: Collection[Spool],
+    besides: Collection[UUID],
+) -> list[SpoolInPrint]:
+    """Every spool that may have given this filament, without those in ``besides``."""
+    elsewhere: set[UUID | None] = set()
+
+    # When the slot itself isn't known, no slot counts as another one.
+    if use.slot_kind is not None:
+        elsewhere = {
+            row.spool_id
+            for row in slots
+            if row.slot_kind != SlotKind.UNKNOWN
+            and not _is_slot(row, use)
+            and _was_there_at_the_end(row, stretch.ended_by)
+        }
+
+    return [
+        SpoolInPrint(spool.id, use, is_certain=False, began_at=stretch.began_at)
+        for spool in stock
+        if spool.retired_at is None
+        and spool.id not in elsewhere
+        and spool.id not in besides
+        and _may_be_of(spool, use)
+    ]
+
+
+def _is_slot(row: SlotInterval, use: PrintUse) -> bool:
+    return (row.slot_kind, row.channel) == (use.slot_kind, use.channel)
+
+
+def _overlaps(row: SlotInterval, start: datetime, end: datetime | None) -> bool:
+    starts_in_time = end is None or row.loaded_from < end
+
+    return starts_in_time and (row.loaded_until is None or row.loaded_until > start)
+
+
+def _was_there_at_the_end(row: SlotInterval, end: datetime | None) -> bool:
+    if end is not None and row.loaded_from >= end:
+        return False
+
+    return row.loaded_until is None or (end is not None and row.loaded_until >= end)
+
+
+def _left_during(row: SlotInterval, stretch: PrintStretch) -> datetime | None:
+    until = row.loaded_until
+    stayed = until is None or (stretch.ended_by is not None and until >= stretch.ended_by)
+
+    return None if stayed else until
+
+
+def _same(one: str | None, other: str | None) -> bool:
+    return one is not None and other is not None and one.casefold() == other.casefold()
+
+
+def _is_of(spool: Spool, use: PrintUse) -> bool:
+    """Certainly the filament of the plate. Colours are compared by name, never by code."""
+    return _same(spool.material, use.material) and _same(
+        colour_name(spool.colour_name, spool.colour_hex),
+        colour_name(use.colour_name, use.colour_hex),
+    )
+
+
+def _may_be_of(spool: Spool, use: PrintUse) -> bool:
+    """What isn't known leaves no spool out."""
+    wanted = colour_name(use.colour_name, use.colour_hex)
+    colour = colour_name(spool.colour_name, spool.colour_hex)
+    fits_colour = wanted is None or colour is None or _same(colour, wanted)
+
+    return fits_colour and (use.material is None or _same(spool.material, use.material))

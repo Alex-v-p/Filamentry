@@ -249,8 +249,10 @@ class NewAdjustment:
 
     kind: EntryKind
     grams: Decimal
-    reason: str = ""  # an optional note
+    reason: str = ""  # an optional note, at most 200 characters
     occurred_at: datetime | None = None
+    # Only for a sample spool: its place in the history on the clock of the recording.
+    place_at: datetime | None = None
 
 
 @dataclass(frozen=True)

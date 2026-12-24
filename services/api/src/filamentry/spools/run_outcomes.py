@@ -1,26 +1,20 @@
 """What happens to a run's reservations once it was printed: wait, close, reopen or restore."""
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.core.clock import utc_now
-from filamentry.spools.balance import ACTIVE_STATES, is_already_weighed
+from filamentry.spools.books import ACTIVE_STATES, SpoolBook, load_books
 from filamentry.spools.contracts import AttemptTimes, ReservationState
-from filamentry.spools.models import ReservationRow, SettlementLine, WeighIn
+from filamentry.spools.free_filament_types import HeldAs
+from filamentry.spools.models import AttemptUsage, ReservationRow, SettlementLine
+from filamentry.spools.print_contracts import ReturnReservation
 from filamentry.spools.reservation_rows import lock_runs, rows_of_runs
-from filamentry.spools.stock import (
-    SpoolBook,
-    load_books,
-    lock_spools,
-    mark_stock_changed,
-    refuse_over_allocation,
-    refuse_retired,
-)
+from filamentry.spools.stock import lock_spools, mark_stock_changed
 
 
 def await_settlement(session: Session, planned_run_id: UUID, times: AttemptTimes) -> None:
@@ -28,7 +22,8 @@ def await_settlement(session: Session, planned_run_id: UUID, times: AttemptTimes
 
     A hold whose print certainly ended before the spool's latest weigh-in no longer lowers the
     available grams: the scale has already seen that usage. The hold itself stays. Repeating it
-    changes nothing; better times, known after a gap, replace the earlier ones.
+    changes nothing; better times, known after a gap, replace the earlier ones. Without a known end
+    it ended at the latest when this was first told.
 
     Writes no history: a reservation is no entry of its own, and the end of the print is written
     down by whoever saw it.
@@ -43,7 +38,7 @@ def await_settlement(session: Session, planned_run_id: UUID, times: AttemptTimes
         for row in rows
         if row.state == ReservationState.HELD
         or (row.started_at, row.ended_after, row.ended_by)
-        != (times.started_at, times.ended_after, times.ended_by)
+        != (times.started_at, times.ended_after, times.ended_by or row.ended_by)
     ]
 
     if not outdated:
@@ -71,8 +66,23 @@ def spools_of_run(session: Session, planned_run_id: UUID) -> set[UUID]:
 
 
 def open_reservations(session: Session, planned_run_id: UUID) -> list[ReservationRow]:
-    """Those that still keep filament. After a settlement: because what it used is unknown."""
-    return [row for row in rows_of_runs(session, [planned_run_id]) if row.state in ACTIVE_STATES]
+    """Those that still keep filament. After a settlement: because what it used is unknown.
+
+    Not one whose spool was weighed after the print: nothing can have come off since.
+    """
+    rows = [row for row in rows_of_runs(session, [planned_run_id]) if row.state in ACTIVE_STATES]
+    books = load_books(session, {row.spool_id for row in rows})
+
+    return [row for row in rows if is_still_held(books[row.spool_id], row)]
+
+
+def is_still_held(book: SpoolBook, row: ReservationRow) -> bool:
+    """Whether the reservation is still listed on its spool."""
+    return any(
+        hold.held_as is HeldAs.RESERVATION
+        and (hold.planned_run_id, hold.channel) == (row.planned_run_id, row.channel)
+        for hold in book.free.holds
+    )
 
 
 def close_reservations(
@@ -80,27 +90,24 @@ def close_reservations(
 ) -> list[ReservationRow]:
     """Brings the run's reservations in line with the confirmed usage; returns the changed ones.
 
-    Requires the locks on the run and its spools. Also used for a correction, which can reopen a
-    reservation when an amount turns out to be unknown after all.
+    Requires the locks on the run and its spools. A reservation that ended stays ended, also when
+    a correction makes the grams unknown after all: the open line then holds the spool (D6, route
+    26). Only taking the whole usage back opens it again.
     """
     changed: list[ReservationRow] = []
-    reopened: set[UUID] = set()
 
     for row in rows_of_runs(session, [planned_run_id]):
-        belongs_to_run_now = row.state in ACTIVE_STATES
-        closed_by_this_attempt = row.closed_by_attempt_id == usage.attempt_id
+        is_open = row.state in ACTIVE_STATES
 
-        if not belongs_to_run_now and not closed_by_this_attempt:
+        if not is_open and row.closed_by_attempt_id != usage.attempt_id:
             continue
 
         target = _state_after(row, usage.lines)
 
-        if row.state == target:
+        if row.state == target or (target in ACTIVE_STATES and not is_open):
             continue
 
         if target is ReservationState.AWAITING_SETTLEMENT:
-            if not belongs_to_run_now:
-                reopened.add(row.spool_id)
             _wait_for_usage(row, usage.times)
         else:
             row.state = target
@@ -110,11 +117,6 @@ def close_reservations(
         changed.append(row)
 
     session.flush()
-    reopened_books = load_books(session, reopened)
-
-    for book in reopened_books.values():
-        refuse_retired(book.spool)
-    refuse_over_allocation(reopened_books)
 
     return changed
 
@@ -128,118 +130,121 @@ def _state_after(row: ReservationRow, lines: Sequence[SettlementLine]) -> Reserv
     ]
     of_spool = [line for line in on_channel if line.spool_id == row.spool_id]
 
-    if any(line.grams is None for line in of_spool):
+    # Known enough: the grams, or at least what came off after the last weighing.
+    if any(line.grams is None and line.after_weigh_in_g is None for line in of_spool):
         return ReservationState.AWAITING_SETTLEMENT
-    if any(line.grams for line in of_spool):
+    if any(line.grams or line.after_weigh_in_g is not None for line in of_spool):
         return ReservationState.CONSUMED
-    if not of_spool and any(line.spool_id is None for line in on_channel):
+    # 0 g on an unknown spool says that there was no other spool.
+    if not of_spool and any(line.spool_id is None and line.grams != 0 for line in on_channel):
         return ReservationState.AWAITING_SETTLEMENT
 
     return ReservationState.RELEASED
 
 
+def reopen_reservations(session: Session, attempt: AttemptUsage) -> list[ReservationRow]:
+    """Everything the print had confirmed is taken back, so its plate waits for usage again."""
+    if attempt.planned_run_id is None:
+        return []
+
+    reopened = [
+        row
+        for row in rows_of_runs(session, [attempt.planned_run_id])
+        if row.closed_by_attempt_id == attempt.attempt_id
+    ]
+    times = AttemptTimes(attempt.started_at, attempt.ended_after, attempt.effective_at)
+
+    for row in reopened:
+        _wait_for_usage(row, times)
+
+    session.flush()
+
+    return reopened
+
+
 @dataclass(frozen=True)
 class RestoredReservations:
-    """Reservations that are held again, by what they were before."""
+    """Reservations that are held again, by what they were before.
+
+    ``short_g``: per spool, how much is missing for what the run needs. ``is_restored`` False: what
+    had ended stays so, and the plate has nothing reserved until there is a new plan.
+    """
 
     closed: list[ReservationRow]  # consumed or released, so this filament comes back
     waiting: list[ReservationRow]  # waiting for usage, so this filament was never free
-
-    @property
-    def rows(self) -> list[ReservationRow]:
-        return [*self.closed, *self.waiting]
+    short_g: Mapping[UUID, Decimal]
+    is_restored: bool = True
 
 
 def restore_reservations(
-    session: Session, planned_run_id: UUID, attempt_id: UUID
+    session: Session, planned_run_id: UUID, attempt_id: UUID, wanted: ReturnReservation
 ) -> RestoredReservations:
     """The attempt was not this run after all, so the run still has to be printed.
 
-    Requires the locks on the run, its attempt and its spools. Raises ConflictError
-    (``not_enough_filament``) when the filament was promised to another run in the meantime. When
-    the spool is short for any other reason, such as the confirmed usage itself, the reservation
-    comes back in full and the stock shows how much is short.
+    Requires the locks on the run, its attempt and its spools, and that the two are unlinked. Never
+    refuses: a plate whose filament is gone or was promised elsewhere comes back short, or with
+    ``IF_IT_FITS`` not at all. A used up spool can't hold anything, so its plate doesn't come back.
     """
-    books_before = load_books(session, spools_of_run(session, planned_run_id))
-    freed_at = _freed_at(session, rows_of_runs(session, [planned_run_id]))
-    closed: list[ReservationRow] = []
-    waiting: list[ReservationRow] = []
+    rows = rows_of_runs(session, [planned_run_id])
+    waiting = [row for row in rows if row.state == ReservationState.AWAITING_SETTLEMENT]
+    closed = [row for row in rows if row.closed_by_attempt_id == attempt_id]
 
-    for row in rows_of_runs(session, [planned_run_id]):
-        is_waiting = row.state == ReservationState.AWAITING_SETTLEMENT
+    # What waited goes back to being planned, and counts beside what may come back.
+    for row in waiting:
+        _hold_again(row)
 
-        if is_waiting or row.closed_by_attempt_id == attempt_id:
-            (waiting if is_waiting else closed).append(row)
-            row.state = ReservationState.HELD
-            row.started_at = None
-            row.ended_after = None
-            row.ended_by = None
-            row.closed_by_attempt_id = None
-            row.closed_at = None
-
-    restored = [*closed, *waiting]
     session.flush()
-    more_reserved = {
-        spool_id: book
-        for spool_id, book in load_books(session, {row.spool_id for row in restored}).items()
-        if book.balance.reserved_g > books_before[spool_id].balance.reserved_g
-    }
+    short_g, is_gone = _shortage(session, closed)
+    is_refused = is_gone or (wanted is ReturnReservation.IF_IT_FITS and bool(short_g))
 
-    for book in more_reserved.values():
-        refuse_retired(book.spool)
+    if closed and is_refused:
+        for row in closed:
+            # No longer of this print: a new plan may reserve for the run again.
+            row.state = ReservationState.RELEASED
+            row.closed_by_attempt_id = None
 
-    refuse_over_allocation(
-        {
-            spool_id: book
-            for spool_id, book in more_reserved.items()
-            if _is_promised_since(book, planned_run_id, freed_at.get(spool_id))
-        }
-    )
+        session.flush()
 
-    return RestoredReservations(closed, waiting)
+        return RestoredReservations([], waiting, short_g, is_restored=False)
+
+    for row in closed:
+        _hold_again(row)
+
+    session.flush()
+
+    return RestoredReservations(closed, waiting, short_g)
 
 
-def _freed_at(session: Session, rows: Iterable[ReservationRow]) -> Mapping[UUID, datetime]:
-    """Per spool, since when this run's reservation no longer kept filament from other runs.
-
-    That is when it was closed, or earlier when a weigh-in already contained the print. A spool
-    whose reservation kept counting is left out.
-    """
-    freed_at: dict[UUID, datetime] = {}
+def _shortage(session: Session, rows: Sequence[ReservationRow]) -> tuple[dict[UUID, Decimal], bool]:
+    """Per spool, what these need beyond what new plates can get; and whether one is used up."""
+    books = load_books(session, {row.spool_id for row in rows})
+    needed: dict[UUID, Decimal] = {}
 
     for row in rows:
-        moments = [] if row.closed_at is None else [row.closed_at]
+        needed[row.spool_id] = needed.get(row.spool_id, Decimal(0)) + row.reserved_g
 
-        if row.ended_by is not None:
-            weighed_at = session.scalar(
-                select(func.min(WeighIn.created_at)).where(
-                    WeighIn.spool_id == row.spool_id, WeighIn.measured_at >= row.ended_by
-                )
-            )
-            moments += [] if weighed_at is None else [weighed_at]
+    short_g = {
+        spool_id: grams - available_g
+        for spool_id, grams in needed.items()
+        if grams > (available_g := books[spool_id].free.new_plates_g or Decimal(0))
+    }
 
-        if row.spool_id in freed_at:
-            moments.append(freed_at[row.spool_id])
-        if moments:
-            freed_at[row.spool_id] = min(moments)
-
-    return freed_at
+    return short_g, any(book.spool.retired_at is not None for book in books.values())
 
 
-def _is_promised_since(book: SpoolBook, planned_run_id: UUID, freed_at: datetime | None) -> bool:
-    """Whether another run got filament of this spool after ``freed_at`` and still needs it."""
-    return freed_at is not None and any(
-        hold.planned_run_id != planned_run_id
-        and hold.created_at > freed_at
-        and not is_already_weighed(hold, book.reading)
-        for hold in book.holds
-    )
+def _hold_again(row: ReservationRow) -> None:
+    row.state = ReservationState.HELD
+    row.started_at = None
+    row.ended_after = None
+    row.ended_by = None
+    row.closed_by_attempt_id = None
+    row.closed_at = None
 
 
 def _wait_for_usage(row: ReservationRow, times: AttemptTimes) -> None:
     row.state = ReservationState.AWAITING_SETTLEMENT
     row.started_at = times.started_at
     row.ended_after = times.ended_after
-    row.ended_by = times.ended_by
+    row.ended_by = times.ended_by or row.ended_by or utc_now()
     row.closed_by_attempt_id = None
     row.closed_at = None

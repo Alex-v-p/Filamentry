@@ -56,7 +56,8 @@ def test_an_added_spool_shows_each_weight_separately(
     expected = {
         "code": "B-01",
         "colour_hex": "#1a1a1a",
-        "amount_state": "measured",
+        # Weighed on a day in January 2026, more than 30 days ago.
+        "amount_state": "old_reading",
         "gross_g": "359",
         "tare_g": "201",
         "net_g": "158",
@@ -185,7 +186,7 @@ def test_the_usage_of_a_print_can_be_read_back(
 
     assert usage["complete"]
     assert [line["grams"] for line in usage["lines"]] == ["44"]
-    assert usage["cost"] == {"known_cost": "0.88", "complete": True}
+    assert usage["cost"] == {"known_cost": "0.88", "complete": True, "is_minimum": False}
     assert client.get(f"{SPOOLS}/attempts/{uuid4()}/usage").status_code == 404
     assert client.get(f"{SPOOLS}/{uuid4()}").json()["code"] == "spool_not_found"
 

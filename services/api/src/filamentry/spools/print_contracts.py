@@ -4,14 +4,13 @@ Part of the module's contract like ``contracts.py``: other modules may import bo
 not ask ``printer`` anything, so it only knows a print from what it was told here.
 """
 
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
 
-from filamentry.spools.contracts import AttemptTimes, ReservationNote, SlotKind
+from filamentry.spools.contracts import AttemptTimes, SlotKind
 
 # --- What a print is -----------------------------------------------------------------------------
 
@@ -153,15 +152,3 @@ class ReturnReservation(StrEnum):
     ALWAYS = "always"  # a merge, an undo: as before, also when the spool falls short
     # A confirmed print that is unlinked or removed: all of the plate, or nothing.
     IF_IT_FITS = "if_it_fits"
-
-
-@dataclass(frozen=True)
-class UnlinkedRun(ReservationNote):
-    """The note for the caller's entry, and what became of the reservations.
-
-    ``short_g`` names per spool how much it lacks for what the plate needs. With ``restored`` False
-    nothing is reserved until there is a new plan.
-    """
-
-    restored: bool = True
-    short_g: Mapping[UUID, Decimal] = field(default_factory=dict)

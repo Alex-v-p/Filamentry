@@ -274,11 +274,17 @@ class ReservationNote:
     under its sentence, and ``items`` and ``changes`` in its event. An item stands in an event
     once or with the same texts, so the caller gives no spool of these a second text of its own.
     Empty: nothing to say.
+
+    ``restored`` and ``short_g`` are the answer of ``unlink_run``. ``short_g`` names per spool how
+    much it lacks for what the plate needs; with ``restored`` False nothing is reserved for the
+    plate until there is a new plan.
     """
 
     detail: Wording | None = None
     items: tuple[LinkedItem, ...] = ()
     changes: Mapping[str, Any] = field(default_factory=dict)
+    restored: bool = True
+    short_g: Mapping[UUID, Decimal] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

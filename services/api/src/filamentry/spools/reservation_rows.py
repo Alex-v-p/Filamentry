@@ -42,6 +42,8 @@ def to_line(row: ReservationRow) -> ReservationLine:
         estimate_g=row.estimate_g,
         estimate_provenance=Provenance(row.estimate_provenance),
         label=row.label,
+        simulated=row.simulated,
+        waste_missing=row.waste_missing,
     )
 
 

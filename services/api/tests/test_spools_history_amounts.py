@@ -16,7 +16,7 @@ from filamentry.activity.contracts import (
     UndoAvailability,
 )
 from filamentry.activity.sentences import moment
-from filamentry.core.clock import local_timezone, utc_now
+from filamentry.core.clock import utc_now
 from filamentry.spools import history_text
 from filamentry.spools import service as spools
 from filamentry.spools.administration import (
@@ -160,7 +160,7 @@ def test_a_rough_amount_goes_from_unknown_to_about(session: Session) -> None:
         ),
         (
             EntryKind.CORRECTION,
-            -18,
+            566,
             "Corrected the amount of [White W-01]",
             '584 g to 566 g. "Tangled end"',
             "You corrected the amount",
@@ -215,8 +215,7 @@ def test_the_empty_weight_names_the_weighing_it_corrects(session: Session, white
     check_entry(
         entry,
         reads="Corrected the empty spool weight of [White W-01]",
-        under="Empty spool 220 g to 202 g. Filament left 566 g to 584 g."
-        f" Corrects the weighing at {weighed.occurred_at.astimezone(local_timezone()):%H:%M}.",
+        under="Empty spool 220 g to 202 g. Filament left 566 g to 584 g. Corrects 2 weighings.",
         linked={white},
         own={white: ("You corrected the empty weight", "566 g to 584 g left")},
     )

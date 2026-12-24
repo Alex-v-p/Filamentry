@@ -1,32 +1,19 @@
-"""Loading and locking spools. Everything that changes a balance goes through ``lock_spools``."""
+"""Locking spools and giving out their stock. Everything that changes one goes through
+``lock_spools``."""
 
-from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
-from datetime import datetime
+from collections.abc import Iterable, Mapping
+from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.core.quantities import format_decimal
-from filamentry.spools.balance import ACTIVE_STATES, ZERO, Balance, calculate_balance
-from filamentry.spools.contracts import Settlement, SpoolStock
-from filamentry.spools.free_filament_types import FreeFilament
-from filamentry.spools.models import LedgerEntry, ReservationRow, Spool, Tare, WeighIn
-
-
-@dataclass(frozen=True)
-class SpoolBook:
-    """One spool with the rows its balance follows from. ``entries``: those after ``reading``."""
-
-    spool: Spool
-    reading: WeighIn | None
-    entries: tuple[LedgerEntry, ...]
-    holds: tuple[ReservationRow, ...]
-    balance: Balance
+from filamentry.spools.books import SpoolBook
+from filamentry.spools.contracts import AmountState, SpoolStock
+from filamentry.spools.models import Spool, Tare
 
 
 def lock_spools(session: Session, spool_ids: Iterable[UUID]) -> dict[UUID, Spool]:
@@ -55,6 +42,13 @@ def lock_spool(session: Session, spool_id: UUID) -> Spool:
     return lock_spools(session, [spool_id])[spool_id]
 
 
+def lock_spools_in_use(session: Session, besides: Iterable[UUID] = ()) -> dict[UUID, Spool]:
+    """For a change that can touch any spool, such as what is in a slot during a print."""
+    in_use = session.scalars(select(Spool.id).where(Spool.retired_at.is_(None))).all()
+
+    return lock_spools(session, {*in_use, *besides})
+
+
 def refuse_retired(spool: Spool) -> None:
     if spool.retired_at is not None:
         raise ConflictError(f"{spool.label} is retired. Restore it first.", code="spool_retired")
@@ -75,22 +69,10 @@ def mark_stock_changed(session: Session, spool_ids: Iterable[UUID]) -> None:
     )
 
 
-def latest_readings(session: Session, spool_ids: Iterable[UUID]) -> dict[UUID, WeighIn]:
-    rows = session.scalars(
-        select(WeighIn)
-        .where(WeighIn.spool_id.in_(set(spool_ids)))
-        .ext(distinct_on(WeighIn.spool_id))
-        .order_by(WeighIn.spool_id, WeighIn.measured_at.desc(), WeighIn.id.desc())
-        .execution_options(populate_existing=True)
-    )
-
-    return {row.spool_id: row for row in rows}
-
-
 def current_tares(session: Session, spool_ids: Iterable[UUID]) -> dict[UUID, Tare]:
     rows = session.scalars(
         select(Tare)
-        .where(Tare.spool_id.in_(set(spool_ids)))
+        .where(Tare.spool_id.in_(set(spool_ids)), Tare.undone_at.is_(None))
         .ext(distinct_on(Tare.spool_id))
         .order_by(Tare.spool_id, Tare.number.desc())
     )
@@ -98,84 +80,9 @@ def current_tares(session: Session, spool_ids: Iterable[UUID]) -> dict[UUID, Tar
     return {row.spool_id: row for row in rows}
 
 
-def load_books(session: Session, spool_ids: Iterable[UUID]) -> dict[UUID, SpoolBook]:
-    """The current books of these spools; unknown IDs are left out. Four queries in total."""
-    wanted = set(spool_ids)
-    spools = session.scalars(
-        select(Spool)
-        .where(Spool.id.in_(wanted))
-        .order_by(Spool.code)
-        .execution_options(populate_existing=True)
-    ).all()
-    readings = latest_readings(session, wanted)
-
-    latest_measured_at = (
-        select(func.max(WeighIn.measured_at))
-        .where(WeighIn.spool_id == LedgerEntry.spool_id)
-        .correlate(LedgerEntry)
-        .scalar_subquery()
-    )
-    entries: dict[UUID, list[LedgerEntry]] = defaultdict(list)
-    holds: dict[UUID, list[ReservationRow]] = defaultdict(list)
-
-    for entry in session.scalars(
-        select(LedgerEntry)
-        .where(
-            LedgerEntry.spool_id.in_(wanted),
-            or_(latest_measured_at.is_(None), LedgerEntry.occurred_at > latest_measured_at),
-        )
-        .order_by(LedgerEntry.occurred_at, LedgerEntry.id)
-    ):
-        entries[entry.spool_id].append(entry)
-
-    for hold in session.scalars(
-        select(ReservationRow)
-        .where(ReservationRow.spool_id.in_(wanted), ReservationRow.state.in_(ACTIVE_STATES))
-        .order_by(ReservationRow.id)
-        .execution_options(populate_existing=True)
-    ):
-        holds[hold.spool_id].append(hold)
-
-    return {
-        spool.id: SpoolBook(
-            spool=spool,
-            reading=readings.get(spool.id),
-            entries=tuple(entries[spool.id]),
-            holds=tuple(holds[spool.id]),
-            balance=calculate_balance(readings.get(spool.id), entries[spool.id], holds[spool.id]),
-        )
-        for spool in spools
-    }
-
-
-def free_filament(
-    session: Session,
-    spool_ids: Iterable[UUID] | None = None,
-    *,
-    if_settled: Sequence[Settlement] = (),
-    demo_now: datetime | None = None,
-) -> dict[UUID, FreeFilament]:
-    """What is on each spool, what holds it and what is free, by the one rule.
-
-    ``spool_ids`` None: every spool in use. ``if_settled`` answers as if these had been saved, one
-    after the other, and leaves nothing behind; it raises what saving would raise. ``demo_now`` is
-    the clock of the recorded demo. Without it, sample spools never have an old reading.
-    """
-    raise NotImplementedError
-
-
-def load_book(session: Session, spool_id: UUID) -> SpoolBook:
-    book = load_books(session, [spool_id]).get(spool_id)
-
-    if book is None:
-        raise NotFoundError("This spool does not exist.", code="spool_not_found")
-
-    return book
-
-
 def to_stock(book: SpoolBook) -> SpoolStock:
     spool = book.spool
-    balance = book.balance
+    free = book.free
 
     return SpoolStock(
         spool_id=spool.id,
@@ -185,23 +92,40 @@ def to_stock(book: SpoolBook) -> SpoolStock:
         colour_hex=spool.colour_hex,
         brand=spool.brand,
         finish=spool.finish,
-        amount_state=balance.amount_state,
-        net_g=balance.net_g,
-        reserved_g=balance.reserved_g,
-        available_g=balance.available_g,
+        amount_state=AmountState(free.certainty.value),
+        net_g=free.net_g,
+        reserved_g=free.reserved_g,
+        available_g=free.new_plates_g,
         measured_at=None if book.reading is None else book.reading.measured_at,
-        estimated_since_g=balance.estimated_since_g,
+        estimated_since_g=free.estimated_since_g,
         stock_revision=spool.stock_revision,
         code=spool.code,
         family=spool.family,
         retired=spool.retired_at is not None,
         simulated=spool.simulated,
+        is_upper_bound=free.is_upper_bound,
+        prints_miss_waste=free.prints_miss_waste,
     )
 
 
-def refuse_over_allocation(books: Mapping[UUID, SpoolBook]) -> None:
-    """Every spool must carry its reservations. Names each short spool and by how much."""
-    unknown = [book.spool for book in books.values() if book.balance.net_g is None and book.holds]
+def refuse_other_kind(spool: Spool, *, simulated: bool) -> None:
+    """Demo prints use sample spools only and the owner's prints the owner's own (D0)."""
+    if spool.simulated == simulated:
+        return
+
+    if simulated:
+        raise ConflictError(
+            "This is a demo print. It can't change your own spools.", code="demo_print_own_spool"
+        )
+
+    raise ConflictError(
+        "This is a sample spool. Your own prints can't use it.", code="own_print_demo_spool"
+    )
+
+
+def refuse_too_little(books: Mapping[UUID, SpoolBook], needed: Mapping[UUID, Decimal]) -> None:
+    """Every spool must have this much for new plates. Names each short one and by how much."""
+    unknown = [books[spool_id].spool for spool_id in needed if books[spool_id].free.net_g is None]
 
     if unknown:
         raise ConflictError(
@@ -211,9 +135,9 @@ def refuse_over_allocation(books: Mapping[UUID, SpoolBook]) -> None:
         )
 
     short = {
-        book.spool: shortfall
-        for book in books.values()
-        if (shortfall := book.balance.over_reserved_g or ZERO) > 0
+        books[spool_id].spool: grams - available_g
+        for spool_id, grams in needed.items()
+        if grams > (available_g := books[spool_id].free.new_plates_g or Decimal(0))
     }
 
     if short:

@@ -11,11 +11,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from uuid import UUID
 
 from filamentry.activity.contracts import Actor, LinkedItem, NamePart, Wording
 from filamentry.activity.sentences import amount, moment
 from filamentry.spools.administration import EntryKind, ReadingResult, TareCorrection
 from filamentry.spools.contracts import SlotKind
+from filamentry.spools.history_contracts import NotCountedReason
 from filamentry.spools.history_format import (
     into_slot,
     joined,
@@ -68,17 +70,24 @@ def spool_added(actor: Actor, spool: Spool, reading: WeighIn | None) -> Words:
     )
 
 
-def spool_weighed(actor: Actor, spool: Spool, reading: WeighIn, result: ReadingResult) -> Words:
+def spool_weighed(
+    actor: Actor,
+    spool: Spool,
+    reading: WeighIn,
+    result: ReadingResult,
+    during: LinkedItem | None = None,
+) -> Words:
     """A measurement, so no old and new amount."""
     assert reading.gross_g is not None  # noqa: S101 - only a scale reading is worded here
     on_the_scale = f"{amount(reading.gross_g)} on the scale"
+    how_much = "" if result.reading_net_g is None else f", {left(result.reading_net_g)}"
 
     return Words(
         sentence=t"Weighed {spool_item(spool)}",
         detail=joined(
             [
-                f"{on_the_scale}, {left(result.reading_net_g)}",
-                None if result.is_latest else _NOT_COUNTED,
+                f"{on_the_scale}{how_much or '.'}",
+                _why_not_counted(result, during),
                 when_earlier("Weighed on", reading.measured_at),
             ]
         ),
@@ -86,19 +95,62 @@ def spool_weighed(actor: Actor, spool: Spool, reading: WeighIn, result: ReadingR
     )
 
 
-def amount_estimated(actor: Actor, spool: Spool, reading: WeighIn, result: ReadingResult) -> Words:
+def _why_not_counted(result: ReadingResult, during: LinkedItem | None) -> Wording | None:
+    if result.is_latest:
+        return None
+    if result.not_counted is NotCountedReason.EMPTY_WEIGHT_UNKNOWN:
+        return "Not counted: the empty weight isn't known."
+    if result.not_counted is NotCountedReason.ORDER_UNKNOWN:
+        # Its own link stands in the entry already, so this only needs the name.
+        called = "the print" if during is None or during.name is None else during.name
+
+        return f"Not counted: you weren't sure if {called} had started."
+
+    return _NOT_COUNTED
+
+
+def amount_estimated(
+    actor: Actor,
+    spool: Spool,
+    reading: WeighIn,
+    result: ReadingResult,
+    during: LinkedItem | None = None,
+) -> Words:
     assert result.reading_net_g is not None  # noqa: S101 - the owner typed it
     about = f"about {amount(result.reading_net_g)}"
 
     if result.is_latest:
         change = f"{sentence_case(known_amount(result.previous_net_g))} to {about}."
     else:
-        change = f"{sentence_case(about)}. {_NOT_COUNTED}"
+        change = f"{sentence_case(about)}."
 
     return Words(
         sentence=t"Entered a rough amount for {spool_item(spool)}",
-        detail=joined([change, when_earlier("On", reading.measured_at)]),
+        detail=joined(
+            [change, _why_not_counted(result, during), when_earlier("On", reading.measured_at)]
+        ),
         items=(spool_item(spool, f"{who(actor)} entered a rough amount"),),
+    )
+
+
+def amount_corrected(actor: Actor, spool: Spool, reading: WeighIn, result: ReadingResult) -> Words:
+    """ "The number was wrong": the grams that are really on the spool."""
+    assert reading.stated_net_g is not None  # noqa: S101 - the owner typed it
+    change = f"{known_amount(result.previous_net_g)} to {amount(reading.stated_net_g)}."
+
+    if not result.is_latest:
+        change = _NO_CHANGE
+
+    return Words(
+        sentence=t"Corrected the amount of {spool_item(spool)}",
+        detail=joined(
+            [
+                sentence_case(change),
+                when_earlier("On", reading.measured_at),
+                None if reading.note is None else quoted(reading.note),
+            ]
+        ),
+        items=(spool_item(spool, f"{who(actor)} corrected the amount"),),
     )
 
 
@@ -123,14 +175,10 @@ def amount_adjusted(actor: Actor, spool: Spool, adjusted: AdjustedAmount) -> Wor
         sentence = t"Threw away {grams} of {spool_item(spool)}"
         own = f"threw away {grams} of it"
         change = f"{change} left."
-    elif adjusted.kind is EntryKind.RECEIPT:
+    else:
         sentence = t"Added {grams} to {spool_item(spool)}"
         own = f"added {grams} to it"
         change = f"{change} left."
-    else:
-        sentence = t"Corrected the amount of {spool_item(spool)}"
-        own = "corrected the amount"
-        change = f"{change}."
 
     return Words(
         sentence=sentence,
@@ -138,7 +186,7 @@ def amount_adjusted(actor: Actor, spool: Spool, adjusted: AdjustedAmount) -> Wor
             [
                 change if adjusted.counts else _NO_CHANGE,
                 when_earlier("On", adjusted.occurred_at),
-                quoted(adjusted.note),
+                quoted(adjusted.note) if adjusted.note else None,
             ]
         ),
         items=(spool_item(spool, f"{who(actor)} {own}"),),
@@ -150,7 +198,9 @@ def empty_weight_corrected(
 ) -> Words:
     """``weighed_at``: when the weighing was saved, if only one is worked out again."""
     is_first = correction.previous_tare_g is None
-    verb = "Entered" if is_first else "Corrected"
+    # A guess, copied from another spool, that turned out to be right.
+    is_confirmed = correction.previous_tare_g == correction.tare_g
+    verb = "Entered" if is_first else "Confirmed" if is_confirmed else "Corrected"
     was = known_amount(correction.previous_tare_g)
     amount_left = f"{known_amount(correction.previous_net_g)} to {known_amount(correction.net_g)}"
     amount_changed = correction.previous_net_g != correction.net_g
@@ -165,9 +215,11 @@ def empty_weight_corrected(
         sentence=t"{verb} the empty spool weight of {spool_item(spool)}",
         detail=joined(
             [
-                f"Empty spool {was} to {amount(correction.tare_g)}.",
+                f"Empty spool {was}."
+                if is_confirmed
+                else f"Empty spool {was} to {amount(correction.tare_g)}.",
                 f"Filament left {amount_left}." if amount_changed else None,
-                corrects,
+                None if is_confirmed else corrects,
             ]
         ),
         items=(
@@ -287,10 +339,34 @@ def spool_used_up(actor: Actor, spool: Spool, net_g: Decimal | None, slot: str |
     )
 
 
-def spool_in_use_again(actor: Actor, spool: Spool, net_g: Decimal | None) -> Words:
+def spools_used_up(
+    actor: Actor, spools: Sequence[Spool], left_g: Mapping[UUID, Decimal | None]
+) -> Words:
+    """Several in one act, so one entry."""
+    return Words(
+        sentence=t"Marked {len(spools)} spools as used up",
+        detail=t"{[spool_item(spool) for spool in spools]}.",
+        items=tuple(
+            spool_item(spool, f"{who(actor)} marked it as used up", left(left_g[spool.id]))
+            for spool in spools
+        ),
+    )
+
+
+def spool_deleted(actor: Actor, spool: Spool, net_g: Decimal | None) -> Words:
+    return Words(
+        sentence=t"Deleted {spool_item(spool)}",
+        detail=left(net_g),
+        items=(spool_item(spool, f"{who(actor)} deleted it"),),
+    )
+
+
+def spool_in_use_again(actor: Actor, spool: Spool, net_g: Decimal | None, old_label: str) -> Words:
+    renamed = None if spool.label == old_label else t"Renamed from {NamePart(old_label)}."
+
     return Words(
         sentence=t"Took {spool_item(spool)} into use again",
-        detail=left(net_g),
+        detail=joined([left(net_g), renamed]),
         items=(spool_item(spool, f"{who(actor)} took it into use again"),),
     )
 

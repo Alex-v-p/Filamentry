@@ -93,14 +93,20 @@ def get_settings(session: SessionDep) -> SpoolSettingsView:
 def update_settings(
     session: SessionDep, key: IdempotencyKey, request: SpoolSettingsRequest
 ) -> SpoolSettingsView:
-    wanted = SpoolPreferences(low_stock_g=request.low_stock_g, version=request.version)
-    change_once(
-        session,
-        scope="spools.settings",
-        key=key,
-        request=request,
-        operation=lambda: service.update_preferences(session, OWNER, wanted),
-    )
+    def update() -> None:
+        old_after_days = request.weight_old_after_days
+        wanted = SpoolPreferences(
+            low_stock_g=request.low_stock_g,
+            version=request.version,
+            weight_old_after_days=(
+                service.get_preferences(session).weight_old_after_days
+                if old_after_days is None
+                else old_after_days
+            ),
+        )
+        service.update_preferences(session, OWNER, wanted)
+
+    change_once(session, scope="spools.settings", key=key, request=request, operation=update)
 
     return SpoolSettingsView.model_validate(service.get_preferences(session))
 
@@ -269,7 +275,7 @@ def correct_tare(
 def adjust_spool(
     session: SessionDep, key: IdempotencyKey, spool_id: UUID, request: AdjustmentRequest
 ) -> SpoolView:
-    """A receipt, a disposal or a correction by hand, with a reason."""
+    """Added, thrown away, or "the number was wrong", with an optional note."""
 
     def adjust() -> SpoolView:
         service.adjust_spool(session, OWNER, spool_id, request.to_adjustment())
