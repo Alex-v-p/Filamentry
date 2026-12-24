@@ -169,6 +169,18 @@ export class Surfaces implements SurfaceOpener {
     });
     content.changeDetectorRef.detectChanges();
 
+    // It can close itself while it is first drawn, before there is anything to take away. Left
+    // on the screen it would count as closed, and nothing could close it any more.
+    if (!surface.isOpen()) {
+      overlayRef.dispose();
+
+      if (origin && !this.focusedElement()) {
+        rememberPlace(origin).restore();
+      }
+
+      return;
+    }
+
     const entry: Entry = {
       surface: surface as unknown as OpenSurface,
       options,

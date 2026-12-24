@@ -159,7 +159,8 @@ export class TabStorage {
     };
   }
 
-  private compareMarks(): void {
+  /** For who must know the outcome of a sign-in before the effect of `followSession` ran. */
+  compareMarks(): void {
     const mark = readMark();
 
     if (mark !== this.mark) {

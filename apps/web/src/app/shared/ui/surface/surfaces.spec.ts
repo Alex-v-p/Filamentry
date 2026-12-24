@@ -1,7 +1,8 @@
+import { Component, effect } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { rememberPlace } from './focus-return';
-import { OpenSurface } from './open-surface';
+import { OpenSurface, injectSurface } from './open-surface';
 import { SurfaceKind, SurfaceOptions } from './surface-types';
 import {
   TestForm,
@@ -46,9 +47,40 @@ async function changeWeight(): Promise<void> {
   await settle();
 }
 
+/** Finds out while it is first drawn that it has nothing to show. */
+@Component({ selector: 'app-test-closes-itself', template: 'Nothing' })
+class ClosesItself {
+  constructor() {
+    const surface = injectSurface();
+
+    effect(() => surface.close());
+  }
+}
+
 afterEach(() => {
   vi.useRealTimers();
   cleanUpPage();
+});
+
+describe('content that closes itself while it is first drawn', () => {
+  it('leaves nothing on the screen and gives the focus back', async () => {
+    const { opener } = await setUpSurfaces();
+
+    opener.focus();
+
+    const ref = TestBed.inject(Surfaces).open(ClosesItself, {
+      kind: 'dialog',
+      title: 'Gone',
+      origin: opener,
+    });
+
+    await settle();
+
+    expect(openPanes()).toHaveLength(0);
+    expect(document.querySelector('.veil')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    await expect(ref.closed).resolves.toBeUndefined();
+  });
 });
 
 describe('Escape and a click outside', () => {

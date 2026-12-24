@@ -6,7 +6,7 @@ the key keeps the request, a repeat of it and the look-up apart.
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from enum import StrEnum
 from hashlib import sha256
 from json import dumps
@@ -14,7 +14,7 @@ from typing import Annotated, Any
 
 from fastapi import Depends, Header, Request
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
@@ -123,7 +123,8 @@ def hold_key(session: Session, key: str) -> None:
     session.execute(select(func.pg_advisory_xact_lock(_lock_id(key))))
 
 
-def _try_to_hold_key(session: Session, key: str) -> bool:
+def try_to_hold_key(session: Session, key: str) -> bool:
+    """False when another request holds the key: its outcome is not known yet."""
     return bool(session.scalar(select(func.pg_try_advisory_xact_lock(_lock_id(key)))))
 
 
@@ -143,6 +144,12 @@ def _saved(session: Session, key: str) -> IdempotencyRecord | None:
     return session.scalars(
         select(IdempotencyRecord).where(IdempotencyRecord.key == key)
     ).one_or_none()
+
+
+def was_saved(session: Session, *, scope: str, key: str) -> bool:
+    saved = _saved(session, key)
+
+    return saved is not None and saved.scope == scope
 
 
 def _unsaved(session: Session, key: str) -> UnsavedRequest | None:
@@ -241,6 +248,29 @@ def _is_about_the_change(problem: Problem) -> bool:
     )
 
 
+def keep_refusal(session: Session, key: str, problem: Problem) -> Problem:
+    """Ends the key with this reason, in the caller's transaction. Returns the problem to answer.
+
+    For a refusal that has something of its own to commit, such as a counted wrong password. The
+    caller holds the key and saved nothing under it.
+    """
+    unsaved = _unsaved(session, key)
+
+    if unsaved is None:
+        unsaved = UnsavedRequest(key=key)
+        session.add(unsaved)
+
+    kept = problem.model_copy(update={"about_key": True})
+    unsaved.problem = kept.model_dump(mode="json")
+
+    return kept
+
+
+def forget_unsaved(session: Session, keys: Collection[str]) -> None:
+    """Forgets how these keys ended. Only for keys so old that nobody sends or asks them again."""
+    session.execute(delete(UnsavedRequest).where(UnsavedRequest.key.in_(keys)))
+
+
 def remember_refusal(key: str, problem: Problem) -> bool:
     """Ends the key with the reason of a refusal. Returns whether the key ended without a save.
 
@@ -266,14 +296,7 @@ def remember_refusal(key: str, problem: Problem) -> bool:
             if _saved(session, key) is not None:
                 return False
 
-            unsaved = _unsaved(session, key)
-
-            if unsaved is None:
-                unsaved = UnsavedRequest(key=key)
-                session.add(unsaved)
-
-            kept = problem.model_copy(update={"about_key": True})
-            unsaved.problem = kept.model_dump(mode="json")
+            keep_refusal(session, key, problem)
     except SQLAlchemyError:
         # Also when a repeat held the key for too long. The key may still be open, so the answer
         # does not claim that it ended; the page then looks it up.
@@ -282,6 +305,24 @@ def remember_refusal(key: str, problem: Problem) -> bool:
         return False
 
     return True
+
+
+def known_outcome(session: Session, key: str) -> SaveOutcome | None:
+    """How the key ended, or None while it is open. The caller holds the key."""
+    saved = _saved(session, key)
+
+    if saved is not None:
+        return SaveOutcome(state=SaveState.DONE, result=saved.result)
+
+    unsaved = _unsaved(session, key)
+
+    if unsaved is None:
+        return None
+
+    if unsaved.problem is None:
+        return SaveOutcome(state=SaveState.CLOSED)
+
+    return SaveOutcome(state=SaveState.REFUSED, problem=Problem.model_validate(unsaved.problem))
 
 
 def look_up_save(session: Session, key: str) -> SaveOutcome:
@@ -293,22 +334,14 @@ def look_up_save(session: Session, key: str) -> SaveOutcome:
     "Working" means that something holds the key. That can also be another look-up, or a refusal
     being stored; both take a moment, so asking again gives the real outcome.
     """
-    if not _try_to_hold_key(session, key):
+    if not try_to_hold_key(session, key):
         return SaveOutcome(state=SaveState.WORKING)
 
-    saved = _saved(session, key)
+    outcome = known_outcome(session, key)
 
-    if saved is not None:
-        return SaveOutcome(state=SaveState.DONE, result=saved.result)
-
-    unsaved = _unsaved(session, key)
-
-    if unsaved is None:
+    if outcome is None:
         session.add(UnsavedRequest(key=key))
 
         return SaveOutcome(state=SaveState.CLOSED)
 
-    if unsaved.problem is None:
-        return SaveOutcome(state=SaveState.CLOSED)
-
-    return SaveOutcome(state=SaveState.REFUSED, problem=Problem.model_validate(unsaved.problem))
+    return outcome

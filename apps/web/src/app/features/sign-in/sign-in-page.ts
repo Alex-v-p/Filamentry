@@ -1,22 +1,55 @@
-/**
- * TEMPORARY: the sign-in design (D9) is not approved yet. A plain page from the existing
- * controls so that the app can be used; D9 replaces it. Board P10.9 (http) is from D0 and stays.
- */
-import { Component, computed, inject, input, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  afterRenderEffect,
+  computed,
+  effect,
+  inject,
+  input,
+  untracked,
+  viewChild,
+} from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 
-import { ApiProblem } from '../../core/api/problem';
-import { safeReturnUrl } from '../../core/auth/return-url';
+import { PasswordField } from '../../core/auth/password-field';
+import { createPasswordSignIn } from '../../core/auth/password-sign-in';
+import { SETUP_PATH, safeReturnUrl } from '../../core/auth/return-url';
 import { SessionStore } from '../../core/auth/session-store';
+import { inSeconds } from '../../core/auth/wait-countdown';
+import { DISPLAY_TIME_ZONE, formatTime, parseInstant } from '../../core/format/instant';
 import { Button } from '../../shared/ui/button/button';
-import { ProblemBlock } from '../../shared/ui/feedback/problem-block';
+import { Note, NoteKind } from '../../shared/ui/feedback/note';
+import { IconName } from '../../shared/ui/icon/icons';
+import { GuideLink } from '../guide/guide-link';
+import { Entrance } from './entrance';
+import { ServerBlock, injectServerBlock } from './server-block';
 
+/** The one message above the form: what happened, so that the owner knows what to do. */
+interface Message {
+  kind: NoteKind;
+
+  icon: IconName;
+
+  heading: string;
+
+  isCountingDown?: boolean;
+
+  body: string;
+}
+
+const DAY_AND_MONTH = new Intl.DateTimeFormat('en-GB', {
+  timeZone: DISPLAY_TIME_ZONE,
+  day: 'numeric',
+  month: 'long',
+});
+
+/** Sign-in (docs/design/D9.md, F1 to F3). */
 @Component({
   selector: 'app-sign-in-page',
-  imports: [Button, ProblemBlock],
+  imports: [Button, Entrance, GuideLink, Note, PasswordField, ServerBlock],
   templateUrl: './sign-in-page.html',
-  host: { class: 'mx-auto block max-w-md px-4 py-16' },
+  host: { class: 'block' },
 })
 export class SignInPage {
   /** From the address: where to go after signing in. */
@@ -26,33 +59,103 @@ export class SignInPage {
 
   private readonly router = inject(Router);
 
-  protected readonly error = signal<string | null>(null);
+  private readonly field = viewChild(PasswordField);
 
-  protected readonly busy = signal(false);
+  private readonly button = viewChild('button', { read: ElementRef<HTMLButtonElement> });
 
-  protected readonly cannotWorkHere = computed(() => !!this.session.session()?.insecure_transport);
+  protected readonly block = injectServerBlock();
+
+  protected readonly login = createPasswordSignIn({
+    field: () => this.field(),
+    waitIsOver: () => this.button()?.nativeElement.focus(),
+  });
+
+  protected readonly message = computed<Message | null>(() => {
+    if (this.login.wait.isWaiting()) {
+      return {
+        kind: 'warn',
+        icon: 'clock',
+        heading: `Wait ${inSeconds(this.login.wait.secondsLeft())}`,
+        isCountingDown: true,
+        body: 'Too many wrong passwords. Devices that are already signed in stay signed in.',
+      };
+    }
+
+    return this.restoredMessage() ?? this.endedMessage();
+  });
 
   constructor() {
     inject(Title).setTitle('Sign in, Filamentry');
+
+    // The field appears once the server said that signing in can work.
+    afterRenderEffect(() => {
+      const field = this.field();
+
+      untracked(() => field?.focus());
+    });
+
+    // Also a sign-in or a reset elsewhere, and the first answer of a server that was away.
+    effect(() => {
+      const state = this.session.state();
+
+      if (state === 'signed_in') {
+        untracked(() => void this.router.navigateByUrl(safeReturnUrl(this.returnTo())));
+      } else if (state === 'setup_required') {
+        void this.router.navigateByUrl(SETUP_PATH);
+      }
+    });
   }
 
-  protected async signIn(event: Event, password: string): Promise<void> {
+  protected submit(event: Event): void {
     event.preventDefault();
+    void this.login.submit();
+  }
 
-    if (this.busy()) {
-      return;
+  private restoredMessage(): Message | null {
+    const restored = this.session.session()?.restored_from;
+    const instant = parseInstant(restored);
+
+    if (instant === null) {
+      return null;
     }
 
-    this.busy.set(true);
-    this.error.set(null);
+    const backup = `${DAY_AND_MONTH.format(instant)}, ${formatTime(restored)}`;
 
-    try {
-      await this.session.signIn(password);
-      await this.router.navigateByUrl(safeReturnUrl(this.returnTo()));
-    } catch (error) {
-      this.error.set(ApiProblem.from(error).detail);
+    return {
+      kind: 'info',
+      icon: 'history',
+      heading: 'Filamentry was restored',
+      body: `This is the backup of ${backup}. Use the password you had then. Every device was signed out.`,
+    };
+  }
+
+  private endedMessage(): Message | null {
+    const ending = this.session.endedHow();
+
+    if (ending === null) {
+      return null;
     }
 
-    this.busy.set(false);
+    if (ending !== 'ended') {
+      return {
+        kind: 'ok',
+        icon: 'check',
+        heading: 'You’re signed out',
+        body:
+          ending === 'signed_out'
+            ? 'Your other devices stay signed in.'
+            : 'Every device was signed out.',
+      };
+    }
+
+    const search = this.router.parseUrl(safeReturnUrl(this.returnTo())).queryParams['q'];
+    const place = search ? `your search for “${search}”` : 'the page you were on';
+
+    return {
+      kind: 'info',
+      icon: 'info',
+      heading: 'You were signed out',
+      body: `Sign in and you go back to ${place}.`,
+    };
   }
 }

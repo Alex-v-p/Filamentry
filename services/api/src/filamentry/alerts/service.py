@@ -19,6 +19,7 @@ from filamentry.alerts.contracts import (
     AlertCategory,
     AlertSignal,
     OpenAlert,
+    PrinterSource,
     ReportedAlert,
     Severity,
     VisitForecast,
@@ -31,6 +32,11 @@ _RESULT_CATEGORIES = (
     AlertCategory.PRINT_FINISHED,
     AlertCategory.PRINT_ENDED_UNKNOWN,
 )
+
+
+def printer_source() -> PrinterSource:
+    """Which printer is on, the same answer the alerts themselves go by."""
+    return sources.printer_source()
 
 
 def lock_incident_key(session: Session, incident_key: str) -> None:

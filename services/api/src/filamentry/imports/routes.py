@@ -14,7 +14,7 @@ from filamentry.core.errors import DomainError, InvalidInputError, NotFoundError
 from filamentry.core.idempotency import IdempotencyKey, change_once, hold_key, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.core.settings import get_settings
-from filamentry.imports import decisions, intake, manual, views, watched_preview
+from filamentry.imports import decisions, intake, manual, views, watched_routes
 from filamentry.imports.contracts import (
     ChannelRequirement,
     ImportTarget,
@@ -25,14 +25,11 @@ from filamentry.imports.contracts import (
 from filamentry.imports.linking import PartChoice, link_project
 from filamentry.imports.models import ImportRecord, SlicerProject
 from filamentry.imports.schemas import (
-    AcceptPreviewIn,
-    AcceptPreviewOut,
     BelongsToIn,
     ChannelIn,
     CreatedId,
     EstimateIn,
     EstimateOut,
-    GroupModel,
     ImportOut,
     ModelPlatesOut,
     PartChoiceIn,
@@ -40,13 +37,11 @@ from filamentry.imports.schemas import (
     PlateContentsIn,
     PlateIn,
     PlateOut,
-    PreviewOut,
     ProjectPartsIn,
     RejectedFileOut,
     RevisionAnswerIn,
     UploadOut,
     UploadResult,
-    WatchedOut,
 )
 from filamentry.library import service as library
 
@@ -415,62 +410,4 @@ def accept_estimate(session: SessionDep, key: IdempotencyKey, estimate_id: UUID)
     return views.one_plate(session, plate.id)
 
 
-@router.get("/watched")
-def get_watched_folder(session: SessionDep) -> WatchedOut:
-    return views.watched_status(session)
-
-
-@router.post("/watched/scan", status_code=202)
-def scan_watched_folder(session: SessionDep, key: IdempotencyKey) -> WatchedOut:
-    change_once(
-        session,
-        scope="imports.scan",
-        key=key,
-        request={},
-        operation=lambda: watched_preview.request_scan(session),
-    )
-
-    return views.watched_status(session)
-
-
-@router.get("/watched/preview")
-def preview_watched_folder(session: SessionDep) -> PreviewOut:
-    groups = watched_preview.proposed_groups(session)
-
-    return PreviewOut(groups=[GroupModel.model_validate(group) for group in groups])
-
-
-@router.post("/watched/preview/accept")
-def accept_watched_preview(
-    session: SessionDep, key: IdempotencyKey, choice: AcceptPreviewIn
-) -> AcceptPreviewOut:
-    groups = (
-        None
-        if choice.groups is None
-        else [watched_preview.Group(g.name, tuple(g.paths)) for g in choice.groups]
-    )
-
-    return run_once(
-        session,
-        scope="imports.accept_preview",
-        key=key,
-        request=choice,
-        result_type=AcceptPreviewOut,
-        operation=lambda: AcceptPreviewOut(
-            accepted_files=watched_preview.accept_preview(session, groups)
-        ),
-    )
-
-
-@router.post("/watched/trust-root")
-def trust_watched_folder(session: SessionDep, key: IdempotencyKey) -> WatchedOut:
-    change_once(
-        session,
-        scope="imports.trust_folder",
-        key=key,
-        request={},
-        operation=lambda: watched_preview.trust_root(session, OWNER),
-    )
-    session.flush()
-
-    return views.watched_status(session)
+router.include_router(watched_routes.router)

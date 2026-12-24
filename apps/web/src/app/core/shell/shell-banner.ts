@@ -2,6 +2,7 @@ import { Component, computed, input, output } from '@angular/core';
 
 import { formatAge } from '../format/age';
 import { formatTime } from '../format/instant';
+import { GuideLink } from '../../features/guide/guide-link';
 import { Button } from '../../shared/ui/button/button';
 import { PageBanner } from '../../shared/ui/feedback/page-banner';
 import { ConnectionState, OFFLINE_REASON_ID } from './connection';
@@ -28,7 +29,7 @@ export function bannerFor(connection: ConnectionState, isNotPrivate: boolean): S
 /** The lines under the header: the app's own banner, then the page's line. */
 @Component({
   selector: 'app-shell-banner',
-  imports: [Button, PageBanner],
+  imports: [Button, GuideLink, PageBanner],
   templateUrl: './shell-banner.html',
   // No box of its own: the offline banner sticks within the whole shell.
   host: { class: 'contents' },

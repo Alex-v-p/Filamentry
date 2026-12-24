@@ -229,7 +229,7 @@ def test_a_changed_file_is_no_new_file_and_a_moved_one_gets_a_new_place(
         moved = the_entry(session, "file.moved")
         assert len(entries(session, "scan.completed")) == 1
 
-    assert written_out(moved.sentence) == "Set a new place for **b.3mf**"
+    assert written_out(moved.sentence) == "Found **b.3mf** in a new place"
     assert written_out(moved.detail) == "a.3mf to new/b.3mf"
     assert {item.kind for item in moved.items} == {"file", "model"}
 
@@ -251,7 +251,7 @@ def test_a_missing_file_that_returns_under_another_name_is_one_entry(
         the_entry(session, "file.missing")
         [moved] = entries(session, "file.returned", "file.moved")
 
-    assert written_out(moved.sentence) == "Set a new place for **b.3mf**"
+    assert written_out(moved.sentence) == "Found **b.3mf** in a new place"
     assert written_out(moved.detail) == "a.3mf to b.3mf"
 
 
@@ -284,6 +284,8 @@ def test_the_folder_is_confirmed_once_and_never_shown_with_its_path(
     folder: Folder, session_factory: Factory
 ) -> None:
     folder.scan()
+    folder.change_disk()
+    folder.scan()
 
     for _ in range(2):
         with unit_of_work(session_factory) as session:
@@ -292,5 +294,7 @@ def test_the_folder_is_confirmed_once_and_never_shown_with_its_path(
     with session_factory() as session:
         confirmed = the_entry(session, "folder.trusted")
 
-    assert written_out(confirmed.sentence) == f"Changed the folder **{folder.root.name}**"
+    name = folder.root.name
+    assert written_out(confirmed.sentence) == f"Confirmed the folder **{name}** on another disk"
+    assert written_out(confirmed.detail) == "Files that were copied stay."
     assert str(folder.root) not in confirmed.summary

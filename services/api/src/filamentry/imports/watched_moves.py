@@ -1,0 +1,192 @@
+"""A file that was moved or renamed in the watched folder.
+
+``docs/design/D3.md``, "Known bytes in a folder never make an import". Filamentry follows a file by
+itself only when there is one possible answer. In every other case the owner decides, see
+``watched_missing.py``.
+"""
+
+from collections.abc import Sequence
+from pathlib import Path
+from uuid import UUID
+
+from sqlalchemy import and_, or_, select
+from sqlalchemy.orm import Session
+
+from filamentry.activity.contracts import APP, ActivityOutcome, LinkedItem
+from filamentry.activity.sentences import change
+from filamentry.imports import history, history_text, undo_values
+from filamentry.imports.contracts import ImportStatus
+from filamentry.imports.folder_reading import content_hash
+from filamentry.imports.models import ImportRecord, WatchedFile
+from filamentry.imports.watched_states import CURRENT_CONTENT, FileState, file_name_of
+from filamentry.library import service as library
+
+
+def follow(session: Session, root: Path, new: WatchedFile) -> bool:
+    """Whether the new file is the only one that is gone, in its new place."""
+    old = _only_gone_file(session, new)
+
+    if old is None or _has_unread_copy(session, root, new, old):
+        return False
+
+    old_path = old.path
+    take_over(session, old, new)
+    _record_found(session, new, old_path)
+
+    return True
+
+
+def _only_gone_file(session: Session, new: WatchedFile) -> WatchedFile | None:
+    """The gone file with these bytes, unless another file, gone or in place, has them too.
+
+    A file that changed since it was last read counts with its earlier bytes once it is gone: they
+    are the last that is known of it. In its place its bytes are read, see ``_has_unread_copy``.
+    """
+    is_in_place = WatchedFile.absent_scans == 0
+    same_content = session.scalars(
+        select(WatchedFile).where(
+            WatchedFile.sha256 == new.sha256,
+            WatchedFile.id != new.id,
+            or_(
+                # A forgotten file isn't looked for, but in its place it is still a copy.
+                and_(is_in_place, WatchedFile.state.in_([*CURRENT_CONTENT, FileState.FORGOTTEN])),
+                and_(~is_in_place, WatchedFile.state != FileState.FORGOTTEN),
+            ),
+        )
+    ).all()
+
+    if len(same_content) != 1:
+        return None
+
+    [only] = same_content
+
+    # A copy that never became an import has nothing to follow, and what a file held that was
+    # changed before it went is not certain.
+    is_import = only.state == FileState.IMPORTED
+
+    return only if only.absent_scans > 0 and is_import else None
+
+
+def _has_unread_copy(session: Session, root: Path, new: WatchedFile, old: WatchedFile) -> bool:
+    """Whether a file that wasn't taken in yet, or was left out, has the same bytes."""
+    unread = session.scalars(
+        select(WatchedFile)
+        .where(
+            WatchedFile.id != new.id,
+            WatchedFile.size_bytes == new.size_bytes,
+            WatchedFile.absent_scans == 0,
+            WatchedFile.state.not_in([*CURRENT_CONTENT, FileState.FORGOTTEN]),
+        )
+        .order_by(WatchedFile.path)
+    )
+    found = False
+
+    for file in unread:
+        try:
+            is_copy = content_hash(root, file.path) == new.sha256
+        except OSError:
+            # It may be a copy, and then there is more than one answer.
+            found = True
+            continue
+
+        if not is_copy:
+            continue
+
+        found = True
+
+        # No later check reads these again, so they are listed as a copy, and as a place, from now.
+        # A file of the library stays what it is.
+        is_left_out = file.state in (FileState.PROPOSED, FileState.SKIPPED)
+
+        if is_left_out and file.model_file_id is None:
+            file.state = FileState.DUPLICATE
+            file.sha256 = new.sha256
+            file.model_id = old.model_id
+            file.note = f"Same content as “{file_name_of(old)}”"
+
+    return found
+
+
+def lock_waiting_imports(session: Session, path: str) -> Sequence[ImportRecord]:
+    """The imports of this path without a place in the library yet. They find their file by it."""
+    return session.scalars(
+        select(ImportRecord)
+        .where(
+            ImportRecord.watched_path == path,
+            ImportRecord.model_file_id.is_(None),
+            ImportRecord.status != ImportStatus.CANCELLED,
+        )
+        .order_by(ImportRecord.id)
+        .with_for_update()
+    ).all()
+
+
+def release_path(session: Session, path: str, *, keep_stored_file_id: UUID | None = None) -> None:
+    """Another file is at this path now, so a later answer must not claim the path.
+
+    ``keep_stored_file_id``: the content that is there now. An import of just that keeps its path.
+    """
+    for record in lock_waiting_imports(session, path):
+        if record.stored_file_id != keep_stored_file_id:
+            record.watched_path = None
+
+
+def take_over(session: Session, old: WatchedFile, new: WatchedFile) -> None:
+    """The new row becomes the file of the old one, which goes away."""
+    release_path(session, new.path)
+
+    for record in lock_waiting_imports(session, old.path):
+        record.watched_path = new.path
+
+    # An answer that was just being saved may have given it its place in the library.
+    session.refresh(old)
+
+    new.model_id = old.model_id
+    new.model_file_id = old.model_file_id
+    new.state = FileState.IMPORTED
+    # It brings no model of its own to the group it was accepted in.
+    new.group_key = old.group_key
+    new.group_name = old.group_name
+    new.added_model_id = old.added_model_id
+    new.note = f"Renamed from {old.path}"
+
+    if old.missing_since is not None and old.model_file_id is not None:
+        # Its new place is the one entry about this.
+        library.mark_file_missing(session, old.model_file_id, False, record_event=False)
+
+    session.delete(old)
+    session.flush()
+
+
+def _record_found(session: Session, row: WatchedFile, old_path: str) -> None:
+    model, file = library_items(session, row)
+    words = history_text.file_found_elsewhere(
+        APP, model, file_name_of(row), old_path=old_path, new_path=row.path
+    )
+    history.log(
+        session,
+        APP,
+        "file.moved",
+        words.sentence,
+        words.detail,
+        target=file,
+        target_type="file",
+        changes={"path": change(old_path, row.path)},
+        items=words.items,
+        changed_values=place_values(row),
+        outcome=ActivityOutcome.SEEN,
+    )
+
+
+def library_items(
+    session: Session, row: WatchedFile
+) -> tuple[LinkedItem | None, LinkedItem | None]:
+    """The model and the file in the library, for a file that already has them."""
+    model = history.model_item(session, row.model_id) if row.model_id else None
+    file = LinkedItem("file", row.model_file_id, file_name_of(row)) if row.model_file_id else None
+
+    return model, file
+
+
+def place_values(row: WatchedFile) -> list[str]:
+    return [undo_values.file_place(row.model_file_id)] if row.model_file_id else []

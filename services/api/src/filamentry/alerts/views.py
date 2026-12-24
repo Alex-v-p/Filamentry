@@ -55,6 +55,7 @@ def _view(incident: Incident, periods: list[Period], muted: set[AlertKind]) -> A
         printer_id=incident.printer_id,
         attempt_id=incident.attempt_id,
         simulated=incident.simulated,
+        is_demo=incident.simulated,
         first_observed_at=incident.first_observed_at,
         started_at=incident.started_at,
         last_observed_at=incident.last_observed_at,

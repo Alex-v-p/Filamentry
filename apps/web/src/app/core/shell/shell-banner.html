@@ -32,7 +32,8 @@
   @case ('not-private') {
     <app-page-banner kind="warn" icon="lock">
       <b>This connection isn’t private.</b> Others on your network could read what you send.
-      <!-- "How to fix this" joins once the guide exists. -->
+
+      <app-guide-link bannerAction section="https" look="small">How to fix this</app-guide-link>
     </app-page-banner>
   }
 }

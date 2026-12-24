@@ -15,16 +15,26 @@ from filamentry.core.errors import NotFoundError, ServiceUnavailableError
 from filamentry.core.idempotency import IdempotencyKey, change_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.core.signals import SignalState
-from filamentry.printer import attempt_routes, frames, service, signals, views
+from filamentry.printer import attempt_routes, demo_state, frames, service, signals, views
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contracts import Capability, CapabilitySupport
 from filamentry.printer.models import Observation, Printer
-from filamentry.printer.schemas import MonitoringRequest, ObservationView, PrinterView
+from filamentry.printer.schemas import (
+    DemoState,
+    MonitoringRequest,
+    ObservationView,
+    PrinterView,
+)
 
 router = APIRouter(prefix="/printer", tags=["printer"])
 
 # A picture can be opened directly: an SVG must never run as part of the app.
 _SVG_POLICY = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
+
+
+@router.get("/demo-state", response_model=DemoState)
+def get_demo_state(session: SessionDep) -> DemoState:
+    return demo_state.current(session)
 
 
 @router.get("/printers", response_model=Page[PrinterView])

@@ -26,7 +26,7 @@ const ICON_BY_KIND: Record<NoteKind, IconName> = {
       [class.warn]="kind() === 'warn'"
       [class.bad]="kind() === 'bad'"
       [class.ok]="kind() === 'ok'"
-      [attr.role]="kind() === 'bad' ? 'alert' : 'status'"
+      [attr.role]="quiet() ? null : kind() === 'bad' ? 'alert' : 'status'"
     >
       <app-icon [name]="shownIcon()" />
 
@@ -52,6 +52,9 @@ export class Note {
   readonly heading = input.required<string>();
 
   readonly body = input<string>();
+
+  /** Not read out when it appears or changes, as when its text counts down. */
+  readonly quiet = input(false);
 
   protected readonly shownIcon = computed(() => this.icon() ?? ICON_BY_KIND[this.kind()]);
 }

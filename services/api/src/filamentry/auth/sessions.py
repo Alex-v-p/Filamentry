@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from filamentry.auth.contracts import SignedIn
@@ -25,6 +25,7 @@ RENEWAL_STEP = timedelta(hours=1)
 @dataclass(frozen=True)
 class ActiveSession:
     id: UUID
+    started_at: datetime
     expires_at: datetime
 
 
@@ -66,7 +67,7 @@ def use(session: Session, token: str) -> ActiveSession | None:
         return None
 
     if now - found.last_seen_at < min(RENEWAL_STEP, _idle_lifetime() / 10):
-        return ActiveSession(id=found.id, expires_at=found.expires_at)
+        return ActiveSession(found.id, found.created_at, found.expires_at)
 
     # One conditional statement: another device may have ended this session since it was read.
     renewed_expiry = session.execute(
@@ -79,7 +80,16 @@ def use(session: Session, token: str) -> ActiveSession | None:
     if renewed_expiry is None:
         return None
 
-    return ActiveSession(id=found.id, expires_at=renewed_expiry)
+    return ActiveSession(found.id, found.created_at, renewed_expiry)
+
+
+def count_others(session: Session, active: ActiveSession) -> int:
+    """How many other devices are signed in."""
+    others = select(func.count()).where(
+        SignInSession.id != active.id, SignInSession.expires_at > utc_now()
+    )
+
+    return session.execute(others).scalar_one()
 
 
 def end(session: Session, token: str) -> bool:

@@ -646,7 +646,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Change Password */
+        /**
+         * Change Password
+         * @description Ends every session and starts a new one for this device.
+         *
+         *     The outcome stays with the key after the session that asked has ended, for the look-up of
+         *     ``/system/saves``.
+         */
         post: operations["auth_change_password"];
         delete?: never;
         options?: never;
@@ -680,8 +686,34 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Set Up */
+        /**
+         * Set Up
+         * @description Saves the first password, or the one after a reset, and signs in.
+         *
+         *     A repeat of a finished setup is answered with the state of this browser: signed out, unless it
+         *     got the first answer.
+         */
         post: operations["auth_set_up"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/setup/{key}/outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look Up Setup
+         * @description For a setup that got no answer. Needs no session, and never gives one.
+         */
+        post: operations["auth_look_up_setup"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1038,6 +1070,63 @@ export interface paths {
         get: operations["imports_get_watched_folder"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/watched/missing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Missing Watched Files
+         * @description The files that aren't in their place any more, newest first, with where they can be now.
+         */
+        get: operations["imports_list_missing_watched_files"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/watched/missing/{file_id}/forget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Forget Watched File
+         * @description Only stops looking: the model and its copy of the file stay.
+         */
+        post: operations["imports_forget_watched_file"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/watched/missing/{file_id}/use-place": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Use New Watched Place */
+        post: operations["imports_use_new_watched_place"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1819,6 +1908,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/printer/demo-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Demo State */
+        get: operations["printer_get_demo_state"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/printer/printers": {
         parameters: {
             query?: never;
@@ -2510,6 +2616,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Is Demo */
+            is_demo: boolean;
             /** Is Muted */
             is_muted: boolean;
             /** Is New */
@@ -2635,6 +2743,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Is Demo */
+            is_demo: boolean;
             /** Is Muted */
             is_muted: boolean;
             /** Is New */
@@ -2874,6 +2984,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Is Demo */
+            is_demo: boolean;
             /** Joined Late */
             joined_late: boolean;
             /** Label */
@@ -3372,6 +3484,17 @@ export interface components {
             decisions: components["schemas"]["Decision"][];
         };
         /**
+         * DemoState
+         * @description What the strip above every page and the "Demo" marks go by.
+         */
+        DemoState: {
+            /** Demo Data Loaded */
+            demo_data_loaded: boolean;
+            printer_source: components["schemas"]["PrinterSource"];
+            /** Show Demo Marks */
+            show_demo_marks: boolean;
+        };
+        /**
          * DetectionKind
          * @enum {string}
          */
@@ -3598,7 +3721,7 @@ export interface components {
          * FolderState
          * @enum {string}
          */
-        FolderState: "not_scanned" | "available" | "unavailable";
+        FolderState: "not_scanned" | "available" | "unavailable" | "other_disk" | "checking";
         /**
          * FoundOut
          * @description What the file held. Unknown figures are counted, never added as zero.
@@ -3963,6 +4086,27 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** MissingFileOut */
+        MissingFileOut: {
+            /** File Name */
+            file_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Missing Since
+             * Format: date-time
+             */
+            missing_since: string;
+            /** Model Id */
+            model_id: string | null;
+            /** Path */
+            path: string;
+            /** Places */
+            places: components["schemas"]["WatchedPlaceOut"][];
+        };
         /** ModelChoice */
         ModelChoice: {
             /**
@@ -4193,6 +4337,14 @@ export interface components {
              */
             type: "name";
         };
+        /** NewPlaceIn */
+        NewPlaceIn: {
+            /**
+             * Place Id
+             * Format: uuid
+             */
+            place_id: string;
+        };
         /** ObservationView */
         ObservationView: {
             /** Bed C */
@@ -4300,6 +4452,17 @@ export interface components {
         Page_LedgerStepView_: {
             /** Items */
             items: components["schemas"]["LedgerStepView"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** Page[MissingFileOut] */
+        Page_MissingFileOut_: {
+            /** Items */
+            items: components["schemas"]["MissingFileOut"][];
             /** Limit */
             limit: number;
             /** Offset */
@@ -4526,6 +4689,38 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** PasswordChanged */
+        PasswordChanged: {
+            /** Auth Enabled */
+            auth_enabled: boolean;
+            /** Csrf Token */
+            csrf_token?: string | null;
+            /** Expires At */
+            expires_at?: string | null;
+            /** Https Address */
+            https_address?: string | null;
+            /**
+             * Insecure Cookie
+             * @default false
+             */
+            insecure_cookie: boolean;
+            /**
+             * Insecure Transport
+             * @default false
+             */
+            insecure_transport: boolean;
+            /** Other Sessions */
+            other_sessions?: number | null;
+            /** Restored From */
+            restored_from?: string | null;
+            /** Sessions Ended */
+            sessions_ended?: number | null;
+            setup_code_kind?: components["schemas"]["SetupCodeKind"] | null;
+            setup_reason?: components["schemas"]["SetupReason"] | null;
+            /** Signed In Since */
+            signed_in_since?: string | null;
+            state: components["schemas"]["SessionStatus"];
+        };
         /** PlateAnswer */
         PlateAnswer: {
             /** Copies */
@@ -4727,6 +4922,12 @@ export interface components {
             printer_id: string;
         };
         /**
+         * PrinterSource
+         * @description Which printer the app follows. ``demo`` is the recorded demo, ``cc2`` the owner's own.
+         * @enum {string}
+         */
+        PrinterSource: "demo" | "cc2" | "off";
+        /**
          * PrinterStatus
          * @enum {string}
          */
@@ -4752,6 +4953,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Is Demo */
+            is_demo: boolean;
             /** Job Label */
             job_label: string | null;
             last_known: components["schemas"]["LastKnown"] | null;
@@ -5421,6 +5624,8 @@ export interface components {
             csrf_token?: string | null;
             /** Expires At */
             expires_at?: string | null;
+            /** Https Address */
+            https_address?: string | null;
             /**
              * Insecure Cookie
              * @default false
@@ -5431,6 +5636,14 @@ export interface components {
              * @default false
              */
             insecure_transport: boolean;
+            /** Other Sessions */
+            other_sessions?: number | null;
+            /** Restored From */
+            restored_from?: string | null;
+            setup_code_kind?: components["schemas"]["SetupCodeKind"] | null;
+            setup_reason?: components["schemas"]["SetupReason"] | null;
+            /** Signed In Since */
+            signed_in_since?: string | null;
             state: components["schemas"]["SessionStatus"];
         };
         /**
@@ -5457,6 +5670,26 @@ export interface components {
             /** Superseded By */
             superseded_by: number | null;
         };
+        /**
+         * SetupCodeKind
+         * @description Where the owner finds the setup code.
+         * @enum {string}
+         */
+        SetupCodeKind: "log" | "reset" | "fixed";
+        /**
+         * SetupOutcome
+         * @description What happened to one try to finish setup. ``problem`` belongs to refused.
+         */
+        SetupOutcome: {
+            problem?: components["schemas"]["Problem"] | null;
+            state: components["schemas"]["SaveState"];
+        };
+        /**
+         * SetupReason
+         * @description Why a password has to be chosen.
+         * @enum {string}
+         */
+        SetupReason: "first" | "reset";
         /** SetupRequest */
         SetupRequest: {
             /**
@@ -6140,7 +6373,10 @@ export interface components {
             /** Version */
             version: number;
         };
-        /** WatchedOut */
+        /**
+         * WatchedOut
+         * @description ``other_disk`` waits for the owner's answer (``trust-root``); "try again" is a new scan.
+         */
         WatchedOut: {
             /** Duplicate Files */
             duplicate_files: string[];
@@ -6150,6 +6386,8 @@ export interface components {
             last_successful_scan_at: string | null;
             /** Missing Files */
             missing_files: string[];
+            /** Name */
+            name: string;
             /** Preview Accepted At */
             preview_accepted_at: string | null;
             /** Proposed Files */
@@ -6157,6 +6395,18 @@ export interface components {
             /** Skipped */
             skipped: string[];
             state: components["schemas"]["FolderState"];
+            /** State Since */
+            state_since: string | null;
+        };
+        /** WatchedPlaceOut */
+        WatchedPlaceOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Path */
+            path: string;
         };
     };
     responses: never;
@@ -7467,7 +7717,9 @@ export interface operations {
     auth_change_password: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -7483,7 +7735,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SessionState"];
+                    "application/json": components["schemas"]["PasswordChanged"];
                 };
             };
             /** @description Any failure */
@@ -7529,7 +7781,9 @@ export interface operations {
     auth_set_up: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -7546,6 +7800,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionState"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    auth_look_up_setup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupOutcome"];
                 };
             };
             /** @description Any failure */
@@ -8249,6 +8534,104 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["WatchedOut"];
                 };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_list_missing_watched_files: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_MissingFileOut_"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_forget_watched_file: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_use_new_watched_place: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPlaceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Any failure */
             default: {
@@ -9956,6 +10339,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_AttemptView_"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    printer_get_demo_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoState"];
                 };
             };
             /** @description Any failure */

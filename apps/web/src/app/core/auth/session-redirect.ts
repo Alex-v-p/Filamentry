@@ -4,8 +4,10 @@ import { ActivatedRouteSnapshot, NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs';
 
 import { requireSignedIn, signInUrl } from './guards';
+import { PageHold } from './page-hold';
 import { SETUP_PATH } from './return-url';
 import { SessionStore } from './session-store';
+import { SignInAgain } from './sign-in-again';
 
 /**
  * Leaves the signed-in pages when there turns out to be no session while they are open: signed
@@ -15,11 +17,15 @@ import { SessionStore } from './session-store';
 export function redirectWhenSessionEnds(): void {
   const store = inject(SessionStore);
   const router = inject(Router);
+  const hold = inject(PageHold);
+
+  // Before any session can end: it decides whether the page stays for a sign-in over it.
+  inject(SignInAgain);
 
   const leaveIfSessionEnded = () => {
     const state = store.state();
 
-    if (state !== 'signed_out' && state !== 'setup_required') {
+    if ((state !== 'signed_out' && state !== 'setup_required') || hold.isHeld()) {
       return;
     }
 

@@ -4,9 +4,22 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, Field, SecretStr
+from pydantic import AfterValidator, BaseModel, SecretStr
+from pydantic_core import PydanticCustomError
 
-from filamentry.auth.contracts import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH
+from filamentry.auth.contracts import (
+    PASSWORD_MAX_LENGTH,
+    PASSWORD_MIN_LENGTH,
+    SetupCodeKind,
+    SetupReason,
+)
+from filamentry.auth.passwords import (
+    RAW_MAX_LENGTH,
+    PasswordTooLongError,
+    normalised_password,
+)
+from filamentry.core.errors import Problem
+from filamentry.core.idempotency import SaveState
 
 
 class SessionStatus(StrEnum):
@@ -24,37 +37,120 @@ class SessionState(BaseModel):
     insecure_transport: bool = False
     # The owner turned the Secure flag off; the app keeps saying so.
     insecure_cookie: bool = False
+    # Where the app can be opened safely, when that was set at installation.
+    https_address: str | None = None
+
+    # Only while setup is required.
+    setup_reason: SetupReason | None = None
+    setup_code_kind: SetupCodeKind | None = None
+
+    # Only while signed out: the time of the backup that was put back, until somebody signs in.
+    restored_from: datetime | None = None
+
+    # Only while signed in: the start of this session, and how many other devices are signed in.
+    signed_in_since: datetime | None = None
+    other_sessions: int | None = None
 
 
-def _require_utf8(value: SecretStr) -> SecretStr:
+class PasswordChanged(SessionState):
+    # How many other devices were signed out. Null in the answer to a repeat, which changed nothing.
+    sessions_ended: int | None = None
+
+
+class SetupOutcome(BaseModel):
+    """What happened to one try to finish setup. ``problem`` belongs to refused."""
+
+    state: SaveState
+    problem: Problem | None = None
+
+
+# These messages never hold what was typed: the original error of a validator could quote it.
+
+
+def _require_utf8(text: str) -> None:
     """JSON can carry half a surrogate pair, which cannot be hashed."""
     try:
-        value.get_secret_value().encode()
+        text.encode()
     except UnicodeEncodeError:
-        # "from None": the original error quotes the secret.
-        raise ValueError("Contains a character that is not valid text") from None
-
-    return value
-
-
-Secret = Annotated[SecretStr, AfterValidator(_require_utf8)]
+        raise PydanticCustomError(
+            "not_text", "Contains a character that is not valid text"
+        ) from None
 
 
-def _new_password() -> SecretStr:
-    field: SecretStr = Field(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
+def _password(value: SecretStr) -> SecretStr:
+    """Normalised first, then counted."""
+    raw = value.get_secret_value()
+    _require_utf8(raw)
 
-    return field
+    try:
+        password = normalised_password(raw)
+    except PasswordTooLongError:
+        raise PydanticCustomError(
+            "password_too_long",
+            "Use at most {limit} characters.",
+            {"limit": PASSWORD_MAX_LENGTH},
+        ) from None
+
+    if len(password) > PASSWORD_MAX_LENGTH:
+        raise PydanticCustomError(
+            "password_too_long",
+            "Use at most {limit} characters. This one has {length}.",
+            {"limit": PASSWORD_MAX_LENGTH, "length": len(password)},
+        )
+
+    if not password:
+        raise PydanticCustomError("password_missing", "Fill in the password.")
+
+    return SecretStr(password)
+
+
+def _new_password(value: SecretStr) -> SecretStr:
+    password = _password(value)
+
+    if len(password.get_secret_value()) < PASSWORD_MIN_LENGTH:
+        raise PydanticCustomError(
+            "password_too_short",
+            "Use at least {limit} characters.",
+            {"limit": PASSWORD_MIN_LENGTH},
+        )
+
+    return password
+
+
+def _setup_code(value: SecretStr) -> SecretStr:
+    raw = value.get_secret_value()
+
+    if len(raw) > RAW_MAX_LENGTH:
+        raise PydanticCustomError(
+            "setup_code_too_long",
+            "Use at most {limit} characters.",
+            {"limit": RAW_MAX_LENGTH},
+        )
+
+    code = raw.strip()
+    _require_utf8(code)
+
+    if not code:
+        raise PydanticCustomError("setup_code_missing", "Fill in the setup code.")
+
+    return SecretStr(code)
+
+
+Password = Annotated[SecretStr, AfterValidator(_password)]
+NewPassword = Annotated[SecretStr, AfterValidator(_new_password)]
+# A code that was fixed at installation can be long; the limit only stops absurd input.
+SetupCode = Annotated[SecretStr, AfterValidator(_setup_code)]
 
 
 class SetupRequest(BaseModel):
-    setup_token: Secret = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
-    password: Secret = _new_password()
+    setup_token: SetupCode
+    password: NewPassword
 
 
 class SignInRequest(BaseModel):
-    password: Secret = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
+    password: Password
 
 
 class ChangePasswordRequest(BaseModel):
-    current_password: Secret = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
-    new_password: Secret = _new_password()
+    current_password: Password
+    new_password: NewPassword

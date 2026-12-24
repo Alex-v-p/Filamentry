@@ -28,7 +28,8 @@ from filamentry.imports.schemas import (
     WatchedOut,
 )
 from filamentry.imports.values import channel_from_json, total_of
-from filamentry.imports.watched_files import FileState
+from filamentry.imports.watched_disk import FolderState
+from filamentry.imports.watched_states import FileState
 
 
 def import_out(session: Session, record: ImportRecord) -> ImportOut:
@@ -185,7 +186,9 @@ def watched_status(session: Session) -> WatchedOut:
     )
 
     return WatchedOut(
-        state=watched.FolderState(folder.state) if folder else watched.FolderState.NOT_SCANNED,
+        name=watched.folder_name(),
+        state=FolderState(folder.state) if folder else FolderState.NOT_SCANNED,
+        state_since=folder.state_since if folder else None,
         last_scan_at=folder.last_scan_at if folder else None,
         last_successful_scan_at=folder.last_successful_scan_at if folder else None,
         preview_accepted_at=folder.preview_accepted_at if folder else None,

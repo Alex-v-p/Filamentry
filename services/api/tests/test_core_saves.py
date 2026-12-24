@@ -339,6 +339,13 @@ def test_an_impossible_key_is_refused(client: TestClient, bad_key: str) -> None:
     assert client.post(f"/api/v1/system/saves/{bad_key}/outcome").status_code == 422
 
 
+def _set_up(client: TestClient, body: dict[str, str]) -> Any:
+    """With a key of its own, which setup does keep."""
+    headers = {"Idempotency-Key": str(uuid4())}
+
+    return client.post("/api/v1/auth/setup", json=body, headers=headers)
+
+
 def test_without_a_session_nothing_is_told_or_kept(
     session_factory: Factory, monkeypatch: pytest.MonkeyPatch, key: str
 ) -> None:
@@ -352,13 +359,13 @@ def test_without_a_session_nothing_is_told_or_kept(
 
         assert stranger.post(f"/api/v1/system/saves/{key}/outcome").status_code == 401
         assert _save_model(stranger, key).status_code == 401
-        assert stranger.post("/api/v1/auth/setup", json=wrong_code).status_code >= 400
+        assert _set_up(stranger, wrong_code).status_code == 422
 
         right_code = {**wrong_code, "setup_token": "synthetic-setup-code"}
-        assert stranger.post("/api/v1/auth/setup", json=right_code).status_code == 200
+        assert _set_up(stranger, right_code).status_code == 200
         # Signed in, but without the CSRF token.
         assert stranger.post(f"/api/v1/system/saves/{key}/outcome").status_code == 403
 
     with session_factory() as session:
-        assert session.scalar(select(func.count()).select_from(UnsavedRequest)) == 0
-        assert session.scalar(select(func.count()).select_from(IdempotencyRecord)) == 0
+        assert key not in session.scalars(select(UnsavedRequest.key)).all()
+        assert key not in session.scalars(select(IdempotencyRecord.key)).all()

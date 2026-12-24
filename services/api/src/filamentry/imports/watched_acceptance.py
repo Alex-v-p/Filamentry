@@ -16,7 +16,7 @@ from filamentry.activity.contracts import OWNER, LinkedItem
 from filamentry.core.ids import new_id
 from filamentry.imports import history, history_text, undo_values
 from filamentry.imports.models import WatchedFile
-from filamentry.imports.watched_files import FileState, file_name_of
+from filamentry.imports.watched_states import FileState, file_name_of
 from filamentry.library import service as library
 
 # ASSUMPTION(one-folder): the only watched folder has no ID of its own yet. In the history it goes

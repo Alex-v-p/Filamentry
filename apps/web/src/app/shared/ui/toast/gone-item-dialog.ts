@@ -95,9 +95,17 @@ export class GoneItemDialog {
       return true;
     });
 
-    // Signed out, or nothing left: the typed text may not stay on the screen.
+    let wasSignedIn = false;
+
+    // The session ended, or nothing is left: the typed text may not stay on the screen. A page
+    // that needs no sign-in, such as a pattern page, can open it without a session.
     effect(() => {
-      if (this.session.state() !== 'signed_in' || this.things().length === 0) {
+      const isSignedIn = this.session.state() === 'signed_in';
+      const hasEnded = wasSignedIn && !isSignedIn;
+
+      wasSignedIn ||= isSignedIn;
+
+      if (hasEnded || this.things().length === 0) {
         this.surface.close();
       }
     });
