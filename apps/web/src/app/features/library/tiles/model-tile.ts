@@ -16,7 +16,7 @@ import { RouterLink } from '@angular/router';
 
 import { Clock } from '../../../core/format/clock';
 import { ServerClock } from '../../../core/format/server-clock';
-import { Connection } from '../../../core/shell/connection';
+import { Connection, OFFLINE_REASON_ID } from '../../../core/shell/connection';
 import { Status } from '../../../shared/ui/feedback';
 import { FilamentDot } from '../../../shared/ui/filament';
 import { Icon } from '../../../shared/ui/icon/icon';
@@ -41,7 +41,8 @@ const MOST_DOTS = 4;
   selector: 'app-model-tile',
   imports: [DemoMark, FilamentDot, Icon, LongPress, MarkedText, ModelPreview, RouterLink, Status],
   templateUrl: './model-tile.html',
-  host: { class: 'block min-w-0' },
+  // `data-row`: when this tile goes, the focus moves to the next one.
+  host: { class: 'block min-w-0', 'data-row': '' },
 })
 export class ModelTile {
   readonly model = input.required<ModelSummary>();
@@ -80,6 +81,10 @@ export class ModelTile {
   protected readonly selection = inject(LibrarySelection, { optional: true });
 
   protected readonly connection = inject(Connection);
+
+  protected readonly offlineReason = 'Needs a connection';
+
+  protected readonly offlineReasonId = OFFLINE_REASON_ID;
 
   private readonly menuButton = viewChild<ElementRef<HTMLElement>>('more');
 
@@ -146,11 +151,17 @@ export class ModelTile {
     this.selection?.toggle(this.modelId(), listed, range);
   }
 
-  protected toggleStar(event: Event): void {
+  protected pressStar(event: Event): void {
+    // Not available: a press does nothing, the banner and the title say why (D0).
+    if (this.connection.isOffline()) {
+      return;
+    }
+
     const model = this.model();
     const place = this.address?.place().kind ?? 'all';
 
-    this.actions.setFavourite(model, !model.favourite, place, event.target as HTMLElement);
+    // The button, not the icon in it that may have been clicked.
+    this.actions.setFavourite(model, !model.favourite, place, event.currentTarget as HTMLElement);
   }
 
   protected openMenu(origin?: HTMLElement): void {

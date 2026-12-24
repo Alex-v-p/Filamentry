@@ -9,6 +9,10 @@ import { SurfaceOpener, SurfaceRef } from './surface-types';
 export interface MenuOptions {
   /** "More for Split Ethernet sleeve": read out, and the title of the sheet on a phone. */
   title: string;
+
+  /** The title of the sheet on a phone, when it isn't `title`: the name of the item. */
+  heading?: string;
+
   origin: HTMLElement;
   entries: readonly MenuEntry[];
 
@@ -23,7 +27,7 @@ const WIDTH_WITH_FIELDS = 300;
   selector: 'app-menu-surface',
   imports: [Menu, SurfaceFrame],
   template: `
-    <app-surface-frame>
+    <app-surface-frame [heading]="surface.heading">
       <app-menu [title]="surface.title" [entries]="surface.data" />
     </app-surface-frame>
   `,
@@ -44,6 +48,7 @@ export function openMenu(surfaces: SurfaceOpener, options: MenuOptions): Surface
   return surfaces.open(MenuSurface, {
     kind: 'menu',
     title: options.title,
+    heading: options.heading,
     origin: options.origin,
     data: options.entries,
     width: options.width ?? (hasFields(options.entries) ? WIDTH_WITH_FIELDS : undefined),

@@ -92,6 +92,9 @@ export interface PrinterStatusInput {
 
   nowMs: number;
 
+  /** From before a reload, for when there is no snapshot. */
+  lastSeenAt?: string | null;
+
   /**
    * The server's time, which a pause of watching is on; the recording has a clock of its own, and
    * `nowMs` follows that one. Left out means `nowMs`.
@@ -104,7 +107,9 @@ export function printerStatus(input: PrinterStatusInput): PrinterStatus {
 
   if (!input.serverReachable) {
     // Only what the printer itself sent counts, never when the server last answered.
-    return statusUnknown(snapshot?.lastStatusAt ?? null, nowMs);
+    const seenAt = snapshot ? snapshot.lastStatusAt : (input.lastSeenAt ?? null);
+
+    return statusUnknown(seenAt, nowMs);
   }
 
   if (snapshot === undefined) {

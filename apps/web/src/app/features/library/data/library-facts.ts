@@ -12,6 +12,7 @@ import { SessionCache } from '../../../core/data/session-cache';
 import { Connection } from '../../../core/shell/connection';
 import { DeviceCopy } from './device-copy';
 import type { ModelFacts } from './library-types';
+import { KeptTile, factsAsOf, withAnswer } from './tile-facts';
 
 export type FactsState =
   { state: 'loading' } | { state: 'failed' } | { state: 'ready'; facts: ModelFacts };
@@ -40,6 +41,9 @@ export class LibraryFacts {
 
   private readonly states = signal<ReadonlyMap<string, FactsState>>(new Map());
 
+  /** What arrived since the app was opened, for when the server is gone. */
+  private readonly lastKnown = new Map<string, KeptTile>();
+
   /** How many tiles show each model. */
   private readonly watched = new Map<string, number>();
 
@@ -58,6 +62,7 @@ export class LibraryFacts {
     const timer = setInterval(refresh, FACTS_REFRESH_MS);
     const unregister = inject(SessionCache).register(() => {
       this.generation++;
+      this.lastKnown.clear();
       this.states.set(new Map());
     });
 
@@ -69,11 +74,27 @@ export class LibraryFacts {
 
   of(modelId: Signal<string>): Signal<FactsState> {
     return computed(() => {
-      // Without a connection nothing is on its way, so what never arrived is unknown.
-      const missing = this.connection.isOffline() ? FAILED : LOADING;
+      const state = this.states().get(modelId());
 
-      return this.states().get(modelId()) ?? missing;
+      if (!this.connection.isOffline()) {
+        return state ?? LOADING;
+      }
+
+      // Nothing is on its way: what is known and no older than the banner says, else unknown.
+      const known = this.known(modelId());
+
+      if (!known) {
+        return FAILED;
+      }
+
+      const bannerMs = this.connection.loadedAt() ?? 0;
+
+      return { state: 'ready', facts: factsAsOf(known, bannerMs) };
     });
+  }
+
+  private known(modelId: string): KeptTile | undefined {
+    return this.lastKnown.get(modelId) ?? this.deviceCopy.library()?.tiles?.[modelId];
   }
 
   /** Call the result when the tile is gone. */
@@ -123,8 +144,16 @@ export class LibraryFacts {
     request.pipe(timeout(FACTS_ANSWER_WITHIN_MS)).subscribe({
       next: (answers) => {
         if (generation === this.generation) {
+          const arrivedMs = Date.now();
+
+          for (const facts of answers) {
+            const earlier = this.known(facts.model_id);
+
+            this.lastKnown.set(facts.model_id, withAnswer(earlier, facts, arrivedMs));
+          }
+
           this.store(answers.map((facts) => [facts.model_id, { state: 'ready', facts }]));
-          this.keepGrams(answers);
+          this.deviceCopy.rememberFacts(answers);
         }
       },
       error: () => {
@@ -138,21 +167,6 @@ export class LibraryFacts {
         this.store(unknown.map((id) => [id, { state: 'failed' }]));
       },
     });
-  }
-
-  private keepGrams(answers: ModelFacts[]): void {
-    const totals = answers.flatMap((facts) => {
-      if (facts.filament.state !== 'ready') {
-        return [];
-      }
-
-      const grams = facts.filament.value?.grams;
-      const total = grams?.is_complete ? (grams.known_g ?? null) : null;
-
-      return [[facts.model_id, total] as const];
-    });
-
-    this.deviceCopy.rememberGrams(new Map(totals));
   }
 
   private store(entries: [string, FactsState][]): void {

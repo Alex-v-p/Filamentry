@@ -2,7 +2,9 @@ import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import {
   Component,
   ElementRef,
+  EnvironmentInjector,
   afterEveryRender,
+  afterNextRender,
   computed,
   effect,
   forwardRef,
@@ -15,7 +17,7 @@ import {
 
 import { ActionsHold } from '../button/actions-hold';
 import { Icon } from '../icon/icon';
-import { PhoneForm, SurfaceHistory } from '../surface';
+import { PhoneForm, SurfaceHistory, focusPage } from '../surface';
 import { Selection } from './selection';
 
 // A surface that is open takes Escape itself; only then it clears the selection.
@@ -43,7 +45,11 @@ let nextReasonId = 0;
   imports: [Icon, NgTemplateOutlet],
   providers: [{ provide: ActionsHold, useExisting: forwardRef(() => SelectionBar) }],
   templateUrl: './selection-bar.html',
-  host: { class: 'block', '(document:keydown.escape)': 'escape($event)' },
+  host: {
+    class: 'block',
+    '(focusin)': 'rememberOrigin($event)',
+    '(document:keydown.escape)': 'escape($event)',
+  },
 })
 export class SelectionBar implements ActionsHold {
   readonly selection = input.required<Selection>();
@@ -85,6 +91,14 @@ export class SelectionBar implements ActionsHold {
 
   private readonly isNarrow = inject(PhoneForm).isPhone;
 
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
+  /** Outlives the bar, which is gone when the focus moves on. */
+  private readonly environment = inject(EnvironmentInjector);
+
+  /** The control that had the focus before it entered the bar. */
+  private cameFrom: HTMLElement | null = null;
+
   protected readonly isFloating = computed(() => this.form() === 'floating');
 
   protected readonly isPhone = computed(() =>
@@ -93,7 +107,7 @@ export class SelectionBar implements ActionsHold {
 
   constructor() {
     // Capturing on the bar, so that a click never reaches the handler of an unavailable action.
-    inject<ElementRef<HTMLElement>>(ElementRef).nativeElement.addEventListener(
+    this.host.addEventListener(
       'click',
       (event) => {
         if ((event.target as Element).closest(`[${WAITS_FOR_SELECTION}]`)) {
@@ -114,10 +128,34 @@ export class SelectionBar implements ActionsHold {
         return;
       }
 
-      const release = untracked(() => this.history.hold(() => this.selection().end()));
+      const release = untracked(() => this.history.hold(() => this.stop()));
 
       onCleanup(release);
     });
+  }
+
+  /**
+   * "Stop selecting" and Escape. The bar goes, so a focus that was in it returns to where it came
+   * from, else to the page's heading.
+   */
+  protected stop(): void {
+    const hadFocus = this.host.contains(this.document.activeElement);
+    const before = this.cameFrom;
+    const document = this.document;
+
+    this.selection().end();
+
+    if (hadFocus) {
+      afterNextRender(() => returnFocus(document, before), { injector: this.environment });
+    }
+  }
+
+  protected rememberOrigin(event: FocusEvent): void {
+    const from = event.relatedTarget;
+
+    if (from instanceof HTMLElement && !this.host.contains(from)) {
+      this.cameFrom = from;
+    }
   }
 
   /** For whoever opened selecting with a control that is now gone. */
@@ -153,7 +191,7 @@ export class SelectionBar implements ActionsHold {
 
   protected escape(event: Event): void {
     if (this.selection().selecting() && !event.defaultPrevented && !this.isEscapeTaken()) {
-      this.selection().end();
+      this.stop();
     }
   }
 
@@ -165,5 +203,18 @@ export class SelectionBar implements ActionsHold {
     const surfaces = [...this.document.querySelectorAll(OPEN_SURFACE)];
 
     return surfaces.some((surface) => !surface.closest(TOAST_LAYER));
+  }
+}
+
+/** Only a focus that got lost is moved. */
+function returnFocus(document: Document, before: HTMLElement | null): void {
+  if (document.activeElement && document.activeElement !== document.body) {
+    return;
+  }
+
+  if (before?.isConnected) {
+    before.focus();
+  } else {
+    focusPage(document);
   }
 }

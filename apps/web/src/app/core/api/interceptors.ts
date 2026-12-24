@@ -1,6 +1,6 @@
 import { HttpErrorResponse, HttpInterceptorFn, HttpResponse } from '@angular/common/http';
 import { Injector, inject } from '@angular/core';
-import { catchError, tap, throwError } from 'rxjs';
+import { catchError, from, switchMap, tap, throwError } from 'rxjs';
 
 import { SessionStore } from '../auth/session-store';
 import { ServerClock } from '../format/server-clock';
@@ -15,14 +15,31 @@ function isOwnApi(url: string): boolean {
   return url.startsWith('/api/');
 }
 
+/**
+ * The token comes with the session answer. A page that was opened while the server was away may not
+ * have one yet, so a change first asks for the session; without it the server would refuse.
+ */
 export const csrfInterceptor: HttpInterceptorFn = (request, next) => {
-  const token = inject(CsrfToken).value;
+  const csrf = inject(CsrfToken);
 
-  if (!token || SAFE_METHODS.has(request.method) || !isOwnApi(request.url)) {
+  if (SAFE_METHODS.has(request.method) || !isOwnApi(request.url)) {
     return next(request);
   }
 
-  return next(request.clone({ setHeaders: { 'X-CSRF-Token': token } }));
+  const send = () => {
+    const token = csrf.value;
+
+    return next(token ? request.clone({ setHeaders: { 'X-CSRF-Token': token } }) : request);
+  };
+
+  // Signing in and setting up are what the session read is for; they never wait for it.
+  if (csrf.value || request.url.startsWith('/api/v1/auth/')) {
+    return send();
+  }
+
+  const session = inject(SessionStore);
+
+  return session.isUnanswered() ? from(session.ensureLoaded()).pipe(switchMap(send)) : send();
 };
 
 export const correlationInterceptor: HttpInterceptorFn = (request, next) => {

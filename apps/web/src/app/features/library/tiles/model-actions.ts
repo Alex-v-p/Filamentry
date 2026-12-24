@@ -107,9 +107,10 @@ export class ModelActions {
     putBack: () => void = () => undefined,
   ): SaveAction<unknown> {
     let restore = putBack;
+    const doing = `${archived ? 'archiving' : 'putting back'} ${model.name}`;
 
     return {
-      doing: `${archived ? 'archiving' : 'putting back'} ${model.name}`,
+      doing,
       notDone: archived ? `${model.name} isn’t archived.` : `${model.name} isn’t put back.`,
       about,
       send: (idempotencyKey) =>
@@ -122,7 +123,8 @@ export class ModelActions {
         const refusal = readItemAnswers(result)?.failed[0];
 
         if (refusal) {
-          this.toasts.error(refusal.problem.detail, { about });
+          // The subject lets a later success of the same action take this error away.
+          this.toasts.error(refusal.problem.detail, { about, subject: doing });
 
           return;
         }

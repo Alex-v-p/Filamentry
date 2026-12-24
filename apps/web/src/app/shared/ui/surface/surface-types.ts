@@ -12,6 +12,9 @@ export interface SurfaceOptions<Data> {
   /** Names the surface for screen readers; drawers, dialogs and sheets also show it. */
   title: string;
 
+  /** What a surface with `[heading]` in its frame shows as its title instead. */
+  heading?: string;
+
   /** The control that opened it: the anchor, and where the focus returns. */
   origin?: HTMLElement;
 

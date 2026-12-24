@@ -2,7 +2,7 @@
 export { ANSWER_LIMIT_MS } from './answer-in-time';
 export { confirmDelete } from './confirm-delete';
 export type { DeleteOptions } from './confirm-delete';
-export { focusHeading, rememberPlace } from './focus-return';
+export { focusHeading, focusPage, keepFocusNear, rememberPlace } from './focus-return';
 export type { RememberedPlace } from './focus-return';
 export { UnsavedChanges, leavePageGuard, protectChanges } from './leave-page';
 export { nextIndex, plainText } from './list-keys';

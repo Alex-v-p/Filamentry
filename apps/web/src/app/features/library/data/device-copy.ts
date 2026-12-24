@@ -8,14 +8,29 @@ import { firstValueFrom } from 'rxjs';
 
 import { SessionCache } from '../../../core/data/session-cache';
 import { Connection } from '../../../core/shell/connection';
+import { markDeviceCopy } from './clear-device-copy';
 import { DEVICE_STORAGE, StoredLibrary } from './device-storage';
 import type { KeptFacts } from './kept-facts';
-import type { CatalogueContents, ModelSummary } from './library-types';
+import type { CatalogueContents, ModelFacts, ModelSummary } from './library-types';
+import { withAnswer } from './tile-facts';
 
 export const MOST_MODELS_KEPT = 500;
 
 export function thumbnailUrl(fileId: string): string {
   return `/api/v1/library/files/${fileId}/thumbnail`;
+}
+
+/** The tile facts of the models that stay in the copy. */
+function keptTiles(
+  tiles: StoredLibrary['tiles'],
+  fresh: readonly ModelSummary[],
+  older: readonly ModelSummary[],
+): StoredLibrary['tiles'] {
+  const kept = [...fresh, ...older].slice(0, MOST_MODELS_KEPT);
+
+  return Object.fromEntries(
+    kept.flatMap((model) => (tiles?.[model.id] ? [[model.id, tiles[model.id]]] : [])),
+  );
 }
 
 @Injectable({ providedIn: 'root' })
@@ -50,6 +65,9 @@ export class DeviceCopy {
   ): Promise<void> {
     const generation = this.generation;
 
+    // Taken now: the work ahead in the queue, such as fetching pictures, can take a while.
+    const savedAt = Date.now();
+
     this.work = this.work.then(async () => {
       if (generation !== this.generation) {
         return;
@@ -61,22 +79,29 @@ export class DeviceCopy {
       const library: StoredLibrary = {
         models: [...models, ...older].slice(0, MOST_MODELS_KEPT),
         grams: previous?.grams,
+        tiles: keptTiles(previous?.tiles, models, older),
         facts: previous?.facts,
         contents: contents ?? previous?.contents ?? null,
         tags: { ...previous?.tags, ...tags },
-        savedAt: Date.now(),
+        savedAt,
       };
 
       this.current.set(library);
       await this.storage.write(library);
+      markDeviceCopy();
       await this.keepPictures(library.models, generation);
     });
 
     return this.work;
   }
 
-  /** The grams of the facts that arrived; null takes an earlier total away. */
-  rememberGrams(totals: ReadonlyMap<string, string | null>): void {
+  /**
+   * What just arrived for the tiles, so that they still say it after a reload without the server,
+   * and the complete totals of grams among it; an incomplete total takes an earlier one away.
+   */
+  rememberFacts(answers: readonly ModelFacts[]): void {
+    const arrivedMs = Date.now();
+
     this.work = this.work.then(async () => {
       const previous = this.current();
 
@@ -84,22 +109,30 @@ export class DeviceCopy {
         return;
       }
 
+      const tiles = { ...previous.tiles };
       const grams = { ...previous.grams };
 
-      for (const [modelId, total] of totals) {
-        if (total === null) {
-          delete grams[modelId];
+      for (const facts of answers) {
+        tiles[facts.model_id] = withAnswer(tiles[facts.model_id], facts, arrivedMs);
+
+        if (facts.filament.state !== 'ready') {
+          continue;
+        }
+
+        const total = facts.filament.value?.grams;
+
+        if (total?.is_complete && total.known_g !== null && total.known_g !== undefined) {
+          grams[facts.model_id] = total.known_g;
         } else {
-          grams[modelId] = total;
+          delete grams[facts.model_id];
         }
       }
 
-      if (JSON.stringify(grams) !== JSON.stringify(previous.grams ?? {})) {
-        const library = { ...previous, grams };
+      // Written also when the facts say the same: how new they are is kept with them.
+      const library = { ...previous, tiles, grams };
 
-        this.current.set(library);
-        await this.storage.write(library);
-      }
+      this.current.set(library);
+      await this.storage.write(library);
     });
   }
 
@@ -165,6 +198,7 @@ export class DeviceCopy {
     if (generation === this.generation && stored) {
       this.current.set(stored);
       this.connection.keptFrom(stored.savedAt);
+      markDeviceCopy();
     }
   }
 

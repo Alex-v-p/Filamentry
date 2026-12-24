@@ -34,6 +34,7 @@ export class TileMenu {
   open(model: ModelSummary, origin: HTMLElement, context: TileMenuContext): void {
     openMenu(this.surfaces, {
       title: `More for ${model.name}`,
+      heading: model.name,
       origin,
       entries: this.entries(model, origin, context),
     });

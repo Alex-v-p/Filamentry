@@ -95,7 +95,9 @@
       [attr.aria-pressed]="model().favourite"
       [attr.aria-label]="'Favourite: ' + model().name"
       [attr.aria-disabled]="connection.isOffline() || null"
-      (click)="connection.isOffline() || toggleStar($event)"
+      [attr.aria-describedby]="connection.isOffline() ? offlineReasonId : null"
+      [attr.title]="connection.isOffline() ? offlineReason : null"
+      (click)="pressStar($event)"
     >
       <app-icon name="star" />
     </button>

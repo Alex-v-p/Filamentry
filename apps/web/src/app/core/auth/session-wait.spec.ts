@@ -4,6 +4,8 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 
+import { markDeviceCopy } from '../../features/library/data/clear-device-copy';
+import { Connection } from '../shell/connection';
 import { loadSession, requireSignedIn, requireSignedOut } from './guards';
 import { SessionInfo } from './session-store';
 
@@ -62,6 +64,20 @@ describe('the first read of the session', () => {
       expect(notice()).toBeNull();
     },
   );
+
+  it('opens a page that has a kept library after 5 s, as offline', async () => {
+    vi.useFakeTimers();
+    markDeviceCopy();
+    const { router } = setup();
+    const navigation = router.navigateByUrl('/models');
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    await navigation;
+
+    expect(router.url).toBe('/models');
+    expect(TestBed.inject(Connection).isOffline()).toBe(true);
+    localStorage.clear();
+  });
 
   it('shows nothing for a quick answer', async () => {
     vi.useFakeTimers();

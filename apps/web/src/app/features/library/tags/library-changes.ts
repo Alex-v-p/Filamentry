@@ -101,7 +101,7 @@ export class LibraryChanges {
   /** Every try of one action at once, all or nothing. */
   undoSeveral(eventIds: readonly string[]): void {
     void this.saves.run(
-      this.undoRequest((idempotencyKey) =>
+      this.undoRequest(eventIds.join(), (idempotencyKey) =>
         this.api.post('/api/v1/library/undo', {
           body: { event_ids: [...eventIds] },
           idempotencyKey,
@@ -113,6 +113,7 @@ export class LibraryChanges {
   /** `undone` also puts back what the page itself changed, such as filters it took off. */
   undoAction(eventId: string, undone?: () => void): SaveAction<unknown> {
     return this.undoRequest(
+      eventId,
       (idempotencyKey) =>
         this.api.post('/api/v1/library/undo/{event_id}', {
           path: { event_id: eventId },
@@ -123,11 +124,13 @@ export class LibraryChanges {
   }
 
   private undoRequest(
+    undoing: string,
     send: (idempotencyKey: string) => Observable<unknown>,
     undone?: () => void,
   ): SaveAction<unknown> {
     return {
       doing: 'undoing the change',
+      subject: `undo ${undoing}`,
       notDone: 'Couldn’t undo this.',
       send: (idempotencyKey) =>
         send(idempotencyKey).pipe(catchError((error) => this.finalRefusal(error))),

@@ -70,6 +70,11 @@ export class Toasts {
     return this.add('no-answer', text, options);
   }
 
+  /** It worked after all: an older error about the same thing is no longer true. */
+  worked(subject: string): void {
+    this.queue.closeError(subject);
+  }
+
   /** Closes this one, if it is still in view. */
   close(id: number): void {
     this.queue.close({ id });
@@ -91,7 +96,14 @@ export class Toasts {
 
     this.overlayRef ??= this.createOverlay();
     this.queue.add(
-      { id, tone, text, action: options.action, place: placeOf(options.about) },
+      {
+        id,
+        tone,
+        text,
+        action: options.action,
+        place: placeOf(options.about),
+        subject: options.subject,
+      },
       options.inPlaceOf,
     );
 

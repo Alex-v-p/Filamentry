@@ -70,6 +70,9 @@ type AskingAbout = 'surface' | 'step';
 export class SurfaceFrame {
   readonly problem = input<SurfaceProblem | null>(null);
 
+  /** Takes the place of the surface's title in view, such as a menu's sheet on a phone. */
+  readonly heading = input<string | null>(null);
+
   /**
    * "You haven't saved this weight." while there are changes, else null. Closing or leaving the
    * page then asks first: a drawer in place of its buttons, anything smaller in place of its
@@ -132,7 +135,9 @@ export class SurfaceFrame {
     ['drawer', 'page', 'sheet'].includes(this.form()),
   );
 
-  protected readonly titleText = computed(() => this.surface.step()?.title ?? this.surface.title);
+  protected readonly titleText = computed(
+    () => this.surface.step()?.title ?? this.heading() ?? this.surface.title,
+  );
 
   protected readonly boxClass = computed(() => BOX[this.form()]);
 

@@ -228,6 +228,20 @@ describe('a page whose file cannot be loaded', () => {
     await vi.waitFor(() => expect(load).toHaveBeenCalledWith('/guide?from=here'));
   });
 
+  it('can be closed with the X when there is a page behind it', async () => {
+    const { visit } = await openApp();
+
+    await visit();
+    await vi.waitFor(() => expect(message()).not.toBeNull());
+
+    const cross = message()!.querySelector<HTMLElement>('[aria-label="Close"]');
+
+    expect(cross).not.toBeNull();
+    cross!.click();
+
+    await vi.waitFor(() => expect(message()).toBeNull());
+  });
+
   it('drops the check of the server when another page opened meanwhile', async () => {
     const { load, visit } = await openApp();
 

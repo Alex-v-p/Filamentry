@@ -7,7 +7,7 @@
         type="button"
         class="btn icon quiet -ml-3 flex-none"
         aria-label="Stop selecting"
-        (click)="selection().end()"
+        (click)="stop()"
       >
         <app-icon name="x" />
       </button>
@@ -62,7 +62,7 @@
           type="button"
           class="btn sm icon quiet flex-none"
           aria-label="Stop selecting"
-          (click)="selection().end()"
+          (click)="stop()"
         >
           <app-icon name="x" />
         </button>
@@ -116,7 +116,7 @@
         type="button"
         class="grid size-9 flex-none place-items-center rounded-s border-0 bg-transparent max-md:size-11"
         aria-label="Clear selection"
-        (click)="selection().end()"
+        (click)="stop()"
       >
         <app-icon name="x" />
       </button>

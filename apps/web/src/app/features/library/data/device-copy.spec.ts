@@ -50,6 +50,25 @@ describe('DeviceCopy', () => {
     await vi.waitFor(() => expect(TestBed.inject(Connection).loadedAt()).toBe(1000));
   });
 
+  it('keeps what a part last said when it doesn’t load', async () => {
+    const { copy, memory } = setup();
+    const ready = { state: 'ready' as const, value: null };
+    const answer = {
+      model_id: 'model-1',
+      prints: ready,
+      plan: ready,
+      filament: ready,
+      files: ready,
+    };
+
+    await copy.remember([model()], null, {});
+    copy.rememberFacts([answer]);
+    copy.rememberFacts([{ ...answer, prints: { state: 'unavailable', value: null } }]);
+    await copy.remember([model()], null, {});
+
+    expect(memory.stored()?.tiles?.['model-1'].facts.prints.state).toBe('ready');
+  });
+
   it('is emptied by signing out, and nothing under way is written back', async () => {
     const { copy, memory } = setup();
 

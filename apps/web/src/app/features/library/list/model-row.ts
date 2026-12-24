@@ -6,6 +6,7 @@
 import { Component, computed, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
+import { Connection } from '../../../core/shell/connection';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { libraryLinks } from '../data/library-links';
 import type { ModelSummary } from '../data/library-types';
@@ -21,14 +22,18 @@ export type RowModel = Pick<
 @Component({
   selector: 'app-model-row',
   imports: [DemoMark, ModelPreview, RouterLink],
-  host: { class: 'group row g16 wrap relative py-3.5' },
+  // With only the "…" at the end the row never wraps: on a phone it would drop below the picture.
+  host: {
+    class:
+      'group row g16 wrap relative py-3.5 has-[>[rowend]>app-row-menu-button:only-child]:flex-nowrap',
+  },
   template: `
     <span class="relative h-[78px] w-[104px] flex-none">
       <span class="tile absolute inset-0">
         <app-model-preview [model]="model()" />
       </span>
 
-      @if (selection) {
+      @if (selection && !connection.isOffline()) {
         <label
           class="absolute inset-0 z-10 grid cursor-pointer place-items-center rounded-m bg-[var(--surface)] opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 focus-within:opacity-100 pointer-coarse:pointer-events-none"
           [class.!opacity-100]="isSelecting()"
@@ -65,6 +70,8 @@ export class ModelRow {
   readonly listedIds = input<readonly string[]>([]);
 
   protected readonly selection = inject(LibrarySelection, { optional: true });
+
+  protected readonly connection = inject(Connection);
 
   protected readonly link = computed(() => libraryLinks.model(this.model().id));
 

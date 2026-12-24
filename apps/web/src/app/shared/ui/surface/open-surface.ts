@@ -20,6 +20,8 @@ export class OpenSurface<Data = unknown, Result = unknown> implements SurfaceRef
 
   readonly title: string;
 
+  readonly heading: string | null;
+
   readonly data: Data;
 
   /** The control that opened it, when the caller named one. */
@@ -71,6 +73,7 @@ export class OpenSurface<Data = unknown, Result = unknown> implements SurfaceRef
   ) {
     this.kind = options.kind;
     this.title = options.title;
+    this.heading = options.heading ?? null;
     this.data = options.data as Data;
     this.origin = options.origin ?? null;
     this.isOpen = this.openState.asReadonly();
