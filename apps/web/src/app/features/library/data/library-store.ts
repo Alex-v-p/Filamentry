@@ -15,6 +15,7 @@ import { CatalogueQuery, LibraryQuestion, catalogueQuery } from './library-query
 import {
   AskedRows,
   ListRows,
+  awaitingQuestion,
   mergeRows,
   placeKey,
   rowsToAsk,
@@ -23,6 +24,7 @@ import {
 import {
   CatalogueContents,
   CatalogueList,
+  LibraryPlace,
   MODELS_AT_ONCE,
   ModelSummary,
   SavedSearch,
@@ -45,7 +47,10 @@ export interface LeftAt {
 }
 
 interface Wanted {
-  question: LibraryQuestion;
+  place: LibraryPlace;
+
+  /** Null while the saved search of the page isn't known yet. */
+  question: LibraryQuestion | null;
 
   shown: number;
 
@@ -79,28 +84,19 @@ export class LibraryStore {
     params: () => {
       const wanted = this.wanted();
 
-      if (!wanted) {
+      if (!wanted?.question) {
         return undefined;
       }
 
-      const { question, shown, visit } = wanted;
+      const { place, question, shown, visit } = wanted;
 
-      return { query: catalogueQuery(question), shown, place: placeKey(question.place), visit };
+      return { query: catalogueQuery(question), shown, place: placeKey(place), visit };
     },
     load: (asked) => this.loadRows(asked),
     isEmpty: (list) => list.total === 0,
     keepPrevious: true,
   });
 
-  readonly list = withoutOtherLists(
-    this.rows,
-    computed(() => {
-      const rows = this.rows.data();
-      const wanted = this.wanted();
-
-      return !!rows && !!wanted && rows.place !== placeKey(wanted.question.place);
-    }),
-  );
 
   /** "Show 24 more" failed; the rows that were there stay. */
   readonly moreFailed = computed(() => {
@@ -129,6 +125,21 @@ export class LibraryStore {
     load: () => this.api.get('/api/v1/library/tags'),
   });
 
+  /** The rows of the open list. A saved search that didn't load counts as a list that didn't. */
+  readonly list = awaitingQuestion(
+    withoutOtherLists(
+      this.rows,
+      computed(() => {
+        const rows = this.rows.data();
+        const wanted = this.wanted();
+
+        return !!rows && !!wanted && rows.place !== placeKey(wanted.place);
+      }),
+    ),
+    computed(() => this.wanted()?.question === null),
+    this.savedSearches,
+  );
+
   /** What fails or is busy with the contents list alone. */
   readonly contentsList = this.contentsResource;
 
@@ -141,14 +152,20 @@ export class LibraryStore {
     const wanted = this.wanted();
     const copy = this.deviceCopy.library();
 
-    return wanted && copy ? searchCopy(copy.models, wanted.question, copy.tags, copy.grams) : [];
+    return wanted?.question && copy
+      ? searchCopy(copy.models, wanted.question, copy.tags, copy.grams)
+      : [];
   });
 
-  /** Offline, with a filter that only the server can answer. */
+  /** Offline, with a filter or a saved search that only the server can answer. */
   readonly needsConnection = computed(() => {
     const wanted = this.wanted();
 
-    return this.isOffline() && !!wanted && needsConnection(wanted.question.filters);
+    if (!this.isOffline() || !wanted) {
+      return false;
+    }
+
+    return !wanted.question || needsConnection(wanted.question.filters);
   });
 
   /** The models on screen, in their order. */
@@ -224,13 +241,22 @@ export class LibraryStore {
   }
 
   show(question: LibraryQuestion, shown: number): void {
+    this.want(question.place, question, shown);
+  }
+
+  /** A page whose saved search isn't known yet: the rows of the earlier list go at once. */
+  awaitSavedSearch(place: LibraryPlace, shown: number): void {
+    this.want(place, null, shown);
+  }
+
+  private want(place: LibraryPlace, question: LibraryQuestion | null, shown: number): void {
     if (this.startsVisit) {
       this.startsVisit = false;
       this.visit++;
       this.imports.set('none');
     }
 
-    this.wanted.set({ question, shown, visit: this.visit });
+    this.wanted.set({ place, question, shown, visit: this.visit });
   }
 
   /** After a change of the owner: the list and every number. */
@@ -294,7 +320,7 @@ export class LibraryStore {
   showNewest(count: number): Observable<unknown> {
     const wanted = this.wanted();
 
-    if (!wanted) {
+    if (!wanted?.question) {
       return of(null);
     }
 

@@ -159,11 +159,16 @@ export class LibraryAddress {
 
     effect(() => {
       const question = this.question();
+      const place = this.place();
       const shown = this.shown();
 
-      if (question) {
-        untracked(() => this.store.show(question, shown));
-      }
+      untracked(() => {
+        if (question) {
+          this.store.show(question, shown);
+        } else {
+          this.store.awaitSavedSearch(place, shown);
+        }
+      });
     });
   }
 

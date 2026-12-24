@@ -140,3 +140,30 @@ export function withoutOtherLists(
     updatedAt: unless(resource.updatedAt, null),
   };
 }
+
+/**
+ * The same resource, while a page doesn't know its question yet: loading or failed as the read it
+ * waits for, and trying again repeats that read.
+ */
+export function awaitingQuestion(
+  resource: Resource<ListRows>,
+  isAwaiting: Signal<boolean>,
+  awaited: Pick<Resource<unknown>, 'status' | 'problem' | 'busy' | 'reload'>,
+): Resource<ListRows> {
+  const from = <Value>(own: Signal<Value>, other: Signal<Value>) =>
+    computed(() => (isAwaiting() ? other() : own()));
+
+  return {
+    ...resource,
+    status: computed(() => {
+      if (!isAwaiting()) {
+        return resource.status();
+      }
+
+      return awaited.status() === 'failed' ? 'failed' : 'loading';
+    }),
+    problem: from(resource.problem, awaited.problem),
+    busy: from(resource.busy, awaited.busy),
+    reload: () => (isAwaiting() ? awaited.reload() : resource.reload()),
+  };
+}

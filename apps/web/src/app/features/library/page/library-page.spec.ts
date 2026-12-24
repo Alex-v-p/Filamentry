@@ -417,4 +417,57 @@ describe('LibraryPage', () => {
 
     expect((await list([model()])).params.get('sort')).toBe('recent');
   });
+
+  const petg = () => ({
+    id: 's1',
+    name: 'PETG',
+    filters: savedFilters(),
+    models: 1,
+    version: 1,
+  });
+
+  it('drops the tiles of All models while the saved searches load', async () => {
+    const { page, list, router, harness } = await open('/');
+
+    await list([model()]);
+    await vi.waitFor(() => expect(names(page())).toEqual(['Cable comb']));
+    await router.navigateByUrl('/searches/s1');
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+
+    expect(page().querySelector('h1')).not.toBeNull();
+    expect(names(page())).toEqual([]);
+  });
+
+  it('tries the saved searches again when they fail, coming from All models', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { page, list, fail, answer, router } = await open('/');
+
+    await fail('/api/v1/library/saved-searches', 500);
+    await list([model()]);
+    await router.navigateByUrl('/searches/s1');
+    await fail('/api/v1/library/saved-searches', 500);
+
+    await vi.waitFor(() => expect(page().querySelector('app-problem-block')).not.toBeNull());
+    expect(names(page())).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(RETRY_MS);
+    await answer('/api/v1/library/saved-searches', [petg()]);
+    await list([model({ name: 'PETG clip' })]);
+
+    await vi.waitFor(() => expect(names(page())).toEqual(['PETG clip']));
+  });
+
+  it('tries the saved searches again when a saved search is opened directly', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { page, fail, answer, list } = await open('/searches/s1');
+
+    await fail('/api/v1/library/saved-searches', 500);
+    await vi.waitFor(() => expect(page().querySelector('app-problem-block')).not.toBeNull());
+    await vi.advanceTimersByTimeAsync(RETRY_MS);
+    await answer('/api/v1/library/saved-searches', [petg()]);
+    await list([model()]);
+
+    await vi.waitFor(() => expect(names(page())).toEqual(['Cable comb']));
+  });
 });
