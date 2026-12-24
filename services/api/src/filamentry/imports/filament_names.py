@@ -1,10 +1,11 @@
 """The material or colour that a file doesn't name, as the owner says it ("Set colour" in D1).
 
 A colour that the slicer gave as a code only is named too: the app shows the name of the nearest
-swatch, so the owner can't call it something else. Only the names change. Grams, time, where the figures came from, the sliced file, whether they are
-old and the colour-change waste all stay: an estimate of the slicer stays the slicer's, and one of
-a file without a shape still waits to be confirmed. The stored channel says which names the owner
-entered: those can change again, the names of the file can't.
+swatch, so the owner can't call it something else. Only the names change. Grams, time, where the
+figures came from, the sliced file, whether they are old and the colour-change waste all stay: an
+estimate of the slicer stays the slicer's, and one of a file without a shape still waits to be
+confirmed. The stored channel says which names the owner entered: those can change again, the names
+of the file can't.
 """
 
 from collections.abc import Collection, Sequence

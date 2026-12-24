@@ -4,8 +4,6 @@ Slot 1 holds Black A, slot 2 White, slot 3 and the spool holder are empty. Nobod
 slot 4, so it stays unknown.
 """
 
-from uuid import UUID
-
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
