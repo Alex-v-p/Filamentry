@@ -1,0 +1,161 @@
+@switch (definition().kind) {
+  @case ('list') {
+    @if (hasSearch()) {
+      <label class="input mb-2 gap-2.5">
+        <input
+          type="search"
+          [attr.aria-label]="'Find a ' + $any(definition()).noun.one"
+          [placeholder]="'Find a ' + $any(definition()).noun.one"
+          [value]="search()"
+          (input)="search.set($any($event.target).value)"
+        />
+      </label>
+    }
+
+    <div role="group" [attr.aria-label]="definition().name">
+      @for (row of rows(); track row.value) {
+        <label class="check" [class.text-ink-2]="row.blocked">
+          <input
+            type="checkbox"
+            [checked]="row.ticked"
+            [disabled]="row.blocked"
+            (change)="draft().toggle($any(definition()).id, row.value)"
+          />
+
+          @if (definition().id === 'colour') {
+            <app-filament-dot [size]="18" [colour]="swatches[row.words] ?? null" />
+          }
+
+          <span class="grow [overflow-wrap:anywhere]">{{ row.words }}</span>
+
+          @if (row.count === undefined) {
+            <span class="skel block h-3 w-5" aria-hidden="true"></span>
+          } @else if (row.count !== null) {
+            <span class="s m">{{ row.count }}</span>
+          }
+        </label>
+      }
+    </div>
+
+    @if (hidden()) {
+      <button type="button" class="btn sm quiet" (click)="showAll()">
+        Show all {{ hidden() }} {{ $any(definition()).noun.many }}
+      </button>
+    }
+
+    @if ($any(definition()).note; as note) {
+      <p class="s m mt-1">{{ note }}</p>
+    }
+  }
+
+  @case ('single') {
+    <div role="radiogroup" [attr.aria-label]="definition().name">
+      @for (row of singles(); track row.value) {
+        <label class="radio" [class.text-ink-2]="row.blocked">
+          <input
+            type="radio"
+            [name]="definition().id"
+            [checked]="row.ticked"
+            [disabled]="row.blocked"
+            (change)="pickSingle($any(definition()), row.value)"
+          />
+
+          <span class="grow">{{ row.words }}</span>
+
+          @if (row.count === undefined) {
+            <span class="skel block h-3 w-5" aria-hidden="true"></span>
+          } @else if (row.count !== null) {
+            <span class="s m">{{ row.count }}</span>
+          }
+        </label>
+      }
+    </div>
+  }
+
+  @case ('grams') {
+    <label class="col g4">
+      <span class="s b">Less than, per plate</span>
+
+      <span class="input" [class.err]="draft().mistakes().grams">
+        <input
+          inputmode="decimal"
+          [value]="draft().filters().maxg"
+          [attr.aria-invalid]="draft().mistakes().grams ? true : null"
+          (input)="draft().change({ maxg: $any($event.target).value })"
+        />
+
+        <span class="m" aria-hidden="true">g</span>
+      </span>
+    </label>
+
+    @if (draft().mistakes().grams; as mistake) {
+      <app-error-text class="mt-1.5" role="alert">{{ mistake }}</app-error-text>
+    }
+
+    <p class="s m mt-1.5">
+      Without the spare. With colour or material picked, only that filament counts.
+    </p>
+  }
+
+  @case ('size') {
+    <p class="s m">The longest side of the largest part.</p>
+
+    <div role="group" aria-label="Size">
+      @for (size of sizes; track size.value) {
+        @let count = sizeCount(size.value);
+
+        <label class="check" [class.text-ink-2]="isSizeBlocked(size.value)">
+          <input
+            type="checkbox"
+            [checked]="draft().filters().size.includes(size.value)"
+            [disabled]="isSizeBlocked(size.value)"
+            (change)="draft().toggleSize(size.value)"
+          />
+
+          <span class="grow">{{ size.words }}</span>
+
+          @if (count === undefined) {
+            <span class="skel block h-3 w-5" aria-hidden="true"></span>
+          } @else if (count !== null) {
+            <span class="s m">{{ count }}</span>
+          }
+        </label>
+      }
+    </div>
+
+    <div class="row g8 top mt-2">
+      <label class="col g4 grow">
+        <span class="s b">At least</span>
+
+        <span class="input">
+          <input
+            inputmode="decimal"
+            [value]="draft().filters().minmm"
+            (input)="draft().typeSize('minmm', $any($event.target).value)"
+          />
+
+          <span class="m" aria-hidden="true">mm</span>
+        </span>
+      </label>
+
+      <label class="col g4 grow">
+        <span class="s b">At most</span>
+
+        <span class="input" [class.err]="draft().mistakes().size">
+          <input
+            inputmode="decimal"
+            [value]="draft().filters().maxmm"
+            [attr.aria-invalid]="draft().mistakes().size ? true : null"
+            (input)="draft().typeSize('maxmm', $any($event.target).value)"
+          />
+
+          <span class="m" aria-hidden="true">mm</span>
+        </span>
+      </label>
+    </div>
+
+    @if (draft().mistakes().size; as mistake) {
+      <app-error-text class="mt-1.5" role="alert">{{ mistake }}</app-error-text>
+    }
+  }
+}

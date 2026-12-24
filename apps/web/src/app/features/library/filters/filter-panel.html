@@ -1,0 +1,101 @@
+<app-surface-frame titleFirst>
+  <div class="col">
+    @if (hasSort()) {
+      <button
+        type="button"
+        class="row sp min-h-[52px] border-0 bg-transparent p-0"
+        [attr.aria-expanded]="openGroups().has('sort')"
+        (click)="toggleGroup('sort')"
+      >
+        <span class="b">Sort by</span>
+
+        <span class="row g6 s m">
+          {{ sortWords() }}
+
+          <app-icon name="down" [size]="15" [class.rotate-180]="openGroups().has('sort')" />
+        </span>
+      </button>
+
+      @if (openGroups().has('sort')) {
+        <div role="radiogroup" aria-label="Sort by" class="pb-2">
+          @for (choice of orders(); track choice.order) {
+            <label class="radio">
+              <input
+                type="radio"
+                name="library-sort"
+                [checked]="chosenOrder() === choice.order"
+                (change)="pickedOrder.set(choice.order)"
+              />
+
+              <span>{{ choice.words }}</span>
+            </label>
+          }
+        </div>
+      }
+    }
+
+    <div class="py-2">
+      <app-switch-field
+        label="Fits filament on hand"
+        [hint]="
+          viewport.isPhone()
+            ? 'One spool has enough free'
+            : 'Your spools have enough free for every plate'
+        "
+        [checked]="!!draft.filters().fits"
+        (checkedChange)="draft.setFits($event)"
+      />
+
+      @if (draft.filters().fits) {
+        <app-fits-choice [draft]="draft" />
+      }
+    </div>
+
+    <div class="pb-2">
+      <app-switch-field
+        label="Proven fit"
+        [hint]="
+          viewport.isPhone() ? 'You confirmed that it fits' : 'You confirmed that a revision fits'
+        "
+        [checked]="isProvenPicked()"
+        (checkedChange)="draft.setProven($event)"
+      />
+    </div>
+
+    @for (definition of filters; track definition.id) {
+      <div class="border-t border-line">
+        <button
+          type="button"
+          class="row sp min-h-[52px] w-full border-0 bg-transparent p-0 text-left"
+          [attr.aria-expanded]="openGroups().has(definition.id)"
+          (click)="toggleGroup(definition.id)"
+        >
+          <span class="b">{{ definition.name }}</span>
+
+          <span class="row g6 s m">
+            {{ summaries()[definition.id] }}
+
+            <app-icon
+              name="down"
+              [size]="15"
+              [class.rotate-180]="openGroups().has(definition.id)"
+            />
+          </span>
+        </button>
+
+        @if (openGroups().has(definition.id)) {
+          <app-filter-group
+            class="pb-3"
+            [definition]="definition"
+            [draft]="draft"
+            [counts]="counts"
+          />
+        }
+      </div>
+    }
+  </div>
+
+  <button surfaceMain type="button" class="btn pri" (click)="apply()">{{ showWords() }}</button>
+
+  <button surfaceOther type="button" class="btn" (click)="clearAll()">Clear all</button>
+</app-surface-frame>

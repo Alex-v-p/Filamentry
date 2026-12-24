@@ -1,0 +1,67 @@
+<div class="grid gap-11 min-[1100px]:grid-cols-[minmax(0,1fr)_300px]">
+  <div class="col g32 min-w-0">
+    @if (answer().no_estimate; as rows) {
+      @if (rows.length > 0) {
+        <section>
+          <h2 class="t2">No estimate yet, {{ rows.length }}</h2>
+
+          <p class="m">Could be under {{ limit() }}. It isn’t counted above.</p>
+
+          <ul>
+            @for (row of rows; track row.model.id) {
+              <li class="border-line [&+li]:border-t">
+                <app-model-row [model]="row.model" [listedIds]="listedIds()">
+                  @if (filament(row); as words) {
+                    <p class="s m">{{ words }}</p>
+                  }
+
+                  <app-status rowEnd kind="none" icon="q" words="Grams unknown" />
+                </app-model-row>
+              </li>
+            }
+          </ul>
+        </section>
+      }
+    }
+
+    @if (answer().material_unknown; as rows) {
+      @if (rows.length > 0) {
+        <section>
+          <h2 class="t2">Material unknown, {{ rows.length }}</h2>
+
+          <ul>
+            @for (row of rows; track row.model.id) {
+              <li class="border-line [&+li]:border-t">
+                <app-model-row [model]="row.model" [listedIds]="listedIds()">
+                  <p class="s m">{{ unsaidMaterial(row) }}</p>
+                </app-model-row>
+              </li>
+            }
+          </ul>
+        </section>
+      }
+    }
+  </div>
+
+  @if (viewport.isPhone()) {
+    <details class="s">
+      <summary class="b min-h-11">How grams are counted</summary>
+
+      <ng-container [ngTemplateOutlet]="list" />
+    </details>
+  } @else {
+    <aside class="col g12">
+      <h2 class="t2">How grams are counted</h2>
+
+      <ng-container [ngTemplateOutlet]="list" />
+    </aside>
+  }
+</div>
+
+<ng-template #list>
+  <ul class="col g8 s">
+    @for (rule of rules(); track rule) {
+      <li>{{ rule }}</li>
+    }
+  </ul>
+</ng-template>

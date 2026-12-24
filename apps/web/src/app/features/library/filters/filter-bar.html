@@ -1,0 +1,49 @@
+@if (matches(); as sentence) {
+  <p class="m -mt-2 mb-4">{{ sentence }}</p>
+}
+
+<div class="row g12 top">
+  <app-filter-chips class="grow" [applied]="applied()" />
+
+  @if (!viewport.isPhone() && !viewport.isCompact()) {
+    <app-sort-menu [viewOnly]="isRecent()" />
+  }
+</div>
+
+@if (viewport.isPhone() || viewport.isCompact()) {
+  @if (applied().length > 0) {
+    <div class="row g8 mt-3.5" [class]="viewport.isPhone() ? '-mx-1 overflow-x-auto p-1' : 'wrap'">
+      <app-filters-in-use [applied]="applied()" />
+    </div>
+  }
+
+  <div class="row g8 sp mt-3.5">
+    <p class="min-w-0" role="status">
+      @if (showsPlainCount() && count(); as words) {
+        <span [class]="applied().length > 0 ? 'b' : 'm'">{{ words }}</span>
+      }
+    </p>
+
+    <div class="row g8 flex-none">
+      @if (canSave() && !viewport.isPhone()) {
+        <button type="button" class="btn sm" (click)="save($event)">Save this search</button>
+      }
+
+      <app-sort-menu [viewOnly]="isRecent()" />
+    </div>
+  </div>
+
+  @if (canSave() && viewport.isPhone()) {
+    <button type="button" class="btn sm mt-2" (click)="save($event)">Save this search</button>
+  }
+} @else if (hasSecondLine()) {
+  <div class="row g8 wrap mt-3.5">
+    <p class="b mr-1.5" role="status">{{ count() }}</p>
+
+    <app-filters-in-use [applied]="applied()" />
+
+    @if (canSave()) {
+      <button type="button" class="btn sm ml-auto" (click)="save($event)">Save this search</button>
+    }
+  </div>
+}

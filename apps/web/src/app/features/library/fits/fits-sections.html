@@ -1,0 +1,90 @@
+<p class="sr-only" role="status">{{ announcement() }}</p>
+
+<app-load-state
+  [resource]="shownAnswer"
+  failedTitle="Your library didn’t load"
+  safeText="Your models and files are safe."
+  what="Loading the library"
+  (loaded)="address.rowsLoaded()"
+  (stepFailed)="onStepFailed()"
+>
+  <ng-template appLoadSkeleton>
+    <app-library-skeleton />
+  </ng-template>
+
+  <ng-template appLoadContent>
+    @if (isWithoutAny()) {
+      <app-filter-no-match />
+    } @else {
+      <div class="col g32">
+        @if (gramRows(); as rows) {
+          <app-gram-matches [rows]="rows.matches" />
+        } @else {
+          @if (!viewport.isPhone() && tiles().length > 0) {
+            <div
+              class="grid grid-cols-2 gap-x-6 gap-y-9 min-[1100px]:grid-cols-3"
+              data-section="fits"
+            >
+              @for (tile of tiles(); track tile.model.id) {
+                <app-fit-tile [model]="tile.model" [verdict]="tile.verdict" [line]="tile.line" />
+              }
+            </div>
+          }
+
+          @if (fittingRows().length > 0) {
+            <ul class="panel px-3.5" data-section="fits">
+              @for (row of fittingRows(); track row.model.id) {
+                <li class="border-line [&+li]:border-t">
+                  <app-fit-row [row]="row" [listedIds]="listedIds()" />
+                </li>
+              }
+            </ul>
+          }
+
+          @if (!viewport.isPhone() && store.total(); as total) {
+            @if (total > store.models().length) {
+              <app-show-more
+                noun="models"
+                [shown]="store.models().length"
+                [total]="total"
+                [busy]="store.list.busy()"
+                [failed]="store.moreFailed()"
+                (more)="store.moreFailed() ? store.list.reload() : address.showMore()"
+              />
+            }
+          }
+        }
+
+        @if (cannotJudge().length > 0 || doesNotFit().length > 0) {
+          <div class="grid gap-11 min-[1100px]:grid-cols-2">
+            @if (cannotJudge().length > 0) {
+              <app-fit-section
+                data-section="cannot-judge"
+                [heading]="'Can’t tell for ' + cannotJudge().length + ' more'"
+                line="Something isn’t known yet. They don’t count as fitting."
+                [rows]="cannotJudge()"
+                [listedIds]="listedIds()"
+                [isChecking]="isChecking()"
+                (checkAgain)="checkAgain()"
+              />
+            }
+
+            @if (doesNotFit().length > 0) {
+              <app-fit-section
+                data-section="does-not-fit"
+                [heading]="'Doesn’t fit, ' + doesNotFit().length"
+                [line]="doesNotFitLine()"
+                [rows]="doesNotFit()"
+                [listedIds]="listedIds()"
+              />
+            }
+          </div>
+        }
+
+        @if (gramRows(); as rows) {
+          <app-gram-unknowns [answer]="rows" />
+        }
+      </div>
+    }
+  </ng-template>
+</app-load-state>
