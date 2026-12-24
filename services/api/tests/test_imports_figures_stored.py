@@ -10,10 +10,12 @@ from filamentry.imports.contracts import (
     EstimateState,
     ImportTarget,
     ImportTargetKind,
+    NewPlate,
     PlateChange,
     PlateContent,
 )
 from filamentry.imports.figures.facts import ShapeAnswer
+from filamentry.imports.models import ImportRecord
 from filamentry.library import service as library
 from filamentry.library.contracts import NewRevision
 from tests.test_imports_figures_story import (
@@ -247,3 +249,24 @@ def test_chain_99_a_nozzle_set_here_until_the_whole_project_comes(story: Story) 
     story.do(service.change_plate, OWNER, plate_id, change)
     story.file("b.3mf", three_mf(saved=on(21), grams="14"))
     assert (story.in_use, story.state) == ("b.3mf", CURRENT)
+
+
+def test_typed_figures_stay_when_the_unit_of_the_stl_changes(story: Story) -> None:
+    """E23, through the record that D2 fills with the shape in the new unit."""
+    story.file("round.stl", stl("round"))
+    revision_id = story.do(library.parts_of, story.model_id)[0].best_revision.revision_id
+    contents = (PlateContent(revision_id, 1),)
+    assert story.model_id is not None
+    new = NewPlate(story.model_id, "Plate 1", contents, total_grams=Decimal(9), duration_s=60)
+    story.do(service.create_plate, OWNER, new)
+    assert story.state is CURRENT
+
+    with story.factory() as session, session.begin():
+        record = session.get_one(ImportRecord, story.files["round.stl"].id)
+        record.found = stl("round in inches").model_dump(mode="json")
+        session.flush()
+        service.unit_changed(session, OWNER, [revision_id])
+
+    assert story.state is CURRENT
+    found = story.do(service.shapes_of, [revision_id])[revision_id]
+    assert found.fingerprints == ("round in inches",)
