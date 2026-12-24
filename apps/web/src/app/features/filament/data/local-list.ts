@@ -67,7 +67,7 @@ export function localList(wanted: ListView, loaded: readonly LoadedList[]): Loca
     matching: base.list.counts_own_only ? items.length - samples : items.length,
     matching_samples: samples,
     // Only the server adds up grams.
-    free_total: isSearched ? null : base.list.free_total,
+    free_total: null,
     used_up: usedUp,
     used_up_count: usedUpCount,
   };

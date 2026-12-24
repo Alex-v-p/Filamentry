@@ -143,7 +143,7 @@ describe('the Filament page', () => {
     page().querySelector<HTMLInputElement>('tbody input')!.click();
     fixture.detectChanges();
 
-    expect(text()).toContain('Black A is reserved for your plan');
+    expect(text()).toContain('mark Black A as used up');
   });
 
   it('opens the only spool that Enter finds', async () => {

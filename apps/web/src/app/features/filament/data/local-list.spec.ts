@@ -63,6 +63,21 @@ describe('the list out of the loaded rows', () => {
     expect(localList({ ...EMPTY_VIEW, q: 'grey' }, [from])!.list.used_up_count).toBe(1);
   });
 
+  it('keeps no sum of free grams, which only the server works out', () => {
+    const from = loaded();
+
+    from.list.free_total = {
+      material: 'PETG',
+      colour_name: 'Black',
+      free_g: '110',
+      most_on_one_g: '90',
+      is_about: false,
+      not_counted: [],
+    };
+
+    expect(localList({ ...EMPTY_VIEW, sort: 'name' }, [from])!.list.free_total).toBeNull();
+  });
+
   it('has no answer for a filter that was never loaded', () => {
     expect(labels({ needs: true }, [loaded()])).toBeNull();
   });

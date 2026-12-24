@@ -1,4 +1,7 @@
 import { TestRequest } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+
+import { SpoolChanges } from '../forms/spool-changes';
 
 import { WeighPanelPage, cleanUpWeighing, setUpWeighing } from './weigh-panel-testing';
 import { preview, print, result } from './weigh-testing';
@@ -85,5 +88,25 @@ describe('WeighPanel', () => {
 
     expect(saved).toHaveLength(1);
     expect(page.finished).toBe(1);
+  });
+
+  it('reads the spool again after a change that arrived while its own save was on the way', async () => {
+    const spoolReads = () => page.http.match('/api/v1/spools/spool-b');
+
+    await page.answerFacts(null);
+    await page.weigh('356');
+    await page.press('Save weight');
+
+    const save = page.save();
+
+    TestBed.inject(SpoolChanges).changed();
+    await page.settle();
+
+    expect(spoolReads()).toHaveLength(0);
+
+    refuse(save, 'invalid_input');
+    await page.settle();
+
+    expect(spoolReads()).toHaveLength(1);
   });
 });

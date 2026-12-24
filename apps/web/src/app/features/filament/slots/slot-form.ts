@@ -2,7 +2,7 @@
 import { applyWhen, validate } from '@angular/forms/signals';
 import { Observable, of } from 'rxjs';
 
-import { LocalDay, LocalTime, createEditForm, existingTimeRule } from '../../../shared/ui/forms';
+import { LocalDay, LocalTime, createEditForm } from '../../../shared/ui/forms';
 import type { SlotAddress } from '../data/filament-types';
 import { SinceWhen, earlierInstant, earlierProblem } from './slot-since';
 import type { SlotChangeRequest, SlotChanged, SlotContent } from './slot-types';
@@ -107,9 +107,9 @@ export function createSlotForm(options: SlotFormOptions) {
         path,
         ({ value }) => value().when === 'earlier',
         (earlier) => {
-          // The designs have no words for an empty day, so saving only puts the focus there.
-          validate(earlier.day, ({ value }) => (value() === null ? { kind: 'no-day' } : null));
-          existingTimeRule(earlier.day, earlier.time);
+          validate(earlier.day, ({ value }) =>
+            value() === null ? { kind: 'no-day', message: 'Enter the day.' } : null,
+          );
         },
       );
       validate(path.time, ({ value, valueOf }) => {

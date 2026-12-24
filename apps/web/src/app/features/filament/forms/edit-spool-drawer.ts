@@ -159,9 +159,11 @@ export class EditSpoolDrawer {
 
   protected readonly label = computed(() => this.spool.data()?.label ?? 'The spool');
 
-  protected readonly heading = computed(() =>
-    this.spool.data() ? `Edit ${this.label()}` : 'Edit',
-  );
+  protected readonly heading = computed(() => {
+    const spool = this.spool.data();
+
+    return spool ? ['Edit', spool.label, spool.code].filter(Boolean).join(' ') : 'Edit';
+  });
 
   protected readonly form = createEditForm<DescriptionValues, SpoolView>({
     id: `edit-spool-${this.surface.data.spoolId}`,

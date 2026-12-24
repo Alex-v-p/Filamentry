@@ -149,7 +149,8 @@ export class WeighPanel implements OnInit {
 
   /**
    * Reads the spool again after any save, such as an empty weight whose answer came after its
-   * dialog was closed.
+   * dialog was closed. A change that arrives while the panel is locked waits until it isn't, so
+   * that nothing changes under its own save.
    */
   private followChanges(): void {
     let seen = this.changes.revision();
@@ -157,18 +158,15 @@ export class WeighPanel implements OnInit {
     effect(() => {
       const revision = this.changes.revision();
 
-      if (revision === seen) {
+      if (revision === seen || this.state.locked()) {
         return;
       }
 
       seen = revision;
 
       untracked(() => {
-        // Not under this panel's own save.
-        if (!this.state.locked()) {
-          this.state.spoolFacts()?.reload();
-          this.state.live()?.refresh();
-        }
+        this.state.spoolFacts()?.reload();
+        this.state.live()?.refresh();
       });
     });
   }

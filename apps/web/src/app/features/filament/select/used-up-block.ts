@@ -14,7 +14,10 @@ export function usedUpBlockText(selected: readonly SpoolRow[]): string | null {
   }
 
   const names = namesText(reserved.map((row) => row.spool.label));
-  const verb = reserved.length === 1 ? 'is' : 'are';
 
-  return `You can’t mark these as used up: ${names} ${verb} reserved for your plan.`;
+  if (reserved.length === 1) {
+    return `You can’t mark ${names} as used up: it’s reserved for your plan.`;
+  }
+
+  return `You can’t mark these as used up: ${names} are reserved for your plan.`;
 }

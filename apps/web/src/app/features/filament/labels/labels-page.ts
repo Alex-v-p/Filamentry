@@ -316,7 +316,7 @@ export class LabelsPage {
 
     void this.saves.run({
       doing: 'storing the date of these labels',
-      notDone: 'The date of these labels isn’t saved.',
+      notDone: 'The print date of these labels isn’t saved.',
       send: (idempotencyKey) => this.markPrinted(spoolIds, idempotencyKey),
       readStored: () => of(null),
       done: () => ({ text: 'Print window opened' }),
