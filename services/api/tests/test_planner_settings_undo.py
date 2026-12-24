@@ -8,7 +8,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.planner import service
 from tests.test_planner_settings_support import (
+    DATES,
     UNDO,
+    away,
     history,
     line,
     read,
@@ -72,6 +74,18 @@ def test_undo_never_puts_hours_into_the_sleep_hours(client: TestClient) -> None:
 
     assert response.json()["code"] == "cannot_be_undone"
     assert read(client)["weekday_hours"] == [line("18:00", "20:00")]
+
+
+def test_undo_never_puts_the_night_over_days_at_home(client: TestClient) -> None:
+    saved(client, sleep_hours=line("21:00", "05:00"))
+    second = saved(client, sleep_hours=line("23:00", "07:00"))
+    home = away(3, 4, kind="home", from_time="08:00", until_time="22:00")
+    assert client.post(DATES, json=home).status_code == 201
+
+    response = client.post(f"{UNDO}/{second['event_id']}")
+
+    assert response.json()["code"] == "cannot_be_undone"
+    assert read(client)["sleep_hours"] == line("23:00", "07:00")
 
 
 def test_undoing_the_first_hours_gives_not_set(client: TestClient) -> None:

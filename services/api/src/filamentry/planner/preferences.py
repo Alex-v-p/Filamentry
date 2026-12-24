@@ -376,7 +376,8 @@ def check_values(session: Session, values: PlannerValues, *, before: PlannerValu
     for line in week:
         _check_awake(sleep, line, sleep_changed)
 
-    if sleep_changed:
+    # An undo may bring back other sleep hours too, so it is checked as well.
+    if before is None or sleep_changed:
         for dates in current_dates(session):
             if dates.kind is DateKind.HOME:
                 _check_home_hours(sleep, dates, "sleep_over_dates", history_text.SLEEP_HOURS)
