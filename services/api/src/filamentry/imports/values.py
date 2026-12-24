@@ -9,6 +9,7 @@ from typing import Any
 from filamentry.core.quantities import format_decimal
 from filamentry.core.text import visible_text
 from filamentry.imports.contracts import ChannelRequirement
+from filamentry.imports.parsing.types import ParsedPlate
 
 # Slicers round each channel on its own, so a total may differ slightly from their sum.
 GRAM_TOLERANCE = Decimal("0.1")
@@ -62,6 +63,14 @@ def total_conflict(total: Decimal | None, channels: Sequence[ChannelRequirement]
     return (
         f"The plate total is {format_decimal(total)} g but the materials add up to "
         f"{format_decimal(channel_sum)} g."
+    )
+
+
+def has_figures(plate: ParsedPlate) -> bool:
+    return (
+        plate.total_grams is not None
+        or plate.duration_s is not None
+        or any(channel.grams is not None for channel in plate.channels)
     )
 
 

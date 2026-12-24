@@ -215,14 +215,30 @@ def test_preview_triangles_face_outwards_also_when_mirrored(turn: str, tmp_path:
     assert signed_volume == pytest.approx(60)
 
 
-def test_a_total_and_channels_that_disagree_inside_gcode_are_flagged(tmp_path: Path) -> None:
+def test_a_total_and_one_filament_that_disagree_inside_gcode_are_flagged(tmp_path: Path) -> None:
     source = tmp_path / "conflict.gcode"
-    source.write_text("; filament used [g] = 15.00, 5.00\n; total filament used [g] = 22.00\nG28\n")
+    source.write_text("; filament used [g] = 15.00\n; total filament used [g] = 22.00\nG28\n")
 
     plate = _parse(source).plates[0]
 
     assert plate.total_grams == Decimal("22")
-    assert len(plate.conflicts) == 1
+    [conflict] = plate.conflicts
+    assert [value.amount for value in conflict.values] == [Decimal(22), Decimal(15)]
+
+
+def test_the_total_of_a_gcode_with_several_filaments_is_read_past(tmp_path: Path) -> None:
+    """D3, criterion 50: it is nowhere shown or stored."""
+    source = tmp_path / "two-colours.gcode"
+    source.write_text("; filament used [g] = 9.80, 2.60\n; total filament used [g] = 14.90\nG28\n")
+
+    parsed = _parse(source)
+    plate = parsed.plates[0]
+
+    assert [channel.grams for channel in plate.channels] == [Decimal("9.8"), Decimal("2.6")]
+    assert plate.total_grams is None
+    assert not plate.conflicts
+    assert plate.colour_change_waste == "probably_missing"
+    assert "14.9" not in parsed.model_dump_json()
 
 
 @pytest.mark.parametrize("unreadable", ["nan", "0.00"])

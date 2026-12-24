@@ -7,7 +7,12 @@ from decimal import Decimal
 import numpy as np
 from numpy.typing import NDArray
 
-from filamentry.imports.parsing.fingerprint import shape_fingerprint, stretch_of
+from filamentry.imports.parsing.fingerprint import (
+    scale_of,
+    shape_fingerprint,
+    side_down,
+    stretch_of,
+)
 from filamentry.imports.parsing.scene import (
     Instance,
     Mesh,
@@ -15,7 +20,7 @@ from filamentry.imports.parsing.scene import (
     corner_blocks,
     damaged_mesh,
 )
-from filamentry.imports.parsing.types import ParsedGeometry
+from filamentry.imports.parsing.types import ParsedGeometry, ParsedVector
 
 _MILLIUNIT = Decimal("0.001")
 # Far beyond any printer; keeps sizes and their squares finite.
@@ -26,6 +31,11 @@ MAX_TRIANGLES_FOR_HOLES = 1_000_000
 # Corners in the same cell of a grid with this many cells along the longest side are one corner:
 # some programs round each triangle of an STL on its own. Three such numbers fit in 63 bits.
 _GRID_BITS = 20
+
+
+_VECTOR_STEP = Decimal("0.00001")
+# A scale that the fingerprint rounds to 100 %.
+_FULL_SIZE_TOLERANCE = 0.00005
 
 
 def _size(value: float) -> Decimal:
@@ -40,6 +50,10 @@ class GroupShape:
     lower: Points
     upper: Points
     fingerprint: str
+    # Without its scale; then how it is placed.
+    mesh_fingerprint: str
+    scale: ParsedVector
+    down: ParsedVector
 
     @property
     def size(self) -> tuple[Decimal, Decimal, Decimal]:
@@ -72,7 +86,7 @@ def measure_groups(instances: list[Instance], unit: str | None = None) -> dict[i
 
     groups: dict[int, GroupShape] = {}
     # Copies of one object are hashed once.
-    fingerprints: dict[object, str] = {}
+    fingerprints: dict[object, tuple[str, str]] = {}
 
     for number, group in members.items():
         lower, upper = _bounds(group)
@@ -83,13 +97,38 @@ def measure_groups(instances: list[Instance], unit: str | None = None) -> dict[i
         )
 
         if identity not in fingerprints:
-            parts = [(instance.mesh, instance.local) for instance in group]
-            fingerprints[identity] = shape_fingerprint(parts, placement, unit)
+            fingerprints[identity] = _fingerprints(group, unit)
 
-        triangles = sum(len(instance.mesh.triangles) for instance in group)
-        groups[number] = GroupShape(triangles, lower, upper, fingerprints[identity])
+        placed_shape, own_shape = fingerprints[identity]
+        groups[number] = GroupShape(
+            triangle_count=sum(len(instance.mesh.triangles) for instance in group),
+            lower=lower,
+            upper=upper,
+            fingerprint=placed_shape,
+            mesh_fingerprint=own_shape,
+            scale=_vector(scale_of(placement)),
+            down=_vector(side_down(placement)),
+        )
 
     return groups
+
+
+def _fingerprints(group: list[Instance], unit: str | None) -> tuple[str, str]:
+    """As placed, and without the scale. Most objects lie at 100 %, and then they are equal."""
+    parts = [(instance.mesh, instance.local) for instance in group]
+    placement = group[0].placement
+    placed_shape = shape_fingerprint(parts, placement, unit)
+
+    if np.allclose(scale_of(placement), 1, rtol=0, atol=_FULL_SIZE_TOLERANCE):
+        return placed_shape, placed_shape
+
+    return placed_shape, shape_fingerprint(parts, placement, unit, with_scale=False)
+
+
+def _vector(values: tuple[float, float, float]) -> ParsedVector:
+    x, y, z = (Decimal(value).quantize(_VECTOR_STEP) + 0 for value in values)
+
+    return x, y, z
 
 
 def is_closed(instances: list[Instance]) -> bool | None:

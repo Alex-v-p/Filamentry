@@ -1,7 +1,9 @@
 """The result of reading one file. Everything not found in the file is None, never a default."""
 
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -14,6 +16,15 @@ class ImportKind(StrEnum):
     PLAIN_MESH = "plain_mesh"  # STL, or 3MF without slicer data
     GCODE = "gcode"  # comment lines only; commands are never interpreted
     UNKNOWN = "unknown"
+
+
+class FileContainer(StrEnum):
+    """What the file is, by its content. Only a project can be the project of a plate."""
+
+    STL = "stl"
+    PROJECT_3MF = "project_3mf"
+    SLICED_3MF = "sliced_3mf"
+    GCODE = "gcode"
 
 
 class ParseLimits(BaseModel):
@@ -35,6 +46,8 @@ class ParseLimits(BaseModel):
     max_xml_depth: int = 64
     max_compression_ratio: int = 200
     max_placed_components: int = 5_000
+    # How far a plate file inside a 3MF is searched for its first command.
+    max_comment_bytes: int = 64 * 1024 * 1024
     timeout_s: int = 180
     memory_bytes: int = 2 * 1024 * 1024 * 1024
 
@@ -48,6 +61,44 @@ class ParseProblem(BaseModel):
     message: str
 
 
+class ParsedMoment(BaseModel):
+    """A date in the file. ``at`` None: only a day; without a time zone it is a local time."""
+
+    model_config = ConfigDict(frozen=True)
+
+    day: date
+    at: datetime | None = None
+
+
+class ConflictKind(StrEnum):
+    PLATE_TOTAL = "plate_total"  # grams
+    DURATION = "duration"  # seconds
+
+
+class ConflictOrigin(StrEnum):
+    """Which of the two places in the file says it."""
+
+    SLICE_RESULTS = "slice_results"
+    GCODE = "gcode"
+    FILAMENT_SUM = "filament_sum"
+
+
+class ConflictingValue(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    amount: Decimal
+    origin: ConflictOrigin
+
+
+class ParsedConflict(BaseModel):
+    """Two values for one thing. Both are kept as they are, and the owner decides."""
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: ConflictKind
+    values: tuple[ConflictingValue, ...]
+
+
 class ParsedChannel(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -58,11 +109,48 @@ class ParsedChannel(BaseModel):
     metres: Decimal | None = None
 
 
+type ParsedVector = tuple[Decimal, Decimal, Decimal]
+
+
+class ParsedPlacement(BaseModel):
+    """How some copies of an object lie on the plate."""
+
+    model_config = ConfigDict(frozen=True)
+
+    copies: int
+    scale: ParsedVector
+    # Which side of the object is down, as a direction in its own axes.
+    down: ParsedVector
+
+
 class ParsedPlateObject(BaseModel):
+    """Objects of one name and shape. One key has several entries when their settings differ."""
+
     model_config = ConfigDict(frozen=True)
 
     key: str  # a ParsedObject.key
     copies: int
+    # Empty: the file doesn't say how they lie, or their shape wasn't read.
+    placements: tuple[ParsedPlacement, ...] = ()
+    # "none", or a hash of the painted triangles or of the layer heights.
+    painted_supports: str | None = None
+    painted_colours: str | None = None
+    height_profile: str | None = None
+    # The compared settings that are different from those of the plate.
+    settings: dict[str, str] | None = None
+
+
+class ParsedFilament(BaseModel):
+    """A filament slot of the project, for a plate."""
+
+    model_config = ConfigDict(frozen=True)
+
+    channel: int
+    material: str | None = None
+    colour_hex: str | None = None
+    settings: dict[str, str] = {}
+    # False: the file doesn't say whether this plate uses it.
+    is_used: bool = True
 
 
 class ParsedObject(BaseModel):
@@ -80,7 +168,10 @@ class ParsedObject(BaseModel):
     # fingerprint as well.
     key: str
     name: str | None = None
-    fingerprint: str | None = None
+    fingerprint: str | None = None  # as placed, so with its scale
+    # The shape without the scale it has on the plate, and that scale.
+    mesh_fingerprint: str | None = None
+    scale: ParsedVector | None = None
     size_x: Decimal | None = None
     size_y: Decimal | None = None
     size_z: Decimal | None = None
@@ -104,7 +195,17 @@ class ParsedPlate(BaseModel):
     # True only for a payload with real commands. A comment-only test file is not printable.
     has_printable_payload: bool = False
     payload_sha256: str | None = None
-    conflicts: tuple[str, ...] = ()
+    conflicts: tuple[ParsedConflict, ...] = ()
+    # "probably_missing": a .gcode with several filaments leaves out what a colour change takes.
+    colour_change_waste: Literal["probably_missing"] | None = None
+    # The compared print settings, by the keys of ``figures/rows.py``. A key that isn't there: the
+    # file doesn't name it.
+    settings: dict[str, str] = {}
+    filaments: tuple[ParsedFilament, ...] = ()
+    # What the slice names with another value than the project, or that the project doesn't name.
+    sliced_settings: dict[str, str] = {}
+    sliced_filaments: tuple[ParsedFilament, ...] = ()
+    sliced_at: ParsedMoment | None = None
 
 
 class ParsedGeometry(BaseModel):
@@ -126,6 +227,8 @@ class ParsedFile(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     kind: ImportKind
+    container: FileContainer | None = None
+    saved_at: ParsedMoment | None = None
     geometry: ParsedGeometry | None = None
     plates: tuple[ParsedPlate, ...] = ()
     objects: tuple[ParsedObject, ...] = ()

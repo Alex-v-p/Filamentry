@@ -53,7 +53,7 @@ def test_zero_grams_of_a_used_filament_leaves_it_and_the_total_unknown(
 
     assert _grams(plate) == [Decimal(12), None]
     assert plate.total_grams is None
-    assert any("filament 2" in conflict for conflict in plate.conflicts)
+    assert [one.channel for one in plate.channels if one.grams is None] == [2]
 
 
 def test_a_listed_but_unused_filament_is_a_real_zero(tmp_path: Path) -> None:
@@ -93,7 +93,7 @@ def test_gcode_zero_grams_overrules_a_stated_total(comments: str, tmp_path: Path
 
     assert _grams(plate) == [Decimal(12), None]
     assert plate.total_grams is None
-    assert any("filament 2" in conflict for conflict in plate.conflicts)
+    assert [one.channel for one in plate.channels if one.grams is None] == [2]
 
 
 def test_a_fed_gcode_slot_without_grams_is_unknown(tmp_path: Path) -> None:
@@ -107,7 +107,7 @@ def test_a_fed_gcode_slot_without_grams_is_unknown(tmp_path: Path) -> None:
 
     assert _grams(plate) == [Decimal(12), None]
     assert plate.total_grams is None
-    assert any("filament 2" in conflict for conflict in plate.conflicts)
+    assert [one.channel for one in plate.channels if one.grams is None] == [2]
 
 
 def test_a_slot_without_length_grams_or_use_mark_is_unused(tmp_path: Path) -> None:

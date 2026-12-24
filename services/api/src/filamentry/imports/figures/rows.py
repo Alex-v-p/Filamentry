@@ -62,6 +62,8 @@ SHAPE_ROWS = frozenset(
 # What belongs to the filament, so it isn't compared when another material is chosen (I278).
 FILAMENT_ROWS = frozenset({Row.SPEEDS, Row.FLOW, Row.VOLUME_SPEED})
 
+HEIGHT_RANGES = "height_ranges"
+
 ON = "on"
 OFF = "off"
 
@@ -88,7 +90,7 @@ def _switched(row: Row, switch: str, unused: set[str], *names: str) -> list[Sett
 SETTING_KEYS: tuple[SettingKey, ...] = (
     *_keys(Row.PRINTER, "printer"),
     *_keys(Row.NOZZLE, "nozzle"),
-    *_keys(Row.LAYER_HEIGHT, "layer_height", "first_layer_height", "height_ranges"),
+    *_keys(Row.LAYER_HEIGHT, "layer_height", "first_layer_height", HEIGHT_RANGES),
     *_keys(Row.WALLS, "walls"),
     *_keys(Row.TOP_BOTTOM_LAYERS, "top_layers", "bottom_layers"),
     *_keys(Row.INFILL, "infill"),

@@ -13,6 +13,7 @@ from filamentry.imports.figures.findings import Difference, Findings, ShapeReadi
 from filamentry.imports.figures.rows import (
     FILAMENT_KEYS,
     FILAMENT_ROWS,
+    HEIGHT_RANGES,
     SETTING_KEYS,
     SHAPE_ROWS,
     Row,
@@ -54,6 +55,8 @@ class _Rows:
     """Collects what each row says; a row that differs isn't missing as well."""
 
     findings: Findings = field(default_factory=Findings)
+    # Rows of which at least one value is known on both sides.
+    compared: set[Row] = field(default_factory=set)
 
     def value(
         self, row: Row, now: str | None, made_for: str | None, key: str | None = None
@@ -64,8 +67,11 @@ class _Rows:
             self.findings.missing_here.add(row)
         elif made_for is None:
             self.findings.missing_there.add(row)
-        elif now != made_for:
-            self.findings.differences.append(Difference(row, now, made_for, key))
+        else:
+            self.compared.add(row)
+
+            if now != made_for:
+                self.findings.differences.append(Difference(row, now, made_for, key))
 
 
 def compare(
@@ -90,7 +96,9 @@ def compare(
     rows = _Rows()
     shape = compare_objects(rows.findings, now, made_for)
     _compare_filaments(rows, now.filaments, made_for.filaments)
-    _compare_settings(rows, now, made_for)
+    _compare_settings(rows, now, made_for, holds_shape=holds_shape)
+    # A row of several values is only named as missing when neither side says any of them.
+    rows.findings.missing_in_both -= rows.compared
 
     return _result(rows.findings, now, made_for, shape, holds_shape, other_material)
 
@@ -99,10 +107,12 @@ def _named_by_neither(plate: PlateFacts) -> tuple[Row, ...]:
     rows = _Rows()
     _compare_settings(rows, plate, plate)
 
-    return tuple(sorted(rows.findings.missing_in_both))
+    return tuple(sorted(rows.findings.missing_in_both - rows.compared))
 
 
-def _compare_settings(rows: _Rows, now: PlateFacts, made_for: PlateFacts) -> None:
+def _compare_settings(
+    rows: _Rows, now: PlateFacts, made_for: PlateFacts, *, holds_shape: bool = True
+) -> None:
     several = max(_used(now.filaments), _used(made_for.filaments)) >= 2
 
     for entry in SETTING_KEYS:
@@ -110,6 +120,10 @@ def _compare_settings(rows: _Rows, now: PlateFacts, made_for: PlateFacts) -> Non
             continue
 
         if is_unused(entry, now.settings) or is_unused(entry, made_for.settings):
+            continue
+
+        # Height ranges are drawn on an object, so a file without a shape can't name them.
+        if entry.key == HEIGHT_RANGES and not holds_shape and entry.key not in made_for.settings:
             continue
 
         rows.value(

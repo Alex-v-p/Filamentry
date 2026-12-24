@@ -16,6 +16,7 @@ from filamentry.imports.parsing.types import ParsedFile, ParsedPlate
 from filamentry.imports.values import (
     channel_from_json,
     channel_to_json,
+    has_figures,
     normalised_name,
     plate_key,
     total_conflict,
@@ -334,14 +335,6 @@ def _materials(channels: list[dict[str, str]]) -> set[str]:
     return {
         material for data in channels if (material := channel_from_json(data).material) is not None
     }
-
-
-def has_figures(plate: ParsedPlate) -> bool:
-    return (
-        plate.total_grams is not None
-        or plate.duration_s is not None
-        or any(channel.grams is not None for channel in plate.channels)
-    )
 
 
 def is_only_listed(plate: ParsedPlate) -> bool:

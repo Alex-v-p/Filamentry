@@ -8,9 +8,23 @@ from filamentry.imports.parsing.config3mf import (
     ProjectSettings,
     SliceEntry,
 )
-from filamentry.imports.parsing.gcode import GcodeSummary
+from filamentry.imports.parsing.gcode import GcodeSummary, used_filaments
 from filamentry.imports.parsing.objects import Objects
-from filamentry.imports.parsing.types import ParsedChannel, ParsedPlate
+from filamentry.imports.parsing.plate_settings import (
+    HEIGHT_RANGES_KEY,
+    filament_settings,
+    named_settings,
+    project_defaults,
+)
+from filamentry.imports.parsing.types import (
+    ConflictingValue,
+    ConflictKind,
+    ConflictOrigin,
+    ParsedChannel,
+    ParsedConflict,
+    ParsedFilament,
+    ParsedPlate,
+)
 
 _GRAMS_TOLERANCE = Decimal("0.1")
 _GRAMS_TOLERANCE_SHARE = Decimal("0.005")
@@ -25,12 +39,26 @@ class PlateSources:
     layout: LayoutPlate | None = None
     entry: SliceEntry | None = None
     gcode: GcodeSummary | None = None
-    # Object keys on the plate, one per copy.
-    object_keys: list[str] = field(default_factory=list)
+    # The numbers of the items on the plate, one per copy.
+    items: list[int] = field(default_factory=list)
+    # The filament slots of those items, as far as the project says it.
+    used_slots: set[int] = field(default_factory=set)
+    # As text to compare; None when the file can't say it.
+    height_ranges: str | None = None
 
 
-def _grams_differ(one: Decimal, other: Decimal) -> bool:
-    return abs(one - other) > max(_GRAMS_TOLERANCE, one * _GRAMS_TOLERANCE_SHARE)
+def grams_differ(one: Decimal, other: Decimal) -> bool:
+    """The one tolerance for two totals: 0.1 g or 0.5 %, whichever is larger."""
+    return abs(one - other) > max(_GRAMS_TOLERANCE, max(one, other) * _GRAMS_TOLERANCE_SHARE)
+
+
+def _conflict(kind: ConflictKind, *values: tuple[Decimal | int, ConflictOrigin]) -> ParsedConflict:
+    return ParsedConflict(
+        kind=kind,
+        values=tuple(
+            ConflictingValue(amount=Decimal(amount), origin=origin) for amount, origin in values
+        ),
+    )
 
 
 def _channel_sum(channels: list[ParsedChannel]) -> Decimal | None:
@@ -76,45 +104,16 @@ def build_plate(sources: PlateSources, settings: ProjectSettings, objects: Objec
     """A plate's total and its channels describe the same material: compared, never added."""
     entry = sources.entry
     gcode = sources.gcode or GcodeSummary()
-    conflicts: list[str] = []
 
     channels = list(entry.channels if entry and entry.channels else gcode.channels)
     channels = [_with_settings(channel, settings) for channel in channels]
     channels = _without_impossible_zeros(channels)
-    total = entry.total_grams if entry else None
-    duration = entry.duration_s if entry else None
-    summed = _channel_sum(channels)
+    figures = _figures(entry, gcode, channels)
 
-    if total is None:
-        total = gcode.total_grams
-    elif gcode.total_grams is not None and _grams_differ(total, gcode.total_grams):
-        conflicts.append(
-            f"The slice results say {total} g but the G-code says {gcode.total_grams} g."
-        )
-
-    if total is not None and summed is not None and _grams_differ(total, summed):
-        conflicts.append(f"The plate total is {total} g but its filaments add up to {summed} g.")
-
-    if duration is None:
-        duration = gcode.duration_s
-    elif gcode.duration_s is not None and abs(duration - gcode.duration_s) > _SECONDS_TOLERANCE:
-        conflicts.append(
-            f"The slice results say {duration} s but the G-code says {gcode.duration_s} s."
-        )
-
-    if total is None:
-        total = summed
-
-    # A stated total without one of its filaments is not the plate's total.
-    unknown = [str(channel.channel) for channel in channels if channel.grams is None]
-
-    if unknown:
-        total = None
-        conflicts.append(
-            f"No grams for filament {', '.join(unknown)}, so the plate total is unknown."
-        )
-
-    plate_objects, names = objects.on_plate(sources.object_keys)
+    plate_settings = _plate_settings(sources.layout, settings, sources.height_ranges)
+    plate_objects, names = objects.on_plate(sources.items, plate_settings)
+    filaments = _filaments(sources, settings, channels, bool(plate_objects))
+    from_gcode_only = entry is None and sources.gcode is not None
 
     return ParsedPlate(
         slicer_plate_id=sources.plate_id,
@@ -123,9 +122,151 @@ def build_plate(sources: PlateSources, settings: ProjectSettings, objects: Objec
         objects=plate_objects,
         has_slice=entry is not None or sources.gcode is not None,
         channels=tuple(channels),
-        total_grams=total,
-        duration_s=duration,
+        total_grams=figures.total_grams,
+        duration_s=figures.duration_s,
         has_printable_payload=gcode.has_commands,
         payload_sha256=gcode.sha256,
-        conflicts=tuple(conflicts),
+        conflicts=tuple(figures.conflicts),
+        colour_change_waste=(
+            "probably_missing" if from_gcode_only and used_filaments(channels) >= 2 else None
+        ),
+        settings=plate_settings,
+        filaments=filaments,
+        sliced_settings={
+            key: value for key, value in gcode.settings.items() if plate_settings.get(key) != value
+        },
+        sliced_filaments=_sliced_filaments(channels, gcode, filaments),
+        sliced_at=gcode.sliced_at,
     )
+
+
+@dataclass
+class _Figures:
+    total_grams: Decimal | None
+    duration_s: int | None
+    conflicts: list[ParsedConflict]
+
+
+def _figures(
+    entry: SliceEntry | None, gcode: GcodeSummary, channels: list[ParsedChannel]
+) -> _Figures:
+    conflicts: list[ParsedConflict] = []
+    total = entry.total_grams if entry else None
+    duration = entry.duration_s if entry else None
+    summed = _channel_sum(channels)
+    # With several filaments the notes leave out what the colour changes take, so their total isn't
+    # another view of the same grams.
+    of_gcode = gcode.total_grams if used_filaments(channels) < 2 else None
+
+    if total is None:
+        total = of_gcode
+    elif of_gcode is not None and grams_differ(total, of_gcode):
+        conflicts.append(
+            _conflict(
+                ConflictKind.PLATE_TOTAL,
+                (total, ConflictOrigin.SLICE_RESULTS),
+                (of_gcode, ConflictOrigin.GCODE),
+            )
+        )
+
+    if total is not None and summed is not None and grams_differ(total, summed):
+        conflicts.append(
+            _conflict(
+                ConflictKind.PLATE_TOTAL,
+                (total, ConflictOrigin.SLICE_RESULTS if entry else ConflictOrigin.GCODE),
+                (summed, ConflictOrigin.FILAMENT_SUM),
+            )
+        )
+
+    if duration is None:
+        duration = gcode.duration_s
+    elif gcode.duration_s is not None and abs(duration - gcode.duration_s) > _SECONDS_TOLERANCE:
+        conflicts.append(
+            _conflict(
+                ConflictKind.DURATION,
+                (duration, ConflictOrigin.SLICE_RESULTS),
+                (gcode.duration_s, ConflictOrigin.GCODE),
+            )
+        )
+
+    # Only a .gcode.3mf holds a sum that is complete; the notes of a .gcode aren't added up.
+    if total is None and (entry is not None or used_filaments(channels) < 2):
+        total = summed
+
+    # A stated total without one of its filaments is not the plate's total.
+    if any(channel.grams is None for channel in channels):
+        total = None
+
+    return _Figures(total, duration, conflicts)
+
+
+# --- Print settings -------------------------------------------------------------------------------
+
+
+def _plate_settings(
+    layout: LayoutPlate | None, project: ProjectSettings, height_ranges: str | None
+) -> dict[str, str]:
+    settings = project_defaults(project.raw)
+
+    if layout is not None:
+        settings |= named_settings(layout.settings)
+
+    # A project that names print settings, and no height ranges, has none.
+    if height_ranges is not None and settings:
+        settings[HEIGHT_RANGES_KEY] = height_ranges
+
+    return settings
+
+
+def _filaments(
+    sources: PlateSources,
+    project: ProjectSettings,
+    channels: list[ParsedChannel],
+    has_objects: bool,
+) -> tuple[ParsedFilament, ...]:
+    """The slots of the project, and which of them this plate surely uses."""
+    slots = max(len(project.materials), len(project.colours))
+    own_settings = filament_settings(project.raw, slots)
+    sliced = {channel.channel for channel in channels if channel.grams != 0}
+    used = sliced or (sources.used_slots if has_objects else set())
+
+    return tuple(
+        ParsedFilament(
+            channel=number,
+            material=_slot_value(project.materials, number - 1),
+            colour_hex=_slot_value(project.colours, number - 1),
+            settings=own_settings[number - 1],
+            is_used=number in used,
+        )
+        for number in range(1, slots + 1)
+        # The slice names all it used, so the other slots say nothing about this plate.
+        if not sliced or number in sliced
+    )
+
+
+def _sliced_filaments(
+    channels: list[ParsedChannel],
+    gcode: GcodeSummary,
+    of_project: tuple[ParsedFilament, ...],
+) -> tuple[ParsedFilament, ...]:
+    """What the figures were made with: the slice, and the project for what it doesn't name."""
+    known = {one.channel: one for one in of_project}
+    filaments = []
+
+    for channel in channels:
+        if channel.grams == 0:
+            continue
+
+        slot = channel.channel - 1
+        of_slice = gcode.filament_settings[slot] if slot < len(gcode.filament_settings) else {}
+        before = known.get(channel.channel)
+        filaments.append(
+            ParsedFilament(
+                channel=channel.channel,
+                material=channel.material,
+                colour_hex=channel.colour_hex,
+                settings={**(before.settings if before else {}), **of_slice},
+            )
+        )
+
+    return tuple(filaments)

@@ -3,10 +3,13 @@
 import re
 from dataclasses import dataclass, field
 
+import numpy as np
+
 from filamentry.imports.parsing.archive import Archive
 from filamentry.imports.parsing.assembly import Assembly, assemble
 from filamentry.imports.parsing.config3mf import (
     MAX_PLATES,
+    PART_KIND,
     ModelSettings,
     ProjectSettings,
     SliceInfo,
@@ -14,13 +17,30 @@ from filamentry.imports.parsing.config3mf import (
     read_project_settings,
     read_slice_info,
 )
+from filamentry.imports.parsing.container import container_of_3mf, is_plate_file
+from filamentry.imports.parsing.fingerprint import paint_fingerprint, shape_fingerprint
 from filamentry.imports.parsing.gcode import GcodeSummary, read_gcode
 from filamentry.imports.parsing.geometry import GroupShape, describe_geometry, measure_groups
-from filamentry.imports.parsing.model3mf import Model, read_model, resolve_part
+from filamentry.imports.parsing.model3mf import (
+    COLOURS,
+    SUPPORTS,
+    Model,
+    ModelObject,
+    read_model,
+    resolve_part,
+)
+from filamentry.imports.parsing.moments import save_date
 from filamentry.imports.parsing.objects import Item, Objects, group_objects
+from filamentry.imports.parsing.orca_names import EXTRUDER
+from filamentry.imports.parsing.plate_settings import (
+    NONE,
+    named_settings,
+    read_height_profiles,
+    read_height_ranges,
+)
 from filamentry.imports.parsing.plates import PlateSources, build_plate
 from filamentry.imports.parsing.safe_xml import XmlBudget, stream_xml
-from filamentry.imports.parsing.scene import Instance, TooComplex
+from filamentry.imports.parsing.scene import Instance, TooComplex, place
 from filamentry.imports.parsing.thumbnail import MAX_SOURCE_BYTES
 from filamentry.imports.parsing.types import (
     ImportKind,
@@ -33,6 +53,8 @@ from filamentry.imports.parsing.types import (
 _DEFAULT_ROOT = "3D/3dmodel.model"
 _RELATIONSHIPS = "_rels/.rels"
 _PLATE_GCODE = re.compile(r"Metadata/plate_(\d{1,4})\.gcode")
+# A part that can't be unpacked. Its commands, if any, stay unknown.
+_DAMAGED = frozenset({"damaged_file"})
 _METADATA_NAMES = {
     "Title": "title",
     "Designer": "designer",
@@ -113,14 +135,38 @@ def _gcode_members(archive: Archive, layout: ModelSettings) -> dict[str, str]:
     return members
 
 
-def _read_gcode_members(archive: Archive, members: dict[str, str]) -> dict[str, GcodeSummary]:
-    summaries = {}
+def _read_gcode_members(
+    archive: Archive, members: dict[str, str], limits: ParseLimits
+) -> dict[str, GcodeSummary]:
+    return {plate_id: _read_plate_file(archive, name, limits) for plate_id, name in members.items()}
 
-    for plate_id, name in members.items():
+
+def _read_plate_file(archive: Archive, name: str, limits: ParseLimits) -> GcodeSummary:
+    """A plate file that can't be unpacked says nothing, but may well hold commands."""
+    try:
         with archive.open(name) as source:
-            summaries[plate_id] = read_gcode(source)
+            return read_gcode(source, limits.max_comment_bytes)
+    except ParseRefused as refused:
+        # The limits that protect the reader hold for the whole file.
+        if refused.code not in _DAMAGED:
+            raise
 
-    return summaries
+        return GcodeSummary(is_cut_off=True)
+
+
+def _has_sliced_plate(
+    archive: Archive, read: dict[str, GcodeSummary], members: dict[str, str], limits: ParseLimits
+) -> bool:
+    if any(summary.is_sliced for summary in read.values()):
+        return True
+
+    others = [name for name in archive.names() if is_plate_file(name)]
+
+    return any(
+        _read_plate_file(archive, name, limits).is_sliced
+        for name in others
+        if name not in members.values()
+    )
 
 
 def _plate_sources(
@@ -144,18 +190,109 @@ def _plate_sources(
     return sources
 
 
-def _items(assembly: Assembly, groups: dict[int, GroupShape]) -> list[Item]:
-    return [
-        Item(key[1], name, shape, target=f"{key[0]}#{key[1]}")
-        for number, (key, name) in enumerate(
-            zip(assembly.item_keys, assembly.item_names, strict=True)
+@dataclass
+class _OwnSettings:
+    """What the package sets on its objects, by object id."""
+
+    layout: ModelSettings
+    # By the place of the object in the file, from 1.
+    profiles: dict[int, str]
+    ranges: dict[int, str]
+    numbers: dict[str, int] = field(default_factory=dict)
+
+    def profile(self, object_id: str) -> str:
+        return self.profiles.get(self.numbers.get(object_id, 0), NONE)
+
+
+def _items(assembly: Assembly, groups: dict[int, GroupShape], own: _OwnSettings) -> list[Item]:
+    items = []
+
+    for number, (key, name) in enumerate(zip(assembly.item_keys, assembly.item_names, strict=True)):
+        shape = groups.get(number)
+
+        if shape is None:
+            continue
+
+        members = assembly.item_members[number]
+        items.append(
+            Item(
+                key[1],
+                name,
+                shape,
+                target=f"{key[0]}#{key[1]}",
+                painted_supports=_painted(members, SUPPORTS),
+                painted_colours=_painted(members, COLOURS),
+                height_profile=own.profile(key[1]),
+                settings=own.layout.object_settings.get(key[1], {}),
+                extras=_extras(assembly, number, key[1], own.layout),
+            )
         )
-        if (shape := groups.get(number)) is not None
+
+    return items
+
+
+def _painted(members: list[ModelObject], kind: str) -> str:
+    painted = [
+        (
+            member.mesh,
+            np.frombuffer(paint.triangles, dtype=np.int32),
+            np.frombuffer(paint.strokes, dtype=np.uint64),
+        )
+        for member in members
+        if member.mesh is not None and (paint := member.painted.get(kind)) is not None
     ]
 
+    return paint_fingerprint(painted) or NONE
 
-def _assign_objects(sources: dict[str, PlateSources], items: list[Item]) -> Objects:
-    """Puts object keys on the plates, from the layout or else from the slice results."""
+
+def _extras(
+    assembly: Assembly, number: int, object_id: str, layout: ModelSettings
+) -> dict[str, str]:
+    """Extra shapes that change settings, and settings of one part of the object."""
+    shapes = assembly.item_extras[number]
+    parts = {
+        part_id: settings
+        for (owner_id, part_id), settings in layout.part_settings.items()
+        if owner_id == object_id
+    }
+    found: list[str] = []
+
+    for part_id in {**parts, **shapes}:
+        settings = parts.get(part_id, {})
+        described = [f"{key}={value}" for key, value in sorted(named_settings(settings).items())]
+
+        if part_id in shapes:
+            mesh, local = shapes[part_id]
+            shape = shape_fingerprint([(mesh, local)], np.eye(4), None)
+            lower = place(mesh.vertices, local).min(axis=0).round(2) + 0.0
+            described = [settings.get(PART_KIND, ""), shape, str(lower.tolist()), *described]
+
+        if described:
+            found.append(" ".join(described))
+
+    return {f"part {place}": text for place, text in enumerate(sorted(found), start=1)}
+
+
+def _used_slots(layout: ModelSettings, object_ids: set[str]) -> set[int]:
+    """An object without a slot of its own is printed with the first one."""
+    slots = set()
+
+    for object_id in object_ids:
+        of_parts = [
+            settings[EXTRUDER]
+            for (owner_id, _), settings in layout.part_settings.items()
+            if owner_id == object_id and settings.get(EXTRUDER, "0") != "0"
+        ]
+        of_object = layout.object_settings.get(object_id, {}).get(EXTRUDER, "1")
+        slots |= {int(slot) for slot in (*of_parts, of_object) if slot.isdecimal()}
+
+    return {slot for slot in slots if slot} or {1}
+
+
+def _assign_objects(
+    sources: dict[str, PlateSources], items: list[Item], own: _OwnSettings, has_settings: bool
+) -> Objects:
+    """Puts the items on the plates, from the layout or else from the slice results."""
     named_only: list[Item] = []
     from_layout = {
         plate_id: source.layout.instances
@@ -176,10 +313,18 @@ def _assign_objects(sources: dict[str, PlateSources], items: list[Item]) -> Obje
     for plate_id, source in sources.items():
         if named_only:
             names = source.entry.object_names if source.entry else []
-            source.object_keys = [name for name in names if name]
+            numbers = [objects.number_of(name, 0) for name in names if name]
+            source.items = [number for number in numbers if number is not None]
         else:
-            keys = (objects.key_of(*instance) for instance in from_layout.get(plate_id, []))
-            source.object_keys = [key for key in keys if key]
+            instances = from_layout.get(plate_id, [])
+            numbers = [objects.number_of(*instance) for instance in instances]
+            source.items = [number for number in numbers if number is not None]
+            object_ids = {object_id for object_id, _ in instances}
+            source.used_slots = _used_slots(own.layout, object_ids)
+
+            if has_settings:
+                ranges = {own.ranges.get(own.numbers.get(one, 0), "") for one in object_ids}
+                source.height_ranges = " | ".join(sorted(ranges - {""})) or NONE
 
     return objects
 
@@ -234,6 +379,13 @@ def _kind(has_mesh: bool, has_slicer_data: bool, has_slices: bool) -> ImportKind
     return ImportKind.SLICED_EXPORT if has_slices else ImportKind.UNKNOWN
 
 
+def _object_numbers(assembly: Assembly) -> dict[str, int]:
+    """The slicer numbers the objects of its layer heights by their place in the file, from 1."""
+    object_ids = dict.fromkeys(object_id for _, object_id in assembly.item_keys)
+
+    return {object_id: number for number, object_id in enumerate(object_ids, start=1)}
+
+
 def _read_shapes(
     archive: Archive, root: str, layout: ModelSettings, budget: XmlBudget, limits: ParseLimits
 ) -> tuple[Model, Assembly, dict[int, GroupShape]]:
@@ -243,7 +395,8 @@ def _read_shapes(
     return model, assembly, measure_groups(assembly.instances, model.unit)
 
 
-def read_3mf(archive: Archive, limits: ParseLimits) -> ThreeMf:
+def read_3mf(archive: Archive, limits: ParseLimits, file_name: str = "") -> ThreeMf:
+    """``file_name`` only decides what the file is when it holds no sliced plate."""
     budget = XmlBudget(limits)
     root, declared_thumbnail, unusable_thumbnail = _relationships(archive, budget)
     layout = read_model_settings(archive, budget)
@@ -269,13 +422,21 @@ def read_3mf(archive: Archive, limits: ParseLimits) -> ThreeMf:
             problems.append(TOO_COMPLEX)
 
     instances = assembly.instances
-    sources = _plate_sources(layout, info, _read_gcode_members(archive, members))
-    items = _items(assembly, groups)
+    gcodes = _read_gcode_members(archive, members, limits)
+    has_sliced_plate = _has_sliced_plate(archive, gcodes, members, limits)
+    sources = _plate_sources(layout, info, gcodes)
+    own = _OwnSettings(
+        layout,
+        read_height_profiles(archive),
+        read_height_ranges(archive, budget),
+        _object_numbers(assembly),
+    )
+    items = _items(assembly, groups, own)
 
     if too_complex:
         items = [Item(object_id, name) for object_id, name in layout.names.objects.items()]
 
-    objects = _assign_objects(sources, items)
+    objects = _assign_objects(sources, items, own, found_settings is not None)
     plates = tuple(build_plate(source, settings, objects) for source in sources.values())
     geometry = describe_geometry(instances, groups, model.unit if model else None)
 
@@ -302,6 +463,8 @@ def read_3mf(archive: Archive, limits: ParseLimits) -> ThreeMf:
             found_settings is not None or bool(layout.plates) or has_slices,
             has_slices,
         ),
+        container=container_of_3mf(file_name, has_sliced_plate=has_sliced_plate),
+        saved_at=save_date(model.metadata) if model else None,
         geometry=geometry,
         plates=plates,
         objects=objects.objects,

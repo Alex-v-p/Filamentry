@@ -4,13 +4,16 @@ Slicers put meshes in separate parts (``3D/Objects/*.model``) that the root part
 ``p:path``, and two parts may use the same object id, so objects are keyed by (part, id).
 """
 
+import hashlib
 import posixpath
 from array import array
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import numpy as np
 
 from filamentry.imports.parsing.archive import Archive
+from filamentry.imports.parsing.orca_names import PAINTED_COLOURS, PAINTED_SUPPORTS
 from filamentry.imports.parsing.safe_xml import XmlBudget, local_name, stream_xml
 from filamentry.imports.parsing.scene import Matrix, Mesh, TooComplex, build_mesh, damaged_mesh
 from filamentry.imports.parsing.types import ParseRefused
@@ -35,10 +38,20 @@ class Reference:
 
 
 @dataclass(eq=False)
+class Paint:
+    """Which triangles are painted, and with what: a hash of the slicer's own text."""
+
+    triangles: array[int] = field(default_factory=lambda: array("i"))
+    strokes: array[int] = field(default_factory=lambda: array("Q"))
+
+
+@dataclass(eq=False)
 class ModelObject:
     name: str | None
     mesh: Mesh | None = None
     components: list[Reference] = field(default_factory=list)
+    # Painted triangles, per kind of paint.
+    painted: dict[str, Paint] = field(default_factory=dict)
 
 
 @dataclass(eq=False)
@@ -47,6 +60,16 @@ class Model:
     metadata: dict[str, str] = field(default_factory=dict)  # of the root part
     objects: dict[ObjectKey, ModelObject] = field(default_factory=dict)
     items: list[Reference] = field(default_factory=list)
+
+
+SUPPORTS = "supports"
+COLOURS = "colours"
+PAINT_ATTRIBUTES = {SUPPORTS: PAINTED_SUPPORTS, COLOURS: PAINTED_COLOURS}
+
+
+@lru_cache(maxsize=4096)
+def _stroke_number(stroke: str) -> int:
+    return int.from_bytes(hashlib.blake2b(stroke.encode(), digest_size=8).digest())
 
 
 def resolve_part(source_part: str, target: str) -> str:
@@ -177,6 +200,21 @@ class _PartReader:
 
         if self.triangle_budget[0] < 0:
             raise TooComplex
+
+        # Hardly any triangle has more than its corners, so this costs nearly nothing.
+        if len(attributes) > 3 and self.current is not None:
+            self._paint(self.current, attributes)
+
+    def _paint(self, painted: ModelObject, attributes: dict[str, str]) -> None:
+        for kind, names in PAINT_ATTRIBUTES.items():
+            stroke = next((attributes[name] for name in names if attributes.get(name)), None)
+
+            if stroke is None:
+                continue
+
+            paint = painted.painted.setdefault(kind, Paint())
+            paint.triangles.append(len(self.indices) // 3 - 1)
+            paint.strokes.append(_stroke_number(stroke))
 
     def _reference(self, attributes: dict[str, str]) -> Reference:
         part = self.part
