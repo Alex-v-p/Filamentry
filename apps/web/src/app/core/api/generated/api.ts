@@ -1450,7 +1450,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Trust Watched Folder */
+        /**
+         * Trust Watched Folder
+         * @description Yes to one question about another disk; 409 when that question isn't open any more.
+         */
         post: operations["imports_trust_watched_folder"];
         delete?: never;
         options?: never;
@@ -8481,6 +8484,14 @@ export interface components {
          * @enum {string}
          */
         TroubleKind: "failed" | "poor_fit";
+        /** TrustFolderIn */
+        TrustFolderIn: {
+            /**
+             * Disk Question Id
+             * Format: uuid
+             */
+            disk_question_id: string;
+        };
         /** UnconfirmedPrintView */
         UnconfirmedPrintView: {
             /** Attempt Id */
@@ -8592,6 +8603,8 @@ export interface components {
          * @description ``other_disk`` waits for the owner's answer (``trust-root``); "try again" is a new scan.
          */
         WatchedOut: {
+            /** Disk Question Id */
+            disk_question_id?: string | null;
             /** Duplicate Files */
             duplicate_files: string[];
             /** Last Scan At */
@@ -11487,7 +11500,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrustFolderIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

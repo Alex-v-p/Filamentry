@@ -15824,6 +15824,20 @@
         "title": "TroubleKind",
         "type": "string"
       },
+      "TrustFolderIn": {
+        "properties": {
+          "disk_question_id": {
+            "format": "uuid",
+            "title": "Disk Question Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "disk_question_id"
+        ],
+        "title": "TrustFolderIn",
+        "type": "object"
+      },
       "UnconfirmedPrintView": {
         "properties": {
           "attempt_id": {
@@ -16293,6 +16307,18 @@
       "WatchedOut": {
         "description": "``other_disk`` waits for the owner's answer (``trust-root``); \"try again\" is a new scan.",
         "properties": {
+          "disk_question_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk Question Id"
+          },
           "duplicate_files": {
             "items": {
               "type": "string"
@@ -22919,6 +22945,7 @@
     },
     "/api/v1/imports/watched/trust-root": {
       "post": {
+        "description": "Yes to one question about another disk; 409 when that question isn't open any more.",
         "operationId": "imports_trust_watched_folder",
         "parameters": [
           {
@@ -22934,6 +22961,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrustFolderIn"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
