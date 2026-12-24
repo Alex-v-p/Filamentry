@@ -30,7 +30,7 @@ from tests.test_spools_shelf_support import (
     tell,
     weigh_scale,
 )
-from tests.test_spools_support import settle, used
+from tests.test_spools_support import correct_amount, settle, used
 
 pytestmark = pytest.mark.postgres
 
@@ -102,8 +102,7 @@ def test_every_kind_of_weighing(session: Session) -> None:
     done = over(label)
     tell(session, done)
     confirm(session, done, used(black_a, 9, 1, after_weigh_in_g=5))
-    wrong = NewAdjustment(EntryKind.CORRECTION, Decimal(180), "Scale was off", at("20:00"))
-    spools.adjust_spool(session, OWNER, black_a, wrong)
+    correct_amount(session, black_a, 180, at("20:00"), "Scale was off")
     spools.correct_tare(session, OWNER, black_a, Decimal(199))
     lines = _history(session, black_a)
 

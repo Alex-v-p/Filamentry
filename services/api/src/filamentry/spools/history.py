@@ -31,6 +31,11 @@ def anchor(spool_id: UUID) -> str:
     return f"spool.anchor:{spool_id}"
 
 
+def correction_of(weigh_in_id: UUID) -> str:
+    """Ends when this weighing is corrected: its number or its empty weight."""
+    return f"weigh_in.corrected:{weigh_in_id}"
+
+
 def empty_weight(spool_id: UUID) -> str:
     return f"spool.tare:{spool_id}"
 

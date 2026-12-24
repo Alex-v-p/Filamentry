@@ -8,11 +8,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.core.database import unit_of_work
+from filamentry.main import create_app
 from tests.test_spools_support import (
     AFTER_PRINT,
     WEIGHED_AT,
     add_spool,
-    count_events,
     settle,
     used,
 )
@@ -80,28 +80,32 @@ def test_unknown_amounts_are_null_and_never_zero(client: TestClient) -> None:
     assert [created[name] for name in ("net_g", "available_g", "gross_g")] == [None] * 3
 
 
-def test_t4_saving_a_weigh_in_twice_adds_one(
-    client: TestClient, black_b: dict[str, Any], session_factory: sessionmaker[Session]
-) -> None:
-    url = f"{SPOOLS}/{black_b['id']}/weigh-ins"
-    reading = {"gross_g": "312"}
-    preview = client.post(f"{url}/preview", json=reading).json()
+def test_the_writes_that_pass_by_a_question_are_gone() -> None:
+    """The ``filament`` routes do these, and ask first."""
+    writes = {
+        (method.upper(), path.removeprefix(SPOOLS))
+        for path, operations in create_app().openapi()["paths"].items()
+        for method in operations
+        if method != "get" and path.startswith(SPOOLS)
+    }
 
-    assert (preview["net_g"], preview["delta_g"]) == ("111", "-47")
+    assert writes == {
+        ("POST", ""),
+        ("PUT", "/settings"),
+        ("PUT", "/{spool_id}"),
+        ("PUT", "/{spool_id}/tare"),
+        ("POST", "/{spool_id}/tare/preview"),
+        ("POST", "/{spool_id}/adjustments"),
+    }
 
-    key = _key()
-    first = client.post(url, headers=key, json=reading)
-    second = client.post(url, headers=key, json=reading)
 
-    assert first.status_code == second.status_code == 201
-    assert first.json() == second.json()
+def test_a_correction_is_no_adjustment(client: TestClient, black_b: dict[str, Any]) -> None:
+    url = f"{SPOOLS}/{black_b['id']}"
+    change = {"kind": "correction", "grams": "100"}
+    refused = client.post(f"{url}/adjustments", headers=_key(), json=change)
 
-    with session_factory() as session:
-        assert count_events(session, "spool.weighed") == 1
-
-    refused = client.post(url, headers=_key(), json={"gross_g": "190"})
-
-    assert (refused.status_code, refused.json()["code"]) == (422, "below_empty_weight")
+    assert refused.status_code == 422
+    assert client.get(url).json() == black_b
 
 
 def test_a_disposal_shows_up_in_the_balance_and_the_ledger(
@@ -132,22 +136,9 @@ def test_a_tare_is_previewed_and_corrected(client: TestClient, black_b: dict[str
     assert client.get(f"{SPOOLS}/{black_b['id']}").json()["net_g"] == "148"
 
 
-def test_t5_slots_are_assigned_and_double_use_is_refused(
+def test_the_low_stock_setting_picks_the_spools(
     client: TestClient, black_b: dict[str, Any]
 ) -> None:
-    slot = {"printer_id": str(uuid4()), "slot_kind": "feeder", "channel": 2}
-    loaded = client.put(f"{SPOOLS}/slots", json={**slot, "spool_id": black_b["id"]})
-    twice = client.put(f"{SPOOLS}/slots", json={**slot, "channel": 1, "spool_id": black_b["id"]})
-    listed = client.get(f"{SPOOLS}/slots", params={"printer_id": slot["printer_id"]}).json()
-
-    assert loaded.json()["changed"]
-    assert (twice.status_code, twice.json()["code"]) == (409, "spool_in_other_slot")
-    assert [(item["channel"], item["spool_id"]) for item in listed["slots"]] == [(2, black_b["id"])]
-
-    assert client.post(f"{SPOOLS}/slots/clear", json=slot).json() == {"changed": True}
-
-
-def test_settings_and_retiring(client: TestClient, black_b: dict[str, Any]) -> None:
     settings = client.get(f"{SPOOLS}/settings").json()
     changed = client.put(
         f"{SPOOLS}/settings", json={"low_stock_g": "200", "version": settings["version"]}
@@ -155,10 +146,6 @@ def test_settings_and_retiring(client: TestClient, black_b: dict[str, Any]) -> N
 
     assert changed.json()["low_stock_g"] == "200"
     assert client.get(SPOOLS, params={"low_stock_only": True}).json()["total"] == 1
-
-    assert client.post(f"{SPOOLS}/{black_b['id']}/retire").json()["retired_at"] is not None
-    assert client.get(SPOOLS).json()["total"] == 0
-    assert client.post(f"{SPOOLS}/{black_b['id']}/restore").json()["retired_at"] is None
 
 
 def test_an_edit_sends_the_version_it_read(client: TestClient, black_b: dict[str, Any]) -> None:
@@ -192,7 +179,11 @@ def test_the_usage_of_a_print_can_be_read_back(
 
 
 def test_a_time_without_a_timezone_is_refused(client: TestClient, black_b: dict[str, Any]) -> None:
-    naive = {"gross_g": "312", "measured_at": AFTER_PRINT.replace(tzinfo=None).isoformat()}
-    response = client.post(f"{SPOOLS}/{black_b['id']}/weigh-ins/preview", json=naive)
+    change = {
+        "kind": "disposal",
+        "grams": "5",
+        "occurred_at": AFTER_PRINT.replace(tzinfo=None).isoformat(),
+    }
+    url = f"{SPOOLS}/{black_b['id']}/adjustments"
 
-    assert response.status_code == 422
+    assert client.post(url, headers=_key(), json=change).status_code == 422

@@ -83,6 +83,20 @@ def weigh(session: Session, spool_id: UUID, gross_g: str | int, at: datetime) ->
     )
 
 
+def correct_amount(
+    session: Session,
+    spool_id: UUID,
+    left_g: str | int | Decimal,
+    at: datetime | None = None,
+    note: str | None = None,
+) -> None:
+    """ "The number was wrong": what is typed is what is on the spool."""
+    reading = NewReading(
+        rough_net_g=Decimal(left_g), measured_at=at, corrects_amount=True, note=note
+    )
+    spools.record_reading(session, OWNER, spool_id, reading)
+
+
 def hold(
     spool_id: UUID,
     run_id: UUID,

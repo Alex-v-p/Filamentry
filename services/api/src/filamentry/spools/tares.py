@@ -170,6 +170,7 @@ def _record_correction(
         assert book.reading is not None  # noqa: S101 - it is one of them
         corrected = history.entry_of_reading(session, book.reading)
         ends_undo[anchor] = history.CORRECTED_SINCE
+        ends_undo[history.correction_of(book.reading.id)] = history.CORRECTED_SINCE
 
     words = history_text.empty_weight_corrected(actor, spool, correction, weighed_at)
     activity.record(

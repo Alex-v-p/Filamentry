@@ -288,6 +288,55 @@ def test_c6_yes_saves_the_print_too_and_no_only_the_weighing(
     assert (saved.after.net_g, saved.after.listed_g) == (Decimal(114), Decimal(0))
 
 
+@pytest.mark.parametrize("entry", ["spool.weighed", "ledger.consumed"])
+def test_undo_of_yes_stays_possible_after_a_newer_weighing(
+    scene: Scene, plate_06: Attempt, entry: str
+) -> None:
+    yes = {"seen_question": MEASURED, "seen_attempt_id": plate_06.id, "use_for_print": True}
+    save(scene, "Black B", 315, **yes)
+    [first], _ = activity.list_events(scene.session, ActivityFilter(actions=(entry,)), limit=1)
+    save(scene, "Black B", 310)
+
+    undone = filament.undo(scene.session, OWNER, [first.id])
+
+    # The newer weighing still counts, and the print waits to be confirmed again.
+    assert net(scene, "Black B") == 109
+    assert not plate_06.usage_confirmed
+    # The ledger keeps the use and its reversal, which add up to nothing.
+    ledger = spools.explain_balance(scene.session, scene.spools["Black B"])
+    assert sum(step.grams or 0 for step in ledger.contained) == 0
+
+    filament.undo(scene.session, OWNER, undone.event_ids[:1])
+
+    assert net(scene, "Black B") == 109
+    assert plate_06.usage_confirmed
+
+
+def test_undo_of_yes_waits_for_the_undo_of_its_correction(scene: Scene, plate_06: Attempt) -> None:
+    yes = {"seen_question": MEASURED, "seen_attempt_id": plate_06.id, "use_for_print": True}
+    saved = save(scene, "Black B", 315, **yes)
+    save(scene, "Black B", None, stated_net_g=100, corrects_amount=True)
+
+    with pytest.raises(ConflictError) as refused:
+        filament.undo(scene.session, OWNER, [saved.event_id])
+
+    assert refused.value.code == "cannot_be_undone"
+    assert refused.value.context["reason"] == "corrected"
+
+
+def test_an_empty_weight_saved_with_yes_stays_for_the_newer_weighing(
+    scene: Scene, plate_06: Attempt
+) -> None:
+    yes = {"seen_question": MEASURED, "seen_attempt_id": plate_06.id, "use_for_print": True}
+    saved = save(scene, "Black B", 315, tare_g=195, **yes)
+    save(scene, "Black B", 310)
+
+    filament.undo(scene.session, OWNER, [saved.event_id])
+
+    details = spools.get_spool(scene.session, scene.spools["Black B"])
+    assert (details.saved_tare_g, details.stock.net_g) == (Decimal(195), Decimal(115))
+
+
 def test_t7_confirming_the_same_print_again_changes_nothing(
     scene: Scene, plate_06: Attempt
 ) -> None:

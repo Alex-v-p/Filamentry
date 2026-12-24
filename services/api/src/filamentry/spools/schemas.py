@@ -18,8 +18,7 @@ from filamentry.spools.administration import (
     SpoolDescription,
     SpoolDetails,
 )
-from filamentry.spools.contracts import AmountState, ReservationState, SlotChange, SlotKind
-from filamentry.spools.history_contracts import NotCountedReason
+from filamentry.spools.contracts import AmountState, ReservationState, SlotKind
 
 Money = Annotated[
     Decimal,
@@ -181,37 +180,7 @@ class SpoolSettingsRequest(BaseModel):
     version: int
 
 
-# --- Weigh-ins ----------------------------------------------------------------------------------
-
-
-class UnconfirmedPrintView(_FromService):
-    planned_run_id: UUID | None
-    attempt_id: UUID | None
-    channel: int | None
-    label: str | None
-
-
-class UsageSuggestionView(_FromService):
-    """A proposal: confirm it with the print. Weighing never settles a print by itself."""
-
-    used_g: Grams
-    prints: list[UnconfirmedPrintView]
-    includes_estimates: bool
-
-
-class ReadingResultView(_FromService):
-    spool_id: UUID
-    weigh_in_id: UUID | None
-    is_latest: bool
-    reading_net_g: Grams | None
-    previous_net_g: SignedGrams | None
-    delta_g: SignedGrams | None
-    net_g: SignedGrams | None
-    reserved_g: Grams
-    available_g: Grams | None
-    over_reserved_g: Grams
-    suggestion: UsageSuggestionView | None
-    not_counted: NotCountedReason | None
+# --- Empty weight -------------------------------------------------------------------------------
 
 
 class TareRequest(BaseModel):
@@ -240,7 +209,8 @@ class TareCorrectionView(_FromService):
 
 
 class AdjustmentRequest(BaseModel):
-    """``grams`` is what was added or thrown away, or for a correction what is really left."""
+    """``grams`` is what was added or thrown away. A wrong number is corrected by weighing the spool
+    or typing what is left (``filament``)."""
 
     kind: EntryKind
     grams: EnteredGrams
@@ -301,29 +271,6 @@ class BalanceExplanationView(_FromService):
 # --- Slots --------------------------------------------------------------------------------------
 
 
-class SlotRequest(BaseModel):
-    """``since`` null is now. ``move`` takes the spool out of the slot it is recorded in."""
-
-    printer_id: UUID
-    slot_kind: SlotKind
-    channel: Annotated[int, Field(ge=1, le=64)] | None = None
-    spool_id: UUID | None = None
-    since: UtcInstant | None = None
-    since_unknown: bool = False
-    move: bool = False
-
-    def to_change(self) -> SlotChange:
-        return SlotChange(
-            printer_id=self.printer_id,
-            slot_kind=self.slot_kind,
-            channel=self.channel,
-            spool_id=self.spool_id,
-            since=self.since,
-            move=self.move,
-            since_unknown=self.since_unknown,
-        )
-
-
 class SlotAssignmentView(_FromService):
     """``spool_id`` null: the slot is empty. A slot that is not listed is unknown."""
 
@@ -341,26 +288,6 @@ class SlotsView(BaseModel):
     printer_id: UUID
     at: UtcInstant
     slots: list[SlotAssignmentView]
-
-
-class AttemptToReviewView(_FromService):
-    attempt_id: UUID
-    settlement_number: int
-    charged_spool_id: UUID
-    grams: Grams | None
-
-
-class SlotChangeView(_FromService):
-    """``attempts_to_review``: confirmed prints charged to a spool that was not loaded after all."""
-
-    changed: bool
-    assignment: SlotAssignmentView
-    attempts_to_review: list[AttemptToReviewView]
-    prints_with_open_lines: list[UUID]
-
-
-class SlotClearedView(BaseModel):
-    changed: bool
 
 
 # --- Confirmed usage ----------------------------------------------------------------------------

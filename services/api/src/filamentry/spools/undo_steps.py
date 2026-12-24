@@ -62,15 +62,28 @@ def _weigh_in(session: Session, step: UndoStep) -> None:
         return
 
     tare = session.get_one(Tare, UUID(tare_id))
+    waited = [UUID(one) for one in step.facts.get("weighings_that_waited", [])]
+
+    # A newer weighing may go by the empty weight that was saved here. Then it stays.
+    if step.is_undo and _is_used_beside(session, tare, [reading.id, *waited]):
+        return
+
     tare.undone_at = reading.undone_at
-    waiting = session.scalars(
-        select(WeighIn).where(
-            WeighIn.id.in_([UUID(one) for one in step.facts.get("weighings_that_waited", [])])
-        )
-    )
+    waiting = session.scalars(select(WeighIn).where(WeighIn.id.in_(waited)))
 
     for other in waiting:
         other.tare = None if step.is_undo else tare
+
+
+def _is_used_beside(session: Session, tare: Tare, reading_ids: list[UUID]) -> bool:
+    """Whether a weighing that isn't undone, other than these, has this empty weight."""
+    others = select(WeighIn.id).where(
+        WeighIn.tare_id == tare.id,
+        WeighIn.id.not_in(reading_ids),
+        WeighIn.undone_at.is_(None),
+    )
+
+    return session.scalar(others.limit(1)) is not None
 
 
 def _adjustment(session: Session, step: UndoStep) -> None:
