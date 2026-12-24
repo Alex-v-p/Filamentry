@@ -138,6 +138,53 @@ describe('Sign in again', () => {
     expect(dialog()).toBeNull();
   });
 
+  it('counts a sign-out whose answer got lost as the owner’s, and drops what was typed', async () => {
+    const { http, router, store, discard } = await openPage('You changed the name of A.');
+
+    const signingOut = store.signOut().catch(() => 'lost');
+
+    http.expectOne('/api/v1/auth/sign-out').error(new ProgressEvent('error'));
+    await signingOut;
+    http.expectOne('/api/v1/auth/session').flush(sessionInfo('signed_out'));
+
+    await vi.waitFor(() => expect(router.url).toBe('/sign-in'));
+    expect(store.endedHow()).toBe('signed_out');
+    expect(discard).toHaveBeenCalled();
+    expect(dialog()).toBeNull();
+  });
+
+  it('keeps what was typed after a sign-out that got no answer, and asks to sign in', async () => {
+    const { http, store, discard } = await openPage('You changed the name of A.');
+
+    const signingOut = store.signOut().catch(() => 'lost');
+
+    http.expectOne('/api/v1/auth/sign-out').error(new ProgressEvent('error'));
+    await signingOut;
+    document.body.dispatchEvent(new Event('input', { bubbles: true }));
+    http.expectOne('/api/v1/auth/session').flush(sessionInfo('signed_out'));
+    await vi.waitFor(() => expect(store.state()).toBe('signed_out'));
+    TestBed.tick();
+
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    expect(discard).not.toHaveBeenCalled();
+  });
+
+  it('keeps what was typed when a sign-out without an answer had not worked', async () => {
+    const { http, store, discard, endSession } = await openPage('You changed the name of A.');
+
+    const signingOut = store.signOut().catch(() => 'lost');
+
+    http.expectOne('/api/v1/auth/sign-out').error(new ProgressEvent('error'));
+    await signingOut;
+    http.expectOne('/api/v1/auth/session').flush(sessionInfo('signed_in'));
+    await new Promise((resolve) => setTimeout(resolve));
+    // Much later, the session ends for another reason.
+    await endSession();
+
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    expect(discard).not.toHaveBeenCalled();
+  });
+
   it('opens while a password change has no result, and keeps nothing about it', async () => {
     const { endSession } = await openPage(null);
 

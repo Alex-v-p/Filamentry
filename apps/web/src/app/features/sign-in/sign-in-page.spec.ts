@@ -7,7 +7,7 @@ import {
 } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
 import { SessionStore } from '../../core/auth/session-store';
@@ -138,6 +138,28 @@ describe('sign-in page', () => {
     await harness.fixture.whenStable();
 
     expect(document.activeElement).toBe(harness.routeNativeElement!.querySelector('input'));
+  });
+
+  it('tries the app again when it is still shown although signed in', async () => {
+    const { http, submit } = await openSignIn();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(false);
+    const reading = TestBed.inject(SessionStore).load();
+
+    http.expectOne('/api/v1/auth/session').flush({
+      state: 'signed_in',
+      auth_enabled: true,
+      insecure_cookie: false,
+      insecure_transport: false,
+      csrf_token: 'synthetic-token',
+    });
+    await reading;
+    TestBed.tick();
+    navigate.mockClear();
+
+    submit();
+
+    expect(navigate).toHaveBeenCalledWith('/');
+    http.expectNone('/api/v1/auth/sign-in');
   });
 
   it('sends nothing without a password', async () => {

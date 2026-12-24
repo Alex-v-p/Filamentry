@@ -99,7 +99,7 @@ export class SignInPage {
       const state = this.session.state();
 
       if (state === 'signed_in') {
-        untracked(() => void this.router.navigateByUrl(safeReturnUrl(this.returnTo())));
+        untracked(() => this.openApp());
       } else if (state === 'setup_required') {
         void this.router.navigateByUrl(SETUP_PATH);
       }
@@ -108,7 +108,18 @@ export class SignInPage {
 
   protected submit(event: Event): void {
     event.preventDefault();
+
+    // Signed in while this page is still here: the app's page didn't load. Pressing tries it again.
+    if (this.session.state() === 'signed_in') {
+      this.openApp();
+      return;
+    }
+
     void this.login.submit();
+  }
+
+  private openApp(): void {
+    void this.router.navigateByUrl(safeReturnUrl(this.returnTo()));
   }
 
   private restoredMessage(): Message | null {

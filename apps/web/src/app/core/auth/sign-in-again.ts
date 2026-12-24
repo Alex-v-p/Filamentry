@@ -53,6 +53,11 @@ export class SignInAgain {
 
   constructor() {
     this.hold.keepWhen(() => this.hasSomethingToKeep());
+    // The owner chose to sign out, so nothing typed stays, also when the answer got lost.
+    this.session.whenUnansweredSignOutWorked(() => {
+      this.unsaved.discardAll();
+      this.pending.discardAll();
+    });
 
     effect(() => {
       const isHeld = this.hold.isHeld();

@@ -125,6 +125,13 @@ export class SetupPage implements FormChecks {
       untracked(() => field?.focus());
     });
 
+    // The form, and the focus with it, gives way to another block. Its heading says what happened.
+    effect(() => {
+      if (this.phase() !== 'form' && !this.block()) {
+        afterNextRender(() => this.focusHeading(), { injector: this.injector });
+      }
+    });
+
     effect(() => {
       const info = this.session.session();
 
@@ -136,6 +143,12 @@ export class SetupPage implements FormChecks {
 
   protected submit(event: Event): void {
     event.preventDefault();
+
+    // Set up and signed in while the form is still here: the app's page didn't load.
+    if (this.session.state() === 'signed_in') {
+      void this.router.navigateByUrl('/');
+      return;
+    }
 
     if (this.locked()) {
       return;
@@ -228,6 +241,16 @@ export class SetupPage implements FormChecks {
       void this.session.load();
     } else {
       this.problem.set(problem.detail);
+    }
+  }
+
+  private focusHeading(): void {
+    const heading = this.element.querySelector<HTMLElement>('h1');
+
+    if (heading) {
+      // Only by script, so it gets no place in the tab order.
+      heading.tabIndex = -1;
+      heading.focus();
     }
   }
 

@@ -7,20 +7,24 @@ import {
   requireSignedOut,
   stayWhileSigningIn,
 } from './core/auth/guards';
+import { markLoadFailures } from './core/page-load-failure';
 import { shellRoutes } from './core/shell/shell.routes';
 import { provideDeviceCopyClearing } from './features/library/data/clear-device-copy';
+import { SetupPage } from './features/sign-in/setup-page';
+import { SignInPage } from './features/sign-in/sign-in-page';
 
-export const routes: Routes = [
+export const routes: Routes = markLoadFailures([
+  // Sign-in and setup come with the app's first files, never lazy: when a session ends, the app's
+  // other files may not load any more.
   {
     path: 'sign-in',
     canActivate: [requireSignedOut],
-    loadComponent: () =>
-      import('./features/sign-in/sign-in-page').then((module) => module.SignInPage),
+    component: SignInPage,
   },
   {
     path: 'setup',
     canActivate: [loadSession],
-    loadComponent: () => import('./features/sign-in/setup-page').then((module) => module.SetupPage),
+    component: SetupPage,
   },
   // Public: it helps with signing in, so it opens without a session and without the server.
   {
@@ -46,4 +50,4 @@ export const routes: Routes = [
     loadComponent: () => import('./core/shell/shell').then((module) => module.Shell),
     children: shellRoutes,
   },
-];
+]);

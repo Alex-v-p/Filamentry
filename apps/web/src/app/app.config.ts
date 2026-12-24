@@ -5,7 +5,12 @@ import {
   provideBrowserGlobalErrorListeners,
   provideEnvironmentInitializer,
 } from '@angular/core';
-import { provideRouter, withComponentInputBinding, withRouterConfig } from '@angular/router';
+import {
+  provideRouter,
+  withComponentInputBinding,
+  withNavigationErrorHandler,
+  withRouterConfig,
+} from '@angular/router';
 
 import { routes } from './app.routes';
 import {
@@ -15,6 +20,7 @@ import {
   sessionInterceptor,
 } from './core/api/interceptors';
 import { redirectWhenSessionEnds } from './core/auth/session-redirect';
+import { handlePageLoadFailure } from './core/page-load-failure';
 import { ThemeService } from './core/preferences/theme';
 import { AlertsPopover } from './core/shell/alerts-popover';
 import { connectionInterceptor } from './core/shell/connection-interceptor';
@@ -46,6 +52,7 @@ export const appConfig: ApplicationConfig = {
       // "Keep editing" after Back returns to the page's own step in the history. The default writes
       // the page over the step before it.
       withRouterConfig({ canceledNavigationResolution: 'computed' }),
+      withNavigationErrorHandler(handlePageLoadFailure),
     ),
     { provide: SURFACE_OPENER, useExisting: Surfaces },
     { provide: FORM_SURFACES, useExisting: Surfaces },
