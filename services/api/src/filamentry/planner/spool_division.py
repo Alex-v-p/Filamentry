@@ -9,7 +9,6 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import Flag, auto
 from functools import cached_property
-from itertools import combinations
 
 from filamentry.planner.contracts import FilamentNeed, PlateNeed
 from filamentry.planner.engine.matching import is_accepted
@@ -18,9 +17,6 @@ from filamentry.planner.engine.meter import Meter
 from filamentry.planner.engine.reserve import channel_need, reserve_grams
 from filamentry.planner.engine.types import Spool
 from filamentry.planner.on_hand import OnHand, SpoolOnHand
-
-# How many sets of plates are tried to find the largest one that fits.
-_SETS_TO_TRY = 300
 
 # A spool that was never weighed may hold enough for anything.
 _ENOUGH_FOR_ANYTHING = 10**12
@@ -68,53 +64,6 @@ class SpoolDivision:
                 return answer
 
         return Fit.IMPOSSIBLE
-
-    def how_many(self, plates: Sequence[PlateNeed], luck: Luck) -> int | None:
-        """The most of these that fit together, the lightest one first. None: it took too long.
-
-        With one filament per plate, taking the lightest ones finds the most: swapping a plate for
-        a lighter one of the same filament never makes it fit worse. A plate of several colours can
-        take the place of one plate of each, so then larger sets are tried too.
-        """
-        kept: list[PlateNeed] = []
-
-        for plate in plates:
-            answer = self.fit([*kept, plate], luck)
-
-            if answer is Fit.UNDECIDED:
-                return None
-
-            if answer is Fit.FITS:
-                kept.append(plate)
-
-        if len(kept) == len(plates) or all(len(plate.filaments) == 1 for plate in plates):
-            return len(kept)
-
-        return self._largest_set(plates, luck, at_least=len(kept))
-
-    def _largest_set(self, plates: Sequence[PlateNeed], luck: Luck, at_least: int) -> int | None:
-        """Every subset of a set that fits also fits, so it stops at the first size that doesn't."""
-        by_itself = [plate for plate in plates if self.fit([plate], luck) is not Fit.IMPOSSIBLE]
-        tries_left = _SETS_TO_TRY
-
-        for size in range(at_least + 1, len(by_itself) + 1):
-            found = False
-
-            for chosen in combinations(by_itself, size):
-                tries_left -= 1
-                answer = self.fit(chosen, luck)
-
-                if answer is Fit.UNDECIDED or tries_left < 0:
-                    return None
-
-                if answer is Fit.FITS:
-                    found = True
-                    break
-
-            if not found:
-                return size - 1
-
-        return len(by_itself)
 
     # --- The spools under some luck ---
 

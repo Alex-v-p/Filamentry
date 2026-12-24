@@ -480,6 +480,17 @@ def test_a_plate_of_two_colours_never_hides_two_plates_that_fit_together() -> No
     assert ask(needs, free(Black="12", White="12")).plates_fitting == 1
 
 
+@pytest.mark.parametrize(("black_g", "fitting"), [("100", 5), ("60", 3)])
+def test_one_plate_of_two_colours_among_many_keeps_the_number_of_plates(
+    black_g: str, fitting: int
+) -> None:
+    one_colour = [plate(str(number), black(str(11 + number))) for number in range(1, 12)]
+    two_colours = plate("12", black("5"), white("5"))
+    on_hand = OnHand((spool("Black A", black_g), spool("White", "500")))
+
+    assert ask(model(*one_colour, two_colours), on_hand).plates_fitting == fitting
+
+
 def test_a_plate_that_is_needed_three_times_takes_its_grams_three_times() -> None:
     # 10 g is 14 g with its spare.
     set_of_3 = model(replace(plate("1", black("10")), times=3))

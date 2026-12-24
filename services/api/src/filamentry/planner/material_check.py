@@ -14,7 +14,6 @@ when even that isn't enough, the model surely doesn't fit.
 
 from collections.abc import Iterable
 from dataclasses import replace
-from decimal import Decimal
 
 from filamentry.planner.contracts import (
     CannotJudge,
@@ -29,7 +28,8 @@ from filamentry.planner.engine.material import Fit
 from filamentry.planner.engine.meter import Meter
 from filamentry.planner.file_reasons import reason_in_file, reason_on_plates
 from filamentry.planner.on_hand import OnHand
-from filamentry.planner.spool_division import Luck
+from filamentry.planner.plate_count import most_that_fit
+from filamentry.planner.spool_division import Luck, SpoolDivision
 from filamentry.planner.spool_explanation import ExplainedDivision
 
 # A model that takes more prints than this isn't worked out: nobody plans that in one go.
@@ -42,9 +42,7 @@ def judge(needs: ModelNeeds, on_hand: OnHand, meter: Meter) -> MaterialVerdict:
     # The number of plates comes last, so that the answer itself has the budget first.
     all_spools = OnHand(on_hand.spools)
 
-    return replace(
-        verdict, plates_fitting=_plates_fitting(needs, ExplainedDivision(all_spools, meter))
-    )
+    return replace(verdict, plates_fitting=_plates_fitting(needs, SpoolDivision(all_spools, meter)))
 
 
 def ran_out(needs: ModelNeeds) -> MaterialVerdict:
@@ -134,7 +132,7 @@ def _fits(verdict: MaterialVerdict, needs: ModelNeeds, check: ExplainedDivision)
     )
 
 
-def _plates_fitting(needs: ModelNeeds, check: ExplainedDivision) -> int | None:
+def _plates_fitting(needs: ModelNeeds, division: SpoolDivision) -> int | None:
     """How many plates fit together. None when that can't be told for one of them."""
     if not needs.has_file or needs.parts_without_plate or reason_on_plates(needs.plates):
         return None
@@ -142,14 +140,10 @@ def _plates_fitting(needs: ModelNeeds, check: ExplainedDivision) -> int | None:
     if _takes_too_many_prints(needs):
         return None
 
-    plates = sorted(_every_print(needs.plates), key=lambda plate: plate.total_g or _heaviest(plate))
-    surely = check.how_many(plates, Luck.NONE)
+    plates = _every_print(needs.plates)
+    surely = most_that_fit(plates, division, Luck.NONE)
 
-    if surely is None or surely != check.how_many(plates, Luck.ALL):
+    if surely is None or surely != most_that_fit(plates, division, Luck.ALL):
         return None
 
     return surely
-
-
-def _heaviest(plate: PlateNeed) -> Decimal:
-    return max((one.grams for one in plate.filaments if one.grams is not None), default=Decimal(0))
