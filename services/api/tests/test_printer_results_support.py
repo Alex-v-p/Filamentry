@@ -1,0 +1,322 @@
+"""A workshop with the numbers of D6: real spools, plates, models and prints. Holds no tests.
+
+Black A has 183 g, with 27 g reserved for plate 01 and 147 g for the rear sleeve. Everything the
+owner does goes through the API; what the printer did is written down as the observer does it.
+"""
+
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session, sessionmaker
+
+from filamentry.activity.contracts import OWNER
+from filamentry.core.settings import get_settings
+from filamentry.library import service as library
+from filamentry.library.contracts import NewModel, NewPart, NewRevision
+from filamentry.library.records import recorded_as_demo
+from filamentry.printer.contracts import AttemptState
+from filamentry.printer.models import Attempt, Printer
+from filamentry.spools import service as spools
+from filamentry.spools.administration import NewReading
+from filamentry.spools.contracts import SlotChange, SlotKind
+from filamentry.spools.free_filament_types import FreeFilament
+from tests.filament_scene import Scene, at, empty_scene, follow
+
+ATTEMPTS = "/api/v1/printer/attempts"
+UNDO = "/api/v1/printer/undo"
+
+
+def key() -> dict[str, str]:
+    return {"Idempotency-Key": str(uuid4())}
+
+
+@dataclass
+class Workshop:
+    client: TestClient
+    factory: sessionmaker[Session]
+    printer_id: UUID
+    spools: dict[str, UUID]
+    runs: dict[str, UUID]
+    is_demo: bool = False
+    revisions: dict[str, UUID] = field(default_factory=dict)
+    models: dict[str, UUID] = field(default_factory=dict)
+
+    # --- What there is ---
+
+    def model(self, name: str, *parts: str, is_sample: bool | None = None) -> UUID:
+        """A model with these parts, or a simple one. Its revisions go by the name of the part."""
+        with self.factory.begin() as session:
+            if self.is_demo if is_sample is None else is_sample:
+                with recorded_as_demo(at("08:00")):
+                    return self._model(session, name, parts)
+
+            return self._model(session, name, parts)
+
+    def _model(self, session: Session, name: str, parts: tuple[str, ...]) -> UUID:
+        created = library.create_model(session, OWNER, NewModel(name))
+        part_ids = [created.part_id]
+
+        if parts:
+            library.rename_part(session, OWNER, created.part_id, parts[0])
+
+        for other in parts[1:]:
+            part_ids.append(library.add_part(session, OWNER, NewPart(created.model_id, other)))
+
+        for part, part_id in zip(parts or (name,), part_ids, strict=True):
+            self.revisions[part] = library.add_revision(session, OWNER, NewRevision(part_id, "a"))
+
+        self.models[name] = created.model_id
+
+        return created.model_id
+
+    def plate(
+        self, model: str, name: str, grams: str | None, *parts: str, copies: int = 1, **more: Any
+    ) -> UUID:
+        """A plate in black PETG, with the owner's own estimate, which is a current one."""
+        response = self.client.post(
+            "/api/v1/imports/plates",
+            json={
+                "model_id": str(self.models[model]),
+                "name": name,
+                "slicer_plate_id": name,
+                "contents": [
+                    {"revision_id": str(self.revisions[part]), "copies": copies}
+                    for part in parts or (model,)
+                ],
+                "channels": []
+                if grams is None
+                else [{"channel": 1, "material": "PETG", "colour_name": "Black", "grams": grams}],
+                **more,
+            },
+            headers=key(),
+        )
+        assert response.status_code == 201, response.text
+
+        return UUID(response.json()["plate_id"])
+
+    # --- What the printer did ---
+
+    def observed(
+        self,
+        label: str,
+        *slots: int,
+        started: str,
+        ended: str | None = None,
+        state: AttemptState = AttemptState.SUCCEEDED,
+        seen: str | None = None,
+        plate_id: UUID | None = None,
+        run: str | None = None,
+        possibly_the_same: bool = False,
+    ) -> UUID:
+        with self.factory.begin() as session:
+            scene = self._scene(session)
+            attempt = scene.start_print(
+                label, *(slots or (1,)), started=started, seen=seen or ended or started
+            )
+            attempt.possible_duplicate = possibly_the_same
+            attempt_id = attempt.id
+
+            if ended is not None:
+                scene.end(attempt, ended, state)
+
+        if plate_id is not None:
+            self.link(attempt_id, plate_id, run)
+
+        return attempt_id
+
+    def end(
+        self, attempt_id: UUID, ended: str, state: AttemptState = AttemptState.SUCCEEDED
+    ) -> None:
+        with self.factory.begin() as session:
+            self._scene(session).end(session.get_one(Attempt, attempt_id), ended, state)
+
+    def _scene(self, session: Session) -> Scene:
+        return Scene(
+            session, session.get_one(Printer, self.printer_id), dict(self.spools), dict(self.runs)
+        )
+
+    # --- What the owner does ---
+
+    def get(self, attempt_id: UUID | str) -> dict[str, Any]:
+        response = self.client.get(f"{ATTEMPTS}/{attempt_id}")
+        assert response.status_code == 200, response.text
+        found: dict[str, Any] = response.json()
+
+        return found
+
+    def send(
+        self,
+        attempt_id: UUID | str,
+        action: str,
+        *,
+        method: str = "POST",
+        headers: dict[str, str] | None = None,
+        **body: Any,
+    ) -> Any:
+        """The refusal too. The version is the present one unless the body has it."""
+        if "version" not in body and action != "folded":
+            body["version"] = self.get(attempt_id)["version"]
+
+        return self.client.request(
+            method, f"{ATTEMPTS}/{attempt_id}/{action}", json=body, headers=headers or key()
+        )
+
+    def _saved(self, response: Any) -> dict[str, Any]:
+        assert response.status_code in (200, 201), response.text
+        saved: dict[str, Any] = response.json()
+
+        return saved
+
+    def link(self, attempt_id: UUID, plate_id: UUID, run: str | None = None) -> dict[str, Any]:
+        body: dict[str, Any] = {"plate_id": str(plate_id)}
+
+        if run is not None:
+            body["planned_run_id"] = str(self.runs[run])
+
+        return self._saved(self.send(attempt_id, "match", method="PUT", **body))
+
+    def unlink(self, attempt_id: UUID) -> dict[str, Any]:
+        return self._saved(self.send(attempt_id, "match/undo"))
+
+    def confirm(self, attempt_id: UUID | str, result: str = "good", **body: Any) -> dict[str, Any]:
+        return self._saved(self.send(attempt_id, "confirm", result=result, **body))
+
+    def log(self, result: str = "good", **body: Any) -> dict[str, Any]:
+        """Times are clock times of the day of the workshop."""
+        for name in ("started_at", "ended_at"):
+            if name in body:
+                body[name] = at(body[name]).isoformat()
+
+        return self._saved(
+            self.client.post(ATTEMPTS, json={"result": result, **body}, headers=key())
+        )
+
+    def undo(self, undo_id: str) -> Any:
+        return self.client.post(UNDO, json={"undo_id": undo_id}, headers=key())
+
+    def line(self, spool: str | None, grams: str | None, **more: Any) -> dict[str, Any]:
+        return {
+            "spool_id": None if spool is None else str(self.spools[spool]),
+            "channel": 1,
+            "grams": grams,
+            **more,
+        }
+
+    def swap(self, slot: int, spool: str | None, since: str) -> None:
+        """The owner says what is in a slot since then. None: "I don't know"."""
+        with self.factory.begin() as session:
+            change = SlotChange(
+                self.printer_id,
+                SlotKind.FEEDER,
+                slot,
+                None if spool is None else self.spools[spool],
+                at(since),
+                move=True,
+            )
+
+            if spool is None:
+                spools.clear_slot(session, OWNER, change)
+            else:
+                spools.assign_slot(session, OWNER, change)
+
+    def weigh(self, spool: str, net_g: int, clock: str) -> None:
+        with self.factory.begin() as session:
+            place_at = at(clock) if self.is_demo else None
+            reading = NewReading(
+                gross_g=Decimal(net_g) + 200, measured_at=at(clock), place_at=place_at
+            )
+            spools.record_reading(session, OWNER, self.spools[spool], reading)
+
+    # --- What is left ---
+
+    def free(self, spool: str) -> FreeFilament:
+        with self.factory() as session:
+            spool_id = self.spools[spool]
+
+            return spools.free_filament(session, [spool_id])[spool_id]
+
+    def net(self, spool: str) -> Decimal | None:
+        return self.free(spool).net_g
+
+    def is_held_whole(self, spool: str) -> bool:
+        """New plates get nothing of it, because nobody knows what a print takes or took."""
+        return any(hold.grams is None and hold.counts for hold in self.free(spool).holds)
+
+    def reserved(self, spool: str) -> Decimal:
+        return self.free(spool).listed_g
+
+    def good_pieces(self, model: str) -> int:
+        found = self.client.get(f"/api/v1/library/models/{self.models[model]}").json()
+
+        return sum(
+            revision["copies"]["confirmed_good"]
+            for part in found["parts"]
+            for revision in part["revisions"]
+        )
+
+    def fit_of(self, model: str) -> str:
+        found = self.client.get(f"/api/v1/library/models/{self.models[model]}").json()
+        fit: str = found["parts"][0]["revisions"][0]["fit"]
+
+        return fit
+
+    def to_confirm(self) -> dict[str, str | None]:
+        """Per print that waits, why it needs a number; None: it can be accepted."""
+        found = self.client.get(f"{ATTEMPTS}/to-confirm")
+        assert found.status_code == 200, found.text
+        groups = found.json()
+
+        return {
+            row["attempt"]["id"]: row["reason"]
+            for row in (*groups["with_estimate"], *groups["needs_number"])
+        }
+
+
+def make_workshop(
+    client: TestClient,
+    factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    is_demo: bool = False,
+) -> Workshop:
+    with factory.begin() as session:
+        scene = empty_scene(session, is_demo=is_demo)
+        scene.add("Black A", 183)
+        scene.add("Black C", 176)
+        scene.add("White", 584)
+        scene.reserve("Black A", "Plate 01", "27", "21.54")
+        scene.reserve("Black A", "Rear sleeve", "147", "133.14")
+        scene.reserve("Black C", "Lower panel", "162", "147")
+        scene.load(1, "Black A")
+        scene.load(2, "White")
+        scene.load(3, None)
+        made = Workshop(
+            client, factory, scene.printer.id, scene.spools, scene.runs, is_demo=is_demo
+        )
+
+    follow(monkeypatch, is_demo=is_demo)
+
+    return made
+
+
+@pytest.fixture
+def workshop(
+    client: TestClient, session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Workshop]:
+    """The owner's own printer and spools."""
+    yield make_workshop(client, session_factory, monkeypatch)
+    get_settings.cache_clear()
+
+
+@pytest.fixture
+def demo_workshop(
+    client: TestClient, session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Workshop]:
+    """The recorded demo with the sample spools."""
+    yield make_workshop(client, session_factory, monkeypatch, is_demo=True)
+    get_settings.cache_clear()
