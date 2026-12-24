@@ -234,18 +234,25 @@ export class LabelsPage {
     return `Print ${count} ${count === 1 ? 'label' : 'labels'}`;
   });
 
-  protected readonly canPrint = computed(() => {
-    const isFirstWrong = this.sheet().hasFirstFree && this.firstFree() === null;
+  private readonly isFirstWrong = computed(
+    () => this.sheet().hasFirstFree && this.firstFree() === null,
+  );
 
-    return this.chosen().size > 0 && !isFirstWrong && !this.connection.isOffline();
-  });
+  protected readonly canPrint = computed(
+    () => this.chosen().size > 0 && !this.isFirstWrong() && !this.connection.isOffline(),
+  );
 
   protected readonly reasonId = computed(() => {
     if (this.connection.isOffline()) {
       return OFFLINE_REASON_ID;
     }
 
-    return this.chosen().size ? null : 'labels-reason';
+    if (!this.chosen().size) {
+      return 'labels-reason';
+    }
+
+    // The error under "First free label on the sheet" says why.
+    return this.isFirstWrong() ? 'first-free-text' : null;
   });
 
   protected readonly hasFailedToPrint = signal(false);

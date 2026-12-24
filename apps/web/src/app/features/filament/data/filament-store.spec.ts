@@ -4,6 +4,7 @@ import { Injector, runInInjectionContext, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { SessionCache } from '../../../core/data/session-cache';
+import { Connection } from '../../../core/shell/connection';
 import { FilamentStore, REFRESH_MS, SLOT_IN_USE_REFRESH_MS } from './filament-store';
 import type { FilamentView } from './filament-types';
 
@@ -93,6 +94,39 @@ describe('FilamentStore', () => {
     TestBed.tick();
 
     expect(asked(LIST)).toHaveLength(1);
+  });
+
+  it('asks again for the list without filters on coming back to the page', () => {
+    watch(() => store.watchEverything(() => ({ q: 'black' })));
+    answer(LIST, { total: 1 });
+
+    watch(() => store.watchEverything(() => ({ q: 'black' })));
+
+    expect(asked(LIST).length).toBeGreaterThan(0);
+  });
+
+  it('asks again for the list without filters when the connection is back', () => {
+    watch(() => store.watchEverything(() => ({ q: 'black' })));
+    answer(LIST, { total: 1 });
+    const connection = TestBed.inject(Connection);
+
+    connection.missed();
+    connection.missed();
+    connection.answered(false);
+    TestBed.tick();
+
+    expect(asked(LIST)).toHaveLength(1);
+  });
+
+  it('knows which question each answer came from', () => {
+    const view = signal<FilamentView>({ q: 'b05' });
+
+    watch(() => store.watchList(() => view()));
+    answer(LIST, { total: 1 });
+    view.set({ sort: 'name' });
+    TestBed.tick();
+
+    expect(store.questionOf(store.list.data()!)).toEqual({ q: 'b05' });
   });
 
   it('reads the slots every 5 s only while one of them is in use', async () => {

@@ -6,7 +6,6 @@ import {
   effect,
   inject,
   input,
-  linkedSignal,
   signal,
   untracked,
 } from '@angular/core';
@@ -21,7 +20,6 @@ import { createSelection } from '../../../shared/ui/lists';
 import { SurfaceHistory } from '../../../shared/ui/surface';
 import { filamentLinks } from '../data/filament-links';
 import { FilamentStore } from '../data/filament-store';
-import type { FilamentList } from '../data/filament-types';
 import {
   EMPTY_VIEW,
   isNarrowed,
@@ -169,30 +167,20 @@ export class FilamentPage {
 
   protected readonly narrowed = computed(() => isNarrowed(this.view()));
 
-  /** The order and the filters, without what only adds rows. */
-  private readonly viewKey = computed(() => JSON.stringify({ ...this.view(), usedup: false }));
+  /**
+   * The answer on screen with the name of the question it answers; the old one stays until the new
+   * one is there. The name leaves out "used up", which only adds rows.
+   */
+  protected readonly answer = computed(() => {
+    const list = this.store.list.data();
 
-  /** The answer with the name of its question; the old one stays until the new one is there. */
-  protected readonly answer = linkedSignal<
-    { list: FilamentList | undefined; outdated: boolean; key: string },
-    { list: FilamentList; key: string } | null
-  >({
-    source: () => ({
-      list: this.store.list.data(),
-      outdated: this.store.list.outdated(),
-      key: this.viewKey(),
-    }),
-    computation: ({ list, outdated, key }, previous) => {
-      if (!list) {
-        return null;
-      }
+    if (!list) {
+      return null;
+    }
 
-      if (outdated) {
-        return previous?.value ?? { list, key: '' };
-      }
+    const key = JSON.stringify({ ...this.store.questionOf(list), usedup: undefined });
 
-      return { list, key };
-    },
+    return { list, key };
   });
 
   protected readonly selection = createSelection({ query: () => this.answer()?.key ?? '' });

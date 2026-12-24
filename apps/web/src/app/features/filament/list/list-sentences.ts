@@ -41,6 +41,11 @@ export function totalSentences(list: FilamentList): string[] {
     return [counted];
   }
 
+  // A sum of nothing but unknown amounts would show unknown as 0 g.
+  if (isAllUnknown(list, total)) {
+    return [counted];
+  }
+
   const free = roundedGrams(total.free_g, 'free');
   const together = total.is_about ? `About ${free}` : free;
   const most = roundedGrams(total.most_on_one_g, 'free');
@@ -55,6 +60,19 @@ export function totalSentences(list: FilamentList): string[] {
   }
 
   return sentences;
+}
+
+/** Spools are there to be added up, and none of them has a known amount. */
+function isAllUnknown(list: FilamentList, total: Total): boolean {
+  const leftOut = new Set(total.not_counted.map((one) => one.spool.id));
+  const added = list.items.filter(
+    (row) => !(list.counts_own_only && row.spool.is_demo) && !leftOut.has(row.spool.id),
+  );
+
+  return (
+    added.length > 0 &&
+    added.every((row) => row.amount.free_g === null && row.amount.short_g === null)
+  );
 }
 
 /** `offlineSince`: without a connection, when the print was last known to run. */

@@ -85,7 +85,8 @@ interface HeldSource {
     }
 
     @if (!rows().length) {
-      @if (narrowed()) {
+      <!-- Spools in use but no rows: nothing matched, also while the cleared list still loads. -->
+      @if (narrowed() || list().spools_in_use) {
         <app-no-match (cleared)="clearAll()" />
       } @else {
         <app-none-in-use [isOffline]="connection.isOffline()" />

@@ -2,12 +2,21 @@
  * The last answers of the Filament pages. They refresh while a page watches them, and stay when
  * the server can't be reached (D4, "Reading").
  */
-import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
+import {
+  Injectable,
+  WritableSignal,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
+import { tap } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { Polling, Poller } from '../../../core/data/poller';
 import { keepFresh } from '../../../core/data/freshness';
-import { createResource } from '../../../core/data/resource';
+import { Resource, createResource } from '../../../core/data/resource';
 import { SessionCache } from '../../../core/data/session-cache';
 import { Connection } from '../../../core/shell/connection';
 import type { FilamentList, FilamentSlots, FilamentView } from './filament-types';
@@ -31,10 +40,16 @@ export class FilamentStore {
 
   private readonly view = signal<FilamentView | undefined>(undefined);
 
+  /** The question behind each answer of `list`. */
+  private readonly questions = new WeakMap<FilamentList, FilamentView>();
+
   /** A failed refresh keeps the rows, see `list.refreshFailed()` and `list.updatedAt()`. */
   readonly list = createResource<FilamentView, FilamentList>({
     params: () => this.view(),
-    load: (view) => this.api.get('/api/v1/filament', { query: view }),
+    load: (view) =>
+      this.api
+        .get('/api/v1/filament', { query: view })
+        .pipe(tap((list) => this.questions.set(list, view))),
     keepPrevious: true,
   });
 
@@ -68,35 +83,22 @@ export class FilamentStore {
     inject(SessionCache).register(() => this.slotsAnswer.set(null));
   }
 
+  /**
+   * What an answer of `list` was asked with. The rows of an earlier question stay while the next
+   * one loads, so the address alone doesn't say what is on screen.
+   */
+  questionOf(list: FilamentList): FilamentView | undefined {
+    return this.questions.get(list);
+  }
+
   /** Loads the list for this view until the caller is destroyed. Call in an injection context. */
   watchList(view: () => FilamentView): void {
-    // What is kept from the last visit shows at once and is asked for again.
-    untracked(() => this.list.reload());
-
-    effect(() => {
-      const wanted = view();
-
-      untracked(() => this.view.set(wanted));
-    });
-
-    keepFresh(this.list, { everyMs: REFRESH_MS });
-
-    effect(() => {
-      if (this.connection.restored() > 0) {
-        untracked(() => this.list.reload());
-      }
-    });
+    this.watch(this.list, this.view, view);
   }
 
   /** Call in an injection context, beside `watchList`; `undefined` while no filter is on. */
   watchEverything(view: () => FilamentView | undefined): void {
-    effect(() => {
-      const wanted = view();
-
-      untracked(() => this.everythingView.set(wanted));
-    });
-
-    keepFresh(this.everything, { everyMs: REFRESH_MS });
+    this.watch(this.everything, this.everythingView, view);
   }
 
   /** Reads the slots until the caller is destroyed. Call in an injection context. */
@@ -126,5 +128,28 @@ export class FilamentStore {
     this.list.reload();
     this.everything.reload();
     this.slotsPoller()?.refresh();
+  }
+
+  private watch(
+    resource: Resource<FilamentList>,
+    asked: WritableSignal<FilamentView | undefined>,
+    view: () => FilamentView | undefined,
+  ): void {
+    // What is kept from the last visit shows at once and is asked for again.
+    untracked(() => resource.reload());
+
+    effect(() => {
+      const wanted = view();
+
+      untracked(() => asked.set(wanted));
+    });
+
+    keepFresh(resource, { everyMs: REFRESH_MS });
+
+    effect(() => {
+      if (this.connection.restored() > 0) {
+        untracked(() => resource.reload());
+      }
+    });
   }
 }

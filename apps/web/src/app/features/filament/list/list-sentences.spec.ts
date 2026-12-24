@@ -23,6 +23,7 @@ function inTheWay(changes: Partial<InTheWay>): InTheWay {
 
 function total(changes: Partial<Total>): string[] {
   return totalSentences({
+    items: [],
     matching: 2,
     spools_in_use: 14,
     free_total: {
@@ -51,6 +52,18 @@ describe('the line above the list', () => {
       '14 g free together, at most 14 g on one spool.',
       'Black A isn’t counted, a print is using it.',
     ]);
+  });
+
+  it('adds no grams when every amount is unknown, so that unknown never shows as 0', () => {
+    const unknown = { spool: spool('Black A'), amount: { free_g: null, short_g: null } };
+    const sentences = totalSentences({
+      items: [unknown],
+      matching: 1,
+      spools_in_use: 14,
+      free_total: { free_g: '0', most_on_one_g: '0', not_counted: [] },
+    } as unknown as FilamentList);
+
+    expect(sentences).toEqual(['1 of 14 spools.']);
   });
 
   it('says "About" with an unsure amount in the sum', () => {
