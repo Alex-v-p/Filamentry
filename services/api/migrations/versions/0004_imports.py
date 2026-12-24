@@ -77,6 +77,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Integer(), autoincrement=False, nullable=False),
         sa.Column("root_identity", sa.String(), nullable=True),
         sa.Column("other_identity", sa.String(), nullable=True),
+        sa.Column("disk_question_id", sa.Uuid(), nullable=True),
         sa.Column("state", sa.String(), nullable=False),
         sa.Column("state_since", sa.DateTime(timezone=True), nullable=True),
         sa.Column("loss_recorded", sa.Boolean(), nullable=False),

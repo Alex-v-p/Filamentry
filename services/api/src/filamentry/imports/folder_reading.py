@@ -22,12 +22,14 @@ class Listing:
     skipped: list[str]
     # Files, and folders with a "/" at the end, that are there but could not be looked at.
     unreadable: list[str]
-    # Every folder below the root, and those that are on another file system than the folder around
-    # them, such as a mounted share. All with a "/" at the end.
+    # Every folder below the root, and those without any entry. All with a "/" at the end.
     folders: set[str] = field(default_factory=set)
-    mounts: list[str] = field(default_factory=list)
-    # Folders whose own file system isn't there now; see ``watched_disk.unmounted_folders``.
-    offline: list[str] = field(default_factory=list)
+    empty_folders: set[str] = field(default_factory=set)
+    # The folders on another file system than the folder around them, such as a mounted share, with
+    # the identity of that file system.
+    mounts: dict[str, str] = field(default_factory=dict)
+    # Known files whose own file system isn't there now; see ``watched_disk.offline_files``.
+    offline: set[str] = field(default_factory=set)
 
     @property
     def is_complete(self) -> bool:
@@ -35,13 +37,15 @@ class Listing:
 
     def may_hold(self, path: str) -> bool:
         """Whether the file can be there after all, in a part that could not be looked at."""
-        return any(
+        return path in self.offline or any(
             path.startswith(place) if place.endswith("/") else path == place
-            for place in (*self.unreadable, *self.offline)
+            for place in self.unreadable
         )
 
-    def mounts_around(self, path: str) -> list[str]:
-        return [mount for mount in self.mounts if path.startswith(mount)]
+    def mounts_around(self, path: str) -> dict[str, str]:
+        return {
+            mount: identity for mount, identity in self.mounts.items() if path.startswith(mount)
+        }
 
 
 def identity_of(root: Path) -> str | None:
@@ -125,9 +129,19 @@ def _walk_folder(
     listing.folders.add(relative)
 
     if device != parent_device:
-        listing.mounts.append(relative)
+        identity = identity_of(Path(entry.path))
 
-    _walk(list(os.scandir(entry.path)), relative, device, listing)
+        if identity is None:
+            raise OSError("The file system of this folder went away.")
+
+        listing.mounts[relative] = identity
+
+    entries = list(os.scandir(entry.path))
+
+    if not entries:
+        listing.empty_folders.add(relative)
+
+    _walk(entries, relative, device, listing)
 
 
 def _is_watched(name: str) -> bool:

@@ -1,5 +1,6 @@
 """What a check counts and tells: absences, files that wait for an answer, stops and moves."""
 
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from uuid import UUID
 
@@ -8,14 +9,17 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from filamentry.activity.contracts import OWNER
 from filamentry.activity.models import ActivityRecord
+from filamentry.core.database import unit_of_work
 from filamentry.core.jobs import JobReleased
-from filamentry.imports import folder_reading, watched, watched_moves
+from filamentry.imports import decisions, folder_reading, watched, watched_moves
 from filamentry.imports.models import ImportRecord
 from tests.test_imports_folder_moves import missing, row_of
 from tests.test_imports_folder_unsure import answer_waiting_import, make_unreadable
 from tests.test_imports_support import fake_reader, importer, library_notes
 from tests.test_imports_watched import Folder, folder
+from tests.test_library_parts import wait_until_blocked
 
 __all__ = ["fake_reader", "folder", "importer", "library_notes"]
 
@@ -70,6 +74,63 @@ def test_a_waiting_file_that_stays_away_is_asked_about(
     folder.scan()
     answer_waiting_import(session_factory, client)
     folder.scan()
+
+    assert missing(client) == {"twin.stl": []}
+
+
+def test_a_gone_waiting_file_is_no_reason_to_ask_about_the_disk(
+    folder: Folder, client: TestClient
+) -> None:
+    waiting_file(folder)
+    (folder.root / "twin.stl").unlink()
+    folder.settle()
+    folder.change_disk()
+
+    assert folder.scan().available
+
+
+@pytest.mark.parametrize("is_answered_before_the_check", [True, False])
+def test_an_answer_during_the_check_keeps_the_file(
+    folder: Folder,
+    session_factory: Factory,
+    client: TestClient,
+    is_answered_before_the_check: bool,
+) -> None:
+    """The check would drop the gone file at the moment that its import gets a place."""
+    waiting_file(folder)
+    (folder.root / "twin.stl").unlink()
+    folder.settle()
+
+    with session_factory() as session:
+        waiting = session.scalars(
+            select(ImportRecord).where(ImportRecord.file_name == "twin.stl")
+        ).one()
+
+    def answer(session: Session) -> None:
+        decisions.choose_owner_of_file(
+            session, OWNER, waiting.id, waiting.version, new_model_name="Twin"
+        )
+        session.flush()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with unit_of_work(session_factory) as answering:
+            if is_answered_before_the_check:
+                answer(answering)
+            else:
+                # What an answer locks first.
+                decisions.load_record(answering, waiting.id)
+
+            check = pool.submit(watched.scan, session_factory, folder.now + watched.STABLE_AFTER)
+            wait_until_blocked(session_factory)
+
+            if not is_answered_before_the_check:
+                answer(answering)
+
+        check.result(timeout=30)
+
+    assert row_of(session_factory, "twin.stl").model_file_id is not None
+
+    folder.settle()
 
     assert missing(client) == {"twin.stl": []}
 

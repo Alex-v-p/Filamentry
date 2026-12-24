@@ -163,7 +163,7 @@ def test_a_known_file_that_is_gone_waits_for_the_answer(
     assert opened == []
     assert library_notes.missing == {}
 
-    answer = client.post(f"{FOLDER}/trust-root")
+    answer = folder.confirm_disk(client)
     assert answer.json()["state"] == "checking"
     assert stored_rows(session_factory) == before
 
@@ -265,7 +265,7 @@ def test_the_answer_is_about_the_disk_that_was_seen(
     with_files(folder, 2)[0].unlink()
     folder.change_disk()
     folder.scan()
-    client.post(f"{FOLDER}/trust-root")
+    folder.confirm_disk(client)
     # Yet another disk is there before the check starts.
     folder.change_disk()
 
@@ -273,17 +273,6 @@ def test_the_answer_is_about_the_disk_that_was_seen(
 
     with session_factory() as session:
         assert session.get_one(WatchedFolder, 1).state == FolderState.OTHER_DISK
-
-
-def test_without_a_question_there_is_nothing_to_confirm(
-    folder: Folder, session_factory: Factory, client: TestClient
-) -> None:
-    with_files(folder, 1)
-
-    assert client.post(f"{FOLDER}/trust-root").json()["state"] == "available"
-
-    with session_factory() as session:
-        assert entries(session, "folder.trusted") == []
 
 
 def test_a_lost_folder_that_returns_on_another_disk_is_reached_once(
@@ -301,7 +290,7 @@ def test_a_lost_folder_that_returns_on_another_disk_is_reached_once(
     folder.scan()
     other.write_bytes(content)
     folder.scan()
-    client.post(f"{FOLDER}/trust-root")
+    folder.confirm_disk(client)
     folder.settle()
 
     with session_factory() as session:

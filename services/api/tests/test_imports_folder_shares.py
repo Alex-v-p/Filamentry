@@ -49,6 +49,11 @@ class Share:
         self.path.mkdir()
         self.is_mounted = False
 
+    def mount_another(self) -> None:
+        """Another disk in the same place. The files of the known one are away."""
+        self.path.rename(self.away)
+        self.path.mkdir()
+
     def mount(self) -> None:
         shutil.rmtree(self.path)
         self.away.rename(self.path)
@@ -145,3 +150,67 @@ def test_an_emptied_plain_folder_is_not_taken_for_a_share(
     folder.settle()
 
     assert client.get(FOLDER).json()["missing_files"] == ["plain/knob.3mf"]
+
+
+def test_the_last_model_file_of_a_share_is_followed_out_of_it(
+    folder: Folder, share: Share, client: TestClient, session_factory: Factory
+) -> None:
+    """Other files are still on the share, so it is there."""
+    folder.write("shares/nas/readme.txt", b"about these models")
+    shutil.rmtree(share.path / "deep")
+    folder.settle()
+    (share.path / "knob.3mf").rename(folder.root / "knob.3mf")
+    folder.settle()
+    folder.scan()
+
+    status = client.get(FOLDER).json()
+    assert (status["missing_files"], status["skipped"]) == (["shares/nas/deep/hook.3mf"], [])
+    assert status["duplicate_files"] == []
+    assert "knob.3mf" in known_paths(session_factory)
+    assert "shares/nas/knob.3mf" not in known_paths(session_factory)
+
+
+def test_another_disk_in_the_place_of_a_share_makes_nothing_missing(
+    folder: Folder, share: Share, client: TestClient, library_notes: LibraryNotes
+) -> None:
+    share.mount_another()
+    folder.write("shares/nas/foreign.3mf", b"foreign", shape="foreign")
+
+    for _ in range(4):
+        folder.scan()
+
+    status = client.get(FOLDER).json()
+    assert status["missing_files"] == []
+    assert library_notes.missing == {}
+    assert any(line.startswith("shares/nas/ ") for line in status["skipped"])
+
+
+def test_the_returned_share_is_checked_as_before(
+    folder: Folder, share: Share, client: TestClient
+) -> None:
+    """Files that were taken in from the other disk don't hide what is gone from this one."""
+    share.mount_another()
+    folder.write("shares/nas/foreign.3mf", b"foreign", shape="foreign")
+    folder.settle()
+    folder.scan()
+    share.mount()
+    folder.settle()
+    assert client.get(FOLDER).json()["missing_files"] == []
+
+    (share.path / "knob.3mf").unlink()
+    folder.settle()
+
+    assert client.get(FOLDER).json()["missing_files"] == ["shares/nas/knob.3mf"]
+
+
+def test_a_share_with_another_number_is_the_same_share(
+    folder: Folder, share: Share, client: TestClient
+) -> None:
+    """A share can get other numbers at every mount. One known file in place is enough."""
+    share.path.rename(share.away)
+    shutil.copytree(share.away, share.path)
+    (share.path / "knob.3mf").unlink()
+    folder.settle()
+
+    status = client.get(FOLDER).json()
+    assert (status["missing_files"], status["skipped"]) == (["shares/nas/knob.3mf"], [])

@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from uuid import UUID
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import ColumnElement, and_, or_, select, update
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import APP, ActivityOutcome, LinkedItem
@@ -108,15 +108,22 @@ def _has_unread_copy(session: Session, root: Path, new: WatchedFile, old: Watche
     return found
 
 
-def lock_waiting_imports(session: Session, path: str) -> Sequence[ImportRecord]:
-    """The imports of this path without a place in the library yet. They find their file by it."""
+def _is_waiting() -> ColumnElement[bool]:
+    return and_(ImportRecord.model_file_id.is_(None), ImportRecord.status != ImportStatus.CANCELLED)
+
+
+def waiting_paths(session: Session) -> set[str]:
+    """Where the files are, or were, of all imports without a place in the library yet."""
+    paths = session.scalars(select(ImportRecord.watched_path).where(_is_waiting()))
+
+    return {path for path in paths if path is not None}
+
+
+def lock_waiting_imports(session: Session, *paths: str) -> Sequence[ImportRecord]:
+    """The imports of these paths without a place in the library yet. They find their file by it."""
     return session.scalars(
         select(ImportRecord)
-        .where(
-            ImportRecord.watched_path == path,
-            ImportRecord.model_file_id.is_(None),
-            ImportRecord.status != ImportStatus.CANCELLED,
-        )
+        .where(ImportRecord.watched_path.in_(paths), _is_waiting())
         .order_by(ImportRecord.id)
         .with_for_update()
     ).all()

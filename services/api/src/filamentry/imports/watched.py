@@ -25,21 +25,22 @@ from filamentry.imports.folder_reading import Listing, identity_of, read_root
 from filamentry.imports.models import WatchedFile, WatchedFolder
 from filamentry.imports.watched_disk import (
     FolderState,
+    ask_about_disk,
+    mounts_of_gone_file,
+    offline_files,
+    offline_note,
     set_state,
     state_of,
-    unmounted_folders,
 )
 from filamentry.imports.watched_files import ScanSummary, take_in
-from filamentry.imports.watched_moves import lock_waiting_imports
-from filamentry.imports.watched_states import FileState, file_name_of
+from filamentry.imports.watched_moves import lock_waiting_imports, waiting_paths
+from filamentry.imports.watched_states import ABSENT_SCANS_BEFORE_MISSING, FileState, file_name_of
 from filamentry.library import service as library
 
 logger = logging.getLogger(__name__)
 
 # Two scans right after each other would not prove that a copy has finished.
 STABLE_AFTER = timedelta(seconds=10)
-# Missing only after it was gone in two scans in a row, so a rename in progress is not reported.
-ABSENT_SCANS_BEFORE_MISSING = 2
 MAX_LISTED_SKIPPED = 200
 _SCAN_LOCK = func.hashtextextended("imports.watched_scan", 0)
 
@@ -113,10 +114,11 @@ def _scan(
 
             return summary
 
-        listing.offline.extend(unmounted_folders(session, listing))
+        offline = offline_files(session, listing)
+        listing.offline.update(*offline.values())
         candidates = _observe(session, folder, listing, now)
         summary.skipped = [
-            *(f"{mount} (cannot be reached)" for mount in listing.offline),
+            *(offline_note(listing, mount) for mount in sorted(offline)),
             *listing.skipped,
         ]
 
@@ -195,9 +197,9 @@ def _stop_at(
         folder.loss_recorded = True
 
     if listing is not None and state is FolderState.OTHER_DISK:
-        folder.other_identity = listing.identity
+        ask_about_disk(folder, listing.identity)
     else:
-        folder.other_identity = None
+        ask_about_disk(folder, None)
 
     set_state(folder, state, now)
     folder.last_scan_at = now
@@ -211,7 +213,7 @@ def _observe(session: Session, folder: WatchedFolder, listing: Listing, now: dat
         set_state(folder, FolderState.CHECKING, now)
 
     folder.root_identity = listing.identity
-    folder.other_identity = None
+    ask_about_disk(folder, None)
     rows = {row.path: row for row in session.scalars(select(WatchedFile))}
     ready = []
 
@@ -256,8 +258,9 @@ def _observe(session: Session, folder: WatchedFolder, listing: Listing, now: dat
     # Gone, so that its new place can be recognised in this check already. The absence is only
     # counted when the check is completed.
     for path, row in rows.items():
-        if path not in listing.files and not listing.may_hold(path):
+        if _is_absent(listing, path):
             row.is_gone = True
+            row.mount_points = mounts_of_gone_file(row, listing)
 
     # Meshes before sliced files, so a project exists when its export is matched.
     return sorted(ready, key=lambda path: (path.lower().endswith(("gcode", "gcode.3mf")), path))
@@ -274,9 +277,15 @@ def _start_afresh(row: WatchedFile) -> None:
 
 def _note_missing(session: Session, listing: Listing, now: datetime, summary: ScanSummary) -> None:
     """Counts one absence per completed check, and only where the file could have been seen."""
+    # An answer that is just being saved may give a file its place in the library. All of these are
+    # locked before any row is read or changed, in the same order as that answer does.
+    waiting = lock_waiting_imports(
+        session, *(path for path in waiting_paths(session) if _is_absent(listing, path))
+    )
+    still_waiting = {record.watched_path for record in waiting}
     looked_for = select(WatchedFile).where(WatchedFile.state != FileState.FORGOTTEN)
 
-    for row in list(session.scalars(looked_for)):
+    for row in session.scalars(looked_for).all():
         if row.path in listing.files:
             if row.missing_since is not None and row.model_file_id is not None:
                 library.mark_file_missing(session, row.model_file_id, False)
@@ -285,7 +294,7 @@ def _note_missing(session: Session, listing: Listing, now: datetime, summary: Sc
 
             continue
 
-        if listing.may_hold(row.path):
+        if not _is_absent(listing, row.path):
             continue
 
         row.absent_scans += 1
@@ -294,19 +303,19 @@ def _note_missing(session: Session, listing: Listing, now: datetime, summary: Sc
             continue
 
         if row.model_file_id is None:
-            _drop_row(session, row)
+            # Never added, so there is nothing to keep, unless something still needs it: the history
+            # the model that was made for it, and a waiting import its file, which may turn up
+            # elsewhere.
+            if row.added_model_id is None and row.path not in still_waiting:
+                session.delete(row)
         elif row.missing_since is None:
             library.mark_file_missing(session, row.model_file_id, True)
             row.missing_since = now
             summary.missing += 1
 
 
-def _drop_row(session: Session, row: WatchedFile) -> None:
-    """A gone file that was never added has nothing to keep, unless something still needs it."""
-    # The history still needs the model that was made for it, and an import that waits for an
-    # answer still finds its file here, which may turn up elsewhere.
-    if row.added_model_id is None and not lock_waiting_imports(session, row.path):
-        session.delete(row)
+def _is_absent(listing: Listing, path: str) -> bool:
+    return path not in listing.files and not listing.may_hold(path)
 
 
 def _finish_scan(
