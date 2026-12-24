@@ -391,6 +391,20 @@ def test_route_35_undo_of_logging_hides_the_print(workshop: Workshop) -> None:
     assert workshop.client.get("/api/v1/printer/attempts").json()["total"] == 0
 
 
+def test_undo_of_a_correction_books_the_first_answer_again(workshop: Workshop) -> None:
+    clip = workshop.observed("Test clip", started="19:00", ended="19:30")
+    first = workshop.confirm(clip, lines=[workshop.line("Black A", "4")])
+    second = workshop.confirm(
+        clip, "failed", lines=[workshop.line("Black A", "6")], corrects=first["settlement_number"]
+    )
+
+    assert workshop.undo(second["undo_id"]).status_code == 200
+
+    again = workshop.get(clip)
+    assert (workshop.net("Black A"), again["owner_result"]) == (179, "good")
+    assert again["usage_lines"][0]["grams"] == "4"
+
+
 def test_an_undo_is_refused_once_the_print_changed(workshop: Workshop, printed: UUID) -> None:
     saved = workshop.confirm(printed, lines=[workshop.line("Black A", "21.54")])
     workshop.confirm(

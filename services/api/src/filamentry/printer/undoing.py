@@ -241,7 +241,7 @@ def _book_as_before(
                 planned_run_id=attempt.planned_run_id,
                 times=filament_use.times_of(attempt),
                 lines=as_usage(before["usage_lines"]),
-                request_key=f"{attempt.id}:undo:{undo_id}",
+                request_key=f"{attempt.id}:booked-again:{undo_id}",
                 simulated=attempt.simulated,
                 label=attempt.label,
                 record_event=False,
