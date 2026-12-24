@@ -21,6 +21,9 @@ WITHOUT_A_KEY = {
     "auth_sign_out_everywhere": "a state set; the session tells",
     # These only calculate or read; the body is too large or too structured for an address.
     "ai_apply_filters": "changes nothing",
+    "filament_preview_slot_change": "changes nothing",
+    "filament_preview_undo": "changes nothing",
+    "filament_preview_weigh_in": "changes nothing",
     "spools_preview_weigh_in": "changes nothing",
     "spools_preview_tare": "changes nothing",
     # Refreshed by the app itself as well; nobody retries them.
