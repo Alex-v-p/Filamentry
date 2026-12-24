@@ -17,7 +17,7 @@ import { currentPrinterStatus } from './current-printer-status';
           <b [class.text-warn]="status().kind === 'unknown'">{{ status().title }}</b>
 
           @if (status().detail; as detail) {
-            , {{ detail }}
+            <span>{{ ', ' + detail }}</span>
           }
         </span>
 

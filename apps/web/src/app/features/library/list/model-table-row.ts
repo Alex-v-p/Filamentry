@@ -3,7 +3,6 @@ import { Component, ElementRef, computed, effect, inject, input, untracked } fro
 import { RouterLink } from '@angular/router';
 
 import { Clock } from '../../../core/format/clock';
-import { formatGrams } from '../../../core/format/grams';
 import { formatDate } from '../../../core/format/instant';
 import { ServerClock } from '../../../core/format/server-clock';
 import { Connection } from '../../../core/shell/connection';
@@ -16,7 +15,7 @@ import { LibraryFacts } from '../data/library-facts';
 import { libraryLinks } from '../data/library-links';
 import type { ModelSummary } from '../data/library-types';
 import { LibrarySelection } from '../select/library-selection';
-import { missingFromTotal, modelColours, sizeWords } from '../tiles/facts-line';
+import { missingFromTotal, modelColours, neededAmount, sizeWords } from '../tiles/facts-line';
 import { ModelPreview } from '../tiles/model-preview';
 import { statusLine } from '../tiles/status-line';
 import { TileMenu } from '../tiles/tile-menu';
@@ -106,7 +105,7 @@ export class ModelTableRow {
       return 'Unknown';
     }
 
-    const amount = formatGrams(grams.known_g)!;
+    const amount = neededAmount(grams)!;
 
     if (grams.is_complete) {
       return amount;

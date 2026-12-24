@@ -30,8 +30,13 @@
         >
           @if (row.pictureUrl !== undefined) {
             <span class="tile grid size-11 flex-none place-items-center overflow-hidden">
-              @if (row.pictureUrl) {
-                <img class="size-full object-cover" [src]="row.pictureUrl" alt="" />
+              @if (row.pictureUrl && !brokenPictures().has(row.pictureUrl)) {
+                <img
+                  class="size-full object-cover"
+                  [src]="row.pictureUrl"
+                  alt=""
+                  (error)="pictureFailed(row.pictureUrl)"
+                />
               } @else {
                 <app-icon name="file" />
               }
@@ -48,7 +53,7 @@
                 @if (piece.isMarked) {
                   <b>{{ piece.text }}</b>
                 } @else {
-                  {{ piece.text }}
+                  <span>{{ piece.text }}</span>
                 }
               }
 
@@ -65,7 +70,7 @@
                   @if (piece.isMarked) {
                     <b>{{ piece.text }}</b>
                   } @else {
-                    {{ piece.text }}
+                    <span>{{ piece.text }}</span>
                   }
                 }
               </span>

@@ -5,12 +5,16 @@
   [class.outline-[var(--ink)]]="isSelected()"
   (appLongPress)="openMenu($event)"
 >
+  <!--
+    The link's ::after covers the whole tile. z-[1] keeps it above the picture, which comes later,
+    and under the tick box, star and "…" (z-10).
+  -->
   <!-- The caption comes first for Tab (tile, tick box, star, "…") and shows below the picture. -->
   <div class="cap order-2">
     <div class="row g8 sp top">
       <h3 class="min-w-0 [overflow-wrap:anywhere]" [class]="large() ? 't2' : 't3'">
         <a
-          class="outline-none after:absolute after:inset-0"
+          class="outline-none after:absolute after:inset-0 after:z-[1]"
           [routerLink]="link()"
           [attr.data-model-link]="model().id"
         >

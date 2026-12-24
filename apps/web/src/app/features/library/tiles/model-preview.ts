@@ -13,16 +13,17 @@ import {
 
 import { Icon } from '../../../shared/ui/icon/icon';
 import { DeviceCopy, thumbnailUrl } from '../data/device-copy';
+import { LibraryFacts } from '../data/library-facts';
 import { LibraryStore } from '../data/library-store';
 import type { ModelSummary } from '../data/library-types';
 import { PREVIEW_WORDS } from './facts-line';
 
-type Shown = Pick<ModelSummary, 'preview_state' | 'preview_file_id'>;
+type Shown = Pick<ModelSummary, 'id' | 'preview_state' | 'preview_file_id'>;
 
 @Component({
   selector: 'app-model-preview',
   imports: [Icon],
-  host: { class: 'block size-full' },
+  host: { class: '@container block size-full' },
   template: `
     @if (source(); as src) {
       <img [src]="src" alt="" loading="lazy" (error)="failed()" />
@@ -31,7 +32,8 @@ type Shown = Pick<ModelSummary, 'preview_state' | 'preview_file_id'>;
         <app-icon [name]="model().preview_state === 'link_only' ? 'link' : 'file'" [size]="26" />
 
         @if (words(); as text) {
-          <span>{{ text }}</span>
+          <!-- A small thumbnail has no room for the words; they are still read out. -->
+          <span class="@max-[139px]:sr-only">{{ text }}</span>
         }
       </span>
     }
@@ -43,6 +45,12 @@ export class ModelPreview {
   private readonly store = inject(LibraryStore);
 
   private readonly copy = inject(DeviceCopy);
+
+  private readonly libraryFacts = inject(LibraryFacts);
+
+  private readonly modelId = computed(() => this.model().id);
+
+  private readonly facts = this.libraryFacts.of(this.modelId);
 
   private readonly fileId = computed(() =>
     this.model().preview_state === 'ready' ? this.model().preview_file_id : null,
@@ -70,6 +78,10 @@ export class ModelPreview {
   protected readonly words = computed(() => {
     const state = this.model().preview_state;
 
+    if (state === 'making') {
+      return this.makingWords();
+    }
+
     if (state !== 'ready') {
       return PREVIEW_WORDS[state];
     }
@@ -77,7 +89,30 @@ export class ModelPreview {
     return this.errors() > 1 ? PREVIEW_WORDS.failed : null;
   });
 
+  /**
+   * The server says "making" for every picture it doesn't have. Only while a file of the model
+   * is still being read is one on its way; while nobody knows, only the icon stands there.
+   */
+  private makingWords(): string | null {
+    const state = this.facts();
+    const files = state.state === 'ready' ? state.facts.files : null;
+
+    if (files?.state !== 'ready') {
+      return null;
+    }
+
+    return files.value?.is_being_added ? PREVIEW_WORDS.making : PREVIEW_WORDS.failed;
+  }
+
   constructor() {
+    effect((onCleanup) => {
+      const modelId = this.modelId();
+
+      if (this.model().preview_state === 'making') {
+        onCleanup(untracked(() => this.libraryFacts.watch(modelId)));
+      }
+    });
+
     let objectUrl: string | null = null;
     const release = () => {
       if (objectUrl) {

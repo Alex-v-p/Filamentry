@@ -12,7 +12,10 @@
 
 @if (viewport.isPhone() || viewport.isCompact()) {
   @if (applied().length > 0) {
-    <div class="row g8 mt-3.5" [class]="viewport.isPhone() ? '-mx-1 overflow-x-auto p-1' : 'wrap'">
+    <div
+      class="row g8 mt-3.5"
+      [class]="viewport.isPhone() ? '-mx-1 overflow-x-auto p-1 [scrollbar-width:none]' : 'wrap'"
+    >
       <app-filters-in-use [applied]="applied()" />
     </div>
   }

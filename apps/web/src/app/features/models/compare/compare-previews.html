@@ -14,11 +14,18 @@
       >
         @switch (tile.state.kind) {
           @case ('picture') {
-            <img
-              class="absolute inset-0 size-full object-contain"
-              [src]="tile.state.url"
-              [alt]="tile.name"
-            />
+            @if (brokenPictures().has(tile.state.url)) {
+              <span class="absolute inset-0 grid place-items-center">
+                <app-icon name="file" [size]="26" />
+              </span>
+            } @else {
+              <img
+                class="absolute inset-0 size-full object-contain"
+                [src]="tile.state.url"
+                [alt]="tile.name"
+                (error)="pictureFailed(tile.state.url)"
+              />
+            }
           }
 
           @case ('words') {

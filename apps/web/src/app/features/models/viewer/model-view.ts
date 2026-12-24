@@ -184,6 +184,11 @@ export class ModelView {
 
   protected readonly pictureUrl = computed(() => this.source().pictureUrl);
 
+  protected readonly isPictureBroken = linkedSignal({
+    source: this.pictureUrl,
+    computation: () => false,
+  });
+
   /** Decided once per file: a window that gets narrower must not load it all again. */
   private readonly isSmallDevice = linkedSignal({
     source: this.fileId,

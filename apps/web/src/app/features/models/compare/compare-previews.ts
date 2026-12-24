@@ -75,6 +75,13 @@ export class ComparePreviews {
 
   protected readonly gap = GAP_PX;
 
+  /** Addresses of saved pictures that didn't load. */
+  protected readonly brokenPictures = signal<ReadonlySet<string>>(new Set());
+
+  protected pictureFailed(url: string): void {
+    this.brokenPictures.update((broken) => new Set([...broken, url]));
+  }
+
   protected readonly keysId = inject(_IdGenerator).getId('compare-keys-');
 
   private readonly canvas = viewChild<ElementRef<HTMLCanvasElement>>('canvas');

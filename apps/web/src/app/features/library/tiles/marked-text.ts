@@ -17,7 +17,7 @@ interface Piece {
       @if (piece.isMarked) {
         <mark class="rounded-[3px] bg-[var(--selected)] text-inherit">{{ piece.text }}</mark>
       } @else {
-        {{ piece.text }}
+        <span>{{ piece.text }}</span>
       }
     }
   `,

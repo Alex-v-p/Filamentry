@@ -1,5 +1,5 @@
 /** The list under the search field: boards G20, G21, G24, G26 and G27. */
-import { Component, input, output } from '@angular/core';
+import { Component, input, output, signal } from '@angular/core';
 
 import { SpoolGlyph } from '../../shared/ui/filament';
 import { Icon } from '../../shared/ui/icon/icon';
@@ -29,6 +29,13 @@ export class SearchListbox {
   readonly markedId = input<string | null>(null);
 
   readonly chosen = output<SearchRow>();
+
+  /** Addresses of pictures that didn't load; their rows show the file icon. */
+  protected readonly brokenPictures = signal<ReadonlySet<string>>(new Set());
+
+  protected pictureFailed(url: string): void {
+    this.brokenPictures.update((broken) => new Set([...broken, url]));
+  }
 
   protected isChoice(row: SearchRow): boolean {
     return !!row.run || row.searchFor !== undefined;

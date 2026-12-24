@@ -14,11 +14,18 @@
     (cancel)="$event.preventDefault(); fullScreen.close()"
   >
     @if (view.stage === 'picture') {
-      <img
-        class="absolute inset-0 size-full object-contain"
-        [src]="pictureUrl()"
-        [alt]="source().title"
-      />
+      @if (isPictureBroken()) {
+        <span class="absolute inset-0 grid place-items-center">
+          <app-icon name="file" [size]="26" />
+        </span>
+      } @else {
+        <img
+          class="absolute inset-0 size-full object-contain"
+          [src]="pictureUrl()"
+          [alt]="source().title"
+          (error)="isPictureBroken.set(true)"
+        />
+      }
     }
 
     @if (isReadable()) {
