@@ -64,7 +64,7 @@ export const PLANNED_MENU: readonly MenuEntry[] = [
   {
     text: 'Archive',
     icon: 'reset',
-    unavailable: 'It’s in your plan. Take it out of the plan first.',
+    unavailable: 'It’s in your plan. Take it out first.',
   },
 ];
 

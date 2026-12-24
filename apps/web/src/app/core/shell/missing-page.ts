@@ -17,9 +17,14 @@ import { Viewport } from './viewport';
       [text]="isNotBuilt() ? undefined : 'It may have been deleted, or the link is wrong.'"
       [level]="hasTitleAbove() ? 2 : 1"
     >
-      <a class="btn pri" routerLink="/">Go to Library</a>
+      @if (!isLibrary()) {
+        <a class="btn pri" routerLink="/">Go to Library</a>
+      }
 
-      <a class="btn" routerLink="/activity">Open Activity</a>
+      <!-- Not on a stand-in: Activity is not built either, so it would lead from one to another. -->
+      @if (!isNotBuilt()) {
+        <a class="btn" routerLink="/activity">Open Activity</a>
+      }
     </app-problem-block>
   `,
   host: { class: 'block' },
@@ -34,6 +39,13 @@ export class MissingPage {
 
   /** The unknown-address route sets nothing, and the router then passes `undefined`. */
   protected readonly isNotBuilt = computed(() => this.built() === false);
+
+  /** The Library's own stand-in: a button to the Library would do nothing there. */
+  protected readonly isLibrary = computed(() => {
+    const page = this.chrome.page();
+
+    return this.isNotBuilt() && page?.kind === 'main' && page.destination === 'library';
+  });
 
   protected readonly hasTitleAbove = computed(
     () => this.viewport.isPhone() && !this.chrome.page()?.hideBarTitle,

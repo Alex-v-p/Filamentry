@@ -141,7 +141,7 @@ export class SuggestionDemo {
         </div>
       </div>
 
-      <div class="row sp min-h-11">
+      <label class="row sp min-h-11">
         <span class="b">Proven fit only</span>
 
         <button
@@ -152,7 +152,7 @@ export class SuggestionDemo {
           [attr.aria-checked]="isProven()"
           (click)="isProven.set(!isProven())"
         ></button>
-      </div>
+      </label>
 
       <button surfaceOther type="button" class="btn" (click)="chosen.set([])">Clear</button>
       <button surfaceMain type="button" class="btn pri" (click)="surface.close()">

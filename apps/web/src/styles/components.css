@@ -1246,14 +1246,27 @@
     .btn.sm.icon {
       width: 44px;
     }
+    /* The switch looks the same and takes a 44 px tap. The inset counts from inside its border. */
+    .switch::before {
+      content: '';
+      position: absolute;
+      inset: -10px -1px;
+    }
+    /* Only tags that can be tapped. */
+    a.tag,
+    button.tag {
+      min-height: 44px;
+    }
     a.link {
       min-height: 44px;
       display: inline-flex;
       align-items: center;
     }
+    /* `.input input` is named too: it inherits the 15 px of the page and beats a plain `input`. */
     input,
     textarea,
-    select {
+    select,
+    .input input {
       font-size: 16px;
     }
     .input.big input {

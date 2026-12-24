@@ -41,9 +41,10 @@
 
   <!-- One canvas over both places, so that the page has one graphics context. -->
   @for (number of [session.canvasNumber()]; track number) {
+    <!-- The focus ring is drawn inside: a ring around the canvas gets cut off. -->
     <canvas
       #canvas
-      class="absolute inset-0 block size-full"
+      class="absolute inset-0 block size-full rounded-[inherit] focus-visible:-outline-offset-[3px]"
       role="application"
       aria-roledescription="3D view"
       [class.invisible]="!hasModel()"

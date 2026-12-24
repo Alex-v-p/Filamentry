@@ -12,6 +12,10 @@
 //                 integration branch regenerates it after each merge
 //   --verbose     show the output of passing steps too (failures always show their output)
 //
+// Each pytest step splits its test files into up to 4 parts that run side by side, one container
+// each (CHECK_PARTS changes the number; 1 turns it off). Every PostgreSQL part creates and migrates
+// its own database on the step's one disposable server (services/api/tests/conftest.py).
+//
 // Test selection rules (never the full suite of a service or of the web app):
 //   web      *.spec.ts changed, or a <stem>.spec.ts next to a changed <stem>.ts -> ng test --include;
 //            tests/*.test.mjs changed -> node --test on exactly those files.
@@ -23,12 +27,14 @@
 //   migrations  exactly one Alembic head.
 //
 // At most 2 runs work at the same time on one machine (CHECK_SLOTS changes it); others wait.
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { combineStatuses, countParts, failedTests, splitIntoParts } from './check-changed-parts.mjs'
 
 const SERVICES = ['api']
+const DEFAULT_MAX_PARTS = 4
 const WEB_PRETTIER_PATTERN = /\.(ts|html|scss|css|json|md|mjs|js|ya?ml)$/
 const WEB_PRETTIER_SKIP = /(^|\/)package-lock\.json$/
 
@@ -101,8 +107,8 @@ function collectChangedFiles(base) {
 
 // ---------------------------------------------------------------- running steps
 
-function recordResult(area, check, status, startedAt, note = '') {
-  results.push({ area, check, status, seconds: (Date.now() - startedAt) / 1000, note })
+function recordResult(area, check, status, startedAt, note = '', failures = []) {
+  results.push({ area, check, status, seconds: (Date.now() - startedAt) / 1000, note, failures })
 }
 
 /**
@@ -143,6 +149,134 @@ function runStep(area, check, command, args, { skipReason, ...runOptions } = {})
 
   recordResult(area, check, ok ? 'pass' : 'FAIL', startedAt)
   return ok
+}
+
+// ---------------------------------------------------------------- pytest in parts
+
+let interrupted = false
+const runningParts = new Map()
+
+function removeContainer(name) {
+  spawnSync('docker', ['rm', '-f', name], { stdio: 'ignore' })
+}
+
+function stopRunningParts() {
+  interrupted = true
+
+  for (const [name, child] of runningParts) {
+    child.kill('SIGTERM')
+    removeContainer(name)
+  }
+}
+
+/** A signal that arrived during a spawnSync is only handled once the event loop gets a turn. */
+const handlePendingSignals = () => new Promise((resolve) => setTimeout(resolve, 50))
+
+/** Ctrl+C stops the parts but lets `run` finish its clean-up, then ends the check. */
+async function stopCleanlyOnSignal(run) {
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP']
+
+  for (const signal of signals) process.on(signal, stopRunningParts)
+
+  try {
+    await run()
+  } finally {
+    await handlePendingSignals()
+
+    for (const signal of signals) process.off(signal, stopRunningParts)
+  }
+
+  if (interrupted) process.exit(130)
+}
+
+/** Runs one container and collects its output, so parts running together never mix. */
+function runContainer(name, args) {
+  return new Promise((resolve) => {
+    const child = spawn('docker', args)
+    let output = ''
+    const collect = (chunk) => (output += chunk)
+    const finish = (status) => {
+      runningParts.delete(name)
+      resolve({ status, output: output.trimEnd() })
+    }
+
+    runningParts.set(name, child)
+    child.stdout.setEncoding('utf8').on('data', collect)
+    child.stderr.setEncoding('utf8').on('data', collect)
+    child.on('error', (error) => {
+      collect(`${error.message}\n`)
+      finish(null)
+    })
+    child.on('close', finish)
+  })
+}
+
+function printPart(label, { status, output }, seconds) {
+  const failed = status !== 0 && status !== PYTEST_NO_TESTS_RAN
+  const lastLine = output.split('\n').at(-1) ?? ''
+
+  console.log(`  ${label}: ${failed ? 'FAIL' : 'done'} in ${seconds.toFixed(1)}s: ${lastLine}`)
+
+  if (failed || options.verbose) console.log(output.split('\n').slice(-60).join('\n'))
+}
+
+/**
+ * One pytest step over `files` (paths within the project), split into side-by-side containers.
+ * `skipReason` works as in runStep, on the status and output of the parts together.
+ */
+async function runPytest(area, check, { projectDir, image, dockerArguments = [], marker, files, skipReason }) {
+  const maxParts = Math.floor(Number(process.env.CHECK_PARTS)) || DEFAULT_MAX_PARTS
+  // At least 1, so empty files still spread over the parts.
+  const sizeOf = (file) => statSync(join(projectDir, file), { throwIfNoEntry: false })?.size || 1
+  const parts = splitIntoParts(files, countParts(files.length, maxParts), sizeOf)
+  const label = parts.length > 1 ? `${check}, ${parts.length} parts` : check
+  const prefix = `filamentry-pytest-${process.pid}-${Math.random().toString(36).slice(2, 6)}`
+  const commands = parts.map((partFiles, index) => {
+    const name = `${prefix}-${index + 1}`
+
+    return { name, args: dockerRun(image, ['--name', name, ...dockerArguments], ['pytest', '-q', ...marker, ...partFiles]) }
+  })
+
+  console.log(`> [${area}] ${label}`)
+
+  if (options.dryRun) {
+    for (const { args } of commands) console.log(`    docker ${args.join(' ')}`)
+    recordResult(area, label, 'planned', Date.now())
+    return
+  }
+
+  const startedAt = Date.now()
+
+  if (!isDockerRunning()) {
+    console.log('  Docker is not running.')
+    recordResult(area, label, 'FAIL', startedAt, 'Docker is not running')
+    return
+  }
+
+  await handlePendingSignals()
+  if (interrupted) return
+
+  const outcomes = await Promise.all(
+    commands.map(async ({ name, args }, index) => {
+      const outcome = await runContainer(name, args)
+
+      // `--rm` removes it, except when the run was interrupted while the container was starting.
+      if (interrupted) removeContainer(name)
+      else printPart(`part ${index + 1}/${parts.length} (${parts[index].length} files)`, outcome, (Date.now() - startedAt) / 1000)
+
+      return outcome
+    }),
+  )
+  const status = interrupted ? 130 : combineStatuses(outcomes.map((outcome) => outcome.status))
+  const output = outcomes.map((outcome) => outcome.output).join('\n')
+  const reasonToSkip = status === 0 ? null : skipReason?.(status, output)
+
+  if (reasonToSkip) {
+    skipStep(area, check, reasonToSkip)
+    return
+  }
+
+  recordResult(area, label, status === 0 ? 'pass' : 'FAIL', startedAt, interrupted ? 'interrupted' : '', failedTests(output))
 }
 
 function skipStep(area, check, reason) {
@@ -339,7 +473,7 @@ function postgresTestsOnly(status, output) {
     : 'nothing to run: PostgreSQL tests only, add --postgres to run them'
 }
 
-function checkService(service, changed, existing) {
+async function checkService(service, changed, existing) {
   const area = service
   const projectDir = `services/${service}`
   const image = `filamentry-${service}-check`
@@ -355,9 +489,11 @@ function checkService(service, changed, existing) {
   const marker = ['-m', 'not postgres']
 
   if (tests.length) {
-    runStep(area, `pytest (${tests.length} file${tests.length === 1 ? '' : 's'})`, 'docker', dockerRun(image, [], ['pytest', '-q', ...marker, ...tests]), {
-      skipReason: postgresTestsOnly,
-    })
+    const check = `pytest (${tests.length} file${tests.length === 1 ? '' : 's'})`
+
+    await stopCleanlyOnSignal(() =>
+      runPytest(area, check, { projectDir, image, marker, files: tests, skipReason: postgresTestsOnly }),
+    )
   } else {
     skipStep(area, 'pytest', 'no changed test and no tests/test_<module>.py for the changed modules')
   }
@@ -442,7 +578,7 @@ function checkHooksAndScripts(changed, existing) {
 
   for (const script of scripts) runStep('scripts', `node --check ${script}`, 'node', ['--check', script])
 
-  if (scripts.some((script) => script.startsWith('scripts/check-changed.'))) {
+  if (scripts.some((script) => script.startsWith('scripts/check-changed'))) {
     runStep('scripts', 'node --test scripts/check-changed.test.mjs', 'node', ['--test', 'scripts/check-changed.test.mjs'])
   }
 }
@@ -460,6 +596,14 @@ function readEnvExample() {
   return values
 }
 
+/** Every test file of a project, as pytest would collect them from `tests/`. */
+function allPythonTests(projectDir) {
+  return readdirSync(join(projectDir, 'tests'), { recursive: true })
+    .filter((name) => /^(test_.*|.*_test)\.py$/.test(basename(name)))
+    .sort()
+    .map((name) => `tests/${name}`)
+}
+
 /** Everything when shared code changed (an empty list), otherwise the touched modules' tests. */
 function selectPostgresTests(changed) {
   if (changed.some((file) => /^services\/api\/(src\/filamentry\/core\/|tests\/conftest\.py|uv\.lock)/.test(file))) return []
@@ -468,7 +612,7 @@ function selectPostgresTests(changed) {
 }
 
 /** The PostgreSQL-marked tests against a disposable database; the tests run the migrations. */
-function checkPostgres(changed) {
+async function checkPostgres(changed) {
   const area = 'api-postgres'
   const image = 'filamentry-api-check'
 
@@ -483,17 +627,27 @@ function checkPostgres(changed) {
   const env = options.dryRun ? {} : readEnvExample()
   const url = `postgresql+psycopg://${env.POSTGRES_USER}:${env.POSTGRES_PASSWORD}@postgres:5432/${env.POSTGRES_DB}`
 
-  try {
-    if (!runStep(area, `start postgres (${project})`, 'docker', [...compose, 'up', '-d', '--wait', 'postgres'])) return
+  const selected = selectPostgresTests(changed)
+  const files = selected.length ? selected : allPythonTests('services/api')
+  const scope = selected.length ? `${files.length} files` : `all ${files.length} files`
 
-    const testArguments = ['--network', `${project}_default`, '--env', `FILAMENTRY_TEST_DATABASE_URL=${url}`]
-    const tests = selectPostgresTests(changed)
-    const scope = tests.length ? `${tests.length} files` : 'all'
+  await stopCleanlyOnSignal(async () => {
+    try {
+      if (!runStep(area, `start postgres (${project})`, 'docker', [...compose, 'up', '-d', '--wait', 'postgres'])) return
 
-    runStep(area, `postgres tests (${scope})`, 'docker', dockerRun(image, testArguments, ['pytest', '-q', '-m', 'postgres', ...tests]))
-  } finally {
-    if (!options.dryRun) runStep(area, `remove ${project}`, 'docker', [...compose, 'down', '--volumes'])
-  }
+      const dockerArguments = ['--network', `${project}_default`, '--env', `FILAMENTRY_TEST_DATABASE_URL=${url}`]
+
+      await runPytest(area, `postgres tests (${scope})`, {
+        projectDir: 'services/api',
+        image,
+        dockerArguments,
+        marker: ['-m', 'postgres'],
+        files,
+      })
+    } finally {
+      if (!options.dryRun) runStep(area, `remove ${project}`, 'docker', [...compose, 'down', '--volumes'])
+    }
+  })
 }
 
 // ---------------------------------------------------------------- main
@@ -506,6 +660,8 @@ function printSummary() {
     const time = result.status === 'planned' || result.status === 'skipped' ? '' : `  ${result.seconds.toFixed(1)}s`
 
     console.log(`  ${result.status.padEnd(7)} ${result.area.padEnd(18)} ${result.check}${time}${note}`)
+
+    for (const failure of result.failures) console.log(`          ${failure}`)
   }
 
   const failed = results.filter((result) => result.status === 'FAIL').length
@@ -616,14 +772,14 @@ if (!options.dryRun) waitForSlot()
 
 checkWeb(changed, existing)
 
-for (const service of SERVICES) checkService(service, changed, existing)
+for (const service of SERVICES) await checkService(service, changed, existing)
 
 for (const service of SERVICES) checkMigrations(service, changed)
 
 checkCompose(changed)
 checkHooksAndScripts(changed, existing)
 
-if (options.postgres) checkPostgres(changed)
+if (options.postgres) await checkPostgres(changed)
 
 if (!results.length) {
   const docsOnly = changed.every((file) => /\.md$/.test(file) || file.startsWith('docs/'))
