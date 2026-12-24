@@ -1,0 +1,71 @@
+<p class="sr" role="status">{{ isSearching() ? '' : title() }}</p>
+
+@if (isSearching()) {
+  <h2 class="t2 mb-4">Searching for “{{ text() }}”</h2>
+} @else if (total() === 0) {
+  <app-nothing-found [words]="text()" [exact]="exactShown()" />
+} @else {
+  <div class="row sp wrap g8 mb-2 top">
+    <div class="col min-w-0">
+      @if (viewport.isPhone()) {
+        <h2 class="t2" data-page-title>{{ title() }}</h2>
+      } @else {
+        <h1 class="t1 [overflow-wrap:anywhere]" data-page-title>{{ title() }}</h1>
+      }
+
+      @if (matched(); as line) {
+        <p class="m">{{ line }}</p>
+      }
+    </div>
+
+    <button type="button" class="btn sm" (click)="save($event)">Save this search</button>
+  </div>
+
+  @if (correction(); as line) {
+    <div class="col g8 mb-4 items-start">
+      <p class="m">{{ line }}</p>
+
+      <button type="button" class="btn sm" (click)="searchExactly()">
+        Search for “{{ text() }}” anyway
+      </button>
+    </div>
+  }
+
+  @if (showsList()) {
+    <app-model-table [models]="models()" />
+  } @else {
+    @if (clearMatch(); as model) {
+      <app-large-match class="mb-11" [model]="model" />
+
+      @if (tiles().length > 0) {
+        <h2 class="t2 mb-4">Related</h2>
+      }
+    }
+
+    <div
+      class="mt-4 grid grid-cols-2 gap-x-3.5 gap-y-6 min-[600px]:grid-cols-3 min-[600px]:gap-x-5 min-[600px]:gap-y-8 min-[900px]:grid-cols-2 min-[900px]:gap-x-6 min-[900px]:gap-y-9 min-[1100px]:grid-cols-3"
+    >
+      @for (tile of tiles(); track tile.model.id) {
+        <app-model-tile
+          [model]="tile.model"
+          context="search"
+          [line]="tile.phrase?.text ?? null"
+          [marks]="tile.phrase?.ranges ?? []"
+        />
+      }
+    </div>
+  }
+
+  @if (!clearMatch() && !exactShown() && total(); as count) {
+    <app-show-more
+      class="mt-9"
+      noun="models"
+      endText="That’s everything."
+      [shown]="models().length"
+      [total]="count"
+      [busy]="store.list.busy()"
+      [failed]="store.moreFailed()"
+      (more)="showMore()"
+    />
+  }
+}

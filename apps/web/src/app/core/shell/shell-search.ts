@@ -2,6 +2,8 @@ import { Injectable, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { BehaviorSubject, Observable, Subject, filter } from 'rxjs';
 
+import { SEARCH_SUGGESTIONS } from './search-suggestions';
+
 /**
  * The search field's slot in the shell. The field is in the header (or on the phone's library
  * page); the library gives it its behaviour through this service.
@@ -9,6 +11,8 @@ import { BehaviorSubject, Observable, Subject, filter } from 'rxjs';
 @Injectable({ providedIn: 'root' })
 export class ShellSearch {
   private readonly router = inject(Router);
+
+  private readonly suggestions = inject(SEARCH_SUGGESTIONS);
 
   private readonly value = signal('');
 
@@ -40,8 +44,27 @@ export class ShellSearch {
     this.value.set(text);
   }
 
+  /**
+   * On "All models" the page takes the words into its address, which keeps its filters. From
+   * anywhere else the source says where the search leads.
+   */
   submit(): void {
-    if (this.router.url.split('?')[0] !== '/') {
+    const words = this.value().trim();
+    const path = this.router.url.split('?')[0];
+
+    if (words) {
+      this.suggestions.searched(words);
+    }
+
+    if (path !== '/') {
+      const target = this.suggestions.resultsUrl(this.router.url, words);
+
+      if (target) {
+        // The words are in the address already; the page reads them from there.
+        void this.router.navigateByUrl(target);
+        return;
+      }
+
       void this.router.navigateByUrl('/');
     }
 
@@ -52,6 +75,24 @@ export class ShellSearch {
     this.value.set('');
     this.pending.next(null);
     this.clearings.next();
+  }
+
+  /**
+   * The cross and "Clear search": the words go, and all models show with the filters and the order
+   * that are on. Settles once that page is there.
+   */
+  async showAllModels(): Promise<void> {
+    const url = this.router.url;
+
+    if (url.split('?')[0] === '/') {
+      this.clear();
+      return;
+    }
+
+    // Not through `clear`: the page that is being left must not change its own address for it.
+    this.value.set('');
+    this.pending.next(null);
+    await this.router.navigateByUrl(this.suggestions.clearedUrl(url) ?? '/');
   }
 
   /** `/` and the phone's search icon: the cursor in the field, what is there selected. */

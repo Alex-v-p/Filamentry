@@ -48,7 +48,13 @@ export class AlertsBell {
 
   readonly mutedFailures = input(0);
 
-  /** The desktop header opens the newest alerts in a popover, once there is one. */
+  /**
+   * Opens the newest alerts, as a popover on a computer and a sheet on a phone, once there is
+   * something to open.
+   *
+   * ASSUMPTION(alerts-page): D1 has the phone go to the Alerts page. Until D7 builds it, the
+   * phone shows the same sheet, so that the bell never leads to a page that isn't there.
+   */
   readonly opensPopover = input(false, { transform: booleanAttribute });
 
   protected readonly badgeClass =

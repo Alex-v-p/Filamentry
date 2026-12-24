@@ -3,23 +3,17 @@
  * talks to a printer.
  */
 import { Signal, effect, inject, signal, untracked } from '@angular/core';
-import { Observable, map, of, switchMap } from 'rxjs';
+import { Observable, map } from 'rxjs';
 
 import { ApiClient } from '../api/api-client';
+import type { components } from '../api/generated/api';
 import { Polling } from '../data/poller';
 import { SessionCache } from '../data/session-cache';
+import { parseInstant } from '../format/instant';
 import { Connection } from './connection';
-import {
-  AttemptView,
-  PrinterView,
-  choosePrinter,
-  isFailureHandled,
-  isPrintUnderWay,
-  lastPrintOf,
-  newestEnded,
-  snapshotOf,
-} from './printer-snapshot';
 import type { LastPrint, PrinterSnapshot } from './printer-status';
+
+type HeaderStatus = components['schemas']['HeaderStatus'];
 
 /**
  * How often the header asks while the page is visible: docs/design/D0.md, "Freshness". Often
@@ -29,9 +23,6 @@ const REFRESH_MS = 5_000;
 
 /** Without an answer by then the request counts as failed, well before the status is stale. */
 const ANSWER_WITHIN_MS = 10_000;
-
-/** Enough to get past a running print and a few hand-logged ones. */
-const RECENT_PRINTS = 10;
 
 export interface PrinterStatusSource {
   /** `null` while no printer is set up, `undefined` until that is known. */
@@ -86,47 +77,46 @@ export function apiPrinterStatusSource(): PrinterStatusSource {
 }
 
 function loadSnapshot(api: ApiClient): Observable<PrinterSnapshot | null> {
-  return api.get('/api/v1/printer/printers').pipe(
-    switchMap(({ items }) => {
-      const printer = choosePrinter(items);
-
-      if (!printer) {
-        return of(null);
-      }
-
-      const receivedAtMs = Date.now();
-
-      return loadLastPrint(api, printer).pipe(
-        map((lastPrint) => snapshotOf(printer, lastPrint, receivedAtMs)),
-      );
-    }),
-  );
+  return api
+    .get('/api/v1/printer/status')
+    .pipe(map((status) => (status ? snapshotOf(status, Date.now()) : null)));
 }
 
-function loadLastPrint(api: ApiClient, printer: PrinterView): Observable<LastPrint | null> {
-  if (isPrintUnderWay(printer)) {
-    return of(null);
-  }
-
-  return api
-    .get('/api/v1/printer/attempts', {
-      query: { printer_id: printer.id, limit: RECENT_PRINTS },
-    })
-    .pipe(switchMap(({ items }) => loadResult(api, newestEnded(items, printer.now))));
+/** `receivedAtMs` is this device's time when the answer came. */
+function snapshotOf(status: HeaderStatus, receivedAtMs: number): PrinterSnapshot {
+  return {
+    watchingPausedUntil: status.watching_paused_until,
+    watchingPaused: status.watching_paused,
+    lastStatusAt: status.last_status_at,
+    hasFreeConnection: status.has_free_connection,
+    isOutdated: status.is_outdated,
+    clockOffsetMs: parseInstant(status.now)! - receivedAtMs,
+    state: status.state,
+    percent: status.progress_pct,
+    finishAt: status.finish_at,
+    printName: status.print_name,
+    lastPrint: status.last_print && lastPrintOf(status.last_print),
+  };
 }
 
-/** Only a failure needs its alerts: it stays on screen until they are handled. */
-function loadResult(api: ApiClient, attempt: AttemptView | null): Observable<LastPrint | null> {
-  if (!attempt) {
-    return of(null);
+function lastPrintOf(print: NonNullable<HeaderStatus['last_print']>): LastPrint | null {
+  // For an unknown result the moment it was last seen printing, else when it was found to be over.
+  const endedAt =
+    print.result === 'unknown'
+      ? (print.last_printing_at ?? print.first_after_at)
+      : (print.first_after_at ?? print.last_printing_at);
+
+  if (endedAt === null) {
+    return null;
   }
 
-  if (attempt.state !== 'failed') {
-    return of(lastPrintOf(attempt, true));
-  }
-
-  // Without the kind the API leaves out a muted one, and a muted failure is still not handled.
-  return api
-    .get('/api/v1/alerts', { query: { attempt_id: attempt.id, kind: ['printer_failure'] } })
-    .pipe(map(({ items }) => lastPrintOf(attempt, isFailureHandled(attempt, items))));
+  return {
+    result: print.result,
+    endedAt,
+    name: print.name,
+    endSeen: print.end_seen,
+    lastPrintingAt: print.last_printing_at,
+    firstAfterAt: print.first_after_at,
+    alertHandled: print.alert_handled,
+  };
 }

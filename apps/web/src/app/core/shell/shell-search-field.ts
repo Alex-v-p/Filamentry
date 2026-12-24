@@ -1,53 +1,41 @@
+import { _IdGenerator } from '@angular/cdk/a11y';
+import { DOCUMENT } from '@angular/common';
 import {
   Component,
   DestroyRef,
   ElementRef,
   afterNextRender,
+  afterRenderEffect,
+  computed,
+  effect,
   inject,
   input,
+  linkedSignal,
+  signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 
 import { Icon } from '../../shared/ui/icon/icon';
+import { SurfaceHistory } from '../../shared/ui/surface/surface-history';
+import { SearchListbox } from './search-listbox';
+import { SEARCH_SUGGESTIONS, SearchRow } from './search-suggestions';
 import { ShellSearch } from './shell-search';
 import { Viewport } from './viewport';
 
-/** "Search or ask". Its text and what Enter does come from `ShellSearch`. */
+/** The width of the list on a computer, and the room it keeps to the side (docs/design/D1.md). */
+const LIST_WIDTH = 480;
+
+const SIDE_ROOM = 24;
+
+/**
+ * "Search or ask": a combobox. Its text and what Enter does come from `ShellSearch`, its list
+ * from `SEARCH_SUGGESTIONS`.
+ */
 @Component({
   selector: 'app-shell-search-field',
-  imports: [Icon],
-  template: `
-    <label class="search">
-      <app-icon name="search" />
-
-      <input
-        #field
-        type="search"
-        aria-label="Search your library"
-        maxlength="200"
-        [placeholder]="
-          short() || viewport.isPhone() ? 'Search or ask' : 'Search or ask about your models'
-        "
-        [value]="search.text()"
-        (input)="search.setText(field.value)"
-        (keydown.enter)="search.submit()"
-        (keydown.escape)="escape($event)"
-      />
-
-      @if (search.text()) {
-        <button
-          type="button"
-          class="flex border-0 bg-transparent p-1 max-md:size-11 max-md:items-center max-md:justify-center"
-          [attr.aria-label]="viewport.isPhone() ? 'Clear' : 'Clear search'"
-          (click)="search.clear(); field.focus()"
-        >
-          <app-icon name="x" />
-        </button>
-      } @else if (!viewport.isPhone()) {
-        <kbd aria-hidden="true">/</kbd>
-      }
-    </label>
-  `,
+  imports: [Icon, SearchListbox],
+  templateUrl: './shell-search-field.html',
   host: { class: 'block min-w-0' },
 })
 export class ShellSearchField {
@@ -58,7 +46,41 @@ export class ShellSearchField {
 
   protected readonly viewport = inject(Viewport);
 
+  protected readonly suggestions = inject(SEARCH_SUGGESTIONS);
+
+  protected readonly listId = inject(_IdGenerator).getId('search-list-');
+
   private readonly field = viewChild.required<ElementRef<HTMLInputElement>>('field');
+
+  private readonly box = viewChild.required<ElementRef<HTMLElement>>('box');
+
+  protected readonly isOpen = signal(false);
+
+  protected readonly isFullScreen = computed(() => this.isOpen() && this.viewport.isPhone());
+
+  protected readonly shiftLeft = signal(0);
+
+  private readonly choices = computed(() =>
+    this.suggestions
+      .list()
+      .groups.flatMap((group) => group.rows)
+      .filter((row) => row.run || row.searchFor !== undefined),
+  );
+
+  /** Another list, another set of rows: nothing is marked in it. */
+  protected readonly markedId = linkedSignal<string, string | null>({
+    source: () =>
+      this.choices()
+        .map((row) => row.id)
+        .join(),
+    computation: () => null,
+  });
+
+  protected readonly activeDescendant = computed(() => {
+    const markedId = this.markedId();
+
+    return this.isOpen() && markedId ? `${this.listId}-${markedId}` : null;
+  });
 
   constructor() {
     const destroyRef = inject(DestroyRef);
@@ -66,16 +88,183 @@ export class ShellSearchField {
     afterNextRender(() => {
       destroyRef.onDestroy(this.search.register(this.field().nativeElement));
     });
+
+    this.closeByBack();
+    this.keepMarkedInView();
   }
 
-  /** Escape empties the field; a second Escape leaves it. */
-  protected escape(event: Event): void {
-    event.preventDefault();
+  protected open(): void {
+    if (this.isOpen()) {
+      return;
+    }
 
-    if (this.search.text()) {
+    const left = this.box().nativeElement.getBoundingClientRect().left;
+
+    this.shiftLeft.set(Math.min(0, window.innerWidth - SIDE_ROOM - LIST_WIDTH - left));
+    this.isOpen.set(true);
+    this.suggestions.opened(this.search.text());
+  }
+
+  protected close(): void {
+    this.isOpen.set(false);
+    this.markedId.set(null);
+  }
+
+  protected leave(): void {
+    this.close();
+    this.field().nativeElement.blur();
+  }
+
+  protected type(words: string): void {
+    this.search.setText(words);
+    this.markedId.set(null);
+
+    if (this.isOpen()) {
+      this.suggestions.typed(words);
+    } else {
+      this.open();
+    }
+  }
+
+  /**
+   * The cross keeps the focus. The open search of a phone stays where it is; otherwise the list of
+   * all models shows.
+   */
+  protected clear(): void {
+    const field = this.field().nativeElement;
+
+    field.focus();
+
+    if (this.isFullScreen()) {
+      this.search.clear();
+      this.suggestions.typed('');
+      return;
+    }
+
+    void this.search.showAllModels().then(() => {
+      // A new page puts the focus on its title, in a timer of its own that runs first.
+      setTimeout(() => {
+        field.focus();
+        this.close();
+      });
+    });
+    this.close();
+  }
+
+  protected onFocusLeft(event: FocusEvent): void {
+    const goesTo = event.relatedTarget as Node | null;
+
+    if (!this.box().nativeElement.contains(goesTo)) {
+      this.close();
+    }
+  }
+
+  protected onKey(event: KeyboardEvent): void {
+    switch (event.key) {
+      case 'ArrowDown':
+      case 'ArrowUp':
+        event.preventDefault();
+        this.open();
+        this.move(event.key === 'ArrowDown' ? 1 : -1);
+        break;
+
+      case 'Enter':
+        this.enter();
+        break;
+
+      case 'Escape':
+        event.preventDefault();
+        this.escape();
+        break;
+
+      case 'Tab':
+        this.close();
+        break;
+    }
+  }
+
+  protected choose(row: SearchRow): void {
+    if (row.searchFor !== undefined) {
+      this.search.setText(row.searchFor);
+      this.submit();
+      return;
+    }
+
+    // The words were only the way to the row; the list it leads to isn't searched for them.
+    if (row.leadsToList) {
+      this.search.setText('');
+    }
+
+    row.run?.();
+    this.leave();
+  }
+
+  /** On a phone the open search covers the page, so Back closes it (docs/design/flows/D1.md). */
+  private closeByBack(): void {
+    const history = inject(SurfaceHistory);
+
+    effect((onCleanup) => {
+      if (this.isFullScreen()) {
+        onCleanup(untracked(() => history.hold(() => this.leave())));
+      }
+    });
+  }
+
+  /** The focus stays in the input, so the browser doesn't scroll to the marked row by itself. */
+  private keepMarkedInView(): void {
+    const document = inject(DOCUMENT);
+
+    afterRenderEffect(() => {
+      const optionId = this.activeDescendant();
+
+      if (optionId) {
+        document.getElementById(optionId)?.scrollIntoView?.({ block: 'nearest' });
+      }
+    });
+  }
+
+  private enter(): void {
+    const marked = this.choices().find((row) => row.id === this.markedId());
+
+    if (this.isOpen() && marked) {
+      this.choose(marked);
+    } else {
+      this.submit();
+    }
+  }
+
+  private submit(): void {
+    this.search.submit();
+    this.close();
+
+    // Puts the on-screen keyboard away, so that the results can be seen.
+    if (this.viewport.isPhone()) {
+      this.field().nativeElement.blur();
+    }
+  }
+
+  /** First closes the list, then clears the field, then leaves it. */
+  private escape(): void {
+    if (this.isOpen()) {
+      this.close();
+    } else if (this.search.text()) {
       this.search.clear();
     } else {
       this.field().nativeElement.blur();
     }
+  }
+
+  /** The arrows go round. */
+  private move(step: 1 | -1): void {
+    const ids = this.choices().map((row) => row.id);
+
+    if (ids.length === 0) {
+      return;
+    }
+
+    const index = ids.indexOf(this.markedId() ?? '');
+    const from = index >= 0 ? index : step === 1 ? -1 : 0;
+
+    this.markedId.set(ids[(from + step + ids.length) % ids.length]);
   }
 }

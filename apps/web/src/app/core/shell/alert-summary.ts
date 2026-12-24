@@ -18,13 +18,18 @@ export interface AlertCountSource {
 
   /** Keeps asking until the caller is destroyed. Call in an injection context. */
   watch(): void;
+
+  /** Asks again now, after the owner changed something. */
+  refresh?(): void;
 }
 
 /** The bell's numbers from the alerts API, which already leaves out what the bell doesn't count. */
 export function alertSummarySource(): AlertCountSource {
   const summary = signal<AlertSummary | null>(null);
+  let askAgain: () => void = () => undefined;
 
   return {
+    refresh: () => askAgain(),
     count: computed(() => summary()?.new_count ?? null),
     failuresWhileMuted: computed(() => summary()?.failures_while_muted ?? 0),
     watch: () => {
@@ -35,6 +40,8 @@ export function alertSummarySource(): AlertCountSource {
         intervalMs: REFRESH_MS,
         onData: (data) => summary.set(data),
       });
+
+      askAgain = () => poller.refresh();
 
       effect(() => {
         if (connection.restored() > 0) {

@@ -1,0 +1,78 @@
+<!-- On a phone the open search takes the whole screen (board G26). -->
+<div
+  #box
+  [class]="
+    isFullScreen()
+      ? 'fixed inset-0 z-50 overflow-y-auto bg-[var(--ground)] px-4 pt-3 pb-6'
+      : 'relative'
+  "
+  (focusout)="onFocusLeft($event)"
+>
+  <div class="row g8">
+    @if (isFullScreen()) {
+      <button type="button" class="btn quiet icon -ml-3" aria-label="Back" (click)="leave()">
+        <app-icon name="left" />
+      </button>
+    }
+
+    <label class="search min-w-0 flex-1">
+      <app-icon name="search" />
+
+      <input
+        #field
+        type="search"
+        role="combobox"
+        aria-label="Search your library"
+        aria-autocomplete="list"
+        autocomplete="off"
+        maxlength="200"
+        [attr.aria-expanded]="isOpen()"
+        [attr.aria-controls]="isOpen() ? listId : null"
+        [attr.aria-activedescendant]="activeDescendant()"
+        [placeholder]="
+          short() || viewport.isPhone() ? 'Search or ask' : 'Search or ask about your models'
+        "
+        [value]="search.text()"
+        (focus)="open()"
+        (click)="open()"
+        (input)="type(field.value)"
+        (keydown)="onKey($event)"
+      />
+
+      @if (search.text()) {
+        <button
+          type="button"
+          class="flex border-0 bg-transparent p-1 max-md:size-11 max-md:items-center max-md:justify-center"
+          [attr.aria-label]="viewport.isPhone() ? 'Clear' : 'Clear search'"
+          (mousedown)="$event.preventDefault()"
+          (click)="clear()"
+        >
+          <app-icon name="x" />
+        </button>
+      } @else if (!viewport.isPhone()) {
+        <kbd aria-hidden="true">{{ isOpen() ? 'Esc' : '/' }}</kbd>
+      }
+    </label>
+  </div>
+
+  <p class="sr" role="status">{{ isOpen() ? suggestions.list().announcement : '' }}</p>
+
+  @if (isOpen()) {
+    <div
+      [class]="
+        viewport.isPhone()
+          ? 'mt-2'
+          : 'absolute top-full z-40 mt-[5px] max-h-[70vh] w-[480px] max-w-[calc(100vw-48px)] overflow-y-auto rounded-l border border-[var(--line)] bg-[var(--surface)] p-1.5 shadow-lg'
+      "
+      [style.left.px]="viewport.isPhone() ? null : shiftLeft()"
+    >
+      <app-search-listbox
+        [listId]="listId"
+        [hint]="suggestions.list().hint"
+        [groups]="suggestions.list().groups"
+        [markedId]="markedId()"
+        (chosen)="choose($event)"
+      />
+    </div>
+  }
+</div>

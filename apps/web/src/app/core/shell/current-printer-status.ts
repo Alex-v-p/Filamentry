@@ -19,10 +19,14 @@ export function currentPrinterStatus(): Signal<PrinterStatus> {
     const snapshot = source.snapshot();
     const isUnanswered = source.isUnanswered?.() === true;
 
+    const realNowMs = clock.now() + serverClock.offsetMs();
+
     return printerStatus({
       serverReachable: !connection.isOffline() && !isUnanswered,
       snapshot,
-      nowMs: clock.now() + (snapshot?.clockOffsetMs ?? serverClock.offsetMs()),
+      nowMs:
+        snapshot?.clockOffsetMs === undefined ? realNowMs : clock.now() + snapshot.clockOffsetMs,
+      realNowMs,
     });
   });
 }
