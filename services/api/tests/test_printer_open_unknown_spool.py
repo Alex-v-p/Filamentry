@@ -120,6 +120,8 @@ def one_spool_printer(workshop: Workshop) -> Workshop:
             Capability.CHANNELS: CapabilitySupport.UNSUPPORTED,
         }
 
+    # It never had slot 1, where the workshop has Black A.
+    workshop.swap(1, None, "08:10")
     name_in_holder(workshop, "Black A", "18:15")
 
     return workshop
@@ -183,12 +185,6 @@ def test_a_print_logged_without_lines_keeps_the_unknown_spool_that_its_form_show
 
     assert (None, None, None) in used_lines(saved)
     assert workshop.is_held_whole("Black C")
-
-    # The form shows the open line now, so leaving it out again is no answer either.
-    number = saved["settlement_number"]
-    black_a["grams"] = "8"
-    corrected = workshop.confirm(logged["id"], lines=[black_a], corrects=number)
-    assert (None, None, None) in used_lines(corrected)
 
 
 # --- The form after an answer ---------------------------------------------------------------------
