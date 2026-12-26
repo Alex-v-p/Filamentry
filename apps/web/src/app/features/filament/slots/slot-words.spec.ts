@@ -57,6 +57,7 @@ describe('the words of a slot', () => {
         },
       ],
       'slot 1',
+      '2026-01-15T17:00:00Z',
     );
 
     expect(note).toEqual({

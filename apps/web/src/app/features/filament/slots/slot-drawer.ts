@@ -15,7 +15,6 @@ import { catchError, firstValueFrom, map, of } from 'rxjs';
 import { ApiClient } from '../../../core/api/api-client';
 import { randomId } from '../../../core/api/random-id';
 import { Clock } from '../../../core/format/clock';
-import { formatTime } from '../../../core/format/instant';
 import { withAnswerLimit } from '../../../core/saves/answer-limit';
 import { Button } from '../../../shared/ui/button/button';
 import {
@@ -43,11 +42,12 @@ import { PickedSpool, SpoolPicker } from '../picker/spool-picker';
 import { onSpoolText } from '../text/amount-text';
 import { UndoFilamentEntry } from '../weigh/undo-entry';
 import { openLateSwapDialog } from './late-swap-dialog';
+import { lateSwapQuestion } from './late-swap-question';
 import { createSlotForm, slotRequest } from './slot-form';
-import { printNotes } from './slot-notes';
+import { printNotes, stayingNotes } from './slot-notes';
 import { SinceWhen, earlierInstant } from './slot-since';
 import type { SlotChanged, SlotPreview } from './slot-types';
-import { savedSlotText, shortMoment, slotName, slotTitle } from './slot-words';
+import { momentWords, savedSlotText, shortMoment, slotName, slotTitle } from './slot-words';
 
 export interface SlotDrawerData {
   slot: SlotAddress;
@@ -198,9 +198,21 @@ export class SlotDrawer {
     return when === 'earlier' && (earlierInstant(day, time) === null || hasMistake);
   });
 
-  protected readonly notes = computed(() =>
-    this.lacksTime() ? [] : printNotes(this.preview()?.prints ?? [], this.slotWords),
-  );
+  protected readonly notes = computed(() => {
+    const preview = this.preview();
+
+    if (this.lacksTime() || !preview) {
+      return [];
+    }
+
+    const { when, day, time } = this.values();
+    const since = when === 'earlier' ? earlierInstant(day, time) : (this.slots()?.now ?? null);
+
+    return [
+      ...printNotes(preview.prints, this.slotWords, since),
+      ...stayingNotes(preview.confirmed_prints_that_stay),
+    ];
+  });
 
   protected readonly today = computed(() => {
     const now = this.slots()?.now;
@@ -253,14 +265,15 @@ export class SlotDrawer {
     });
   }
 
-  /** "18:00" today, else "12 Jan, 19:10". */
   private sinceText(since: string): string {
-    // Slots go by the clock of the printer source, which the server's "now" is on.
-    const now = this.slots()?.now;
-    const short = shortMoment(since, now ? Date.parse(now) : this.clock.now());
-    const time = formatTime(since)!;
+    return momentWords(since, this.nowMs());
+  }
 
-    return short === time ? time : `${short}, ${time}`;
+  /** Slots go by the clock of the printer source, which the server's "now" is on. */
+  private nowMs(): number {
+    const now = this.slots()?.now;
+
+    return now ? Date.parse(now) : this.clock.now();
   }
 
   private lastChange(): string | null {
@@ -417,7 +430,7 @@ export class SlotDrawer {
 
   private stored(changed: SlotChanged): void {
     const values = this.values();
-    const nowMs = Date.parse(this.slots()?.now ?? new Date(this.clock.now()).toISOString());
+    const nowMs = this.nowMs();
     const left = changed.left ? (changed.left.channel ?? 'holder') : null;
 
     this.changes.changed();
@@ -447,18 +460,10 @@ export class SlotDrawer {
       });
     }
 
-    if (changed.confirmed_prints.length && values.spoolId) {
-      const toSpool = { id: values.spoolId, label: values.spoolName };
-      const since = changed.since ? ` since ${shortMoment(changed.since, nowMs)}` : '';
-      const prints = changed.confirmed_prints;
+    const question = lateSwapQuestion(changed, values, this.slotWords, nowMs);
 
-      void this.surface.closed.then(() =>
-        openLateSwapDialog(this.surfaces, {
-          prints,
-          toSpool,
-          since: `${toSpool.label} was in ${this.slotWords}${since}.`,
-        }),
-      );
+    if (question) {
+      void this.surface.closed.then(() => openLateSwapDialog(this.surfaces, question));
     }
   }
 }

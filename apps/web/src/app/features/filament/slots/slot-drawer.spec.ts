@@ -68,7 +68,12 @@ const SLOTS: FilamentSlots = {
   source: 'own',
 };
 
-const NOTHING_LEFT: SlotPreview = { leaves: null, prints: [], spools: [] };
+const NOTHING_LEFT: SlotPreview = {
+  leaves: null,
+  prints: [],
+  spools: [],
+  confirmed_prints_that_stay: [],
+};
 
 const FROM_SLOT_1: SlotPreview = {
   ...NOTHING_LEFT,
@@ -78,6 +83,7 @@ const FROM_SLOT_1: SlotPreview = {
 const TEST_CLIP: ConfirmedPrint = {
   attempt_id: 'print-1',
   name: 'Test clip',
+  started_at: '2026-01-15T09:00:00Z',
   grams: '7',
   settlement_number: 2,
   from_spool: blackA,
@@ -88,6 +94,7 @@ function changed(changes: Partial<SlotChanged> = {}): SlotChanged {
     changed: true,
     confirmed_prints: [],
     event_id: 'event-1',
+    grams_can_move_to: null,
     left: null,
     reopened_prints: [],
     since: NOW,
@@ -305,7 +312,7 @@ describe('the slot drawer', () => {
     await pick(drawer, option('Black C'));
     await answerPreview();
     await press('Save change', drawer);
-    saves()[0].flush(changed({ confirmed_prints: [TEST_CLIP] }));
+    saves()[0].flush(changed({ confirmed_prints: [TEST_CLIP], grams_can_move_to: blackC }));
     await settle();
 
     expect(surfaces.current!.options.title).toBe('Move Test clip to Black C?');
@@ -317,6 +324,58 @@ describe('the slot drawer', () => {
       to_spool_id: 'spool-c',
       moves: [{ attempt_id: 'print-1', settlement_number: 2, from_spool_id: 'spool-a' }],
     });
+  });
+
+  it('offers the grams to the spool from before when the saved one went in later', async () => {
+    const drawer = await open();
+
+    await pick(drawer, option('Black A'));
+    await answerPreview();
+    await press('Save change', drawer);
+    saves()[0].flush(changed({ confirmed_prints: [TEST_CLIP], grams_can_move_to: blackC }));
+    await settle();
+
+    const words = current().textContent!.replace(/\s+/g, ' ');
+
+    expect(words).toContain('Black A was in slot 1 since 18:16, Black C before that.');
+    expect(words).toContain('Test clip started at 10:00 and is confirmed with 7 g on Black A.');
+
+    await press('Move 7 g to Black C');
+
+    expect(http.expectOne(`${SLOTS_URL}/late-swap`).request.body).toEqual({
+      to_spool_id: 'spool-c',
+      moves: [{ attempt_id: 'print-1', settlement_number: 2, from_spool_id: 'spool-a' }],
+    });
+  });
+
+  it('moves nothing when the owner leaves it', async () => {
+    const drawer = await open();
+
+    await pick(drawer, option('Black A'));
+    await answerPreview();
+    await press('Save change', drawer);
+    saves()[0].flush(changed({ confirmed_prints: [TEST_CLIP], grams_can_move_to: blackC }));
+    await settle();
+    await press('Leave it');
+
+    http.expectNone(`${SLOTS_URL}/late-swap`);
+  });
+
+  it('says before saving which confirmed prints stay, and saves without a question', async () => {
+    const drawer = await open();
+
+    await pick(drawer, option('Slot is empty'));
+    await answerPreview({ ...NOTHING_LEFT, confirmed_prints_that_stay: [TEST_CLIP] });
+
+    expect(drawer.textContent).toContain(
+      'Test clip is confirmed with 7 g on Black A, and that stays.',
+    );
+
+    await press('Save change', drawer);
+    saves()[0].flush(changed());
+    await settle();
+
+    expect(surfaces.current).toBeNull();
   });
 
   it('names an added spool, not the one that was picked before it', async () => {
@@ -348,7 +407,7 @@ describe('the slot drawer', () => {
     const [save] = saves();
 
     expect(save.request.body).toMatchObject({ spool_id: 'spool-d' });
-    save.flush(changed({ confirmed_prints: [TEST_CLIP] }));
+    save.flush(changed({ confirmed_prints: [TEST_CLIP], grams_can_move_to: blackD }));
     await settle();
 
     expect(surfaces.current!.options.title).toBe('Move Test clip to Black D?');

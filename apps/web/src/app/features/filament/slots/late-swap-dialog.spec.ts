@@ -27,6 +27,7 @@ describe('the question about a swap that was entered late', () => {
         {
           attempt_id: 'print-1',
           name: 'Test clip',
+          started_at: '2026-01-15T09:00:00Z',
           grams: '6',
           settlement_number: 1,
           from_spool: blackA,
@@ -34,6 +35,7 @@ describe('the question about a swap that was entered late', () => {
       ],
       toSpool: blackC,
       since: 'Black C was in slot 1 since 18:00.',
+      startsSeenAtMs: null,
     });
 
     await answer(http, PREVIEW, {
