@@ -1,0 +1,124 @@
+import { Component, computed, effect, inject } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+
+import { ApiClient } from '../../core/api/api-client';
+import { SessionStore } from '../../core/auth/session-store';
+import { createResource } from '../../core/data/resource';
+import { formatTime } from '../../core/format/instant';
+import { ThemeService } from '../../core/preferences/theme';
+import { Viewport } from '../../core/shell/viewport';
+import { Icon } from '../../shared/ui/icon/icon';
+import { alertsLine, folderLine } from './general/summaries';
+import { SETTINGS_SECTIONS } from './settings-sections';
+import { THEME_LINES, filamentLine, hoursLine, passwordLine, printerLine } from './short-lines';
+
+/** The list of sections on a phone (F28). A line that isn't known yet stays out. */
+@Component({
+  selector: 'app-settings-list-page',
+  imports: [Icon, RouterLink],
+  host: { class: 'block' },
+  template: `
+    <ul class="panel px-4">
+      @for (section of sections; track section.id) {
+        <li [class]="$first ? '' : 'border-t border-line'">
+          <a class="row g16 min-h-16 py-2.5" [routerLink]="section.path" [fragment]="section.id">
+            <app-icon [name]="section.icon" />
+
+            <span class="grow">
+              <span class="b">{{ section.label }}</span>
+
+              @if (lines()[section.id]; as line) {
+                <br />
+                <span class="s m">{{ line }}</span>
+              }
+            </span>
+
+            <app-icon name="right" />
+          </a>
+        </li>
+      }
+
+      <li class="border-t border-line">
+        <a class="row g16 min-h-16 py-2.5" routerLink="/storage">
+          <app-icon name="drive" />
+
+          <span class="b grow">Storage and backup</span>
+
+          <app-icon name="right" />
+        </a>
+      </li>
+    </ul>
+  `,
+})
+export class SettingsListPage {
+  private readonly api = inject(ApiClient);
+
+  private readonly session = inject(SessionStore);
+
+  private readonly theme = inject(ThemeService);
+
+  protected readonly sections = SETTINGS_SECTIONS;
+
+  private readonly settings = createResource({
+    params: () => 'list-settings',
+    load: () => this.api.get('/api/v1/planner/settings'),
+  });
+
+  private readonly demo = createResource({
+    params: () => 'list-demo',
+    load: () => this.api.get('/api/v1/printer/demo-state'),
+  });
+
+  private readonly printer = createResource({
+    params: () => 'list-printer',
+    load: () => this.api.get('/api/v1/printer/status'),
+  });
+
+  private readonly folder = createResource({
+    params: () => 'list-folder',
+    load: () => this.api.get('/api/v1/imports/watched'),
+  });
+
+  private readonly kinds = createResource({
+    params: () => 'list-alerts',
+    load: () => this.api.get('/api/v1/alerts/kinds'),
+  });
+
+  private readonly ai = createResource({
+    params: () => 'list-ai',
+    load: () => this.api.get('/api/v1/ai/controls'),
+  });
+
+  protected readonly lines = computed<Record<string, string>>(() => {
+    const settings = this.settings.data();
+    const demo = this.demo.data();
+    const folder = this.folder.data();
+    const kinds = this.kinds.data();
+    const ai = this.ai.data();
+    const session = this.session.session();
+    const pausedUntil = formatTime(this.printer.data()?.watching_paused_until);
+
+    return {
+      hours: settings ? hoursLine(settings) : '',
+      filament: settings ? filamentLine(settings) : '',
+      printer: demo ? printerLine(demo.printer_source, pausedUntil) : '',
+      folders: folder ? folderLine(folder) : '',
+      alerts: kinds ? alertsLine(kinds.items) : '',
+      ai: ai ? (ai.enabled ? 'On' : 'Off') : '',
+      appearance: THEME_LINES[this.theme.choice()],
+      password: passwordLine(session?.auth_enabled, session?.other_sessions),
+    };
+  });
+
+  constructor() {
+    const viewport = inject(Viewport);
+    const router = inject(Router);
+
+    // From 900 px there is no list, also when the window grows while it is open.
+    effect(() => {
+      if (!viewport.isPhone()) {
+        void router.navigateByUrl('/settings/planning', { replaceUrl: true });
+      }
+    });
+  }
+}

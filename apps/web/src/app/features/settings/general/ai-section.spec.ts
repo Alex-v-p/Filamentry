@@ -1,0 +1,83 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+
+import type { components } from '../../../core/api/generated/api';
+import { forgetKeptSaves } from '../../../core/saves/save-testing';
+import { button, press } from '../testing';
+import { AiSection } from './ai-section';
+
+const CONTROLS: components['schemas']['ControlsOut'] = {
+  ask_enabled: true,
+  auto_accept_tags: false,
+  auto_generate: true,
+  background_expiry_s: 3600,
+  detection_enabled: true,
+  detection_persistence_s: 30,
+  detection_sensitivity: 'normal',
+  enabled: true,
+  queue_limit: 20,
+  run_timeout_s: 60,
+  summaries_enabled: true,
+  tags_enabled: true,
+  version: 3,
+};
+
+async function openSection() {
+  TestBed.configureTestingModule({
+    providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+  });
+
+  const http = TestBed.inject(HttpTestingController);
+  const fixture = TestBed.createComponent(AiSection);
+
+  await fixture.whenStable();
+  http.expectOne('/api/v1/ai/controls').flush(CONTROLS);
+  await fixture.whenStable();
+
+  const switches = () => [
+    ...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('[role=switch]'),
+  ];
+  const states = () => switches().map((found) => found.getAttribute('aria-checked'));
+
+  const turnOff = async () => {
+    await press(switches()[0]);
+    http.expectOne('/api/v1/ai/status').flush({ queued: { tags: 2 } });
+    await vi.waitFor(() => expect(button('Keep AI on')).toBeTruthy());
+  };
+
+  return { http, switches, states, turnOff };
+}
+
+afterEach(() => {
+  forgetKeptSaves();
+  document.querySelectorAll('.cdk-overlay-container').forEach((element) => element.remove());
+});
+
+describe('the AI switches in the settings', () => {
+  it('go back when the owner decides against it', async () => {
+    const { http, switches, states, turnOff } = await openSection();
+
+    await turnOff();
+    await press(button('Keep AI on'));
+    await vi.waitFor(() => expect(states()).toEqual(['true', 'false']));
+
+    await press(switches()[1]);
+    await press(button('Keep asking me'));
+    await vi.waitFor(() => expect(states()).toEqual(['true', 'false']));
+    http.expectNone('/api/v1/ai/controls');
+  });
+
+  it('turn AI off after the question, with the loaded version', async () => {
+    const { http, turnOff, states } = await openSection();
+
+    await turnOff();
+    await press(button('Turn AI off'));
+
+    const sent = await vi.waitFor(() => http.expectOne('/api/v1/ai/controls'));
+
+    expect(sent.request.body).toMatchObject({ enabled: false, version: 3 });
+    expect(states()[0]).toBe('false');
+  });
+});
