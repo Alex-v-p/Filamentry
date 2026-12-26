@@ -1,7 +1,7 @@
 """What the owner said is in the slots, now and earlier."""
 
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, and_, func, or_, select, true
@@ -64,14 +64,10 @@ def slots_during(
     return [to_assignment(row) for row in rows]
 
 
-def contents_since(session: Session, printer_id: UUID, start: datetime) -> list[KnownContent]:
-    """Every change of a slot that the owner has entered by now, from the one that was valid at
-    this moment on."""
-    rows = [
-        one
-        for one in slots_during(session, printer_id, start, None)
-        if one.slot_kind is not SlotKind.UNKNOWN
-    ]
+def contents_so_far(session: Session, printer_id: UUID) -> list[KnownContent]:
+    """Everything that the owner has entered about the slots by now. Without a limit in time: what
+    is said later about when a print ran, or what was in a slot, can reach back to any of it."""
+    rows = slots_during(session, printer_id, datetime.min.replace(tzinfo=UTC), None)
     began = {(one.slot_kind, one.channel, one.loaded_from) for one in rows}
     found = {
         KnownContent(
@@ -84,6 +80,7 @@ def contents_since(session: Session, printer_id: UUID, start: datetime) -> list[
         KnownContent(one.slot_kind, one.channel, None, one.loaded_until)
         for one in rows
         if one.loaded_until is not None
+        and one.slot_kind is not SlotKind.UNKNOWN
         and (one.slot_kind, one.channel, one.loaded_until) not in began
     }
 

@@ -27,9 +27,8 @@ from filamentry.spools.print_rows import (
     later_parts,
     load_prints,
     merged_records,
-    stretch_of,
 )
-from filamentry.spools.print_spools import UseOfSpools, certain_spools
+from filamentry.spools.print_spools import UseOfSpools
 
 type _Confirmed = tuple[UUID | None, int | None, Decimal | None, Decimal | None]
 
@@ -291,12 +290,7 @@ def load_placement(
     of_uses: list[UseOfSpools] = []
 
     if attempt.uses is not None:
-        of_uses = [
-            certain_spools(
-                use, stretch_of(attempt), rows.slots_of(attempt), rows.stock_for(attempt)
-            )
-            for use in rows.uses_of(attempt)
-        ]
+        of_uses = [of_use for _, of_use in rows.filaments_of(attempt)]
 
     earlier = session.execute(
         select(SettlementLine, SettlementRow)

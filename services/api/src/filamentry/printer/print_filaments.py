@@ -7,7 +7,6 @@ put there.
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
 from uuid import UUID
 
 from pydantic import TypeAdapter
@@ -68,7 +67,7 @@ def uses_of(session: Session, attempt: Attempt, job: Job | None) -> tuple[PrintU
         reported = tuple(_use(None, need, plate, has_estimate=True) for need in plate.needed)
 
         if is_by_hand(attempt):
-            known = _known_beside(attempt, ())
+            known = _known_to(attempt)
 
             return tuple(replace(use, known_when_named=known) for use in reported or (PrintUse(),))
     else:
@@ -99,7 +98,7 @@ def _uses_named(
     named = [line.spool_id for line in lines if line.spool_id is not None]
     stock = {one.spool_id: one for one in spools.list_stock(session, named)} if named else {}
     slots = {} if is_by_hand(attempt) else _slots_at_start(session, attempt, printer)
-    known = _known_beside(attempt, named) if is_by_hand(attempt) else None
+    known = _known_to(attempt) if is_by_hand(attempt) else None
     uses: dict[object, PrintUse] = {}
 
     for line in lines:
@@ -132,18 +131,8 @@ def _uses_named(
     return tuple(uses.values())
 
 
-def _known_beside(attempt: Attempt, named: Collection[UUID]) -> tuple[KnownContent, ...]:
-    known = _KNOWN.validate_python(attempt.known_when_named)
-
-    return tuple(one for one in known if one.spool_id not in named)
-
-
-def _known_from(attempt: Attempt) -> datetime | None:
-    """The first moment at which a print logged by hand was certainly there."""
-    logged_at = attempt.logged_on_recording_at or attempt.created_at
-    known = [one for one in (attempt.ended_after, attempt.ended_by, logged_at) if one is not None]
-
-    return attempt.started_at or min(known, default=None)
+def _known_to(attempt: Attempt) -> tuple[KnownContent, ...]:
+    return tuple(_KNOWN.validate_python(attempt.known_when_named))
 
 
 def note_logged(session: Session, attempt: Attempt) -> None:
@@ -162,19 +151,17 @@ def note_replaced(session: Session, attempt: Attempt, replaced: Collection[UUID]
     if not replaced or not is_by_hand(attempt):
         return
 
-    known = set(_KNOWN.validate_python(attempt.known_when_named))
+    known = set(_known_to(attempt))
     known |= {one for one in _changes_by_now(session, attempt) if one.spool_id in replaced}
     attempt.known_when_named = _KNOWN.dump_python(sorted(known, key=str), mode="json")
     session.flush()
 
 
 def _changes_by_now(session: Session, attempt: Attempt) -> list[KnownContent]:
-    start = _known_from(attempt)
-
-    if attempt.printer_id is None or start is None:
+    if attempt.printer_id is None:
         return []
 
-    return spools.contents_since(session, attempt.printer_id, start)
+    return spools.contents_so_far(session, attempt.printer_id)
 
 
 def _of_unknown_spool(plate: _Plate) -> PrintUse:

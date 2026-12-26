@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from filamentry.spools.forms_shown import is_gap_answered
+from filamentry.spools.logged_uses import Filament
 from filamentry.spools.models import AttemptUsage, SettlementLine
 from filamentry.spools.print_contracts import PrintUse
 from filamentry.spools.print_rows import PrintRows, stretch_of
@@ -41,7 +42,7 @@ def open_uses(rows: PrintRows, attempt: AttemptUsage) -> list[OpenUse]:
 
     slots, stock = rows.slots_of(attempt), rows.stock_for(attempt)
     stretch = stretch_of(attempt)
-    found = [(use, certain_spools(use, stretch, slots, stock)) for use in rows.uses_of(attempt)]
+    found = rows.filaments_of(attempt)
     certain = [spool for _, of_use in found for spool in of_use.spools]
     known = {spool.spool_id for spool in certain}
     possible = [
@@ -76,16 +77,14 @@ def _joined_later(
 
     return [
         OpenUse(spool, is_unknown_use=True)
-        for use in rows.uses_of(attempt)
+        for use, of_use in rows.filaments_of(attempt)
         if use.slot_kind is not None and use.chosen_spool_id is None
-        for spool in certain_spools(
-            use, stretch_of(attempt), rows.slots_of(attempt), rows.stock_for(attempt)
-        ).spools
+        for spool in of_use.spools
         if spool.joined_during and spool.spool_id not in named
     ]
 
 
-def open_gaps(rows: PrintRows, attempt: AttemptUsage) -> list[PrintUse]:
+def open_gaps(rows: PrintRows, attempt: AttemptUsage) -> list[Filament]:
     """The filaments of a confirmed print whose slot turned out to have become unknown during it.
 
     Like a spool that joined later, but nobody can name it. Not when a line is about that unknown
@@ -98,17 +97,14 @@ def open_gaps(rows: PrintRows, attempt: AttemptUsage) -> list[PrintUse]:
     with_unknown_line = {line.channel for line in lines if line.spool_id is None}
     settlements = rows.settlements.get(attempt.attempt_id, [])
     has_form = any(row.forms_shown for row in settlements)
-    stretch, slots, stock = stretch_of(attempt), rows.slots_of(attempt), rows.stock_for(attempt)
     found = []
 
-    for use in rows.uses_of(attempt):
+    for use, of_use in rows.filaments_of(attempt):
         if use.slot_kind is None or use.chosen_spool_id is not None:
             continue
 
         if names_its_spool(attempt, use):
             continue
-
-        of_use = certain_spools(use, stretch, slots, stock)
 
         if not of_use.has_gap_since or with_unknown_line & {None, use.channel}:
             continue
@@ -124,7 +120,7 @@ def open_gaps(rows: PrintRows, attempt: AttemptUsage) -> list[PrintUse]:
             )
 
         if not is_answered:
-            found.append(use)
+            found.append((use, of_use))
 
     return found
 
@@ -139,20 +135,23 @@ def _for_unknown_spools(
     by now (D4, "Slots").
     """
     named = {line.spool_id for line in lines if line.spool_id is not None}
-    uses = rows.uses_of(attempt)
+    filaments = rows.filaments_of(attempt)
     stretch, slots, stock = stretch_of(attempt), rows.slots_of(attempt), rows.stock_for(attempt)
     unknown = open_gaps(rows, attempt)
 
     for line in lines:
         if line.spool_id is None and line.grams != 0:
             # Without the slot of this line, it may be any of the filaments.
-            of_line = [use for use in uses if line.channel is None or use.channel == line.channel]
-            unknown += of_line or [PrintUse()]
+            of_line = [
+                (use, of_use)
+                for use, of_use in filaments
+                if line.channel is None or use.channel == line.channel
+            ]
+            unknown += of_line or [(PrintUse(), certain_spools(PrintUse(), stretch, slots, stock))]
 
     found: list[SpoolInPrint] = []
 
-    for use in unknown:
-        of_use = certain_spools(use, stretch, slots, stock)
+    for use, of_use in unknown:
         were_in_slot = [
             replace(spool, is_certain=False, estimate_g=None)
             for spool in of_use.spools

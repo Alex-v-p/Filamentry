@@ -25,7 +25,6 @@ from filamentry.spools.print_rows import (
     merged_records,
     stretch_of,
 )
-from filamentry.spools.print_spools import certain_spools
 
 
 def spools_of_print(session: Session, attempt_id: UUID) -> tuple[PrintSpool, ...]:
@@ -42,10 +41,7 @@ def spools_of_print(session: Session, attempt_id: UUID) -> tuple[PrintSpool, ...
 
     found: list[PrintSpool] = []
 
-    for use in rows.uses_of(attempt):
-        of_use = certain_spools(
-            use, stretch_of(attempt), rows.slots_of(attempt), rows.stock_for(attempt)
-        )
+    for use, of_use in rows.filaments_of(attempt):
         found += [
             PrintSpool(
                 spool_id=spool.spool_id,

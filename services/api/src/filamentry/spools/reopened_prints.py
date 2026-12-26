@@ -51,7 +51,7 @@ from filamentry.spools.print_rows import (
     load_prints,
     stretch_of,
 )
-from filamentry.spools.print_spools import certain_spools, overlaps
+from filamentry.spools.print_spools import overlaps
 from filamentry.spools.reservation_rows import lock_runs
 from filamentry.spools.settlements import as_usage, settle_now
 
@@ -433,16 +433,13 @@ def _in_slot(
     found: dict[UUID, set[UUID | None]] = {}
 
     for attempt_id, attempt in rows.attempts.items():
-        uses = rows.uses_of(attempt)
-        named_in_slot = _named_in_slot(rows, attempt, uses, slot)
+        filaments = rows.filaments_of(attempt)
+        named_in_slot = _named_in_slot(rows, attempt, [use for use, _ in filaments], slot)
 
-        for use in uses:
+        for use, of_use in filaments:
             if (use.slot_kind, use.channel) != slot or use.chosen_spool_id is not None:
                 continue
 
-            of_use = certain_spools(
-                use, stretch_of(attempt), rows.slots_of(attempt), rows.stock_for(attempt)
-            )
             contents = found.setdefault(attempt_id, set())
             contents |= {spool.spool_id for spool in of_use.spools}
             contents |= named_in_slot

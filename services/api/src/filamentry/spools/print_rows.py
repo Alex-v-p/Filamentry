@@ -11,7 +11,7 @@ from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.spools.forms_shown import since_taken_back
-from filamentry.spools.logged_uses import with_slots
+from filamentry.spools.logged_uses import Filament, spools_of_logged
 from filamentry.spools.models import (
     AttemptUsage,
     LedgerEntry,
@@ -21,7 +21,7 @@ from filamentry.spools.models import (
     Spool,
 )
 from filamentry.spools.print_contracts import PrintUse
-from filamentry.spools.print_spools import PrintStretch
+from filamentry.spools.print_spools import PrintStretch, certain_spools
 
 _USES = TypeAdapter(tuple[PrintUse, ...])
 
@@ -97,14 +97,19 @@ class PrintRows:
     slots: dict[UUID, list[SlotInterval]]
     stock: Sequence[Spool]
 
+    def filaments_of(self, attempt: AttemptUsage) -> list[Filament]:
+        """What the print uses, and the spools that this means by what is known of the slots now."""
+        uses, stretch = uses_of(attempt), stretch_of(attempt)
+        slots, stock = self.slots_of(attempt), self.stock_for(attempt)
+
+        if any(use.known_when_named is not None for use in uses):
+            return spools_of_logged(uses, stretch, slots, stock)
+
+        return [(use, certain_spools(use, stretch, slots, stock)) for use in uses]
+
     def uses_of(self, attempt: AttemptUsage) -> tuple[PrintUse, ...]:
-        """What the print uses, with the slots as they are known now."""
-        return with_slots(
-            uses_of(attempt),
-            stretch_of(attempt),
-            self.slots_of(attempt),
-            self.stock_for(attempt),
-        )
+        """Only the filaments themselves."""
+        return tuple(use for use, _ in self.filaments_of(attempt))
 
     def slots_of(self, attempt: AttemptUsage) -> list[SlotInterval]:
         return [] if attempt.printer_id is None else self.slots.get(attempt.printer_id, [])
@@ -122,14 +127,17 @@ def open_or_unclear() -> ColumnElement[bool]:
         line.superseded_by_id.is_(None),
         or_(line.grams.is_(None), and_(line.spool_id.is_(None), line.grams > 0)),
     )
-    # While it ran, a spool was put in a slot of its printer, or taken out of one.
+    # While it ran, or may have, a spool was put in a slot of its printer, or taken out of one.
     was_swapped = exists().where(
         SlotInterval.printer_id == AttemptUsage.printer_id,
         SlotInterval.voided_at.is_(None),
         SlotInterval.spool_id.is_not(None),
         or_(
             *(
-                and_(moment > certainly_there_from(), moment < AttemptUsage.effective_at)
+                and_(
+                    or_(AttemptUsage.started_at.is_(None), moment > certainly_there_from()),
+                    moment < AttemptUsage.effective_at,
+                )
                 for moment in (SlotInterval.loaded_from, SlotInterval.loaded_until)
             )
         ),

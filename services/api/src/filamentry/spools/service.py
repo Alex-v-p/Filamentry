@@ -41,7 +41,7 @@ from filamentry.spools.settlement_result import prints_with_open_lines
 from filamentry.spools.settlements import settle_attempt
 from filamentry.spools.slot_answers import end_slots, keep_slot_spool, slot_colour_answers
 from filamentry.spools.slot_reading import (
-    contents_since,
+    contents_so_far,
     slot_states,
     slots_at,
     slots_during,
@@ -80,7 +80,7 @@ __all__ = [
     "can_be_deleted",
     "charged_to_slot",
     "clear_slot",
-    "contents_since",
+    "contents_so_far",
     "correct_tare",
     "delete_spool",
     "end_slots",

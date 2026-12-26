@@ -70,6 +70,6 @@ class StockWatch:
                 for use in open_uses(rows, attempt)
                 if use.is_unknown_use
             }
-            found |= {(attempt_id, use.channel) for use in open_gaps(rows, attempt)}
+            found |= {(attempt_id, use.channel) for use, _ in open_gaps(rows, attempt)}
 
         return found

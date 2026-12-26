@@ -359,8 +359,8 @@ def with_black_a_since(scene: Scene, start: str) -> tuple[Attempt, PrintSteps]:
         ("answer, 12:00, 10:40", ONLY_A_AND_NO_C),
         ("answer, clear, undo slot, 10:40", ONLY_A_AND_NO_C),
         ("unknown, undo slot, answer, put back slot, 10:40", ONLY_A_AND_NO_C),
-        # Also when a later one leaves Black C out, because the slot doesn't have it any more.
-        ("answer, unknown, correct, 10:40", {"Black A": 8}),
+        # Also when a later one leaves Black C out: that line stays.
+        ("answer, unknown, correct, 10:40", {"Black A": 8, "Black C": 0}),
         ("unknown, confirm, 10:40, answer, unknown, 10:45", ONLY_A_AND_NO_C),
         # "Don't know yet" is no answer, and neither is leaving Black C out.
         ("leave open, 09:00", A_AND_OPEN_C),

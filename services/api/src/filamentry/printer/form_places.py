@@ -123,7 +123,9 @@ class FormPlaces:
         )
 
     def with_open_lines(self, lines: Sequence[UsageLine]) -> tuple[UsageLine, ...]:
-        """These lines, and an open one for every spool of the form that they leave out."""
+        """These lines, and an open one for every spool of the form that they leave out. One of a
+        slot that was saved with 0 g keeps that line, which is its answer."""
+        answered = self._answered_with_nothing(lines)
         left_out = dict.fromkeys(
             [
                 *((place.spool_id, place.channel) for place in self.left_out(lines)),
@@ -133,11 +135,26 @@ class FormPlaces:
 
         return (
             *lines,
+            *answered,
             *(
                 UsageLine(spool_id, channel, None, Provenance.MANUAL)
                 for spool_id, channel in left_out
             ),
         )
+
+    def _answered_with_nothing(self, lines: Sequence[UsageLine]) -> list[UsageLine]:
+        """The saved lines of 0 g that these leave out, of spools from the slots of the print."""
+        named = {line.spool_id for line in lines}
+        in_slots = {place.spool_id for place in self.in_print if place.slot_kind is not None}
+
+        return [
+            line
+            for line in self.saved
+            if line.grams == 0
+            and line.spool_id is not None
+            and line.spool_id in in_slots
+            and line.spool_id not in named
+        ]
 
     def _open_gaps(self, lines: Sequence[UsageLine]) -> list[PrintSpool]:
         """The unknown spools of the whole form, also of its saved lines, without an answer."""
