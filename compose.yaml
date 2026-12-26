@@ -75,6 +75,14 @@ services:
 
   api:
     <<: *api
+    # The same as above, because Compose replaces a list, and the backups: only the API shows them.
+    volumes:
+      - ${FILAMENTRY_ORIGINALS_PATH:-originals}:/data/originals
+      - ${FILAMENTRY_DERIVED_PATH:-derived}:/data/derived
+      - ${FILAMENTRY_CACHE_PATH:-cache}:/data/cache
+      - ${FILAMENTRY_PICTURES_PATH:-pictures}:/data/pictures
+      - ${FILAMENTRY_WATCHED_PATH:-watched}:/data/watched:ro
+      - ${FILAMENTRY_BACKUPS_PATH:-./backups}:/data/backups:ro
     depends_on:
       migrate:
         condition: service_completed_successfully

@@ -2,7 +2,8 @@
 
 Every module has the same entry points, so a module can grow without touching this file:
 ``routes.router``, ``jobs.register`` and ``models`` (imported here to fill the shared metadata).
-``catalogue`` and ``filament`` only have routes: they join what the others know and store nothing.
+``catalogue`` and ``filament`` have no jobs and no tables: they join what the others know. A module
+whose changes can be undone from the history also has ``undoing.register`` (``core/undo.py``).
 """
 
 from fastapi import APIRouter
@@ -13,20 +14,29 @@ from filamentry.activity import routes as activity_routes
 from filamentry.ai import jobs as ai_jobs
 from filamentry.ai import models as ai_models
 from filamentry.ai import routes as ai_routes
+from filamentry.ai import undoing as ai_undoing
 from filamentry.alerts import jobs as alerts_jobs
 from filamentry.alerts import models as alerts_models
 from filamentry.alerts import routes as alerts_routes
+from filamentry.alerts import undoing as alerts_undoing
 from filamentry.auth import jobs as auth_jobs
 from filamentry.auth import models as auth_models
 from filamentry.auth import routes as auth_routes
 from filamentry.catalogue import routes as catalogue_routes
+from filamentry.catalogue import undoing as catalogue_undoing
 from filamentry.core.jobs import JobRegistry
 from filamentry.core.listeners import subscribe
+from filamentry.core.undo import UndoEffect, UndoHandler, UndoRegistry
+from filamentry.demo import jobs as demo_jobs
+from filamentry.demo import models as demo_models
+from filamentry.demo import routes as demo_routes
 from filamentry.filament import routes as filament_routes
+from filamentry.filament import undoing as filament_undoing
 from filamentry.imports import figure_catch_up as imports_figures
 from filamentry.imports import jobs as imports_jobs
 from filamentry.imports import models as imports_models
 from filamentry.imports import routes as imports_routes
+from filamentry.imports import undoing as imports_undoing
 from filamentry.library import jobs as library_jobs
 from filamentry.library import models as library_models
 from filamentry.library import routes as library_routes
@@ -34,12 +44,17 @@ from filamentry.library.in_use import RevisionInUse
 from filamentry.planner import jobs as planner_jobs
 from filamentry.planner import models as planner_models
 from filamentry.planner import routes as planner_routes
+from filamentry.planner import service as planner_service
+from filamentry.planner.contracts import PlannerUndo
 from filamentry.printer import jobs as printer_jobs
 from filamentry.printer import models as printer_models
 from filamentry.printer import routes as printer_routes
 from filamentry.spools import jobs as spools_jobs
 from filamentry.spools import models as spools_models
 from filamentry.spools import routes as spools_routes
+from filamentry.storage import jobs as storage_jobs
+from filamentry.storage import models as storage_models
+from filamentry.storage import routes as storage_routes
 
 # The library announces which revision is in use; it may not call ``imports`` (core/listeners.py).
 subscribe(RevisionInUse, imports_figures.revision_in_use)
@@ -58,6 +73,8 @@ PROTECTED_ROUTERS: list[APIRouter] = [
     printer_routes.router,
     alerts_routes.router,
     ai_routes.router,
+    demo_routes.router,
+    storage_routes.router,
 ]
 
 MODEL_MODULES = [
@@ -65,11 +82,13 @@ MODEL_MODULES = [
     ai_models,
     alerts_models,
     auth_models,
+    demo_models,
     imports_models,
     library_models,
     planner_models,
     printer_models,
     spools_models,
+    storage_models,
 ]
 
 _JOB_MODULES = [
@@ -77,11 +96,22 @@ _JOB_MODULES = [
     ai_jobs,
     alerts_jobs,
     auth_jobs,
+    demo_jobs,
     imports_jobs,
     library_jobs,
     planner_jobs,
     printer_jobs,
     spools_jobs,
+    storage_jobs,
+]
+
+_UNDO_MODULES = [
+    ai_undoing,
+    alerts_undoing,
+    # For the library and the spools: only these two can do the whole undo.
+    catalogue_undoing,
+    filament_undoing,
+    imports_undoing,
 ]
 
 
@@ -92,3 +122,41 @@ def build_job_registry() -> JobRegistry:
         module.register(registry)
 
     return registry
+
+
+def build_undo_registry() -> UndoRegistry:
+    registry = UndoRegistry()
+
+    for module in _UNDO_MODULES:
+        module.register(registry)
+
+    _register_planner_undo(registry)
+
+    return registry
+
+
+def _register_planner_undo(registry: UndoRegistry) -> None:
+    """Stands here until ``planner/undoing.py`` has a ``register`` of its own."""
+
+    def effect(done: PlannerUndo) -> UndoEffect:
+        return UndoEffect(
+            event_id=done.event_id,
+            changes=done.changes,
+            facts={
+                "detail": done.detail,
+                "sample_hours_removed": done.sample_hours_removed,
+                "sample_dates_removed": done.sample_dates_removed,
+            },
+        )
+
+    registry.add(
+        ("settings.changed", "dates.added", "dates.changed", "dates.removed"),
+        UndoHandler(
+            preview=lambda session, event_id: effect(
+                planner_service.preview_undo(session, event_id)
+            ),
+            undo=lambda session, actor, event_id: effect(
+                planner_service.undo(session, actor, event_id)
+            ),
+        ),
+    )
