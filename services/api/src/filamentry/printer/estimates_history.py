@@ -39,7 +39,7 @@ class AcceptedEstimate:
 class _SavedPrint:
     accepted: AcceptedEstimate
     subject: PrintSubject
-    # An accepted estimate names a spool and the grams for every filament.
+    # Without an "Unknown spool" that stays open.
     used: dict[UUID, Decimal]
 
     @property
@@ -106,6 +106,9 @@ def _used_per_spool(attempt: Attempt) -> dict[UUID, Decimal]:
     used: dict[UUID, Decimal] = {}
 
     for line in attempt.usage_lines:
+        if line["spool_id"] is None or line["grams"] is None:
+            continue
+
         spool_id = UUID(line["spool_id"])
         used[spool_id] = used.get(spool_id, Decimal(0)) + Decimal(line["grams"])
 

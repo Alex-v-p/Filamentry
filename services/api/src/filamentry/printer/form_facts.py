@@ -37,7 +37,7 @@ _SAID = {
 
 def form_of(session: Session, attempt: Attempt, *, is_draft: bool = False) -> ResultFormFacts:
     """``is_draft``: a print that is being logged, of which nothing stays."""
-    lines = as_form_lines(session, attempt, draft_lines(session, attempt))
+    lines = as_form_lines(session, attempt, draft_lines(session, attempt, is_draft=is_draft))
     saved = _saved(saved_form(session, attempt)) if is_counted(attempt) else None
     plate = known_plate(session, attempt.plate_id)
 

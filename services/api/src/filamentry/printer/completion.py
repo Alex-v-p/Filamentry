@@ -39,6 +39,8 @@ from filamentry.printer.contracts import (
     OwnerResult,
     WaitingBecause,
 )
+from filamentry.printer.form_lines import places_of_form
+from filamentry.printer.form_places import FormPlaces
 from filamentry.printer.history_results import Answers
 from filamentry.printer.history_subject import subject_of
 from filamentry.printer.kept_lines import KeptLines, filled_in, why_it_waits
@@ -87,6 +89,7 @@ def confirm(
     request_key: str,
     *,
     record_event: bool = True,
+    places: FormPlaces | None = None,
 ) -> Confirmed:
     """Saves result, copies and usage in one transaction, spools and library included.
 
@@ -96,7 +99,8 @@ def confirm(
 
     A result about what may be a print that is counted already is kept whole, and books nothing
     (``Confirmed.is_waiting``). ``record_event`` False: the caller writes one entry about several
-    prints, from what this returns.
+    prints, from what this returns. ``places``: what the form asked, when that isn't the form
+    of the print as it is now.
     """
     if not form.is_only_an_addition or form.times is not None:
         # Whoever books has every spool until its transaction ends, so two requests about what may
@@ -104,6 +108,8 @@ def confirm(
         filament_use.lock_spools(session, attempt.planned_run_id)
 
     before = answers_of(session, attempt)
+    # As the form is now, before new times or a result take anything back.
+    places = places or places_of_form(session, attempt)
     was_waiting = attempt.waiting_result
     _refuse_what_cannot_be_saved(session, attempt, form)
 
@@ -117,6 +123,9 @@ def confirm(
         form = again or form
     elif kept is not None and says_how_it_went:
         form = filled_in(form, kept.form)
+
+    if form.lines:
+        form = replace(form, lines=places.with_open_lines(form.lines))
 
     if form.notes is not None:
         # Only spaces is no note.

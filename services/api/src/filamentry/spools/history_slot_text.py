@@ -58,7 +58,7 @@ def slot_changed(actor: Actor, move: SlotMove) -> Words:
     if after is not None:
         put = into_slot(move.kind, move.channel)
         came_from = [
-            t"{slot_title(kind, channel)}: {spool_item(after)} to unknown."
+            t"{slot_title(kind, channel)}: {spool_item(after)} to {_left_as(kind)}."
             for kind, channel in move.left_slots
         ]
         # Several spools can be in an unknown slot, so nothing made room there.
@@ -91,6 +91,11 @@ def slot_changed(actor: Actor, move: SlotMove) -> Words:
         detail=joined([t"{title}: {move.before.called} to {move.after.called}.", since]),
         items=_taken_out(actor, move),
     )
+
+
+def _left_as(kind: SlotKind) -> str:
+    """What a slot is once its spool moved to another one."""
+    return "unknown" if kind is SlotKind.UNKNOWN else "empty"
 
 
 def _taken_out(actor: Actor, move: SlotMove) -> tuple[LinkedItem, ...]:

@@ -244,7 +244,7 @@ def test_used_up_goes_back_into_its_slot_only_when_that_is_empty(
     entry = the_entry(session, "spool.retired")
 
     assert entry.summary.startswith("Marked 2 spools as used up")
-    assert _in_slot(session, 3)[0] is SlotContent.UNKNOWN
+    assert _in_slot(session, 3)[0] is SlotContent.EMPTY
 
     if is_taken:
         black_e = spool(session, "Black E", 500)

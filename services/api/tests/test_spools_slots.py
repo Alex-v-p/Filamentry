@@ -62,7 +62,10 @@ def test_t5_a_spool_is_in_one_slot_at_a_time_unless_it_is_moved(session: Session
     _load(session, white, 1, STARTED_AT, move=True)
 
     assert _loaded(session, WEIGHED_AT) == {(SlotKind.FEEDER, 2): white}
-    assert _loaded(session, STARTED_AT) == {(SlotKind.FEEDER, 1): white}
+    assert _loaded(session, STARTED_AT) == {
+        (SlotKind.FEEDER, 1): white,
+        (SlotKind.FEEDER, 2): None,
+    }
 
 
 @pytest.mark.parametrize("since", [None, WEIGHED_AT])
@@ -127,48 +130,37 @@ def test_a_swap_after_the_print_asks_for_no_review(session: Session) -> None:
     assert _load(session, black_c, 1, AFTER_PRINT).attempts_to_review == ()
 
 
-def test_h16_a_swap_of_two_slots_told_later_returns_the_prints_of_both(session: Session) -> None:
+def test_h16_a_swap_of_two_slots_told_later_returns_the_print_of_the_other_spool(
+    session: Session,
+) -> None:
     black = add_spool(session)
     white = add_spool(session, "White", 584, colour="White")
-    black_print, white_print = uuid4(), uuid4()
+    white_print = uuid4()
     _load(session, black, 1)
     _load(session, white, 2)
-    settle(session, black_print, [used(black, 44, 1)])
+    settle(session, uuid4(), [used(black, 44, 1)])
     settle(session, white_print, [used(white, 5, 2)])
 
     first = _load(session, black, 2, STARTED_AT, move=True)
     second = _load(session, white, 1, STARTED_AT, move=True)
-    to_review = [*first.attempts_to_review, *second.attempts_to_review]
 
-    assert len(to_review) == 2
-    assert {(item.attempt_id, item.charged_spool_id) for item in to_review} == {
-        (black_print, black),
-        (white_print, white),
-    }
+    [review] = first.attempts_to_review
+    assert (review.attempt_id, review.charged_spool_id) == (white_print, white)
+    # Slot 1 was empty by then, and the print on Black stays as it was confirmed.
+    assert second.attempts_to_review == ()
 
 
-def test_h16_a_move_told_later_returns_the_prints_of_the_old_slot(session: Session) -> None:
-    black_b = add_spool(session)
-    old_slot, new_slot = uuid4(), uuid4()
-    _load(session, black_b, 1)
-    settle(session, old_slot, [used(black_b, 44, 1)])
-    settle(session, new_slot, [used(black_b, 5, 3)])
-    result = _load(session, black_b, 3, STARTED_AT, move=True)
-
-    assert [item.attempt_id for item in result.attempts_to_review] == [old_slot]
-
-
-def test_h16_a_move_from_an_unknown_slot_returns_the_prints_of_other_channels(
-    session: Session,
+@pytest.mark.parametrize("kind", [SlotKind.FEEDER, SlotKind.UNKNOWN])
+def test_a_move_told_later_leaves_the_confirmed_prints_of_the_old_slot(
+    session: Session, kind: SlotKind
 ) -> None:
+    """D4: they stay as they are, without a question. The new slot has no other spool for them."""
     black_b = add_spool(session)
-    other_slot, new_slot = uuid4(), uuid4()
-    _load(session, black_b, None, kind=SlotKind.UNKNOWN)
-    settle(session, other_slot, [used(black_b, 44, 1)])
-    settle(session, new_slot, [used(black_b, 5, 2)])
-    result = _load(session, black_b, 2, STARTED_AT, move=True)
+    _load(session, black_b, 1 if kind is SlotKind.FEEDER else None, kind=kind)
+    settle(session, uuid4(), [used(black_b, 44, 1)])
+    settle(session, uuid4(), [used(black_b, 5, 3)])
 
-    assert [item.attempt_id for item in result.attempts_to_review] == [other_slot]
+    assert _load(session, black_b, 3, STARTED_AT, move=True).attempts_to_review == ()
 
 
 def test_a_change_from_before_the_last_change_is_refused_with_its_time(session: Session) -> None:
@@ -189,7 +181,10 @@ def test_a_change_from_before_the_last_change_is_refused_with_its_time(session: 
     # At the same moment the change saved last counts.
     _load(session, white, 1, ENDED_AT, move=True)
 
-    assert _loaded(session, AFTER_PRINT) == {(SlotKind.FEEDER, 1): white}
+    assert _loaded(session, AFTER_PRINT) == {
+        (SlotKind.FEEDER, 1): white,
+        (SlotKind.FEEDER, 2): None,
+    }
     assert _loaded(session, DURING_PRINT) == {(SlotKind.FEEDER, 1): black_b}
 
 
@@ -241,7 +236,9 @@ def test_a_retired_spool_leaves_its_slot_and_cannot_be_loaded(session: Session) 
     _load(session, white, 2)
     spools.retire_spool(session, OWNER, white)
 
-    assert _loaded(session, spools.get_spool(session, white).retired_at or AFTER_PRINT) == {}
+    assert _loaded(session, spools.get_spool(session, white).retired_at or AFTER_PRINT) == {
+        (SlotKind.FEEDER, 2): None
+    }
 
     with pytest.raises(ConflictError) as refused:
         _load(session, white, 2, None)

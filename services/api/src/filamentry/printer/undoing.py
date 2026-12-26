@@ -269,7 +269,6 @@ def _book_as_before(
                 label=attempt.label,
                 record_event=False,
             ),
-            is_answer=False,
         )
         attempt.usage_confirmed = True
         attempt.settlement_complete = settled.complete

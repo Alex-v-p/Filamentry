@@ -10,6 +10,7 @@ from filamentry.core.errors import DomainError
 from filamentry.printer import completion, same_print
 from filamentry.printer.completion_history import Confirmed
 from filamentry.printer.contracts import WaitingBecause
+from filamentry.printer.form_places import NOTHING_ASKED
 from filamentry.printer.models import Attempt
 from filamentry.printer.saved_form import WaitingForm, keep_form, waiting_form
 from filamentry.printer.waiting import something_came_up
@@ -64,6 +65,8 @@ def book_kept_form(
                 form.as_confirmation(),
                 request_key,
                 record_event=record_event,
+                # They were completed when they were saved.
+                places=NOTHING_ASKED,
             )
     except DomainError:
         session.refresh(attempt)

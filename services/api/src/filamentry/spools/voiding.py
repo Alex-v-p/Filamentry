@@ -172,7 +172,6 @@ def _move_all(session: Session, actor: Actor, moves: Sequence[UsageMove]) -> Non
                 corrects=move.settlement_number,
                 simulated=attempt.simulated,
             ),
-            is_answer=False,
         )
 
 

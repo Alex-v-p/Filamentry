@@ -65,6 +65,7 @@ def undo(
 
 def _step(session: Session, event_id: UUID, demo_now: datetime | None) -> UndoStep:
     entry = activity.require_undoable(session, event_id)
+    newer_facts = {} if entry.undoes_event_id is None else entry.facts
     is_undo = True
 
     while entry.undoes_event_id is not None:
@@ -74,7 +75,7 @@ def _step(session: Session, event_id: UUID, demo_now: datetime | None) -> UndoSt
     if entry.action not in TAKE_BACK:
         raise ConflictError("This can't be undone here.", code="not_undone_here")
 
-    return UndoStep(entry, is_undo, demo_now)
+    return UndoStep(entry, is_undo, demo_now, newer_facts)
 
 
 def _take_back(session: Session, step: UndoStep) -> tuple[UndoOutcome, TakenOut | None]:
@@ -207,6 +208,8 @@ def _record(
             sentence=words.sentence,
             detail=words.detail,
             changes=changes,
+            # The slots that it left now, for undoing this step again.
+            facts={} if taken_out is None else taken_out.replaced.as_facts(),
             undoes_event_id=event_id,
         ),
     )

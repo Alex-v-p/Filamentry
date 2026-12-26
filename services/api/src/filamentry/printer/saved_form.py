@@ -21,7 +21,7 @@ from filamentry.library.contracts import FitResult
 from filamentry.printer.contents import contents_of
 from filamentry.printer.contracts import OwnerResult, WaitingBecause
 from filamentry.printer.models import Attempt
-from filamentry.printer.results import is_counted
+from filamentry.printer.results import is_by_hand, is_counted
 from filamentry.spools.contracts import UsageLine
 
 
@@ -158,6 +158,18 @@ def saved_form(session: Session, attempt: Attempt) -> WaitingForm | None:
         lines=as_usage(attempt.usage_lines) if attempt.usage_confirmed else None,
         saved_at=attempt.confirmed_at,
     )
+
+
+def asks_about_unknown_spool(attempt: Attempt, saved: Sequence[UsageLine]) -> bool:
+    """Whether its form shows "Unknown spool" for a slot of which nobody knows the content. When it
+    does, a save that leaves it out keeps it open.
+
+    The spool of a print logged by hand is what the owner says, so once it has lines without an
+    unknown spool the form asks nothing more. ``saved``: the lines that the form opens with.
+    """
+    names_every_spool = bool(saved) and all(line.spool_id is not None for line in saved)
+
+    return not (is_by_hand(attempt) and names_every_spool)
 
 
 def as_usage(stored: Sequence[Mapping[str, Any]]) -> tuple[UsageLine, ...]:
