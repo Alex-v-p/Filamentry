@@ -16,7 +16,9 @@ import { ShowMore } from '../../../shared/ui/lists/show-more';
 import { SampleMark } from '../../../shared/ui/numbers/sample-mark';
 import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
+import { ContentsList } from '../contents/contents-list';
 import { libraryLinks } from '../data/library-links';
+import { LibraryStore } from '../data/library-store';
 import { modelsText } from '../select/bulk-words';
 import { LibraryChanges } from './library-changes';
 import { openMergeDialog } from './merge-dialog';
@@ -66,9 +68,25 @@ const AT_ONCE = 24;
 
 const NAMES_PER_REQUEST = 200;
 
+/** "cable management, bracket and pyramid". */
+function listWords(words: readonly string[]): string {
+  return words.length === 1
+    ? words[0]
+    : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+}
+
 @Component({
   selector: 'app-tags-page',
-  imports: [Icon, LoadContent, LoadSkeleton, LoadState, RouterLink, SampleMark, ShowMore],
+  imports: [
+    ContentsList,
+    Icon,
+    LoadContent,
+    LoadSkeleton,
+    LoadState,
+    RouterLink,
+    SampleMark,
+    ShowMore,
+  ],
   templateUrl: './tags-page.html',
   host: { class: 'block' },
 })
@@ -124,6 +142,26 @@ export class TagsPage {
     keepPrevious: true,
   });
 
+  /** Null without one waiting. Their words and whether the sample AI made any of them. */
+  private readonly proposals = createResource({
+    params: () => (this.tags.data()?.suggestions_waiting ? this.changes.revision() : undefined),
+    load: () => {
+      const query = { kind: 'tag', status: 'pending', limit: NAMES_PER_REQUEST } as const;
+
+      return this.api.get('/api/v1/ai/proposals', { query });
+    },
+  });
+
+  protected readonly suggested = computed(() => {
+    const items = this.proposals.data()?.items ?? [];
+    const words = [...new Set(items.map((one) => String(one.value['tag'])))];
+
+    return {
+      words: words.length ? listWords(words) : null,
+      isSample: items.some((one) => one.sample),
+    };
+  });
+
   /** The list of the open tab. The template only needs to know whether it loaded. */
   protected readonly current = computed(() => {
     const lists = { tags: this.tags, names: this.otherNames, collections: this.collections };
@@ -163,6 +201,11 @@ export class TagsPage {
   protected readonly hasNone = computed(() => this.allRows().length === 0);
 
   constructor() {
+    const store = inject(LibraryStore);
+
+    // The list beside the page shows the library's numbers.
+    store.open();
+    store.refreshContents();
     inject(PageChrome).describe(() => ({ title: 'Tags and names' }));
   }
 

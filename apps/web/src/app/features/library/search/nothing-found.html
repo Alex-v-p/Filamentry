@@ -22,14 +22,16 @@
 
       <div class="row g8 wrap">
         @for (removal of removals(); track removal.label) {
-          <button type="button" class="btn" (click)="remove(removal.changes)">
+          <button type="button" class="btn" (click)="remove(removal.changes, $event)">
             <app-icon name="x" />
             {{ removal.label }}
           </button>
         }
 
         @if (hasMoreFilters()) {
-          <button type="button" class="btn quiet" (click)="removeAll()">Remove all filters</button>
+          <button type="button" class="btn quiet" (click)="removeAll($event)">
+            Remove all filters
+          </button>
         }
 
         @if (viewport.isPhone()) {
@@ -99,7 +101,7 @@
             <h3 class="t3 [overflow-wrap:anywhere]">
               {{ tag.model_name }}
 
-              <app-demo-mark class="ml-2" [demo]="tag.is_demo" />
+              <app-demo-mark class="ml-2 whitespace-nowrap empty:hidden" [demo]="tag.is_demo" />
             </h3>
 
             <span class="row g8">
@@ -141,7 +143,7 @@
         <h3 class="t3 [overflow-wrap:anywhere]">
           <a [routerLink]="links.model(model.model_id)">{{ model.model_name }}</a>
 
-          <app-demo-mark class="ml-2" [demo]="model.is_demo" />
+          <app-demo-mark class="ml-2 whitespace-nowrap empty:hidden" [demo]="model.is_demo" />
         </h3>
 
         <p class="s m">In the archive</p>

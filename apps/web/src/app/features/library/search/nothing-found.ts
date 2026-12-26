@@ -22,6 +22,7 @@ import { libraryLinks } from '../data/library-links';
 import { catalogueQuery } from '../data/library-query';
 import { LibraryStore } from '../data/library-store';
 import { appliedFilters } from '../filters/applied-filters';
+import { removeByStep } from '../filters/remove-by-step';
 import { LibraryChanges } from '../tags/library-changes';
 import { FilterRemoval, filterRemoval, withoutFilterText } from './search-words';
 
@@ -169,12 +170,12 @@ export class NothingFound {
     return hasMore ? first : `${first} No suggested tag or archived model has it either.`;
   });
 
-  protected remove(changes: Parameters<LibraryAddress['set']>[0]): void {
-    void this.address.set(changes);
+  protected remove(changes: Parameters<LibraryAddress['set']>[0], event: Event): void {
+    removeByStep(event, () => this.address.set(changes));
   }
 
-  protected removeAll(): void {
-    void this.address.clearFilters();
+  protected removeAll(event: Event): void {
+    removeByStep(event, () => this.address.clearFilters());
   }
 
   protected clearSearch(): void {

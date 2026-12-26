@@ -8,12 +8,14 @@ import type { components } from '../../core/api/generated/api';
 import { createResource } from '../../core/data/resource';
 import { SaveActions } from '../../core/saves/save-actions';
 import { Connection } from '../../core/shell/connection';
+import { PageChrome } from '../../core/shell/page-chrome';
 import { Viewport } from '../../core/shell/viewport';
 import { LoadContent, LoadEmpty, LoadSkeleton, LoadState } from '../../shared/ui/feedback';
 import { Icon } from '../../shared/ui/icon/icon';
 import { ShowMore } from '../../shared/ui/lists/show-more';
 import { MenuEntry, Surfaces, openMenu } from '../../shared/ui/surface';
 import { Toasts } from '../../shared/ui/toast';
+import { ContentsList } from '../library/contents/contents-list';
 import { libraryLinks } from '../library/data/library-links';
 import { LibraryStore } from '../library/data/library-store';
 import type { ModelSummary } from '../library/data/library-types';
@@ -32,6 +34,7 @@ const MODELS_PER_REQUEST = 200;
 @Component({
   selector: 'app-archive-page',
   imports: [
+    ContentsList,
     Icon,
     LoadContent,
     LoadEmpty,
@@ -77,6 +80,14 @@ export class ArchivePage {
   protected readonly total = computed(() => this.models.data()?.length ?? 0);
 
   protected readonly shown = computed(() => (this.models.data() ?? []).slice(0, this.limit()));
+
+  constructor() {
+    this.store.open();
+    this.store.refreshContents();
+
+    // The route counts the archive under "More", which only a phone has.
+    inject(PageChrome).describe(() => (this.viewport.isPhone() ? {} : { destination: 'library' }));
+  }
 
   protected showMore(): void {
     this.limit.update((limit) => limit + AT_ONCE);

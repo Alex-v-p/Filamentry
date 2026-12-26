@@ -14,26 +14,60 @@
       <app-first-use />
     } @else {
       @if (!viewport.isPhone() && !words()) {
-        <div class="row sp mb-4">
-          <h1 class="t1 min-w-0 [overflow-wrap:anywhere]" data-page-title>{{ title() }}</h1>
+        <div class="row sp g16 wrap mb-4">
+          <div class="row g12 min-w-0">
+            <h1 class="t1 min-w-0 [overflow-wrap:anywhere]" data-page-title>{{ title() }}</h1>
 
-          @if (links.addModel) {
-            @if (connection.isOffline()) {
-              <div class="row g12">
-                <span class="s m" id="library-add-reason">Needs a connection</span>
+            @if (titleCount(); as count) {
+              <span class="m flex-none">{{ count }}</span>
+            }
 
+            @if (listActions.menuName(); as name) {
+              <button
+                #more
+                type="button"
+                class="btn sm quiet icon flex-none"
+                [attr.aria-label]="'More for ' + name"
+                (click)="listActions.openMenu(more)"
+              >
+                <app-icon name="more" />
+              </button>
+            }
+          </div>
+
+          <div class="row g12 flex-none">
+            @if (connection.isOffline() && (listActions.canAddModels() || links.addModel)) {
+              <span class="s m" id="library-add-reason">Needs a connection</span>
+            }
+
+            @if (listActions.canAddModels()) {
+              <button
+                #addModels
+                type="button"
+                class="btn"
+                [disabled]="connection.isOffline()"
+                [attr.aria-describedby]="connection.isOffline() ? 'library-add-reason' : null"
+                (click)="listActions.addModels(addModels)"
+              >
+                <app-icon name="plus" />
+                Add models
+              </button>
+            }
+
+            @if (links.addModel) {
+              @if (connection.isOffline()) {
                 <button type="button" class="btn" disabled aria-describedby="library-add-reason">
                   <app-icon name="plus" />
                   Add model
                 </button>
-              </div>
-            } @else {
-              <a class="btn pri flex-none" [routerLink]="links.addModel">
-                <app-icon name="plus" />
-                Add model
-              </a>
+              } @else {
+                <a class="btn pri flex-none" [routerLink]="links.addModel">
+                  <app-icon name="plus" />
+                  Add model
+                </a>
+              }
             }
-          }
+          </div>
         </div>
       }
 
@@ -75,7 +109,7 @@
         } @else if (store.needsConnection()) {
           @if (store.offlineView()?.missing; as changes) {
             <app-problem-block icon="nolink" heading="This filter needs a connection">
-              <button type="button" class="btn pri" (click)="address.set(changes)">
+              <button type="button" class="btn pri" (click)="removeFilter(changes, $event)">
                 Remove filter
               </button>
             </app-problem-block>

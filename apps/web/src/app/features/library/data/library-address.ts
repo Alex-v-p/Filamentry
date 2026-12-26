@@ -98,7 +98,7 @@ export class LibraryAddress {
       return null;
     }
 
-    return this.store.savedSearches.data()?.find((search) => search.id === place.id) ?? null;
+    return this.store.searches()?.find((search) => search.id === place.id) ?? null;
   });
 
   /** A saved search whose filters were changed on this page. */

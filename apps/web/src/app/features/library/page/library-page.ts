@@ -34,10 +34,13 @@ import { ShowMore } from '../../../shared/ui/lists/show-more';
 import { CollectionEmpty } from '../collections/collection-empty';
 import { ContentsList } from '../contents/contents-list';
 import { LibraryAddress } from '../data/library-address';
+import type { LibraryFilters } from '../data/library-filters';
 import { libraryLinks } from '../data/library-links';
 import { LibraryStore } from '../data/library-store';
 import { FilterBar } from '../filters/filter-bar';
+import { modelCount } from '../filters/filter-words';
 import { FilterNoMatch } from '../filters/no-match';
+import { removeByStep } from '../filters/remove-by-step';
 import { injectStepFailed } from '../filters/step-failed';
 import { FitsSections } from '../fits/fits-sections';
 import { OfflineAnswers } from '../fits/offline-answers';
@@ -58,6 +61,7 @@ import { NoModelsHere } from '../states/no-models-here';
 import type { TileContext } from '../tiles/facts-line';
 import { TileGrid } from '../tiles/tile-grid';
 import { backToPlace } from './back-to-place';
+import { ListActions } from './list-actions';
 import { countOfList, listTitle } from './page-titles';
 
 /** A library that didn't load is asked for again by itself (board G63). */
@@ -100,7 +104,7 @@ const LARGE_FIRST_FROM = 4;
     ShowMore,
     TileGrid,
   ],
-  providers: [LibraryAddress, LibrarySelection, SearchAnswer],
+  providers: [LibraryAddress, LibrarySelection, ListActions, SearchAnswer],
   templateUrl: './library-page.html',
   host: { class: 'block' },
 })
@@ -114,6 +118,8 @@ export class LibraryPage {
   protected readonly viewport = inject(Viewport);
 
   protected readonly connection = inject(Connection);
+
+  protected readonly listActions = inject(ListActions);
 
   private readonly shellSearch = inject(ShellSearch);
 
@@ -160,6 +166,13 @@ export class LibraryPage {
     }
 
     return filters.maxg ? 'grams' : 'models';
+  });
+
+  /** "4 models" beside the title; with filters on, the line of filters says how many. */
+  protected readonly titleCount = computed(() => {
+    const collection = this.listActions.collection();
+
+    return collection && !this.address.isNarrowed() ? modelCount(collection.models) : null;
   });
 
   /** An address of a collection or saved search that was deleted. */
@@ -240,7 +253,9 @@ export class LibraryPage {
 
   constructor() {
     inject(PageChrome).describe(() =>
-      this.place().kind === 'all' ? {} : { title: this.title(), smallTitle: true },
+      this.place().kind === 'all'
+        ? {}
+        : { title: this.title(), smallTitle: true, ...this.listActions.phoneBar() },
     );
     backToPlace();
     this.readAgain();
@@ -255,6 +270,10 @@ export class LibraryPage {
     return (
       !!this.words() && !this.store.isOffline() && answered !== null && answered !== this.words()
     );
+  }
+
+  protected removeFilter(changes: Partial<LibraryFilters>, event: Event): void {
+    removeByStep(event, () => this.address.set(changes));
   }
 
   protected showMore(): void {

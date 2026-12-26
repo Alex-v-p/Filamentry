@@ -3,7 +3,7 @@ import { InjectionToken } from '@angular/core';
 
 import { DEVICE_COPY_DATABASE, deleteDeviceCopy } from './clear-device-copy';
 import type { KeptFacts } from './kept-facts';
-import type { CatalogueContents, ModelSummary } from './library-types';
+import type { CatalogueContents, ModelSummary, SavedSearch } from './library-types';
 import type { KeptTile } from './tile-facts';
 
 export interface StoredLibrary {
@@ -23,6 +23,15 @@ export interface StoredLibrary {
 
   /** What the server last said about filament, for the filters without a connection. */
   facts?: KeptFacts;
+
+  /** With their filters, so that a saved search opens without the server. */
+  searches?: SavedSearch[];
+
+  /**
+   * How far the recording's clock is from this device's, which demo prints are dated by. Also 0
+   * with a printer of one's own.
+   */
+  demoClockOffsetMs?: number;
 
   /** When the server last answered, in milliseconds since 1970. */
   savedAt: number;
