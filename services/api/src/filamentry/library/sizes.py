@@ -131,11 +131,7 @@ def unit_of(facts: FileFacts, revision: Revision | None) -> tuple[str | None, st
 def unit_that_fits(measured: MeasuredSize, numbers: SizeMm) -> SizeUnit | None:
     """The unit in which the numbers of a file agree with what the owner measured."""
     return next(
-        (
-            unit
-            for unit in _MEASURED_IN
-            if is_close(measured, _scaled(numbers, _MM_PER_UNIT[unit]))
-        ),
+        (unit for unit in _MEASURED_IN if is_close(measured, _scaled(numbers, _MM_PER_UNIT[unit]))),
         None,
     )
 

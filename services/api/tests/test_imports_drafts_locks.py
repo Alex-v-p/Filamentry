@@ -287,9 +287,7 @@ def test_figures_that_an_undo_took_away_are_refused(
     [known] = incoming.plates(model_id).values()
     page = incoming.one("sleeve.gcode", gcode(channel("4.5")))
     plate_id = known["plate_id"] if kind == "plate" else None
-    page = incoming.say(
-        page, belongs_to={"kind": kind, "model_id": model_id, "plate_id": plate_id}
-    )
+    page = incoming.say(page, belongs_to={"kind": kind, "model_id": model_id, "plate_id": plate_id})
     incoming.added(page)
 
     with incoming.factory() as session:
@@ -363,9 +361,7 @@ def test_deleting_a_model_waits_for_an_undo_without_a_circle(incoming: Incoming)
         with unit_of_work(incoming.factory) as undoing:
             # As far as an undo gets with its first two steps.
             undoing.execute(
-                select(ImportRecord.id)
-                .where(ImportRecord.id == UUID(page["id"]))
-                .with_for_update()
+                select(ImportRecord.id).where(ImportRecord.id == UUID(page["id"])).with_for_update()
             )
             deleting = pool.submit(delete)
             wait_until_blocked(incoming.factory)

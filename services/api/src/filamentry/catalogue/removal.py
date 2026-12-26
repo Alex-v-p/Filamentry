@@ -11,7 +11,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
-from filamentry.catalogue.prints import printing_now
+from filamentry.catalogue.prints import printing_now, running_prints
 from filamentry.catalogue.schemas import DeletionOut
 from filamentry.core.errors import ConflictError
 from filamentry.imports import service as imports
@@ -161,17 +161,26 @@ def take_back_file(session: Session, actor: Actor, import_id: UUID) -> None:
 
 
 def _why_not_taken_back(session: Session, added: AddedItems) -> str | None:
-    """Only the plates and revisions of the file count for a plan: an open project of a model that
+    """Only the plates and revisions of the file count: a print or an open project of a model that
     was there already goes on with the plates that it had."""
-    if printing_now(session, [added.model_id]):
+    if _is_any_printing(session, added) or (
+        added.is_new_model and printing_now(session, [added.model_id])
+    ):
         return PRINTING_NOW
 
-    if planner.are_planned(
-        session, plate_ids=added.plate_ids, revision_ids=added.revision_ids
-    ) or (added.is_new_model and _is_in_a_plan(session, added.model_id)):
+    if planner.are_planned(session, plate_ids=added.plate_ids, revision_ids=added.revision_ids) or (
+        added.is_new_model and _is_in_a_plan(session, added.model_id)
+    ):
         return PLANNED
 
     return None
+
+
+def _is_any_printing(session: Session, added: AddedItems) -> bool:
+    return any(
+        one.plate_id in added.plate_ids or not set(one.revision_ids).isdisjoint(added.revision_ids)
+        for one in running_prints(session)
+    )
 
 
 def _is_in_a_plan(session: Session, model_id: UUID) -> bool:

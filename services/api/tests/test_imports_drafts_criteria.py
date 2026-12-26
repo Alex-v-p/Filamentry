@@ -277,9 +277,7 @@ def _stl(shape: str = "shape-sleeve") -> ParsedFile:
 def test_the_same_shape_again_keeps_the_unit_that_the_owner_gave_before(incoming: Incoming) -> None:
     incoming.new_model("knob.stl", _stl(), unit="inch")
     page = incoming.one("export.stl", _stl())
-    incoming.added(
-        incoming.say(page, belongs_to=page["next_question"]["suggested"], unit="m")
-    )
+    incoming.added(incoming.say(page, belongs_to=page["next_question"]["suggested"], unit="m"))
 
     with incoming.factory() as session:
         [revision] = session.scalars(select(Revision)).all()

@@ -224,7 +224,7 @@ def _delete_revision(incoming: Incoming, revision_id: str) -> None:
 
 
 def test_a_deleted_revision_is_never_suggested(incoming: Incoming) -> None:
-    model_id, revision_id = _with_a_deleted_revision(incoming)
+    _, revision_id = _with_a_deleted_revision(incoming)
     _delete_revision(incoming, revision_id)
 
     assert incoming.one("export.3mf", one_part("another-shape"))["next_question"] is None

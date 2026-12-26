@@ -124,9 +124,7 @@ def _file_outs(
 
     for reference in references:
         found = facts.get(reference.stored_file_id)
-        unit, provenance = (
-            unit_of(found, _revision_of(reference, parts)) if found else (None, None)
-        )
+        unit, provenance = unit_of(found, _revision_of(reference, parts)) if found else (None, None)
         outs.append(
             FileOut(
                 id=reference.id,

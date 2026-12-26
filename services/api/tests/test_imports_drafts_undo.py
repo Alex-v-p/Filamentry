@@ -276,9 +276,7 @@ def test_what_was_put_back_cannot_be_undone_once_more_from_the_history(
     ]
 
     assert "import.taken_back" in [one["action"] for one in of_the_file]
-    assert [
-        one["action"] for one in of_the_file if one["undo"]["availability"] == "possible"
-    ] == []
+    assert [one["action"] for one in of_the_file if one["undo"]["availability"] == "possible"] == []
 
 
 # --- Refused --------------------------------------------------------------------------------------
@@ -380,10 +378,27 @@ def test_a_new_model_that_is_printing_stays(incoming: Incoming) -> None:
     assert incoming.library_rows()["library_models"] == 1
 
 
-def test_nothing_is_taken_back_while_the_model_is_printing(incoming: Incoming) -> None:
+def test_a_print_only_stands_in_the_way_of_what_the_file_added(incoming: Incoming) -> None:
+    """The print of a plate that stays doesn't care."""
     joining = _a_new_plate(incoming)
     incoming.added(joining.page)
-    _print(incoming, incoming.plates(joining.model_id)["1"]["plate_id"])
+    plates = incoming.plates(joining.model_id)
+    _print(incoming, plates["1"]["plate_id"])
+    assert _take_back(incoming, joining.page["id"]).status_code == 200
+
+    page = incoming.get(joining.page["id"])
+    incoming.added(page)
+    _print(incoming, incoming.plates(joining.model_id)["2"]["plate_id"])
+    assert _refused(incoming, page["id"]) == "printing_now"
+
+
+def test_a_revision_of_the_file_that_is_printing_stays(incoming: Incoming) -> None:
+    joining = _a_new_revision(incoming)
+    [revision_id] = incoming.added(joining.page)["revision_ids"]
+
+    with unit_of_work(incoming.factory) as session:
+        printing = NewAttempt(AttemptState.RUNNING, revision_id=UUID(revision_id))
+        attempts.log(session, OWNER, printing)
 
     assert _refused(incoming, joining.page["id"]) == "printing_now"
 

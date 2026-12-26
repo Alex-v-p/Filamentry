@@ -68,9 +68,7 @@ def test_a_waiting_file_says_whether_its_preview_is_still_to_come(
     found = (ParseProblem(code=problem, message="No preview."),) if problem else ()
     parsed: ParsedFile = one_part().model_copy(update={"problems": found})
     page = incoming.one("sleeve.3mf", parsed)
-    answer = incoming.client.get(
-        f"/api/v1/library/files/{_stored(incoming, page['id'])}/preview"
-    )
+    answer = incoming.client.get(f"/api/v1/library/files/{_stored(incoming, page['id'])}/preview")
 
     assert (answer.status_code, answer.json()["code"]) == (404, code)
 

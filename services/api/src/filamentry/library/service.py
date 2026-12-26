@@ -31,13 +31,13 @@ from filamentry.library.collection_changes import (
 from filamentry.library.comparing import compared_sides
 from filamentry.library.context import model_context
 from filamentry.library.deletion import delete_model, deletion_preview
+from filamentry.library.downloads import derived_file
 from filamentry.library.editing import ModelDetails, save_details, update_model
 from filamentry.library.entered_facts import (
     record_filaments,
     set_part_filaments,
     set_revision_size,
 )
-from filamentry.library.downloads import derived_file
 from filamentry.library.file_changes import remove_file, rename_file, restore_file
 from filamentry.library.file_moves import move_file_to_model, move_file_to_revision
 from filamentry.library.files import (
