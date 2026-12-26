@@ -1,7 +1,7 @@
 /**
  * One filament line: what stands in its field, where the number comes from, and what is sent
- * (D6, "Filament lines" and "Weighed during the print"). The server works out every amount; here
- * it is only chosen which one shows.
+ * (D6, "Filament lines" and "Weighed during the print"). The server works out every amount, and
+ * here it is chosen which one shows. The one exception is `wholePrint`.
  */
 import { fromThousandths, toThousandths } from '../../../core/format/decimal';
 import { formatGramsAmount } from '../../ui/numbers/amounts';
@@ -48,10 +48,32 @@ export interface LineState {
 
   /** The field is only for what came off after the weighing. */
   isAfterOnly: boolean;
+
+  /** Typed grams that aren't about what the field asks now, so they are left out of it. */
+  leftOut: { grams: string; after: string | null } | null;
 }
 
-export function lineKey(spoolId: string | null, channel: number | null): string {
-  return `${spoolId ?? 'unknown'}:${channel ?? '-'}`;
+interface PlaceOfLine {
+  spoolId: string | null;
+
+  channel: number | null;
+}
+
+/**
+ * A key per line that stays the same when the form reads its facts again. The server can send
+ * several unknown spools without a slot, one per colour of the plate, so equal ones are numbered.
+ */
+export function lineKeys(places: readonly PlaceOfLine[]): string[] {
+  const seen = new Map<string, number>();
+
+  return places.map(({ spoolId, channel }) => {
+    const place = `${spoolId ?? 'unknown'}:${channel ?? '-'}`;
+    const number = (seen.get(place) ?? 0) + 1;
+
+    seen.set(place, number);
+
+    return `${place}:${number}`;
+  });
 }
 
 export function lineState(
@@ -66,14 +88,28 @@ export function lineState(
 
   // Nobody asked about a spool that the owner chose himself.
   const question = isOtherSpool ? null : (server.question ?? null);
+  const answered =
+    question && answer.weighed?.weighedAt === question.weighed_at ? answer.weighed.answer : null;
   const weighed = question
-    ? (answer.weighed ?? savedAnswer(saved) ?? (question.seen_running ? 'no' : null))
+    ? (answered ?? savedAnswer(saved) ?? (question.seen_running ? 'no' : null))
     : null;
   const isAfterOnly = weighed === 'no';
-  const filled = filledIn(source, result, isAfterOnly, isOtherSpool);
-  const grams = answer.grams ?? filled.grams;
-  const isUnknown = answer.isUnknown ?? (!!saved && saved.grams === null && !isAfterOnly);
-  const note = answer.grams !== undefined ? (grams ? 'Entered by you' : null) : filled.note;
+
+  // Another weighing, or none any more, can have come in since the grams were typed.
+  const asksAfter = isAfterOnly ? question!.weighed_at : null;
+  const amount = answer.amount?.after === asksAfter ? answer.amount : undefined;
+  const leftOut =
+    answer.amount && !amount && !answer.amount.isUnknown && answer.amount.grams?.trim()
+      ? { grams: answer.amount.grams, after: answer.amount.after }
+      : null;
+
+  // An estimate in place of what the owner typed would look like the answer.
+  const filled = leftOut ? NOTHING : filledIn(source, result, isAfterOnly, isOtherSpool);
+  const grams = amount?.grams ?? filled.grams;
+  const isSavedUnknown = !!saved && saved.grams === null && !isAfterOnly && !leftOut;
+  const isUnknown = amount?.isUnknown ?? isSavedUnknown;
+  const isTyped = amount?.grams !== undefined;
+  const note = isTyped ? (grams ? 'Entered by you' : null) : filled.note;
 
   return {
     key: source.key,
@@ -83,10 +119,11 @@ export function lineState(
     grams: isUnknown ? '' : grams,
     isUnknown,
     note,
-    isSlicerValue: !isUnknown && answer.grams === undefined && filled.isSlicerValue,
+    isSlicerValue: !isUnknown && !isTyped && filled.isSlicerValue,
     weighed,
     asksWeighing: !!question,
     isAfterOnly,
+    leftOut,
   };
 }
 
@@ -103,6 +140,7 @@ export function addedLineState(added: AddedLine): LineState {
     weighed: null,
     asksWeighing: false,
     isAfterOnly: false,
+    leftOut: null,
   };
 }
 
@@ -113,6 +151,8 @@ interface FilledIn {
 
   isSlicerValue: boolean;
 }
+
+const NOTHING: FilledIn = { grams: '', note: null, isSlicerValue: false };
 
 const EMPTY_BECAUSE: Partial<Record<string, string>> = {
   estimate_old: 'The estimate is old, so it isn’t filled in.',
@@ -125,9 +165,8 @@ function filledIn(
   isAfterOnly: boolean,
   isOtherSpool: boolean,
 ): FilledIn {
-  const nothing: FilledIn = { grams: '', note: null, isSlicerValue: false };
   const entered = (grams: string | null | undefined, note: string): FilledIn =>
-    grams ? { grams: gramsText(grams), note, isSlicerValue: false } : nothing;
+    grams ? { grams: gramsText(grams), note, isSlicerValue: false } : NOTHING;
 
   // The estimate is for the whole print, so it is left out after "No".
   if (isAfterOnly) {
@@ -152,7 +191,7 @@ function filledIn(
     return slicerValue(server, estimate);
   }
 
-  return { ...nothing, note: EMPTY_BECAUSE[server.empty_because ?? ''] ?? null };
+  return { ...NOTHING, note: EMPTY_BECAUSE[server.empty_because ?? ''] ?? null };
 }
 
 function slicerValue(server: FormLine, grams: string): FilledIn {
@@ -207,7 +246,13 @@ export function usageLine(state: LineState, source: LineSource | null): UsageLin
   return line;
 }
 
-/** What it used before the weighing plus what came after; unknown when the first part is. */
+/**
+ * What it used before the weighing plus what came after; unknown when the first part is.
+ *
+ * ASSUMPTION(whole-print-total): the page adds this up itself, against its own rule that the server
+ * works out every amount. The API has no answer with this total, and without it the server stores
+ * "at least" what came after.
+ */
 export function wholePrint(firstPartG: string | null, afterG: string): string | null {
   const first = toThousandths(firstPartG);
   const after = toThousandths(afterG);

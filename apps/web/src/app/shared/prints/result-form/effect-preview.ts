@@ -15,6 +15,7 @@ export interface PreviewRequest {
 }
 
 export interface EffectPreview {
+  /** Null while the answer for what is in the fields isn't there yet. */
   readonly effect: Signal<ResultEffect | null>;
 
   /** For the main button: the answer for what is in the fields right now. */
@@ -62,7 +63,11 @@ export function createEffectPreview({ body, send }: PreviewRequest): EffectPrevi
   inject(DestroyRef).onDestroy(() => (asked += 1));
 
   return {
-    effect: computed(() => (key() === null ? null : (answer()?.effect ?? null))),
+    effect: computed(() => {
+      const known = answer();
+
+      return known !== null && known.key === key() ? known.effect : null;
+    }),
     now: () => {
       const forKey = key();
       const known = answer();

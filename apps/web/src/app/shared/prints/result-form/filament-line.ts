@@ -1,4 +1,4 @@
-import { Component, ElementRef, computed, inject, input, output } from '@angular/core';
+import { Component, computed, input, output } from '@angular/core';
 
 import { ErrorText } from '../../ui/forms';
 import { FilamentDot } from '../../ui/filament';
@@ -6,7 +6,14 @@ import { Icon } from '../../ui/icon/icon';
 import type { WeighedAnswer } from './answers';
 import type { LineEntry } from './form-state';
 import { gramsLabel, wholePrint } from './line-values';
-import { lineSubtitle, overSentence, usedAfterLabel, weighedIntro, wholePrintText } from './words';
+import {
+  leftOutSentence,
+  lineSubtitle,
+  overSentence,
+  usedAfterLabel,
+  weighedIntro,
+  wholePrintText,
+} from './words';
 import type { SpoolEffect } from './api-types';
 
 /** One spool of the print: the question about a weighing, and its grams. */
@@ -37,7 +44,7 @@ import type { SpoolEffect } from './api-types';
               [checked]="line().state.weighed === option.value"
               [attr.aria-disabled]="locked() || null"
               (change)="answered.emit(option.value)"
-              (click)="locked() && $event.preventDefault()"
+              (click)="holdWhileLocked($event)"
             />
 
             <span>
@@ -132,6 +139,7 @@ import type { SpoolEffect } from './api-types';
         <button
           type="button"
           class="chip h-11"
+          data-unknown
           [attr.aria-pressed]="line().state.isUnknown"
           [attr.aria-disabled]="locked() || null"
           (click)="toggleUnknown()"
@@ -142,6 +150,10 @@ import type { SpoolEffect } from './api-types';
     }
 
     <div [id]="id() + '-help'">
+      @if (leftOut(); as sentence) {
+        <p class="s m">{{ sentence }}</p>
+      }
+
       @if (error()) {
         <app-error-text role="alert">{{ error() }}</app-error-text>
       } @else if (over(); as over) {
@@ -193,8 +205,6 @@ export class FilamentLine {
 
   readonly entered = output<Event>();
 
-  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-
   protected readonly spool = computed(() => this.line().state.spool);
 
   protected readonly subtitle = computed(() => lineSubtitle(this.line()));
@@ -245,7 +255,20 @@ export class FilamentLine {
     return wholePrintText(wholePrint(question.first_part_g, after), question.first_part_g, after);
   });
 
+  protected readonly leftOut = computed(() => {
+    const { leftOut } = this.line().state;
+
+    return leftOut && !this.spoolOnly() ? leftOutSentence(leftOut) : null;
+  });
+
   protected readonly sentenceForOver = overSentence;
+
+  /** A method, because a handler in the template that gives false stops every click. */
+  protected holdWhileLocked(event: Event): void {
+    if (this.locked()) {
+      event.preventDefault();
+    }
+  }
 
   protected type(event: Event): void {
     this.typed.emit((event.target as HTMLInputElement).value);
@@ -261,10 +284,5 @@ export class FilamentLine {
     if (!this.locked()) {
       this.spoolAsked.emit(event.currentTarget as HTMLElement);
     }
-  }
-
-  /** For the focus on a line with a mistake, or the first open one. */
-  focus(): void {
-    this.element.querySelector<HTMLElement>('[data-grams], input[type="radio"]')?.focus();
   }
 }

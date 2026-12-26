@@ -2,7 +2,7 @@
 import type { Answers, Choice } from './answers';
 import type { AttemptView, FitResult, PartLine, ResultFormFacts, SavedResult } from './api-types';
 import { ShownFields, shownFields } from './fields-shown';
-import { LineSource, LineState, addedLineState, lineKey, lineState } from './line-values';
+import { LineSource, LineState, addedLineState, lineKeys, lineState } from './line-values';
 import { Goods, goodsForResult } from './parts-rules';
 import type { ResultFormInput } from './result-form-types';
 
@@ -132,15 +132,18 @@ function partStates(context: FormContext, answers: Answers, result: Choice | nul
 function lineSources(context: FormContext): LineSource[] {
   const saved = savedResult(context)?.lines ?? [];
   const suggested = context.attempt?.suggested_lines ?? [];
+  const savedKeys = lineKeys(saved.map((line) => ({ ...line, spoolId: line.spool_id })));
+  const keys = lineKeys(
+    context.facts.lines.map((line) => ({ ...line, spoolId: line.spool?.spool_id ?? null })),
+  );
 
-  return context.facts.lines.map((server) => {
+  return context.facts.lines.map((server, index) => {
     const spoolId = server.spool?.spool_id ?? null;
 
     return {
-      key: lineKey(spoolId, server.channel),
+      key: keys[index],
       server,
-      saved:
-        saved.find((line) => line.spool_id === spoolId && line.channel === server.channel) ?? null,
+      saved: saved[savedKeys.indexOf(keys[index])] ?? null,
       estimateProvenance: suggested.find((line) => line.spool_id === spoolId)?.provenance ?? null,
     };
   });

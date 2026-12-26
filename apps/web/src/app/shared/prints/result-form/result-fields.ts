@@ -3,11 +3,11 @@ import { Component, computed, inject, input, output } from '@angular/core';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
-import { DateField, TimeField, type DayAndTime } from '../../ui/forms';
+import { FORM_CHECKS, FormChecks } from '../../ui/forms/fields/field-base';
 import { textLength } from '../../ui/forms/values/text-rules';
 import { Icon } from '../../ui/icon/icon';
 import { Surfaces } from '../../ui/surface';
-import type { Choice, PhotoAnswer, PrintedThing, WeighedAnswer } from './answers';
+import type { AddedLine, Choice, LineAnswer, PrintedThing, WeighedAnswer } from './answers';
 import type { FitResult, SpoolEffect } from './api-types';
 import { FilamentLine } from './filament-line';
 import { FitQuestion } from './fit-question';
@@ -15,10 +15,12 @@ import { LineEntry, savedResult } from './form-state';
 import { goodsForResult, resultAfterPart } from './parts-rules';
 import { PartGood, PartsQuestion } from './parts-question';
 import { PhotoField } from './photo-field';
+import { shownMoment } from './print-times';
 import { PrintedField } from './printed-field';
 import type { ResultController } from './result-controller';
 import { ResultQuestion } from './result-question';
 import { chooseSpool } from './spool-choice';
+import { ChangedMoment, PrintMoments, TimesFields } from './times-fields';
 import { swapNote, wasteNote } from './words';
 
 /** At most this many spools on one print (D6, "Filament lines"). */
@@ -31,7 +33,6 @@ const NOTE_COUNTED_FROM = 3500;
 @Component({
   selector: 'app-result-fields',
   imports: [
-    DateField,
     FilamentLine,
     FitQuestion,
     Icon,
@@ -39,12 +40,14 @@ const NOTE_COUNTED_FROM = 3500;
     PhotoField,
     PrintedField,
     ResultQuestion,
-    TimeField,
+    TimesFields,
   ],
+  // For the date and time fields, which show their mistakes and lock by themselves.
+  providers: [{ provide: FORM_CHECKS, useExisting: ResultFields }],
   host: { class: 'col g16' },
   templateUrl: './result-fields.html',
 })
-export class ResultFields {
+export class ResultFields implements FormChecks {
   readonly form = input.required<ResultController>();
 
   /** "Weigh a spool instead", with the spool to start with. */
@@ -66,9 +69,11 @@ export class ResultFields {
 
   protected readonly facts = computed(() => this.form().context().facts);
 
-  protected readonly isLocked = computed(
-    () => this.form().form.saving() || this.form().form.noAnswer(),
-  );
+  readonly attempts = computed(() => this.form().attempts());
+
+  readonly locked = computed(() => this.form().isLocked());
+
+  protected readonly isLocked = this.locked;
 
   protected readonly note = computed(() => {
     const answered = this.form().answers().note;
@@ -108,14 +113,13 @@ export class ResultFields {
     return input.use === 'log' ? (input.about?.modelId ?? null) : null;
   });
 
-  protected readonly endedProblem = computed(() => this.form().problems()?.ended ?? null);
-
-  protected readonly times = computed(() => {
+  protected readonly times = computed<PrintMoments>(() => {
+    const context = this.form().context();
     const answers = this.form().answers();
 
     return {
-      started: answers.started ?? { day: null, time: null },
-      ended: answers.ended ?? { day: null, time: null },
+      started: shownMoment(context, answers, 'started'),
+      ended: shownMoment(context, answers, 'ended'),
     };
   });
 
@@ -145,8 +149,8 @@ export class ResultFields {
     this.form().answer((current) => ({ ...current, printed }));
   }
 
-  protected choosePhoto(photo: PhotoAnswer | undefined): void {
-    this.form().answer((current) => ({ ...current, photo }));
+  protected useCameraPicture(): void {
+    this.form().answer((current) => ({ ...current, photo: { kind: 'camera' } }));
   }
 
   protected chooseResult(result: Choice): void {
@@ -198,48 +202,59 @@ export class ResultFields {
   }
 
   protected typeGrams(entry: LineEntry, grams: string): void {
-    this.changeLine(entry, { grams, isUnknown: false });
+    this.changeAmount(entry, { grams, isUnknown: false });
   }
 
   protected chooseUnknown(entry: LineEntry, isUnknown: boolean): void {
-    this.changeLine(entry, { isUnknown });
+    this.changeAmount(entry, { isUnknown });
   }
 
   /** Typed grams of the whole print stay between "Yes" and "I don't know" only. */
-  protected chooseWeighed(entry: LineEntry, weighed: WeighedAnswer): void {
-    const isAfterChanged = (weighed === 'no') !== entry.state.isAfterOnly;
+  protected chooseWeighed({ state, source }: LineEntry, answer: WeighedAnswer): void {
+    const question = source?.server.question;
 
-    this.changeLine(entry, {
-      weighed,
-      ...(isAfterChanged && { grams: undefined, isUnknown: undefined }),
+    if (!question) {
+      return;
+    }
+
+    const isAboutOther = (answer === 'no') !== state.isAfterOnly || state.leftOut !== null;
+
+    this.changeLine(source.key, {
+      weighed: { answer, weighedAt: question.weighed_at },
+      ...(isAboutOther && { amount: undefined }),
     });
   }
 
-  private changeLine(
+  private changeAmount(
     { state, source }: LineEntry,
-    change: { grams?: string; isUnknown?: boolean; weighed?: WeighedAnswer },
+    change: { grams?: string; isUnknown: boolean },
   ): void {
-    this.form().answer((current) => {
-      if (!source) {
-        return {
-          ...current,
-          added: current.added.map((line) =>
-            line.id === state.key
-              ? {
-                  ...line,
-                  grams: change.grams ?? line.grams,
-                  isUnknown: change.isUnknown ?? line.isUnknown,
-                }
-              : line,
-          ),
-        };
-      }
+    if (!source) {
+      this.changeAdded(state.key, change);
+      return;
+    }
 
-      return {
-        ...current,
-        lines: { ...current.lines, [source.key]: { ...current.lines[source.key], ...change } },
-      };
-    });
+    const after = state.isAfterOnly ? source.server.question!.weighed_at : null;
+    const before = this.form().answers().lines[source.key]?.amount;
+
+    // What was typed about something else doesn't come back with "Don't know yet" either.
+    const kept = before?.after === after ? before : undefined;
+
+    this.changeLine(source.key, { amount: { ...kept, ...change, after } });
+  }
+
+  private changeLine(key: string, change: LineAnswer): void {
+    this.form().answer((current) => ({
+      ...current,
+      lines: { ...current.lines, [key]: { ...current.lines[key], ...change } },
+    }));
+  }
+
+  private changeAdded(id: string, change: Partial<AddedLine>): void {
+    this.form().answer((current) => ({
+      ...current,
+      added: current.added.map((line) => (line.id === id ? { ...line, ...change } : line)),
+    }));
   }
 
   protected removeLine(key: string): void {
@@ -256,23 +271,11 @@ export class ResultFields {
       return;
     }
 
-    this.form().answer((current) => {
-      if (!entry.source) {
-        return {
-          ...current,
-          added: current.added.map((line) =>
-            line.id === entry.state.key ? { ...line, spool: picked } : line,
-          ),
-        };
-      }
-
-      const key = entry.source.key;
-
-      return {
-        ...current,
-        lines: { ...current.lines, [key]: { ...current.lines[key], spool: picked } },
-      };
-    });
+    if (entry.source) {
+      this.changeLine(entry.source.key, { spool: picked });
+    } else {
+      this.changeAdded(entry.state.key, { spool: picked });
+    }
   }
 
   protected async addLine(origin: HTMLElement): Promise<void> {
@@ -335,10 +338,8 @@ export class ResultFields {
     this.form().answer((current) => ({ ...current, note }));
   }
 
-  protected setTime(which: 'started' | 'ended', part: Partial<DayAndTime>): void {
-    const now = this.times()[which];
-
-    this.form().answer((current) => ({ ...current, [which]: { ...now, ...part } }));
+  protected changeTime({ which, moment }: ChangedMoment): void {
+    this.form().answer((current) => ({ ...current, [which]: moment }));
   }
 
   protected readonly proposalNote = computed(() =>

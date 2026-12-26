@@ -269,3 +269,12 @@ export function wholePrintText(
 export function usedAfterLabel(weighedAt: string): string {
   return `Used after ${formatTime(weighedAt)}`;
 }
+
+/** Typed grams that aren't in the field any more, because a weighing changed what it asks. */
+export function leftOutSentence({ grams: typed, after }: { grams: string; after: string | null }) {
+  const amount = `You entered ${typed.trim()} g`;
+
+  return after === null
+    ? `${amount} for the whole print.`
+    : `${amount} for after ${formatTime(after)}.`;
+}

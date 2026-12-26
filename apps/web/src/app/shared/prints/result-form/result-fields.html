@@ -36,42 +36,13 @@
 }
 
 @if (state().shown.times) {
-  <div class="col g8">
-    <div class="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
-      <app-date-field
-        label="Started"
-        optional
-        short
-        [value]="times().started.day"
-        (valueChange)="setTime('started', { day: $event })"
-      />
-
-      <app-time-field
-        label="At"
-        [value]="times().started.time"
-        (valueChange)="setTime('started', { time: $event })"
-      />
-    </div>
-
-    @if (state().result !== 'running') {
-      <div class="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
-        <app-date-field
-          label="Ended"
-          optional
-          short
-          [value]="times().ended.day"
-          (valueChange)="setTime('ended', { day: $event })"
-        />
-
-        <app-time-field
-          label="At"
-          [value]="times().ended.time"
-          [mistake]="endedProblem()"
-          (valueChange)="setTime('ended', { time: $event })"
-        />
-      </div>
-    }
-  </div>
+  <app-times-fields
+    [times]="times()"
+    [hasEnd]="state().result !== 'running'"
+    [startedProblem]="form().problems()?.started ?? null"
+    [endedProblem]="form().problems()?.ended ?? null"
+    (changed)="changeTime($event)"
+  />
 }
 
 <div class="field">
@@ -177,7 +148,10 @@
     [hasCamera]="state().shown.cameraPicture"
     [cameraPicture]="facts().camera_picture"
     [locked]="isLocked()"
-    (changed)="choosePhoto($event)"
-    (uploading)="form().follow($event)"
+    [isUploading]="form().photo.isUploading()"
+    [problem]="form().photo.problem()"
+    (picked)="form().photo.add($event)"
+    (cameraChosen)="useCameraPicture()"
+    (removed)="form().photo.remove()"
   />
 }

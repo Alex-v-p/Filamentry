@@ -1,9 +1,10 @@
 /** What has to be answered before a form is saved (D6, "Result form"). */
-import { resolveLocalTime, parseGrams } from '../../ui/forms';
+import { parseGrams } from '../../ui/forms';
 import { formatTime } from '../../../core/format/instant';
 import type { Answers } from './answers';
 import { FormContext, FormState } from './form-state';
 import { partsProblem } from './parts-rules';
+import { MomentProblem, instantOf, momentProblem, shownMoment } from './print-times';
 
 export interface Problems {
   name?: string;
@@ -14,7 +15,9 @@ export interface Problems {
 
   parts?: string;
 
-  ended?: string;
+  started?: MomentProblem;
+
+  ended?: MomentProblem;
 
   /** By line key: the question about a weighing. */
   weighing: Record<string, string>;
@@ -33,16 +36,6 @@ export function hasProblems(problems: Problems): boolean {
   );
 }
 
-export function instantOf(answer: Answers['started']): string | null {
-  if (!answer?.day || !answer.time) {
-    return null;
-  }
-
-  const resolved = resolveLocalTime(answer.day, answer.time);
-
-  return resolved.exists ? resolved.instant : null;
-}
-
 export function problemsOf(context: FormContext, state: FormState, answers: Answers): Problems {
   const problems: Problems = { weighing: {}, lines: {} };
   const { use } = context.input;
@@ -56,7 +49,7 @@ export function problemsOf(context: FormContext, state: FormState, answers: Answ
   // The server insists only for a print the printer reported.
   const asksSamePrint = context.facts.same_print && context.attempt?.origin === 'observed';
 
-  if (use === 'confirm' && asksSamePrint && !answers.isAnotherPrint) {
+  if (use === 'confirm' && asksSamePrint) {
     problems.samePrint = 'Choose an answer.';
   }
 
@@ -75,11 +68,8 @@ export function problemsOf(context: FormContext, state: FormState, answers: Answ
     problems.parts = partsMistake;
   }
 
-  const started = instantOf(answers.started);
-  const ended = instantOf(answers.ended);
-
-  if (started && ended && ended < started) {
-    problems.ended = `That’s before it started, ${formatTime(started)}.`;
+  if (state.shown.times) {
+    addTimeProblems(problems, context, state, answers);
   }
 
   for (const { state: line } of state.lines) {
@@ -102,4 +92,36 @@ export function problemsOf(context: FormContext, state: FormState, answers: Answ
   }
 
   return problems;
+}
+
+function addTimeProblems(
+  problems: Problems,
+  context: FormContext,
+  state: FormState,
+  answers: Answers,
+): void {
+  const startedProblem = momentProblem(shownMoment(context, answers, 'started'));
+
+  if (startedProblem) {
+    problems.started = startedProblem;
+  }
+
+  // Its field isn't there while it still prints.
+  if (state.result === 'running') {
+    return;
+  }
+
+  const endedProblem = momentProblem(shownMoment(context, answers, 'ended'));
+
+  if (endedProblem) {
+    problems.ended = endedProblem;
+    return;
+  }
+
+  const started = instantOf(context, answers, 'started');
+  const ended = instantOf(context, answers, 'ended');
+
+  if (started && ended && Date.parse(ended) < Date.parse(started)) {
+    problems.ended = { time: `That’s before it started, ${formatTime(started)}.` };
+  }
 }

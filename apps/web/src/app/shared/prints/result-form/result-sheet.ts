@@ -36,8 +36,8 @@ import {
   UnsavedChanges,
 } from '../../ui/surface';
 import type { LogAttemptRequest } from './api-types';
-import { FormContext, formState } from './form-state';
-import { logRequest } from './request';
+import type { FormContext, LineEntry } from './form-state';
+import { draftRequest } from './request';
 import { ResultController, createResultController } from './result-controller';
 import { ResultFields } from './result-fields';
 import type { ResultFormHost, ResultFormOutcome } from './result-form-types';
@@ -79,12 +79,21 @@ export class ResultSheet implements OnInit {
 
   readonly startAt = input<'first-open-line' | undefined>(undefined);
 
+  /**
+   * In the log: whether the lines are of the chosen plate and times. Not while they are read again,
+   * nor when that failed.
+   */
+  readonly factsState = input<'current' | 'loading' | 'failed'>('current');
+
+  /** Why they didn't load. */
+  readonly factsProblem = input<string | null>(null);
+
   readonly outcome = output<ResultFormOutcome>();
 
   /** The facts changed, such as after a weighing: read them again. */
   readonly reload = output<void>();
 
-  /** Another print, plate or time in the log: the server fills in the lines again. */
+  /** What the lines of the log are asked for, also when the form opens with kept answers. */
   readonly draftChanged = output<LogAttemptRequest>();
 
   /** "Change what I confirmed". */
@@ -116,6 +125,7 @@ export class ResultSheet implements OnInit {
   private start(): void {
     const controller = createResultController({
       context: this.context,
+      areFactsCurrent: computed(() => this.factsState() === 'current'),
       saved: (outcome) => this.outcome.emit(outcome),
     });
 
@@ -124,7 +134,7 @@ export class ResultSheet implements OnInit {
     this.followDraft(controller);
 
     if (this.startAt()) {
-      this.focusFirstOpenLine();
+      this.focusFirstOpenLine(controller);
     }
   }
 
@@ -144,29 +154,11 @@ export class ResultSheet implements OnInit {
       return;
     }
 
-    let sent: string | null = null;
-
+    // The same draft again loads nothing.
     effect(() => {
-      const answers = controller.answers();
-      const state = formState(controller.context(), answers);
-      const request = logRequest(controller.context(), state, answers);
-      // Only what decides the lines; typing a name or grams asks nothing.
-      const draft: LogAttemptRequest = {
-        ...request,
-        name: null,
-        lines: null,
-        contents: [],
-        notes: null,
-        photo: null,
-        result: request.status ? null : 'good',
-      };
-      const key = JSON.stringify(draft);
+      const draft = draftRequest(controller.input, controller.answers());
 
-      if (sent !== null && key !== sent) {
-        untracked(() => this.draftChanged.emit(draft));
-      }
-
-      sent = key;
+      untracked(() => this.draftChanged.emit(draft));
     });
   }
 
@@ -207,11 +199,7 @@ export class ResultSheet implements OnInit {
   protected readonly samePrint = computed(() => {
     const controller = this.controller()!;
 
-    if (controller.input.use !== 'confirm' || controller.answers().isAnotherPrint) {
-      return null;
-    }
-
-    return this.context().facts.same_print;
+    return controller.input.use === 'confirm' ? controller.context().facts.same_print : null;
   });
 
   protected readonly sentences = computed(() => {
@@ -237,6 +225,17 @@ export class ResultSheet implements OnInit {
   protected readonly mainLabel = computed(() =>
     this.overSpool() ? 'Save anyway' : MAIN_LABELS[this.controller()!.input.use],
   );
+
+  /** Only a ring while the lines of the log are read again. */
+  protected readonly busyText = computed(() => {
+    const { input, isBusy } = this.controller()!;
+
+    if (!isBusy()) {
+      return null;
+    }
+
+    return input.use === 'confirm' ? 'Confirming' : 'Saving';
+  });
 
   protected readonly secondLabel = computed(() => {
     const { form, input } = this.controller()!;
@@ -286,6 +285,11 @@ export class ResultSheet implements OnInit {
   protected async leave(): Promise<void> {
     const controller = this.controller()!;
 
+    // Nothing closes a form that is saving.
+    if (controller.isBusy()) {
+      return;
+    }
+
     if (this.host() === 'drawer') {
       this.surface?.requestClose();
       return;
@@ -330,7 +334,7 @@ export class ResultSheet implements OnInit {
   }
 
   protected keptApart(): void {
-    this.controller()!.answer((current) => ({ ...current, isAnotherPrint: true }));
+    this.controller()!.keepApart();
     this.reload.emit();
   }
 
@@ -349,12 +353,15 @@ export class ResultSheet implements OnInit {
     this.focusAfterDrawing('[data-weigh]');
   }
 
-  private focusFirstOpenLine(): void {
+  /** From what the form knows: a line saved as "Don't know yet" has no field to look for. */
+  private focusFirstOpenLine(controller: ResultController): void {
     afterNextRender(
       () => {
-        const fields = [...this.element.querySelectorAll<HTMLInputElement>('input[data-grams]')];
+        const { lines } = controller.state();
+        const place = Math.max(0, lines.findIndex(isOpenLine));
+        const shown = this.element.querySelectorAll('app-filament-line')[place];
 
-        (fields.find((field) => field.value === '') ?? fields[0])?.focus();
+        shown?.querySelector<HTMLElement>(whatIsOpen(lines[place]))?.focus();
       },
       { injector: this.injector },
     );
@@ -373,4 +380,20 @@ export class ResultSheet implements OnInit {
       { injector: this.injector },
     );
   }
+}
+
+/** 0 g on an unknown spool says that there was no other spool. */
+function isOpenLine({ state }: LineEntry): boolean {
+  const isNothing = !state.isUnknown && Number(state.grams.replace(',', '.')) === 0;
+
+  return state.grams === '' || (state.spool === null && !isNothing);
+}
+
+/** The control that finishes the line. */
+function whatIsOpen({ state }: LineEntry): string {
+  if (state.isUnknown) {
+    return '[data-unknown]';
+  }
+
+  return state.grams !== '' && state.spool === null ? '[data-change-spool]' : '[data-grams]';
 }

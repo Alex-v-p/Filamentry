@@ -19,16 +19,27 @@ export interface PartAnswer {
   fit?: FitResult;
 }
 
-export interface LineAnswer {
+export interface AmountAnswer {
   /** As typed. */
   grams?: string;
 
-  isUnknown?: boolean;
+  isUnknown: boolean;
+
+  /**
+   * What the amount is about: null for the whole print, or the moment of the weighing when it is
+   * only what came off after that. It never counts for the other one.
+   */
+  after: string | null;
+}
+
+export interface LineAnswer {
+  amount?: AmountAnswer;
 
   /** Null is "Unknown spool". */
   spool?: SpoolRef | null;
 
-  weighed?: WeighedAnswer;
+  /** It says nothing about another weighing than the one of `weighedAt`. */
+  weighed?: { answer: WeighedAnswer; weighedAt: string };
 }
 
 export interface AddedLine {
@@ -43,6 +54,12 @@ export interface AddedLine {
 
 export type PhotoAnswer =
   { kind: 'upload'; uploadId: string; name: string; sizeBytes: number } | { kind: 'camera' };
+
+/** Started or Ended, as it stands in its two fields. */
+export interface MomentAnswer extends DayAndTime {
+  /** Something is typed that is no day or time; the field says so itself. */
+  isUnreadable?: boolean;
+}
 
 /** "What did you print?" in the log. */
 export interface PrintedThing {
@@ -62,7 +79,7 @@ export interface Answers {
   /** By revision. */
   parts: Record<string, PartAnswer>;
 
-  /** By the key of the line, see `lineKey`. */
+  /** By the key of the line, see `lineKeys`. */
   lines: Record<string, LineAnswer>;
 
   added: AddedLine[];
@@ -73,12 +90,9 @@ export interface Answers {
 
   printed?: PrintedThing;
 
-  started?: DayAndTime;
+  started?: MomentAnswer;
 
-  ended?: DayAndTime;
-
-  /** "They're two prints" was answered, so the question doesn't stand in the way of a save. */
-  isAnotherPrint?: boolean;
+  ended?: MomentAnswer;
 }
 
 export const NO_ANSWERS: Answers = { parts: {}, lines: {}, added: [] };

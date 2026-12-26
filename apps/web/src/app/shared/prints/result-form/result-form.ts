@@ -9,6 +9,7 @@ import { Icon } from '../../ui/icon/icon';
 import { SurfaceFrame } from '../../ui/surface';
 import type { AttemptView, LogAttemptRequest, ResultFormFacts } from './api-types';
 import type { FormContext } from './form-state';
+import { draftRequest } from './request';
 import { startingAnswers } from './result-controller';
 import { ResultSheet } from './result-sheet';
 import type { ResultFormHost, ResultFormInput, ResultFormOutcome } from './result-form-types';
@@ -33,6 +34,8 @@ interface Loaded {
           [context]="context"
           [host]="host()"
           [startAt]="startAt()"
+          [factsState]="factsState()"
+          [factsProblem]="resource.problem()?.detail ?? null"
           (outcome)="outcome.emit($event)"
           (reload)="resource.reload()"
           (draftChanged)="draft.set($event)"
@@ -93,7 +96,10 @@ export class PrintResultForm {
       const asked = this.input();
 
       if (asked.use === 'log') {
-        return { use: asked.use, body: this.draft() ?? firstDraft(asked) };
+        return {
+          use: asked.use,
+          body: this.draft() ?? draftRequest(asked, startingAnswers(asked)),
+        };
       }
 
       return { use: asked.use, printId: asked.printId };
@@ -162,26 +168,18 @@ export class PrintResultForm {
     return { input, ...data };
   });
 
+  /** The log keeps showing the lines of the earlier draft, but they can't be saved. */
+  protected readonly factsState = computed(() => {
+    if (this.input().use !== 'log' || !this.resource.outdated()) {
+      return 'current';
+    }
+
+    return this.resource.refreshFailed() ? 'failed' : 'loading';
+  });
+
   protected readonly startAt = computed(() => {
     const input = this.context()?.input;
 
     return input?.use === 'change' ? input.startAt : undefined;
   });
-}
-
-/** The lines of a new print: of what it was opened about, finished and good. */
-function firstDraft(input: ResultFormInput): LogAttemptRequest {
-  const answers = startingAnswers(input);
-  const printed = answers.printed;
-
-  return {
-    name: printed?.name || null,
-    plate_id: printed?.plateId ?? null,
-    revision_id: printed?.plateId ? null : (printed?.revisionId ?? null),
-    planned_run_id: input.use === 'log' ? (input.about?.plannedRunId ?? null) : null,
-    copies: 1,
-    imported: false,
-    contents: [],
-    result: 'good',
-  };
 }

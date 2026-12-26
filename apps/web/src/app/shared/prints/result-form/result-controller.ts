@@ -6,13 +6,14 @@ import { DestroyRef, Injector, Signal, computed, inject, signal } from '@angular
 import { map, of, switchMap } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
-import { randomId } from '../../../core/api/random-id';
-import { PhoneForm } from '../../ui/surface';
+import { SessionStore } from '../../../core/auth/session-store';
+import { OpenSurface, PhoneForm } from '../../ui/surface';
 import { createEditForm } from '../../ui/forms';
 import { Answers, NO_ANSWERS } from './answers';
-import type { AttemptView, ResultEffect } from './api-types';
+import type { AttemptView, ResultEffect, ResultFormFacts } from './api-types';
 import { createEffectPreview } from './effect-preview';
 import { FormContext, FormState, formState } from './form-state';
+import { createPhotoUpload } from './photo-upload';
 import { confirmRequest, logRequest } from './request';
 import { SavedMessages } from './saved-messages';
 import type { ResultFormInput, ResultFormOutcome } from './result-form-types';
@@ -22,27 +23,65 @@ import { formTitle, printName } from './words';
 export interface ControllerOptions {
   context: Signal<FormContext>;
 
+  /** False while the lines and parts are of an earlier plate or time in the log. */
+  areFactsCurrent: Signal<boolean>;
+
   saved: (outcome: ResultFormOutcome) => void;
 }
 
-export function createResultController({ context, saved }: ControllerOptions) {
+export function createResultController({
+  context: given,
+  areFactsCurrent,
+  saved,
+}: ControllerOptions) {
   const api = inject(ApiClient);
   const injector = inject(Injector);
   const messages = inject(SavedMessages);
+  const session = inject(SessionStore);
+  const surface = inject(OpenSurface, { optional: true });
   const isPhone = inject(PhoneForm).isPhone;
+
+  /** The facts whose question "the same print?" was answered. New facts can ask about another. */
+  const keptApartIn = signal<ResultFormFacts | null>(null);
+
+  const context = computed<FormContext>(() => {
+    const now = given();
+
+    return now.facts === keptApartIn()
+      ? { ...now, facts: { ...now.facts, same_print: null } }
+      : now;
+  });
 
   const { input, attempt } = context();
   const printId = attempt?.id ?? null;
   const name = printName(attempt);
   const title = formTitle(input.use, context().facts.said, attempt);
 
-  /** Mistakes show after the first press of the main button. */
-  const isChecked = signal(false);
-  const isOverShown = signal(false);
-  const upload = signal<Promise<boolean> | null>(null);
+  /** Presses of the main button. Mistakes show after the first one. */
+  const attempts = signal(0);
+
+  /** The main button was pressed, and the save itself isn't under way yet. */
+  const isPreparing = signal(false);
+
+  /** The request that was warned about: any other one gets its own warning. */
+  const overShownFor = signal<string | null>(null);
   let lastEffect: ResultEffect | null = null;
-  let isPreparing = false;
   let isStored = false;
+  let isClosed = false;
+
+  // Made before the form, which lets go of its save when it closes.
+  const photo = createPhotoUpload({
+    photo: computed(() => answers().photo),
+    put: (chosen) => setAnswers({ ...answers(), photo: chosen }),
+    canTake: () => !form.saving() && !form.noAnswer(),
+    isStillNeeded: () =>
+      isStored ||
+      form.saving() ||
+      form.noAnswer() ||
+      form.problem() !== null ||
+      // What was typed is kept until the owner signed in again.
+      session.state() === 'signed_out',
+  });
 
   const answers = computed(() => form.values().answers);
   const state: Signal<FormState> = computed(() => formState(context(), answers()));
@@ -120,19 +159,25 @@ export function createResultController({ context, saved }: ControllerOptions) {
     },
   });
 
+  const isBusy = computed(() => isPreparing() || form.saving());
+  const isLocked = computed(() => isBusy() || form.noAnswer());
+  const stopFollowing = surface?.followSaving(isPreparing);
+
+  /** What would be sent now. */
+  const request = computed(() =>
+    input.use === 'log'
+      ? logRequest(context(), state(), answers())
+      : confirmRequest(context(), state(), answers()),
+  );
+  const requestKey = computed(() => JSON.stringify(request()));
+  const isOverShown = computed(() => overShownFor() === requestKey());
+
   const preview = createEffectPreview({
     body: computed(() => {
-      const now = state();
-      const isReady = now.result !== null && (input.use !== 'change' || form.changed());
+      const isChanged = input.use !== 'change' || form.changed();
 
       // Not emptied while saving: the fields are locked, so the last answer stays true.
-      if (!isReady) {
-        return null;
-      }
-
-      return input.use === 'log'
-        ? logRequest(context(), now, answers())
-        : confirmRequest(context(), now, answers());
+      return state().result !== null && isChanged && areFactsCurrent() ? request() : null;
     }),
     send: () =>
       input.use === 'log'
@@ -146,7 +191,7 @@ export function createResultController({ context, saved }: ControllerOptions) {
   });
 
   const problems = computed<Problems | null>(() =>
-    isChecked() ? problemsOf(context(), state(), answers()) : null,
+    attempts() > 0 ? problemsOf(context(), state(), answers()) : null,
   );
 
   /** What would be lost on closing; the frame of a drawer asks with it. */
@@ -169,12 +214,22 @@ export function createResultController({ context, saved }: ControllerOptions) {
   });
 
   function answer(change: (current: Answers) => Answers): void {
-    if (form.saving() || form.noAnswer()) {
-      return;
+    if (!isLocked()) {
+      setAnswers(change(answers()));
     }
+  }
 
-    isOverShown.set(false);
-    form.fields.answers().value.set(change(answers()));
+  function setAnswers(changed: Answers): void {
+    form.fields.answers().value.set(changed);
+  }
+
+  /** "They're two prints": that question is gone, also until the print is read again. */
+  function keepApart(): void {
+    keptApartIn.set(given().facts);
+  }
+
+  function hasMistakes(): boolean {
+    return hasProblems(problemsOf(context(), state(), answers()));
   }
 
   async function save(): Promise<'saved' | 'mistakes' | 'stopped'> {
@@ -183,59 +238,81 @@ export function createResultController({ context, saved }: ControllerOptions) {
       return 'stopped';
     }
 
-    isChecked.set(true);
-
-    if (hasProblems(problemsOf(context(), state(), answers()))) {
-      return 'mistakes';
-    }
-
     // A second press while the first one still waits does nothing.
-    if (isPreparing) {
+    if (isPreparing()) {
       return 'stopped';
     }
 
-    isPreparing = true;
+    attempts.update((count) => count + 1);
+
+    if (hasMistakes()) {
+      return 'mistakes';
+    }
+
+    // Also waits for the lines of the plate that was just chosen.
+    if (!areFactsCurrent()) {
+      return 'stopped';
+    }
+
+    isPreparing.set(true);
 
     try {
       return await saveChecked();
     } finally {
-      isPreparing = false;
+      isPreparing.set(false);
     }
   }
 
+  /** The fields are locked, but the form can close and other facts can come in while it waits. */
   async function saveChecked(): Promise<'saved' | 'mistakes' | 'stopped'> {
+    const checked = typedKey();
+
     // A running upload is waited for; when it fails nothing is saved.
-    if (upload() && !(await upload())) {
+    const hasPhoto = !state().shown.photo || (await photo.finished());
+
+    if (isClosed) {
+      return 'stopped';
+    }
+
+    if (!hasPhoto) {
       return 'mistakes';
     }
 
-    lastEffect = await preview.now();
+    const asked = requestKey();
+    const effect = await preview.now();
 
-    const isOver = lastEffect?.spools.some((spool) => spool.over_by_g !== null);
+    // Discarded meanwhile.
+    if (isClosed || typedKey() !== checked) {
+      return 'stopped';
+    }
+
+    if (hasMistakes()) {
+      return 'mistakes';
+    }
+
+    if (requestKey() !== asked) {
+      return saveChecked();
+    }
+
+    lastEffect = effect;
 
     // More than a spool should hold: the first press only warns.
-    if (isOver && !isOverShown()) {
-      isOverShown.set(true);
+    if (effect?.spools.some((spool) => spool.over_by_g !== null) && !isOverShown()) {
+      overShownFor.set(asked);
       return 'stopped';
     }
 
     return (await form.save()) === 'saved' ? 'saved' : 'stopped';
   }
 
-  /** The upload that is under way, if any. */
-  function follow(running: Promise<boolean> | null): void {
-    upload.set(running);
-    void running?.finally(() => upload.set(null));
+  /** Without the photo, which arrives by itself. */
+  function typedKey(): string {
+    return JSON.stringify({ ...answers(), photo: undefined });
   }
 
   inject(DestroyRef).onDestroy(() => {
-    const photo = answers().photo;
-    const isKept = form.noAnswer() || form.problem() !== null;
-
-    // Closed without saving: the loose photo is deleted. The server forgets it after a day anyway.
-    if (photo?.kind === 'upload' && !isStored && !isKept) {
-      discardPhoto(api, photo.uploadId);
-    }
+    isClosed = true;
+    stopFollowing?.();
   });
 
   return {
@@ -249,24 +326,18 @@ export function createResultController({ context, saved }: ControllerOptions) {
     problems,
     preview,
     unsaved,
-    isOverShown: isOverShown.asReadonly(),
-    follow,
+    attempts: attempts.asReadonly(),
+    isBusy,
+    isLocked,
+    isOverShown,
+    photo,
     answer,
+    keepApart,
     save,
   };
 }
 
 export type ResultController = ReturnType<typeof createResultController>;
-
-/** A failure is silent: a loose photo harms nothing. */
-export function discardPhoto(api: ApiClient, uploadId: string): void {
-  api
-    .delete('/api/v1/printer/uploads/print-photos/{photo_id}', {
-      path: { photo_id: uploadId },
-      idempotencyKey: randomId(),
-    })
-    .subscribe({ error: () => undefined });
-}
 
 /** What the form was opened about is filled in, which is no change of the owner. */
 export function startingAnswers(input: ResultFormInput): Answers {
