@@ -17,6 +17,7 @@ from filamentry.imports.figures.facts import (
     FigureSet,
     Line,
     Origin,
+    Placement,
     PlateFacts,
     PlateFilament,
     PlateObject,
@@ -179,6 +180,54 @@ def test_a_material_set_for_the_first_time_is_not_that_of_figures_for_another() 
     story.typed()
     story.colour("White", "PLA")
     assert story.of("typed") is not CURRENT
+
+
+# --- Copies set here, when what is on the plate is read again ---------------------------------------
+
+
+def two_parts(*copies: int, second_part: str = "b") -> ContentsSet:
+    first, second = (
+        PlateObject((Placement(number),), part=part, revision=revision)
+        for number, part, revision in zip(copies, ("a", second_part), ("a1", "b1"), strict=True)
+    )
+
+    return ContentsSet((first, second), on(2))
+
+
+def copies_in(story: PlateStory) -> dict[str | None, int]:
+    return {one.revision: one.copies for one in story.state.contents}
+
+
+def test_copies_set_here_stay_when_the_contents_are_read_from_the_file_again() -> None:
+    story = PlateStory(None)
+    story.add(two_parts(1, 3))
+    story.change(copies={"a": 2})
+    story.add(two_parts(1, 3))
+
+    assert copies_in(story) == {"a1": 2, "b1": 3}
+
+
+def test_copies_of_merged_parts_add_up_once() -> None:
+    story = PlateStory(None)
+    story.add(two_parts(1, 3))
+    story.change(copies={"a": 2})
+    story.add(two_parts(2, 3, second_part="a"))
+    story.use("a1")
+    assert copies_in(story) == {"a1": 5}
+
+    # The file still counts its own objects.
+    story.add(two_parts(1, 3, second_part="a"))
+    story.use("a1")
+    assert copies_in(story) == {"a1": 5}
+    assert [one.copies for one in story.state.now().facts.objects or ()] == [5]
+
+
+def test_copies_set_here_go_along_to_a_part_that_is_split_off() -> None:
+    story = PlateStory(None)
+    story.change(copies={"a": 2})
+    story.add(ContentsSet((PlateObject((Placement(2),), part="c", revision="a1"),), on(3)))
+
+    assert dict(story.state.changes.copies) == {"c": 2}
 
 
 # --- The same figures again (place nr. 7) ---------------------------------------------------------

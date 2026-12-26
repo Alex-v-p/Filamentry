@@ -149,11 +149,17 @@ def contents_set(state: PlateState, event: ContentsSet, number: int) -> Applied:
         for one in (*event.objects, *event.links)
         if one.revision and one.part
     }
-    changes = _without_copies_of(state.changes, event) if event.is_entered else state.changes
+    contents = as_contents(event.objects)
+
+    if event.is_entered:
+        changes = _without_copies_of(state.changes, event)
+    else:
+        contents, changes = _with_copies_set_here(state, contents)
+
     changed = replace(
         state,
         changes=changes,
-        contents=_with_copies_set_here(as_contents(event.objects), changes),
+        contents=contents,
         # Parts can be merged or split, and then a revision belongs to another part.
         revisions={
             revision: replace(shapes, part=parts.get(revision, shapes.part))
@@ -184,16 +190,47 @@ def _without_copies_of(changes: Changes, event: ContentsSet) -> Changes:
 
 
 def _with_copies_set_here(
-    contents: tuple[PlateObject, ...], changes: Changes
-) -> tuple[PlateObject, ...]:
-    copies = changes.copies
+    state: PlateState, contents: tuple[PlateObject, ...]
+) -> tuple[tuple[PlateObject, ...], Changes]:
+    """The copies that the owner set stay, whatever the objects of a file add up to.
 
-    return tuple(
-        replace(one, placements=(Placement(copies[one.part]),))
-        if one.part and one.part in copies
-        else one
-        for one in contents
-    )
+    They were set for a part as it was then. After merging or splitting, its pieces belong to
+    another part, and the number goes along with them.
+    """
+    copies = state.changes.copies
+    part_before = {one.revision: one.part for one in state.contents}
+    pieces_of: dict[str | None, list[PlateObject]] = {}
+
+    for one in contents:
+        pieces_of.setdefault(part_before.get(one.revision, one.part), []).append(one)
+
+    kept: list[PlateObject] = []
+    parts_set_here: set[str | None] = set()
+
+    for part, pieces in pieces_of.items():
+        if part is not None and part in copies:
+            pieces = _together(pieces, copies[part])
+            parts_set_here |= {one.part for one in pieces}
+
+        kept += pieces
+
+    # A part that isn't on the plate at the moment keeps its number.
+    new_copies = {part: number for part, number in copies.items() if part not in pieces_of}
+    new_copies |= {
+        part: sum(one.copies for one in kept if one.part == part)
+        for part in parts_set_here
+        if part is not None
+    }
+
+    return tuple(kept), replace(state.changes, copies=new_copies)
+
+
+def _together(pieces: list[PlateObject], copies: int) -> list[PlateObject]:
+    """Several revisions of one part share its number: they become the one in use anyway."""
+    if sum(one.copies for one in pieces) == copies:
+        return pieces
+
+    return [replace(pieces[0], placements=(Placement(copies),))]
 
 
 def revision_in_use(state: PlateState, event: RevisionInUse, number: int) -> Applied:

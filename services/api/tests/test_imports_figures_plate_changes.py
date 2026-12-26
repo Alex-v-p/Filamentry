@@ -240,6 +240,35 @@ def test_merging_two_parts_of_one_plate_keeps_all_copies(story: Story) -> None:
     assert list(copies_on(story).values()) == [5]
 
 
+@pytest.mark.parametrize("changed", ["kept", "merged", "both"])
+def test_merging_two_parts_keeps_the_copies_that_were_set_here(story: Story, changed: str) -> None:
+    first = plate_by_hand(story)
+    merged, second = new_part(story, "Rail")
+    set_contents(story, (first, 1), (second, 3))
+    kept = story.do(library.revision_refs, [first])[first].part_id
+    copies = {
+        "kept": (PlateContent(first, 2),),
+        "merged": (PlateContent(second, 4),),
+        "both": (PlateContent(first, 2), PlateContent(second, 4)),
+    }[changed]
+    expected = {"kept": 5, "merged": 5, "both": 6}[changed]
+    plate_id = story.plate.plate_id
+    story.do(service.change_plate, OWNER, plate_id, PlateChange(copies=copies))
+
+    story.do(library.merge_parts, OWNER, merged, kept)
+    assert list(copies_on(story).values()) == [expected]
+
+    # Neither the next act nor the figures typed after it bring an old number back.
+    story.do(service.change_plate, OWNER, plate_id, PlateChange(nozzle_mm=Decimal("0.6")))
+    type_figures(story, BLACK)
+    assert list(copies_on(story).values()) == [expected]
+    assert story.state is CURRENT
+
+    [revision_id] = copies_on(story)
+    set_contents(story, (revision_id, expected + 1))
+    assert story.state is OLD
+
+
 def test_a_plate_with_two_revisions_of_one_part_prints_the_one_in_use(story: Story) -> None:
     first = plate_by_hand(story)
     part_id = story.do(library.revision_refs, [first])[first].part_id
