@@ -5,7 +5,8 @@ import { provideRouter } from '@angular/router';
 
 import type { components } from '../../core/api/generated/api';
 import { forgetKeptSaves } from '../../core/saves/save-testing';
-import { button, press } from '../settings/testing';
+import { Connection } from '../../core/shell/connection';
+import { button, loseConnection, press } from '../settings/testing';
 import { StoragePage } from './storage-page';
 
 type Storage = components['schemas']['StorageOut'];
@@ -132,13 +133,12 @@ describe('storage and backup', () => {
     expect(document.body.textContent).toContain('Everything in Filamentry now is lost');
     expect(document.body.textContent).toContain('./scripts/restore 2026-01-15-0300');
 
-    // Clearing asks for everything again.
-    await press(button('Clear cache'));
+    // The page asks again while the window is open: every 30 seconds, or when the server is back.
+    await loseConnection();
+    TestBed.inject(Connection).answered(false);
 
-    const cleared = http.expectOne('/api/v1/storage/cache/clear');
     const after = withChoices(own, { ...other, is_suggested: false });
 
-    cleared.flush({ freed_bytes: 0, has_room_for_previews: true });
     await vi.waitFor(() => http.expectOne('/api/v1/storage').flush(after));
     await vi.waitFor(() => expect(text()).toContain('2 backups on this server'));
 
