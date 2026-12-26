@@ -56,6 +56,7 @@ from filamentry.library.models import (
 )
 from filamentry.library.records import get_model
 from filamentry.library.undo_rows import set_quietly
+from filamentry.library.undo_values import part_value, parts_joined, revision_value
 
 # Looking at the model is no change.
 _NOT_COMPARED = {"last_opened_at"}
@@ -141,7 +142,8 @@ class RowsWanted:
     condition: ColumnElement[bool]
     # Columns that say nothing about the model, besides the bookkeeping.
     not_compared: frozenset[str] = frozenset()
-    # Values that only one row may have at a time: every row lets go of them first.
+    # Values that only one row may have at a time, or that refer to a row that can go: every old
+    # row lets go of them first.
     given_up_first: Mapping[str, Any] = field(default_factory=dict)
 
 
@@ -211,26 +213,29 @@ def put_rows_back(
     """
     session.flush()
 
+    # First of all: an old row can refer to a new one, such as a plate to the project it got.
+    for one in wanted:
+        for key, before in _changes_of(one, changes):
+            if before is not None and one.given_up_first:
+                session.execute(_at(update(one.table), one.table, key).values(**one.given_up_first))
+
     for one in reversed(wanted):
-        for table, key, before in changes:
-            if table == one.table.__tablename__ and before is None:
+        for key, before in _changes_of(one, changes):
+            if before is None:
                 session.execute(_at(delete(one.table), one.table, key))
 
     for one in wanted:
-        old = [
-            (key, before)
-            for table, key, before in changes
-            if table == one.table.__tablename__ and before is not None
-        ]
-
-        if one.given_up_first:
-            for key, _ in old:
-                session.execute(_at(update(one.table), one.table, key).values(**one.given_up_first))
-
-        for _, before in old:
-            session.execute(_put_back_statement(one), {"row": before, "now": utc_now()})
+        for _, before in _changes_of(one, changes):
+            if before is not None:
+                session.execute(_put_back_statement(one), {"row": before, "now": utc_now()})
 
     session.expire_all()
+
+
+def _changes_of(
+    one: RowsWanted, changes: Sequence[RowBefore]
+) -> list[tuple[list[str], str | None]]:
+    return [(key, before) for table, key, before in changes if table == one.table.__tablename__]
 
 
 def _table_of(row: type[Base]) -> Table:
@@ -299,6 +304,24 @@ def put_model_back(session: Session, model_id: UUID, changes: Sequence[RowBefore
     session.execute(delete(SearchWord).where(SearchWord.model_id == model_id))
     put_rows_back(session, _tables_of(model_id), changes)
     reindex(session, model_id)
+
+
+def values_of(model_id: UUID, changes: Sequence[RowBefore]) -> list[str]:
+    """What the entries about these rows say that they changed (``undo_values.py``). None of them
+    can be undone by itself once all of it was put back."""
+    found = []
+
+    for table, key, before in changes:
+        if table == Part.__tablename__:
+            fields = ("name", "quantity", "kind", "archived", "preferred", "revisions")
+            found += [part_value(UUID(key[0]), field) for field in fields]
+
+            if before is None:
+                found.append(parts_joined(model_id))
+        elif table == Revision.__tablename__:
+            found += [revision_value(UUID(key[0]), field) for field in ("archived", "unused")]
+
+    return found
 
 
 def _tables_of(model_id: UUID) -> list[RowsWanted]:

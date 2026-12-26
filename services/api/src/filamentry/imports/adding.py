@@ -213,7 +213,7 @@ def _put_model_back(
         words.detail,
         target=history.import_item(record),
         items=words.items,
-        changed_values=added_rows.changed_values(before),
+        changed_values=added_rows.changed_values(model_id, before),
     )
 
 

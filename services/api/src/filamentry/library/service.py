@@ -151,6 +151,7 @@ from filamentry.library.take_back import (
     state_of_new_model,
     state_of_rows,
     take_back_new_model,
+    values_of,
 )
 from filamentry.library.undo_values import description_value, revision_unused, tag_value
 from filamentry.library.undoing import undo, undo_several
@@ -200,8 +201,8 @@ __all__ = [
     "delete_revision",
     "delete_saved_search",
     "delete_tag",
-    "derived_file",
     "deletion_preview",
+    "derived_file",
     "description_value",
     "files_of_page",
     "filter_choices",
@@ -308,4 +309,5 @@ __all__ = [
     "update_saved_search",
     "update_source",
     "values_changed_by_fit",
+    "values_of",
 ]

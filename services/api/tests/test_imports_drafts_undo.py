@@ -29,7 +29,14 @@ _TABLES = (
     "library_parts",
     "library_revisions",
     "library_fit_records",
+    "library_prints",
     "library_model_files",
+    "library_removed_files",
+    "library_file_holds",
+    "library_aliases",
+    "library_collection_models",
+    "library_source_links",
+    "library_related_models",
     "library_tags",
     "library_tag_proposals",
     "library_undo_rows",
@@ -45,6 +52,8 @@ _TABLES = (
 )
 _IGNORED = {
     "library_search_words": ("id",),
+    # The import lets go of its bytes, and holds them again.
+    "library_file_holds": ("created_at",),
     # The events that were taken back keep their numbers.
     "imports_plate_states": ("last_number",),
 }
@@ -162,6 +171,25 @@ def _a_known_project_with_its_sliced_file(incoming: Incoming) -> Joining:
     return Joining(model_id, incoming.say(page, belongs_to=page["next_question"]["suggested"]))
 
 
+def _a_project_for_a_plain_stl(incoming: Incoming) -> Joining:
+    """The plate that Filamentry made for the STL gets a project."""
+    shape = one_part().model_copy(update={"plates": ()})
+    model_id = incoming.new_model("sleeve.stl", shape)
+    page = incoming.one("sleeve.3mf", one_part())
+
+    return Joining(model_id, incoming.say(page, belongs_to=page["next_question"]["suggested"]))
+
+
+def _a_second_part(incoming: Incoming) -> Joining:
+    """The first part of the model gets its name because of it."""
+    model_id = _sleeve(incoming)
+    page = incoming.one("set.3mf", kit(sleeve="shape-sleeve", lid="s-lid"))
+    page = incoming.say(page, belongs_to={"kind": "new_revision", "model_id": model_id})
+    lid = {"object_keys": ["lid"], "role": "new_part", "name": "Lid"}
+
+    return Joining(model_id, incoming.say(page, shapes=[lid]))
+
+
 def _a_note(incoming: Incoming) -> Joining:
     model_id = _sleeve(incoming)
     page = incoming.one("sleeve.pdf")
@@ -176,6 +204,8 @@ WAYS: dict[str, Callable[[Incoming], Joining]] = {
     "the same shape (B98)": _the_same_shape,
     "the project again (B33)": _the_project_again,
     "a known project with its sliced file (B84)": _a_known_project_with_its_sliced_file,
+    "a project for a plain STL (B82)": _a_project_for_a_plain_stl,
+    "a second part (B86)": _a_second_part,
     "a side file (B88)": _a_note,
 }
 
@@ -212,17 +242,30 @@ def test_undo_gives_the_model_back_as_it_was(incoming: Incoming, way: str) -> No
     assert incoming.added(page)["model_id"] == joining.model_id
 
 
-def test_what_was_put_back_cannot_be_undone_once_more_from_the_history(incoming: Incoming) -> None:
-    joining = _a_ticked_gcode(incoming)
+def _entries(incoming: Incoming, model_id: str) -> dict[str, dict[str, Any]]:
+    """The newest ones about the model, by their ID."""
+    answer = incoming.client.get("/api/v1/activity", params={"item_id": model_id, "limit": 50})
+    assert answer.status_code == 200, answer.text
+
+    return {one["id"]: one for one in answer.json()["items"]}
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_what_was_put_back_cannot_be_undone_once_more_from_the_history(
+    incoming: Incoming, way: str
+) -> None:
+    joining = WAYS[way](incoming)
+    before = _entries(incoming, joining.model_id)
     incoming.added(joining.page)
     assert _take_back(incoming, joining.page["id"]).status_code == 200
-    entries = incoming.client.get(
-        "/api/v1/activity", params={"item_id": joining.model_id, "limit": 50}
-    ).json()["items"]
-    by_action = {one["action"]: one for one in entries}
+    of_the_file = [
+        one for key, one in _entries(incoming, joining.model_id).items() if key not in before
+    ]
 
-    assert "import.taken_back" in by_action
-    assert by_action["estimate.confirmed"]["undo"]["availability"] != "possible"
+    assert "import.taken_back" in [one["action"] for one in of_the_file]
+    assert [
+        one["action"] for one in of_the_file if one["undo"]["availability"] == "possible"
+    ] == []
 
 
 # --- Refused --------------------------------------------------------------------------------------

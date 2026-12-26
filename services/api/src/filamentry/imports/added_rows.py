@@ -81,7 +81,7 @@ def new_items(before: dict[str, Any]) -> list[UUID]:
     ]
 
 
-def changed_values(before: dict[str, Any]) -> list[str]:
+def changed_values(model_id: UUID, before: dict[str, Any]) -> list[str]:
     """What the entries about adding the file say that they changed. None of those can be undone by
     itself once all of it was put back."""
     of_plates = (Plate.__tablename__, PlateStateRow.__tablename__)
@@ -96,7 +96,7 @@ def changed_values(before: dict[str, Any]) -> list[str]:
         for table, key, _ in before["imports"]
         if table == ProjectObject.__tablename__
     ]
-    found += [library.revision_unused(one) for one in new_items(before)]
+    found += library.values_of(model_id, before["library"])
 
     return sorted(set(found))
 
