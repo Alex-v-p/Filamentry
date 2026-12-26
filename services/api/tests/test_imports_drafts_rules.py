@@ -100,7 +100,9 @@ def test_an_archived_model_only_counts_for_the_same_file(incoming: Incoming) -> 
     page = incoming.one("sleeve.3mf", one_part())
     model_id = incoming.added(page)["model_id"]
     archived = incoming.client.post(
-        f"/api/v1/library/models/{model_id}/archive", headers=incoming.key()
+        "/api/v1/catalogue/archive",
+        json={"model_ids": [model_id], "archived": True},
+        headers=incoming.key(),
     )
     assert archived.status_code == 200, archived.text
 
@@ -331,10 +333,10 @@ def test_a_second_gcode_chooses_nothing_and_can_be_a_new_plate(incoming: Incomin
 def test_equal_plates_leave_the_choice_open(incoming: Incoming) -> None:
     """Criterion 35."""
     rails = described(*({f"rail{n}": (f"rail{n}", f"s{n}")} for n in range(1, 4)), shape="rails")
-    figures = [
+    figures = tuple(
         one.model_copy(update={"channels": (channel("41.71"),), "duration_s": 9240})
         for one in rails.plates
-    ]
+    )
     names = [{"name": f"Rail {n}", "object_keys": [f"rail{n}"]} for n in range(1, 4)]
     incoming.new_model("rails.3mf", rails.model_copy(update={"plates": figures}), parts=names)
     alike = _question(incoming.one("something.gcode", gcode(channel("41.71"), seconds=9240)))

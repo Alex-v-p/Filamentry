@@ -197,6 +197,7 @@ def _join_side_files(session: Session, records: Sequence[ImportRecord]) -> None:
 
 def keep_apart(session: Session, import_id: UUID) -> None:
     """ "Keep them apart": each sliced file becomes an import of its own. Photos stay."""
+    # Receiving a file ends in pairing it, so this can't stand at the top.
     from filamentry.imports.receiving import load_waiting
 
     record = load_waiting(session, import_id)
