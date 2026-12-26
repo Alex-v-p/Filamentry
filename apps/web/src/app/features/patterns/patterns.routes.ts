@@ -34,6 +34,13 @@ export const patternRoutes: Routes = guardPages([
           import('./result-form-patterns').then((module) => module.ResultFormPatterns),
       },
       {
+        path: 'item-history',
+        loadComponent: () =>
+          import('../activity/item-history/item-history-patterns').then(
+            (module) => module.ItemHistoryPatterns,
+          ),
+      },
+      {
         path: 'viewer',
         loadComponent: () => import('./viewer-patterns').then((module) => module.ViewerPatterns),
       },
