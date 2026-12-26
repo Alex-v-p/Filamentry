@@ -3,7 +3,7 @@
  * H15.4 to H15.6). The order is that of the Filament list.
  */
 import { formatGramsAmount } from '../../../shared/ui/numbers/amounts';
-import { weightAge } from '../../../shared/ui/numbers/times';
+import { formatWhen, weightAge } from '../../../shared/ui/numbers/times';
 import type { components } from '../../../core/api/generated/api';
 import { onSpoolText } from '../text/amount-text';
 
@@ -39,8 +39,11 @@ export function findRows(rows: readonly SpoolRow[], typed: string): SpoolRow[] {
   });
 }
 
-/** "PETG, 158 g left, 2 days ago" */
-export function weighDetail(row: SpoolRow, nowMs: number): string {
+/**
+ * "PETG, 158 g left, 2 days ago". With `fullDates`, for a sample spool while another printer source
+ * is set, the date stands in place of the age (D9, "Which clock").
+ */
+export function weighDetail(row: SpoolRow, nowMs: number, fullDates: boolean): string {
   const { material } = row.spool;
   const weighed = row.last_weighing;
 
@@ -54,7 +57,9 @@ export function weighDetail(row: SpoolRow, nowMs: number): string {
     return `${material}, about ${grams} left, rough`;
   }
 
-  const age = weightAge(weighed.measured_at, nowMs)?.text;
+  const age = fullDates
+    ? formatWhen(weighed.measured_at, nowMs, { fullDate: true })?.text
+    : weightAge(weighed.measured_at, nowMs)?.text;
 
   return `${material}, ${amountLeft(row)}${age ? `, ${age}` : ''}`;
 }
