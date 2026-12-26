@@ -414,6 +414,7 @@ def _moved_usage(session: Session, step: UndoStep) -> None:
             corrects=attempt.settlement_number,
             simulated=attempt.simulated,
             record_event=False,
+            books_again=True,
         ),
     )
 

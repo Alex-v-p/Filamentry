@@ -203,7 +203,7 @@ def settle_now(
 
     numbered = add_number(session, attempt)
     replace_lines(session, replaced, numbered)
-    _add_lines(session, attempt, numbered, added, spools)
+    _add_lines(session, attempt, numbered, added, spools, books_again=settlement.books_again)
 
     mark_stock_changed(session, touched)
     reservations = _close_reservations(session, attempt)
@@ -350,9 +350,11 @@ def _add_lines(
     numbered: SettlementRow,
     added: Sequence[UsageLine],
     spools: dict[UUID, Spool],
+    *,
+    books_again: bool,
 ) -> None:
     named = {usage.spool_id for usage in added if usage.spool_id is not None}
-    placement = load_placement(session, attempt, named)
+    placement = load_placement(session, attempt, named, books_again=books_again)
     started_with = _first_estimates(session, attempt.attempt_id)
 
     for usage in added:

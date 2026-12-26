@@ -56,19 +56,26 @@ class _Split:
 
 
 @dataclass(frozen=True)
+class _BookedBefore:
+    """How a line stood in the history when it was booked. ``split_at`` None: undivided."""
+
+    split_at: datetime | None
+    booked_at: datetime
+
+
+@dataclass(frozen=True)
 class Placement:
     """One confirmed print, with its spools and what is known about each.
 
-    ``readings`` are the weigh-ins that count, in order. ``earlier_splits`` says of the lines that
-    this print had before which moment divided them. ``earlier_whole`` are the lines with a part
-    after a weighing that had nothing to divide.
+    ``readings`` are the weigh-ins that count, in order. ``before`` has the lines that this print
+    had before; of the same line twice, the last one. ``books_again``: see ``Settlement``.
     """
 
     attempt: AttemptUsage
     joined_at: Mapping[UUID, datetime | None]
     readings: Mapping[UUID, Sequence[WeighIn]]
-    earlier_splits: Mapping[_Confirmed, datetime]
-    earlier_whole: Collection[_Confirmed]
+    before: Mapping[_Confirmed, _BookedBefore]
+    books_again: bool = False
 
     def began_at(self, spool_id: UUID) -> datetime | None:
         """When this spool joined: the start of the print, or the swap."""
@@ -106,7 +113,7 @@ class Placement:
 
         is_during = self.order_of(spool.id) is Order.AROUND_ANCHOR
 
-        if is_during and not usage.part_after_unknown:
+        if is_during and not (usage.part_after_unknown or self._was_accepted(usage, spool)):
             raise ConflictError(
                 f"{spool.label} was weighed while this print may have been running. How much of the"
                 " filament was used after that weighing?",
@@ -119,9 +126,29 @@ class Placement:
 
         return PlacedLine(began_at, None, (PlacedUsage(usage.grams, began_at, ended_at),))
 
+    def _was_accepted(self, usage: UsageLine, spool: Spool) -> bool:
+        """Whether the last weighing was there already when this line was booked before. Then the
+        owner isn't asked again, and nobody knows what came off after it."""
+        before = self.before.get(_confirmed(usage))
+
+        return (
+            self.books_again
+            and before is not None
+            and self.readings[spool.id][-1].created_at <= before.booked_at
+        )
+
     def _split(self, usage: UsageLine, spool: Spool) -> _Split | None:
-        """Where the part after the weighing begins. None: there is nothing to divide, because all
-        or nothing of it came off after the last weighing, as the order says too."""
+        """Where the part after the weighing begins. None: there is nothing to divide.
+
+        The part after is about one weighing: the last one that the owner's form had. So a line
+        that is booked again is divided where it was before, also when another weighing during the
+        print counts now, and never at that one.
+        """
+        before = self.before.get(_confirmed(usage))
+
+        if self.books_again and before is not None:
+            return self._as_before(before, spool)
+
         began_at = self.began_at(spool.id)
         during = self._last_during(spool.id)
 
@@ -132,19 +159,19 @@ class Placement:
 
             return _Split(began_at, during.place_at)
 
-        # Put back after a removal or an undo, while that weighing was undone: nothing new is said,
-        # so it is divided as it was.
-        earlier = self.earlier_splits.get(_confirmed(usage))
+        # That weighing was undone since, and the owner repeats the answer about it.
+        as_before = None if before is None else self._as_before(before, spool)
 
-        if earlier is not None and self._was_running_at(earlier):
-            return _Split(began_by(began_at, earlier), earlier)
+        if as_before is not None:
+            return as_before
 
         was_over = self.order_of(spool.id) is Order.BEFORE_ANCHOR
         came_after_g = Decimal(0) if was_over else usage.grams
 
-        # Also a line that was accepted before and is booked again: a weighing that was added or
-        # undone since makes the owner's words no less true.
-        if usage.after_weigh_in_g == came_after_g or _confirmed(usage) in self.earlier_whole:
+        # A weighing that was added or undone since makes the owner's words no less true.
+        was_whole = before is not None and before.split_at is None
+
+        if usage.after_weigh_in_g == came_after_g or was_whole:
             return None
 
         raise ConflictError(
@@ -152,6 +179,12 @@ class Placement:
             code="weigh_in_not_during_print",
             context={"spool_id": str(spool.id)},
         )
+
+    def _as_before(self, before: _BookedBefore, spool: Spool) -> _Split | None:
+        if before.split_at is None or not self._was_running_at(before.split_at):
+            return None
+
+        return _Split(began_by(self.began_at(spool.id), before.split_at), before.split_at)
 
     def _last_during(self, spool_id: UUID) -> WeighIn | None:
         """The last weigh-in during the print, also when a later one was after its end."""
@@ -201,7 +234,11 @@ def _confirmed(line: UsageLine | SettlementLine) -> _Confirmed:
 
 
 def load_placement(
-    session: Session, attempt: AttemptUsage, spool_ids: Collection[UUID]
+    session: Session,
+    attempt: AttemptUsage,
+    spool_ids: Collection[UUID],
+    *,
+    books_again: bool = False,
 ) -> Placement:
     """Requires the times of the attempt as they are confirmed, and the locks on the spools."""
     rows = load_prints(session, [AttemptUsage.attempt_id == attempt.attempt_id])
@@ -217,10 +254,7 @@ def load_placement(
 
     earlier = session.scalars(
         select(SettlementLine)
-        .where(
-            SettlementLine.attempt_id == attempt.attempt_id,
-            SettlementLine.after_weigh_in_g.is_not(None),
-        )
+        .where(SettlementLine.attempt_id == attempt.attempt_id)
         .order_by(SettlementLine.id)
     ).all()
 
@@ -228,10 +262,10 @@ def load_placement(
         attempt=attempt,
         joined_at={spool_id: _joined_at(attempt, of_uses, spool_id) for spool_id in spool_ids},
         readings={spool_id: counted_readings(session, spool_id) for spool_id in spool_ids},
-        earlier_splits={
-            _confirmed(line): line.split_at for line in earlier if line.split_at is not None
+        before={
+            _confirmed(line): _BookedBefore(line.split_at, line.created_at) for line in earlier
         },
-        earlier_whole={_confirmed(line) for line in earlier if line.split_at is None},
+        books_again=books_again,
     )
 
 
