@@ -12,6 +12,7 @@ import {
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
+import { DemoState } from '../../../core/demo/demo-state';
 import { FilamentDot } from '../../../shared/ui/filament';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
@@ -91,6 +92,8 @@ export class SpoolPicker {
 
   private readonly sampleClock = inject(SampleClock);
 
+  private readonly demoState = inject(DemoState);
+
   private readonly surfaces = inject(Surfaces);
 
   private readonly field = viewChild.required<ElementRef<HTMLButtonElement>>('field');
@@ -158,6 +161,7 @@ export class SpoolPicker {
       : weighDetail(
           row,
           this.sampleClock.nowFor(row.spool.is_demo, row.last_weighing?.measured_at),
+          row.spool.is_demo && this.demoState.usesFullDates(),
         );
   }
 }

@@ -5,7 +5,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 
-import { Connection } from '../../../core/shell/connection';
+import { Connection, OFFLINE_REASON_ID } from '../../../core/shell/connection';
 import { SkeletonText, Status } from '../../../shared/ui/feedback';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { PreferenceStore } from '../../../core/preferences/preference-store';
@@ -32,6 +32,8 @@ export class ContentsList {
   private readonly saveSearch = inject(SaveSearch);
 
   protected readonly connection = inject(Connection);
+
+  protected readonly offlineReasonId = OFFLINE_REASON_ID;
 
   protected readonly links = libraryLinks;
 
