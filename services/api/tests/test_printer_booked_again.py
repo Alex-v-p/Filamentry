@@ -221,6 +221,41 @@ def test_a_new_answer_is_about_the_weighing_that_its_form_shows(workshop: Worksh
     assert case.figures() == (487, False, 487)
 
 
+@pytest.mark.parametrize("is_weighed_first", [True, False], ids=["weighed first", "booked first"])
+@pytest.mark.parametrize("ended_at", ["18:40", None], ids=["later end", "unknown end"])
+def test_new_times_that_put_a_weighing_in_the_print_ask_about_it(
+    workshop: Workshop, ended_at: str | None, *, is_weighed_first: bool
+) -> None:
+    """D6, "Changed Started or Ended". The weighing came after the print of 21 g, so it had them."""
+    case = Case(workshop, is_by_hand=True)
+    lines = [workshop.line("Black E", "21")]
+    times = {"started_at": at("18:01").isoformat(), "ended_at": at("18:20").isoformat()}
+
+    if is_weighed_first:
+        case.weigh(479, "18:30", None)
+
+    workshop.confirm(case.print_id, lines=lines, times=times)
+
+    if not is_weighed_first:
+        case.weigh(479, "18:30", None)
+
+    assert case.figures() == (479, False, 479)
+    longer = {**times, "ended_at": None if ended_at is None else at(ended_at).isoformat()}
+
+    refused = workshop.send(case.print_id, "confirm", times=longer)
+
+    assert (refused.status_code, refused.json()["code"]) == (409, "weigh_in_during_print")
+    assert case.figures() == (479, False, 479)
+
+    # With the answer it is saved, and the other way round there is nothing to ask.
+    number = workshop.get(case.print_id)["settlement_number"]
+    answered = [workshop.line("Black E", "21", part_after_unknown=True)]
+    workshop.confirm(case.print_id, lines=answered, times=longer, corrects=number)
+    assert case.figures() == (479, True, 458)
+    assert workshop.send(case.print_id, "confirm", times=times).status_code == 200
+    assert case.figures() == (479, False, 479)
+
+
 def test_an_answer_about_a_weighing_outside_the_new_times_divides_nothing(
     workshop: Workshop,
 ) -> None:

@@ -230,7 +230,11 @@ def add_number(
     attempt.settlement_number += 1
     attempt.is_voided = void_reason is not None
     numbered = SettlementRow(
-        attempt_id=attempt.attempt_id, number=attempt.settlement_number, void_reason=void_reason
+        attempt_id=attempt.attempt_id,
+        number=attempt.settlement_number,
+        void_reason=void_reason,
+        started_at=attempt.started_at,
+        effective_at=attempt.effective_at,
     )
     session.add(numbered)
     session.flush()

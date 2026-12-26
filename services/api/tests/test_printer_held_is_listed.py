@@ -200,13 +200,28 @@ ONLY_BY_HAND: list[tuple[str, str | None]] = [
     ("confirm, remove, slot unknown 18:20, undo", UNKNOWN),
     ("confirm, slot C 18:20, answer C 0, remove, undo", None),
 ]
+# The owner named the spool of a print logged by hand, so a slot that becomes unknown after it was
+# confirmed asks nothing (D4, "Spool changed in the middle of a print").
+NOTHING_BY_HAND = {
+    "confirm, slot unknown 18:20",
+    "confirm, slot unknown 18:20, answer unknown 0, undo",
+    "confirm, slot unknown 18:20, confirm",
+    "confirm, slot C 18:20, answer C 0, slot unknown 18:30",
+    "confirm, slot unknown 18:20, merge, undo",
+    "confirm, merge, slot unknown 18:20, undo",
+    "confirm, slot unknown 18:20, remove, undo",
+    "confirm, remove, slot unknown 18:20, undo",
+}
 
 
 @pytest.mark.parametrize(
     ("is_by_hand", "steps", "asked"),
     [
         *((False, *row) for row in TABLE),
-        *((True, *row) for row in (*TABLE, *ONLY_BY_HAND)),
+        *(
+            (True, steps, None if steps in NOTHING_BY_HAND else asked)
+            for steps, asked in (*TABLE, *ONLY_BY_HAND)
+        ),
     ],
     ids=str,
 )

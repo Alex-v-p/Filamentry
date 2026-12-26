@@ -100,6 +100,7 @@ def figures(scene: Scene) -> tuple[object, bool, object]:
         (None, AFTER_START, (135, True, 0)),
         (None, BEFORE, (135, True, 0)),
         (None, NOT_SURE, (138, True, 0)),
+        (None, AFTER_END, (135, False, 135)),
     ],
 )
 def test_c57_an_answer_counts_for_a_print_that_was_confirmed_meanwhile(

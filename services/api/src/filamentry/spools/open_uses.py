@@ -56,6 +56,15 @@ def open_uses(rows: PrintRows, attempt: AttemptUsage) -> list[OpenUse]:
     return [OpenUse(spool) for spool in (*certain, *possible)]
 
 
+def names_its_spool(attempt: AttemptUsage, use: PrintUse) -> bool:
+    """Whether the owner named the spool of this slot, in a confirmed print that was logged by hand.
+
+    A slot that turns out to have become unknown then brings no "Unknown spool": only a line that
+    says so is about one (D4, "Spool changed in the middle of a print").
+    """
+    return attempt.is_settled and use.slot_kind is not None and use.known_when_named is not None
+
+
 def _joined_later(
     rows: PrintRows, attempt: AttemptUsage, lines: Sequence[SettlementLine]
 ) -> list[OpenUse]:
@@ -94,6 +103,9 @@ def open_gaps(rows: PrintRows, attempt: AttemptUsage) -> list[PrintUse]:
 
     for use in rows.uses_of(attempt):
         if use.slot_kind is None or use.chosen_spool_id is not None:
+            continue
+
+        if names_its_spool(attempt, use):
             continue
 
         of_use = certain_spools(use, stretch, slots, stock)

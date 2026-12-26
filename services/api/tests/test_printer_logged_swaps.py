@@ -2,7 +2,8 @@
 
 What the slots said when the owner named the spool is known by then, so that spool is the answer and
 nothing else is held (D6, "Which lines"). A swap that is entered afterwards is news: the new spool
-is held from the swap, and the print asks for its grams (D6, routes 37 and 44).
+is held from the swap, and the print asks for its grams (D6, routes 37 and 44). That goes for the
+same spool that is put in again, and for a print that was logged without a spool too.
 
 The print runs from 18:01 to 18:40. Black A is on the line. Black C has 14 g that isn't reserved.
 """
@@ -13,7 +14,8 @@ from uuid import UUID
 
 import pytest
 
-from filamentry.activity.contracts import OWNER
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import OWNER, ActivityFilter
 from filamentry.printer import filament_use
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SlotChange, SlotKind
@@ -56,29 +58,39 @@ class Case:
 
     # --- The print ---
 
-    def log_running(self, line: str) -> None:
-        self._log(result=None, status="started", started_at="18:01", **self._lines(line, None))
+    def log_running(self, *names: str) -> None:
+        self._log(result=None, status="started", started_at="18:01", **self._lines(names, None))
 
-    def log_ended(self, line: str) -> None:
-        self._log(started_at="18:01", ended_at="18:40", **self._lines(line, "9"))
+    def log_ended(self, *names: str) -> None:
+        self._log(started_at="18:01", ended_at="18:40", **self._lines(names, "9"))
 
     def _log(self, **body: Any) -> None:
         printer_id = str(self.workshop.printer_id)
         self.print_id = self.workshop.log(name="Clip", printer_id=printer_id, **body)["id"]
 
-    def _lines(self, spool: str, grams: str | None) -> dict[str, Any]:
-        if spool == NOTHING:
+    def _lines(self, names: Sequence[str], grams: str | None) -> dict[str, Any]:
+        if NOTHING in names:
             return {}
 
-        name = None if spool == "unknown" else spool
-
-        return {"lines": [self.workshop.line(name, grams, channel=None)]}
+        return {
+            "lines": [
+                self.workshop.line(None if name == "unknown" else name, grams, channel=None)
+                for name in names
+            ]
+        }
 
     def finish(self) -> None:
         """ "Enter grams", with those of Black A alone."""
         times = {"started_at": at("18:01").isoformat(), "ended_at": at("18:40").isoformat()}
-        lines = self._lines("Black A", "9")
+        lines = self._lines(["Black A"], "9")
         self.workshop.confirm(self.print_id, times=times, **lines)
+
+    def undo_slot(self) -> None:
+        """The last slot change, on the Activity page."""
+        with self.workshop.factory.begin() as session:
+            wanted = ActivityFilter(actions=("slot.assigned",))
+            [entry], _ = activity.list_events(session, wanted, limit=1)
+            spools.undo(session, OWNER, entry.id)
 
     def a_minute_later(self) -> None:
         filament_use.report_every_minute(self.workshop.factory)
@@ -128,15 +140,27 @@ def test_a_swap_while_it_is_still_printing_holds_the_other_spool(
     case.swap(during)
 
     assert case.workshop.new_plates("Black C") == [0]
+    assert "Black C" in case.asks_about()
     case.a_minute_later()
     assert case.workshop.new_plates("Black C") == [0]
+    assert "Black C" in case.asks_about()
 
-    if line == "Black A":
-        assert "Black C" in case.asks_about()
+    # Leaving it out of the form is no answer.
+    case.finish()
+    case.check(is_held=True)
+    assert None not in case.asks_about()
 
-        # Leaving it out of the form is no answer.
-        case.finish()
-        case.check(is_held=True)
+    # 0 g is.
+    workshop = case.workshop
+    lines = [
+        workshop.line("Black A", "9", channel=None),
+        workshop.line("Black C", "0", channel=1),
+    ]
+    number = workshop.get(case.print_id)["settlement_number"]
+    workshop.confirm(case.print_id, lines=lines, corrects=number)
+    case.a_minute_later()
+    assert workshop.new_plates("Black C") == [14]
+    assert workshop.to_confirm() == {}
 
 
 @pytest.mark.parametrize(("before", "during"), SWAPS, ids=IDS)
@@ -157,24 +181,122 @@ def test_a_swap_after_confirming_holds_the_other_spool(
 def test_the_spool_on_the_line_is_the_answer_for_a_swap_that_was_known(
     case: Case, before: str, during: list[str], line: str
 ) -> None:
-    """``line``: how it was logged. Of a print that still runs, the spool is only named when it is
-    finished, unless it was given before the swap was known."""
+    """``line``: how it was logged. Of a print that still runs, the spool can be named when it is
+    finished."""
     case.fill(before)
+    case.swap(during)
 
     if line == "ended":
-        case.swap(during)
         case.log_ended("Black A")
-    elif line == "Black A":
-        case.swap(during)
-        case.log_running(line)
-        assert case.workshop.new_plates("Black C") == [14]
-        case.finish()
     else:
         case.log_running(line)
-        case.swap(during)
+        assert case.workshop.new_plates("Black C") == [14 if line == "Black A" else 0]
         case.finish()
 
     case.check(is_held=False)
+
+
+# What is in slot 1 before the print, what goes in it until the print is logged, and afterwards.
+COMES_BACK = [
+    ("Black C", [("Black A", "18:10")], [("Black C", "18:20")]),
+    ("Black C", [("Black A", "17:30")], [("Black C", "18:20")]),
+    ("Black C", [], [("empty", "18:10"), ("Black C", "18:20")]),
+    ("Black C", [], [("unknown", "18:10"), ("Black C", "18:20")]),
+    ("Black A", [("Black C", "18:10"), ("Black A", "18:15")], [("Black C", "18:20")]),
+    ("White", [("Black C", "18:10"), ("empty", "18:15")], [("Black C", "18:20")]),
+]
+
+
+@pytest.mark.parametrize("is_ended", [True, False], ids=["ended", "still printing"])
+@pytest.mark.parametrize(("before", "known", "later"), COMES_BACK, ids=str)
+def test_a_known_spool_that_is_put_in_again_afterwards_is_held(
+    case: Case,
+    before: str,
+    known: list[tuple[str, str]],
+    later: list[tuple[str, str]],
+    *,
+    is_ended: bool,
+) -> None:
+    case.fill(before)
+
+    for content, since in known:
+        case.set_slot(1, content, since)
+
+    if is_ended:
+        case.log_ended("Black A")
+    else:
+        case.log_running("Black A")
+
+    assert case.workshop.new_plates("Black C") == [14]
+
+    for content, since in later:
+        case.set_slot(1, content, since)
+
+    assert case.workshop.new_plates("Black C") == [0]
+    assert "Black C" in case.asks_about()
+
+    if not is_ended:
+        case.finish()
+
+    case.check(is_held=True)
+
+
+def test_a_slot_that_becomes_unknown_again_is_news_too(case: Case) -> None:
+    case.set_slot(1, "unknown", "18:10")
+    case.set_slot(1, "Black A", "18:15")
+    case.log_running("Black A")
+    assert case.workshop.new_plates("Black C") == [14]
+
+    case.set_slot(1, "unknown", "18:20")
+
+    assert case.workshop.new_plates("Black C") == [0]
+
+
+@pytest.mark.parametrize("change", ["undo", "White"])
+@pytest.mark.parametrize("is_minute_later", [False, True], ids=["at once", "a minute later"])
+def test_a_spool_with_its_own_line_stays_held_when_its_slot_is_corrected(
+    case: Case, change: str, *, is_minute_later: bool
+) -> None:
+    """No report of the print comes in between, so the ledger has to know both spools."""
+    case.set_slot(1, "Black C", "18:10")
+    case.log_running("Black A", "Black C")
+    assert case.asks_about() == {"Black A", "Black C"}
+    assert len(case.workshop.form(case.print_id)["lines"]) == 2
+
+    if change == "undo":
+        case.undo_slot()
+    else:
+        case.set_slot(1, change, "18:10")
+
+    if is_minute_later:
+        case.a_minute_later()
+
+    assert case.workshop.new_plates("Black A", "Black C") == [0, 0]
+    assert {"Black A", "Black C"} <= case.asks_about()
+
+
+def test_the_named_spool_stays_held_when_its_own_slot_change_is_undone(case: Case) -> None:
+    """Black C was in the slot at the start, as far as anybody knew when it was logged."""
+    case.set_slot(1, "Black C", "17:30")
+    case.log_running("Black C")
+
+    case.undo_slot()
+
+    assert case.workshop.new_plates("Black C") == [0]
+    assert "Black C" in case.asks_about()
+
+
+@pytest.mark.parametrize("before", ["Black A", "White"])
+def test_a_spool_that_the_owner_replaces_on_its_line_is_free(case: Case, before: str) -> None:
+    case.fill(before)
+    case.set_slot(1, "Black C", "18:10")
+    case.log_running("Black C")
+    assert case.workshop.new_plates("Black C") == [0]
+
+    case.finish()
+
+    case.check(is_held=False)
+    assert case.workshop.to_confirm() == {}
 
 
 @pytest.mark.parametrize("is_known", [True, False], ids=["known", "entered later"])
@@ -264,6 +386,16 @@ def test_a_slot_that_becomes_unknown_brings_an_unknown_spool(
     case.finish()
     assert case.workshop.new_plates("Black C") == [14 if is_known else 0]
     assert (case.print_id in case.workshop.to_confirm()) == (not is_known)
+
+
+def test_a_slot_that_becomes_unknown_after_confirming_holds_nothing(case: Case) -> None:
+    """The owner named the spool (D4, "Spool changed in the middle of a print")."""
+    case.log_ended("Black A")
+
+    case.swap(["unknown"])
+
+    case.check(is_held=False)
+    assert case.workshop.to_confirm() == {}
 
 
 def test_a_swap_counts_from_the_logging_when_nobody_knows_the_start(case: Case) -> None:

@@ -11,6 +11,7 @@ from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.spools.forms_shown import since_taken_back
+from filamentry.spools.logged_uses import with_slots
 from filamentry.spools.models import (
     AttemptUsage,
     LedgerEntry,
@@ -20,7 +21,7 @@ from filamentry.spools.models import (
     Spool,
 )
 from filamentry.spools.print_contracts import PrintUse
-from filamentry.spools.print_spools import PrintStretch, uses_with_swaps
+from filamentry.spools.print_spools import PrintStretch
 
 _USES = TypeAdapter(tuple[PrintUse, ...])
 
@@ -97,14 +98,12 @@ class PrintRows:
     stock: Sequence[Spool]
 
     def uses_of(self, attempt: AttemptUsage) -> tuple[PrintUse, ...]:
-        """What the print uses, with the slots from which another spool joined."""
-        stretch, slots = stretch_of(attempt), self.slots_of(attempt)
-        stock = self.stock_for(attempt)
-
-        return tuple(
-            found
-            for use in uses_of(attempt)
-            for found in uses_with_swaps(use, stretch, slots, stock)
+        """What the print uses, with the slots as they are known now."""
+        return with_slots(
+            uses_of(attempt),
+            stretch_of(attempt),
+            self.slots_of(attempt),
+            self.stock_for(attempt),
         )
 
     def slots_of(self, attempt: AttemptUsage) -> list[SlotInterval]:

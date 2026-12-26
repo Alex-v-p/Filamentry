@@ -1,13 +1,15 @@
 """What the form of a print asks about its spools, and which of that a save leaves open.
 
-The one rule about "Unknown spool": every save that books or keeps a result adds an open line for
-each unknown spool that the form asks about and that the lines say nothing about. Leaving it out
-isn't the same as 0 g, so the other spools stay held (D4, "Unknown spool" and "Spool changed in the
-middle of a print"). The ledger and the kept forms only ever get the whole answer.
+The one rule: every save that books or keeps a result adds an open line for each spool, known or
+not, that the form asks about and that the lines say nothing about. Leaving it out isn't the same as
+0 g, so it stays held (D4, "Unknown spool" and "Spool changed in the middle of a print"). Only a
+spool that the owner replaced by another one on its line is answered. The ledger and the kept forms
+only ever get the whole answer.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from uuid import UUID
 
 from filamentry.core.signals import Provenance
 from filamentry.spools.contracts import ShownSpool, UsageLine
@@ -27,27 +29,57 @@ class FormPlaces:
     is_draft: bool = False
 
     def left_out(self, lines: Sequence[UsageLine]) -> list[PrintSpool]:
-        """The spools from the slots that it asked for beside the saved ones, without an answer.
+        """The spools from the slots of the print that it asks for, and that these lines say
+        nothing about.
 
-        While a print is being logged the owner only says which spool it was, so that is an answer
-        for all of them.
+        A line with a spool that the form didn't have answers for one that it did: the owner
+        replaced it. While a print is being logged the owner only says which spool it was, so that
+        is an answer for all of them.
         """
         if self.is_draft:
             return []
 
-        named = {line.spool_id for line in (*self.saved, *lines)}
+        named = {line.spool_id for line in lines}
+        saved = {line.spool_id: line for line in self.saved if line.spool_id is not None}
+        asked = {place.spool_id: place for place in self._only_saved() if place.spool_id}
+        asked |= {place.spool_id: place for place in self.in_print if place.spool_id}
+        missing = [place for spool_id, place in asked.items() if spool_id not in named]
+        added = [line for line in lines if line.spool_id and line.spool_id not in asked]
+        # A new spool names an unknown one first.
+        gaps = [place for place in self.in_print if place.spool_id is None]
+        still_unknown = [line for line in lines if line.spool_id is None]
+        named_gaps = len(gaps) - len(self.unanswered(lines)) - len(still_unknown)
+        replaced = max(0, len(added) - max(0, named_gaps))
+        channels = {line.channel for line in added}
 
-        return [
-            place
-            for place in self.in_print
-            if place.slot_kind is not None
-            and place.spool_id is not None
-            and place.spool_id not in named
-        ]
+        def likely_replaced(place: PrintSpool) -> tuple[bool, bool, bool]:
+            """The same slot goes first, then a line that was saved before, with grams."""
+            line = None if place.spool_id is None else saved.get(place.spool_id)
+
+            return place.channel not in channels, line is None, line is None or line.grams is None
+
+        left = sorted(missing, key=likely_replaced)[replaced:]
+
+        return [place for place in left if place.slot_kind is not None]
+
+    def replaced(self, lines: Sequence[UsageLine]) -> set[UUID]:
+        """The spools of the form that the owner replaced. ``lines``: from ``with_open_lines``."""
+        asked = {place.spool_id for place in self.in_print} | {one.spool_id for one in self.saved}
+        named = {line.spool_id for line in lines}
+
+        return {spool_id for spool_id in asked - named if spool_id is not None}
 
     def unanswered(self, lines: Sequence[UsageLine]) -> list[PrintSpool]:
         """The unknown spools of the print that none of these lines is about."""
-        return _unanswered(self.in_print, lines)
+        return _unanswered(self.in_print, lines, self._swapped_in())
+
+    def _swapped_in(self) -> set[UUID | None]:
+        """Of a print without a named spool, those that were put in a slot during it. Each can be
+        the unknown spool that the form asks for. Only a print logged by hand has both."""
+        if any(line.spool_id is not None for line in self.saved):
+            return set()
+
+        return {place.spool_id for place in self.in_print if place.in_slot_from is not None}
 
     def shown(self, lines: Sequence[UsageLine]) -> tuple[ShownSpool, ...]:
         """For the ledger: a later change of a slot asks only for what this form had no answer for.
@@ -84,13 +116,21 @@ class FormPlaces:
         )
 
     def with_open_lines(self, lines: Sequence[UsageLine]) -> tuple[UsageLine, ...]:
-        """These lines, and an open one for every unknown spool of the form that they leave out."""
-        left_out = [*self.unanswered(lines), *_unanswered(self._only_saved(), lines)]
-        channels = dict.fromkeys(place.channel for place in left_out)
+        """These lines, and an open one for every spool of the form that they leave out."""
+        unknown = [*self.unanswered(lines), *_unanswered(self._only_saved(), lines)]
+        left_out = dict.fromkeys(
+            [
+                *((place.spool_id, place.channel) for place in self.left_out(lines)),
+                *((None, place.channel) for place in unknown),
+            ]
+        )
 
         return (
             *lines,
-            *(UsageLine(None, channel, None, Provenance.MANUAL) for channel in channels),
+            *(
+                UsageLine(spool_id, channel, None, Provenance.MANUAL)
+                for spool_id, channel in left_out
+            ),
         )
 
     def _only_saved(self) -> list[PrintSpool]:
@@ -109,12 +149,17 @@ class FormPlaces:
 NOTHING_ASKED = FormPlaces()
 
 
-def _unanswered(places: Sequence[PrintSpool], lines: Sequence[UsageLine]) -> list[PrintSpool]:
+def _unanswered(
+    places: Sequence[PrintSpool],
+    lines: Sequence[UsageLine],
+    swapped_in: Collection[UUID | None] = (),
+) -> list[PrintSpool]:
     """The unknown spools among ``places`` that no line is about.
 
     A line answers with "Unknown spool", or with the spool that the owner chose. One that names a
     slot is about that slot. The spool holder has no number, so a line with another number can be
-    about it. A spool without a slot answers for one filament, never for all of them.
+    about it. A spool without a slot answers for one filament, never for all of them. A known spool
+    of the form is its own answer; one of ``swapped_in`` can be an unknown one without a slot too.
     """
     # "Unknown spool" without a slot can be any of them, and 0 g says that there was no other spool.
     if any(line.spool_id is None and line.channel is None for line in lines):
@@ -124,12 +169,22 @@ def _unanswered(places: Sequence[PrintSpool], lines: Sequence[UsageLine]) -> lis
     gaps = [place for place in places if place.spool_id is None]
     numbers = {place.channel for place in gaps} - {None}
     left = [gap for gap in gaps if gap.channel is None or not _names_its_spool(gap, places, lines)]
-    spare = [line for line in lines if line.channel not in numbers and line.spool_id not in known]
+    spare = [
+        line
+        for line in lines
+        if line.channel not in numbers
+        and (line.spool_id not in known or line.spool_id in swapped_in)
+    ]
 
     # Those with a number first: they can only be about a filament without one.
     for line in sorted(spare, key=lambda one: one.channel is None):
         answered = next(
-            (gap for gap in left if line.channel is None or gap.channel is None),
+            (
+                gap
+                for gap in left
+                if (line.channel is None or gap.channel is None)
+                and (line.spool_id not in swapped_in or gap.slot_kind is None)
+            ),
             None,
         )
 

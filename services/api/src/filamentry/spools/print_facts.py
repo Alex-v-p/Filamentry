@@ -21,7 +21,7 @@ from filamentry.spools.models import (
 )
 from filamentry.spools.open_uses import OpenUse
 from filamentry.spools.print_contracts import PrintUse
-from filamentry.spools.print_rows import PrintRows, later_parts, merged_records, uses_of
+from filamentry.spools.print_rows import PrintRows, later_parts, merged_records
 
 # A weight, or grams the owner typed. All other usage is an estimate.
 CONFIRMED_AMOUNTS = (Provenance.MEASURED, Provenance.MANUAL)
@@ -80,7 +80,7 @@ def _confirmed(
     lines: Sequence[SettlementLine],
     reserved: Sequence[ReservationRow],
 ) -> PrintOnSpool:
-    estimates = _estimates_for(uses_of(attempt), {line.channel for line in lines}, reserved)
+    estimates = _estimates_for(rows.uses_of(attempt), {line.channel for line in lines}, reserved)
     used = tuple(
         stretch
         for line in lines

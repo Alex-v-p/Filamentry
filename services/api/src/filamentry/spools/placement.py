@@ -15,7 +15,13 @@ from filamentry.spools.contracts import UsageLine
 from filamentry.spools.free_filament_order import Order
 from filamentry.spools.free_filament_types import PrintOnSpool
 from filamentry.spools.measuring import counted_readings, order_against
-from filamentry.spools.models import AttemptUsage, SettlementLine, Spool, WeighIn
+from filamentry.spools.models import (
+    AttemptUsage,
+    SettlementLine,
+    SettlementRow,
+    Spool,
+    WeighIn,
+)
 from filamentry.spools.print_facts import began_by, earliest
 from filamentry.spools.print_rows import (
     later_parts,
@@ -56,10 +62,17 @@ class _Split:
 
 @dataclass(frozen=True)
 class _BookedBefore:
-    """How a line stood in the history when it was booked. ``split_at`` None: undivided."""
+    """How a line stood in the history when it was booked. ``split_at`` None: undivided.
+
+    ``joined_at`` is when its spool joined, as far as was known then. The other times are those of
+    the print.
+    """
 
     split_at: datetime | None
     booked_at: datetime
+    joined_at: datetime | None
+    started_at: datetime | None
+    ended_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -126,15 +139,36 @@ class Placement:
         return PlacedLine(began_at, None, (PlacedUsage(usage.grams, began_at, ended_at),))
 
     def _was_accepted(self, usage: UsageLine, spool: Spool) -> bool:
-        """Whether the last weighing was there already when this line was booked before. Then the
-        owner isn't asked again, and nobody knows what came off after it."""
-        before = self.before.get(_confirmed(usage))
+        """Whether this line was booked before while the last weighing lay during the print already.
+        Then the owner isn't asked again, and nobody knows what came off after it.
 
-        return (
-            self.books_again
-            and before is not None
-            and self.readings[spool.id][-1].created_at <= before.booked_at
+        Other times that put the weighing in the print are a new question. With the same times only
+        a slot can have moved it there, which is asked about in the form of the print.
+        """
+        before = self.before.get(_confirmed(usage))
+        reading = self.readings[spool.id][-1]
+
+        if not self.books_again or before is None or reading.created_at > before.booked_at:
+            return False
+
+        has_same_times = (before.started_at, before.ended_at) == (
+            self.attempt.started_at,
+            self.attempt.effective_at,
         )
+        order_then = order_against(
+            PrintOnSpool(
+                print_id=self.attempt.attempt_id,
+                label=None,
+                merged_ids=merged_records(self.attempt),
+                later_part_ids=later_parts(self.attempt),
+                began_at=before.joined_at,
+                seen_running_until=None,
+                ended_by=before.ended_at,
+            ),
+            reading,
+        )
+
+        return has_same_times or order_then is Order.AROUND_ANCHOR
 
     def _split(self, usage: UsageLine, spool: Spool) -> _Split | None:
         """Where the part after the weighing begins. None: there is nothing to divide.
@@ -251,8 +285,9 @@ def load_placement(
             for use in rows.uses_of(attempt)
         ]
 
-    earlier = session.scalars(
-        select(SettlementLine)
+    earlier = session.execute(
+        select(SettlementLine, SettlementRow)
+        .join(SettlementRow, SettlementRow.id == SettlementLine.settlement_id)
         .where(SettlementLine.attempt_id == attempt.attempt_id)
         .order_by(SettlementLine.id)
     ).all()
@@ -262,7 +297,14 @@ def load_placement(
         joined_at={spool_id: _joined_at(attempt, of_uses, spool_id) for spool_id in spool_ids},
         readings={spool_id: counted_readings(session, spool_id) for spool_id in spool_ids},
         before={
-            _confirmed(line): _BookedBefore(line.split_at, line.created_at) for line in earlier
+            _confirmed(line): _BookedBefore(
+                split_at=line.split_at,
+                booked_at=line.created_at,
+                joined_at=line.began_at,
+                started_at=settlement.started_at,
+                ended_at=settlement.effective_at,
+            )
+            for line, settlement in earlier
         },
         books_again=books_again,
     )

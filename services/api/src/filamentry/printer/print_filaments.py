@@ -18,7 +18,6 @@ from filamentry.imports.contracts import ChannelRequirement, EstimateState, Plat
 from filamentry.printer import used_slots
 from filamentry.printer.contents import known_plate, used_channels
 from filamentry.printer.contracts import AttemptState, Capability, CapabilitySupport
-from filamentry.printer.form_places import FormPlaces
 from filamentry.printer.models import Attempt, Job, Printer
 from filamentry.printer.results import is_by_hand
 from filamentry.printer.saved_form import as_usage, waiting_form
@@ -52,7 +51,7 @@ def uses_of(session: Session, attempt: Attempt, job: Job | None) -> tuple[PrintU
 
     The spools that the owner named in its form come with them. For a print logged by hand they are
     all there is: no printer said anything about it. The slots then only bring what was said about
-    them since (``note_named``).
+    them since (``note_logged``).
     """
     printer = session.get(Printer, attempt.printer_id) if attempt.printer_id else None
     plate = _plate_of(session, attempt)
@@ -66,6 +65,11 @@ def uses_of(session: Session, attempt: Attempt, job: Job | None) -> tuple[PrintU
     if printer is None or not slots:
         # The plate never says from which slot: the owner can put filament 1 of the slicer in 3.
         reported = tuple(_use(None, need, plate, has_estimate=True) for need in plate.needed)
+
+        if is_by_hand(attempt):
+            known = _known_beside(attempt, ())
+
+            return tuple(replace(use, known_when_named=known) for use in reported or (PrintUse(),))
     else:
         in_slot = _filaments_loaded(session, attempt, printer, slots)
         reported = _uses_of_slots(slots, plate, in_slot)
@@ -81,9 +85,9 @@ def _uses_named(
 ) -> tuple[PrintUse, ...]:
     """What the lines of its form say: a kept form, or the confirmed usage of a logged print.
 
-    A spool that was in a slot at the start stands there under that slot, so that a swap during the
-    print, also one that is entered later, brings its other spool. For one that wasn't in any,
-    ``spools`` looks where it was put during the print.
+    Of an observed print, a spool that was in a slot at the start stands there under that slot, so
+    that a swap during the print, also one that is entered later, brings its other spool. For a
+    print logged by hand ``spools`` looks up the slot itself (``PrintUse.known_when_named``).
     """
     kept = waiting_form(attempt)
     lines: Sequence[UsageLine] = kept.lines or () if kept else ()
@@ -93,19 +97,16 @@ def _uses_named(
 
     named = [line.spool_id for line in lines if line.spool_id is not None]
     stock = {one.spool_id: one for one in spools.list_stock(session, named)} if named else {}
-    slots = _slots_at_start(session, attempt, printer)
-    known = None
+    slots = {} if is_by_hand(attempt) else _slots_at_start(session, attempt, printer)
+    known = _known_beside(attempt, named) if is_by_hand(attempt) else None
     uses: dict[object, PrintUse] = {}
-
-    if is_by_hand(attempt):
-        known = _known_beside(attempt, named)
-        lines = _without_joined(session, attempt, printer, lines, slots)
 
     for line in lines:
         if line.spool_id is None:
             # 0 g on an unknown spool says that there was no other spool.
             if line.grams != 0:
-                uses.setdefault(None, _of_unknown_spool(plate))
+                unknown = _of_unknown_spool(plate)
+                uses.setdefault(None, replace(unknown, known_when_named=known))
 
             continue
 
@@ -136,43 +137,6 @@ def _known_beside(attempt: Attempt, named: Collection[UUID]) -> tuple[KnownConte
     return tuple(one for one in known if one.spool_id not in named)
 
 
-def _without_joined(
-    session: Session,
-    attempt: Attempt,
-    printer: Printer | None,
-    lines: Sequence[UsageLine],
-    at_start: Mapping[UUID, _Slot],
-) -> list[UsageLine]:
-    """Without the spools that were put in the slot of another line during the print: they come with
-    that one."""
-    start = _known_from(attempt)
-
-    if printer is None or start is None:
-        return list(lines)
-
-    slots = dict(at_start)
-
-    for one in spools.slots_during(session, printer.id, start, attempt.ended_by):
-        if one.spool_id is not None and one.slot_kind is not SlotKind.UNKNOWN:
-            slots.setdefault(one.spool_id, _Slot(one.slot_kind, one.channel))
-
-    named = {line.spool_id for line in lines}
-    taken = {slot for spool_id, slot in at_start.items() if spool_id in named}
-    kept = []
-
-    for line in lines:
-        slot = None if line.spool_id is None else slots.get(line.spool_id)
-        is_first = line.spool_id in at_start or slot not in taken
-
-        if slot is None or is_first:
-            kept.append(line)
-
-        if slot is not None:
-            taken.add(slot)
-
-    return kept
-
-
 def _known_from(attempt: Attempt) -> datetime | None:
     """The first moment at which a print logged by hand was certainly there."""
     logged_at = attempt.logged_on_recording_at or attempt.created_at
@@ -181,30 +145,35 @@ def _known_from(attempt: Attempt) -> datetime | None:
     return attempt.started_at or min(known, default=None)
 
 
-def note_named(
-    session: Session, attempt: Attempt, places: FormPlaces, lines: Sequence[UsageLine]
-) -> None:
-    """The owner names the spools of a print logged by hand, and that is the answer for everything
-    that the slots say by now. Only what is entered later brings another spool (D6, "Which lines").
-
-    Not for a spool that the form asked for and these lines leave out: that one stays open.
-    """
-    start = _known_from(attempt)
-    is_repeat = set(lines) == set(places.saved)
-
-    if not is_by_hand(attempt) or attempt.printer_id is None or start is None or is_repeat:
+def note_logged(session: Session, attempt: Attempt) -> None:
+    """The owner logs a print by hand, and answers for everything that the slots say by now. What is
+    entered later is news, whatever is saved about the print in between (D6, "Which lines" and
+    route 37)."""
+    if not is_by_hand(attempt):
         return
 
-    left_out = {
-        KnownContent(place.slot_kind, place.channel, place.spool_id)
-        for place in places.left_out(lines)
-        if place.slot_kind is not None
-    }
-    now = set(spools.contents_since(session, attempt.printer_id, start))
-    before = set(_KNOWN.validate_python(attempt.known_when_named))
-    known = sorted(before | (now - left_out), key=str)
-    attempt.known_when_named = _KNOWN.dump_python(known, mode="json")
+    attempt.known_when_named = _KNOWN.dump_python(_changes_by_now(session, attempt), mode="json")
     session.flush()
+
+
+def note_replaced(session: Session, attempt: Attempt, replaced: Collection[UUID]) -> None:
+    """The owner put another spool on the line of each of these, so they weren't in the print."""
+    if not replaced or not is_by_hand(attempt):
+        return
+
+    known = set(_KNOWN.validate_python(attempt.known_when_named))
+    known |= {one for one in _changes_by_now(session, attempt) if one.spool_id in replaced}
+    attempt.known_when_named = _KNOWN.dump_python(sorted(known, key=str), mode="json")
+    session.flush()
+
+
+def _changes_by_now(session: Session, attempt: Attempt) -> list[KnownContent]:
+    start = _known_from(attempt)
+
+    if attempt.printer_id is None or start is None:
+        return []
+
+    return spools.contents_since(session, attempt.printer_id, start)
 
 
 def _of_unknown_spool(plate: _Plate) -> PrintUse:

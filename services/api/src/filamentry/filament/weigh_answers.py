@@ -20,20 +20,15 @@ from filamentry.spools.administration import WeighedWhen
 
 @dataclass(frozen=True)
 class WeighAnswer:
-    """The answer that is stored with the weighing. Both None: there is none that counts.
+    """The answer that is stored with the weighing. Both None: there is none to store.
 
-    ``print_over``: the print ended or was confirmed since the owner answered, so it isn't asked
-    about any more.
+    ``settled_id``: the print that ended or was confirmed since the owner answered, when the answer
+    says enough about it. Then it isn't asked about any more.
     """
 
     attempt_id: UUID | None = None
     when: WeighedWhen | None = None
-    print_over: bool = False
-
-    @property
-    def settled_id(self) -> UUID | None:
-        """The ended print about which this says enough."""
-        return self.attempt_id if self.print_over else None
+    settled_id: UUID | None = None
 
 
 _NONE = WeighAnswer()
@@ -55,17 +50,18 @@ def answer_that_counts(
 
         return WeighAnswer(first.attempt_id, when) if is_possible else _NONE
 
-    # "After it ended" says no more than any weighing after the print.
-    if when is WeighedWhen.AFTER_END:
-        return _NONE
-
     print_ = _named_print(session, request)
 
     # Running, but not on this spool: then it says nothing.
     if print_ is None or print_.is_running:
         return _NONE
 
-    return WeighAnswer(print_.attempt_id, when, print_over=True)
+    if when is WeighedWhen.AFTER_END:
+        # It says no more than any weighing after the print. Once the print is confirmed, also
+        # without grams, the weighing is saved alone; else it can still say what the print used.
+        return WeighAnswer(settled_id=print_.attempt_id) if print_.usage_confirmed else _NONE
+
+    return WeighAnswer(print_.attempt_id, when, settled_id=print_.attempt_id)
 
 
 def confirmed_already(session: Session, request: WeighRequest) -> SavedWithPrint | None:

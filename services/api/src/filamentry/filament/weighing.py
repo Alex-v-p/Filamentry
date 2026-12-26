@@ -342,7 +342,9 @@ class _Weighing:
         if not is_asked or suggestion is None:
             return None
 
-        return suggestion.prints[0].attempt_id
+        measured_id = suggestion.prints[0].attempt_id
+
+        return None if measured_id == self._said.settled_id else measured_id
 
     def _measures(self, attempt_id: UUID) -> MeasuredOut:
         found = spools.measured_by_weighing(self._session, attempt_id).get(self._spool_id)

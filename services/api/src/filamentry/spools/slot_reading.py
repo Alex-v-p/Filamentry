@@ -65,8 +65,8 @@ def slots_during(
 
 
 def contents_since(session: Session, printer_id: UUID, start: datetime) -> list[KnownContent]:
-    """What the owner has said by now that was in each slot since this moment, and in which slots it
-    became unknown."""
+    """Every change of a slot that the owner has entered by now, from the one that was valid at
+    this moment on."""
     rows = [
         one
         for one in slots_during(session, printer_id, start, None)
@@ -74,12 +74,12 @@ def contents_since(session: Session, printer_id: UUID, start: datetime) -> list[
     ]
     began = {(one.slot_kind, one.channel, one.loaded_from) for one in rows}
     found = {
-        KnownContent(one.slot_kind, one.channel, one.spool_id)
+        KnownContent(one.slot_kind, one.channel, one.spool_id, one.loaded_from)
         for one in rows
         if one.spool_id is not None
     }
     found |= {
-        KnownContent(one.slot_kind, one.channel, None)
+        KnownContent(one.slot_kind, one.channel, None, one.loaded_until)
         for one in rows
         if one.loaded_until is not None
         and (one.slot_kind, one.channel, one.loaded_until) not in began

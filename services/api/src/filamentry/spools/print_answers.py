@@ -11,7 +11,7 @@ from filamentry.spools.free_filament_order import Order
 from filamentry.spools.free_filament_types import PrintOnSpool
 from filamentry.spools.measuring import compare, counted_readings, order_against, used_until
 from filamentry.spools.models import AttemptUsage
-from filamentry.spools.open_uses import open_uses
+from filamentry.spools.open_uses import names_its_spool, open_uses
 from filamentry.spools.print_contracts import (
     Measured,
     NotMeasured,
@@ -59,7 +59,7 @@ def spools_of_print(session: Session, attempt_id: UUID) -> tuple[PrintSpool, ...
             for spool in of_use.spools
         ]
 
-        if of_use.has_gap:
+        if of_use.has_gap and not names_its_spool(attempt, use):
             found.append(PrintSpool(None, use.slot_kind, use.channel, None, None))
 
     return tuple(found)

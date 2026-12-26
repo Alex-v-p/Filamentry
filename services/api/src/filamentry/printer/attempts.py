@@ -37,7 +37,7 @@ from filamentry.printer.history import About
 from filamentry.printer.history_reservations import Reservations
 from filamentry.printer.history_subject import subject_of
 from filamentry.printer.models import Attempt
-from filamentry.printer.print_filaments import note_named
+from filamentry.printer.print_filaments import note_logged
 from filamentry.printer.results import outcome_of
 from filamentry.printer.saved_form import Confirmation, PrintTimes, WaitingForm, keep_form
 from filamentry.spools import service as spools
@@ -139,6 +139,7 @@ def log(session: Session, actor: Actor, new: NewAttempt, request_key: str = "log
     )
     session.add(attempt)
     session.flush()
+    note_logged(session, attempt)
     same_ids = filament_use.hold_same_prints(session, attempt)
 
     if new.planned_run_id is not None or new.form is not None:
@@ -272,7 +273,6 @@ def _save_form(
             UsageLine(line.spool_id, line.channel, None, Provenance.MANUAL)
             for line in places.with_open_lines(new.form.lines)
         )
-        note_named(session, attempt, places, lines)
         keep_form(attempt, WaitingForm(result=None, lines=lines), because=None)
         filament_use.report(session, attempt)
 
