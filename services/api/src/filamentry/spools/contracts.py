@@ -223,11 +223,15 @@ PRINTS_WITH_OTHER_LINES_FACT = "prints_with_other_lines"
 @dataclass(frozen=True)
 class ShownSpool:
     """A spool that the result form asked about. ``spool_id`` None: "Unknown spool". ``slot_kind``
-    None: only the number of the slot was known."""
+    None: only the number of the slot was known.
+
+    ``is_answered``: it was saved with grams, 0 included. "Don't know yet" is no answer. An unknown
+    spool is answered too by saying which one it was."""
 
     spool_id: UUID | None
     slot_kind: SlotKind | None
     channel: int | None
+    is_answered: bool = False
 
 
 @dataclass(frozen=True)

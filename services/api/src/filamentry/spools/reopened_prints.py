@@ -5,7 +5,8 @@ only went in at 10:30, the print used what was there before as well: Black C, or
 Its grams stay, and it gets an open line for that one (D4, '"Since when" corrected to a later
 moment').
 
-A line only opens for a spool that no saved form had beside the charged one (``forms_shown``).
+A line only opens for a spool that no saved form had grams for beside the charged one
+(``forms_shown``). "Don't know yet" is no answer, so such a line stays open, or opens again.
 That goes for every change of the slot, and for its undo and putting it back.
 
 The line is booked, because the slots alone can't tell it afterwards: they look the same when the
@@ -39,7 +40,7 @@ from filamentry.spools.forms_shown import (
     has_form,
     note_opened,
     opened_when_booked_again,
-    were_shown_together,
+    was_answered,
 )
 from filamentry.spools.models import AttemptUsage, SlotInterval
 from filamentry.spools.print_rows import certainly_there_from, load_prints, stretch_of
@@ -457,8 +458,8 @@ def _beside_in(
 def _was_asked_about(
     session: Session, line: OpenLine, slot: tuple[str, int | None], beside: UUID
 ) -> bool:
-    """Whether the owner had their say: a form that they saved had both spools."""
-    return were_shown_together(session, line.attempt_id, slot, (beside, line.spool_id))
+    """Whether the owner had their say: a form that they saved had grams for it."""
+    return was_answered(session, line.attempt_id, slot, line.spool_id, beside=beside)
 
 
 # --- Booking --------------------------------------------------------------------------------------

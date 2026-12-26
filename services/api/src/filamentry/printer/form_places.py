@@ -49,11 +49,38 @@ class FormPlaces:
         """The unknown spools of the print that none of these lines is about."""
         return _unanswered(self.in_print, lines)
 
-    def shown(self) -> tuple[ShownSpool, ...]:
-        """For the ledger: a later change of a slot asks only for what this form didn't have."""
-        return tuple(
-            ShownSpool(place.spool_id, place.slot_kind, place.channel)
-            for place in (*self.in_print, *self.answered)
+    def shown(self, lines: Sequence[UsageLine]) -> tuple[ShownSpool, ...]:
+        """For the ledger: a later change of a slot asks only for what this form had no answer for.
+        ``lines``: what was saved with it."""
+        with_grams = {line.spool_id for line in lines if line.grams is not None}
+        says_something = [
+            line for line in lines if line.spool_id is not None or line.grams is not None
+        ]
+        open_gaps = self.unanswered(says_something)
+        in_slots = {place.spool_id for place in self.in_print}
+
+        return (
+            *(
+                ShownSpool(
+                    place.spool_id,
+                    place.slot_kind,
+                    place.channel,
+                    place not in open_gaps
+                    if place.spool_id is None
+                    else place.spool_id in with_grams,
+                )
+                for place in self.in_print
+            ),
+            *(
+                ShownSpool(place.spool_id, place.slot_kind, place.channel, is_answered=True)
+                for place in self.answered
+            ),
+            # What the owner added to it.
+            *(
+                ShownSpool(line.spool_id, None, line.channel, line.grams is not None)
+                for line in lines
+                if line.spool_id not in in_slots
+            ),
         )
 
     def with_open_lines(self, lines: Sequence[UsageLine]) -> tuple[UsageLine, ...]:

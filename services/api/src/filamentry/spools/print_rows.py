@@ -93,9 +93,6 @@ class PrintRows:
     slots: dict[UUID, list[SlotInterval]]
     stock: Sequence[Spool]
 
-    def slots_of(self, attempt: AttemptUsage) -> list[SlotInterval]:
-        return [] if attempt.printer_id is None else self.slots.get(attempt.printer_id, [])
-
     def uses_of(self, attempt: AttemptUsage) -> tuple[PrintUse, ...]:
         """What the print uses, with the slots from which another spool joined."""
         stretch, slots = stretch_of(attempt), self.slots_of(attempt)
@@ -110,6 +107,9 @@ class PrintRows:
     def stock_for(self, attempt: AttemptUsage) -> list[Spool]:
         """A demo print uses sample spools only, and any other print the owner's own."""
         return [spool for spool in self.stock if spool.simulated == attempt.simulated]
+    def slots_of(self, attempt: AttemptUsage) -> list[SlotInterval]:
+        return [] if attempt.printer_id is None else self.slots.get(attempt.printer_id, [])
+
 
 
 def open_or_unclear() -> object:

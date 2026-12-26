@@ -191,7 +191,7 @@ def confirm(
         record_event=record_event,
         has_new_times=has_new_times,
         # Without a form it is an earlier answer that is booked again.
-        form_showed=None if places is NOTHING_ASKED else places.shown(),
+        form_showed=None if places is NOTHING_ASKED else places.shown(form.lines or ()),
         has_earlier_lines=has_earlier_lines,
     )
 

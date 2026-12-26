@@ -1,9 +1,9 @@
 """What the form of a print showed when the owner confirmed it.
 
 The slots can change afterwards, more than once and back again. A later change only asks for a
-spool when no form that the owner saved had it beside the other one (D4, '"Since when" corrected to
-a later moment'). So the answer is stored with the confirmation, and never worked out from the slots
-as they are now.
+spool when no form that the owner saved had grams for it beside the other one (D4, '"Since when"
+corrected to a later moment'). So the answer is stored with the confirmation, and never worked out
+from the slots as they are now.
 """
 
 from collections.abc import Collection, Iterable, Sequence
@@ -88,7 +88,7 @@ def opened_when_booked_again(session: Session, interval_id: UUID) -> list[dict[s
     return [
         line
         for row in rows
-        if row in _since_taken_back(session, row.attempt_id)
+        if row in since_taken_back(_rows(session, row.attempt_id))
         for line in row.opened_lines
         if line["interval_id"] == str(interval_id)
     ]
@@ -96,25 +96,46 @@ def opened_when_booked_again(session: Session, interval_id: UUID) -> list[dict[s
 
 def has_form(session: Session, attempt_id: UUID) -> bool:
     """Whether it is known what the owner had in a form about what counts now."""
-    return any(row.forms_shown for row in _since_taken_back(session, attempt_id))
+    return any(row.forms_shown for row in since_taken_back(_rows(session, attempt_id)))
 
 
-def were_shown_together(
+def was_answered(
     session: Session,
     attempt_id: UUID,
     slot: tuple[str, int | None],
-    spool_ids: Collection[UUID | None],
+    spool_id: UUID | None,
+    *,
+    beside: UUID,
 ) -> bool:
-    """Whether one form had all of these for this slot, so that the owner had their say about how
-    the grams are divided. Only forms from after everything was last taken back count."""
+    """Whether the owner had their say about this spool in a print that also used ``beside``.
+
+    Only forms from after everything was last taken back count.
+    """
     forms = [
-        [_read(one) for one in form]
-        for row in _since_taken_back(session, attempt_id)
-        for form in row.forms_shown
+        form for row in since_taken_back(_rows(session, attempt_id)) for form in row.forms_shown
     ]
 
     return any(
-        set(spool_ids) <= {one.spool_id for one in form if _is_of_slot(one, slot)} for form in forms
+        _has_answer(form, slot, spool_id) and any(_read(one).spool_id == beside for one in form)
+        for form in forms
+    )
+
+
+def is_gap_answered(rows: Iterable[SettlementRow], slot: tuple[str, int | None]) -> bool:
+    """The same for the unknown spool of a slot, whatever the print used beside it. ``rows``: since
+    everything was last taken back."""
+    return any(_has_answer(form, slot, None) for row in rows for form in row.forms_shown)
+
+
+def _has_answer(
+    form: Sequence[dict[str, Any]], slot: tuple[str, int | None], spool_id: UUID | None
+) -> bool:
+    """A spool is the same one in every slot. "Unknown spool" is another one in each."""
+    return any(
+        one.is_answered
+        and one.spool_id == spool_id
+        and (spool_id is not None or _is_of_slot(one, slot))
+        for one in map(_read, form)
     )
 
 
@@ -133,10 +154,11 @@ def _rows(session: Session, attempt_id: UUID) -> Sequence[SettlementRow]:
     ).all()
 
 
-def _since_taken_back(session: Session, attempt_id: UUID) -> list[SettlementRow]:
+def since_taken_back(rows: Iterable[SettlementRow]) -> list[SettlementRow]:
+    """``rows``: the settlements of one print, by number."""
     since: list[SettlementRow] = []
 
-    for row in _rows(session, attempt_id):
+    for row in rows:
         since = [] if row.void_reason is not None else [*since, row]
 
     return since
@@ -154,19 +176,21 @@ def _amounts(lines: Iterable[UsageLine | SettlementLine]) -> _Amounts:
     return {(line.spool_id, line.channel, line.grams) for line in lines}
 
 
-def _stored(shown: ShownSpool) -> dict[str, str | int | None]:
+def _stored(shown: ShownSpool) -> dict[str, Any]:
     return {
         "spool_id": None if shown.spool_id is None else str(shown.spool_id),
         "slot_kind": shown.slot_kind,
         "channel": shown.channel,
+        "is_answered": shown.is_answered,
     }
 
 
-def _read(stored: dict[str, str | int | None]) -> ShownSpool:
+def _read(stored: dict[str, Any]) -> ShownSpool:
     spool_id, slot_kind, channel = stored["spool_id"], stored["slot_kind"], stored["channel"]
 
     return ShownSpool(
         None if spool_id is None else UUID(str(spool_id)),
         None if slot_kind is None else SlotKind(str(slot_kind)),
         None if channel is None else int(channel),
+        stored["is_answered"],
     )
