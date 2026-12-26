@@ -105,7 +105,7 @@ def test_two_first_starts_at_once_make_one_mark(new_databases: list[str]) -> Non
     first, second = new_databases
     # The second database has one start, to see that it gets another mark.
     starts = [
-        subprocess.Popen(  # noqa: S603 - fixed command
+        subprocess.Popen(
             [sys.executable, "-m", "alembic", "upgrade", "head"],
             cwd=API_ROOT,
             env={**os.environ, "ALEMBIC_DATABASE_URL": url},

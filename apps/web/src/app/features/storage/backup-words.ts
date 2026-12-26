@@ -89,9 +89,7 @@ export function backupNote(backups: Backups, nowMs: number): BackupNote | null {
   }
 
   const size =
-    good.size_bytes === null
-      ? 'Its size is unknown. It holds'
-      : `${sizeText(good.size_bytes)}:`;
+    good.size_bytes === null ? 'Its size is unknown. It holds' : `${sizeText(good.size_bytes)}:`;
 
   return {
     kind: 'ok',

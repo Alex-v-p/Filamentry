@@ -49,8 +49,7 @@ export function guideSteps(kind: GuideKind, backupName: string | null): GuideSte
             }
           : { text: 'Choose a backup above to see the command.' },
         {
-          text:
-            'Sign in with the password you had then. Previews are made again by themselves.',
+          text: 'Sign in with the password you had then. Previews are made again by themselves.',
         },
       ];
 

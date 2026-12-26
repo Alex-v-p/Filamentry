@@ -43,7 +43,7 @@ def set_free(monkeypatch: pytest.MonkeyPatch) -> SetFree:
 @pytest.fixture
 def backups_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     folder = tmp_path / "backups"
-    folder.mkdir()
+    folder.mkdir(exist_ok=True)
     monkeypatch.setenv("FILAMENTRY_BACKUPS_DIR", str(folder))
     get_settings.cache_clear()
 

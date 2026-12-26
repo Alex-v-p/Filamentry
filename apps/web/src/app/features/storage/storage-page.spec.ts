@@ -106,9 +106,7 @@ describe('storage and backup', () => {
 
     await press(button('How to restore'));
 
-    await vi.waitFor(() =>
-      expect(document.body.textContent).toContain('Restore on a new server'),
-    );
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Restore on a new server'));
     expect(button('Copy the steps')).toBeTruthy();
   });
 

@@ -154,9 +154,7 @@ describe('the note about backups', () => {
 
     expect(note.kind).toBe('bad');
     expect(note.heading).toBe('The backup of today, 03:00 failed');
-    expect(note.body).toBe(
-      'The backup disk was full. The last good one is from yesterday, 03:00.',
-    );
+    expect(note.body).toBe('The backup disk was full. The last good one is from yesterday, 03:00.');
   });
 
   it('says that there is no good one after a failed first try', () => {
