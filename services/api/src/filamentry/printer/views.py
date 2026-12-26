@@ -7,7 +7,6 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from filamentry.core.signals import Reading, SignalState
-from filamentry.imports import service as imports
 from filamentry.library import service as library
 from filamentry.printer import (
     form_facts,
@@ -269,13 +268,3 @@ def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
         )
 
     return views
-
-
-def plate_names(session: Session, plate_ids: list[UUID]) -> dict[UUID, str]:
-    if not plate_ids:
-        return {}
-
-    return {
-        plate_id: plate.name
-        for plate_id, plate in imports.plate_requirements(session, plate_ids).items()
-    }

@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     derived_dir: Path = Path("/data/derived")
     cache_dir: Path = Path("/data/cache")
     watched_dir: Path = Path("/data/watched")
+    # Pictures that the app keeps itself, such as the last camera picture of each print. They can't
+    # be made again, so they are no cache.
+    pictures_dir: Path = Path("/data/pictures")
     max_upload_bytes: int = Field(default=1024 * 1024 * 1024, gt=0)
 
     # Sign-in

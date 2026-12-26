@@ -14,7 +14,7 @@ WORKDIR /app/services/api
 
 # A non-root user owns the data folders, so fresh named volumes inherit that ownership.
 RUN useradd --uid 10001 --create-home filamentry \
-    && install -d -o filamentry -g filamentry /data/originals /data/derived /data/cache /data/watched
+    && install -d -o filamentry -g filamentry /data/originals /data/derived /data/cache /data/pictures /data/watched
 
 COPY services/api/pyproject.toml services/api/uv.lock ./
 

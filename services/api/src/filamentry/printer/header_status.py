@@ -16,14 +16,12 @@ from filamentry.printer.contracts import (
     AttemptState,
     Capability,
     CapabilitySupport,
+    ConnectionProblem,
     PrinterStatus,
     SourceKind,
 )
 from filamentry.printer.models import Attempt, Printer
 from filamentry.printer.schemas import HeaderLastPrint, HeaderResult, HeaderState, HeaderStatus
-
-# How the providers say that every connection of the printer is taken (``cc2_link.py``).
-_NO_FREE_CONNECTION = "All connection places of the printer are in use."
 
 # A print logged while the status was on its way ends a moment after the printer's "now".
 _CLOCK_TOLERANCE = timedelta(minutes=1)
@@ -77,9 +75,7 @@ def current(session: Session) -> HeaderStatus | None:
         watching_paused_until=printer.paused_until if printer.paused else None,
         last_status_at=_entry(printer, "status").get("observed_at"),
         is_outdated=not is_current,
-        has_free_connection=not any(
-            message.startswith(_NO_FREE_CONNECTION) for message in printer.diagnostics
-        ),
+        has_free_connection=printer.last_problem != ConnectionProblem.NO_FREE_CONNECTION,
         state=_state(status),
         progress_pct=progress.value if progress.state is SignalState.FRESH else None,
         finish_at=_finish_at(printer, now),
@@ -155,6 +151,7 @@ def _last_print(session: Session, printer: Printer, now: datetime) -> HeaderLast
             Attempt.state != AttemptState.RUNNING,
             Attempt.origin != AttemptOrigin.IMPORTED,
             Attempt.merged_into_id.is_(None),
+            Attempt.removed_at.is_(None),
             ended_at <= now + _CLOCK_TOLERANCE,
         )
         .order_by(ended_at.desc(), Attempt.id.desc())

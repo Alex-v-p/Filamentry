@@ -2947,7 +2947,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Kept Picture */
+        /**
+         * Get Kept Picture
+         * @description The last camera picture of this print.
+         */
         get: operations["printer_get_kept_picture"];
         put?: never;
         post?: never;
@@ -2964,8 +2967,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Match Candidates */
-        get: operations["printer_list_match_candidates"];
+        /**
+         * List Model Candidates
+         * @description Which models this print may be of. ``model_id``: only that one, which the owner looked up.
+         */
+        get: operations["printer_list_model_candidates"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3188,7 +3194,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Timeline */
+        /**
+         * Get Timeline
+         * @description What happened between the start and the end, in order. Both ends stand with the print.
+         */
         get: operations["printer_get_timeline"];
         put?: never;
         post?: never;
@@ -3293,7 +3302,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Page */
+        /**
+         * Get Page
+         * @description Asking for it says that somebody looks, so a picture comes every few seconds.
+         */
         get: operations["printer_get_page"];
         put?: never;
         post?: never;
@@ -3397,7 +3409,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Look Now */
+        /**
+         * Look Now
+         * @description "Try now": one look of the app beside its planned ones.
+         */
         post: operations["printer_look_now"];
         delete?: never;
         options?: never;
@@ -3827,6 +3842,12 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AbilityState
+         * @description Whether the printer gives something. An old value counts as unavailable now.
+         * @enum {string}
+         */
+        AbilityState: "supported" | "unavailable_now" | "not_tested" | "not_supported" | "no_permission";
         /**
          * AcceptedPrint
          * @description One print of the list that the owner saw.
@@ -4881,6 +4902,11 @@ export interface components {
             state: components["schemas"]["SignalState"];
         };
         /**
+         * CandidateFact
+         * @enum {string}
+         */
+        CandidateFact: "matches" | "differs" | "unknown";
+        /**
          * CannotJudge
          * @description Only the facts that belong to ``code`` are filled in.
          */
@@ -5198,14 +5224,17 @@ export interface components {
             status: components["schemas"]["StreamDetails"];
             /** Support */
             support: {
-                [key: string]: components["schemas"]["CapabilitySupport"];
+                [key: string]: components["schemas"]["AbilityState"];
             };
+            /** Watching Paused Until */
+            watching_paused_until: string | null;
         };
         /**
          * ConnectionProblem
+         * @description Why the printer or its camera gives nothing usable.
          * @enum {string}
          */
-        ConnectionProblem: "no_answer" | "refused" | "damaged_pictures" | "same_picture" | "no_free_connection";
+        ConnectionProblem: "no_answer" | "refused" | "no_free_connection" | "unreadable_status" | "damaged_pictures" | "same_picture";
         /** ConnectionView */
         ConnectionView: {
             /** Diagnostics */
@@ -6717,6 +6746,27 @@ export interface components {
             label: string | null;
         };
         /**
+         * LastReadings
+         * @description What the printer said last, to stand apart with its time. Never what is so now.
+         */
+        LastReadings: {
+            /** Active Channel */
+            active_channel: number | null;
+            /** Bed C */
+            bed_c: number | null;
+            /** Finish At */
+            finish_at: string | null;
+            /** Nozzle C */
+            nozzle_c: number | null;
+            /** Progress Pct */
+            progress_pct: number | null;
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
+        };
+        /**
          * LastWeighing
          * @description The last amount that counts. For a spool that never had one, a weighing that waits.
          *
@@ -7070,22 +7120,6 @@ export interface components {
             /** Name */
             name: string;
         };
-        /** MatchCandidateView */
-        MatchCandidateView: {
-            /** Exact */
-            exact: boolean;
-            /**
-             * Plate Id
-             * Format: uuid
-             */
-            plate_id: string;
-            /** Plate Name */
-            plate_name: string | null;
-            /** Reasons */
-            reasons: string[];
-            /** Score */
-            score: number;
-        };
         /** MatchRequest */
         MatchRequest: {
             /**
@@ -7210,6 +7244,41 @@ export interface components {
             path: string;
             /** Places */
             places: components["schemas"]["WatchedPlaceOut"][];
+        };
+        /**
+         * ModelCandidate
+         * @description A plate that this print may be of, always with the same four facts.
+         */
+        ModelCandidate: {
+            /** Already Printed */
+            already_printed: boolean;
+            colours: components["schemas"]["CandidateFact"];
+            file: components["schemas"]["CandidateFact"];
+            /**
+             * Model Id
+             * Format: uuid
+             */
+            model_id: string;
+            /** Model Name */
+            model_name: string;
+            name: components["schemas"]["CandidateFact"];
+            /** Plate Count */
+            plate_count: number;
+            /**
+             * Plate Id
+             * Format: uuid
+             */
+            plate_id: string;
+            /** Plate Name */
+            plate_name: string;
+            time: components["schemas"]["CandidateFact"];
+        };
+        /** ModelCandidates */
+        ModelCandidates: {
+            /** Items */
+            items: components["schemas"]["ModelCandidate"][];
+            /** Models With Same Colours */
+            models_with_same_colours: number;
         };
         /** ModelChoice */
         ModelChoice: {
@@ -7575,6 +7644,7 @@ export interface components {
         };
         /** MonitoringRequest */
         MonitoringRequest: {
+            length?: components["schemas"]["PauseLength"] | null;
             /** Paused */
             paused: boolean;
             /** Paused Until */
@@ -8305,6 +8375,12 @@ export interface components {
             state: components["schemas"]["SessionStatus"];
         };
         /**
+         * PauseLength
+         * @description How long Filamentry doesn't look. The printer itself goes on.
+         * @enum {string}
+         */
+        PauseLength: "hour" | "morning" | "until_on";
+        /**
          * PhotoChoice
          * @description A photo that was uploaded before (``POST /uploads/print-photos``), or the camera's.
          */
@@ -8576,13 +8652,19 @@ export interface components {
             /** Error Code */
             error_code: string | null;
             headline: components["schemas"]["AttemptView"] | null;
+            last_end: components["schemas"]["EndView"] | null;
+            last_known: components["schemas"]["LastReadings"] | null;
             /** Needs You */
             needs_you: number;
             needs_you_print: components["schemas"]["AttemptView"] | null;
+            /** Needs You Spools */
+            needs_you_spools: components["schemas"]["filamentry__printer__result_contracts__SpoolRef"][];
             printer: components["schemas"]["PrinterView"] | null;
             /** Progress Pct */
             progress_pct: number | null;
             state: components["schemas"]["PageState"];
+            /** Watching Paused Until */
+            watching_paused_until: string | null;
         };
         /**
          * PrinterSource
@@ -8768,9 +8850,17 @@ export interface components {
             /** Duration S */
             duration_s: number | null;
             end: components["schemas"]["EndView"];
+            /** Last Seen At */
+            last_seen_at: string | null;
+            /** Model Id */
+            model_id: string | null;
+            /** Model Name */
+            model_name: string | null;
             picture: components["schemas"]["PictureOfPrint"];
-            /** Spools At Start */
-            spools_at_start: components["schemas"]["filamentry__printer__result_contracts__SpoolRef"][];
+            /** Progress Pct */
+            progress_pct: number | null;
+            /** Slots At Start */
+            slots_at_start: components["schemas"]["SlotAtStart"][];
             start_is: components["schemas"]["StartKnown"] | null;
             /** Started After */
             started_after: string | null;
@@ -8801,6 +8891,8 @@ export interface components {
             attempt_id: string;
             /** Copies */
             copies: number | null;
+            /** Does Not Fit */
+            does_not_fit: boolean;
             /** Duration Is Minimum */
             duration_is_minimum: boolean;
             /** Duration S */
@@ -8812,6 +8904,12 @@ export interface components {
             is_by_hand: boolean;
             /** Is Demo */
             is_demo: boolean;
+            /** Is Imported */
+            is_imported: boolean;
+            /** Is Possibly The Same */
+            is_possibly_the_same: boolean;
+            /** Model Id */
+            model_id: string | null;
             /** Model Name */
             model_name: string | null;
             /** Name */
@@ -8820,9 +8918,14 @@ export interface components {
             needs_you: boolean;
             /** Part Names */
             part_names: string[];
+            /** Plate Id */
+            plate_id: string | null;
+            reported: components["schemas"]["AttemptState"];
             result: components["schemas"]["OwnerResult"] | null;
             /** Spools */
             spools: components["schemas"]["filamentry__printer__result_contracts__SpoolRef"][];
+            /** Started At */
+            started_at: string | null;
             /** Used G */
             used_g: string | null;
             /** Used Is Minimum */
@@ -8869,6 +8972,8 @@ export interface components {
             results: {
                 [key: string]: number;
             };
+            /** To Confirm */
+            to_confirm: number;
             /** Without Model */
             without_model: number;
         };
@@ -10201,6 +10306,20 @@ export interface components {
             spool_id: string | null;
         };
         /**
+         * SlotAtStart
+         * @description A slot when the print started, as the owner had set it.
+         */
+        SlotAtStart: {
+            /** Channel */
+            channel: number;
+            content: components["schemas"]["SlotContent"];
+            /** Net G */
+            net_g?: string | null;
+            /** Set At */
+            set_at?: string | null;
+            spool?: components["schemas"]["filamentry__printer__result_contracts__SpoolRef"] | null;
+        };
+        /**
          * SlotChanged
          * @description ``event_id`` null: nothing changed. ``confirmed_prints``: ask what to do with their grams.
          *
@@ -10711,6 +10830,7 @@ export interface components {
         };
         /**
          * StartKnown
+         * @description How the start of an observed print is known.
          * @enum {string}
          */
         StartKnown: "seen" | "range" | "first_report" | "already_printing";
@@ -10759,6 +10879,8 @@ export interface components {
             tries_since: number;
             /** Unreadable */
             unreadable: number;
+            /** Unwatched Every S */
+            unwatched_every_s?: number | null;
             /** Usual Every S */
             usual_every_s: number;
         };
@@ -10767,7 +10889,10 @@ export interface components {
          * @enum {string}
          */
         StretchKind: "status_gap" | "camera_gap" | "paused" | "not_watched" | "reading_change" | "error_code";
-        /** StretchView */
+        /**
+         * StretchView
+         * @description A ``StretchOfPrint``.
+         */
         StretchView: {
             /**
              * Began At
@@ -17856,9 +17981,11 @@ export interface operations {
             };
         };
     };
-    printer_list_match_candidates: {
+    printer_list_model_candidates: {
         parameters: {
-            query?: never;
+            query?: {
+                model_id?: string | null;
+            };
             header?: never;
             path: {
                 attempt_id: string;
@@ -17873,7 +18000,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MatchCandidateView"][];
+                    "application/json": components["schemas"]["ModelCandidates"];
                 };
             };
             /** @description Any failure */

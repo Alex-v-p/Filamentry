@@ -48,7 +48,6 @@ def print_started(
     *,
     seen_at: datetime,
     not_yet_at: datetime | None,
-    is_linked: bool,
 ) -> Words:
     """``not_yet_at``: the last look before it began. None: it began before ``seen_at``."""
     seen = clock(seen_at, seen_at)
@@ -62,12 +61,7 @@ def print_started(
 
     return Words(
         sentence=t"Started printing {_name(subject, 'a print')}",
-        detail=joined(
-            [
-                f"Started {began}, outside Filamentry.",
-                None if is_linked else "Not linked to a model yet.",
-            ]
-        ),
+        detail=f"Started {began}, outside Filamentry. Not linked to a model yet.",
         in_print=f"{who(actor)} started printing it",
         in_model=t"{who(actor)} started printing {_name(subject, 'a print')}",
     )

@@ -35,7 +35,7 @@ from filamentry.printer.cc2_protocol import (
     encode,
     serial_in,
 )
-from filamentry.printer.contracts import ProviderDataError
+from filamentry.printer.contracts import ConnectionProblem, ProviderDataError
 
 # ASSUMPTION(cc2-login): the user name is always "elegoo", the password is the access code.
 _USER_NAME = "elegoo"
@@ -64,10 +64,16 @@ class LinkTimeout(httpx.TimeoutException):
 class Refused(Exception):
     """The printer, or the installation, says no. ``reason`` is shown: no address or code in it."""
 
-    def __init__(self, state: SignalState, reason: str) -> None:
+    def __init__(
+        self,
+        state: SignalState,
+        reason: str,
+        problem: ConnectionProblem = ConnectionProblem.REFUSED,
+    ) -> None:
         super().__init__(reason)
         self.state = state
         self.reason = reason
+        self.problem = problem
 
 
 @dataclass(frozen=True)
@@ -267,6 +273,7 @@ class Cc2Link:
             raise Refused(
                 SignalState.UNAVAILABLE,
                 "All connection places of the printer are in use. The app tries again later.",
+                ConnectionProblem.NO_FREE_CONNECTION,
             )
 
         raise Refused(SignalState.UNAVAILABLE, "The printer refused the registration.")

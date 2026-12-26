@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.core.signals import SignalState
-from filamentry.printer import alerting, facts, filament_use, matching, tracking_history
+from filamentry.printer import alerting, facts, filament_use, tracking_history, used_slots
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contracts import (
     AttemptOrigin,
@@ -19,12 +19,20 @@ from filamentry.printer.contracts import (
     ObservedJob,
     PrinterObservation,
     PrinterStatus,
+    StartKnown,
 )
 from filamentry.printer.history_text import SeenEnd
 from filamentry.printer.models import Attempt, Job, Printer
+from filamentry.printer.print_identity import (
+    ACTIVE,
+    elapsed_s,
+    is_after_gap,
+    is_nameless,
+    is_possibly_the_same,
+    is_same_print,
+    start_of,
+)
 from filamentry.spools import service as spools
-
-_ACTIVE = (PrinterStatus.PREPARING, PrinterStatus.PRINTING, PrinterStatus.PAUSED)
 
 _OUTCOMES = {
     PrinterStatus.FINISHED: AttemptState.SUCCEEDED,
@@ -34,8 +42,7 @@ _OUTCOMES = {
 
 _NAMELESS = ObservedJob(external_id=None, label=None)
 
-# How far the start derived from elapsed time may move between two readings of one job.
-_START_TOLERANCE = timedelta(minutes=15)
+_EXACT_STARTS = (StartKnown.SEEN, StartKnown.FIRST_REPORT)
 
 
 def open_attempt(session: Session, printer_id: object) -> Attempt | None:
@@ -53,69 +60,6 @@ def _latest_job(session: Session, printer_id: object) -> Job | None:
     return session.scalars(
         select(Job).where(Job.printer_id == printer_id).order_by(Job.last_seen_at.desc()).limit(1)
     ).first()
-
-
-def _derived_start(job: ObservedJob, observation: PrinterObservation) -> datetime | None:
-    remaining_s = observation.remaining_s.value
-    nominal_s = job.nominal_duration_s
-
-    if remaining_s is None or nominal_s is None or remaining_s > nominal_s:
-        return None
-
-    return observation.observed_at - timedelta(seconds=nominal_s - remaining_s)
-
-
-def _is_same_number(job: Job, observation: PrinterObservation) -> bool | None:
-    """None when the provider does not count its prints."""
-    if job.print_number is None or observation.print_number is None:
-        return None
-
-    return job.print_number == observation.print_number
-
-
-def _is_nameless(job: Job) -> bool:
-    return job.external_id is None and job.label is None
-
-
-def _is_same_job(job: Job, seen: ObservedJob | None, observation: PrinterObservation) -> bool:
-    """The printer's ID when it has one; otherwise name, progress and start must all agree."""
-    is_same_number = _is_same_number(job, observation)
-
-    # A printer that stops naming the job is still printing the same one, unless the provider saw
-    # another print begin.
-    if seen is None:
-        return is_same_number is not False
-
-    progress = observation.progress_pct.value
-    previous = job.last_progress_pct
-
-    # Progress that falls back to the start is a new print, also with a reused ID.
-    is_printing = observation.status.value in _ACTIVE
-    fell_back = progress is not None and previous is not None and progress <= 1 and previous >= 10
-
-    if is_printing and fell_back:
-        return False
-
-    if job.external_id is not None and seen.external_id is not None:
-        return job.external_id == seen.external_id
-
-    # The provider saw one print end and another begin, whatever they are called.
-    if is_same_number is False:
-        return False
-
-    # Its name came later than the app waited for it.
-    if is_same_number and _is_nameless(job):
-        return True
-
-    if job.label != seen.label:
-        return False
-
-    start = _derived_start(seen, observation)
-
-    if not is_printing or start is None or job.derived_start_at is None:
-        return True
-
-    return abs(start - job.derived_start_at) <= _START_TOLERANCE
 
 
 def _next_occurrence(session: Session, printer_id: object, external_id: str | None) -> int:
@@ -137,7 +81,7 @@ def _fill_in_name(session: Session, job: Job, seen: ObservedJob | None) -> None:
     if seen is None or (seen.external_id is None and seen.label is None):
         return
 
-    if not _is_nameless(job):
+    if not is_nameless(job):
         return
 
     job.occurrence = _next_occurrence(session, job.printer_id, seen.external_id)
@@ -169,8 +113,11 @@ def _update_job(
     if observation.print_number is not None:
         job.print_number = observation.print_number
 
-    if seen is not None:
-        job.derived_start_at = _derived_start(seen, observation) or job.derived_start_at
+    elapsed = None if seen is None else elapsed_s(seen, observation)
+
+    # A look without a time left says nothing about it, like one without a percentage.
+    if elapsed is not None:
+        job.last_elapsed_s = elapsed
 
     # Every slot it ever printed from: the printer can go on from another one by itself.
     if seen is not None and seen.channels:
@@ -184,7 +131,7 @@ def _close(session: Session, attempt: Attempt, end: SeenEnd, *, end_seen: bool) 
     attempt.ended_by = end.at
 
     # A duration is stored only when both ends were seen; otherwise it stays unknown.
-    if end_seen and attempt.started_at is not None and not attempt.joined_late:
+    if end_seen and attempt.started_at is not None and attempt.start_is in _EXACT_STARTS:
         attempt.elapsed_s = int((end.at - attempt.started_at).total_seconds())
 
     session.flush()
@@ -222,8 +169,8 @@ def _start(
     seen: ObservedJob,
     observation: PrinterObservation,
     previous_job: Job | None,
-    not_yet_at: datetime | None,
 ) -> Attempt:
+    start = start_of(session, printer, observation, previous_job)
     job = Job(
         printer_id=printer.id,
         external_id=seen.external_id,
@@ -239,16 +186,6 @@ def _start(
     session.add(job)
     session.flush()
 
-    progress = observation.progress_pct.value
-    is_part_way = progress is not None and progress > 1
-
-    # Without an ID the name is all there is. With one, the same ID showing up part way is more
-    # likely one print that a wrong "idle" cut in two than a second print.
-    repeats_previous = previous_job is not None and (
-        previous_job.label == seen.label
-        if seen.external_id is None
-        else is_part_way and previous_job.external_id == seen.external_id
-    )
     attempt = Attempt(
         printer_id=printer.id,
         observed_job_id=job.id,
@@ -256,48 +193,25 @@ def _start(
         state=AttemptState.RUNNING,
         label=seen.label,
         simulated=printer.simulated,
-        started_at=observation.observed_at,
-        joined_late=is_part_way or observation.start_unseen,
-        possible_duplicate=repeats_previous,
+        started_at=start.at,
+        start_is=start.start_is,
+        started_after=start.after,
+        joined_late=start.start_is is StartKnown.ALREADY_PRINTING,
+        possible_duplicate=is_possibly_the_same(previous_job, seen, observation),
     )
     session.add(attempt)
     filament_use.report(session, attempt)
-    exact = matching.exact_match(session, attempt)
-    tracking_history.record_start(session, attempt, exact, observation, not_yet_at)
-
-    if exact is not None:
-        matching.match_automatically(session, attempt, exact, observation.observed_at)
+    tracking_history.record_start(session, attempt, start)
 
     return attempt
 
 
-def _is_shown_again(job: Job, seen: ObservedJob | None, observation: PrinterObservation) -> bool:
-    """Whether the printer still shows this job, which no attempt follows any more.
+def _note_idle(session: Session, printer: Printer, status: PrinterStatus) -> None:
+    """Remembered with the last print: the same name after it is a new print, without a question."""
+    latest = _latest_job(session, printer.id) if status == PrinterStatus.IDLE else None
 
-    That holds until the printer was seen without it. After that, the same name is a new print,
-    unless the printer's own ID says otherwise.
-    """
-    # Without a name the provider's count tells the same: it goes up after such a moment.
-    if seen is None and _is_same_number(job, observation):
-        return True
-
-    seen = seen or _NAMELESS
-
-    if seen.external_id is None and job.last_state not in _ACTIVE:
-        return False
-
-    return _is_same_job(job, seen, observation)
-
-
-def _closed_by_owner(session: Session, job: Job) -> bool:
-    """The owner already said how this job ended; the printer still showing it adds nothing."""
-    return bool(
-        session.scalar(
-            select(func.count(Attempt.id)).where(
-                Attempt.observed_job_id == job.id, Attempt.closed_by_owner
-            )
-        )
-    )
+    if latest is not None:
+        latest.last_state = str(status)
 
 
 def end_unwatched(session: Session, printer: Printer, at: datetime) -> None:
@@ -347,12 +261,25 @@ def track(
         session, printer, observation, had_contact=had_contact, last_look_at=last_look_at
     )
 
+    _note_slots_in_use(session, attempt, observation)
+
     # Slots are locked before spools, and telling about a print can have locked spools by now. The
     # next look tells the same about the slots.
     if attempt is before and not has_reported:
         filament_use.end_missing_slots(session, printer, observation)
 
     return attempt
+
+
+def _note_slots_in_use(
+    session: Session, attempt: Attempt | None, observation: PrinterObservation
+) -> None:
+    """Only while it really prints: before that, the slot of the last print can still be active."""
+    if attempt is None or observation.status.value != PrinterStatus.PRINTING:
+        return
+
+    in_use = [one.channel for one in observation.channels.value or () if one.active]
+    used_slots.note(session, attempt.id, in_use, observation.observed_at)
 
 
 def _follow(
@@ -365,8 +292,6 @@ def _follow(
 ) -> tuple[Attempt | None, bool]:
     """The attempt that is running afterwards, and whether ``spools`` was told about a print."""
     status = observation.status.value
-    # A print that is new now had not begun yet at the last look that saw anything.
-    not_yet_at = last_look_at if had_contact else None
 
     if observation.status.state is not SignalState.FRESH or status in (None, PrinterStatus.UNKNOWN):
         return None, False
@@ -375,9 +300,11 @@ def _follow(
     job = session.get_one(Job, attempt.observed_job_id) if attempt else None
     seen = observation.job
 
-    if status in _ACTIVE:
+    if status in ACTIVE:
         if attempt is not None and job is not None:
-            if _is_same_job(job, seen, observation):
+            after_gap = is_after_gap(printer, job, observation, had_contact=had_contact)
+
+            if is_same_print(job, seen, observation, after_gap=after_gap):
                 slots_before = job.channels
                 _update_job(session, job, seen, observation)
                 has_news = job.channels != slots_before or _was_lost(
@@ -402,28 +329,13 @@ def _follow(
                 end_seen=False,
             )
 
-        latest = _latest_job(session, printer.id)
-
-        if (
-            latest is not None
-            and _is_shown_again(latest, seen, observation)
-            and _closed_by_owner(session, latest)
-        ):
-            _update_job(session, latest, seen, observation)
-            has_closed_another = attempt is not None
-
-            return None, has_closed_another
-
-        started = _start(session, printer, seen or _NAMELESS, observation, latest, not_yet_at)
+        previous = _latest_job(session, printer.id)
+        started = _start(session, printer, seen or _NAMELESS, observation, previous)
 
         return started, True
 
     if attempt is None or job is None:
-        latest = _latest_job(session, printer.id)
-
-        # Remembered for a job without an ID that the owner closed: the next one is a new print.
-        if latest is not None:
-            latest.last_state = str(status)
+        _note_idle(session, printer, status)
 
         return None, False
 
@@ -434,15 +346,17 @@ def _follow(
         printer, running_until, observation.observed_at, had_contact=had_contact
     )
 
-    if outcome is not None and _is_same_job(job, seen, observation):
+    if outcome is not None and is_same_print(job, seen, observation, after_gap=not had_contact):
         _update_job(session, job, seen, observation)
         # Some printers start again at 0 when they stop: how far it came doesn't go back.
         reached = [pct for pct in (progress_pct, job.last_progress_pct) if pct is not None]
         progress_pct = max(reached, default=None)
+        job.last_progress_pct = progress_pct
     else:
         # Idle, or another job's result: how this one ended was never seen.
         outcome = AttemptState.ENDED_UNKNOWN
         end_seen = False
+        _note_idle(session, printer, status)
 
     _close(
         session,

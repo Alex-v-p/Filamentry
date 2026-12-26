@@ -192,9 +192,16 @@ def test_the_printer_address_shows_up_nowhere(
 
     for printer in client.get("/api/v1/printer/printers").json()["items"]:
         base = f"/api/v1/printer/printers/{printer['id']}"
-        seen += [client.get(base).text, client.get(f"{base}/observations").text]
+        seen += [
+            client.get(f"{base}{path}").text
+            for path in ("", "/observations", "/connection", "/diagnostic-file")
+        ]
 
-    seen.append(client.get("/api/v1/printer/attempts").text)
+    seen += [client.get(f"/api/v1/printer/{path}").text for path in ("attempts", "page", "prints")]
+
+    for attempt in client.get("/api/v1/printer/attempts").json()["items"]:
+        seen.append(client.get(f"/api/v1/printer/prints/{attempt['id']}").text)
+        seen.append(client.get(f"/api/v1/printer/attempts/{attempt['id']}/timeline").text)
 
     with session_factory() as session:
         seen += [f"{row.summary} {row.changes}" for row in session.scalars(select(ActivityRecord))]

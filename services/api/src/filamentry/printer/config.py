@@ -5,7 +5,7 @@ Read from ``FILAMENTRY_PRINTER_*`` environment variables; the defaults are the a
 
 from functools import lru_cache
 
-from pydantic import Field, SecretStr
+from pydantic import Field, PositiveFloat, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,8 +17,10 @@ class PrinterSettings(BaseSettings):
     # Observation loop
     poll_s: float = Field(default=2, gt=0)
     http_timeout_s: float = Field(default=5, gt=0)
-    # Failed connections back off from poll_s up to this, so a restart never crowds the printer.
-    max_retry_s: float = Field(default=60, gt=0)
+    # After a failure. A printer without a free connection is left alone much longer each time, so
+    # that the slicer gets its turn.
+    retry_s: float = Field(default=30, gt=0)
+    full_retry_s: tuple[PositiveFloat, ...] = Field(default=(120, 300, 600, 900), min_length=1)
 
     # Replay: wall seconds per recorded step.
     replay_step_s: float = Field(default=15, ge=0)
@@ -31,6 +33,13 @@ class PrinterSettings(BaseSettings):
     # A full status this often; in between the printer sends only what changed.
     cc2_refresh_s: float = Field(default=10, gt=0)
     cc2_camera_interval_s: float = Field(default=5, gt=0)
+
+    # Camera pictures. Somebody looks when a page asked for one this recently; then every round has
+    # one. Else only while a print runs and shortly after it. A little under the 30 s of the
+    # detector's looks, so that each of those finds a new one.
+    viewer_s: int = Field(default=10, gt=0)
+    unwatched_picture_s: int = Field(default=28, gt=0)
+    picture_after_end_s: int = Field(default=600, ge=0)
 
     # Signal age, on the clock of the printer's provider.
     telemetry_stale_s: int = Field(default=30, gt=0)
@@ -48,7 +57,9 @@ class PrinterSettings(BaseSettings):
     temperature_drop_c: float = Field(default=25, gt=0)
     finish_shift_s: int = Field(default=600, gt=0)
 
-    # Bounds on what is kept.
+    # Bounds on what is kept. Statuses: everything of the last day, because the diagnostic file
+    # covers that, and of a printer that says little at least this many.
+    history_s: int = Field(default=24 * 3600, gt=0)
     history_limit: int = Field(default=5000, gt=0)
     evidence_frames: int = Field(default=8, ge=1)
     max_frame_bytes: int = Field(default=5 * 1024 * 1024, gt=0)

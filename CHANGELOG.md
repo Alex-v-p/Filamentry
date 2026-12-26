@@ -39,6 +39,8 @@ First version in progress. The library has its pages; the other parts below work
 - **A slot that was unknown:** when you name its spool later, Filamentry asks what was used after a weighing, and other spools stay held until you say whether they were used.
 - **Filament previews** come from the server: what is left while adding a spool, after an empty weight, threw away, added or a changed slot. A used up spool can be deleted for good.
 - **A spool that moves** to another slot, or is used up, leaves its old slot empty instead of unknown.
+- **Printer facts, on the server:** one answer for the printer page, a timeline with its gaps, a searchable list of prints, possible models with the facts that match, connection details, a diagnostic file without private details, and one kept camera picture per print.
+- **Result of a print:** the form exists, but no page uses it yet.
 - **Refused undo of hours:** the server says what is in the way.
 - **Keyboard:** after a filter is removed or "Clear all", the focus stays near it, and "Show 24 more" no longer moves the page.
 - **Operations:** API, worker, database, web app and printer replay in Docker Compose.
