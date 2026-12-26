@@ -2,8 +2,8 @@
  * The line under each section on the phone's list (docs/design/D9.md, "Short lines on the phone").
  * The worst thing first, else the present value.
  */
-import type { components } from '../../core/api/generated/api';
-import type { ThemeChoice } from '../../core/preferences/theme';
+import type { components } from '../api/generated/api';
+import type { ThemeChoice } from '../preferences/theme';
 
 type Settings = components['schemas']['SettingsView'];
 
