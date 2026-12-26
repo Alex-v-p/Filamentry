@@ -32,6 +32,7 @@ from filamentry.library.contracts import (
     FileRole,
     FitResult,
     FitSave,
+    ImportedPrint,
     LibraryQuery,
     NewPart,
     NewRevision,
@@ -471,6 +472,43 @@ def test_an_unknown_side_is_never_a_number(session: Session) -> None:
         compare(session, sleeve.revisions["a"], sleeve.revisions["b"])
 
 
+@pytest.mark.parametrize(
+    ("copies", "code"),
+    [((None, None), "cant_compare"), ((1, None), "cant_compare"), ((1, 1), "more")],
+)
+def test_grams_are_only_compared_for_as_many_copies(
+    session: Session, copies: tuple[int | None, int | None], code: str
+) -> None:
+    sleeve = Sleeve(session, "a", "b")
+
+    for label, count, grams in zip("ab", copies, ("10", "40"), strict=True):
+        old_print = ImportedPrint(
+            sleeve.revisions[label], GOOD, PRINTED_AT, copies=count, grams=Decimal(grams)
+        )
+        library.record_imported_print(session, old_print)
+
+    found = compare(session, sleeve.revisions["a"], sleeve.revisions["b"])
+
+    assert codes(found, ComparedRow.USED) == [DifferenceCode(code)]
+
+
+def test_two_revisions_are_compared_over_http(client: TestClient, session: Session) -> None:
+    sleeve = Sleeve(session, "a", "b")
+    sleeve.attach("a", "a.stl", (25, 27, 18))
+    sleeve.attach("b", "b.stl", (25, 27, 12))
+    session.commit()
+    first, second = str(sleeve.revisions["a"]), str(sleeve.revisions["b"])
+    address = "/api/v1/catalogue/compare"
+
+    found = client.get(address, params={"a": first, "b": second}).json()
+    unknown = client.get(address, params={"a": first, "b": str(uuid4())})
+
+    assert (found["first"]["revision_id"], found["second"]["revision_id"]) == (first, second)
+    [height] = [row["differences"] for row in found["rows"] if row["row"] == "height"]
+    assert [(one["code"], Decimal(one["amount"])) for one in height] == [("shorter", Decimal(6))]
+    assert unknown.status_code == 404
+
+
 # --- Deleting a revision ------------------------------------------------------------------------
 
 
@@ -505,3 +543,41 @@ def test_a_revision_is_deleted_over_http(client: TestClient, session: Session) -
     assert (last.status_code, last.json()["code"]) == (409, "last_revision")
     page = client.get(f"/api/v1/catalogue/models/{sleeve.id}/page").json()
     assert [one["label"] for one in page["revisions"]] == ["a"]
+
+
+@pytest.mark.parametrize("case", ["has prints", "is the last one", "is printing now"])
+def test_the_form_of_a_revision_never_deletes_it(
+    client: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """Deleting has a route of its own, with the rules."""
+    labels = ("b",) if case == "is the last one" else ("a", "b")
+    sleeve = Sleeve(session, *labels)
+
+    if case == "has prints":
+        sleeve.printed("b")
+
+    if case == "is printing now":
+        found = [an_open_print(sleeve.revisions["b"], PrintEnd.RUNNING)]
+        monkeypatch.setattr(printer, "unsettled_prints", lambda _: found)
+
+    form = {"version": sleeve.version("b"), "label": "b", "notes": None, "archived": True}
+    session.commit()
+
+    refused = client.patch(f"/api/v1/library/revisions/{sleeve.revisions['b']}", json=form)
+
+    assert (refused.status_code, refused.json()["code"]) == (409, "use_delete")
+    page = client.get(f"/api/v1/catalogue/models/{sleeve.id}/page").json()
+    assert [one["label"] for one in page["revisions"]] == [*reversed(labels)]
+
+
+def test_the_form_of_a_revision_brings_it_back(client: TestClient, session: Session) -> None:
+    sleeve = Sleeve(session, "a", "b")
+    delete_revision(session, OWNER, sleeve.revisions["b"])
+    form = {"version": sleeve.version("b"), "label": "b", "notes": None, "archived": False}
+    session.commit()
+
+    done = client.patch(f"/api/v1/library/revisions/{sleeve.revisions['b']}", json=form)
+
+    assert done.status_code == 200
+    page = client.get(f"/api/v1/catalogue/models/{sleeve.id}/page").json()
+    assert [one["label"] for one in page["revisions"]] == ["a", "b"]

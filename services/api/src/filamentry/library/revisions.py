@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
@@ -107,9 +108,20 @@ def _check_label_is_free(session: Session, part_id: UUID, label: str, own_id: UU
         )
 
 
-@in_use.announced(in_use.of_new_revision)
+@dataclass(frozen=True)
+class AddedRevision:
+    revision_id: UUID
+    event_id: UUID  # what Undo takes
+
+
 def add_revision(session: Session, actor: Actor, new: NewRevision) -> UUID:
     """Adds a revision. ``new.use_now`` says whether it comes into use."""
+    return add_revision_with_entry(session, actor, new).revision_id
+
+
+@in_use.announced(in_use.of_new_revision)
+def add_revision_with_entry(session: Session, actor: Actor, new: NewRevision) -> AddedRevision:
+    """``add_revision`` for a page that offers Undo."""
     return _add_revision(session, actor, new)
 
 
@@ -119,12 +131,12 @@ def add_older_revision(session: Session, actor: Actor, new: NewRevision) -> UUID
 
     The app stores that, not the owner: the next version that is read can still come into use.
     """
-    return _add_revision(session, actor, new, is_older=True)
+    return _add_revision(session, actor, new, is_older=True).revision_id
 
 
 def _add_revision(
     session: Session, actor: Actor, new: NewRevision, *, is_older: bool = False
-) -> UUID:
+) -> AddedRevision:
     model, part = lock_part(session, new.part_id)
     label = clean_label(new.label, "A revision label")
     notes = text_or_none(new.notes)
@@ -163,7 +175,7 @@ def _add_revision(
 
     item = revision_item(model, part, revision)
     words = history_text.revision_added(_owner(model, part), label, notes, new.fit)
-    log(
+    event_id = log(
         session,
         actor,
         "revision.added",
@@ -181,7 +193,7 @@ def _add_revision(
     )
     reindex(session, model.id)
 
-    return revision.id
+    return AddedRevision(revision.id, event_id)
 
 
 def _decide_use(
@@ -230,6 +242,31 @@ def _owner(model: Model, part: Part) -> Wording:
     return history_text.piece(model_item(model), named_part(model, part))
 
 
+def save_revision(
+    session: Session,
+    actor: Actor,
+    revision_id: UUID,
+    *,
+    version: int,
+    label: str,
+    notes: str | None,
+    archived: bool,
+) -> None:
+    """The owner edits a revision, or brings a deleted one back.
+
+    It never deletes one: that has rules of its own (``delete_revision``), and only ``catalogue``
+    knows whether it is printing now.
+    """
+    _, _, revision = lock_revision(session, revision_id)
+
+    if archived and revision.archived_at is None:
+        raise ConflictError('Use "Delete" to delete a revision.', code="use_delete")
+
+    update_revision(
+        session, actor, revision_id, version=version, label=label, notes=notes, archived=archived
+    )
+
+
 @in_use.announced(in_use.of_revision)
 def update_revision(
     session: Session,
@@ -241,7 +278,11 @@ def update_revision(
     notes: str | None,
     archived: bool,
 ) -> None:
-    """Replaces the editable values. A deleted revision is only archived, and can come back."""
+    """Replaces the editable values. A deleted revision is only archived, and can come back.
+
+    With ``archived`` it checks no rule: the owner's requests go through ``save_revision`` and
+    ``delete_revision``.
+    """
     model, part, revision = lock_revision(session, revision_id)
     revision.check_version(version)
     before = rows_of(session, [model.id])

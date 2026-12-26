@@ -9,9 +9,7 @@ from filamentry.library.contracts import FitReason, FitResult
 from filamentry.library.models import Part
 from filamentry.library.page import (
     PageFiles,
-    ShapeFiles,
     material_of,
-    no_shape_files,
     size_out,
     status_of,
 )
@@ -21,21 +19,12 @@ from filamentry.library.standings import PartStanding, load_standings
 from filamentry.library.views import last_good_prints
 
 
-def compared_sides(
-    session: Session,
-    first_id: UUID,
-    second_id: UUID,
-    *,
-    shape_files: ShapeFiles = no_shape_files,
-) -> ComparedSides:
+def compared_sides(session: Session, first_id: UUID, second_id: UUID) -> ComparedSides:
     """The facts of each side. What differs is worked out by who adds the figures to it."""
-    return ComparedSides(
-        first=_side(session, first_id, shape_files),
-        second=_side(session, second_id, shape_files),
-    )
+    return ComparedSides(first=_side(session, first_id), second=_side(session, second_id))
 
 
-def _side(session: Session, revision_id: UUID, shape_files: ShapeFiles) -> ComparedRevision:
+def _side(session: Session, revision_id: UUID) -> ComparedRevision:
     revision = get_revision(session, revision_id)
     model, part = revision_owner(session, revision)
     parts = load_standings(session, [model.id]).get(model.id, [])
@@ -48,7 +37,7 @@ def _side(session: Session, revision_id: UUID, shape_files: ShapeFiles) -> Compa
     if item is None or revision.archived_at is not None:
         raise NotFoundError("This revision does not exist.")
 
-    files = PageFiles(session, model.id, parts, shape_files)
+    files = PageFiles(session, model.id, parts)
     view_file = files.view_file(item)
     is_poor = item.fit is FitResult.POOR_FIT and item.fit_records
 

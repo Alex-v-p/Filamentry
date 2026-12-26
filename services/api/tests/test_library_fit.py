@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER
-from filamentry.core.errors import ChangedElsewhereError, InvalidInputError
+from filamentry.core.errors import ChangedElsewhereError, ConflictError, InvalidInputError
 from filamentry.library import service as library
 from filamentry.library.contracts import (
     FitLinkEnd,
@@ -18,6 +18,7 @@ from filamentry.library.contracts import (
     FitResult,
     FitSave,
     MeasuredSize,
+    NewPart,
 )
 from filamentry.library.revisions import local_today
 from tests.test_activity_sentences_support import written_out
@@ -41,7 +42,7 @@ def poor(sleeve: Sleeve) -> FitSave:
         other_reason="The clip broke",
         note="Lip did not sit flat",
         noted_on=local_today() - timedelta(days=3),
-        attempt_id=uuid4(),
+        attempt_id=sleeve.printed("a"),
         measured=MeasuredSize(z=Decimal("17.9")),
     )
 
@@ -130,6 +131,51 @@ def test_the_entry_says_what_changed(session: Session, sleeve: Sleeve) -> None:
         'Not checked to Poor fit. Note none to "Lip did not sit flat". '
         "Measured size unknown to unknown × unknown × 17.9 mm."
     )
+
+
+def test_only_a_print_of_this_revision_was_tried(session: Session, sleeve: Sleeve) -> None:
+    sleeve.add("b")
+    of_other_revision = sleeve.printed("b")
+
+    for attempt_id in (of_other_revision, uuid4()):
+        with pytest.raises(InvalidInputError):
+            save(sleeve, FitSave(POOR, sleeve.version("a"), attempt_id=attempt_id))
+
+    # A print that was stored earlier stays, also when the library has no record of it.
+    stored = uuid4()
+    library.record_fit(
+        session, OWNER, FitNote(sleeve.revisions["a"], POOR, None, local_today(), stored)
+    )
+    save(sleeve, FitSave(FITS, sleeve.version("a"), attempt_id=stored))
+
+    fit = sleeve.card("a").fit
+    assert fit is not None
+    assert (fit.verdict, fit.attempt_id) == (FITS, stored)
+
+
+def test_a_deleted_revision_gets_no_answer(session: Session, sleeve: Sleeve) -> None:
+    sleeve.add("b")
+    sleeve.add("c")
+    library.set_preferred(session, OWNER, sleeve.revisions["b"], True)
+    library.delete_revision(session, OWNER, sleeve.revisions["a"])
+
+    with pytest.raises(ConflictError) as refused:
+        save(sleeve, FitSave(FITS, sleeve.version("a"), use_now=True))
+
+    assert refused.value.code == "revision_archived"
+    assert (sleeve.in_use, sleeve.page.owner_chose) == ("b", True)
+
+
+def test_a_revision_of_a_removed_part_gets_no_answer(session: Session, sleeve: Sleeve) -> None:
+    """The part was removed on another device while the form was open."""
+    library.add_part(session, OWNER, NewPart(sleeve.id, "Lid", first_part_name="Body"))
+    version = sleeve.version("a")
+    library.update_part(session, OWNER, sleeve.part_id, archived=True)
+
+    with pytest.raises(ConflictError) as refused:
+        save(sleeve, FitSave(FITS, version, use_now=True))
+
+    assert refused.value.code == "part_archived"
 
 
 # --- When the print turns out to be about something else ----------------------------------------

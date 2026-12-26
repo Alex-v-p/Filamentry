@@ -114,11 +114,10 @@ def clear_choice(session: Session, part_id: UUID) -> Revision | None:
 
 
 def standings_of(session: Session, part_ids: Collection[UUID]) -> dict[UUID, PartStanding]:
-    """Archived parts are left out."""
+    """Also of removed parts: what is in use there has to be the same when they come back."""
     model_ids = session.scalars(select(Part.model_id).where(Part.id.in_(part_ids)).distinct()).all()
-    found = {
-        one.part.id: one for parts in load_standings(session, model_ids).values() for one in parts
-    }
+    by_model = load_standings(session, model_ids, with_removed_parts=True)
+    found = {one.part.id: one for parts in by_model.values() for one in parts}
 
     return {part_id: found[part_id] for part_id in part_ids if part_id in found}
 

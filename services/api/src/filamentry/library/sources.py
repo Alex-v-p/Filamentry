@@ -102,9 +102,9 @@ def _log_source(
     words: Words,
     changes: dict[str, Any],
     before: Rows,
-) -> None:
+) -> UUID:
     item = model_item(model)
-    log(
+    event_id = log(
         session,
         actor,
         "source.updated",
@@ -118,6 +118,8 @@ def _log_source(
         changed_values=[link_value(link_id)],
     )
     reindex(session, model.id)
+
+    return event_id
 
 
 def find_source(session: Session, model_id: UUID, url: str) -> UUID | None:
@@ -192,8 +194,11 @@ def update_source(
     label: str | None,
     *,
     version_text: str | None = None,
-) -> None:
-    """Replaces the address, its label and the version of the file on that page."""
+) -> UUID | None:
+    """Replaces the address, its label and the version of the file on that page.
+
+    Returns its entry in the history. None: nothing changed.
+    """
     locked = _lock_link(session, link_id)
 
     if locked is None:
@@ -206,7 +211,7 @@ def update_source(
     version_text = text_or_none(version_text)
 
     if (url, label, version_text) == (link.url, old_label, link.version_text):
-        return
+        return None
 
     clash = session.scalar(
         select(SourceLink.id).where(
@@ -241,7 +246,8 @@ def update_source(
     link.label = label
     link.version_text = version_text
     words = history_text.link_changed(model_item(model), urls=urls, details=details)
-    _log_source(session, actor, model, link.id, words, changes, before)
+
+    return _log_source(session, actor, model, link.id, words, changes, before)
 
 
 def mark_source(session: Session, actor: Actor, link_id: UUID, *, is_working: bool) -> UUID | None:
@@ -277,11 +283,12 @@ def mark_source(session: Session, actor: Actor, link_id: UUID, *, is_working: bo
     )
 
 
-def remove_source(session: Session, actor: Actor, link_id: UUID) -> None:
+def remove_source(session: Session, actor: Actor, link_id: UUID) -> UUID | None:
+    """Returns its entry in the history. None: it was gone already."""
     locked = _lock_link(session, link_id)
 
     if locked is None:
-        return
+        return None
 
     model, link = locked
     before = rows_of(session, [model.id])
@@ -293,4 +300,5 @@ def remove_source(session: Session, actor: Actor, link_id: UUID) -> None:
 
     session.delete(link)
     session.flush()
-    _log_source(session, actor, model, link_id, words, changes, before)
+
+    return _log_source(session, actor, model, link_id, words, changes, before)

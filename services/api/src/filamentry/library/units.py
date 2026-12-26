@@ -20,6 +20,7 @@ from filamentry.library.files import file_facts
 from filamentry.library.models import FileFacts, Model, ModelFile, Part, Revision
 from filamentry.library.records import (
     active_parts,
+    check_is_there,
     get_model,
     lock_revision,
     log,
@@ -27,6 +28,7 @@ from filamentry.library.records import (
     part_item,
     revision_item,
 )
+from filamentry.library.shape_files import shape_files
 from filamentry.library.sizes import (
     change_measured_size,
     is_close,
@@ -46,12 +48,13 @@ def set_unit(session: Session, actor: Actor, revision_id: UUID, save: UnitSave) 
     unit, never the measurement. One entry for all of it; None: nothing changed.
     """
     model, part, revision = lock_revision(session, revision_id)
+    check_is_there(part, revision)
     revision.check_version(save.version)
 
     if (save.choice is None) == (save.measured is None):
         raise InvalidInputError("Choose a unit, or enter what you measured.")
 
-    files = _files_of(session, model)
+    files = _Files(session, model)
     others = _others(session, model, revision, save.also_revision_ids)
     before = rows_of(session, [model.id], tables=("revision",))
     old_unit = _unit_now(revision)
@@ -201,9 +204,21 @@ class _Files:
         ).all()
         self.facts = file_facts(session, [one.stored_file_id for one in self.references])
         self.is_only_part = len(active_parts(session, model.id)) == 1
+        revision_ids = session.scalars(
+            select(Revision.id)
+            .join(Part, Part.id == Revision.part_id)
+            .where(Part.model_id == model.id, Revision.archived_at.is_(None))
+        ).all()
+        self._shape_files = shape_files(session, revision_ids)
 
     def file_of(self, revision: Revision) -> ModelFile | None:
-        return size_file(revision.id, self.references, self.facts, is_only_part=self.is_only_part)
+        return size_file(
+            revision.id,
+            self.references,
+            self.facts,
+            is_only_part=self.is_only_part,
+            shape_file_id=self._shape_files.get(revision.id),
+        )
 
     def facts_of(self, revision: Revision) -> FileFacts | None:
         file = self.file_of(revision)
@@ -214,10 +229,6 @@ class _Files:
         file = self.file_of(revision)
 
         return file.display_name if file else None
-
-
-def _files_of(session: Session, model: Model) -> _Files:
-    return _Files(session, model)
 
 
 def set_model_size(

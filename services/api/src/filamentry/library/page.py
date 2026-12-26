@@ -1,7 +1,7 @@
 """Everything the page of one model shows that the library knows, read with a fixed number of
 queries: it doesn't grow with the revisions, the files or the prints."""
 
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import replace
 from uuid import UUID
 
@@ -43,6 +43,7 @@ from filamentry.library.schemas_page import (
     RevisionStatus,
     SizeOut,
 )
+from filamentry.library.shape_files import shape_files
 from filamentry.library.sizes import size_file, size_of, size_without_revision
 from filamentry.library.standings import (
     PartStanding,
@@ -54,25 +55,12 @@ from filamentry.library.standings import (
 HAS_PRINTS = "has_prints"
 LAST_REVISION = "last_revision"
 
-# Per revision the file that holds its shape. Only ``imports`` knows that, so the caller asks it.
-type ShapeFiles = Callable[[Collection[UUID]], Mapping[UUID, UUID]]
 
-
-def no_shape_files(_revision_ids: Collection[UUID]) -> Mapping[UUID, UUID]:
-    return {}
-
-
-def model_page(
-    session: Session,
-    model_id: UUID,
-    rev: str | None = None,
-    *,
-    shape_files: ShapeFiles = no_shape_files,
-) -> LibraryModelPage:
+def model_page(session: Session, model_id: UUID, rev: str | None = None) -> LibraryModelPage:
     """``rev`` is what the address names: the ID of a revision, or its name in a simple model."""
     model = get_model(session, model_id)
     parts = load_standings(session, [model.id]).get(model.id, [])
-    files = PageFiles(session, model.id, parts, shape_files)
+    files = PageFiles(session, model.id, parts)
     only_part = parts[0] if len(parts) == 1 else None
     in_use = only_part.best if only_part else None
     named = _named(parts, rev, is_simple=only_part is not None)
@@ -137,13 +125,7 @@ def _next_label(part: PartStanding) -> str:
 class PageFiles:
     """The files of one model with what was read from them, and the size of each revision."""
 
-    def __init__(
-        self,
-        session: Session,
-        model_id: UUID,
-        parts: Sequence[PartStanding],
-        shape_files: ShapeFiles,
-    ) -> None:
+    def __init__(self, session: Session, model_id: UUID, parts: Sequence[PartStanding]) -> None:
         self.references: Sequence[ModelFile] = session.scalars(
             select(ModelFile)
             .where(ModelFile.model_id == model_id)
@@ -152,7 +134,7 @@ class PageFiles:
         self.facts = file_facts(session, [one.stored_file_id for one in self.references])
         self._is_simple = len(parts) == 1
         self._shape_files = shape_files(
-            [item.revision.id for part in parts for item in part.live_revisions]
+            session, [item.revision.id for part in parts for item in part.live_revisions]
         )
 
     def view_file(self, item: RevisionStanding) -> ModelFile | None:

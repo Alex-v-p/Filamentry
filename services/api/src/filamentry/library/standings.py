@@ -177,13 +177,16 @@ def load_unknown_contents(
     return by_model
 
 
-def load_standings(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, list[PartStanding]]:
-    """The parts in use of each model, with their revisions, verdicts and prints."""
-    parts = session.scalars(
-        select(Part)
-        .where(Part.model_id.in_(model_ids), Part.archived_at.is_(None))
-        .order_by(Part.position, Part.id)
-    ).all()
+def load_standings(
+    session: Session, model_ids: Sequence[UUID], *, with_removed_parts: bool = False
+) -> dict[UUID, list[PartStanding]]:
+    """The parts of each model, with their revisions, verdicts and prints."""
+    wanted_parts = select(Part).where(Part.model_id.in_(model_ids))
+
+    if not with_removed_parts:
+        wanted_parts = wanted_parts.where(Part.archived_at.is_(None))
+
+    parts = session.scalars(wanted_parts.order_by(Part.position, Part.id)).all()
     by_part = {part.id: PartStanding(part) for part in parts}
     revisions = session.scalars(
         select(Revision)

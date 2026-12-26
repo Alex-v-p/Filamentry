@@ -17,6 +17,7 @@ from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.library import service as library
 from filamentry.library.contracts import FileRole, SuggestionOrigin, TagSuggestion
 from filamentry.library.models import FileHold, ModelFile, RemovedFile
+from filamentry.library.pictures import _drawn_anew
 from tests.test_library_page_support import Sleeve, entry_count
 
 pytestmark = pytest.mark.postgres
@@ -369,6 +370,32 @@ def test_a_photo_is_drawn_anew(
     assert Image.open(BytesIO(large.content)).size == (1200, 2400)
     assert Image.open(BytesIO(small.content)).size == (240, 480)
     assert client.get(f"{BASE}/files/{file_id}/picture", headers=seen).status_code == 304
+
+
+@pytest.mark.parametrize("mode", ["RGBA", "LA", "P", "L", "1", "CMYK"])
+def test_every_kind_of_picture_can_be_drawn(mode: str) -> None:
+    half_transparent = (255, 165, 0, 128)
+    image = Image.new("RGBA", (3000, 1500), half_transparent).convert(mode)
+
+    drawn = Image.open(BytesIO(_drawn_anew(image, 480)))
+
+    assert drawn.size == (480, 240)
+    assert (drawn.mode == "RGBA") == (mode in {"RGBA", "LA"})
+
+
+def test_a_picture_that_claims_to_be_huge_is_never_read(
+    client: TestClient, session_factory: sessionmaker[Session], saved: Sleeve
+) -> None:
+    huge = BytesIO()
+    Image.new("1", (8000, 6400)).save(huge, "PNG")
+
+    with unit_of_work(session_factory) as session:
+        saved.session = session
+        file_id = saved.attach(None, "huge.png", content=huge.getvalue(), role=FileRole.IMAGE)
+
+    refused = client.get(f"{BASE}/files/{file_id}/picture")
+
+    assert (refused.status_code, refused.json()["code"]) == (404, "no_picture")
 
 
 @pytest.mark.parametrize(

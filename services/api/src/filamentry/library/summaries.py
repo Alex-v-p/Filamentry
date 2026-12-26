@@ -48,6 +48,7 @@ from filamentry.library.schemas_browse import (
     PartStandingOut,
     PreviewState,
 )
+from filamentry.library.shape_files import shape_files_in_use
 from filamentry.library.sizes import model_size
 from filamentry.library.standings import (
     PartStanding,
@@ -91,6 +92,7 @@ class _Surroundings:
         self.files = _files(session, model_ids)
         stored_ids = [one.stored_file_id for files in self.files.values() for one in files]
         self.facts = file_facts(session, stored_ids)
+        self.shape_files = shape_files_in_use(session, self.parts, self.files, self.facts)
         self.linked = set(
             session.scalars(select(SourceLink.model_id).where(SourceLink.model_id.in_(model_ids)))
         )
@@ -244,7 +246,11 @@ def _summary(model: Model, around: _Surroundings, reasons: Sequence[Reason]) -> 
             Filament(one.material, one.colour_name, one.colour_hex)
             for one in around.filaments[model.id]
         ],
-        size_mm=model_size(model, only_part, files, around.facts) if only_part else None,
+        size_mm=(
+            model_size(model, only_part, files, around.facts, around.shape_files)
+            if only_part
+            else None
+        ),
         preview_state=_preview_state(model.id, files, pictured, around),
         preview_file_id=pictured[0].stored_file_id if pictured else None,
         last_print=_newest_record(prints),

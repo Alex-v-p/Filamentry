@@ -52,7 +52,8 @@ class RevisionMove:
     renamed: Sequence[RenamedRevision]
     # The moved revision that was in use in the source, if any.
     preferred: Revision | None
-    # The revision that was in use in the target already. It stays the one there.
+    # The one that was in use in the target already and stays so, where that says something: it
+    # was chosen, or ``preferred`` was only kept by the app.
     target_preferred: Revision | None
 
     @property
@@ -108,7 +109,12 @@ class RevisionMove:
 
 
 def _move_revisions(
-    session: Session, revisions: Sequence[Revision], source: Part, target: Part
+    session: Session,
+    revisions: Sequence[Revision],
+    source: Part,
+    target: Part,
+    *,
+    in_use_in_target: UUID | None = None,
 ) -> RevisionMove:
     """Moves revisions with their files, verdicts and prints, which all hang on the revision."""
     in_target = session.scalars(select(Revision).where(Revision.part_id == target.id)).all()
@@ -117,6 +123,11 @@ def _move_revisions(
     target_preferred = next((one for one in in_target if one.preferred_at is not None), None)
     preferred = next((one for one in revisions if one.preferred_at is not None), None)
     renamed: list[RenamedRevision] = []
+
+    # Only the app stored it, so that nothing switched in the source. It is no answer about the
+    # target, which has a revision in use of its own.
+    if preferred is not None and preferred.kept_by_app and target_preferred is None:
+        target_preferred = next((one for one in in_target if one.id == in_use_in_target), None)
 
     if preferred is not None and target_preferred is not None:
         preferred.preferred_at = None
@@ -161,7 +172,13 @@ def merge_parts(session: Session, actor: Actor, part_id: UUID, into_part_id: UUI
     revisions = session.scalars(
         select(Revision).where(Revision.part_id == source.id).order_by(Revision.created_at)
     ).all()
-    move = _move_revisions(session, revisions, source, target)
+
+    # Only a choice of the owner comes along. Nothing else brings a moved one into use (D2).
+    with in_use.keep_in_use(session, target.id) as kept:
+        move = _move_revisions(
+            session, revisions, source, target, in_use_in_target=kept.in_use.get(target.id)
+        )
+
     source.archived_at = utc_now()
     source.merged_into_id = target.id
     words = history_text.parts_merged(
@@ -181,7 +198,11 @@ def merge_parts(session: Session, actor: Actor, part_id: UUID, into_part_id: UUI
             *[revision_item(model, target, revision) for revision in revisions],
         ],
         changes=move.changes(),
-        changed_values=[part_value(source.id, "archived"), *move.changed_values()],
+        changed_values=[
+            part_value(source.id, "archived"),
+            *move.changed_values(),
+            *kept.changed_values,
+        ],
     )
     reindex(session, model.id)
 

@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER
 from filamentry.core.errors import ConflictError, InvalidInputError
+from filamentry.imports import shapes
+from filamentry.imports.figures.facts import PlateObject
 from filamentry.library import service as library
 from filamentry.library.comparing import compared_sides
 from filamentry.library.contracts import (
@@ -20,6 +22,7 @@ from filamentry.library.contracts import (
 )
 from filamentry.library.models import Model
 from filamentry.library.schemas import Size
+from filamentry.library.sizes import size_class
 from tests.test_activity_sentences_support import written_out
 from tests.test_library_page_support import Sleeve, newest_entry
 
@@ -189,17 +192,42 @@ def test_with_several_plates_the_largest_counts(session: Session) -> None:
 
 
 def test_the_size_comes_from_the_file_with_the_shape(session: Session, sleeve: Sleeve) -> None:
+    """A newer file of another shape was moved to b. The size is the same wherever it is asked."""
     wide = sleeve.attach("b", "sleeve-wide.stl", (40, 27, 12))
-    assert sides(sleeve.card("b").size.value) == mm(40, 27, 12)
+    shapes.register(session, sleeve.revisions["b"], wide, [PlateObject(shape="wide")])
+    sleeve.attach("b", "moved.3mf", (180, 180, 180), unit="mm")
 
-    older = sleeve.attach("b", "sleeve-older.stl", (1, 1, 1))
-    page = library.model_page(
-        session, sleeve.id, shape_files=lambda _: {sleeve.revisions["b"]: wide}
-    )
+    def check_size(factor: str) -> None:
+        width = longest = 40 * Decimal(factor)
+        size = sleeve.card("b").size
+        assert size.value is not None
+        assert size.value.x == width
+        assert sleeve.card("b").view_file_id == wide
 
-    assert older != wide
-    assert sides(page.revisions[0].size.value) == mm(40, 27, 12)
-    assert page.revisions[0].view_file_id == wide
+        [summary] = library.model_summaries(session, [sleeve.id])
+        assert summary.size_mm is not None
+        assert (summary.size_mm.x, summary.size_mm.z) == (size.value.x, size.value.z)
+
+        compared = compared_sides(session, sleeve.revisions["a"], sleeve.revisions["b"])
+        assert compared.second.size.value == size.value
+
+        wanted = LibraryQuery(sizes=(size_class(longest),))
+        assert library.ranked_models(session, wanted).model_ids == (sleeve.id,)
+
+    check_size("1")
+
+    # The page asks for the unit of that file, so it can be answered.
+    set_unit(sleeve, "b", SizeUnit.INCH)
+    check_size("25.4")
+
+
+def test_a_deleted_revision_gets_no_unit(session: Session, sleeve: Sleeve) -> None:
+    library.delete_revision(session, OWNER, sleeve.revisions["a"])
+
+    with pytest.raises(ConflictError) as refused:
+        set_unit(sleeve, "a", SizeUnit.CM)
+
+    assert refused.value.code == "revision_archived"
 
 
 # --- Without a file -----------------------------------------------------------------------------

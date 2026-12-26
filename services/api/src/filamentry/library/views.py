@@ -42,6 +42,7 @@ from filamentry.library.schemas import (
     SourceOut,
     TagOut,
 )
+from filamentry.library.shape_files import shape_files
 from filamentry.library.sizes import size_file, size_of
 from filamentry.library.standings import (
     PartStanding,
@@ -273,7 +274,8 @@ def _compared_side(
 ) -> ComparedSide:
     own = [ref for ref in references if ref.revision_id == item.revision.id]
     facts = file_facts(session, [ref.stored_file_id for ref in own])
-    file = size_file(item.revision.id, own, facts, is_only_part=False)
+    shape_file_id = shape_files(session, [item.revision.id]).get(item.revision.id)
+    file = size_file(item.revision.id, own, facts, is_only_part=False, shape_file_id=shape_file_id)
     size = size_of(item.revision, facts.get(file.stored_file_id) if file else None).value
 
     return ComparedSide(

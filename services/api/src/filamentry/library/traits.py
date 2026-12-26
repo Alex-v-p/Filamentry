@@ -38,6 +38,7 @@ from filamentry.library.models import (
     TagName,
 )
 from filamentry.library.outcomes import ModelPrint, load_prints
+from filamentry.library.shape_files import shape_files_in_use
 from filamentry.library.sizes import longest_of_model
 from filamentry.library.standings import (
     PartStanding,
@@ -175,6 +176,7 @@ def load_traits(session: Session) -> list[ModelTraits]:
         files[file.model_id].append(file)
 
     facts = file_facts(session, [one.stored_file_id for some in files.values() for one in some])
+    shapes = shape_files_in_use(session, standings, files, facts)
     tags = _ids_by_model(
         session.execute(
             select(Tag.model_id, TagName.id)
@@ -209,7 +211,12 @@ def load_traits(session: Session) -> list[ModelTraits]:
                 licence_group=licence_group(model.licence, model.origin),
                 filaments=filaments[model.id],
                 longest_mm=longest_of_model(
-                    model, needed_parts(parts), files[model.id], facts, part_count=len(parts)
+                    model,
+                    needed_parts(parts),
+                    files[model.id],
+                    facts,
+                    shapes,
+                    part_count=len(parts),
                 ),
                 part_count=len(parts),
                 fit=fit_state(parts),

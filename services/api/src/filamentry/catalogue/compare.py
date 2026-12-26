@@ -8,7 +8,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from filamentry.catalogue.model_page import estimated_grams, plates_with, shape_files
+from filamentry.catalogue.model_page import estimated_grams, plates_with
 from filamentry.catalogue.schemas_model import (
     ComparedRow,
     ComparedSide,
@@ -30,12 +30,7 @@ _CANT_COMPARE = Difference(code=DifferenceCode.CANT_COMPARE)
 
 
 def compare(session: Session, first_id: UUID, second_id: UUID) -> ModelComparison:
-    sides = library.compared_sides(
-        session,
-        first_id,
-        second_id,
-        shape_files=lambda revisions: shape_files(session, revisions),
-    )
+    sides = library.compared_sides(session, first_id, second_id)
     first = _with_figures(session, sides.first)
     second = _with_figures(session, sides.second)
     rows = [
@@ -172,8 +167,9 @@ def _used(first: ComparedSide, second: ComparedSide) -> RowDifference | None:
     copies = [
         one.last_good_print.copies if one.last_good_print else None for one in (first, second)
     ]
-    # The grams of two copies say nothing about those of one.
-    is_as_many = copies[0] == copies[1]
+    # The grams of two copies say nothing about those of one, and an old print may not say how
+    # many it had.
+    is_as_many = copies[0] is not None and copies[0] == copies[1]
     difference = _compared(
         first.used_g,
         second.used_g if is_as_many else None,

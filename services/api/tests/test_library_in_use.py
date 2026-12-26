@@ -16,6 +16,7 @@ from filamentry.library.contracts import (
     FitResult,
     FitSave,
     ImportedPrint,
+    NewPart,
     NewRevision,
 )
 from filamentry.library.models import Revision
@@ -253,3 +254,80 @@ def test_an_older_answer_from_a_print_still_changes_nothing(session: Session) ->
     library.record_fit(session, OWNER, note)
 
     assert sleeve.card("b").status == "fits"
+
+
+def test_nothing_switches_while_a_part_is_removed(session: Session) -> None:
+    sleeve = Sleeve(session, "a", "b")
+    library.add_part(session, OWNER, NewPart(sleeve.id, "Lid", first_part_name="Body"))
+    library.update_part(session, OWNER, sleeve.part_id, archived=True)
+
+    sleeve.printed("b", FAILED)
+    library.update_part(session, OWNER, sleeve.part_id, archived=False)
+
+    assert sleeve.in_use == "b"
+
+
+# --- Merging parts ------------------------------------------------------------------------------
+
+
+def _body_and_lid(session: Session) -> tuple[Sleeve, UUID]:
+    """Body with a and b, and Lid with p and q. The last of each is in use, by the rule."""
+    sleeve = Sleeve(session, "a", "b")
+    body = sleeve.part_id
+    sleeve.part_id = library.add_part(
+        session, OWNER, NewPart(sleeve.id, "Lid", first_part_name="Body")
+    )
+    sleeve.add("p")
+    sleeve.add("q")
+
+    return sleeve, body
+
+
+def _undo_merge(sleeve: Sleeve) -> None:
+    sleeve.session.flush()
+    library.undo(sleeve.session, OWNER, newest_entry(sleeve.session))
+
+
+def _labels_in_use(sleeve: Sleeve) -> set[str]:
+    return {one.label for one in sleeve.page.revisions if one.is_in_use}
+
+
+def test_merging_parts_brings_nothing_into_use(session: Session) -> None:
+    sleeve, body = _body_and_lid(session)
+
+    library.merge_parts(session, OWNER, sleeve.part_id, body)
+    assert _labels_in_use(sleeve) == {"b"}
+
+    _undo_merge(sleeve)
+    assert _labels_in_use(sleeve) == {"b", "q"}
+
+
+def test_what_the_app_kept_in_use_is_no_choice_for_the_other_part(session: Session) -> None:
+    sleeve, body = _body_and_lid(session)
+    # From now on the app keeps q in use beside p, which fits.
+    _save_fit(sleeve, "p", FITS)
+
+    library.merge_parts(session, OWNER, sleeve.part_id, body)
+    assert _labels_in_use(sleeve) == {"b"}
+
+    _undo_merge(sleeve)
+    assert _labels_in_use(sleeve) == {"b", "q"}
+
+
+def test_a_choice_of_the_owner_comes_along(session: Session) -> None:
+    sleeve, body = _body_and_lid(session)
+    library.set_preferred(session, OWNER, sleeve.revisions["p"], True)
+
+    library.merge_parts(session, OWNER, sleeve.part_id, body)
+
+    assert _labels_in_use(sleeve) == {"p"}
+
+
+def test_a_part_without_revisions_takes_over_what_is_in_use(session: Session) -> None:
+    sleeve = Sleeve(session, "a", "b")
+    _save_fit(sleeve, "a", FITS)
+    lid = library.add_part(session, OWNER, NewPart(sleeve.id, "Lid", first_part_name="Body"))
+
+    library.merge_parts(session, OWNER, sleeve.part_id, lid)
+
+    assert _labels_in_use(sleeve) == {"b"}

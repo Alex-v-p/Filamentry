@@ -6,6 +6,7 @@ nothing else that stands in the file reaches the browser, such as the place wher
 
 import io
 import warnings
+from threading import BoundedSemaphore
 from uuid import UUID
 
 from fastapi.responses import Response
@@ -22,8 +23,12 @@ _READABLE = ("JPEG", "PNG", "WEBP")
 
 _LARGE_SIDE = 2400
 _SMALL_SIDE = 480
-# More than any camera makes. A small file can claim to be far larger than memory.
-_MOST_PIXELS = 100_000_000
+# What a phone makes at most in daily use. A small file can claim to be far larger than memory.
+_MOST_PIXELS = 50_000_000
+# A page asks for several at once, and each can take hundreds of megabytes while it is drawn.
+_DRAWING = BoundedSemaphore(2)
+# These can be made smaller as they are. A palette, for example, has no colours in between.
+_CAN_SHRINK = {"RGB", "RGBA", "L", "LA", "CMYK", "YCbCr"}
 
 
 def picture(
@@ -51,7 +56,8 @@ def picture(
                 if image.width * image.height > _MOST_PIXELS:
                     raise _no_picture()
 
-                data = _drawn_anew(image, _SMALL_SIDE if small else _LARGE_SIDE)
+                with _DRAWING:
+                    data = _drawn_anew(image, _SMALL_SIDE if small else _LARGE_SIDE)
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as error:
         raise _no_picture() from error
 
@@ -63,11 +69,14 @@ def _no_picture() -> NotFoundError:
 
 
 def _drawn_anew(image: Image.Image, longest_side: int) -> bytes:
+    has_alpha = "A" in image.getbands() or "transparency" in image.info
+    mode = "RGBA" if has_alpha else "RGB"
+    # Smaller first, so that every further copy is small too. A JPEG is even read smaller.
+    can_shrink = image.mode in _CAN_SHRINK and "transparency" not in image.info
+    small = image if can_shrink else image.convert(mode)
+    small.thumbnail((longest_side, longest_side))
     # A camera stores a photo sideways and says how to turn it; that note is left out below.
-    upright = ImageOps.exif_transpose(image)
-    has_alpha = "A" in upright.getbands() or "transparency" in upright.info
-    pixels = upright.convert("RGBA" if has_alpha else "RGB")
-    pixels.thumbnail((longest_side, longest_side))
+    pixels = ImageOps.exif_transpose(small).convert(mode)
     clean = Image.new(pixels.mode, pixels.size)
     clean.paste(pixels)
     target = io.BytesIO()

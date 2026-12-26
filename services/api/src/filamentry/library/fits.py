@@ -19,8 +19,9 @@ from filamentry.library.contracts import FitLinkEnd, FitNote, FitReason, FitResu
 from filamentry.library.history_text import FieldChange
 from filamentry.library.in_use import KeptChoice, choose, keep_in_use
 from filamentry.library.indexing import reindex
-from filamentry.library.models import FitRecord, Revision
+from filamentry.library.models import FitRecord, PrintRecord, Revision
 from filamentry.library.records import (
+    check_is_there,
     get_revision,
     lock_revision,
     log,
@@ -260,11 +261,13 @@ def save_fit(session: Session, actor: Actor, revision_id: UUID, save: FitSave) -
     "Not checked" keeps everything else as it was stored. None: nothing changed.
     """
     model, part, revision = lock_revision(session, revision_id)
+    check_is_there(part, revision)
     revision.check_version(save.version)
     _check_reasons(save)
     before = rows_of(session, [model.id])
     earlier = current_fit_record(session, revision.id)
     wanted = _wanted_record(revision, earlier, save)
+    _check_print(session, wanted, earlier)
     _check_day(wanted.noted_on)
     old_fit = FitResult(revision.fit)
     changes: dict[str, dict[str, Any]] = {}
@@ -323,6 +326,27 @@ def save_fit(session: Session, actor: Actor, revision_id: UUID, save: FitSave) -
 def _check_reasons(save: FitSave) -> None:
     if {FitReason.TOO_TIGHT, FitReason.TOO_LOOSE} <= set(save.reasons):
         raise InvalidInputError("It can't be too tight and too loose. Choose one.")
+
+
+def _check_print(session: Session, wanted: FitRecord, earlier: FitRecord | None) -> None:
+    """ "Which print did you try?" only offers prints of this revision.
+
+    What was stored already stays valid: that answer can be older than the record of its print.
+    """
+    if wanted.attempt_id is None or (earlier and wanted.attempt_id == earlier.attempt_id):
+        return
+
+    is_of_revision = session.scalar(
+        select(
+            exists().where(
+                PrintRecord.attempt_id == wanted.attempt_id,
+                PrintRecord.revision_id == wanted.revision_id,
+            )
+        )
+    )
+
+    if not is_of_revision:
+        raise InvalidInputError("Choose a print of this revision.")
 
 
 def _wanted_record(revision: Revision, earlier: FitRecord | None, save: FitSave) -> FitRecord:

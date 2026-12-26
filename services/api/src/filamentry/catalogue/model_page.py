@@ -4,7 +4,7 @@ The library knows nearly all of it. Added here is what needs the plates, the pri
 wait for a result, and the plan.
 """
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from uuid import UUID
@@ -23,6 +23,7 @@ from filamentry.catalogue.schemas_model import (
     RevisionPlates,
 )
 from filamentry.core.errors import ConflictError, NotFoundError
+from filamentry.core.listeners import subscribe
 from filamentry.core.signals import Provenance
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import PlateRequirement
@@ -34,15 +35,14 @@ from filamentry.library.schemas_page import (
     MaterialOut,
     RevisionCard,
 )
+from filamentry.library.shape_files import ShapeFilesAsked
 from filamentry.planner import service as planner
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import PrintEnd
 
 
 def model_page(session: Session, model_id: UUID, rev: str | None = None) -> ModelPage:
-    found = library.model_page(
-        session, model_id, rev, shape_files=lambda revisions: shape_files(session, revisions)
-    )
+    found = library.model_page(session, model_id, rev)
     plates = imports.plates_for_model(session, model_id)
     prints = _open_prints(session)
     planned = _planned_revisions(session, [one.id for one in found.revisions])
@@ -68,13 +68,16 @@ def model_page(session: Session, model_id: UUID, rev: str | None = None) -> Mode
     )
 
 
-def shape_files(session: Session, revision_ids: Collection[UUID]) -> Mapping[UUID, UUID]:
-    """Per revision the newest file with its shape, which the 3D view and the size come from."""
-    return {
-        revision_id: shape.model_file_ids[-1]
-        for revision_id, shape in imports.shapes_of(session, revision_ids).items()
-        if shape.model_file_ids
-    }
+def _answer_shape_files(session: Session, asked: ShapeFilesAsked) -> None:
+    """The newest file with the shape of each revision. The library may not ask ``imports``."""
+    for revision_id, shape in imports.shapes_of(session, asked.revision_ids).items():
+        if shape.model_file_ids:
+            asked.found[revision_id] = shape.model_file_ids[-1]
+
+
+# STOPGAP: this belongs in ``modules.py``, beside the other listener. Every process loads this file
+# through there.
+subscribe(ShapeFilesAsked, _answer_shape_files)
 
 
 # --- Plates ---------------------------------------------------------------------------------------

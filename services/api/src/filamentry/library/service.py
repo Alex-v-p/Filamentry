@@ -98,9 +98,11 @@ from filamentry.library.related import answer_related, answered_pairs
 from filamentry.library.revisions import (
     add_older_revision,
     add_revision,
+    add_revision_with_entry,
     delete_revision,
     next_revision_label,
     revision_refs,
+    save_revision,
     set_preferred,
     update_revision,
 )
@@ -151,6 +153,7 @@ __all__ = [
     "add_other_name",
     "add_part",
     "add_revision",
+    "add_revision_with_entry",
     "add_source",
     "add_tag",
     "added_model_item",
@@ -246,6 +249,7 @@ __all__ = [
     "revision_unused",
     "save_details",
     "save_fit",
+    "save_revision",
     "saved_elsewhere",
     "search",
     "set_archived",

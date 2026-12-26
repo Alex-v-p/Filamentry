@@ -40,6 +40,8 @@ _MM_PER_UNIT = {
 }
 
 type Facts = Mapping[UUID, FileFacts]
+# Per revision the file with its shape, from ``shape_files.py``.
+type ShapeFiles = Mapping[UUID, UUID]
 
 
 # --- One revision -------------------------------------------------------------------------------
@@ -208,11 +210,31 @@ def size_file(
     is_only_part: bool,
     shape_file_id: UUID | None = None,
 ) -> ModelFile | None:
-    """The file that the size and the 3D view of a revision come from: the newest with a size.
+    """The file that the size and the 3D view of a revision come from.
 
-    ``shape_file_id`` is the file that holds the shape of the revision, for a caller who can ask
-    ``imports``: a newer file can hold an older shape. ``references`` are all files of the model.
+    ``shape_file_id`` is the file that holds its shape, from ``shape_files.py``: a newer file can
+    hold another one. Without it the newest file with a size counts. ``references`` are all files
+    of the model.
     """
+    files = _files_with_size(revision_id, references, facts, is_only_part=is_only_part)
+    with_shape = next((one for one in files if one.id == shape_file_id), None)
+
+    return with_shape or next(reversed(files), None)
+
+
+def possible_sizes(
+    revision: Revision, references: Sequence[ModelFile], facts: Facts, *, is_only_part: bool
+) -> set[SizeMm | None]:
+    """The sizes that the revision can have, depending on which of its files has the shape."""
+    files = _files_with_size(revision.id, references, facts, is_only_part=is_only_part)
+
+    return {size_of(revision, facts.get(one.stored_file_id)).value for one in files}
+
+
+def _files_with_size(
+    revision_id: UUID, references: Sequence[ModelFile], facts: Facts, *, is_only_part: bool
+) -> list[ModelFile]:
+    """The files of the whole model first, then those of the revision, each the oldest first."""
     measurable = [
         one
         for one in references
@@ -223,20 +245,30 @@ def size_file(
     own = [one for one in measurable if one.revision_id == revision_id]
     # A file of the whole model is also that of its only part.
     of_model = [one for one in measurable if one.revision_id is None] if is_only_part else []
-    with_shape = [one for one in (*own, *of_model) if one.id == shape_file_id]
 
-    return next(reversed(with_shape or own or of_model), None)
+    return [*of_model, *own]
 
 
 def part_size(
-    part: PartStanding, references: Sequence[ModelFile], facts: Facts, *, is_only_part: bool
+    part: PartStanding,
+    references: Sequence[ModelFile],
+    facts: Facts,
+    shape_files: ShapeFiles,
+    *,
+    is_only_part: bool,
 ) -> SizeMm | None:
     """The size of the revision in use."""
     if part.best is None:
         return None
 
     revision = part.best.revision
-    file = size_file(revision.id, references, facts, is_only_part=is_only_part)
+    file = size_file(
+        revision.id,
+        references,
+        facts,
+        is_only_part=is_only_part,
+        shape_file_id=shape_files.get(revision.id),
+    )
 
     return size_of(revision, facts.get(file.stored_file_id) if file else None).value
 
@@ -257,13 +289,17 @@ def size_without_revision(model: Model) -> RevisionSize:
 
 
 def model_size(
-    model: Model, only_part: PartStanding, references: Sequence[ModelFile], facts: Facts
+    model: Model,
+    only_part: PartStanding,
+    references: Sequence[ModelFile],
+    facts: Facts,
+    shape_files: ShapeFiles,
 ) -> SizeMm | None:
     """The size of a model with one part."""
     if only_part.best is None:
         return size_without_revision(model).value
 
-    return part_size(only_part, references, facts, is_only_part=True)
+    return part_size(only_part, references, facts, shape_files, is_only_part=True)
 
 
 def longest_of_model(
@@ -271,14 +307,17 @@ def longest_of_model(
     needed: Sequence[PartStanding],
     references: Sequence[ModelFile],
     facts: Facts,
+    shape_files: ShapeFiles,
     *,
     part_count: int,
 ) -> Decimal | None:
     """The longest side of the largest needed part. Unknown while the size of one is unknown."""
     if part_count == 1:
-        sizes = [model_size(model, part, references, facts) for part in needed]
+        sizes = [model_size(model, part, references, facts, shape_files) for part in needed]
     else:
-        sizes = [part_size(part, references, facts, is_only_part=False) for part in needed]
+        sizes = [
+            part_size(part, references, facts, shape_files, is_only_part=False) for part in needed
+        ]
 
     known = [longest_side(size) for size in sizes if size is not None]
 
