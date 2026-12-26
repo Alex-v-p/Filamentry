@@ -42,7 +42,7 @@ from filamentry.spools.forms_shown import (
     were_shown_together,
 )
 from filamentry.spools.models import AttemptUsage, SlotInterval
-from filamentry.spools.print_rows import certainly_there_from, load_prints, stretch_of, uses_of
+from filamentry.spools.print_rows import certainly_there_from, load_prints, stretch_of
 from filamentry.spools.print_spools import certain_spools
 from filamentry.spools.reservation_rows import lock_runs
 from filamentry.spools.settlements import as_usage, settle_now
@@ -425,7 +425,7 @@ def _in_slot(
     found: dict[UUID, set[UUID | None]] = {}
 
     for attempt_id, attempt in rows.attempts.items():
-        for use in uses_of(attempt):
+        for use in rows.uses_of(attempt):
             if (use.slot_kind, use.channel) != slot or use.chosen_spool_id is not None:
                 continue
 

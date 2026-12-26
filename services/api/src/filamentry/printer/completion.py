@@ -46,6 +46,7 @@ from filamentry.printer.history_subject import subject_of
 from filamentry.printer.kept_lines import KeptLines, filled_in, why_it_waits
 from filamentry.printer.models import Attempt
 from filamentry.printer.photos import attach_photo
+from filamentry.printer.print_filaments import note_named
 from filamentry.printer.saved_form import (
     Confirmation,
     ContentResult,
@@ -111,7 +112,8 @@ def confirm(
     # As the form is now, before new times or a result take anything back.
     places = places or places_of_form(session, attempt)
     was_waiting = attempt.waiting_result
-    has_earlier_lines = form.lines is None
+    # Those from an earlier save: the owner says nothing about the filament now.
+    has_earlier_lines = form.lines is None or places is NOTHING_ASKED
     _refuse_what_cannot_be_saved(session, attempt, form)
 
     kept = KeptLines.of(session, attempt, form)
@@ -127,6 +129,9 @@ def confirm(
 
     if form.lines:
         form = replace(form, lines=places.with_open_lines(form.lines))
+
+        if form.lines and not has_earlier_lines:
+            note_named(session, attempt, places, form.lines)
 
     if form.notes is not None:
         # Only spaces is no note.

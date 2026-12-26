@@ -54,7 +54,7 @@ def open_uses(rows: PrintRows, attempt: AttemptUsage) -> list[OpenUse]:
 
     slots, stock = rows.slots_of(attempt), rows.stock_for(attempt)
     stretch = stretch_of(attempt)
-    found = [(use, certain_spools(use, stretch, slots, stock)) for use in uses_of(attempt)]
+    found = [(use, certain_spools(use, stretch, slots, stock)) for use in rows.uses_of(attempt)]
     certain = [spool for _, of_use in found for spool in of_use.spools]
     known = {spool.spool_id for spool in certain}
     possible = [
@@ -80,7 +80,7 @@ def _joined_later(
 
     return [
         OpenUse(spool, is_unknown_use=True)
-        for use in uses_of(attempt)
+        for use in rows.uses_of(attempt)
         if use.slot_kind is not None and use.chosen_spool_id is None
         for spool in certain_spools(
             use, stretch_of(attempt), rows.slots_of(attempt), rows.stock_for(attempt)
@@ -98,7 +98,7 @@ def _for_unknown_spools(
     by now (D4, "Slots").
     """
     named = {line.spool_id for line in lines if line.spool_id is not None}
-    uses = uses_of(attempt)
+    uses = rows.uses_of(attempt)
     stretch, slots, stock = stretch_of(attempt), rows.slots_of(attempt), rows.stock_for(attempt)
     found: list[SpoolInPrint] = []
 

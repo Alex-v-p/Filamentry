@@ -22,7 +22,6 @@ from filamentry.spools.print_rows import (
     load_prints,
     merged_records,
     stretch_of,
-    uses_of,
 )
 from filamentry.spools.print_spools import UseOfSpools, certain_spools
 
@@ -249,7 +248,7 @@ def load_placement(
             certain_spools(
                 use, stretch_of(attempt), rows.slots_of(attempt), rows.stock_for(attempt)
             )
-            for use in uses_of(attempt)
+            for use in rows.uses_of(attempt)
         ]
 
     earlier = session.scalars(

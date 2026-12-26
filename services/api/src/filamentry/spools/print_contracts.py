@@ -15,6 +15,16 @@ from filamentry.spools.contracts import AttemptTimes, SlotKind
 # --- What a print is -----------------------------------------------------------------------------
 
 
+@dataclass(frozen=True, order=True)
+class KnownContent:
+    """What the owner had said was in a slot during a print. ``spool_id`` None: that nobody knows
+    what was in it from some moment on."""
+
+    slot_kind: SlotKind
+    channel: int | None
+    spool_id: UUID | None
+
+
 @dataclass(frozen=True)
 class PrintUse:
     """One filament that a print uses, and where it comes from.
@@ -22,6 +32,11 @@ class PrintUse:
     ``slot_kind`` None: nobody knows which slot. The material and colour are those of the linked
     model or plate, never what the printer reported; None fits every spool. ``estimate_g`` is only
     given when the estimate is current, confirmed, and of this filament.
+
+    ``known_when_named`` is for a print logged by hand, of which the owner named the spool. That
+    spool is the answer for everything that the slots said by then, listed here, and for a slot that
+    was unknown at the start. Only what is said about a slot afterwards brings another spool. None:
+    the slots say which spools it used, or ``chosen_spool_id`` alone does.
     """
 
     material: str | None = None
@@ -32,6 +47,7 @@ class PrintUse:
     estimate_g: Decimal | None = None
     waste_missing: bool = False  # the estimate probably leaves out colour-change waste
     chosen_spool_id: UUID | None = None  # the owner said which spool it was
+    known_when_named: tuple[KnownContent, ...] | None = None
 
 
 @dataclass(frozen=True)

@@ -16,6 +16,7 @@ from filamentry.spools.contracts import (
     SlotStates,
 )
 from filamentry.spools.models import SlotInterval
+from filamentry.spools.print_contracts import KnownContent
 
 # ASSUMPTION(holder-without-printer): the spool holder also exists without a printer (D4). What is
 # on it then stands under this ID, because every place belongs to a printer.
@@ -61,6 +62,30 @@ def slots_during(
     )
 
     return [to_assignment(row) for row in rows]
+
+
+def contents_since(session: Session, printer_id: UUID, start: datetime) -> list[KnownContent]:
+    """What the owner has said by now that was in each slot since this moment, and in which slots it
+    became unknown."""
+    rows = [
+        one
+        for one in slots_during(session, printer_id, start, None)
+        if one.slot_kind is not SlotKind.UNKNOWN
+    ]
+    began = {(one.slot_kind, one.channel, one.loaded_from) for one in rows}
+    found = {
+        KnownContent(one.slot_kind, one.channel, one.spool_id)
+        for one in rows
+        if one.spool_id is not None
+    }
+    found |= {
+        KnownContent(one.slot_kind, one.channel, None)
+        for one in rows
+        if one.loaded_until is not None
+        and (one.slot_kind, one.channel, one.loaded_until) not in began
+    }
+
+    return sorted(found, key=str)
 
 
 def slot_states(

@@ -75,7 +75,7 @@ def report(session: Session, attempt: Attempt) -> bool:
             planned_run_id=None if is_removed else attempt.planned_run_id,
             times=times_of(attempt),
             has_ended=not is_running,
-            running_seen_at=job.last_seen_at if is_running and job else attempt.ended_after,
+            running_seen_at=_seen_running_at(attempt, job) if is_running else attempt.ended_after,
             result=outcome if outcome in _RESULTS else None,
             uses=() if is_removed else uses_of(session, attempt, job),
             removed=is_removed,
@@ -87,6 +87,17 @@ def report(session: Session, attempt: Attempt) -> bool:
     )
 
 
+    read_usage_again(session, attempt)
+
+    return is_new
+
+
+def _seen_running_at(attempt: Attempt, job: Job | None) -> datetime:
+    """The owner who logs a print as still printing sees it at that moment."""
+    if job is not None:
+        return job.last_seen_at
+
+    return attempt.logged_on_recording_at or attempt.created_at
 def _is_never_confirmed_by_a_weighing(session: Session, attempt: Attempt) -> bool:
     """While a question is open, and while a saved result waits in the form: only saving that form
     counts, never "Save the 44 g with that print?"."""

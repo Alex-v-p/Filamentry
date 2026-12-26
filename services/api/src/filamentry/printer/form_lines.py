@@ -28,7 +28,7 @@ from filamentry.printer.result_contracts import (
     WeighingQuestion,
 )
 from filamentry.printer.results import outcome_of
-from filamentry.printer.saved_form import asks_about_unknown_spool, saved_form
+from filamentry.printer.saved_form import saved_form
 from filamentry.printer.start_estimates import StartEstimate, estimate_on, estimates_of
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SpoolStock, UsageLine
@@ -90,11 +90,11 @@ def _open_form(
 
     answered: tuple[PrintSpool, ...] = ()
 
-    if (is_draft and known_places) or not asks_about_unknown_spool(attempt, saved):
+    if is_draft and known_places:
         answered = tuple(one for one in in_slots if one.spool_id is None)
         in_slots = known_places
 
-    places = FormPlaces(in_slots, saved, answered)
+    places = FormPlaces(in_slots, saved, answered, is_draft)
     named = {line.spool_id for line in saved} | {one.spool_id for one in in_slots}
     known = [spool_id for spool_id in named if spool_id is not None]
     stock = {one.spool_id: one for one in spools.list_stock(session, known)} if known else {}
@@ -133,7 +133,7 @@ def _open_form(
         found = _loaded_for_plate(session, attempt)
 
         if found:
-            return found, FormPlaces(tuple(_as_place(line) for line in found))
+            return found, FormPlaces(tuple(map(_as_place, found)), is_draft=is_draft)
 
     return lines or [DraftLine(None, None, empty_because=EmptyBecause.NONE)], places
 

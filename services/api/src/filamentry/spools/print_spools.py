@@ -3,10 +3,13 @@
 Pure: works on loaded rows. The rules are those of D4, "Slots": a spool that was in a used slot
 during the print certainly took part. For a stretch in which nobody knows what was in the slot,
 every spool of the same kind that fits and isn't in another known slot may be the one.
+
+The owner names the spool of a print that is logged by hand. The slots then only add what the owner
+says about them afterwards (``PrintUse.known_when_named``).
 """
 
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
@@ -14,7 +17,7 @@ from uuid import UUID
 from filamentry.core.colours import colour_name
 from filamentry.spools.contracts import SlotKind
 from filamentry.spools.models import SlotInterval, Spool
-from filamentry.spools.print_contracts import PrintUse
+from filamentry.spools.print_contracts import KnownContent, PrintUse
 
 
 @dataclass(frozen=True)
@@ -63,6 +66,62 @@ class UseOfSpools:
     gap_began_at: datetime | None = None
 
 
+def uses_with_swaps(
+    use: PrintUse, stretch: PrintStretch, slots: Sequence[SlotInterval], stock: Collection[Spool]
+) -> tuple[PrintUse, ...]:
+    """This filament, and one more for every slot from which another spool joined it.
+
+    More than one only for a spool that the owner named while it was in no known slot at the start
+    of the print. It printed from the slot in which it was put during the print. Without one, a swap
+    in any slot may be of this print (D4, "Spool changed in the middle of a print").
+    """
+    chosen_id = use.chosen_spool_id
+
+    if chosen_id is None or use.known_when_named is None or stretch.looked_from is None:
+        return (use,)
+
+    during = [row for row in slots if _overlaps(row, stretch.looked_from, stretch.ended_by)]
+    of_chosen = {
+        (row.slot_kind, row.channel)
+        for row in during
+        if row.spool_id == chosen_id and row.slot_kind != SlotKind.UNKNOWN
+    }
+    places = of_chosen or {
+        (row.slot_kind, row.channel) for row in during if row.slot_kind != SlotKind.UNKNOWN
+    }
+    joining = []
+
+    for slot_kind, channel in sorted(places, key=str):
+        kind = SlotKind(slot_kind)
+        known = {*use.known_when_named, KnownContent(kind, channel, chosen_id)}
+
+        if not of_chosen:
+            # Nobody said that it printed from here, so only what was changed during it counts.
+            known |= {
+                KnownContent(kind, channel, row.spool_id)
+                for row in during
+                if (row.slot_kind, row.channel) == (slot_kind, channel)
+                and row.spool_id is not None
+                and row.loaded_from <= stretch.looked_from
+            }
+
+        in_slot = replace(
+            use,
+            slot_kind=kind,
+            channel=channel,
+            estimate_g=None,
+            chosen_spool_id=None,
+            known_when_named=tuple(known),
+        )
+        found = certain_spools(in_slot, stretch, slots, stock)
+
+        if found.spools or found.has_gap:
+            joining.append(in_slot)
+
+    # An estimate is for the whole print, so it says nothing once the spool was changed.
+    return (replace(use, estimate_g=None), *joining) if joining else (use,)
+
+
 def certain_spools(
     use: PrintUse, stretch: PrintStretch, slots: Sequence[SlotInterval], stock: Collection[Spool]
 ) -> UseOfSpools:
@@ -100,35 +159,52 @@ def _in_slot(
     # When each part began of which nobody knows the spool.
     gaps: list[datetime] = []
     was_emptied = False
+    is_named = use.known_when_named is not None
+    known = {
+        one.spool_id
+        for one in use.known_when_named or ()
+        if (one.slot_kind, one.channel) == (use.slot_kind, use.channel)
+    }
+
+    def add_gap(began: datetime) -> None:
+        is_answered = is_named and (began <= looked_from or None in known)
+
+        if not is_answered:
+            gaps.append(began)
 
     for row in slots:
         if not (_is_slot(row, use) and _overlaps(row, looked_from, stretch.ended_by)):
             continue
 
-        follows_gap = known_until is not None and row.loaded_from > known_until
+        unknown_from = (
+            known_until if known_until is not None and row.loaded_from > known_until else None
+        )
 
-        if known_until is not None and follows_gap:
-            gaps.append(known_until)
+        if unknown_from is not None:
+            add_gap(unknown_from)
 
         if row.spool_id is None:
             # Emptied during the print: the one that is put in next joins. Empty from the start:
             # it must have used something that nobody told.
-            if not found:
-                gaps.append(row.loaded_from)
+            if not found and not is_named:
+                add_gap(row.loaded_from)
 
             was_emptied = True
+        elif is_named and row.spool_id in known:
+            # The owner knew this one when naming the spool of the print.
+            pass
         elif row.spool_id not in stock:
-            gaps.append(row.loaded_from)
+            add_gap(row.loaded_from)
         else:
             joined_during = row.loaded_from > looked_from
             began_at = row.loaded_from if joined_during else stretch.began_at
 
-            if follows_gap and not row.has_entered_start:
-                unknown_since = stretch.began_at if gaps[-1] <= looked_from else gaps[-1]
+            if unknown_from is not None and not row.has_entered_start:
+                unknown_since = stretch.began_at if unknown_from <= looked_from else unknown_from
                 left_at = _left_another_slot(row, use, slots)
                 # Naming the spool doesn't say when it went in: it can have been there since nobody
                 # knew. So a weighing in between isn't surely from before it joined.
-                was_elsewhere = left_at is not None and left_at > gaps[-1]
+                was_elsewhere = left_at is not None and left_at > unknown_from
                 began_at = left_at if was_elsewhere else unknown_since
 
             found.setdefault(
@@ -147,7 +223,7 @@ def _in_slot(
         known_until = row.loaded_until
 
     if known_until is not None and (stretch.ended_by is None or known_until < stretch.ended_by):
-        gaps.append(known_until)
+        add_gap(known_until)
 
     spools = tuple(found.values())
 

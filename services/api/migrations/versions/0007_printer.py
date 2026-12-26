@@ -222,6 +222,7 @@ def upgrade() -> None:
         sa.Column("settlement_complete", sa.Boolean(), nullable=False),
         sa.Column("settlement_number", sa.Integer(), nullable=True),
         sa.Column("usage_lines", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("known_when_named", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("history_grams", sa.Numeric(precision=12, scale=3), nullable=True),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),

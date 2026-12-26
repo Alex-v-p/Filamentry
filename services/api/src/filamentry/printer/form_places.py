@@ -18,11 +18,32 @@ from filamentry.spools.print_contracts import PrintSpool
 class FormPlaces:
     """``in_print``: the spools of the print, with an unknown one for every slot, or filament, of
     which nobody knows the spool. ``saved``: what the form opens with. ``answered``: unknown spools
-    that the form leaves out, because the spool that it does have is the answer."""
+    that the form leaves out, because the spool that it does have is the answer. ``is_draft``: the
+    form of a print that is being logged."""
 
     in_print: tuple[PrintSpool, ...] = ()
     saved: tuple[UsageLine, ...] = ()
     answered: tuple[PrintSpool, ...] = ()
+    is_draft: bool = False
+
+    def left_out(self, lines: Sequence[UsageLine]) -> list[PrintSpool]:
+        """The spools from the slots that it asked for beside the saved ones, without an answer.
+
+        While a print is being logged the owner only says which spool it was, so that is an answer
+        for all of them.
+        """
+        if self.is_draft:
+            return []
+
+        named = {line.spool_id for line in (*self.saved, *lines)}
+
+        return [
+            place
+            for place in self.in_print
+            if place.slot_kind is not None
+            and place.spool_id is not None
+            and place.spool_id not in named
+        ]
 
     def unanswered(self, lines: Sequence[UsageLine]) -> list[PrintSpool]:
         """The unknown spools of the print that none of these lines is about."""

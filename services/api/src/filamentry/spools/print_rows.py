@@ -19,7 +19,7 @@ from filamentry.spools.models import (
     Spool,
 )
 from filamentry.spools.print_contracts import PrintUse
-from filamentry.spools.print_spools import PrintStretch
+from filamentry.spools.print_spools import PrintStretch, uses_with_swaps
 
 _USES = TypeAdapter(tuple[PrintUse, ...])
 
@@ -31,7 +31,7 @@ def stored_uses(uses: tuple[PrintUse, ...]) -> list[dict[str, object]]:
 
 
 def uses_of(attempt: AttemptUsage) -> tuple[PrintUse, ...]:
-    """What the print uses. Never empty: when nothing is known, one filament of any kind."""
+    """As it was told. Never empty: when nothing is known, one filament of any kind."""
     return _USES.validate_python(attempt.uses or ()) or (PrintUse(),)
 
 
@@ -95,6 +95,17 @@ class PrintRows:
 
     def slots_of(self, attempt: AttemptUsage) -> list[SlotInterval]:
         return [] if attempt.printer_id is None else self.slots.get(attempt.printer_id, [])
+
+    def uses_of(self, attempt: AttemptUsage) -> tuple[PrintUse, ...]:
+        """What the print uses, with the slots from which another spool joined."""
+        stretch, slots = stretch_of(attempt), self.slots_of(attempt)
+        stock = self.stock_for(attempt)
+
+        return tuple(
+            found
+            for use in uses_of(attempt)
+            for found in uses_with_swaps(use, stretch, slots, stock)
+        )
 
     def stock_for(self, attempt: AttemptUsage) -> list[Spool]:
         """A demo print uses sample spools only, and any other print the owner's own."""

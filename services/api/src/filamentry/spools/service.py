@@ -39,7 +39,12 @@ from filamentry.spools.run_links import link_run, lock_for_settlements, unlink_r
 from filamentry.spools.run_outcomes import await_settlement
 from filamentry.spools.settlements import settle_attempt
 from filamentry.spools.slot_answers import end_slots, keep_slot_spool, slot_colour_answers
-from filamentry.spools.slot_reading import slot_states, slots_at, slots_during
+from filamentry.spools.slot_reading import (
+    contents_since,
+    slot_states,
+    slots_at,
+    slots_during,
+)
 from filamentry.spools.slots import assign_slot, charged_to_slot, clear_slot
 from filamentry.spools.spool_history import spool_history
 from filamentry.spools.tares import correct_tare, preview_tare_correction
@@ -75,6 +80,7 @@ __all__ = [
     "charged_to_slot",
     "clear_slot",
     "correct_tare",
+    "contents_since",
     "delete_spool",
     "end_slots",
     "explain_balance",
