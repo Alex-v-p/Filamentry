@@ -29,7 +29,8 @@ class Weighed:
     """What the questions go by. ``running``: prints that are using the spool now, or may be.
 
     ``waiting``: ended prints that used it and aren't confirmed. ``measured_id``: the one of them
-    that this weighing says the grams of.
+    that this weighing says the grams of. ``answered_id``: a print that ended or was confirmed after
+    the owner had said how the weighing lies to it. That answer counts, so it isn't asked about.
     """
 
     before: FreeFilament
@@ -37,6 +38,11 @@ class Weighed:
     running: Sequence[PrintInQuestion]
     waiting: Sequence[PrintInQuestion]
     measured_id: UUID | None
+    answered_id: UUID | None = None
+
+    @property
+    def unanswered(self) -> list[PrintInQuestion]:
+        return [one for one in self.waiting if one.attempt_id != self.answered_id]
 
 
 def open_question(weighed: Weighed, request: WeighRequest) -> WeighQuestion | None:
@@ -52,15 +58,18 @@ def _that_apply(weighed: Weighed, request: WeighRequest) -> list[WeighQuestion]:
     # Typed grams say nothing about a print, and correcting a number upwards is what it is for.
     is_on_scale = request.gross_g is not None
 
+    is_answer_known = bool(weighed.running) or weighed.answered_id is not None
+
     if weighed.running:
         found.append(WeighQuestion.PRINT_RUNNING)
 
-        # The old amount stays, so nothing else can be asked about it.
-        if request.when is WeighedWhen.NOT_SURE:
-            return found
-    elif weighed.measured_id is not None:
+    # The old amount stays, so nothing else can be asked about it.
+    if is_answer_known and request.when is WeighedWhen.NOT_SURE:
+        return found
+
+    if weighed.measured_id is not None:
         found.append(WeighQuestion.MEASURED_PRINT)
-    elif weighed.waiting and is_on_scale:
+    elif weighed.unanswered and not weighed.running and is_on_scale:
         found.append(WeighQuestion.UNCONFIRMED_PRINTS)
 
     if weighed.measured_id is None and is_on_scale and _is_heavier(weighed.before, weighed.after):
@@ -84,7 +93,7 @@ def _is_answered(question: WeighQuestion, weighed: Weighed, request: WeighReques
         case WeighQuestion.UNCONFIRMED_PRINTS:
             seen = request.seen_question
             was_reached = seen is not None and _ORDER.index(seen) >= _ORDER.index(question)
-            waiting_ids = {one.attempt_id for one in weighed.waiting}
+            waiting_ids = {one.attempt_id for one in weighed.unanswered}
 
             # A later question passes this one only for the prints that the page showed.
             return was_reached and waiting_ids <= set(request.seen_attempt_ids)
