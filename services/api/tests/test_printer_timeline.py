@@ -179,6 +179,7 @@ def test_stretches_stay_when_the_old_observations_go(
     bench: Bench, others: Others, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("FILAMENTRY_PRINTER_HISTORY_LIMIT", "2")
+    monkeypatch.setenv("FILAMENTRY_PRINTER_HISTORY_S", "5")
     get_printer_settings.cache_clear()
     bench.see(look(0))
 
@@ -258,6 +259,26 @@ def test_a_drop_that_gets_deeper_is_one_change_until_the_nozzle_is_back(
 
     assert change.values == {"nozzle_before_c": "235", "nozzle_now_c": "190"}
     assert (_seconds(change.began_at), _seconds(change.ended_at or START)) == (10, 30)
+
+
+def test_a_drop_ends_when_the_nozzle_is_back_also_after_paused_monitoring(
+    client: TestClient, bench: Bench, others: Others
+) -> None:
+    bench.see(look(0, nozzle=230))
+    bench.see(look(20, nozzle=190))
+    [printer] = client.get("/api/v1/printer/printers").json()["items"]
+    url = f"/api/v1/printer/printers/{printer['id']}/monitoring"
+    client.put(url, json={"paused": True})
+    client.put(url, json={"paused": False})
+
+    # Pausing closed the alert, but the nozzle is still cold.
+    bench.see(look(600, nozzle=191))
+    assert _rows(bench.factory, StretchKind.READING_CHANGE) == [("reading_change", 20, None)]
+
+    for seconds in (610, 620):
+        bench.see(look(seconds, nozzle=230))
+
+    assert _rows(bench.factory, StretchKind.READING_CHANGE) == [("reading_change", 20, 610)]
 
 
 # --- Nobody watching ------------------------------------------------------------------------------

@@ -142,6 +142,8 @@ def _reports(session: Session, printer: Printer, since: datetime) -> Iterable[Ob
         select(Observation)
         .where(Observation.printer_id == printer.id, Observation.observed_at >= since)
         .order_by(Observation.observed_at.desc())
+        # A day of looks is tens of thousands of rows.
+        .execution_options(yield_per=1000)
     )
 
 

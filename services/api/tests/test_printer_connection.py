@@ -11,10 +11,12 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from filamentry.activity.contracts import OWNER
 from filamentry.activity.models import ActivityRecord
 from filamentry.core.clock import local_timezone, utc_now
 from filamentry.core.signals import SignalState
 from filamentry.printer import diagnostic_file, ingest, observer, service
+from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contracts import (
     ConnectionProblem,
     ObservedChannel,
@@ -23,8 +25,9 @@ from filamentry.printer.contracts import (
     PrinterStatus,
     ProviderDataError,
 )
-from filamentry.printer.models import Printer
+from filamentry.printer.models import Observation, Printer
 from tests.test_printer_support import (
+    START,
     Bench,
     Others,
     bench,
@@ -220,6 +223,27 @@ def test_try_now_never_looks_while_monitoring_is_paused(
     assert _details(client)["watching_paused_until"] is not None
 
 
+def test_a_pause_during_a_look_hangs_up_at_once_and_stores_nothing(
+    bench: Bench, others: Others, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bench.see(look(0))
+    hung_up: list[bool] = []
+
+    def observe() -> PrinterObservation:
+        with bench.factory.begin() as session:
+            printer_id = session.scalars(select(Printer.id)).one()
+            service.set_monitoring(session, OWNER, printer_id, paused=True)
+
+        return look(10)
+
+    monkeypatch.setattr(bench.printer, "observe", observe)
+    monkeypatch.setattr(bench.printer, "close", lambda: hung_up.append(True))
+    _look_again(bench)
+
+    assert hung_up == [True]
+    assert _row(bench).last_observed_at == look(0).observed_at
+
+
 # --- The details ----------------------------------------------------------------------------------
 
 
@@ -386,6 +410,31 @@ def test_the_file_covers_a_day_and_stays_small(
     # The newest reports stay.
     shorter = client.get(url).text
     assert "33.5" in shorter and "22.5" not in shorter
+
+
+def test_statuses_of_the_last_day_are_kept_however_many_there_are(
+    bench: Bench, others: Others, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FILAMENTRY_PRINTER_HISTORY_LIMIT", "2")
+    get_printer_settings.cache_clear()
+    hour = 3600
+
+    def kept() -> list[int]:
+        with bench.factory() as session:
+            moments = session.scalars(
+                select(Observation.observed_at).order_by(Observation.observed_at)
+            )
+
+            return [round((at - START).total_seconds() / hour) for at in moments]
+
+    for hours in (0, 10, 20, 30):
+        bench.see(look(hours * hour))
+
+    assert kept() == [10, 20, 30]
+
+    # Of a printer that says little, the newest ones stay.
+    bench.see(look(100 * hour))
+    assert kept() == [30, 100]
 
 
 def test_reading_the_details_changes_nothing(

@@ -87,19 +87,22 @@ def _remember(session: Session, printer: Printer, observation: PrinterObservatio
     return created is not None
 
 
-def _prune(session: Session, printer: Printer, limit: int) -> None:
+def _prune(session: Session, printer: Printer, now: datetime, settings: PrinterSettings) -> None:
+    """Removes a status only when it is old and there are enough newer ones."""
     oldest_kept = session.scalar(
         select(Observation.observed_at)
         .where(Observation.printer_id == printer.id)
         .order_by(Observation.observed_at.desc())
-        .offset(limit - 1)
+        .offset(settings.history_limit - 1)
         .limit(1)
     )
 
     if oldest_kept is not None:
         session.execute(
             delete(Observation).where(
-                Observation.printer_id == printer.id, Observation.observed_at < oldest_kept
+                Observation.printer_id == printer.id,
+                Observation.observed_at < oldest_kept,
+                Observation.observed_at < now - timedelta(seconds=settings.history_s),
             )
         )
 
@@ -126,7 +129,7 @@ def _apply_observation(
     attempt = tracking.track(
         session, printer, observation, had_contact=had_contact, last_look_at=latest
     )
-    _prune(session, printer, settings.history_limit)
+    _prune(session, printer, observation.observed_at, settings)
 
     return _Stored(observation, attempt)
 

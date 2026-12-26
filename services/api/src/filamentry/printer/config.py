@@ -57,7 +57,9 @@ class PrinterSettings(BaseSettings):
     temperature_drop_c: float = Field(default=25, gt=0)
     finish_shift_s: int = Field(default=600, gt=0)
 
-    # Bounds on what is kept.
+    # Bounds on what is kept. Statuses: everything of the last day, because the diagnostic file
+    # covers that, and of a printer that says little at least this many.
+    history_s: int = Field(default=24 * 3600, gt=0)
     history_limit: int = Field(default=5000, gt=0)
     evidence_frames: int = Field(default=8, ge=1)
     max_frame_bytes: int = Field(default=5 * 1024 * 1024, gt=0)
