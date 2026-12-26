@@ -32,6 +32,8 @@ from filamentry.core.undo import UndoEffect
 
 _PRINT_OVER = "print_already_ended"
 _TIME_OVER = "mute_end_passed"
+# Of an undo: the mute that it would take away ended by itself.
+_MUTE_OVER = "mute_ended"
 
 
 def is_muted(choice: KindChoice | None, clocks: sources.Clocks) -> bool:
@@ -220,7 +222,9 @@ def _stored(choice: KindChoice | None) -> dict[str, bool | str | None]:
 def undo(session: Session, actor: Actor, event_id: UUID) -> UndoEffect:
     """Takes back muting a kind or turning it on again. Undoing that one puts it back.
 
-    A mute that is over by now can't come back: it would mute nothing.
+    Time passing makes no entry, so the history can still offer an undo that is refused here:
+    ``mute_ended`` when the mute that it would take away is over, and ``mute_end_passed``,
+    ``print_already_ended`` or ``print_not_running`` when the one that it would bring back is.
     """
     facts = activity.get_event(session, event_id).facts
 
@@ -241,11 +245,17 @@ def undo(session: Session, actor: Actor, event_id: UUID) -> UndoEffect:
     clocks = sources.clocks(session)
     choice = session.get(KindChoice, kind, populate_existing=True)
 
-    # Also when a mute ended by itself, which has no entry.
-    if choice is None or _stored(choice if is_muted(choice, clocks) else None) != left:
+    if choice is None:
         raise history.cannot_be_undone(CHANGED_SINCE)
 
-    _check_not_over(session, earlier, clocks)
+    # Nobody turned it on, because that has an entry.
+    if left["muted"] and not is_muted(choice, clocks):
+        raise history.cannot_be_undone(_MUTE_OVER)
+
+    if _stored(choice if is_muted(choice, clocks) else None) != left:
+        raise history.cannot_be_undone(CHANGED_SINCE)
+
+    _check_not_over(session, earlier, choice, clocks)
     until = _until(earlier)
     choice.muted = earlier["muted"]
     choice.muted_until = until
@@ -284,9 +294,12 @@ def undo(session: Session, actor: Actor, event_id: UUID) -> UndoEffect:
     return UndoEffect(undone_id, changes)
 
 
-def _check_not_over(session: Session, values: dict[str, Any], clocks: sources.Clocks) -> None:
+def _check_not_over(
+    session: Session, values: dict[str, Any], choice: KindChoice, clocks: sources.Clocks
+) -> None:
+    """``values`` is the mute that would come back. A refusal says how ``choice`` stays."""
     if _has_passed(_until(values), clocks, on_recording=values["until_on_recording"]):
-        raise history.cannot_be_undone(_TIME_OVER)
+        raise history.cannot_be_undone(_TIME_OVER, kind_now=_kind_now(choice, clocks))
 
     attempt_id = _attempt_id(values)
 
@@ -296,7 +309,20 @@ def _check_not_over(session: Session, values: dict[str, Any], clocks: sources.Cl
     try:
         _check_runs(session, attempt_id)
     except InvalidInputError as error:
-        raise history.cannot_be_undone(error.code) from error
+        raise history.cannot_be_undone(
+            error.code, kind_now=_kind_now(choice, clocks)
+        ) from error
+
+
+def _kind_now(choice: KindChoice, clocks: sources.Clocks) -> dict[str, bool | str | None]:
+    """``muted``, ``muted_until`` and ``until_attempt_id`` as in ``KindChoiceView``.
+
+    Both empty on a muted kind: without an end. ``now`` is the time by which ``muted_until``
+    counts, which is that of the recording for the demo: the page needs it to say "tomorrow".
+    """
+    now = clocks.source if choice.until_on_recording else clocks.real
+
+    return {**_values(choice if is_muted(choice, clocks) else None), "now": now.isoformat()}
 
 
 def _until(values: dict[str, Any]) -> datetime | None:

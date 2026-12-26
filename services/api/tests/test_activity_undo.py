@@ -147,6 +147,7 @@ def test_a_newer_value_stands_in_the_way_until_it_is_undone(
         "reason": "newer_weighing",
         "by_event_id": str(newer),
         "by_occurred_at": in_the_way.occurred_at.isoformat(),
+        "by_measured_at": None,
         "newer_changes": {"net_g": {"from": "553", "to": "584"}},
     }
 
@@ -285,3 +286,51 @@ def test_a_corrected_entry_reads_as_saved_again_after_undoing_the_correction(
     assert found(ActivityResult.CORRECTED) == []
     assert found(ActivityResult.UNDONE) == [str(corrected)]
     assert found(ActivityResult.SUCCEEDED) == [str(undone), str(weighed)]
+
+
+# --- What stands in the way of an amount (D9, "Other reasons") ------------------------------------
+
+
+def test_the_time_of_a_newer_amount_is_when_it_was_measured(
+    record: Record, undo: Record, session_factory: Factory
+) -> None:
+    measured_at = "2026-01-15T17:15:00+00:00"
+    older = record(WEIGHED)
+    newer = record(WEIGHED, facts={"measured_at": measured_at})
+
+    # Putting it back is a later entry, about the same weight.
+    undo(undo(newer))
+
+    with session_factory() as session:
+        found = service.get_event(session, older).undo
+
+    assert found.reason == "newer_weighing"
+    assert found.by_measured_at is not None
+    assert found.by_measured_at.isoformat() == measured_at
+
+
+def test_a_correction_stands_in_the_way_only_of_what_it_corrects(
+    record: Record, state: Any
+) -> None:
+    first, second = record(WEIGHED), record(WEIGHED)
+    corrected = record(
+        WEIGHED,
+        action="spool.tare_corrected",
+        ends_undo={WEIGHT: "corrected"},
+        corrects_event_id=second,
+    )
+
+    assert state(second) == (UndoAvailability.IMPOSSIBLE, "corrected", corrected)
+    # Nobody corrected the first one: a newer weight came after it.
+    assert state(first) == (UndoAvailability.IMPOSSIBLE, "newer_weighing", second)
+
+    again = record(
+        WEIGHED,
+        action="spool.tare_corrected",
+        ends_undo={WEIGHT: "corrected"},
+        corrects_event_id=corrected,
+    )
+
+    # The last correction is the one that has to be undone first.
+    assert state(second) == (UndoAvailability.IMPOSSIBLE, "corrected", again)
+    assert state(first) == (UndoAvailability.IMPOSSIBLE, "newer_weighing", second)

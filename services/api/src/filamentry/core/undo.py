@@ -16,7 +16,8 @@ saved together with a print.
 with, and gives the handler the ID of the entry that has to be undone, which can be an undo itself.
 The actions of undos (``spool.undone``) are never registered. Without a handler the history offers
 no undo for this kind, also when the entry's own ``UndoRule`` allows one: it reads ``not_offered``.
-A reason that was stored when it happened (``pictures_deleted``) stays, handler or not.
+A reason that was stored when it happened (``pictures_deleted``) stays, handler or not, until the
+demo data that it is about is removed: then every entry gives that as the reason.
 
 **What else is registered here**, because only the owner of a thing knows it now: whether an entry
 still waits for an answer (``add_still_waiting``) and which things still exist (``add_items``).

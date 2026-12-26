@@ -1,6 +1,7 @@
 """Undoing answers, dots and muted kinds from the history (D9, "Undo"; D7, "Muting")."""
 
-from datetime import datetime, timedelta
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -14,6 +15,8 @@ from filamentry.alerts import sources
 from filamentry.alerts.contracts import AlertCategory, AlertSignal
 from filamentry.alerts.models import Incident
 from filamentry.core.clock import local_timezone, utc_now
+from filamentry.printer.contracts import AttemptState
+from filamentry.printer.models import Attempt
 from tests.test_activity_history_support import ACTIVITY, Factory, ask, entry
 from tests.test_alerts_support import at, running_print, signal
 
@@ -78,15 +81,21 @@ def _undone(client: TestClient, event_id: str) -> str:
     return str(done.json()["event_id"])
 
 
-def _refusal(client: TestClient, event_id: str) -> str:
-    """The reason, which the preview gives too."""
+def _refused(client: TestClient, event_id: str) -> dict[str, Any]:
+    """The reason with its facts, which the preview gives too."""
     preview = client.get(f"{ACTIVITY}/{event_id}/undo")
     refused = _undo(client, event_id)
     assert (preview.status_code, refused.status_code) == (409, 409)
     assert preview.json()["context"] == refused.json()["context"]
     assert refused.json()["code"] == "cannot_be_undone"
 
-    return str(refused.json()["context"]["reason"])
+    context: dict[str, Any] = refused.json()["context"]
+
+    return context
+
+
+def _refusal(client: TestClient, event_id: str) -> str:
+    return str(_refused(client, event_id)["reason"])
 
 
 def _summary(client: TestClient, event_id: str) -> str:
@@ -415,32 +424,142 @@ def test_a_mute_with_another_end_gives_the_earlier_end_back(client: TestClient) 
     assert _kind(client, "camera") == with_end
 
 
-def _days_pass(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sources, "utc_now", lambda: utc_now() + timedelta(days=2))
+# --- Muting that is over (D9, criterion 63) --------------------------------------------------------
+
+ON = {"muted": False, "muted_until": None, "until_attempt_id": None}
 
 
-def test_a_mute_that_is_over_has_nothing_to_undo(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+def _local(clock_time: str, day: int = 15) -> datetime:
+    return datetime.fromisoformat(f"2026-01-{day}T{clock_time}").replace(tzinfo=local_timezone())
+
+
+@pytest.fixture
+def it_is(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
+    """Sets the clock that a mute counts by."""
+
+    def set_clock(clock_time: str) -> None:
+        monkeypatch.setattr(sources, "utc_now", lambda: _local(clock_time).astimezone(UTC))
+
+    return set_clock
+
+
+def _kind_now(context: dict[str, Any]) -> dict[str, Any]:
+    return {name: value for name, value in context["kind_now"].items() if name != "now"}
+
+
+def test_undo_mutes_again_until_the_same_time_while_that_lies_ahead(
+    client: TestClient, it_is: Callable[[str], None]
 ) -> None:
-    muted = _choose(client, "camera", muted=True, until=_tomorrow_at_seven())
-    _days_pass(monkeypatch)
+    it_is("18:00")
+    _choose(client, "camera", muted=True, until=_local("18:30").isoformat())
+    it_is("18:20")
+    turned_on = _choose(client, "camera", muted=False)
 
-    assert _refusal(client, muted) == CHANGED_SINCE
+    it_is("18:25")
+    _undone(client, turned_on)
+
+    now = _kind(client, "camera")
+    assert now["muted"] is True
+    assert datetime.fromisoformat(now["muted_until"]) == _local("18:30")
 
 
 def test_a_mute_whose_time_has_passed_does_not_come_back(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, it_is: Callable[[str], None]
 ) -> None:
-    _choose(client, "camera", muted=True, until=_tomorrow_at_seven())
+    it_is("18:00")
+    _choose(client, "camera", muted=True, until=_local("18:30").isoformat())
+    it_is("18:20")
     turned_on = _choose(client, "camera", muted=False)
-    _days_pass(monkeypatch)
 
-    assert _refusal(client, turned_on) == "mute_end_passed"
+    it_is("18:35")
+    context = _refused(client, turned_on)
+
+    assert context["reason"] == "mute_end_passed"
+    assert _kind_now(context) == ON
+    assert datetime.fromisoformat(context["kind_now"]["now"]) == _local("18:35")
     assert _kind(client, "camera")["muted"] is False
 
 
+def test_a_mute_that_ended_by_itself_has_a_reason_of_its_own(
+    client: TestClient, it_is: Callable[[str], None]
+) -> None:
+    it_is("18:00")
+    muted = _choose(client, "camera", muted=True, until=_local("18:30").isoformat())
+
+    it_is("18:35")
+
+    # Time passing makes no entry, so the row still offers it.
+    assert entry(client, UUID(muted))["undo"]["availability"] == "possible"
+    assert _refusal(client, muted) == "mute_ended"
+
+
+@pytest.mark.parametrize("has_end", [True, False])
+def test_a_changed_mute_stays_when_the_earlier_one_is_over(
+    client: TestClient, it_is: Callable[[str], None], has_end: bool
+) -> None:
+    it_is("18:00")
+    _choose(client, "camera", muted=True, until=_local("18:30").isoformat())
+    until = {"until": _local("07:00", day=16).isoformat()} if has_end else {}
+    changed = _choose(client, "camera", muted=True, **until)
+    while_muted = _kind(client, "camera")
+
+    it_is("18:35")
+    context = _refused(client, changed)
+
+    assert context["reason"] == "mute_end_passed"
+    now = _kind_now(context)
+    assert (now["muted"], now["until_attempt_id"]) == (True, None)
+
+    if has_end:
+        assert datetime.fromisoformat(now["muted_until"]) == _local("07:00", day=16)
+    else:
+        assert now["muted_until"] is None
+
+    assert _kind(client, "camera") == while_muted
+
+
+def test_a_mute_until_a_print_ends_stays_when_the_earlier_one_is_over(
+    client: TestClient, session_factory: Factory, it_is: Callable[[str], None]
+) -> None:
+    with session_factory.begin() as session:
+        print_id = running_print(session)
+
+    it_is("18:00")
+    _choose(client, "hours", muted=True, until=_local("18:30").isoformat())
+    changed = _choose(client, "hours", muted=True, attempt_id=str(print_id))
+
+    it_is("18:35")
+    context = _refused(client, changed)
+
+    assert context["reason"] == "mute_end_passed"
+    assert _kind_now(context) == {
+        "muted": True,
+        "muted_until": None,
+        "until_attempt_id": str(print_id),
+    }
+
+
+def test_a_print_that_is_not_running_any_more_is_a_reason_too(
+    client: TestClient, session_factory: Factory
+) -> None:
+    """Without an alert about its end, such as a print that was merged into another one."""
+    with session_factory.begin() as session:
+        print_id = running_print(session)
+
+    _choose(client, "hours", muted=True, attempt_id=str(print_id))
+    turned_on = _choose(client, "hours", muted=False)
+
+    with session_factory.begin() as session:
+        session.get_one(Attempt, print_id).state = AttemptState.ENDED_UNKNOWN
+
+    context = _refused(client, turned_on)
+
+    assert context["reason"] == "print_not_running"
+    assert _kind_now(context) == ON
+
+
 @pytest.mark.parametrize(
-    ("is_turned_on_first", "reason"), [(False, CHANGED_SINCE), (True, "print_already_ended")]
+    ("is_turned_on_first", "reason"), [(False, "mute_ended"), (True, "print_already_ended")]
 )
 def test_a_mute_until_the_end_of_a_print_does_not_outlive_it(
     client: TestClient, session_factory: Factory, is_turned_on_first: bool, reason: str
@@ -459,11 +578,16 @@ def test_a_mute_until_the_end_of_a_print_does_not_outlive_it(
     assert _kind(client, "hours")["muted"] is False
 
 
+@pytest.mark.parametrize("is_paused", [False, True])
 def test_a_mute_until_the_end_of_a_running_print_comes_back(
-    client: TestClient, session_factory: Factory
+    client: TestClient, session_factory: Factory, is_paused: bool
 ) -> None:
+    """A print that is paused at the printer is still running: only its alert says so."""
     with session_factory.begin() as session:
         print_id = running_print(session)
+
+    if is_paused:
+        _report(session_factory, signal(AlertCategory.NEEDS_ATTENTION, 1, attempt_id=print_id))
 
     _choose(client, "hours", muted=True, attempt_id=str(print_id))
     while_muted = _kind(client, "hours")

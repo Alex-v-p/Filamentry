@@ -415,12 +415,15 @@ def _entry_of_first_answer(session: Session, incident: Incident) -> ActivityEntr
 # --- Undoing it from the history ----------------------------------------------------------------
 
 
-def cannot_be_undone(reason: str) -> ConflictError:
-    """The same answer as that of the history, which only knows about recorded changes."""
+def cannot_be_undone(reason: str, **facts: Any) -> ConflictError:
+    """The same answer as that of the history, which only knows about recorded changes.
+
+    ``facts`` are what the page needs besides, as JSON values.
+    """
     return ConflictError(
         "This can't be undone any more.",
         code="cannot_be_undone",
-        context={"reason": reason, "by_event_id": None},
+        context={"reason": reason, "by_event_id": None, **facts},
     )
 
 
