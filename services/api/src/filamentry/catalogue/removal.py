@@ -114,6 +114,8 @@ def deletion_of(session: Session, model_id: UUID) -> DeletionOut:
 
 def delete_model(session: Session, actor: Actor, model_id: UUID) -> None:
     """Everything in one transaction. Its prints stay in the history, with their names."""
+    # In the order of ``imports/locks.py``: an undo of adding a file holds that file already.
+    imports.lock_files_of_model(session, model_id)
     _let_no_print_start(session, [model_id])
     refusal = _refusal(session, model_id)
 

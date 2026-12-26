@@ -18,6 +18,7 @@ from filamentry.imports import (
     figure_catch_up,
     filing,
     history_changes,
+    locks,
     new_plate,
     parts,
     plate_plan,
@@ -54,10 +55,15 @@ def apply(session: Session, actor: Actor, subject: Subject) -> Applied:
     belongs = subject.draft.belongs_to or BelongsTo(kind=Belongs.NEW_MODEL)
     parsed = parsed_of(record)
     result = Applied()
+    locks.lock_files(session, record.id)
 
     if belongs.kind is Belongs.NEW_MODEL:
         _add_new_model(session, actor, subject, parsed, result)
     else:
+        # Before the model is read, and before a new plate or part locks something on its own.
+        if belongs.model_id is not None:
+            locks.lock_model(session, belongs.model_id)
+
         model = _model_of(session, belongs)
         result.model_id = model.model_id
         before = history_changes.state_of(session, model.model_id)

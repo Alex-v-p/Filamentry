@@ -16,6 +16,7 @@ from filamentry.imports import (
     figure_plate_changes,
     figure_views,
     history,
+    locks,
     manual,
     matching,
     pipeline,
@@ -93,6 +94,7 @@ shape_file = shapes.shape_file
 
 # For deleting a model for good.
 files_still_used = removal.files_still_used
+lock_files_of_model = locks.lock_files_of_model
 remove_model = removal.remove_model
 
 

@@ -22,6 +22,7 @@ from filamentry.imports import (
     drafts,
     filing,
     incoming_list,
+    locks,
     new_plate,
     pairing,
     receiving,
@@ -291,10 +292,12 @@ def _file_all(
     """Every file of the form, one after the other, and then their figures together."""
     answers = drafts.draft_in(draft.draft)
     answers = answers.model_copy(update={"revision": words or answers.revision})
+    records = _records(session, draft)
+    _lock(session, draft, records)
     before = settling.model_before(session, draft.model_id)
     total = Applied(model_id=draft.model_id)
 
-    for record in _in_order(_records(session, draft)):
+    for record in _in_order(records):
         if record.id in answers.left_out_files:
             continue
 
@@ -319,6 +322,14 @@ def _file_all(
     )
 
 
+def _lock(session: Session, draft: ModelDraft, records: Sequence[ImportRecord]) -> None:
+    """All of the files are filed in one transaction, so every lock comes before the first one."""
+    for record in records:
+        locks.lock_files(session, record.id)
+
+    locks.lock_model(session, draft.model_id)
+
+
 def _filaments_of(draft: ModelDraft) -> tuple[FilamentChoice, ...] | None:
     """The form was opened for another filament than the plate has."""
     if draft.for_filaments is None:
@@ -338,6 +349,7 @@ def save(session: Session, actor: Actor, draft_id: UUID, choice: SaveModelDraftI
     draft = _open(session, draft_id)
     draft.check_version(choice.version)
     records = _records(session, draft)
+    _lock(session, draft, records)
 
     if _being_read(records):
         raise ConflictError("These files are still being read.", code="being_read")

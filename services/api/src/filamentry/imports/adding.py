@@ -18,6 +18,7 @@ from filamentry.imports import (
     drafts,
     history,
     history_text,
+    locks,
     receiving,
     removal,
     review,
@@ -39,7 +40,8 @@ def one_at_a_time(session: Session) -> None:
     """Until this transaction ends, nothing else is added to the library.
 
     Where a file belongs follows from what the library has. Without this, two devices that each add
-    a file of one design would both find nothing that looks like it. Take it before any other lock.
+    a file of one design would both find nothing that looks like it. The first lock of all: see
+    ``locks.py``.
     """
     session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended("imports:adding", 0))))
 
@@ -48,6 +50,7 @@ def add(
     session: Session, actor: Actor, import_id: UUID, *, version: int, outcome_key: str
 ) -> AddedOut:
     one_at_a_time(session)
+    locks.lock_files(session, import_id)
     record = receiving.load_waiting(session, import_id)
     record.check_version(version)
     subject = drafts.subject_of(session, record)
@@ -67,7 +70,7 @@ def add(
     if joins_model_id is not None:
         # Nothing else may change the model until the rows are read again below: the undo would
         # take that for something that this file did.
-        locked = added_rows.lock(session, joins_model_id, file_ids)
+        locked = locks.lock_model(session, joins_model_id)
         rows_before = added_rows.read(session, joins_model_id, locked)
 
     # Worked out again: a file that was added since can look like this one.
@@ -101,6 +104,7 @@ def add(
         record.added_before = {
             **added_rows.difference(rows_before, rows_after),
             "files": [str(one) for one in file_ids],
+            "asking": [str(one) for one in sorted(locked.asking_ids)],
         }
 
     return AddedOut(
@@ -136,6 +140,7 @@ def take_back(session: Session, actor: Actor, import_id: UUID) -> None:
     """The import waits again with its draft. The model that was made for it goes; one that was
     there is again as it was."""
     one_at_a_time(session)
+    locks.lock_files(session, import_id)
     record = session.get(ImportRecord, import_id, with_for_update=True, populate_existing=True)
 
     if record is None or not record.waits_for_owner:
@@ -157,14 +162,14 @@ def take_back(session: Session, actor: Actor, import_id: UUID) -> None:
         raise ConflictError("This can't be undone any more.", code="cannot_be_undone")
 
     before = record.added_before
-    file_ids = [UUID(one) for one in before["files"]] if before else []
+    asking_ids = [UUID(one) for one in before["asking"]] if before else []
     # Held from before the check until the end, so nothing that is saved in between gets lost.
-    locked = added_rows.lock(session, record.model_id, file_ids)
+    locked = locks.lock_model(session, record.model_id, asking_ids)
 
     if before is None:
         _remove_new_model(session, actor, record.model_id, record.added_state)
     else:
-        _put_model_back(session, actor, record, record.model_id, before, file_ids, locked)
+        _put_model_back(session, actor, record, record.model_id, before, locked)
 
 
 def _remove_new_model(session: Session, actor: Actor, model_id: UUID, added_state: str) -> None:
@@ -186,8 +191,7 @@ def _put_model_back(
     record: ImportRecord,
     model_id: UUID,
     before: dict[str, Any],
-    file_ids: Sequence[UUID],
-    locked: added_rows.Locked,
+    locked: locks.Locked,
 ) -> None:
     new_items = added_rows.new_items(before)
 
@@ -197,6 +201,7 @@ def _put_model_back(
     if added_rows.read(session, model_id, locked).state != record.added_state:
         raise _changed()
 
+    file_ids = [UUID(one) for one in before["files"]]
     words = history_text.file_taken_back(history.model_item(session, model_id), record.file_name)
     _let_wait_again(session, removal.release_imports(session, model_id, only=file_ids))
     added_rows.put_back(session, model_id, locked, before)
@@ -221,6 +226,7 @@ def _let_wait_again(session: Session, records: Sequence[ImportRecord]) -> None:
 def _require_unused(session: Session, item_ids: Sequence[UUID]) -> None:
     """Not once a print or a plan is about them. This module may not ask the printer or the planner,
     but both write an entry in the history as soon as they use a plate, a revision or a model."""
+    # Follow-up: ``catalogue/removal.py`` leads this undo, to wait for a print being linked now.
     used = ActivityFilter(
         item_ids=tuple(item_ids), topics=(ActivityTopic.PRINTS, ActivityTopic.PLANS)
     )
