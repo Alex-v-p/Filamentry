@@ -90,6 +90,21 @@ def settings_of(session: Session, row: SettingsRow) -> PlannerSettings:
     )
 
 
+def leftovers_go_first(session: Session, made_with_version: int | None) -> bool:
+    """Whether "Avoid small leftovers" goes before the order and spools of the accepted plan
+    (D5, "Order of what counts"). It is the engine's ``Rules.leftovers_first``.
+
+    Only when the owner switched it on after that plan was made. ``made_with_version`` is the
+    ``PlannerSettings.version`` that the accepted plan was made with; None: there is no such plan.
+    """
+    switched_on_in = read_settings(session).avoid_leftovers_since_version
+
+    if switched_on_in is None or made_with_version is None:
+        return False
+
+    return switched_on_in > made_with_version
+
+
 def _column_defaults() -> dict[str, Any]:
     return {
         column.name: column.default.arg
@@ -205,7 +220,20 @@ def save_preferences(
 
     sources_before = dict(row.hour_sources)
     own_now = {field: OWN_HOURS for field in changed if field in HOUR_FIELDS}
-    write_values(session, row, actor, wanted, {**sources_before, **own_now})
+    leftovers_since = row.avoid_leftovers_since_version
+
+    if wanted.avoid_leftovers and not current.avoid_leftovers:
+        # The version that this save makes.
+        leftovers_since = row.version + 1
+
+    write_values(
+        session,
+        row,
+        actor,
+        wanted,
+        {**sources_before, **own_now},
+        leftovers_since=leftovers_since,
+    )
 
     # A group without hours that becomes "set, none" reads the same, so it gets no line.
     visible = [
@@ -238,6 +266,9 @@ def save_preferences(
                 "after": {f: stored_value(getattr(wanted, f)) for f in changed},
                 "hour_sources_before": sources_before,
                 "removals": row.sample_removals,
+                # Goes with "on", whether that was before this save or after it: an undo brings it
+                # back, and never counts as switching it on.
+                "avoid_leftovers_since_version": leftovers_since,
             },
             undo=UndoRule(possible=True, depends_on=tuple(names)),
             ends_undo=dict.fromkeys(names, CHANGED_SINCE),
@@ -251,8 +282,14 @@ def write_values(
     actor: Actor,
     values: PlannerValues,
     hour_sources: Mapping[str, str],
+    *,
+    leftovers_since: int | None = None,
 ) -> None:
-    """Stores checked values in the locked row, and the weighing age with the spools."""
+    """Stores checked values in the locked row, and the weighing age with the spools.
+
+    ``leftovers_since`` is only used when this switches "Avoid small leftovers" on: the version in
+    which the owner did that.
+    """
     preferences = spools.get_preferences(session)
 
     if preferences.weight_old_after_days != values.weigh_old_after_days:
@@ -266,6 +303,12 @@ def write_values(
     row.prints_may_run_overnight = values.prints_may_run_overnight
     row.avoid_night_ends = values.avoid_night_ends
     row.fewer_loads = values.fewer_loads
+
+    if not values.avoid_leftovers:
+        row.avoid_leftovers_since_version = None
+    elif not row.avoid_leftovers:
+        row.avoid_leftovers_since_version = leftovers_since
+
     row.avoid_leftovers = values.avoid_leftovers
     row.finish_later_s = values.finish_later_s
     row.swap_time_s = values.swap_time_s

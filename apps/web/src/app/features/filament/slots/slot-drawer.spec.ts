@@ -435,6 +435,22 @@ describe('the slot drawer', () => {
     expect(drawer.textContent).not.toContain('This is a demo print.');
   });
 
+  it('asks again where the spool is when the save is refused', async () => {
+    const drawer = await open(3);
+
+    await pick(drawer, option('Black C'));
+    await answerPreview();
+    await press('Save change', drawer);
+    saves()[0].flush(
+      { code: 'slot_taken', detail: 'Black C is already in slot 1.' },
+      { status: 409, statusText: 'Conflict' },
+    );
+    await settle(300);
+    await answerPreview(FROM_SLOT_1);
+
+    expect(radio('Move Black C to')).toBeTruthy();
+  });
+
   it('offers no spool of your own to add where sample spools go', async () => {
     rows = [row({ ...blackA, is_demo: true })];
 

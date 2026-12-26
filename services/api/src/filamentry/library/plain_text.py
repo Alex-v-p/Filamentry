@@ -29,3 +29,11 @@ ListName = Annotated[
     StringConstraints(strip_whitespace=True, min_length=1, max_length=60),
     AfterValidator(_refuse_nul),
 ]
+
+# Of a new revision (D2, "Limits and validation").
+RevisionLabel = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=120),
+    AfterValidator(_refuse_nul),
+]
+WhatChanged = Annotated[Text, Field(max_length=500)]

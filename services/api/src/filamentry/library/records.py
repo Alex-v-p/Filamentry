@@ -29,7 +29,7 @@ from filamentry.activity.contracts import (
 )
 from filamentry.activity.sentences import SENTENCE_LIMIT, write
 from filamentry.core.clock import utc_now
-from filamentry.core.errors import ChangedElsewhereError, NotFoundError
+from filamentry.core.errors import ChangedElsewhereError, ConflictError, NotFoundError
 from filamentry.library.history_text import Words
 from filamentry.library.models import (
     Collection,
@@ -309,6 +309,15 @@ def lock_revision(session: Session, revision_id: UUID) -> tuple[Model, Part, Rev
     session.refresh(part)
 
     return model, part, revision
+
+
+def check_is_there(part: Part, revision: Revision) -> None:
+    """For an answer about a revision that its page may still show on another device."""
+    if part.archived_at is not None:
+        raise ConflictError("Bring this part back first.", code="part_archived")
+
+    if revision.archived_at is not None:
+        raise ConflictError("Bring this revision back first.", code="revision_archived")
 
 
 def get_model_file(session: Session, model_file_id: UUID) -> ModelFile:

@@ -9,6 +9,9 @@ from filamentry.auth.dependencies import OwnerDep
 from filamentry.catalogue import service
 from filamentry.catalogue.address import CataloguePage, CatalogueView
 from filamentry.catalogue.answers import bulk_answer
+from filamentry.catalogue.routes_model import router as model_router
+from filamentry.catalogue.routes_parts import router as parts_router
+from filamentry.catalogue.routes_print_again import router as print_again_router
 from filamentry.catalogue.schemas import (
     ArchiveRequest,
     CatalogueChoices,
@@ -185,6 +188,9 @@ def undo_several(
         ),
     )
 
+
+for sub_router in (model_router, print_again_router, parts_router):
+    catalogue_router.include_router(sub_router)
 
 router = APIRouter()
 router.include_router(catalogue_router)

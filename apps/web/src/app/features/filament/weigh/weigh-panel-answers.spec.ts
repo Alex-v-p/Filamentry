@@ -1,5 +1,6 @@
 import { WeighPanelPage, cleanUpWeighing, setUpWeighing } from './weigh-panel-testing';
 import { preview, print, spoolRef } from './weigh-testing';
+import { amount } from '../text/test-amounts';
 
 const REFRESH_MS = 30_000;
 
@@ -26,6 +27,48 @@ describe('the answers of the weigh panel', () => {
   async function refresh(): Promise<void> {
     await page.settle(REFRESH_MS + 300);
   }
+
+  describe('the result while another answer is worked out', () => {
+    const left = (netG: string) =>
+      preview({ question: null, prints: [X], after: amount({ net_g: netG }) });
+    /** Without what only holds room for a result. */
+    const text = () => {
+      const seen = page.element.cloneNode(true) as HTMLElement;
+
+      seen.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove());
+
+      return seen.textContent!;
+    };
+
+    beforeEach(async () => {
+      await page.weigh('356', asksWhen());
+      await page.choose(1);
+      await page.answerPreview(left('141'));
+      await page.choose(0);
+    });
+
+    it('stays on screen, so that the answers don’t move', async () => {
+      expect(text()).toContain('141 g');
+
+      await page.answerPreview(left('137'));
+
+      expect(text()).toContain('137 g');
+      expect(text()).not.toContain('141 g');
+    });
+
+    it('goes away once the weight on the scale is another one', async () => {
+      await page.type('360');
+
+      expect(text()).not.toContain('141 g');
+    });
+
+    it('goes away when the server gives no result', async () => {
+      page.http.expectOne(({ url }) => url.endsWith('/preview')).error(new ProgressEvent('error'));
+      await page.settle();
+
+      expect(text()).not.toContain('141 g');
+    });
+  });
 
   describe('to "When did you weigh it?"', () => {
     async function answerFor(one = X, index = 1): Promise<void> {

@@ -108,6 +108,12 @@ export interface WeighView {
 
   result: Result | null;
 
+  /**
+   * Drawn unseen where the result will come, while the question it depends on has none yet: the
+   * answers then stay where they are when it arrives.
+   */
+  room: Result | null;
+
   /** The one line a phone shows above Save. */
   summary: string | null;
 

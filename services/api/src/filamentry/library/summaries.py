@@ -48,7 +48,8 @@ from filamentry.library.schemas_browse import (
     PartStandingOut,
     PreviewState,
 )
-from filamentry.library.sizes import part_size
+from filamentry.library.shape_files import shape_files_in_use
+from filamentry.library.sizes import model_size
 from filamentry.library.standings import (
     PartStanding,
     load_standings,
@@ -91,6 +92,7 @@ class _Surroundings:
         self.files = _files(session, model_ids)
         stored_ids = [one.stored_file_id for files in self.files.values() for one in files]
         self.facts = file_facts(session, stored_ids)
+        self.shape_files = shape_files_in_use(session, self.parts, self.files, self.facts)
         self.linked = set(
             session.scalars(select(SourceLink.model_id).where(SourceLink.model_id.in_(model_ids)))
         )
@@ -112,9 +114,9 @@ class _Surroundings:
                 )
             )
         }
-        self.other_names = _other_names(session, model_ids)
+        self.other_names = other_names_by_model(session, model_ids)
         self.tags = _tags(session, model_ids)
-        self.collections = _collections(session, model_ids)
+        self.collections = collections_by_model(session, model_ids)
         self.older_with_same_file = _older_with_same_file(session, model_ids)
 
 
@@ -144,7 +146,7 @@ def _tags(session: Session, model_ids: Sequence[UUID]) -> Mapping[UUID, list[str
     return by_model
 
 
-def _other_names(session: Session, model_ids: Sequence[UUID]) -> Mapping[UUID, list[str]]:
+def other_names_by_model(session: Session, model_ids: Sequence[UUID]) -> Mapping[UUID, list[str]]:
     by_model: dict[UUID, list[str]] = defaultdict(list)
 
     for model_id, label in session.execute(
@@ -155,7 +157,9 @@ def _other_names(session: Session, model_ids: Sequence[UUID]) -> Mapping[UUID, l
     return by_model
 
 
-def _collections(session: Session, model_ids: Sequence[UUID]) -> Mapping[UUID, list[NamedItem]]:
+def collections_by_model(
+    session: Session, model_ids: Sequence[UUID]
+) -> Mapping[UUID, list[NamedItem]]:
     by_model: dict[UUID, list[NamedItem]] = defaultdict(list)
 
     for model_id, collection_id, name in session.execute(
@@ -192,7 +196,7 @@ def _older_with_same_file(
         .group_by(own.id, Model.id)
         .order_by(Model.created_at, Model.id)
     ).all()
-    collections = _collections(session, [other_id for _, other_id, _ in rows])
+    collections = collections_by_model(session, [other_id for _, other_id, _ in rows])
     by_model: dict[UUID, list[SameFile]] = defaultdict(list)
 
     for model_id, other_id, name in rows:
@@ -242,7 +246,11 @@ def _summary(model: Model, around: _Surroundings, reasons: Sequence[Reason]) -> 
             Filament(one.material, one.colour_name, one.colour_hex)
             for one in around.filaments[model.id]
         ],
-        size_mm=part_size(only_part, files, around.facts, is_only_part=True) if only_part else None,
+        size_mm=(
+            model_size(model, only_part, files, around.facts, around.shape_files)
+            if only_part
+            else None
+        ),
         preview_state=_preview_state(model.id, files, pictured, around),
         preview_file_id=pictured[0].stored_file_id if pictured else None,
         last_print=_newest_record(prints),

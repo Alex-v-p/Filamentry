@@ -13,13 +13,13 @@ export function choicesOf(state: WeighState): Choices | null {
   }
 
   if (state.running) {
-    return whenChoices(preview, state.running);
+    return whenChoices(preview, state.running, state.when === 'after_end');
   }
 
   return state.measured ? useChoices(state, state.measured, preview) : null;
 }
 
-function whenChoices(preview: WeighPreview, running: PrintInQuestion): Choices {
+function whenChoices(preview: WeighPreview, running: PrintInQuestion, hasEnded: boolean): Choices {
   const before = preview.before;
   const shows =
     before.certainty === 'unknown' || before.net_g === null
@@ -33,14 +33,15 @@ function whenChoices(preview: WeighPreview, running: PrintInQuestion): Choices {
 
   const notes: Message[] = [];
 
-  if (running.can_have_ended) {
+  // "After it ended" answers both notes: the print is over, and the weight counts.
+  if (running.can_have_ended && !hasEnded) {
     notes.push({
       title: 'Filamentry doesn’t know if the print has ended',
       text: 'Until you say so, it counts as still printing.',
     });
   }
 
-  if (!running.has_estimate) {
+  if (!running.has_estimate && !hasEnded) {
     notes.push({
       title: `New plates can’t use ${preview.spool.label} yet`,
       text: 'Weigh it after the print, or confirm the print.',

@@ -18,17 +18,27 @@ class Loading:
     per_run: tuple[int, ...]
     loads: int
     leftovers: int
+    leftovers_first: bool
     moved_places: int
     moved_spools: int
     order: tuple[int, ...]
 
     @property
     def rank(self) -> tuple[int, int, int, int, tuple[int, ...]]:
+        if self.leftovers_first:
+            return (
+                self.loads,
+                self.leftovers,
+                self.moved_places,
+                self.moved_spools,
+                self.order,
+            )
+
         return (
             self.loads,
-            self.leftovers,
             self.moved_places,
             self.moved_spools,
+            self.leftovers,
             self.order,
         )
 
@@ -52,6 +62,7 @@ class SpoolPlans:
                 per_run,
                 loads=sum(per_run) if rules.fewer_loads else 0,
                 leftovers=leftovers if rules.avoid_leftovers else 0,
+                leftovers_first=rules.leftovers_first,
                 moved_places=moved,
                 moved_spools=moved_spools,
                 order=ranks,

@@ -41,16 +41,52 @@ def fold(events: Iterable[Numbered], state: PlateState | None = None) -> PlateSt
     state = replace(state, rejected=state.rejected | rejected)
 
     for entry in events:
-        state = apply(state, entry.event, entry.number)
+        state = _applied(state, entry.event, entry.number)
 
     return state
 
 
 def apply(state: PlateState, event: Event, number: int) -> PlateState:
-    handler: Callable[..., tuple[PlateState, str | None]] = _HANDLERS[type(event)]
-    changed, takes_over = handler(state, event, number)
+    """Something that happens now. ``fold`` is for what happened before."""
+    return _applied(state, recorded(state, event), number)
 
-    return _settled(changed, takes_over)
+
+def recorded(state: PlateState, event: Event) -> Event:
+    """The event with the plate of this moment, for the ones that say what figures were made for.
+
+    It is kept with the event, and never worked out again when something else is undone.
+    """
+    match event:
+        case FiguresTyped(figures=figures, plate=None):
+            return replace(event, plate=state.now(figures.given_to).facts)
+        case FileJoined(is_confirmed=True, plate=None):
+            return replace(event, plate=fold_figures.plate_when_joining(state, event))
+        case FiguresConfirmed(plate=None) if entry := state.sets.get(event.figures):
+            return replace(event, plate=state.plate_for(entry).facts)
+        case ShapeAnswered(plate=None) if entry := state.sets.get(event.figures):
+            objects = state.objects_as_told(state.compared_with(entry)) or ()
+
+            return replace(event, plate=state.plate_for(entry).facts, objects=objects)
+        case PlateChanged(filled_in=None):
+            after = _handled(state, event, 0)[0].now().facts
+
+            return replace(event, filled_in=fold_plate.newly_known(state.now().facts, after))
+        case ContentsSet(filled_in=None) | PartsLinked(filled_in=None) if not state.contents:
+            now = _handled(state, event, 0)[0]
+
+            return replace(event, filled_in=now.now().facts) if now.contents else event
+        case _:
+            return event
+
+
+def _applied(state: PlateState, event: Event, number: int) -> PlateState:
+    return _settled(*_handled(state, event, number))
+
+
+def _handled(state: PlateState, event: Event, number: int) -> tuple[PlateState, str | None]:
+    handler: Callable[..., tuple[PlateState, str | None]] = _HANDLERS[type(event)]
+
+    return handler(state, event, number)
 
 
 def _settled(state: PlateState, takes_over: str | None) -> PlateState:

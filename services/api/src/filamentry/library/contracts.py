@@ -59,8 +59,23 @@ from filamentry.library.contracts_names import (
     TagInfo,
     TagOverview,
 )
+from filamentry.library.contracts_page import (
+    FitLinkEnd,
+    FitReason,
+    FitResult,
+    FitSave,
+    MeasuredSize,
+    ModelEdit,
+    RelatedAnswer,
+    RemovedFile,
+    RevisionSize,
+    SizeMm,
+    SizeOrigin,
+    SizeUnit,
+    UnitSave,
+)
 
-# The parts about browsing and names stand in their own files.
+# The parts about browsing, names and the page of a model stand in their own files.
 __all__ = [
     "NOT_PRINTED",
     "RECENTLY_OPENED",
@@ -79,8 +94,11 @@ __all__ = [
     "Filament",
     "FileRole",
     "FilterChoices",
+    "FitLinkEnd",
     "FitNote",
+    "FitReason",
     "FitResult",
+    "FitSave",
     "FitState",
     "GeometryFacts",
     "ImportedPrint",
@@ -90,7 +108,9 @@ __all__ = [
     "LibrarySort",
     "LicenceGroup",
     "LostFilter",
+    "MeasuredSize",
     "ModelContext",
+    "ModelEdit",
     "ModelSuggestion",
     "NameOffer",
     "NameSuggestion",
@@ -112,15 +132,20 @@ __all__ = [
     "Reason",
     "RecentSearch",
     "Refusal",
+    "RelatedAnswer",
+    "RemovedFile",
     "ResultChoice",
     "ResultLayout",
     "RevisionContext",
     "RevisionRef",
+    "RevisionSize",
     "SavedChange",
     "SearchHit",
     "SearchOutcome",
     "SizeClass",
     "SizeMm",
+    "SizeOrigin",
+    "SizeUnit",
     "SourceKind",
     "StoredFileInfo",
     "SuggestedTagMatch",
@@ -134,18 +159,10 @@ __all__ = [
     "TagSuggestion",
     "TextRange",
     "UnconfirmedPrint",
+    "UnitSave",
     "UnknownContentsPrint",
     "WithoutFilter",
 ]
-
-
-class FitResult(StrEnum):
-    """The owner's latest verdict on a revision. A confirmed fit can outrank a newer revision."""
-
-    UNTESTED = "untested"
-    FIT_CONFIRMED = "fit_confirmed"
-    POOR_FIT = "poor_fit"
-    FAILED = "failed"
 
 
 class PartKind(StrEnum):
@@ -234,6 +251,10 @@ class NewRevision:
     label: str
     notes: str | None = None
     fit: FitResult = FitResult.UNTESTED
+    # The answer to "Use this one from now on". False: the revision in use is stored as the
+    # owner's choice. None: nobody was asked, such as for a file of a watched folder. It then comes
+    # into use, unless the owner chose another one himself or another one fits.
+    use_now: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -268,6 +289,8 @@ class GeometryFacts:
     triangle_count: int
     component_count: int | None
     is_closed: bool | None = None
+    # Of a file with several plates: the size of what is on each, as (x, y, z) in the same unit.
+    plate_sizes: tuple[tuple[Decimal, Decimal, Decimal], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -277,15 +300,6 @@ class Filament:
     material: str | None
     colour_name: str | None
     colour_hex: str | None = None
-
-
-@dataclass(frozen=True)
-class SizeMm:
-    """The outside size in millimetres."""
-
-    x: Decimal
-    y: Decimal
-    z: Decimal
 
 
 @dataclass(frozen=True)

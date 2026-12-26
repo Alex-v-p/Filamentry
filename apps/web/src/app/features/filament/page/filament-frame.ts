@@ -2,14 +2,13 @@
  * Holds the list or a spool's page, and opens the drawer that the address names over it. The pages
  * aren't routes of their own, so that the one a drawer was opened from stays under it.
  */
-import { Location } from '@angular/common';
 import { Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs';
 
 import { PageChrome } from '../../../core/shell/page-chrome';
-import { SurfaceRef, Surfaces } from '../../../shared/ui/surface';
+import { SurfaceHistory, SurfaceRef, Surfaces } from '../../../shared/ui/surface';
 import { openAddSpoolDrawer } from '../add/add-spool-drawer';
 import { filamentLinks } from '../data/filament-links';
 import { openEditSpoolDrawer } from '../forms/edit-spool-drawer';
@@ -45,7 +44,7 @@ export class FilamentFrame {
 
   private readonly router = inject(Router);
 
-  private readonly location = inject(Location);
+  private readonly history = inject(SurfaceHistory);
 
   private readonly surfaces = inject(Surfaces);
 
@@ -118,7 +117,7 @@ export class FilamentFrame {
     const opened = { key: key!, ref: this.openDrawer(drawer) };
 
     this.open = opened;
-    void opened.ref.closed.then(() => this.drawerClosed(opened));
+    opened.ref.beforeClosed(() => this.leaveAddress(opened));
   }
 
   private openDrawer(drawer: DrawerAddress): SurfaceRef<unknown> {
@@ -144,17 +143,11 @@ export class FilamentFrame {
     opened?.ref.close();
   }
 
-  /** Closed by its own buttons, X or Escape: the address still names it, so leave it. */
-  private async drawerClosed(opened: OpenDrawer): Promise<void> {
-    if (this.open !== opened) {
-      return;
-    }
-
-    // The surface has just taken back its own step in the history. The router answers that in a
-    // timer, which would cancel a navigation that is started before it.
-    await new Promise((resolve) => setTimeout(() => setTimeout(resolve)));
-
-    // Something else may have changed the address meanwhile.
+  /**
+   * Closed by its own buttons, X or Escape: the address still names it, so leave it. Settles on the
+   * page under it, so that a question asked after closing opens there.
+   */
+  private async leaveAddress(opened: OpenDrawer): Promise<void> {
     if (this.open !== opened) {
       return;
     }
@@ -163,13 +156,13 @@ export class FilamentFrame {
     this.drawer.set(null);
 
     if (this.wasOpenedInApp) {
-      this.location.back();
+      await this.history.moveBy(-1);
       return;
     }
 
     const page = this.page()!;
     const path = page.spoolId ? filamentLinks.spool(page.spoolId) : filamentLinks.filament;
 
-    void this.router.navigate([path], { queryParams: page.query, replaceUrl: true });
+    await this.router.navigate([path], { queryParams: page.query, replaceUrl: true });
   }
 }
