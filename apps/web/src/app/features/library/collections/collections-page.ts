@@ -2,7 +2,7 @@
 import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-import { Connection } from '../../../core/shell/connection';
+import { Connection, OFFLINE_REASON_ID } from '../../../core/shell/connection';
 import { PageChrome } from '../../../core/shell/page-chrome';
 import { LoadContent, LoadSkeleton, LoadState } from '../../../shared/ui/feedback';
 import { Icon } from '../../../shared/ui/icon/icon';
@@ -65,6 +65,8 @@ interface Group {
             type="button"
             class="btn self-start"
             [attr.aria-disabled]="connection.isOffline() || null"
+            [attr.aria-describedby]="connection.isOffline() ? offlineReasonId : null"
+            [attr.title]="connection.isOffline() ? 'Needs a connection' : null"
             (click)="create($event)"
           >
             <app-icon name="plus" />
@@ -79,6 +81,8 @@ export class CollectionsPage {
   protected readonly store = inject(LibraryStore);
 
   protected readonly connection = inject(Connection);
+
+  protected readonly offlineReasonId = OFFLINE_REASON_ID;
 
   private readonly dialogs = inject(CollectionDialogs);
 

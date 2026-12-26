@@ -444,6 +444,20 @@ def test_a_saved_search_counts_what_its_list_shows(demo: MadeLibrary, session: S
     assert (search.name, search.models) == ("Black PETG under 50 g", 4)
 
 
+def test_a_saved_search_counts_without_a_deleted_collection(
+    demo: MadeLibrary, session: Session
+) -> None:
+    created = library.create_collection(session, OWNER, "Workshop")
+    search = SavedFilters(collection_ids=(created.id,))
+    library.create_saved_search(session, OWNER, "In the workshop", search)
+    library.delete_collection(session, OWNER, created.id)
+
+    [counted] = catalogue.contents(session).saved_searches
+
+    # Its page runs without the collection, so it shows the whole library.
+    assert counted.models == catalogue.contents(session).counts.all_models > 0
+
+
 # --- Quick with many models -----------------------------------------------------------------------
 
 
