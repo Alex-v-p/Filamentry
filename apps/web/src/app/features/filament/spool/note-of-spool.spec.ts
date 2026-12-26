@@ -1,4 +1,5 @@
 import { amount, weighing } from '../text/test-amounts';
+import type { HistoryLine } from './history-words';
 import { noteOfSpool } from './note-of-spool';
 import { hold, spoolData } from './test-spool';
 
@@ -45,7 +46,12 @@ describe('the one note of a spool', () => {
     });
     const data = { amount: atMost, holds: [hold({ phase: 'running' })] };
 
-    expect(note(data)?.text).toContain('isn’t counted');
+    expect(note(data)?.text).toContain('if the print had started');
+
+    const unsure = { not_counted: 'order_unknown', during_attempt_id: 'print-1' } as HistoryLine;
+    const named = spoolData({ ...data, holds: [hold({ print_id: 'print-1', label: 'Bracket' })] });
+
+    expect(noteOfSpool(named, NOW, false, [unsure])?.text).toContain('if Bracket had started');
   });
 
   it('draws only a shortage, at most, empty and old readings as warnings', () => {

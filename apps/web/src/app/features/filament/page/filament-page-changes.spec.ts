@@ -330,4 +330,29 @@ describe('the Filament page after a change', () => {
 
     expect(text()).toContain('Grey A');
   });
+
+  it('puts "Show more" before the used up spools, which follow the whole list', async () => {
+    const many = Array.from({ length: 30 }, (_, index) => row(`${index + 1}`, 'Black A'));
+    const usedUp = {
+      spool: { ...THREE[0].spool, id: 'used', label: 'Grey A', code: 'G-01' },
+      amount: THREE[0].amount,
+      retired_at: '2026-01-04T12:00:00Z',
+    };
+    const answer = list({
+      items: many,
+      total: 30,
+      spools_in_use: 30,
+      matching: 30,
+      used_up_count: 1,
+      used_up: [usedUp as never],
+    });
+
+    await open(answer);
+    await goTo('/filament?usedup=1');
+    await answerList(answer);
+
+    const shown = text();
+
+    expect(shown.indexOf('Show 6 more')).toBeLessThan(shown.indexOf('Grey A G-01'));
+  });
 });

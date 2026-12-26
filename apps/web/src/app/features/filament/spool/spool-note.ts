@@ -7,6 +7,7 @@ import { Surfaces } from '../../../shared/ui/surface';
 import { filamentLinks } from '../data/filament-links';
 import { SampleClock } from '../data/sample-clock';
 import { openEmptyWeightDialog } from '../forms/empty-weight-dialog';
+import type { HistoryLine } from './history-words';
 import { NoteAction, noteOfSpool } from './note-of-spool';
 import type { SpoolData } from './spool-words';
 
@@ -43,6 +44,9 @@ export class SpoolNote {
 
   readonly data = input.required<SpoolData>();
 
+  /** The newest history lines, which name the print of an uncounted weighing. */
+  readonly history = input<readonly HistoryLine[]>([]);
+
   protected readonly buttonText = BUTTON_TEXT;
 
   protected readonly note = computed(() => {
@@ -59,6 +63,7 @@ export class SpoolNote {
       this.data(),
       this.sampleClock.nowFor(page.spool.is_demo, measuredAt),
       fullDates,
+      this.history(),
     );
   });
 

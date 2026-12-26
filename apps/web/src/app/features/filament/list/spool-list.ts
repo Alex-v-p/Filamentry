@@ -12,6 +12,7 @@ import {
   output,
   untracked,
 } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 
 import { DemoState } from '../../../core/demo/demo-state';
@@ -47,6 +48,7 @@ interface HeldSource {
     ListTools,
     NoMatch,
     NoneInUse,
+    NgTemplateOutlet,
     RouterLink,
     SelectedBar,
     ShowMore,
@@ -98,6 +100,7 @@ interface HeldSource {
           [rows]="shownRows()"
           [usedUp]="usedUp()"
           [selection]="selection()"
+          [more]="moreAmongRows() ? showMoreButton : null"
           (useAgain)="useAgain($event)"
         />
       } @else {
@@ -105,17 +108,24 @@ interface HeldSource {
           [rows]="shownRows()"
           [usedUp]="usedUp()"
           [selection]="selection()"
+          [more]="moreAmongRows() ? showMoreButton : null"
           (useAgain)="useAgain($event)"
         />
       }
     }
 
-    <app-show-more
-      noun="spools"
-      [shown]="shownRows().length"
-      [total]="rows().length"
-      (more)="showMore()"
-    />
+    <ng-template #showMoreButton>
+      <app-show-more
+        noun="spools"
+        [shown]="shownRows().length"
+        [total]="rows().length"
+        (more)="showMore()"
+      />
+    </ng-template>
+
+    @if (!moreAmongRows()) {
+      <ng-container [ngTemplateOutlet]="showMoreButton" />
+    }
 
     @if (list().used_up_count; as usedUpCount) {
       <app-used-up-toggle
@@ -227,6 +237,11 @@ export class SpoolList {
   });
 
   protected readonly usedUp = computed(() => (this.view().usedup ? this.list().used_up : []));
+
+  /** Used up spools follow the whole list, so the button for the rest of it comes first. */
+  protected readonly moreAmongRows = computed(
+    () => this.usedUp().length > 0 && this.shownRows().length < this.rows().length,
+  );
 
   protected readonly selected = computed(() =>
     this.rows().filter((row) => this.selection().ids().has(row.spool.id)),

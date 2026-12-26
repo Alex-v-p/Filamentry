@@ -49,7 +49,7 @@ import { SlotSection } from './slot-section';
     SpoolList,
     SpoolsLoadFailed,
   ],
-  host: { class: 'page col g32' },
+  host: { class: 'col g32' },
   template: `
     @if (!viewport.isPhone()) {
       <div class="row g12 wrap">
