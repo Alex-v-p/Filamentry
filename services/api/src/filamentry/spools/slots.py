@@ -190,6 +190,7 @@ def assign_slot(
 
             if before_it is not None:
                 before_it.loaded_until = stayed_until
+                before_it.came_back = False
         else:
             replaced.end([*later_here, *elsewhere], since, utc_now())
 

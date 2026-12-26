@@ -53,8 +53,9 @@ def spools_of_logged(
 
     What the owner answers comes on top of this, in ``open_uses`` for every kind of print. A line of
     a confirmed print is the answer about its spool. The spools on those lines are its answer for
-    the whole print too, so only news that begins or ends inside the print (``joined_during``) opens
-    it again. Another content for the whole print is the question of H33.7 (D4).
+    the whole print too, so it is only opened again (``joined_during``) by news that begins or ends
+    inside the print, and by content that the undo of a change brought back
+    (``SlotInterval.came_back``). Any other content for the whole print is the question of H33.7.
 
     One spool comes once. A slot has one filament, with the named spools that were in it at the
     start or that took the place of another named one.
@@ -375,7 +376,7 @@ def _joined(
         in_slot,
         is_certain=True,
         began_at=_earliest_start(row, in_slot, stretch, slots) if went_in_during else began_at,
-        joined_during=went_in_during or left_at is not None,
+        joined_during=went_in_during or left_at is not None or bool(row.came_back),
         in_slot_from=row.loaded_from if went_in_during else None,
         in_slot_until=left_at,
     )

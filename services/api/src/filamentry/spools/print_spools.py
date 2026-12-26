@@ -48,7 +48,7 @@ class SpoolInPrint:
     is_certain: bool
     began_at: datetime | None
     # It went in the slot during the print, or may have. Of a print logged by hand also one that
-    # left it during the print.
+    # left it during the print, or that an undo brought back (``logged_uses``).
     joined_during: bool = False
     estimate_g: Decimal | None = None
     in_slot_from: datetime | None = None

@@ -188,7 +188,9 @@ class SlotInterval(IdMixin, CreatedMixin, Base):
     ``spool_id`` null: the slot was empty. No row at all: nobody has said, so it is unknown.
     ``voided_at`` marks a row that a later statement about an earlier time replaced.
     ``start_given`` is how the owner gave ``loaded_from`` (``SlotStart``). Null: not recorded, which
-    counts as no time given.
+    counts as no time given. ``came_back``: the undo of a change gave this content back, or let it
+    last longer, and no newer change of the slot did so since (D4, "a change of its slot is undone
+    afterwards").
     """
 
     __tablename__ = "spools_slot_intervals"
@@ -228,6 +230,7 @@ class SlotInterval(IdMixin, CreatedMixin, Base):
     loaded_until: Mapped[datetime | None]
     voided_at: Mapped[datetime | None]
     start_given: Mapped[str | None]
+    came_back: Mapped[bool] = mapped_column(default=False)
 
     @property
     def since_unknown(self) -> bool:

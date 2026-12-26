@@ -87,8 +87,11 @@ class Case:
 
     def undo_slot(self) -> None:
         """The last slot change, on the Activity page."""
+        self.undo_last("slot.assigned")
+
+    def undo_last(self, action: str) -> None:
         with self.workshop.factory.begin() as session:
-            wanted = ActivityFilter(actions=("slot.assigned",))
+            wanted = ActivityFilter(actions=(action,))
             [entry], _ = activity.list_events(session, wanted, limit=1)
             spools.undo(session, OWNER, entry.id)
 
@@ -288,6 +291,109 @@ def test_an_undone_swap_right_after_saving_makes_the_spool_before_it_stay_longer
     assert case.workshop.new_plates("Black C") == [0 if is_held else 14]
     case.a_minute_later()
     case.check(is_held=is_held)
+
+
+def test_c60_the_undo_of_the_change_to_the_named_spool_brings_the_other_one(case: Case) -> None:
+    """D4, criterion 60. 176 g on Black C with 162 g reserved: 14 g is free."""
+    case.set_slot(1, "Black C", "17:00")
+    case.set_slot(1, "Black A", "18:10")
+    case.log_ended("Black A")
+    case.check(is_held=False)
+
+    case.undo_slot()
+    case.check(is_held=True)
+    # 183 g less the 9 g, which stay on the spool that the owner named.
+    assert case.workshop.net("Black A") == 174
+
+    case.undo_last("slot.undone")
+    case.check(is_held=False)
+
+    case.undo_last("slot.put_back")
+    case.check(is_held=True)
+
+    case.set_slot(3, "Black A", "17:00")
+    case.check(is_held=False)
+    assert case.workshop.net("Black A") == 174
+
+
+def test_c60_an_answer_with_grams_outlives_the_undo_of_the_undo(case: Case) -> None:
+    case.set_slot(1, "Black C", "17:00")
+    case.set_slot(1, "Black A", "18:10")
+    case.log_ended("Black A")
+    case.undo_slot()
+    workshop = case.workshop
+    lines = [
+        workshop.line("Black A", "6", channel=None),
+        workshop.line("Black C", "3", channel=1),
+    ]
+    number = workshop.get(case.print_id)["settlement_number"]
+    workshop.confirm(case.print_id, lines=lines, corrects=number)
+
+    case.undo_last("slot.undone")
+
+    assert workshop.net("Black C") == 173
+    assert workshop.to_confirm() == {}
+
+
+def test_c59_a_slot_that_is_unknown_again_since_a_known_moment_adds_nothing(case: Case) -> None:
+    case.set_slot(1, "unknown", "18:05")
+    case.set_slot(1, "Black A", "18:10")
+    case.log_running("Black A")
+
+    case.undo_slot()
+
+    assert case.workshop.new_plates("Black C") == [14]
+    assert case.asks_about() == {"Black A"}
+
+
+def test_another_start_of_the_print_frees_no_spool(case: Case) -> None:
+    """Black C was in the slot since 18:10, so for the whole of a print that began at 18:15."""
+    case.log_running("Black A")
+    case.set_slot(1, "Black C", "18:10")
+    assert case.workshop.new_plates("Black C") == [0]
+
+    times = {"started_at": at("18:15").isoformat(), "ended_at": None}
+    assert case.workshop.send(case.print_id, "confirm", times=times).status_code == 200
+
+    assert case.workshop.new_plates("Black C") == [0]
+    assert "Black C" in case.asks_about()
+    case.finish()
+    case.check(is_held=True)
+
+
+def test_a_known_swap_that_turns_out_to_be_later_holds_nothing(case: Case) -> None:
+    case.set_slot(1, "Black C", "18:10")
+    case.log_ended("Black A")
+
+    case.set_slot(1, "Black C", "18:20")
+
+    case.check(is_held=False)
+
+
+def test_the_named_spool_in_another_slot_later_frees_nothing(case: Case) -> None:
+    """Black A was in no slot until 18:30, so the print may have used Black C from 18:20."""
+    case.set_slot(1, "unknown", "17:00")
+    case.log_ended("Black A")
+    case.set_slot(1, "Black C", "18:20")
+    case.check(is_held=True)
+
+    case.set_slot(3, "Black A", "18:30")
+
+    case.check(is_held=True)
+
+
+def test_a_start_that_nobody_gave_can_lie_before_the_swap(case: Case) -> None:
+    workshop = case.workshop
+    case.log_running("Black A")
+    times = {"started_at": None, "ended_at": None}
+    assert workshop.send(case.print_id, "confirm", times=times).status_code == 200
+    case.a_minute_later()
+
+    case.set_slot(1, "Black C", "18:10")
+
+    assert workshop.new_plates("Black C") == [0]
+    case.finish()
+    case.check(is_held=True)
 
 
 def test_a_swap_after_logging_without_a_spool_stays_open(case: Case) -> None:

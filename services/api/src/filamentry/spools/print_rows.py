@@ -142,6 +142,17 @@ def open_or_unclear() -> ColumnElement[bool]:
             )
         ),
     )
+    # An undo gave a slot content back that lies over the whole print, or a part of it.
+    came_back = exists().where(
+        SlotInterval.printer_id == AttemptUsage.printer_id,
+        SlotInterval.voided_at.is_(None),
+        SlotInterval.came_back.is_(True),
+        SlotInterval.loaded_from < AttemptUsage.effective_at,
+        or_(
+            SlotInterval.loaded_until.is_(None),
+            SlotInterval.loaded_until > certainly_there_from(),
+        ),
+    )
     is_settled = and_(AttemptUsage.settlement_number > 0, AttemptUsage.is_voided.is_(False))
 
     return and_(
@@ -149,7 +160,7 @@ def open_or_unclear() -> ColumnElement[bool]:
         or_(
             and_(~is_settled, AttemptUsage.uses.is_not(None)),
             and_(is_settled, has_open_line),
-            and_(is_settled, AttemptUsage.uses.is_not(None), was_swapped),
+            and_(is_settled, AttemptUsage.uses.is_not(None), or_(was_swapped, came_back)),
         ),
     )
 
