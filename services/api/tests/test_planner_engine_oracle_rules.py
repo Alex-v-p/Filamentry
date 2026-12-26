@@ -74,6 +74,7 @@ def problems_with_turns(draw: st.DrawFn) -> PlanningProblem:
             finish_tolerance_s=draw(st.sampled_from([0, 1800, 4 * HOUR])),
             fewer_loads=draw(st.booleans()),
             avoid_leftovers=draw(st.booleans()),
+            leftovers_first=draw(st.booleans()),
         ),
     )
     wishes = st.sampled_from(sorted(_WISHES))
@@ -224,6 +225,44 @@ def test_the_rules_of_the_page_agree_with_plain_enumeration(problem: PlanningPro
         assert planned_ids(result) != {run.id for run in problem.runs}
         return
 
+    assert result.status is PlanStatus.OPTIMAL
+    assert_as_good_as(result, answer, problem)
+
+
+@st.composite
+def problems_with_an_accepted_plan(draw: st.DrawFn) -> PlanningProblem:
+    """Three spools that often end nearly empty, and a plan that already divides the runs."""
+    amounts = st.sampled_from(["60", "75", "95", "120", "160"])
+    names = ("one", "two", "three")
+    accepted = tuple(
+        AcceptedPlace(run_id, place, ((1, draw(st.sampled_from(names))),))
+        for place, run_id in enumerate(draw(st.permutations(IDS)), start=1)
+    )
+
+    return small(
+        *(_run(draw, run_id) for run_id in IDS),
+        spools=tuple(spool(name, "Black", draw(amounts)) for name in names),
+        printers=(Printer("printer", "Printer", draw(st.integers(1, 2))),),
+        allowances=Allowances(loading_s=draw(st.sampled_from([0, 0, 600]))),
+        accepted=accepted,
+        rules=Rules(
+            fewer_loads=draw(st.booleans()),
+            avoid_leftovers=True,
+            leftovers_first=draw(st.booleans()),
+        ),
+    )
+
+
+@given(problem=problems_with_an_accepted_plan())
+@settings(max_examples=80, deadline=None, suppress_health_check=SLOW)
+def test_leftovers_against_the_accepted_plan_agree_with_enumeration(
+    problem: PlanningProblem,
+) -> None:
+    result = plan(problem, with_proposals=False)
+    answer = enumerate_best(problem)
+
+    assert check_plan(problem, result) == ()
+    assert answer is not None
     assert result.status is PlanStatus.OPTIMAL
     assert_as_good_as(result, answer, problem)
 

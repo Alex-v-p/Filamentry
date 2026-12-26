@@ -45,7 +45,13 @@ def ranked_levels(prepared: Prepared, has_soft_deadline: bool) -> list[Level]:
     if not prepared.problem.accepted:
         left_out |= {Level.MOVED_PLACES, Level.MOVED_SPOOLS}
 
-    return [level for level in Level if level not in left_out]
+    levels = [level for level in Level if level not in left_out]
+
+    if rules.leftovers_first and {Level.MOVED_PLACES, Level.UNUSABLE_LEFTOVERS} <= set(levels):
+        levels.remove(Level.UNUSABLE_LEFTOVERS)
+        levels.insert(levels.index(Level.MOVED_PLACES), Level.UNUSABLE_LEFTOVERS)
+
+    return levels
 
 
 def level_results(

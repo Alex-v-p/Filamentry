@@ -38,6 +38,7 @@ def upgrade() -> None:
         sa.Column("avoid_night_ends", sa.Boolean(), nullable=False),
         sa.Column("fewer_loads", sa.Boolean(), nullable=False),
         sa.Column("avoid_leftovers", sa.Boolean(), nullable=False),
+        sa.Column("avoid_leftovers_since_version", sa.Integer(), nullable=True),
         sa.Column("finish_later_s", sa.Integer(), nullable=False),
         sa.Column("swap_time_s", sa.Integer(), nullable=False),
         sa.Column("extra_percent", sa.Numeric(4, 1), nullable=False),
