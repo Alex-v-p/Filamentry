@@ -293,7 +293,9 @@ describe('a window that opens while the address of a drawer is left', { timeout:
     expect(isShown('app-late-swap-dialog')).toBe(false);
     expect(weightField().value).toBe('356');
 
-    await press('Cancel');
+    // This drawer has no Cancel button: its cross closes it.
+    openPanes().at(-1)!.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
+    await settle();
     await press('Discard changes');
 
     expect(isShown('app-weigh-drawer')).toBe(false);
