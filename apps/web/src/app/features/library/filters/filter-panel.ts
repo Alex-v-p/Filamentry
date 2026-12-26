@@ -98,10 +98,10 @@ export class FilterPanel {
   );
 
   protected readonly showWords = computed(() => {
-    // Without the server a number would be a guess.
-    const total = this.store.isOffline() ? undefined : this.counts.current()?.total;
+    // Below 0: nothing on this device can tell, so no number is claimed.
+    const total = this.counts.current()?.total;
 
-    return total === undefined ? 'Show models' : `Show ${modelCount(total)}`;
+    return total === undefined || total < 0 ? 'Show models' : `Show ${modelCount(total)}`;
   });
 
   protected toggleGroup(id: string): void {

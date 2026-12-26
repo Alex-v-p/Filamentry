@@ -3,7 +3,6 @@ import { Component, computed, inject } from '@angular/core';
 
 import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../../shared/ui/surface';
 import type { LibraryAddress } from '../data/library-address';
-import { LibraryStore } from '../data/library-store';
 import { filterById, FilterId } from './filter-catalogue';
 import { createFilterCounts } from './filter-choices';
 import { FilterDraft } from './filter-draft';
@@ -52,8 +51,6 @@ export class FilterPopover {
 
   private readonly address = this.surface.data.address;
 
-  private readonly store = inject(LibraryStore);
-
   protected readonly definition =
     this.surface.data.filter === 'fits' ? null : filterById(this.surface.data.filter);
 
@@ -62,10 +59,10 @@ export class FilterPopover {
   protected readonly counts = createFilterCounts(this.address, () => this.draft.usable());
 
   protected readonly showWords = computed(() => {
-    // Without the server a number would be a guess.
-    const total = this.store.isOffline() ? undefined : this.counts.current()?.total;
+    // Below 0: nothing on this device can tell, so no number is claimed.
+    const total = this.counts.current()?.total;
 
-    return total === undefined ? 'Show models' : `Show ${modelCount(total)}`;
+    return total === undefined || total < 0 ? 'Show models' : `Show ${modelCount(total)}`;
   });
 
   protected readonly summary = computed(() => {

@@ -86,4 +86,19 @@ describe('searchCopy', () => {
     expect(least(false)).toEqual(['hook', 'two', 'comb']);
     expect(least(true)).toEqual(['two', 'hook', 'comb']);
   });
+
+  it('dates demo prints by the clock of the recording for "Last printed"', () => {
+    const printed = (simulated: boolean, id: string) =>
+      model({
+        id,
+        last_print: { finished_at: '2026-01-12T10:00:00Z', simulated } as never,
+      });
+    const moments = {
+      now: Date.parse('2026-12-26T10:00:00Z'),
+      demoNow: Date.parse('2026-01-15T10:00:00Z'),
+    };
+    const models = [printed(true, 'demo'), printed(false, 'own')];
+
+    expect(ids(searchCopy(models, question({ printed: '7' }), {}, {}, moments))).toEqual(['demo']);
+  });
 });
