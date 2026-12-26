@@ -20,7 +20,7 @@ from filamentry.spools import service as spools
 from filamentry.spools.contracts import SlotChange, SlotKind, UsageLine
 from filamentry.spools.print_contracts import UsageMove
 from tests.filament_scene import at
-from tests.test_printer_results_support import Workshop, workshop
+from tests.test_printer_results_support import ATTEMPTS, Workshop, workshop
 
 pytestmark = pytest.mark.postgres
 __all__ = ["workshop"]
@@ -110,8 +110,9 @@ def name_in_holder(workshop: Workshop, spool: str, since: str) -> None:
         spools.assign_slot(session, OWNER, change)
 
 
-def test_a_print_logged_by_hand_gets_no_line_that_nobody_gave(workshop: Workshop) -> None:
-    """The holder of a printer without slots was Unknown until Black A was named in it."""
+@pytest.fixture
+def one_spool_printer(workshop: Workshop) -> Workshop:
+    """Without slots. Its holder was Unknown until Black A was named in it at 18:15."""
     with workshop.factory.begin() as session:
         printer = session.get_one(Printer, workshop.printer_id)
         printer.capabilities = {
@@ -121,13 +122,38 @@ def test_a_print_logged_by_hand_gets_no_line_that_nobody_gave(workshop: Workshop
 
     name_in_holder(workshop, "Black A", "18:15")
 
-    logged = workshop.log(
+    return workshop
+
+
+def log_desk_hook(workshop: Workshop, **body: Any) -> dict[str, Any]:
+    return workshop.log(
         name="Desk hook",
         printer_id=str(workshop.printer_id),
         started_at="18:01",
         ended_at="18:40",
-        lines=[workshop.line("Black A", "9", channel=None)],
+        **body,
     )
+
+
+def spools_in(lines: list[dict[str, Any]]) -> list[str | None]:
+    return [(line["spool"] or {}).get("label") for line in lines]
+
+
+def test_a_print_logged_by_hand_gets_no_line_that_nobody_gave(one_spool_printer: Workshop) -> None:
+    workshop = one_spool_printer
+    draft = workshop.client.post(
+        f"{ATTEMPTS}/draft-form",
+        json={
+            "result": "good",
+            "name": "Desk hook",
+            "printer_id": str(workshop.printer_id),
+            "started_at": at("18:01").isoformat(),
+            "ended_at": at("18:40").isoformat(),
+        },
+    ).json()
+    assert spools_in(draft["lines"]) == ["Black A"]
+
+    logged = log_desk_hook(workshop, lines=[workshop.line("Black A", "9", channel=None)])
 
     assert used_lines(logged) == [(str(workshop.spools["Black A"]), None, "9")]
     assert workshop.to_confirm() == {}
@@ -138,6 +164,56 @@ def test_a_print_logged_by_hand_gets_no_line_that_nobody_gave(workshop: Workshop
         corrects=logged["settlement_number"],
     )
     assert used_lines(corrected) == [(str(workshop.spools["Black A"]), None, "8")]
+
+    times = {"started_at": at("18:02").isoformat(), "ended_at": at("18:41").isoformat()}
+    moved = workshop.confirm(logged["id"], times=times)
+    assert used_lines(moved) == [(str(workshop.spools["Black A"]), None, "8")]
+
+
+def test_a_print_logged_without_lines_keeps_the_unknown_spool_that_its_form_shows(
+    one_spool_printer: Workshop,
+) -> None:
+    workshop = one_spool_printer
+    logged = log_desk_hook(workshop)
+    assert spools_in(workshop.form(logged["id"])["lines"]) == ["Black A", None]
+    assert workshop.is_held_whole("Black C")
+
+    black_a = workshop.line("Black A", "9", channel=None)
+    saved = workshop.confirm(logged["id"], lines=[black_a])
+
+    assert (None, None, None) in used_lines(saved)
+    assert workshop.is_held_whole("Black C")
+
+    # The form shows the open line now, so leaving it out again is no answer either.
+    number = saved["settlement_number"]
+    black_a["grams"] = "8"
+    corrected = workshop.confirm(logged["id"], lines=[black_a], corrects=number)
+    assert (None, None, None) in used_lines(corrected)
+
+
+# --- The form after an answer ---------------------------------------------------------------------
+
+
+def test_the_form_asks_nothing_about_a_slot_that_has_its_spool(workshop: Workshop) -> None:
+    workshop.swap(2, None, "08:10")
+    label = workshop.observed("Label", 1, 2, started="18:01", ended="18:40")
+    chosen = [workshop.line("Black A", "9"), workshop.line("Black C", "5", channel=2)]
+
+    workshop.confirm(label, lines=chosen)
+
+    assert workshop.to_confirm() == {}
+    assert spools_in(workshop.form(label)["lines"]) == ["Black A", "Black C"]
+
+
+def test_the_form_still_asks_about_the_other_unknown_slot(workshop: Workshop) -> None:
+    workshop.swap(1, None, "08:10")
+    workshop.swap(2, None, "08:10")
+    label = workshop.observed("Label", 1, 2, started="18:01", ended="18:40")
+
+    workshop.confirm(label, lines=[workshop.line("Black C", "9", channel=None)])
+
+    assert sorted(spools_in(workshop.form(label)["lines"]), key=str) == ["Black C", None]
+    assert workshop.to_confirm() == {str(label): "spool_unknown"}
 
 
 # --- Everything that shows or changes such a print ------------------------------------------------

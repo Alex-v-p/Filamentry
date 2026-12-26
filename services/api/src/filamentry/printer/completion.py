@@ -48,6 +48,7 @@ from filamentry.printer.saved_form import (
     Confirmation,
     ContentResult,
     WaitingForm,
+    asks_about_unknown_spool,
     drop_form,
     is_same_form,
     saved_form,
@@ -87,6 +88,7 @@ def confirm(
     request_key: str,
     *,
     record_event: bool = True,
+    lines_are_whole: bool = False,
 ) -> Confirmed:
     """Saves result, copies and usage in one transaction, spools and library included.
 
@@ -96,7 +98,8 @@ def confirm(
 
     A result about what may be a print that is counted already is kept whole, and books nothing
     (``Confirmed.is_waiting``). ``record_event`` False: the caller writes one entry about several
-    prints, from what this returns.
+    prints, from what this returns. ``lines_are_whole``: they come with the log of the print, or
+    from an earlier save, so no "Unknown spool" is missing from them.
     """
     if not form.is_only_an_addition or form.times is not None:
         # Whoever books has every spool until its transaction ends, so two requests about what may
@@ -104,6 +107,11 @@ def confirm(
         filament_use.lock_spools(session, attempt.planned_run_id)
 
     before = answers_of(session, attempt)
+    # What the form shows now, before new times or a result take anything back.
+    shown = saved_form(session, attempt)
+    adds_open_lines = not lines_are_whole and asks_about_unknown_spool(
+        attempt, (shown.lines if shown else None) or ()
+    )
     was_waiting = attempt.waiting_result
     _refuse_what_cannot_be_saved(session, attempt, form)
 
@@ -175,6 +183,7 @@ def confirm(
         request_key,
         record_event=record_event,
         has_new_times=has_new_times,
+        adds_open_lines=adds_open_lines,
     )
 
 
@@ -300,6 +309,7 @@ def _book(
     *,
     record_event: bool,
     has_new_times: bool,
+    adds_open_lines: bool,
 ) -> Confirmed:
     ends_undo: dict[str, str] = {}
     _enter(session, attempt, result)
@@ -339,6 +349,7 @@ def _book(
             request_key,
             also,
             record_event=record_event and not is_own_entry,
+            adds_open_lines=adds_open_lines,
         )
     elif attempt.planned_run_id is not None and not attempt.usage_confirmed:
         spools.await_settlement(session, attempt.planned_run_id, filament_use.times_of(attempt))
@@ -384,6 +395,7 @@ def _settle(
     also: PrintChanges,
     *,
     record_event: bool,
+    adds_open_lines: bool,
 ) -> bool:
     """Returns False when the ledger already had this usage."""
     if attempt.origin == AttemptOrigin.IMPORTED:
@@ -405,7 +417,7 @@ def _settle(
             label=attempt.label,
             also=also,
             record_event=record_event,
-            is_by_hand=results.is_by_hand(attempt),
+            adds_open_lines=adds_open_lines,
         ),
     )
 

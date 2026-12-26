@@ -499,3 +499,20 @@ def test_a_line_with_a_slot_number_can_be_about_the_spool_holder(
     tell(session, half_told)
 
     assert not confirm(session, finish(session, half_told), used(black_a, 9, 1)).complete
+
+
+def test_a_line_without_a_slot_answers_for_one_unknown_slot(
+    session: Session, black_a: UUID, black_b: UUID
+) -> None:
+    label = running(from_slot(1), from_slot(2))
+    tell(session, label)
+    done = finish(session, label)
+
+    first = confirm(session, done, used(black_a, 9, None))
+    assert not first.complete
+    assert [line.spool_id for line in first.lines].count(None) == 1
+    assert free(session, black_b).new_plates_g == 0
+
+    # "Unknown spool" with 0 g and no slot says that there was no other spool at all.
+    nothing_else = (used(black_a, 9, None), used(None, 0, None))
+    assert confirm(session, done, *nothing_else, corrects=1).complete

@@ -248,7 +248,15 @@ def _save_form(
         return
 
     if new.state is not AttemptState.RUNNING:
-        completion.confirm(session, actor, attempt, new.form, request_key, record_event=False)
+        completion.confirm(
+            session,
+            actor,
+            attempt,
+            new.form,
+            request_key,
+            record_event=False,
+            lines_are_whole=True,
+        )
         return
 
     # "Still printing" only says which spool is in use.

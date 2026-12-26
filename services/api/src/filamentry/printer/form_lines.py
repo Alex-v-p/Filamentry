@@ -26,8 +26,8 @@ from filamentry.printer.result_contracts import (
     SpoolRef,
     WeighingQuestion,
 )
-from filamentry.printer.results import is_by_hand, outcome_of
-from filamentry.printer.saved_form import saved_form
+from filamentry.printer.results import outcome_of
+from filamentry.printer.saved_form import asks_about_unknown_spool, saved_form
 from filamentry.printer.start_estimates import StartEstimate, estimate_on, estimates_of
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SpoolStock, UsageLine
@@ -65,8 +65,11 @@ class DraftLine:
         return UsageLine(self.stock.spool_id, self.channel, self.grams, self.provenance)
 
 
-def draft_lines(session: Session, attempt: Attempt) -> list[DraftLine]:
-    """The saved lines first, then every other spool of the print. Never empty."""
+def draft_lines(session: Session, attempt: Attempt, *, is_draft: bool = False) -> list[DraftLine]:
+    """The saved lines first, then every other spool of the print. Never empty.
+
+    ``is_draft``: a print that is being logged. Its form has the spool in use, else an unknown one.
+    """
     form = saved_form(session, attempt)
     saved = form.lines if form is not None and form.lines else ()
     in_slots = spools.spools_of_print(session, attempt.id)
@@ -83,11 +86,13 @@ def draft_lines(session: Session, attempt: Attempt) -> list[DraftLine]:
     ]
     there = {line.spool_id for line in saved}
 
-    # The spool of a print logged by hand is what the owner says; who knows no slot asks nothing.
-    others = [one for one in in_slots if one.spool_id not in there] if saved else in_slots
+    # An unknown spool only where no saved line is about it.
+    places = spools.spools_of_print(session, attempt.id, saved) if saved else in_slots
+    others = [one for one in places if one.spool_id is None or one.spool_id not in there]
+    known_places = [one for one in others if one.spool_id is not None]
 
-    if saved and is_by_hand(attempt):
-        others = [one for one in others if one.spool_id is not None]
+    if (is_draft and known_places) or not asks_about_unknown_spool(attempt, saved):
+        others = known_places
 
     lines += [
         _open_line(

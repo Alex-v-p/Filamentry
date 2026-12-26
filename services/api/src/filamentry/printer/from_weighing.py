@@ -305,7 +305,15 @@ def _take_back(session: Session, actor: Actor, attempt: Attempt, pair: _Pair) ->
             lines=None if used_before is None else as_usage(used_before),
             contents=_contents_before(session, attempt, pair),
         )
-        confirm(session, actor, attempt, form, f"again:{key}", record_event=False)
+        confirm(
+            session,
+            actor,
+            attempt,
+            form,
+            f"again:{key}",
+            record_event=False,
+            lines_are_whole=True,
+        )
 
     filament_use.report(session, attempt)
 
