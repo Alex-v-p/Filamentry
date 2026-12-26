@@ -397,3 +397,21 @@ describe('the address of a drawer', () => {
     expect(location.path()).toBe('/library?weigh=12');
   });
 });
+
+describe('a step that belongs to closing', () => {
+  it('lets what is opened on "closed" live through the address change', async () => {
+    const { open, router, surfaces } = await onLibrary();
+    const drawer = await open('drawer');
+
+    drawer.beforeClosed(async () => {
+      await router.navigateByUrl('/settings');
+    });
+    void drawer.closed.then(() => surfaces.open(TestForm, { kind: 'dialog', title: 'Next' }));
+
+    drawer.close();
+    await settle();
+
+    expect(router.url).toBe('/settings');
+    expect(openPanes()).toHaveLength(1);
+  });
+});

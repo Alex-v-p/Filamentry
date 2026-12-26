@@ -443,7 +443,7 @@ export class SurfaceHistory {
 }
 
 /** The router answers a step back in a timer of its own, which would cancel an earlier start. */
-function untilRouterAnswered(): Promise<void> {
+export function untilRouterAnswered(): Promise<void> {
   return new Promise((resolve) => setTimeout(() => setTimeout(resolve)));
 }
 

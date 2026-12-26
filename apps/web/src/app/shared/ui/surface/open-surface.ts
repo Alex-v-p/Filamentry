@@ -1,6 +1,7 @@
 import { Signal, computed, inject, signal, untracked } from '@angular/core';
 
 import { ANSWER_LIMIT_MS } from './answer-in-time';
+import { untilRouterAnswered } from './surface-history';
 import type { SurfaceStepState } from './surface-step';
 import {
   CloseGuard,
@@ -51,6 +52,8 @@ export class OpenSurface<Data = unknown, Result = unknown> implements SurfaceRef
   readonly step = signal<SurfaceStepState | null>(null);
 
   private readonly guards: CloseGuard[] = [];
+
+  private readonly lastSteps: (() => Promise<void>)[] = [];
 
   private afterAnswer: ((discarded: boolean) => void) | null = null;
 
@@ -112,7 +115,27 @@ export class OpenSurface<Data = unknown, Result = unknown> implements SurfaceRef
     this.openState.set(false);
     clearTimeout(this.savingTimer);
 
-    void this.remove(this).then(() => this.settle(result));
+    void this.remove(this).then(async () => {
+      await this.takeLastSteps();
+      this.settle(result);
+    });
+  }
+
+  beforeClosed(step: () => Promise<void>): void {
+    this.lastSteps.push(step);
+  }
+
+  private async takeLastSteps(): Promise<void> {
+    if (!this.lastSteps.length) {
+      return;
+    }
+
+    // The surface has just taken back its own step in the history, and a step may navigate.
+    await untilRouterAnswered();
+
+    for (const step of this.lastSteps) {
+      await step();
+    }
   }
 
   /** Closes unless a save is under way or something has to be asked first. Tells if it closed. */
