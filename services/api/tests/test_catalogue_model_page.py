@@ -12,7 +12,6 @@ from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
-from filamentry.catalogue import model_page as page_module
 from filamentry.catalogue.compare import compare
 from filamentry.catalogue.model_files import model_files
 from filamentry.catalogue.model_page import delete_revision, model_page
@@ -21,6 +20,7 @@ from filamentry.catalogue.schemas_model import (
     Difference,
     DifferenceCode,
     ModelComparison,
+    PageAction,
 )
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.core.signals import Provenance
@@ -38,6 +38,7 @@ from filamentry.library.contracts import (
     UnknownContentsPrint,
 )
 from filamentry.library.schemas import ModelDetail
+from filamentry.printer import service as printer
 from filamentry.printer.contracts import PrintEnd, UnsettledPrint
 from tests.test_library_page_support import FAILED, GOOD, PRINTED_AT, Sleeve
 
@@ -116,7 +117,11 @@ def test_the_sample_models_open_as_the_design_says(demo: Session) -> None:
     assert sleeve.shown == sleeve.in_use == b.id
     assert [card.size.origin for card in (b, a)] == ["assumed_mm", "assumed_mm"]
     assert b.size.value is not None
-    assert (b.size.value.x, b.size.value.y, b.size.value.z) == (25, 27, 12)
+    assert (b.size.value.x, b.size.value.y, b.size.value.z) == (
+        Decimal(25),
+        Decimal(27),
+        Decimal(12),
+    )
     assert (sleeve.parts, sleeve.model.is_simple, sleeve.button) == (None, True, "print_again")
     assert sleeve.material is not None
     assert (sleeve.material.origin, sleeve.material.filaments[0].material) == (
@@ -126,7 +131,7 @@ def test_the_sample_models_open_as_the_design_says(demo: Session) -> None:
 
     found = compare(demo, a.id, b.id)
     [height] = differences(found, ComparedRow.HEIGHT)
-    assert (height.code, height.amount) == (DifferenceCode.SHORTER, 6)
+    assert (height.code, height.amount) == (DifferenceCode.SHORTER, Decimal(6))
     assert codes(found, ComparedRow.FOOTPRINT) == [DifferenceCode.SAME]
     assert codes(found, ComparedRow.USED) == [DifferenceCode.CANT_COMPARE]
 
@@ -268,7 +273,10 @@ def test_a_total_with_an_unknown_plate_is_at_least(session: Session) -> None:
 def test_what_isnt_possible_says_why(session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
     link = Sleeve(session, name="Link")
     page = model_page(session, link.id)
-    assert (page.can["print_again"], page.can["delete_revision"]) == ("no_revision", "no_revision")
+    assert (page.can[PageAction.PRINT_AGAIN], page.can[PageAction.DELETE_REVISION]) == (
+        "no_revision",
+        "no_revision",
+    )
     assert page.button == "plan_a_print"
 
     sleeve = Sleeve(session, "a", "b")
@@ -281,12 +289,15 @@ def test_what_isnt_possible_says_why(session: Session, monkeypatch: pytest.Monke
     sleeve.attach("b", "b.stl")
     sleeve.printed("a")
     page = model_page(session, sleeve.id)
-    assert (page.can["print_again"], page.button) == (None, "print_again")
+    assert (page.can[PageAction.PRINT_AGAIN], page.button) == (None, "print_again")
 
     running = an_open_print(sleeve.revisions["b"], PrintEnd.RUNNING)
-    monkeypatch.setattr(page_module.printer, "unsettled_prints", lambda _: [running])
+    monkeypatch.setattr(printer, "unsettled_prints", lambda _: [running])
     page = model_page(session, sleeve.id)
-    assert (page.can["archive"], page.can["delete_revision"]) == ("printing_now", "printing_now")
+    assert (page.can[PageAction.ARCHIVE], page.can[PageAction.DELETE_REVISION]) == (
+        "printing_now",
+        "printing_now",
+    )
 
 
 # --- Parts --------------------------------------------------------------------------------------
@@ -342,7 +353,7 @@ def test_every_part_has_its_own_revision_in_use(session: Session) -> None:
     assert (frame.good_pieces, frame.status, rails.good_pieces) == (2, "fits", 0)
     assert (before.parts.parts[1].in_use, rails.in_use) == (rail_1, rail_2)
     assert (after.shown, after.in_use, after.button) == (None, None, None)
-    assert after.can["print_again"] == "several_parts"
+    assert after.can[PageAction.PRINT_AGAIN] == "several_parts"
     assert after.next_revision_label is None
 
 
@@ -436,7 +447,7 @@ def test_two_models_side_by_side(session: Session) -> None:
     [grams] = differences(found, ComparedRow.ESTIMATE)
     assert (grams.code, grams.amount, grams.unit) == (DifferenceCode.MORE, Decimal("0.5"), "g")
     [time] = differences(found, ComparedRow.PRINT_TIME)
-    assert (time.code, time.amount) == (DifferenceCode.LESS_LONG, 600)
+    assert (time.code, time.amount) == (DifferenceCode.LESS_LONG, Decimal(600))
     # Neither was printed or has a note.
     assert {row.row for row in found.rows}.isdisjoint({ComparedRow.USED, ComparedRow.NOTE})
 
@@ -471,7 +482,7 @@ def test_a_revision_in_an_open_print_stays(
 ) -> None:
     sleeve = Sleeve(session, "a", "b")
     found = [an_open_print(sleeve.revisions["b"], end)]
-    monkeypatch.setattr(page_module.printer, "unsettled_prints", lambda _: found)
+    monkeypatch.setattr(printer, "unsettled_prints", lambda _: found)
 
     with pytest.raises(ConflictError) as refused:
         delete_revision(session, OWNER, sleeve.revisions["b"])
