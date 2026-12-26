@@ -19,6 +19,7 @@ from filamentry.activity.contracts import (
 )
 from filamentry.activity.sentences import change
 from filamentry.core.errors import ConflictError, InvalidInputError
+from filamentry.core.undo import UndoEffect, UndoHandler, UndoRegistry
 from filamentry.planner import history_text, preferences, stored_dates
 from filamentry.planner.contracts import (
     DateKind,
@@ -30,6 +31,32 @@ from filamentry.planner.contracts import (
 from filamentry.planner.history_text import SWAP_HOURS
 from filamentry.planner.models import DateRow, SettingsRow
 from filamentry.planner.setting_rules import check_values, has_swap_hours
+
+_ABOUT_SETTINGS = ("settings.changed",)
+_ABOUT_DATES = ("dates.added", "dates.changed", "dates.removed")
+
+
+def register(registry: UndoRegistry) -> None:
+    """The entries of this module that the history can undo (``core/undo.py``)."""
+    registry.add(
+        (*_ABOUT_SETTINGS, *_ABOUT_DATES),
+        UndoHandler(
+            preview=lambda session, event_id: _effect(preview_undo(session, event_id)),
+            undo=lambda session, actor, event_id: _effect(undo(session, actor, event_id)),
+        ),
+    )
+
+
+def _effect(done: PlannerUndo) -> UndoEffect:
+    return UndoEffect(
+        event_id=done.event_id,
+        changes=done.changes,
+        facts={
+            "detail": done.detail,
+            "sample_hours_removed": done.sample_hours_removed,
+            "sample_dates_removed": done.sample_dates_removed,
+        },
+    )
 
 
 @dataclass(frozen=True)
@@ -112,10 +139,10 @@ def _plan(session: Session, row: SettingsRow, event_id: UUID) -> tuple[_Step, _P
 
     step = _Step(entry, undone, is_undo)
 
-    if entry.action == "settings.changed":
+    if entry.action in _ABOUT_SETTINGS:
         return step, _settings_plan(session, row, step)
 
-    if entry.action in ("dates.added", "dates.changed", "dates.removed"):
+    if entry.action in _ABOUT_DATES:
         return step, _dates_plan(session, row, step)
 
     raise ConflictError("This can't be undone here.", code="not_undone_here")

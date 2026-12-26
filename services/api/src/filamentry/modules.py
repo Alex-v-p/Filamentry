@@ -27,7 +27,7 @@ from filamentry.catalogue import routes as catalogue_routes
 from filamentry.catalogue import undoing as catalogue_undoing
 from filamentry.core.jobs import JobRegistry
 from filamentry.core.listeners import subscribe
-from filamentry.core.undo import UndoEffect, UndoHandler, UndoRegistry
+from filamentry.core.undo import UndoRegistry
 from filamentry.demo import jobs as demo_jobs
 from filamentry.demo import models as demo_models
 from filamentry.demo import routes as demo_routes
@@ -47,8 +47,7 @@ from filamentry.library.shape_files import ShapeFilesAsked
 from filamentry.planner import jobs as planner_jobs
 from filamentry.planner import models as planner_models
 from filamentry.planner import routes as planner_routes
-from filamentry.planner import service as planner_service
-from filamentry.planner.contracts import PlannerUndo
+from filamentry.planner import undoing as planner_undoing
 from filamentry.printer import jobs as printer_jobs
 from filamentry.printer import models as printer_models
 from filamentry.printer import routes as printer_routes
@@ -120,6 +119,7 @@ _UNDO_MODULES = [
     imports_undoing,
     # Only what the history asks about the things of the library, not the undo itself.
     library_undoing,
+    planner_undoing,
 ]
 
 
@@ -138,33 +138,4 @@ def build_undo_registry() -> UndoRegistry:
     for module in _UNDO_MODULES:
         module.register(registry)
 
-    _register_planner_undo(registry)
-
     return registry
-
-
-def _register_planner_undo(registry: UndoRegistry) -> None:
-    """Stands here until ``planner/undoing.py`` has a ``register`` of its own."""
-
-    def effect(done: PlannerUndo) -> UndoEffect:
-        return UndoEffect(
-            event_id=done.event_id,
-            changes=done.changes,
-            facts={
-                "detail": done.detail,
-                "sample_hours_removed": done.sample_hours_removed,
-                "sample_dates_removed": done.sample_dates_removed,
-            },
-        )
-
-    registry.add(
-        ("settings.changed", "dates.added", "dates.changed", "dates.removed"),
-        UndoHandler(
-            preview=lambda session, event_id: effect(
-                planner_service.preview_undo(session, event_id)
-            ),
-            undo=lambda session, actor, event_id: effect(
-                planner_service.undo(session, actor, event_id)
-            ),
-        ),
-    )
