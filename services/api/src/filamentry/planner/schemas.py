@@ -5,15 +5,18 @@ from datetime import date, datetime
 from typing import Any, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from filamentry.activity.contracts import ActorType
-from filamentry.core.quantities import Grams, SignedGrams
+from filamentry.core.quantities import Grams, SignedGrams, UtcInstant
 from filamentry.planner.contracts import (
+    ChosenSpool,
     DateKind,
     DateValues,
     HourLine,
     HoursOwner,
+    NewPlanItem,
+    PlanItem,
     PlannerDate,
     PlannerSettings,
     PlannerUndo,
@@ -167,3 +170,97 @@ class UndoView(BaseModel):
 # The fields a stored result of ``run_once`` needs.
 class SaveResult(BaseModel):
     event_id: UUID | None
+
+
+# --- The planning list ----------------------------------------------------------------------------
+
+
+class ChosenSpoolBody(BaseModel):
+    """The spool for one colour of a plate. Without a set number it is for every set."""
+
+    plate_id: UUID
+    channel: int = Field(ge=1)
+    spool_id: UUID
+    set_number: int | None = Field(default=None, ge=1, le=99)
+    # The owner's OK for another colour or material than the plate has.
+    is_approved: bool = False
+
+
+class ItemRequest(BaseModel):
+    model_id: UUID
+    # The revision the page showed. None: the one in use.
+    revision_id: UUID | None = None
+    plate_ids: list[UUID] = Field(min_length=1, max_length=500)
+    sets: int = Field(default=1, ge=1, le=99)
+    spools: list[ChosenSpoolBody] = Field(default=[], max_length=2000)
+
+    def to_item(self) -> NewPlanItem:
+        return NewPlanItem(
+            model_id=self.model_id,
+            plate_ids=tuple(self.plate_ids),
+            sets=self.sets,
+            spools=tuple(ChosenSpool(**dict(one)) for one in self.spools),
+            revision_id=self.revision_id,
+        )
+
+
+class ItemAdded(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    project_id: UUID
+    run_ids: list[UUID]  # one per plate and set
+
+
+class ItemRemoval(BaseModel):
+    version: int
+
+
+class ApprovedFilament(BaseModel):
+    material: str | None
+    colour_name: str | None
+
+
+class PlannedSpoolView(BaseModel):
+    channel: int
+    spool_id: UUID
+    # The filament the owner approved in place of the plate's own.
+    approved: ApprovedFilament | None
+
+
+class ListedPrintView(BaseModel):
+    run_id: UUID
+    copy_number: int
+    is_demo: bool
+    is_waiting: bool
+    spools: list[PlannedSpoolView]
+
+
+class ListedPlateView(BaseModel):
+    plate_id: UUID
+    name: str | None
+    number: str | None
+    prints: list[ListedPrintView]
+
+
+class PlanItemView(BaseModel):
+    """An open project. Nothing is reserved for it."""
+
+    project_id: UUID
+    version: int
+    model_id: UUID
+    model_name: str | None
+    sets: int
+    added_at: UtcInstant
+    prints_total: int
+    prints_waiting: int  # no print of it has started
+    plates: list[ListedPlateView]
+
+    @classmethod
+    def of(cls, item: PlanItem) -> Self:
+        return cls.model_validate(
+            {
+                **asdict(item),
+                "prints_total": item.prints_total,
+                "prints_waiting": item.prints_waiting,
+            }
+        )
