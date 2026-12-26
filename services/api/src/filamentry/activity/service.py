@@ -1,6 +1,6 @@
 """Public functions of the activity module."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any
 from uuid import UUID
 
@@ -252,6 +252,19 @@ def list_groups(
     ]
 
     return groups, total
+
+
+def count_entries(session: Session, *, without_actions: Collection[str] = ()) -> int:
+    """How many entries there are, samples included, leaving out these actions.
+
+    Entries are never deleted. So the number now less the number in a backup is how many were
+    written since that backup was made, whatever time they show.
+    """
+    return session.execute(
+        select(func.count())
+        .select_from(ActivityRecord)
+        .where(ActivityRecord.action.not_in(without_actions))
+    ).scalar_one()
 
 
 def get_event(session: Session, event_id: UUID) -> ActivityEntry:

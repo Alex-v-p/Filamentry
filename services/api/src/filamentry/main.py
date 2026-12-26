@@ -11,7 +11,7 @@ from filamentry.auth.setup_code_log import log_setup_code_at_start
 from filamentry.core.correlation import CorrelationMiddleware
 from filamentry.core.errors import PROBLEM_RESPONSES, install_error_handlers
 from filamentry.core.logs import configure_logging
-from filamentry.modules import PROTECTED_ROUTERS, PUBLIC_ROUTERS
+from filamentry.modules import PROTECTED_ROUTERS, PUBLIC_ROUTERS, build_undo_registry
 from filamentry.system import health_router
 from filamentry.system import router as system_router
 
@@ -45,6 +45,8 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(CorrelationMiddleware)
     install_error_handlers(app)
+    # The routes read it with ``core.undo.UndoRegistryDep``.
+    app.state.undo_registry = build_undo_registry()
 
     api = APIRouter(prefix=API_PREFIX, responses=PROBLEM_RESPONSES)
 
