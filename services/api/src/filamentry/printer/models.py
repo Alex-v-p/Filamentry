@@ -134,6 +134,8 @@ class Stretch(IdMixin, CreatedMixin, Base):
     __table_args__ = (
         UniqueConstraint("printer_id", "kind", "began_at"),
         Index("ix_printer_stretches_attempt_id_began_at", "attempt_id", "began_at"),
+        # Every look asks for the ones that still go on.
+        Index("ix_printer_stretches_open", "printer_id", postgresql_where=text("ended_at IS NULL")),
     )
 
     printer_id: Mapped[UUID] = mapped_column(ForeignKey("printer_printers.id"))
@@ -247,7 +249,9 @@ class Attempt(IdMixin, TimestampMixin, VersionMixin, Base):
     joined_late: Mapped[bool] = mapped_column(default=False)
     possible_duplicate: Mapped[bool] = mapped_column(default=False)
     reported_to_library: Mapped[bool] = mapped_column(default=False)
-    merged_into_id: Mapped[UUID | None] = mapped_column(ForeignKey("printer_attempts.id"))
+    merged_into_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("printer_attempts.id"), index=True
+    )
     # False: ``AttemptContentRow`` lists only what is known to have been on the plate, if anything.
     contents_known: Mapped[bool] = mapped_column(default=False)
     # The last live picture of this print, kept as long as the print.

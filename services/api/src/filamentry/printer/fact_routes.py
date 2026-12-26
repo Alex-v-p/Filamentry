@@ -13,6 +13,7 @@ from filamentry.core.database import SessionDep
 from filamentry.core.errors import DomainError
 from filamentry.core.idempotency import IdempotencyKey, change_once
 from filamentry.core.pagination import Limit, Offset, Page
+from filamentry.printer import attempts, stretches
 from filamentry.printer.contracts import OwnerResult
 from filamentry.printer.fact_schemas import (
     ConnectionDetails,
@@ -67,7 +68,16 @@ def get_print(session: SessionDep, attempt_id: UUID) -> PrintPage:
 def get_timeline(
     session: SessionDep, attempt_id: UUID, limit: Limit = 24, offset: Offset = 0
 ) -> Page[StretchView]:
-    _not_built_yet()
+    """What happened between the start and the end, in order. Both ends stand with the print."""
+    present_id = attempts.present_id(session, attempt_id)
+    rows, total = stretches.page_of(session, present_id, limit=limit, offset=offset)
+
+    return Page(
+        items=[StretchView.model_validate(row) for row in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get(

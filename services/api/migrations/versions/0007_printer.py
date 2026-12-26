@@ -246,6 +246,12 @@ def upgrade() -> None:
         unique=False,
     )
     op.create_index(
+        op.f("ix_printer_attempts_merged_into_id"),
+        "printer_attempts",
+        ["merged_into_id"],
+        unique=False,
+    )
+    op.create_index(
         "ix_printer_attempts_printer_id_state",
         "printer_attempts",
         ["printer_id", "state"],
@@ -415,9 +421,21 @@ def upgrade() -> None:
         ["attempt_id", "began_at"],
         unique=False,
     )
+    op.create_index(
+        "ix_printer_stretches_open",
+        "printer_stretches",
+        ["printer_id"],
+        unique=False,
+        postgresql_where=sa.text("ended_at IS NULL"),
+    )
 
 
 def downgrade() -> None:
+    op.drop_index(
+        "ix_printer_stretches_open",
+        table_name="printer_stretches",
+        postgresql_where=sa.text("ended_at IS NULL"),
+    )
     op.drop_index("ix_printer_stretches_attempt_id_began_at", table_name="printer_stretches")
     op.drop_table("printer_stretches")
     op.drop_table("printer_loose_photos")
@@ -443,6 +461,7 @@ def downgrade() -> None:
     )
     op.drop_index("ix_printer_attempts_printer_id_state", table_name="printer_attempts")
     op.drop_index(op.f("ix_printer_attempts_observed_job_id"), table_name="printer_attempts")
+    op.drop_index(op.f("ix_printer_attempts_merged_into_id"), table_name="printer_attempts")
     op.drop_table("printer_attempts")
     op.drop_index(
         "ix_printer_observations_printer_id_observed_at", table_name="printer_observations"

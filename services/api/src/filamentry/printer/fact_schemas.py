@@ -7,7 +7,7 @@ address, access code or serial number.
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from filamentry.core.quantities import Grams, Seconds, UtcInstant
 from filamentry.printer.contracts import (
@@ -59,6 +59,10 @@ class PrinterPage(BaseModel):
 
 
 class StretchView(BaseModel):
+    """A ``StretchOfPrint``."""
+
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     kind: StretchKind
     began_at: UtcInstant

@@ -32,6 +32,7 @@ from filamentry.printer import (
     same_print,
     signals,
     slots_reported,
+    stretches,
 )
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contracts import (
@@ -67,6 +68,9 @@ undo_with_print = from_weighing.undo_with_print
 
 # For the planner, which is the only one that knows the next planned plate.
 link_by_itself = matching.link_by_itself
+
+# What happened during a print: gaps, pauses, times nobody watched, sudden changes and errors.
+stretches_of = stretches.stretches_of
 
 # The place of a weighing in the history of a sample spool.
 demo_moment = slots_reported.demo_moment

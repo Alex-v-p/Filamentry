@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from filamentry.core.clock import utc_now
 from filamentry.core.ids import new_id
 from filamentry.core.signals import SignalState
-from filamentry.printer import alerting, frames, signals, tracking
+from filamentry.printer import alerting, frames, signals, stretches, tracking
 from filamentry.printer.config import PrinterSettings
 from filamentry.printer.contracts import (
     CameraFrame,
@@ -226,8 +226,41 @@ def _diagnostics(printer: Printer, look: Look) -> list[str]:
     return [message for message in messages if message is not None]
 
 
+def _seen(
+    printer: Printer,
+    look: Look,
+    stored: _Stored | None,
+    at: datetime,
+    *,
+    last_status_at: datetime | None,
+    is_camera_good: bool,
+) -> stretches.Seen:
+    """What this look says for the times without contact. Call it before the outages are tracked."""
+    is_repeat = stored is None and look.asked_telemetry and look.error is None
+    # A recording that can't be read, or is read again, stands still.
+    says_nothing_new = is_repeat or (printer.has_recording_clock and stored is None)
+    watched_since = printer.watch_started_at or at
+    is_status_good = (
+        stored is not None and printer.signals["status"]["reported"] == SignalState.FRESH
+    )
+
+    return stretches.Seen(
+        at=at,
+        is_status_good=None if says_nothing_new else is_status_good,
+        is_camera_good=is_camera_good
+        if has_camera(printer) and (is_camera_good or not says_nothing_new)
+        else None,
+        last_status_at=None if last_status_at is None else max(last_status_at, watched_since),
+        last_picture_at=printer.camera_good_at or watched_since,
+        status=stored.observation.status.value if stored and is_status_good else None,
+        error_code=stored.observation.error_code if stored and is_status_good else None,
+    )
+
+
 def apply(session: Session, printer: Printer, look: Look, settings: PrinterSettings) -> None:
     """The caller holds the printer's row lock, so two workers cannot apply at once."""
+    is_first_look = printer.watch_started_at is None
+    last_status_at = signals.last_received_at(printer, "status")
     printer.diagnostics = _diagnostics(printer, look)
     stored = None
 
@@ -245,13 +278,33 @@ def apply(session: Session, printer: Printer, look: Look, settings: PrinterSetti
     )
 
     at = stored.observation.observed_at if stored else signals.printer_now(printer)
-    alerting.note_look(session, printer, at, settings, is_answered=look.observation is not None)
 
+    if is_first_look:
+        stretches.watch_again(session, printer, at)
+
+    alerting.note_look(session, printer, at, settings, is_answered=look.observation is not None)
+    seen = _seen(
+        printer, look, stored, at, last_status_at=last_status_at, is_camera_good=camera_good
+    )
+    stretches.note_look(session, printer, seen, settings)
+    _raise_alerts(session, printer, look, stored, at, settings, is_camera_good=camera_good)
+
+
+def _raise_alerts(
+    session: Session,
+    printer: Printer,
+    look: Look,
+    stored: _Stored | None,
+    at: datetime,
+    settings: PrinterSettings,
+    *,
+    is_camera_good: bool,
+) -> None:
     # A repeat carries no news. A failed or skipped round does: the silence is getting longer.
     if stored is None and look.asked_telemetry and look.error is None:
         # Its picture is new all the same. Only a good one counts: a printer that is not set up
         # repeats its answer for ever, and that is no camera outage.
-        if camera_good:
+        if is_camera_good:
             alerting.track_outage(
                 session, printer, alerting.CAMERA, good=True, at=at, settings=settings
             )
@@ -281,7 +334,7 @@ def apply(session: Session, printer: Printer, look: Look, settings: PrinterSetti
             session,
             printer,
             alerting.CAMERA,
-            good=camera_good,
+            good=is_camera_good,
             at=at,
             settings=settings,
             printer_answered=telemetry_good,

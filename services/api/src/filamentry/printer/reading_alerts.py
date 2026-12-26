@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import AlertCategory, AlertSignal, OpenAlert, Severity
+from filamentry.printer import stretches
 from filamentry.printer.config import PrinterSettings
 from filamentry.printer.contracts import PrinterObservation, PrinterStatus
 from filamentry.printer.history_subject import print_and_models
@@ -168,6 +169,8 @@ def _check_temperature_back(
         alerts.recovering(session, key, None)
         return
 
+    stretches.nozzle_is_back(session, attempt, observation.observed_at)
+
     # The owner closed it already: that it is over only tells the next drop apart from this one.
     if alerts.open_alert(session, key) is None:
         alerts.resolve(session, key, observation.observed_at)
@@ -231,6 +234,14 @@ def _check_temperature(
         f"Nozzle {nozzle:g} °C, down {before_c - nozzle:g} °C from {before_c:g} °C.",
         {"nozzle_c": nozzle, "before_c": before_c},
     )
+    stretches.nozzle_dropped(
+        session,
+        attempt,
+        observation.observed_at,
+        before_c=before_c,
+        now_c=nozzle,
+        goes_on=current is not None and current.back_since is None,
+    )
 
 
 def _check_finish(
@@ -274,6 +285,9 @@ def _check_finish(
             "finish_at": finish_at.isoformat(),
             "reference_at": reference_at.isoformat(),
         },
+    )
+    stretches.finish_moved(
+        session, attempt, observation.observed_at, before_at=reference_at, now_at=finish_at
     )
     alerts.keep_finish_reference(session, attempt.id, finish_at)
 

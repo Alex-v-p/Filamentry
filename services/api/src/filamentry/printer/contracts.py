@@ -4,6 +4,7 @@ There is deliberately no method, field or enum here that changes a printer. Addi
 bounds (``docs/handover/OWNER.md``), for the owner's routes, jobs, AI tools and providers alike.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
@@ -164,6 +165,8 @@ class PrinterObservation(BaseModel):
     status: Reading[PrinterStatus]
     # The printer's own state code, kept for diagnosis. An unknown code is never read as idle.
     raw_status: str | None = None
+    # An error that the printer reports, exactly as it sent it. The app never guesses its meaning.
+    error_code: str | None = None
     job: ObservedJob | None
     # Counts the prints that the provider can tell apart without a name. Another number is another
     # print, also under the same name; None when the provider does not count them.
@@ -300,6 +303,24 @@ class AttemptSummary:
     # False: ``contents`` is only the known part, possibly nothing. Count this plate as unknown,
     # never as 0 good copies.
     contents_known: bool = False
+
+
+# --- What happened during a print -----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class StretchOfPrint:
+    """A time during a print in which something was different.
+
+    ``values``: of a sudden change ``nozzle_before_c``, ``nozzle_now_c``, ``finish_before_at`` and
+    ``finish_now_at``, those that changed; of an error its ``code``.
+    """
+
+    id: UUID
+    kind: StretchKind
+    began_at: datetime
+    ended_at: datetime | None  # None: it still goes on
+    values: Mapping[str, str | None]
 
 
 # --- Prints that still hold filament --------------------------------------------------------------

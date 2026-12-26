@@ -32,17 +32,18 @@ def reported_ids(session: Session, attempt: Attempt) -> tuple[UUID, ...]:
     weighing then is during the print, and the form asks what came off after it. "I'm not sure"
     doesn't count as a weighing, so its record stays in. Goes when ``PrintReport`` has the parts.
     """
-    merged = _merged_into(session, attempt.id)
+    merged = merged_into(session, attempt.id)
     parts = [one for one in (attempt, *merged) if one.origin == AttemptOrigin.OBSERVED]
 
     # Any other record is a second one of the same stretch, and an answer about it is about all.
     if len(parts) > 1:
-        merged = [one for one in merged if not _was_weighed_during(session, attempt, one)]
+        weighed_during = _weighed_during(session, attempt, [one.id for one in merged])
+        merged = [one for one in merged if one.id not in weighed_during]
 
     return tuple(one.id for one in merged)
 
 
-def _merged_into(session: Session, attempt_id: UUID) -> Sequence[Attempt]:
+def merged_into(session: Session, attempt_id: UUID) -> Sequence[Attempt]:
     """Every record that is part of this print, also through another one that was merged itself."""
     merged = (
         select(Attempt.id).where(Attempt.merged_into_id == attempt_id).cte("merged", recursive=True)
@@ -54,18 +55,26 @@ def _merged_into(session: Session, attempt_id: UUID) -> Sequence[Attempt]:
     ).all()
 
 
-def _was_weighed_during(session: Session, attempt: Attempt, record: Attempt) -> bool:
-    """Whether a weighing about this record counts and was made after the whole print began."""
+def _weighed_during(session: Session, attempt: Attempt, record_ids: Sequence[UUID]) -> set[UUID]:
+    """The records about which a weighing counts that was made after the whole print began.
+
+    Every report asks this, so a print without such a weighing costs one look in the history.
+    """
     began_at = None if attempt.joined_late else attempt.started_at
     entries, _ = activity.list_events(
-        session, ActivityFilter(item_ids=(record.id,), actions=_WEIGHINGS), limit=_ALL
+        session, ActivityFilter(item_ids=tuple(record_ids), actions=_WEIGHINGS), limit=_ALL
     )
     spool_ids = {entry.target_id for entry in entries if entry.target_id is not None}
+    found = set()
 
-    return any(
-        line.during_attempt_id == record.id
-        and line.not_counted is None
-        and (began_at is None or line.happened_at is None or line.happened_at >= began_at)
-        for spool_id in sorted(spool_ids)
-        for line in spools.spool_history(session, spool_id, limit=_ALL, offset=0)[0]
-    )
+    for spool_id in sorted(spool_ids):
+        lines, _ = spools.spool_history(session, spool_id, limit=_ALL, offset=0)
+        found |= {
+            line.during_attempt_id
+            for line in lines
+            if line.during_attempt_id in record_ids
+            and line.not_counted is None
+            and (began_at is None or line.happened_at is None or line.happened_at >= began_at)
+        }
+
+    return {record_id for record_id in found if record_id is not None}

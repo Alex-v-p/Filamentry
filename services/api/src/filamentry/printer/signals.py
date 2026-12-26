@@ -60,12 +60,21 @@ def updated_signals(
         "nozzle": observation.nozzle_c,
         "bed": observation.bed_c,
         "channels": observation.channels,
+        # None is an answer here too: the printer reports no error.
+        "error_code": Reading(state=observation.status.state, value=observation.error_code),
     }
 
     return {
         name: _entry(current.get(name), reading, observation.observed_at)
         for name, reading in readings.items()
     }
+
+
+def last_received_at(printer: Printer, name: str) -> datetime | None:
+    """When its last value came, however old that is."""
+    received_at = (printer.signals.get(name) or {}).get("observed_at")
+
+    return None if received_at is None else datetime.fromisoformat(received_at)
 
 
 def age_state(

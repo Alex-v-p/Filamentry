@@ -16,6 +16,7 @@ from filamentry.alerts.contracts import AlertCategory, AlertSignal, Severity
 from filamentry.core.clock import utc_now
 from filamentry.core.signals import CLOCK_TOLERANCE_S
 from filamentry.printer import signals as printer_signals
+from filamentry.printer import stretches
 from filamentry.printer.config import PrinterSettings
 from filamentry.printer.contracts import (
     AttemptState,
@@ -101,6 +102,8 @@ def _start_after_unwatched_time(
             alerts.was_not_watched(
                 session, outage_key(stream, printer.id), since=not_watched_since, until=at
             )
+
+        stretches.was_not_watched(session, printer, not_watched_since, at)
 
     _forget_good_readings(printer)
     printer.watch_started_at = at
@@ -252,6 +255,7 @@ def close_outages(
 
     _forget_good_readings(printer)
     printer.watch_started_at = None
+    stretches.stop_watching(session, printer, at)
 
     running = session.scalars(
         select(Attempt.id).where(
