@@ -19,6 +19,15 @@ import { fileURLToPath } from 'node:url'
 
 const scripts = fileURLToPath(new URL('.', import.meta.url))
 export const NAME = '2026-01-15-0300'
+const SCRIPTS = [
+  'backup',
+  'restore',
+  'backup-tools.sh',
+  'restore-databases.sh',
+  'make-backups-folder',
+  'up-dev',
+  'wt.mjs',
+]
 const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
 
 // Stands in for Docker: three containers, databases that can be renamed, and an app that notes what
@@ -176,7 +185,7 @@ export async function withFolder(run) {
 
     for (const name of ['api', 'worker', 'postgres']) writeFileSync(join(folder, 'running', name), '')
 
-    for (const name of ['backup', 'restore', 'backup-tools.sh', 'restore-databases.sh']) {
+    for (const name of SCRIPTS) {
       writeFileSync(join(folder, 'scripts', name), readFileSync(join(scripts, name)))
       chmodSync(join(folder, 'scripts', name), 0o755)
     }
@@ -190,7 +199,7 @@ export async function withFolder(run) {
   }
 }
 
-function environment(folder, extra = {}) {
+export function environment(folder, extra = {}) {
   const PATH = `${join(folder, 'bin')}${delimiter}${process.env.PATH}`
 
   return { PATH, HOME: folder, FAKE_FOLDER: folder, FILAMENTRY_START_TIMEOUT_S: '2', ...extra }

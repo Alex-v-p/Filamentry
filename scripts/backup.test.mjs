@@ -1,13 +1,22 @@
-// The refusals of the backup and restore scripts, with a stand-in for Docker:
+// The refusals of the backup and restore scripts, and the folder they need, with a stand-in for Docker:
 // `node --test scripts/backup.test.mjs`. What protects the present data is in restore.test.mjs; that a
 // backup can be put back is tried on a real stack.
 
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { existsSync, readdirSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { NAME, calls, resultOf, runScript, setDatabases, withFolder, writeBackup } from './backup-test-support.mjs'
+import {
+  NAME,
+  calls,
+  environment,
+  resultOf,
+  runScript,
+  setDatabases,
+  withFolder,
+  writeBackup,
+} from './backup-test-support.mjs'
 
 test('a backup says that it is good only at the end, and never replaces an older one', () => {
   return withFolder((folder) => {
@@ -125,3 +134,70 @@ for (const name of ['backup', 'restore']) {
     })
   })
 }
+
+// --- The folder itself, which Docker would make as root ------------------------------------------
+
+/** The folder as it is before the first start, with this in its .env. */
+function beforeFirstStart(folder, env) {
+  rmSync(join(folder, 'backups'), { recursive: true })
+  writeFileSync(join(folder, '.env.example'), env)
+}
+
+for (const [title, env, made, extra] of [
+  ['the default', '', 'backups', {}],
+  ['an empty setting', 'FILAMENTRY_BACKUPS_PATH=\n', 'backups', {}],
+  ['the last setting counts', 'FILAMENTRY_BACKUPS_PATH=./a\nFILAMENTRY_BACKUPS_PATH=./b # disk\n', 'b', {}],
+  ['a name with spaces', 'FILAMENTRY_BACKUPS_PATH="./second disk/copies"\n', 'second disk/copies', {}],
+  ['the shell goes first', 'FILAMENTRY_BACKUPS_PATH=./a\n', 'b', { FILAMENTRY_BACKUPS_PATH: './b' }],
+]) {
+  test(`up-dev makes the folder for backups before Docker does: ${title}`, () => {
+    return withFolder((folder) => {
+      beforeFirstStart(folder, `POSTGRES_PASSWORD=synthetic-secret\n${env}`)
+
+      const started = runScript(folder, 'up-dev', [], extra)
+
+      assert.equal(started.status, 0, started.output)
+      assert.ok(statSync(join(folder, made)).isDirectory())
+      assert.equal(existsSync(join(folder, 'a')), false)
+      assert.match(calls(folder), /^compose .* up --build$/m)
+      assert.doesNotMatch(started.output, /synthetic-secret/)
+    })
+  })
+}
+
+test('a folder for backups that cannot be made is told, without its name, and stops nothing', () => {
+  return withFolder((folder) => {
+    beforeFirstStart(folder, 'FILAMENTRY_BACKUPS_PATH=./taken/copies\n')
+    writeFileSync(join(folder, 'taken'), '')
+
+    const started = runScript(folder, 'up-dev')
+
+    assert.equal(started.status, 0, started.output)
+    assert.match(started.output, /FILAMENTRY_BACKUPS_PATH/)
+    assert.doesNotMatch(started.output, /taken/)
+    assert.match(calls(folder), /^compose /m)
+  })
+})
+
+test('wt:up makes the folder for backups in the worktree', () => {
+  return withFolder((folder) => {
+    const worktree = join(folder, '.claude/worktrees/one')
+    const state = { name: 'one', project: 'synthetic-one', ports: { web: 4610, api: 8610 } }
+
+    beforeFirstStart(folder, '')
+    mkdirSync(worktree, { recursive: true })
+    writeFileSync(join(worktree, '.env'), 'FILAMENTRY_BACKUPS_PATH=./copies\n')
+    writeFileSync(join(worktree, '.worktree.json'), JSON.stringify(state))
+    assert.equal(spawnSync('git', ['init', '--quiet', folder]).status, 0)
+
+    const started = spawnSync(process.execPath, [join(folder, 'scripts/wt.mjs'), 'up', 'one'], {
+      cwd: folder,
+      encoding: 'utf8',
+      env: environment(folder),
+    })
+
+    assert.equal(started.status, 0, started.stderr)
+    assert.ok(statSync(join(worktree, 'copies')).isDirectory())
+    assert.equal(existsSync(join(folder, 'backups')), false)
+  })
+})
