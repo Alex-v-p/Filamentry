@@ -5,6 +5,7 @@ no record holds its bytes, and it is forgotten when the form is discarded or aft
 """
 
 from datetime import timedelta
+from io import BytesIO
 from typing import BinaryIO
 from uuid import UUID
 
@@ -14,6 +15,7 @@ from sqlalchemy.orm import Session
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import InvalidInputError, PayloadTooLargeError
 from filamentry.library import service as library
+from filamentry.printer import kept_pictures
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.models import Attempt, LoosePhoto
 from filamentry.printer.saved_form import Photo
@@ -60,6 +62,18 @@ def attach_photo(session: Session, attempt: Attempt, photo: Photo) -> bool:
     library.hold_file(session, photo.file_id, PHOTO_HOLDER, attempt.id)
 
     return True
+
+
+def from_camera(session: Session, attempt: Attempt | None) -> Photo:
+    """ "Use the camera picture": a copy of the last one that was kept of this print."""
+    kept = None if attempt is None else kept_pictures.picture_of(attempt)
+
+    if kept is None:
+        raise InvalidInputError("No camera picture of this print.", code="no_camera_picture")
+
+    max_bytes = get_printer_settings().max_photo_bytes
+
+    return Photo(library.store_file(session, BytesIO(kept.data), max_bytes).id, kept.media_type)
 
 
 # --- Not saved with a print yet -------------------------------------------------------------------

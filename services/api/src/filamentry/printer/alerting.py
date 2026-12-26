@@ -16,11 +16,10 @@ from filamentry.alerts.contracts import AlertCategory, AlertSignal, Severity
 from filamentry.core.clock import utc_now
 from filamentry.core.signals import CLOCK_TOLERANCE_S
 from filamentry.printer import signals as printer_signals
+from filamentry.printer import stretches
 from filamentry.printer.config import PrinterSettings
 from filamentry.printer.contracts import (
     AttemptState,
-    Capability,
-    CapabilitySupport,
     RaisedFinding,
 )
 from filamentry.printer.history_subject import print_and_models
@@ -58,35 +57,21 @@ def outage_key(stream: str, printer_id: UUID) -> str:
     return f"{stream}:{printer_id}"
 
 
-def _next_look_after_s(printer: Printer, settings: PrinterSettings) -> float:
-    """How long the loop waits before it looks at this printer again."""
-    now = utc_now()
-    waits_s = [_wait_s(printer.retry_after, now)]
-
-    if printer.capabilities.get(Capability.CAMERA) != CapabilitySupport.UNSUPPORTED:
-        waits_s.append(_wait_s(printer.camera_retry_after, now))
-
-    return max(settings.poll_s, min(waits_s))
-
-
-def _wait_s(until: datetime | None, now: datetime) -> float:
-    return 0 if until is None else max((until - now).total_seconds(), 0)
-
-
 def _start_after_unwatched_time(
     session: Session, printer: Printer, at: datetime, settings: PrinterSettings
 ) -> None:
     """Time in which Filamentry itself did not look is unknown, never part of an outage.
 
-    When this look comes later than planned, both streams count from it, as if watching begins
-    now. The margin is room for a slow round. After a good look the wait and the margin together
-    are shorter than any outage limit, so what slips through never opens an outage by itself.
+    Every round of the loop notes a look, also one that asks nothing, so the next is always one
+    round away. When it comes later, both streams count from it, as if watching begins now. The
+    margin is room for a slow round. The wait and the margin together are shorter than any outage
+    limit, so what slips through never opens an outage by itself.
     """
     planned_at = alerts.note_look(
         session,
         printer.id,
         recorded_at=None,
-        next_look_after_s=_next_look_after_s(printer, settings),
+        next_look_after_s=settings.poll_s,
     )
     margin = timedelta(seconds=settings.telemetry_stale_s)
 
@@ -101,6 +86,8 @@ def _start_after_unwatched_time(
             alerts.was_not_watched(
                 session, outage_key(stream, printer.id), since=not_watched_since, until=at
             )
+
+        stretches.was_not_watched(session, printer, not_watched_since, at)
 
     _forget_good_readings(printer)
     printer.watch_started_at = at
@@ -126,7 +113,7 @@ def _follow_recording(
         session,
         printer.id,
         recorded_at=at,
-        next_look_after_s=_next_look_after_s(printer, settings),
+        next_look_after_s=settings.poll_s,
     )
 
     # Watching may have begun before the first step was read, by a clock that ran ahead of it.
@@ -150,6 +137,19 @@ def note_look(
             _tell_when_the_clock_went_back(printer)
     elif is_answered and printer.clock_at is not None:
         _follow_recording(session, printer, printer.clock_at, settings)
+
+
+def note_quiet_round(session: Session, printer: Printer, settings: PrinterSettings) -> None:
+    """The loop came by and had nothing to ask: both streams wait, or no picture is needed.
+
+    Filamentry was watching all the same, so the wait is part of an outage. The caller holds the
+    printer's row lock.
+    """
+    # Watching begins with the first look that asks something.
+    if printer.paused or printer.watch_started_at is None:
+        return
+
+    note_look(session, printer, printer_signals.printer_now(printer), settings, is_answered=False)
 
 
 def _forget_good_readings(printer: Printer) -> None:
@@ -252,6 +252,7 @@ def close_outages(
 
     _forget_good_readings(printer)
     printer.watch_started_at = None
+    stretches.stop_watching(session, printer, at)
 
     running = session.scalars(
         select(Attempt.id).where(

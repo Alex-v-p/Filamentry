@@ -116,20 +116,6 @@ def print_and_models(session: Session, attempt: Attempt) -> tuple[LinkedItem, ..
     return (subject.print, *(item for item in subject.items if item.kind == "model"))
 
 
-def subject_on_plate(session: Session, attempt: Attempt, plate_id: UUID) -> PrintSubject:
-    """As it will be when the print is linked to this plate."""
-    plate = known_plate(session, plate_id)
-    contents = plate.contents if plate else ()
-
-    return _subject(
-        session,
-        attempt,
-        plate,
-        [content.revision_id for content in contents],
-        is_complete=plate is not None and plate.contents_known and not plate.unassigned_objects,
-    )
-
-
 def _subject(
     session: Session,
     attempt: Attempt,

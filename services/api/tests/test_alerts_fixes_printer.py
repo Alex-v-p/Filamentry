@@ -422,7 +422,7 @@ def test_the_growing_wait_between_failing_looks_is_not_a_stop(
     _keeps_failing(bench, 50)
 
     # As long as the loop itself waits after so many failures.
-    for _ in range(2):
+    for _ in range(3):
         with bench.factory() as session:
             retry_after = session.scalars(select(Printer.retry_after)).one()
 

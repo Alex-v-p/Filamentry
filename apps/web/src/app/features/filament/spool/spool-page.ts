@@ -52,7 +52,7 @@ import type { SpoolData } from './spool-words';
 
         <div class="grid gap-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <div class="col g32 min-w-0">
-            <app-spool-note [data]="data" />
+            <app-spool-note [data]="data" [history]="spoolData.history.data()?.items ?? []" />
 
             <app-spool-figures [data]="data" />
 

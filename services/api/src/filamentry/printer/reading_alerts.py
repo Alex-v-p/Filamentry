@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import AlertCategory, AlertSignal, OpenAlert, Severity
+from filamentry.printer import stretches
 from filamentry.printer.config import PrinterSettings
 from filamentry.printer.contracts import PrinterObservation, PrinterStatus
 from filamentry.printer.history_subject import print_and_models
@@ -156,16 +157,35 @@ def _check_temperature_back(
     *,
     follows_directly: bool,
 ) -> None:
-    """Closes a temperature alert once the nozzle stayed near its earlier value."""
+    """Closes a temperature alert once the nozzle stayed near its earlier value.
+
+    Pausing the monitoring closes the alert at once, but the drop on the timeline goes on until
+    the nozzle is seen to be back.
+    """
     key = f"{AlertCategory.TEMPERATURE}:{attempt.id}"
     current = alerts.unfinished_alert(session, key)
     nozzle = observation.nozzle_c.value
 
-    if current is None or nozzle is None:
+    if nozzle is None:
         return
 
-    if current.evidence["before_c"] - nozzle > _TEMPERATURE_BACK_WITHIN_C:
-        alerts.recovering(session, key, None)
+    if current is None:
+        before_c = stretches.nozzle_before_drop(session, attempt)
+    else:
+        before_c = current.evidence["before_c"]
+
+    if before_c is None:
+        return
+
+    if before_c - nozzle > _TEMPERATURE_BACK_WITHIN_C:
+        if current is not None:
+            alerts.recovering(session, key, None)
+
+        return
+
+    stretches.nozzle_is_back(session, attempt, observation.observed_at)
+
+    if current is None:
         return
 
     # The owner closed it already: that it is over only tells the next drop apart from this one.
@@ -231,6 +251,14 @@ def _check_temperature(
         f"Nozzle {nozzle:g} °C, down {before_c - nozzle:g} °C from {before_c:g} °C.",
         {"nozzle_c": nozzle, "before_c": before_c},
     )
+    stretches.nozzle_dropped(
+        session,
+        attempt,
+        observation.observed_at,
+        before_c=before_c,
+        now_c=nozzle,
+        goes_on=current is not None and current.back_since is None,
+    )
 
 
 def _check_finish(
@@ -274,6 +302,9 @@ def _check_finish(
             "finish_at": finish_at.isoformat(),
             "reference_at": reference_at.isoformat(),
         },
+    )
+    stretches.finish_moved(
+        session, attempt, observation.observed_at, before_at=reference_at, now_at=finish_at
     )
     alerts.keep_finish_reference(session, attempt.id, finish_at)
 

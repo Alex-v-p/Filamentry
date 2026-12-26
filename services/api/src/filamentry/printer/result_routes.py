@@ -94,7 +94,7 @@ def get_result_form(session: SessionDep, attempt_id: UUID) -> ResultFormFacts:
 def preview_confirm(session: SessionDep, attempt_id: UUID, request: ConfirmRequest) -> ResultEffect:
     def save() -> Attempt:
         attempt = attempts.for_edit(session, attempt_id, request.version)
-        form = confirmation_of(session, request)
+        form = confirmation_of(session, attempt, request)
         completion.confirm(session, OWNER, attempt, form, _PREVIEW)
 
         return attempt

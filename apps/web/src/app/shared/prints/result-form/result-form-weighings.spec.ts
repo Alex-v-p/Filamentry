@@ -1,0 +1,223 @@
+/** The question about a weighing for spools and times that aren't those the server knows. */
+import type { AttemptView, ResultFormFacts, WeighingQuestion } from './api-types';
+import {
+  AFTER_TYPING_MS,
+  DRAFT_FORM,
+  answerPreviews,
+  attempt,
+  blackC,
+  button,
+  chooseSpool,
+  confirm,
+  element,
+  facts,
+  gramsField,
+  http,
+  open,
+  press,
+  previews,
+  refusal,
+  saves,
+  setUpResultForm,
+  settle,
+  type,
+  typeIn,
+} from './result-form-testing';
+
+setUpResultForm();
+
+const [line] = facts().lines;
+
+const AT_18_12 = '2026-01-15T17:12:00Z';
+
+const AT_18_50 = '2026-01-15T17:50:00Z';
+
+const unknownLine = { ...line, spool: null, suggested_g: null, estimate_g: null };
+
+function question(weighed_at: string): WeighingQuestion {
+  return { weighed_at, net_g: '172', seen_running: false, first_part_g: '20' };
+}
+
+function weighedDuring(spoolId: string, weighedAt: string) {
+  return {
+    code: 'weigh_in_during_print',
+    detail: 'It was weighed while this print may have been running.',
+    context: { spool_id: spoolId, weighed_at: weighedAt.replace('Z', '+00:00') },
+    about_key: true,
+  };
+}
+
+/** The server as it is: it refuses grams of a weighed spool until the line says what came after. */
+async function answerAsLedger(weighed: Record<string, string>): Promise<void> {
+  for (let round = 0; round < 6; round += 1) {
+    for (const request of previews()) {
+      const unanswered = request.request.body.lines.find(
+        (one: { spool_id: string; after_weigh_in_g: string | null; part_after_unknown: boolean }) =>
+          weighed[one.spool_id] && one.after_weigh_in_g === null && !one.part_after_unknown,
+      );
+
+      if (unanswered) {
+        const { spool_id: id } = unanswered;
+
+        request.flush(weighedDuring(id, weighed[id]), refusal);
+      } else {
+        request.flush({ spools: [], is_saved_as: 'done', held_unknown_spool: false });
+      }
+    }
+
+    await settle(AFTER_TYPING_MS);
+  }
+}
+
+function radios(): HTMLInputElement[] {
+  return [...element.querySelectorAll<HTMLInputElement>('app-filament-line input[type=radio]')];
+}
+
+const log = { use: 'log', about: { name: 'Desk hook' } } as const;
+
+it('asks about the weighing of a spool that is chosen in the log', async () => {
+  await open(log, facts({ said: 'by_hand', lines: [unknownLine] }));
+  await chooseSpool(button('Choose'), blackC);
+  await press('Save print');
+  http.expectNone('/api/v1/printer/attempts');
+
+  const [asked] = http.match(DRAFT_FORM);
+
+  expect(asked.request.body.lines).toMatchObject([{ spool_id: 'black-c', grams: null }]);
+  asked.flush(facts({ lines: [{ ...line, spool: blackC, question: question(AT_18_12) }] }));
+  await settle();
+
+  expect(element.textContent).toContain('You weighed Black C at 18:12.');
+  expect(element.textContent).toContain('Choose an answer.');
+  http.expectNone('/api/v1/printer/attempts');
+
+  radios()[1].click();
+  await settle();
+  await type('10');
+  previews('/api/v1/printer/attempts/preview').forEach((request) =>
+    request.flush({ spools: [], is_saved_as: 'done', held_unknown_spool: false }),
+  );
+  await settle();
+  await press('Save print');
+
+  const save = http.expectOne('/api/v1/printer/attempts');
+
+  expect(save.request.body.lines).toMatchObject([
+    { spool_id: 'black-c', grams: '30', after_weigh_in_g: '10.00' },
+  ]);
+});
+
+it('asks about every chosen or added spool before it is confirmed', async () => {
+  await open(confirm, facts({ lines: [{ ...unknownLine, channel: 1 }] }));
+  await chooseSpool(button('Choose'), blackC);
+  await answerAsLedger({ 'black-c': AT_18_12 });
+
+  // The print was seen running then, so only what came after it is asked.
+  expect(element.textContent).toContain('while this print was running');
+  await press('Confirm print');
+  expect(saves()).toEqual([]);
+
+  await type('10');
+  await answerAsLedger({ 'black-c': AT_18_12 });
+  await press('Confirm print');
+
+  expect(saves()[0].request.body.lines).toMatchObject([
+    { spool_id: 'black-c', grams: null, after_weigh_in_g: '10.00' },
+  ]);
+});
+
+it('asks about an added spool too', async () => {
+  await open(confirm);
+  await chooseSpool(button('Add another spool'), blackC);
+  await typeIn(gramsField(1), '30');
+  await answerAsLedger({ 'black-c': AT_18_12 });
+
+  expect(radios()).toHaveLength(2);
+  expect(element.textContent).toContain('You entered 30 g for the whole print.');
+});
+
+it('asks what the save refuses when asking before didn’t work', async () => {
+  await open(confirm, facts({ lines: [unknownLine], end: endUnseen }));
+  await chooseSpool(button('Choose'), blackC);
+  await type('30');
+  previews().forEach((request) => request.flush(null, { status: 500, statusText: 'Broken' }));
+  await settle();
+  await press('Confirm print');
+
+  saves()[0].flush(weighedDuring('black-c', AT_18_12), refusal);
+  await settle();
+
+  expect(radios()).toHaveLength(3);
+  expect(element.textContent).toContain('You entered 30 g for the whole print.');
+});
+
+const endUnseen = { ended_by: '2026-01-15T18:30:00Z', earliest_at: null, is_seen: false };
+
+const byHand: AttemptView = {
+  ...attempt,
+  origin: 'manual',
+  started_at: '2026-01-15T17:00:00Z',
+  owner_result: 'good',
+  usage_confirmed: true,
+  settlement_number: 4,
+};
+
+/** Logged until 18:30, weighed at 18:12, and saved with "No" and 6 g. */
+const loggedWithAnswer: ResultFormFacts = facts({
+  said: 'by_hand',
+  end: { ended_by: '2026-01-15T17:30:00Z', earliest_at: '2026-01-15T17:30:00Z', is_seen: true },
+  lines: [{ ...line, suggested_g: null, estimate_g: null, question: question(AT_18_12) }],
+  saved: {
+    result: 'good',
+    parts: [],
+    lines: [
+      {
+        spool_id: 'black-a',
+        channel: 1,
+        grams: '26',
+        provenance: 'manual',
+        after_weigh_in_g: '6',
+        part_after_unknown: false,
+      },
+    ],
+    saved_at: '2026-01-15T19:00:00Z',
+    before_the_end: false,
+  },
+});
+
+async function endAt(time: string): Promise<void> {
+  const field = element.querySelectorAll<HTMLInputElement>('app-times-fields input')[3];
+
+  await typeIn(field, time);
+  field.dispatchEvent(new Event('blur'));
+  await settle(AFTER_TYPING_MS);
+}
+
+it('asks again when other times put a later weighing inside the print', async () => {
+  await open({ use: 'change', printId: 'print' }, loggedWithAnswer, byHand);
+  expect(gramsField().value).toBe('6');
+
+  await endAt('19:00');
+  await answerAsLedger({ 'black-a': AT_18_50 });
+
+  expect(element.textContent).toContain('You weighed Black A at 18:50.');
+  expect(radios().some((one) => one.checked)).toBe(false);
+  expect(gramsField().value).toBe('');
+  expect(element.textContent).toContain('You entered 6 g for after an earlier weighing.');
+
+  await press('Save changes');
+  expect(saves()).toEqual([]);
+});
+
+it('keeps the answer when the same weighing is still inside the print', async () => {
+  await open({ use: 'change', printId: 'print' }, loggedWithAnswer, byHand);
+  await endAt('18:35');
+  await answerAsLedger({ 'black-a': AT_18_12 });
+
+  expect(gramsField().value).toBe('6');
+
+  await press('Save changes');
+  await answerPreviews();
+
+  expect(saves()[0].request.body.lines).toMatchObject([{ grams: '26', after_weigh_in_g: '6.00' }]);
+});

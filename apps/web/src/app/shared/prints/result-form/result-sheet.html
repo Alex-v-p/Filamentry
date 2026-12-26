@@ -1,0 +1,192 @@
+@if (controller(); as form) {
+  <ng-template #body>
+    @if (weighing() !== undefined) {
+      <app-weigh-panel
+        [spoolId]="weighing()!"
+        [print]="{ attemptId: context().attempt!.id }"
+        [buttonWords]="weighWords"
+        (finished)="closeWeighing(true)"
+        (cancelled)="closeWeighing(false)"
+      />
+    }
+
+    <!-- Hidden, not removed: everything typed is there again after weighing. -->
+    <div
+      class="col g16"
+      [hidden]="weighing() !== undefined"
+      (input)="mergeQuestion()?.answer(false)"
+    >
+      <p class="m">{{ subtitle() }}</p>
+
+      @if (samePrint(); as question) {
+        <app-same-print-question
+          [question]="question"
+          [attempt]="context().attempt!"
+          [name]="form.name"
+          [error]="form.problems()?.samePrint ?? null"
+          [mayMerge]="mayMerge"
+          (keptApart)="keptApart($event)"
+          (merged)="showMerged($event)"
+        />
+      }
+
+      <app-result-fields [form]="form" (weighAsked)="weighing.set($event)" (saveAsked)="save()" />
+
+      @if (factsState() === 'failed') {
+        <div class="col g8" role="alert">
+          <p class="st bad"><app-icon name="warn" />The spools didn’t load</p>
+
+          @if (factsProblem()) {
+            <p class="s">{{ factsProblem() }}</p>
+          }
+
+          <button type="button" class="btn sm self-start" (click)="reload.emit()">Try again</button>
+        </div>
+      }
+
+      @if (sentences().length) {
+        <div class="col g4" role="status">
+          @for (sentence of sentences(); track sentence) {
+            <p class="s">{{ sentence }}</p>
+          }
+
+          @if (overSpool(); as name) {
+            <p class="s m">
+              Check the number, or weigh the spool. If you save it, {{ name }} shows “Probably
+              empty”.
+            </p>
+          }
+        </div>
+      }
+    </div>
+  </ng-template>
+
+  <ng-template #note>
+    @if (saveNote(); as problem) {
+      <div class="note" [class]="problem.tone" role="alert">
+        <app-icon [name]="problem.icon" />
+
+        <div class="grow">
+          <p class="b">{{ problem.title }}</p>
+          <p class="s">{{ problem.text }}</p>
+        </div>
+      </div>
+    }
+  </ng-template>
+
+  <ng-template #confirmed>
+    <div class="note" role="status">
+      <app-icon name="info" />
+
+      <div class="grow">
+        <p class="b">You already confirmed this print at {{ confirmedAt() }}</p>
+        <p class="s">Nothing was taken off again.</p>
+      </div>
+    </div>
+  </ng-template>
+
+  @if (host() === 'drawer') {
+    <app-surface-frame [heading]="title()" [unsaved]="unsaved()">
+      <ng-container [ngTemplateOutlet]="body" />
+
+      @if (weighing() === undefined) {
+        @if (mergeQuestion(); as question) {
+          <div surfaceNote class="w-full">
+            <p class="b">Leave without saving?</p>
+            <p class="s">{{ question.sentence }}</p>
+          </div>
+
+          <button surfaceOther type="button" class="btn" (click)="question.answer(true)">
+            Discard changes
+          </button>
+
+          <button
+            surfaceMain
+            type="button"
+            class="btn pri"
+            data-keep-editing
+            (click)="keepEditing()"
+          >
+            Keep editing
+          </button>
+        } @else if (confirmedAt() !== null) {
+          <div surfaceMain class="col g8 w-full">
+            <ng-container [ngTemplateOutlet]="confirmed" />
+
+            <button type="button" class="btn" (click)="changeAsked.emit()">
+              Change what I confirmed
+            </button>
+          </div>
+        } @else {
+          <div surfaceNote class="w-full empty:hidden">
+            <ng-container [ngTemplateOutlet]="note" />
+          </div>
+
+          <button
+            surfaceOther
+            type="button"
+            class="btn"
+            [attr.aria-disabled]="form.isBusy() || null"
+            (click)="leave()"
+          >
+            {{ secondLabel() }}
+          </button>
+
+          <button
+            surfaceMain
+            appButton
+            kind="primary"
+            [busyText]="busyText()"
+            [saving]="form.isBusy()"
+            [busy]="factsState() === 'loading'"
+            (click)="save()"
+          >
+            {{ mainLabel() }}
+          </button>
+        }
+      }
+    </app-surface-frame>
+  } @else {
+    <section class="col g16" [class]="host() === 'panel' ? 'panel p-5' : ''">
+      @if (host() === 'panel') {
+        <h2 class="t2">{{ title() }}</h2>
+      }
+
+      <ng-container [ngTemplateOutlet]="body" />
+
+      @if (weighing() === undefined) {
+        @if (confirmedAt() !== null) {
+          <ng-container [ngTemplateOutlet]="confirmed" />
+
+          <button type="button" class="btn self-start" (click)="changeAsked.emit()">
+            Change what I confirmed
+          </button>
+        } @else {
+          <ng-container [ngTemplateOutlet]="note" />
+
+          <div class="col g8">
+            <button
+              appButton
+              kind="primary"
+              [busyText]="busyText()"
+              [saving]="form.isBusy()"
+              [busy]="factsState() === 'loading'"
+              (click)="save()"
+            >
+              {{ mainLabel() }}
+            </button>
+
+            <button
+              type="button"
+              class="btn quiet"
+              [attr.aria-disabled]="form.isBusy() || null"
+              (click)="leave()"
+            >
+              {{ secondLabel() }}
+            </button>
+          </div>
+        }
+      }
+    </section>
+  }
+}

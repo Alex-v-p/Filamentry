@@ -40,7 +40,7 @@ from filamentry.printer.contracts import (
     ProviderDescription,
 )
 from filamentry.printer.models import Attempt, Printer
-from filamentry.printer.observer import Observation
+from filamentry.printer.observer import Observation, sync_printers
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import (
     LineEffect,
@@ -212,9 +212,14 @@ class Bench:
 
         # A failed round backs off; the test does not wait for it.
         with self.factory.begin() as session:
+            specs = registry.configured_printers(get_settings(), get_printer_settings())
+            sync_printers(session, specs)
+
             for row in session.scalars(select(Printer)):
                 row.retry_after = None
                 row.camera_retry_after = None
+                # Somebody has the page open, so every round has a picture.
+                row.picture_wanted_at = self.server_now()
 
         self.loop.run(self.factory)
 

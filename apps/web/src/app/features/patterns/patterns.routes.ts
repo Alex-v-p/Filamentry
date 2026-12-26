@@ -29,6 +29,11 @@ export const patternRoutes: Routes = guardPages([
         loadComponent: () => import('./lists-patterns').then((module) => module.ListsPatterns),
       },
       {
+        path: 'result-form',
+        loadComponent: () =>
+          import('./result-form-patterns').then((module) => module.ResultFormPatterns),
+      },
+      {
         path: 'viewer',
         loadComponent: () => import('./viewer-patterns').then((module) => module.ViewerPatterns),
       },

@@ -1,5 +1,6 @@
 /** The list on a computer, with the used up spools after it (A12, H14, H38). */
-import { Component, computed, inject, input, output } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { Component, TemplateRef, computed, inject, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { Connection, OFFLINE_REASON_ID } from '../../../core/shell/connection';
@@ -18,7 +19,7 @@ type UsedUpRow = FilamentList['used_up'][number];
 
 @Component({
   selector: 'app-spool-table',
-  imports: [DemoMark, Icon, RouterLink, SpoolGlyph, Status],
+  imports: [DemoMark, Icon, NgTemplateOutlet, RouterLink, SpoolGlyph, Status],
   host: { class: 'block' },
   template: `
     <table class="t panel w-full">
@@ -144,6 +145,14 @@ type UsedUpRow = FilamentList['used_up'][number];
           </tr>
         }
 
+        @if (more(); as more) {
+          <tr>
+            <td [attr.colspan]="selection().selecting() ? 7 : 6">
+              <ng-container [ngTemplateOutlet]="more" />
+            </td>
+          </tr>
+        }
+
         @for (used of usedUp(); track used.spool.id) {
           <tr class="m bg-ground">
             @if (selection().selecting()) {
@@ -156,7 +165,7 @@ type UsedUpRow = FilamentList['used_up'][number];
 
                 <span class="min-w-0 wrap-anywhere">
                   <a class="b" [routerLink]="link(used.spool)">{{ used.spool.label }}</a>
-                  <span class="font-normal">{{ used.spool.code }}</span>
+                  <span class="font-normal"> {{ used.spool.code }}</span>
                   <app-demo-mark [demo]="used.spool.is_demo" />
 
                   <span class="s block font-normal">{{ kind(used.spool) }}</span>
@@ -201,6 +210,9 @@ export class SpoolTable {
   readonly usedUp = input.required<readonly UsedUpRow[]>();
 
   readonly selection = input.required<Selection>();
+
+  /** What stands between the rows and the used up ones: "Show 24 more". */
+  readonly more = input<TemplateRef<unknown> | null>(null);
 
   readonly useAgain = output<SpoolRef>();
 

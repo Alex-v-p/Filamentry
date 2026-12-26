@@ -1,6 +1,18 @@
 {
   "components": {
     "schemas": {
+      "AbilityState": {
+        "description": "Whether the printer gives something. An old value counts as unavailable now.",
+        "enum": [
+          "supported",
+          "unavailable_now",
+          "not_tested",
+          "not_supported",
+          "no_permission"
+        ],
+        "title": "AbilityState",
+        "type": "string"
+      },
       "AcceptEstimatesRequest": {
         "properties": {
           "prints": {
@@ -3342,6 +3354,15 @@
         "title": "CameraView",
         "type": "object"
       },
+      "CandidateFact": {
+        "enum": [
+          "matches",
+          "differs",
+          "unknown"
+        ],
+        "title": "CandidateFact",
+        "type": "string"
+      },
       "CannotJudge": {
         "description": "Only the facts that belong to ``code`` are filled in.",
         "properties": {
@@ -4390,14 +4411,30 @@
           },
           "support": {
             "additionalProperties": {
-              "$ref": "#/components/schemas/CapabilitySupport"
+              "$ref": "#/components/schemas/AbilityState"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/Capability"
             },
             "title": "Support",
             "type": "object"
+          },
+          "watching_paused_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watching Paused Until"
           }
         },
         "required": [
           "printer",
+          "watching_paused_until",
           "status",
           "camera",
           "support"
@@ -4406,12 +4443,14 @@
         "type": "object"
       },
       "ConnectionProblem": {
+        "description": "Why the printer or its camera gives nothing usable.",
         "enum": [
           "no_answer",
           "refused",
+          "no_free_connection",
+          "unreadable_status",
           "damaged_pictures",
-          "same_picture",
-          "no_free_connection"
+          "same_picture"
         ],
         "title": "ConnectionProblem",
         "type": "string"
@@ -8457,6 +8496,82 @@
         "title": "LastPrintOut",
         "type": "object"
       },
+      "LastReadings": {
+        "description": "What the printer said last, to stand apart with its time. Never what is so now.",
+        "properties": {
+          "active_channel": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Channel"
+          },
+          "bed_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bed C"
+          },
+          "finish_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish At"
+          },
+          "nozzle_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nozzle C"
+          },
+          "progress_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress Pct"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "received_at",
+          "progress_pct",
+          "finish_at",
+          "nozzle_c",
+          "bed_c",
+          "active_channel"
+        ],
+        "title": "LastReadings",
+        "type": "object"
+      },
       "LastWeighing": {
         "description": "The last amount that counts. For a spool that never had one, a weighing that waits.\n\n``gross_g`` null: the owner typed the amount. ``is_whole_story``: nothing changed the amount\nsince, so \"392 less 200 empty\" is the number that is shown.",
         "properties": {
@@ -9526,50 +9641,6 @@
         "title": "LostFilter",
         "type": "object"
       },
-      "MatchCandidateView": {
-        "properties": {
-          "exact": {
-            "title": "Exact",
-            "type": "boolean"
-          },
-          "plate_id": {
-            "format": "uuid",
-            "title": "Plate Id",
-            "type": "string"
-          },
-          "plate_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Plate Name"
-          },
-          "reasons": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Reasons",
-            "type": "array"
-          },
-          "score": {
-            "title": "Score",
-            "type": "number"
-          }
-        },
-        "required": [
-          "plate_id",
-          "plate_name",
-          "score",
-          "exact",
-          "reasons"
-        ],
-        "title": "MatchCandidateView",
-        "type": "object"
-      },
       "MatchRequest": {
         "properties": {
           "not_in_library": {
@@ -9898,6 +9969,84 @@
           "places"
         ],
         "title": "MissingFileOut",
+        "type": "object"
+      },
+      "ModelCandidate": {
+        "description": "A plate that this print may be of, always with the same four facts.",
+        "properties": {
+          "already_printed": {
+            "title": "Already Printed",
+            "type": "boolean"
+          },
+          "colours": {
+            "$ref": "#/components/schemas/CandidateFact"
+          },
+          "file": {
+            "$ref": "#/components/schemas/CandidateFact"
+          },
+          "model_id": {
+            "format": "uuid",
+            "title": "Model Id",
+            "type": "string"
+          },
+          "model_name": {
+            "title": "Model Name",
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/CandidateFact"
+          },
+          "plate_count": {
+            "title": "Plate Count",
+            "type": "integer"
+          },
+          "plate_id": {
+            "format": "uuid",
+            "title": "Plate Id",
+            "type": "string"
+          },
+          "plate_name": {
+            "title": "Plate Name",
+            "type": "string"
+          },
+          "time": {
+            "$ref": "#/components/schemas/CandidateFact"
+          }
+        },
+        "required": [
+          "plate_id",
+          "plate_name",
+          "model_id",
+          "model_name",
+          "plate_count",
+          "name",
+          "colours",
+          "time",
+          "file",
+          "already_printed"
+        ],
+        "title": "ModelCandidate",
+        "type": "object"
+      },
+      "ModelCandidates": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ModelCandidate"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "models_with_same_colours": {
+            "title": "Models With Same Colours",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "models_with_same_colours"
+        ],
+        "title": "ModelCandidates",
         "type": "object"
       },
       "ModelChoice": {
@@ -11018,6 +11167,16 @@
       },
       "MonitoringRequest": {
         "properties": {
+          "length": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PauseLength"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "paused": {
             "title": "Paused",
             "type": "boolean"
@@ -13144,6 +13303,16 @@
         "title": "PasswordChanged",
         "type": "object"
       },
+      "PauseLength": {
+        "description": "How long Filamentry doesn't look. The printer itself goes on.",
+        "enum": [
+          "hour",
+          "morning",
+          "until_on"
+        ],
+        "title": "PauseLength",
+        "type": "string"
+      },
       "PhotoChoice": {
         "description": "A photo that was uploaded before (``POST /uploads/print-photos``), or the camera's.",
         "properties": {
@@ -14393,14 +14562,60 @@
           "end": {
             "$ref": "#/components/schemas/EndView"
           },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "model_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Name"
+          },
           "picture": {
             "$ref": "#/components/schemas/PictureOfPrint"
           },
-          "spools_at_start": {
+          "progress_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress Pct"
+          },
+          "slots_at_start": {
             "items": {
-              "$ref": "#/components/schemas/filamentry__printer__result_contracts__SpoolRef"
+              "$ref": "#/components/schemas/SlotAtStart"
             },
-            "title": "Spools At Start",
+            "title": "Slots At Start",
             "type": "array"
           },
           "start_is": {
@@ -14428,12 +14643,16 @@
         },
         "required": [
           "attempt",
+          "model_id",
+          "model_name",
+          "progress_pct",
+          "last_seen_at",
           "start_is",
           "started_after",
           "end",
           "duration_s",
           "duration_is_minimum",
-          "spools_at_start",
+          "slots_at_start",
           "cost",
           "cost_is_minimum",
           "cost_is_estimate",
@@ -14502,6 +14721,10 @@
             ],
             "title": "Copies"
           },
+          "does_not_fit": {
+            "title": "Does Not Fit",
+            "type": "boolean"
+          },
           "duration_is_minimum": {
             "title": "Duration Is Minimum",
             "type": "boolean"
@@ -14540,6 +14763,26 @@
             "title": "Is Demo",
             "type": "boolean"
           },
+          "is_imported": {
+            "title": "Is Imported",
+            "type": "boolean"
+          },
+          "is_possibly_the_same": {
+            "title": "Is Possibly The Same",
+            "type": "boolean"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
           "model_name": {
             "anyOf": [
               {
@@ -14573,6 +14816,21 @@
             "title": "Part Names",
             "type": "array"
           },
+          "plate_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Id"
+          },
+          "reported": {
+            "$ref": "#/components/schemas/AttemptState"
+          },
           "result": {
             "anyOf": [
               {
@@ -14589,6 +14847,18 @@
             },
             "title": "Spools",
             "type": "array"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
           },
           "used_g": {
             "anyOf": [
@@ -14614,20 +14884,27 @@
         "required": [
           "attempt_id",
           "name",
+          "model_id",
           "model_name",
+          "plate_id",
           "part_names",
           "end",
+          "started_at",
           "duration_s",
           "duration_is_minimum",
+          "reported",
           "result",
           "good",
           "copies",
+          "does_not_fit",
           "needs_you",
+          "is_possibly_the_same",
           "used_g",
           "used_is_minimum",
           "spools",
           "is_demo",
-          "is_by_hand"
+          "is_by_hand",
+          "is_imported"
         ],
         "title": "PrintRow",
         "type": "object"
@@ -14653,6 +14930,10 @@
             "title": "Results",
             "type": "object"
           },
+          "to_confirm": {
+            "title": "To Confirm",
+            "type": "integer"
+          },
           "without_model": {
             "title": "Without Model",
             "type": "integer"
@@ -14662,7 +14943,8 @@
           "results",
           "needs_you",
           "without_model",
-          "by_hand"
+          "by_hand",
+          "to_confirm"
         ],
         "title": "PrintTotals",
         "type": "object"
@@ -14708,6 +14990,26 @@
               }
             ]
           },
+          "last_end": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EndView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_known": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastReadings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "needs_you": {
             "title": "Needs You",
             "type": "integer"
@@ -14721,6 +15023,13 @@
                 "type": "null"
               }
             ]
+          },
+          "needs_you_spools": {
+            "items": {
+              "$ref": "#/components/schemas/filamentry__printer__result_contracts__SpoolRef"
+            },
+            "title": "Needs You Spools",
+            "type": "array"
           },
           "printer": {
             "anyOf": [
@@ -14745,16 +15054,32 @@
           },
           "state": {
             "$ref": "#/components/schemas/PageState"
+          },
+          "watching_paused_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watching Paused Until"
           }
         },
         "required": [
           "state",
           "printer",
+          "watching_paused_until",
           "headline",
           "progress_pct",
+          "last_known",
           "error_code",
+          "last_end",
           "needs_you",
           "needs_you_print",
+          "needs_you_spools",
           "earlier"
         ],
         "title": "PrinterPage",
@@ -18637,6 +18962,62 @@
         "title": "SlotAssignmentView",
         "type": "object"
       },
+      "SlotAtStart": {
+        "description": "A slot when the print started, as the owner had set it.",
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "integer"
+          },
+          "content": {
+            "$ref": "#/components/schemas/SlotContent"
+          },
+          "net_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net G"
+          },
+          "set_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set At"
+          },
+          "spool": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/filamentry__printer__result_contracts__SpoolRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "channel",
+          "content"
+        ],
+        "title": "SlotAtStart",
+        "type": "object"
+      },
       "SlotChangeRequest": {
         "description": "What the owner says is in a slot, and since when.\n\n``since`` null is \"Just now\", ``since_unknown`` \"I don't know\". ``move`` takes the spool out of\nthe slot it is in now; without it that is refused (409 ``spool_in_other_slot``).",
         "properties": {
@@ -20254,6 +20635,7 @@
         "type": "object"
       },
       "StartKnown": {
+        "description": "How the start of an observed print is known.",
         "enum": [
           "seen",
           "range",
@@ -20442,6 +20824,17 @@
             "title": "Unreadable",
             "type": "integer"
           },
+          "unwatched_every_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unwatched Every S"
+          },
           "usual_every_s": {
             "title": "Usual Every S",
             "type": "integer"
@@ -20473,6 +20866,7 @@
         "type": "string"
       },
       "StretchView": {
+        "description": "A ``StretchOfPrint``.",
         "properties": {
           "began_at": {
             "format": "date-time",
@@ -36497,6 +36891,7 @@
     },
     "/api/v1/printer/attempts/{attempt_id}/camera-picture": {
       "get": {
+        "description": "The last camera picture of this print.",
         "operationId": "printer_get_kept_picture",
         "parameters": [
           {
@@ -36538,7 +36933,8 @@
     },
     "/api/v1/printer/attempts/{attempt_id}/candidates": {
       "get": {
-        "operationId": "printer_list_match_candidates",
+        "description": "Which models this print may be of. ``model_id``: only that one, which the owner looked up.",
+        "operationId": "printer_list_model_candidates",
         "parameters": [
           {
             "in": "path",
@@ -36549,6 +36945,23 @@
               "title": "Attempt Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "model_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Id"
+            }
           }
         ],
         "responses": {
@@ -36556,11 +36969,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/MatchCandidateView"
-                  },
-                  "title": "Response Printer List Match Candidates",
-                  "type": "array"
+                  "$ref": "#/components/schemas/ModelCandidates"
                 }
               }
             },
@@ -36577,7 +36986,7 @@
             "description": "Any failure"
           }
         },
-        "summary": "List Match Candidates",
+        "summary": "List Model Candidates",
         "tags": [
           "printer"
         ]
@@ -37303,6 +37712,7 @@
     },
     "/api/v1/printer/attempts/{attempt_id}/timeline": {
       "get": {
+        "description": "What happened between the start and the end, in order. Both ends stand with the print.",
         "operationId": "printer_get_timeline",
         "parameters": [
           {
@@ -37401,6 +37811,7 @@
     },
     "/api/v1/printer/page": {
       "get": {
+        "description": "Asking for it says that somebody looks, so a picture comes every few seconds.",
         "operationId": "printer_get_page",
         "responses": {
           "200": {
@@ -37655,6 +38066,7 @@
     },
     "/api/v1/printer/printers/{printer_id}/look-now": {
       "post": {
+        "description": "\"Try now\": one look of the app beside its planned ones.",
         "operationId": "printer_look_now",
         "parameters": [
           {

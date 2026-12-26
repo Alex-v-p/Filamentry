@@ -68,8 +68,8 @@ same.
 Filamentry keeps its data in Docker volumes, which need nothing from you. When you point it at your
 own folders instead, give them to user and group 10001, which Filamentry runs as:
 
-- `FILAMENTRY_ORIGINALS_PATH`, `FILAMENTRY_DERIVED_PATH` and `FILAMENTRY_CACHE_PATH`: Filamentry
-  reads and writes them.
+- `FILAMENTRY_ORIGINALS_PATH`, `FILAMENTRY_DERIVED_PATH`, `FILAMENTRY_CACHE_PATH` and
+  `FILAMENTRY_PICTURES_PATH`: Filamentry reads and writes them.
 - `FILAMENTRY_WATCHED_PATH`: Filamentry only reads it, and never changes anything in it.
 
 ```

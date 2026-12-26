@@ -35,7 +35,7 @@ def settings_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Ite
     monkeypatch.setenv("FILAMENTRY_ENVIRONMENT", "test")
     monkeypatch.setenv("FILAMENTRY_AUTH_ENABLED", "false")
 
-    for name in ("originals", "derived", "cache", "watched"):
+    for name in ("originals", "derived", "cache", "pictures", "watched"):
         folder = tmp_path / name
         folder.mkdir()
         monkeypatch.setenv(f"FILAMENTRY_{name.upper()}_DIR", str(folder))

@@ -408,6 +408,14 @@ describe('the slot drawer', () => {
     expect(radio('Move Black A to').checked).toBe(true);
   });
 
+  it('shows in the field that the slot was chosen to be empty', async () => {
+    const drawer = await open();
+
+    await pick(drawer, option('Slot is empty'));
+
+    expect(drawer.querySelector('app-spool-picker button')!.textContent).toContain('Slot is empty');
+  });
+
   it('does not choose "Slot is empty" for a name that no spool has', async () => {
     const drawer = await open();
 

@@ -15,8 +15,6 @@ from filamentry.activity.contracts import (
     ActivityOutcome,
     ActorType,
 )
-from filamentry.imports import service as imports
-from filamentry.imports.contracts import MatchCandidate
 from filamentry.printer.contracts import PrinterStatus
 from filamentry.printer.models import Printer
 from tests.test_printer_fixes_support import ATTEMPTS, black_b, line, plates
@@ -131,32 +129,20 @@ def test_an_end_nobody_saw_stands_at_the_first_report_after_it(
     assert (entry.occurred_at, entry.outcome) == (look(1200).observed_at, ActivityOutcome.SEEN)
 
 
-def test_an_exact_match_is_linked_by_filamentry_on_the_printers_clock(
-    bench: Bench, sample_comb: Comb, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    candidate = MatchCandidate(sample_comb.plate, None, (sample_comb.revision,), 1, True, ())
-    monkeypatch.setattr(imports, "match_candidates", lambda session, hint: [candidate])
+def test_the_start_of_a_print_that_already_ran_says_so(bench: Bench, sample_comb: Comb) -> None:
     bench.printer.simulated = True
     bench.see(look(0, progress=40, label=None))
     bench.see(look(60, PrinterStatus.FINISHED, progress=100, label=None))
     [attempt] = attempts_of(bench.factory)
-    started, linked, finished = history_of(bench.factory, attempt.id)
+    started, finished = history_of(bench.factory, attempt.id)
 
     assert reads(started) == (
         "Started printing a print",
-        "Started before 18:00, outside Filamentry.",
+        "Started before 18:00, outside Filamentry. Not linked to a model yet.",
     )
-    assert reads(linked) == ("Linked a print to [Cable comb]", "")
     assert reads(finished)[0] == "A print finished"
-    assert (linked.actor_type, linked.occurred_at) == (ActorType.APP, look(0).observed_at)
-    assert linked.undo.reason == "not_offered"
-    # All of it came from the recording, and all of it is found under the model.
-    assert all(entry.sample for entry in (started, linked, finished))
-    assert [entry.id for entry in history_of(bench.factory, sample_comb.model)[-3:]] == [
-        started.id,
-        linked.id,
-        finished.id,
-    ]
+    # All of it came from the recording.
+    assert started.sample and finished.sample
 
 
 def test_what_the_owner_says_about_a_recorded_print_is_no_sample(

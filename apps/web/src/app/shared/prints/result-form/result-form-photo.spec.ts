@@ -1,0 +1,151 @@
+import type { TestRequest } from '@angular/common/http/testing';
+
+import {
+  answerPreviews,
+  attempt,
+  confirm,
+  element,
+  fixture,
+  gramsField,
+  http,
+  open,
+  openInDrawer,
+  press,
+  saves,
+  setUpResultForm,
+  settle,
+  type,
+} from './result-form-testing';
+
+const PHOTOS = '/api/v1/printer/uploads/print-photos';
+
+setUpResultForm();
+
+async function choosePhoto(): Promise<TestRequest> {
+  const picker = element.querySelector<HTMLInputElement>('input[type=file]')!;
+  const photo = new File(['x'], 'clip.jpg', { type: 'image/jpeg' });
+
+  Object.defineProperty(picker, 'files', { value: [photo], configurable: true });
+  picker.dispatchEvent(new Event('change'));
+  await settle();
+
+  return http.expectOne(PHOTOS);
+}
+
+it('saves what was checked when a photo is still uploading', async () => {
+  await open(confirm);
+  await type('9');
+  await answerPreviews();
+
+  const upload = await choosePhoto();
+
+  await press('Confirm print');
+  expect(saves()).toEqual([]);
+
+  gramsField().value = '';
+  gramsField().dispatchEvent(new Event('input'));
+  await settle();
+  upload.flush({ id: 'photo' });
+  await settle();
+  await answerPreviews();
+
+  const [save] = saves();
+
+  expect(save.request.body).toMatchObject({
+    lines: [{ grams: '9.00' }],
+    photo: { upload_id: 'photo' },
+  });
+});
+
+it('saves nothing when the photo doesn’t arrive', async () => {
+  await open(confirm);
+
+  const upload = await choosePhoto();
+
+  await press('Confirm print');
+  upload.flush(
+    { code: 'disk_full', detail: 'The disk is full.' },
+    { status: 507, statusText: 'Insufficient Storage' },
+  );
+  await settle();
+
+  expect(saves()).toEqual([]);
+  expect(element.textContent).toContain('The disk is full.');
+});
+
+it('saves nothing after the form went away', async () => {
+  await open(confirm);
+
+  const upload = await choosePhoto();
+
+  await press('Confirm print');
+  fixture.destroy();
+  upload.flush({ id: 'photo' });
+  await vi.advanceTimersByTimeAsync(20_000);
+
+  expect(saves()).toEqual([]);
+  // Nobody can attach it any more.
+  http.expectOne(`${PHOTOS}/photo`);
+});
+
+it('keeps the photo of a save that may still go through', async () => {
+  await open(confirm);
+  (await choosePhoto()).flush({ id: 'photo' });
+  await settle();
+  await press('Confirm print');
+  await answerPreviews();
+  expect(saves()).toHaveLength(1);
+  await settle(16_000);
+  await press('Close');
+  fixture.destroy();
+
+  http.expectNone(`${PHOTOS}/photo`);
+});
+
+it('keeps the photo when the form goes away while it saves', async () => {
+  await open(confirm);
+  (await choosePhoto()).flush({ id: 'photo' });
+  await settle();
+  await press('Confirm print');
+  await answerPreviews();
+
+  const [save] = saves();
+
+  fixture.destroy();
+  save.flush({ ...attempt, owner_result: 'good', settlement_complete: true });
+  await vi.advanceTimersByTimeAsync(20);
+
+  http.expectNone(`${PHOTOS}/photo`);
+});
+
+it('deletes the photo of a form that was never saved', async () => {
+  await open(confirm);
+  (await choosePhoto()).flush({ id: 'photo' });
+  await settle();
+  fixture.destroy();
+
+  http.expectOne(`${PHOTOS}/photo`);
+});
+
+it('keeps an upload going while "Still printing" hides its field', async () => {
+  await open({ use: 'log', about: { name: 'Desk hook' } });
+
+  const upload = await choosePhoto();
+
+  await press('Still printing');
+  upload.flush({ id: 'photo' });
+  await settle();
+  await press('Good');
+
+  expect(element.textContent).toContain('clip.jpg');
+});
+
+it('deletes the photo with the changes that are discarded', async () => {
+  await openInDrawer(confirm);
+  (await choosePhoto()).flush({ id: 'photo' });
+  await settle();
+  await press('Later');
+  await press('Discard changes');
+
+  http.expectOne(`${PHOTOS}/photo`);
+});

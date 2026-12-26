@@ -58,7 +58,10 @@ def upgrade() -> None:
         ),
         sa.Column("last_problem", sa.String(), nullable=True),
         sa.Column("camera_last_problem", sa.String(), nullable=True),
+        sa.Column("status_last_contact_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("camera_last_contact_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("full_tries", sa.Integer(), nullable=False),
+        sa.Column("look_now_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("unreadable_frames", sa.Integer(), nullable=False),
         sa.Column("picture_wanted_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column(
@@ -119,7 +122,7 @@ def upgrade() -> None:
         sa.Column("last_seen_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("last_state", sa.String(), nullable=False),
         sa.Column("last_progress_pct", sa.Double(), nullable=True),
-        sa.Column("derived_start_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("last_elapsed_s", sa.Integer(), nullable=True),
         sa.Column("expected_finish_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
@@ -192,7 +195,6 @@ def upgrade() -> None:
         sa.Column("started_after", sa.DateTime(timezone=True), nullable=True),
         sa.Column("joined_late", sa.Boolean(), nullable=False),
         sa.Column("possible_duplicate", sa.Boolean(), nullable=False),
-        sa.Column("closed_by_owner", sa.Boolean(), nullable=False),
         sa.Column("reported_to_library", sa.Boolean(), nullable=False),
         sa.Column("merged_into_id", sa.Uuid(), nullable=True),
         sa.Column("contents_known", sa.Boolean(), nullable=False),
@@ -244,6 +246,12 @@ def upgrade() -> None:
         op.f("ix_printer_attempts_observed_job_id"),
         "printer_attempts",
         ["observed_job_id"],
+        unique=False,
+    )
+    op.create_index(
+        op.f("ix_printer_attempts_merged_into_id"),
+        "printer_attempts",
+        ["merged_into_id"],
         unique=False,
     )
     op.create_index(
@@ -416,9 +424,21 @@ def upgrade() -> None:
         ["attempt_id", "began_at"],
         unique=False,
     )
+    op.create_index(
+        "ix_printer_stretches_open",
+        "printer_stretches",
+        ["printer_id"],
+        unique=False,
+        postgresql_where=sa.text("ended_at IS NULL"),
+    )
 
 
 def downgrade() -> None:
+    op.drop_index(
+        "ix_printer_stretches_open",
+        table_name="printer_stretches",
+        postgresql_where=sa.text("ended_at IS NULL"),
+    )
     op.drop_index("ix_printer_stretches_attempt_id_began_at", table_name="printer_stretches")
     op.drop_table("printer_stretches")
     op.drop_table("printer_loose_photos")
@@ -444,6 +464,7 @@ def downgrade() -> None:
     )
     op.drop_index("ix_printer_attempts_printer_id_state", table_name="printer_attempts")
     op.drop_index(op.f("ix_printer_attempts_observed_job_id"), table_name="printer_attempts")
+    op.drop_index(op.f("ix_printer_attempts_merged_into_id"), table_name="printer_attempts")
     op.drop_table("printer_attempts")
     op.drop_index(
         "ix_printer_observations_printer_id_observed_at", table_name="printer_observations"

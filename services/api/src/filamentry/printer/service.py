@@ -1,7 +1,7 @@
 """Public functions of the printer module. Read-only towards the printer, always."""
 
 from collections.abc import Collection, Sequence
-from datetime import datetime
+from datetime import datetime, time, timedelta
 from uuid import UUID
 
 from sqlalchemy import select
@@ -13,7 +13,7 @@ from filamentry.activity.contracts import ActivityEvent, Actor
 from filamentry.activity.sentences import change
 from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import PrinterSource
-from filamentry.core.clock import utc_now
+from filamentry.core.clock import local_timezone, utc_now
 from filamentry.core.errors import InvalidInputError, NotFoundError
 from filamentry.core.settings import get_settings
 from filamentry.core.signals import Reading, SignalState
@@ -32,6 +32,7 @@ from filamentry.printer import (
     same_print,
     signals,
     slots_reported,
+    stretches,
 )
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contracts import (
@@ -43,6 +44,7 @@ from filamentry.printer.contracts import (
     CameraFrame,
     Capability,
     CapabilitySupport,
+    PauseLength,
     PrintAnswers,
     ReportedSlots,
     SourceKind,
@@ -68,6 +70,9 @@ undo_with_print = from_weighing.undo_with_print
 # For the planner, which is the only one that knows the next planned plate.
 link_by_itself = matching.link_by_itself
 
+# What happened during a print: gaps, pauses, times nobody watched, sudden changes and errors.
+stretches_of = stretches.stretches_of
+
 # The place of a weighing in the history of a sample spool.
 demo_moment = slots_reported.demo_moment
 
@@ -76,6 +81,9 @@ keep_names = contents.keep_names
 
 # Before it is judged whether a model is printing now, to archive or delete it.
 hold_running_contents = contents.hold_running_contents
+
+# When "until tomorrow" is over.
+_MORNING = time(7)
 
 _SOURCE_KINDS = {
     PrinterSource.OFF: SourceKind.OFF,
@@ -327,6 +335,8 @@ def set_monitoring(
     printer.paused_until = paused_until
     printer.retry_after = None
     printer.camera_retry_after = None
+    printer.look_now_at = None
+    printer.full_tries = 0
 
     if paused:
         alerting.close_outages(session, printer, signals.printer_now(printer))
@@ -349,6 +359,21 @@ def set_monitoring(
             changes=changes,
         ),
     )
+
+
+def pause_end(length: PauseLength) -> datetime | None:
+    """When a pause that begins now is over, on the real clock. None: when it is turned on."""
+    now = utc_now()
+
+    if length is PauseLength.UNTIL_ON:
+        return None
+
+    if length is PauseLength.HOUR:
+        return now + timedelta(hours=1)
+
+    tomorrow = now.astimezone(local_timezone()).date() + timedelta(days=1)
+
+    return datetime.combine(tomorrow, _MORNING, local_timezone())
 
 
 def _moment(at: datetime | None) -> str | None:

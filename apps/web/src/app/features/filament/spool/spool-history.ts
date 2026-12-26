@@ -166,7 +166,7 @@ export class SpoolHistory {
       line,
       undoEventId: line.id === undoable ? line.undo_event_id : null,
       when: lineMoment(line.happened_at, now),
-      words: lineWords(line, this.holds()),
+      words: lineWords(line, this.holds(), lines),
     }));
   });
 }

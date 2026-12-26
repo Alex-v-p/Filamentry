@@ -45,6 +45,7 @@ x-api: &api
     - ${FILAMENTRY_ORIGINALS_PATH:-originals}:/data/originals
     - ${FILAMENTRY_DERIVED_PATH:-derived}:/data/derived
     - ${FILAMENTRY_CACHE_PATH:-cache}:/data/cache
+    - ${FILAMENTRY_PICTURES_PATH:-pictures}:/data/pictures
     - ${FILAMENTRY_WATCHED_PATH:-watched}:/data/watched:ro
   security_opt: ['no-new-privileges:true']
   cap_drop: [ALL]
@@ -177,4 +178,5 @@ volumes:
   originals:
   derived:
   cache:
+  pictures:
   watched:

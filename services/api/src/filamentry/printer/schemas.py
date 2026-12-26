@@ -19,6 +19,7 @@ from filamentry.printer.contracts import (
     CapabilitySupport,
     ObservedChannel,
     OwnerResult,
+    PauseLength,
     PrintEnd,
     PrinterStatus,
     WaitingBecause,
@@ -107,6 +108,8 @@ class MonitoringRequest(BaseModel):
     paused: bool
     # Watching goes on by itself at this moment. None: when the owner turns it on.
     paused_until: UtcInstant | None = None
+    # Instead of ``paused_until``: the server works out the end.
+    length: PauseLength | None = None
 
 
 class HeaderState(StrEnum):
@@ -252,16 +255,6 @@ class AttemptView(BaseModel):
     form_is_folded: bool
     # Only in the answer to a change: what ``POST /printer/undo`` takes to undo it.
     undo_id: UUID | None = None
-
-
-class MatchCandidateView(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    plate_id: UUID
-    plate_name: str | None
-    score: float
-    exact: bool
-    reasons: list[str]
 
 
 class UsageLineRequest(BaseModel):
