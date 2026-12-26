@@ -16,6 +16,7 @@ from filamentry.core.errors import ConflictError
 from filamentry.filament import service as filament
 from filamentry.filament.schemas_slots import SlotChanged
 from filamentry.printer import merging, undoing
+from filamentry.printer import service as printer
 from filamentry.printer.models import Attempt
 from filamentry.printer.print_acts import Done
 from filamentry.spools import service as spools
@@ -276,6 +277,13 @@ class PrintSteps(Steps):
         else:
             super().do(step)
 
+    def settle_other(self) -> None:
+        """The print that was merged and is on its own again used nothing, so it holds nothing."""
+        if self._other is not None:
+            # "No, another print".
+            self._other.possible_duplicate = False
+            confirm(self._scene, self._other, ("Black A", "0"), ("Black C", "0"))
+
     def _merge(self) -> None:
         session = self._scene.session
 
@@ -353,6 +361,18 @@ def with_black_a_since(scene: Scene, start: str) -> tuple[Attempt, PrintSteps]:
         ("unknown, confirm, undo slot, correct, unknown, 10:40", {"Black A": 8}),
         ("unknown, confirm, 10:40, answer, unknown, 10:45", ONLY_A_AND_NO_C),
         # The form of before the merge counts, whatever the slot says when that is undone.
+        ("unknown, confirm, merge, undo merge", ONLY_A),
+        ("unknown, confirm, merge, undo slot, undo merge", A_AND_OPEN_C),
+        ("unknown, confirm, merge, 10:40, undo merge", A_AND_OPEN_C),
+        ("unknown, confirm, merge, 10:40, undo merge, 10:45", A_AND_OPEN_C),
+        ("unknown, confirm, merge, 10:40, undo merge, unknown", A_AND_OPEN_C),
+        ("unknown, confirm, merge, 10:40, undo merge, 12:00", ONLY_A),
+        ("unknown, confirm, merge, 10:40, undo merge, 12:00, undo slot", A_AND_OPEN_C),
+        ("unknown, confirm, merge, 10:40, undo merge, merge, undo merge, 12:00", ONLY_A),
+        ("unknown, confirm, merge, 10:40, undo merge, answer, merge, undo merge", ONLY_A_AND_NO_C),
+        ("confirm, merge, undo merge", ONLY_A),
+        ("confirm, merge, unknown, undo merge", ONLY_A),
+        ("confirm, merge, 10:40, undo merge", ONLY_A),
         ("unknown, confirm, merge, undo merge, 10:40", A_AND_OPEN_C),
         ("unknown, confirm, merge, undo slot, undo merge, 10:40", A_AND_OPEN_C),
         ("unknown, confirm, merge, undo slot, undo merge, unknown, 10:40", A_AND_OPEN_C),
@@ -374,10 +394,50 @@ def test_only_a_form_that_had_both_spools_counts_as_the_answer(
     assert booked(scene, print_) == lines
     assert print_.settlement_complete is (None not in lines.values())
 
-    # The print that was merged and is on its own again waits for its own answer.
-    if "merge" not in steps and lines != ONLY_C:
+    owner.settle_other()
+
+    if lines != ONLY_C:
         is_open = lines.get("Black C", 0) is None
         assert scene.free("Black C").new_plates_g == (0 if is_open else 176)
+
+
+def test_a_start_corrected_between_a_merge_and_its_undo_opens_the_line(scene: Scene) -> None:
+    """The form had only Black A, which was there for the whole print."""
+    print_, owner = with_black_a_since(scene, "09:00")
+
+    for step in ("confirm", "merge", "10:30", "undo merge"):
+        owner.do(step)
+
+    assert booked(scene, print_) == A_AND_OPEN_C
+    assert not print_.settlement_complete
+    owner.settle_other()
+    assert scene.free("Black C").new_plates_g == 0
+
+    owner.do("09:00")
+    assert booked(scene, print_) == ONLY_A
+    assert scene.free("Black C").new_plates_g == 176
+
+
+def test_a_print_is_read_again_from_the_start_that_an_undo_brings_back(scene: Scene) -> None:
+    """Black A joined the confirmed print, so it waits for its grams without a line of its own."""
+    scene.load(1, "Black C")
+    print_ = clip(scene)
+    confirm(scene, print_, ("Black C", "9"))
+    swap = request(scene, "10:30")
+    filament.change_slot(scene.session, OWNER, swap)
+    printer.read_open_usage(scene.session, [print_.id])
+    assert not print_.settlement_complete
+
+    changed = correct(scene, None)
+    assert booked(scene, print_) == ONLY_C
+    assert print_.settlement_complete
+
+    put_back = undo(scene, changed.event_id)
+    assert not spools.attempt_usage(scene.session, print_.id).complete
+    assert not print_.settlement_complete
+
+    undo(scene, *put_back)
+    assert print_.settlement_complete
 
 
 def test_a_line_that_a_put_back_correction_opens_goes_with_its_undo(scene: Scene) -> None:

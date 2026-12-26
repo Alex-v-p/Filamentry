@@ -8,6 +8,7 @@ as they are now.
 
 from collections.abc import Collection, Iterable, Sequence
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -61,10 +62,41 @@ def note_booked_again(
         stretch = []
 
     if found:
-        _row(session, attempt_id, number).forms_shown = [
-            form for row in found for form in row.forms_shown
-        ]
+        again = _row(session, attempt_id, number)
+        again.forms_shown = [form for row in found for form in row.forms_shown]
+        again.opened_lines = [line for row in found for line in row.opened_lines]
         session.flush()
+
+
+def note_opened(
+    session: Session, attempt_id: UUID, number: int, lines: Sequence[dict[str, Any]]
+) -> None:
+    """The lines that the slots opened in what was booked again."""
+    row = _row(session, attempt_id, number)
+    row.opened_lines = [*row.opened_lines, *lines]
+    session.flush()
+
+
+def opened_when_booked_again(session: Session, interval_id: UUID) -> list[dict[str, Any]]:
+    """Those of this row of a slot, of prints that weren't taken back since."""
+    rows = session.scalars(
+        select(SettlementRow)
+        .where(SettlementRow.opened_lines.contains([{"interval_id": str(interval_id)}]))
+        .order_by(SettlementRow.attempt_id, SettlementRow.number)
+    ).all()
+
+    return [
+        line
+        for row in rows
+        if row in _since_taken_back(session, row.attempt_id)
+        for line in row.opened_lines
+        if line["interval_id"] == str(interval_id)
+    ]
+
+
+def has_form(session: Session, attempt_id: UUID) -> bool:
+    """Whether it is known what the owner had in a form about what counts now."""
+    return any(row.forms_shown for row in _since_taken_back(session, attempt_id))
 
 
 def were_shown_together(
@@ -75,13 +107,11 @@ def were_shown_together(
 ) -> bool:
     """Whether one form had all of these for this slot, so that the owner had their say about how
     the grams are divided. Only forms from after everything was last taken back count."""
-    forms: list[Sequence[ShownSpool]] = []
-
-    for row in _rows(session, attempt_id):
-        if row.void_reason is not None:
-            forms = []
-        else:
-            forms += [[_read(one) for one in form] for form in row.forms_shown]
+    forms = [
+        [_read(one) for one in form]
+        for row in _since_taken_back(session, attempt_id)
+        for form in row.forms_shown
+    ]
 
     return any(
         set(spool_ids) <= {one.spool_id for one in form if _is_of_slot(one, slot)} for form in forms
@@ -101,6 +131,15 @@ def _rows(session: Session, attempt_id: UUID) -> Sequence[SettlementRow]:
         .where(SettlementRow.attempt_id == attempt_id)
         .order_by(SettlementRow.number)
     ).all()
+
+
+def _since_taken_back(session: Session, attempt_id: UUID) -> list[SettlementRow]:
+    since: list[SettlementRow] = []
+
+    for row in _rows(session, attempt_id):
+        since = [] if row.void_reason is not None else [*since, row]
+
+    return since
 
 
 def _row(session: Session, attempt_id: UUID, number: int) -> SettlementRow:

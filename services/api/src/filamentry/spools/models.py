@@ -349,6 +349,8 @@ class SettlementRow(IdMixin, CreatedMixin, Base):
     # The spools of every form that the owner saved with it (``forms_shown``). Empty: the app booked
     # it, for a slot change or an undo.
     forms_shown: Mapped[list[list[dict[str, Any]]]] = mapped_column(JSONB, default=list)
+    # The lines that the slots opened when it was booked again (``reopened_prints``).
+    opened_lines: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
 
 
 class RepeatedConfirmation(IdMixin, CreatedMixin, Base):

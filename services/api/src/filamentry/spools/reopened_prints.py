@@ -35,7 +35,12 @@ from filamentry.spools.contracts import (
     SlotChange,
     UsageLine,
 )
-from filamentry.spools.forms_shown import were_shown_together
+from filamentry.spools.forms_shown import (
+    has_form,
+    note_opened,
+    opened_when_booked_again,
+    were_shown_together,
+)
 from filamentry.spools.models import AttemptUsage, SlotInterval
 from filamentry.spools.print_rows import certainly_there_from, load_prints, stretch_of, uses_of
 from filamentry.spools.print_spools import certain_spools
@@ -129,6 +134,8 @@ def lines_opened_by(session: Session, current: SlotInterval) -> list[OpenLine]:
     for step in history.undone_slot_changes(session, current.spool_id):
         found += _opened_by_undo(step.facts).get(current.id, [])
 
+    found += [OpenLine.from_fact(one) for one in opened_when_booked_again(session, current.id)]
+
     return list(dict.fromkeys(found))
 
 
@@ -193,15 +200,9 @@ def open_after_undo(session: Session, facts: Mapping[str, Any]) -> dict[str, Any
         if row.voided_at is not None or row.spool_id is None:
             continue
 
-        slot = (row.slot_kind, row.channel)
         during = _confirmed_during(session, row.printer_id, (row.loaded_from,))
-        lines = [
-            line
-            for line in _beside_in(_in_slot(session, during, slot), row.spool_id, slot)
-            if not _was_asked_about(session, line, slot, row.spool_id)
-        ]
-        booked = _book(session, row.spool_id, close=(), open_=lines)
-        opened += [{**line.as_fact(), "interval_id": str(row.id)} for line in booked.opened]
+        booked = _open_unasked(session, row, row.spool_id, during)
+        opened += _facts_of_row(booked, row)
         prints |= booked.booked_in
 
     if not opened:
@@ -211,6 +212,70 @@ def open_after_undo(session: Session, facts: Mapping[str, Any]) -> dict[str, Any
         _OPENED_BY_UNDO_FACT: opened,
         PRINTS_WITH_OTHER_LINES_FACT: [str(one) for one in sorted(prints)],
     }
+
+
+def open_in_print(session: Session, attempt_id: UUID, number: int) -> bool:
+    """The same for one print that is booked again as settlement ``number``: a slot can have changed
+    while it was taken back. True when its lines changed. Nothing opens when nobody knows what
+    its form showed."""
+    attempt = session.get_one(AttemptUsage, attempt_id)
+
+    if attempt.printer_id is None or not has_form(session, attempt_id):
+        return False
+
+    rows = session.scalars(
+        select(SlotInterval)
+        .where(
+            SlotInterval.printer_id == attempt.printer_id,
+            SlotInterval.spool_id.is_not(None),
+            SlotInterval.voided_at.is_(None),
+        )
+        .order_by(SlotInterval.loaded_from, SlotInterval.id)
+    ).all()
+    opened: list[dict[str, Any]] = []
+    is_changed = False
+
+    for row in rows:
+        assert row.spool_id is not None  # noqa: S101 - by the query
+
+        if attempt_id in _confirmed_during(session, attempt.printer_id, (row.loaded_from,)):
+            booked = _open_unasked(session, row, row.spool_id, [attempt_id])
+            opened += _facts_of_row(booked, row)
+            is_changed = is_changed or bool(booked.booked_in)
+
+    if opened:
+        note_opened(session, attempt_id, number, opened)
+
+    return is_changed
+
+
+def _open_unasked(
+    session: Session, row: SlotInterval, spool_id: UUID, attempt_ids: Collection[UUID]
+) -> ReopenedPrints:
+    """``spool_id``: that of the row."""
+    slot = (row.slot_kind, row.channel)
+    lines = [
+        line
+        for line in _beside_in(_in_slot(session, attempt_ids, slot), spool_id, slot)
+        if not _was_asked_about(session, line, slot, spool_id)
+    ]
+
+    return _book(session, spool_id, close=(), open_=lines)
+
+
+def _facts_of_row(booked: ReopenedPrints, row: SlotInterval) -> list[dict[str, Any]]:
+    return [{**line.as_fact(), "interval_id": str(row.id)} for line in booked.opened]
+
+
+def starts_that_count(session: Session, facts: Mapping[str, Any]) -> list[datetime]:
+    """Since when the contents are in the slots that this change, or its undo, brought back."""
+    replaced = {UUID(one) for one in facts["voided_intervals"]}
+
+    return [
+        row.loaded_from
+        for row in _rows_of(session, facts)
+        if row.id in replaced and row.voided_at is None
+    ]
 
 
 def lock_reopened(session: Session, facts: Mapping[str, Any]) -> None:

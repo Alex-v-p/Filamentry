@@ -29,7 +29,11 @@ from filamentry.spools.models import (
     Spool,
 )
 from filamentry.spools.print_contracts import SpoolChange
-from filamentry.spools.reopened_prints import lock_reopened, open_after_undo
+from filamentry.spools.reopened_prints import (
+    lock_reopened,
+    open_after_undo,
+    starts_that_count,
+)
 from filamentry.spools.reservation_rows import lock_runs
 from filamentry.spools.savepoints import leaving_nothing
 from filamentry.spools.stock import lock_spools_in_use
@@ -122,6 +126,9 @@ def _take_back(
         ) from missing
 
     after = load_books(session, existing)
+    back_since = (
+        starts_that_count(session, step.facts) if step.original.action in _CHANGES_SLOTS else []
+    )
 
     outcome = UndoOutcome(
         event_id=None,
@@ -134,6 +141,7 @@ def _take_back(
         back_in_slot=_back_in_slot(session, step)
         if taken_out is None
         else tuple((spool_id, False) for spool_id, rows in taken_out.left_slots.items() if rows),
+        slots_back_since=min(back_since, default=None),
     )
 
     return outcome, taken_out, reopened

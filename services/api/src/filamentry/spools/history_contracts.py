@@ -91,9 +91,11 @@ class UndoOutcome:
     amount the entry changed; equal amounts are "No change", because of a newer weighing.
     ``back_in_slot``: per spool that marking it as used up took out of its slot, whether it is back;
     another spool may stand there by now. After undoing a slot change it only has a spool that
-    stays out of the slot because it is used up.
+    stays out of the slot because it is used up. ``slots_back_since``: the earliest start of what
+    an undone slot change brought back, None when it brought nothing back.
     """
 
     event_id: UUID | None
     amounts: tuple[SpoolChange, ...] = ()
     back_in_slot: tuple[tuple[UUID, bool], ...] = ()
+    slots_back_since: datetime | None = None

@@ -405,7 +405,9 @@ def _settle(
 
     lines = form.lines or ()
     line_origins.check(session, attempt, lines)
-    settled = spools.settle_attempt(
+    # Without a form it is an earlier answer, and the slots can say something else by now.
+    settle = spools.settle_again if form_showed is None else spools.settle_attempt
+    settled = settle(
         session,
         actor,
         Settlement(

@@ -3,6 +3,7 @@
 The functions live in one file per subject; this is the only place other modules import from.
 """
 
+from filamentry.spools.booking_again import settle_again
 from filamentry.spools.catalogue import (
     add_spool,
     find_spools,
@@ -101,6 +102,7 @@ __all__ = [
     "restore_spool",
     "retire_spool",
     "retire_spools",
+    "settle_again",
     "settle_attempt",
     "slot_colour_answers",
     "slot_states",

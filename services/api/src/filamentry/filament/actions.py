@@ -169,14 +169,14 @@ def _undo_one(
         outcome = spools.undo(session, actor, entry.id, demo_now=demo_now)
 
     session.flush()
-    _read_prints_again(session, entry, outcome.event_id)
+    _read_prints_again(session, entry, outcome)
 
     return outcome
 
 
-def _read_prints_again(session: Session, entry: ActivityEntry, undone_by: UUID | None) -> None:
+def _read_prints_again(session: Session, entry: ActivityEntry, outcome: UndoOutcome) -> None:
     """A slot change that is undone or put back can give confirmed prints a second spool."""
-    steps = [] if undone_by is None else [activity.get_event(session, undone_by)]
+    steps = [] if outcome.event_id is None else [activity.get_event(session, outcome.event_id)]
     steps.append(entry)
 
     # An undo only names the entry that it takes back, which has the time of the change.
@@ -193,9 +193,11 @@ def _read_prints_again(session: Session, entry: ActivityEntry, undone_by: UUID |
     since = (entry.changes.get("since") or {}).get("to")
 
     if entry.target_type == "printer" and since is not None:
-        printer.read_open_usage(
-            session, moved, printer_id=entry.target_id, since=datetime.fromisoformat(since)
-        )
+        # What came back can have been in the slot from before the change: "I don't know" has the
+        # moment of saving.
+        starts = [datetime.fromisoformat(since)]
+        starts += [] if outcome.slots_back_since is None else [outcome.slots_back_since]
+        printer.read_open_usage(session, moved, printer_id=entry.target_id, since=min(starts))
     else:
         printer.read_open_usage(session, moved)
 

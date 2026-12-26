@@ -156,6 +156,7 @@ def upgrade() -> None:
         sa.Column("number", sa.Integer(), nullable=False),
         sa.Column("void_reason", sa.String(), nullable=True),
         sa.Column("forms_shown", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("opened_lines", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.ForeignKeyConstraint(
