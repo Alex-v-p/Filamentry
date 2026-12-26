@@ -289,6 +289,8 @@ class AttemptUsage(TimestampMixin, Base):
     result: Mapped[str | None]
     # The other records of this print, as text (``PrintReport.merged_ids``).
     merged_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    # Those of them that are only a later part of it (``PrintReport.later_part_ids``).
+    later_part_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
     # The ``PrintUse``s. Null: this print was never reported.
     uses: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
     is_removed: Mapped[bool] = mapped_column(default=False)
@@ -344,6 +346,11 @@ class SettlementRow(IdMixin, CreatedMixin, Base):
     number: Mapped[int]
     # Set when it took the usage back (``VoidReason``); it has no lines then.
     void_reason: Mapped[str | None]
+    # The spools of every form that the owner saved with it (``forms_shown``). Empty: the app booked
+    # it, for a slot change or an undo.
+    forms_shown: Mapped[list[list[dict[str, Any]]]] = mapped_column(JSONB, default=list)
+    # The lines that the slots opened when it was booked again (``reopened_prints``).
+    opened_lines: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
 
 
 class RepeatedConfirmation(IdMixin, CreatedMixin, Base):

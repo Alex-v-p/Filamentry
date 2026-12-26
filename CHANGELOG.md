@@ -38,6 +38,7 @@ First version in progress. The library has its pages; the other parts below work
 - **Print results, on the server:** two records of the same print never take filament off twice. A merge no longer confirms a print, removing and putting back a print takes its grams along, and accepting all estimates can be undone.
 - **A slot that was unknown:** when you name its spool later, Filamentry asks what was used after a weighing, and other spools stay held until you say whether they were used.
 - **Filament previews** come from the server: what is left while adding a spool, after an empty weight, threw away, added or a changed slot. A used up spool can be deleted for good.
+- **"Since when" of a slot, corrected to later:** Filamentry asks whether confirmed prints from that time belong to the spool that was in the slot before, and the slot form says which confirmed prints stay as they are.
 - **A spool that moves** to another slot, or is used up, leaves its old slot empty instead of unknown.
 - **Printer facts, on the server:** one answer for the printer page, a timeline with its gaps, a searchable list of prints, possible models with the facts that match, connection details, a diagnostic file without private details, and one kept camera picture per print.
 - **Result of a print:** the form exists, but no page uses it yet.

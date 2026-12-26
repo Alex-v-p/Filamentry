@@ -216,6 +216,19 @@ class PrintChanges:
 # The fact that says which settlement an entry is about, so that a correction finds it.
 SETTLEMENT_NUMBER_FACT = "settlement_number"
 
+# The prints of which a slot change opened or closed a line, so that an undo reads them again.
+PRINTS_WITH_OTHER_LINES_FACT = "prints_with_other_lines"
+
+
+@dataclass(frozen=True)
+class ShownSpool:
+    """A spool that the result form asked about. ``spool_id`` None: "Unknown spool". ``slot_kind``
+    None: only the number of the slot was known."""
+
+    spool_id: UUID | None
+    slot_kind: SlotKind | None
+    channel: int | None
+
 
 @dataclass(frozen=True)
 class Settlement:
@@ -237,6 +250,9 @@ class Settlement:
     ``record_event`` False: the caller writes one entry about several prints, with the action
     ``ledger.consumed_together``. It holds an item per print with ``SETTLEMENT_NUMBER_FACT`` in
     its facts, and ends the undo of ``spools.usage_value``. ``also`` then goes unused.
+
+    ``form_showed`` is what the owner had in the form that says this. None: no form, or one of
+    before, because the app books again what was taken back.
     """
 
     attempt_id: UUID
@@ -249,6 +265,7 @@ class Settlement:
     label: str | None = None  # what the history calls the print
     also: PrintChanges = field(default_factory=PrintChanges)  # not part of what is a repeat
     record_event: bool = True
+    form_showed: tuple[ShownSpool, ...] | None = None
 
 
 class LineEffect(StrEnum):
@@ -388,15 +405,22 @@ class AttemptToReview:
     settlement_number: int
     charged_spool_id: UUID
     grams: Decimal | None
+    ended_by: datetime
 
 
 @dataclass(frozen=True)
 class SlotChangeResult:
+    """``attempts_to_review``: ask whether their grams came off ``review_to_spool_id``. That is the
+    new spool, or the one from before when the present one turned out to have gone in later."""
+
     changed: bool
     assignment: SlotAssignment
     attempts_to_review: tuple[AttemptToReview, ...]
-    # Confirmed prints that this change gives a second spool, which has no line yet.
+    # Confirmed prints that this change gives a second spool, or an unknown one, without grams yet.
     prints_with_open_lines: tuple[UUID, ...] = ()
+    review_to_spool_id: UUID | None = None
+    # Contradicted too, but there is no spool that their grams could move to.
+    attempts_that_stay: tuple[AttemptToReview, ...] = ()
 
 
 @dataclass(frozen=True)

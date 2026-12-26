@@ -10,21 +10,30 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from filamentry.core.signals import Provenance
-from filamentry.spools.contracts import UsageLine
+from filamentry.spools.contracts import ShownSpool, UsageLine
 from filamentry.spools.print_contracts import PrintSpool
 
 
 @dataclass(frozen=True)
 class FormPlaces:
     """``in_print``: the spools of the print, with an unknown one for every slot, or filament, of
-    which nobody knows the spool. ``saved``: what the form opens with."""
+    which nobody knows the spool. ``saved``: what the form opens with. ``answered``: unknown spools
+    that the form leaves out, because the spool that it does have is the answer."""
 
     in_print: tuple[PrintSpool, ...] = ()
     saved: tuple[UsageLine, ...] = ()
+    answered: tuple[PrintSpool, ...] = ()
 
     def unanswered(self, lines: Sequence[UsageLine]) -> list[PrintSpool]:
         """The unknown spools of the print that none of these lines is about."""
         return _unanswered(self.in_print, lines)
+
+    def shown(self) -> tuple[ShownSpool, ...]:
+        """For the ledger: a later change of a slot asks only for what this form didn't have."""
+        return tuple(
+            ShownSpool(place.spool_id, place.slot_kind, place.channel)
+            for place in (*self.in_print, *self.answered)
+        )
 
     def with_open_lines(self, lines: Sequence[UsageLine]) -> tuple[UsageLine, ...]:
         """These lines, and an open one for every unknown spool of the form that they leave out."""

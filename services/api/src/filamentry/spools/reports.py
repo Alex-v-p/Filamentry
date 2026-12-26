@@ -107,6 +107,7 @@ def _as_stored(attempt: AttemptUsage, report: PrintReport) -> dict[str, Any]:
         "is_removed": report.removed,
         "same_print_open": report.same_print_open,
         "merged_ids": sorted(str(record_id) for record_id in report.merged_ids),
+        "later_part_ids": sorted(str(record_id) for record_id in report.later_part_ids),
     }
 
 
@@ -125,6 +126,7 @@ def _stored(attempt: AttemptUsage) -> dict[str, Any]:
         "is_removed": attempt.is_removed,
         "same_print_open": attempt.same_print_open,
         "merged_ids": attempt.merged_ids,
+        "later_part_ids": attempt.later_part_ids,
     }
 
 

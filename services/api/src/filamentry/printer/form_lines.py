@@ -88,10 +88,13 @@ def _open_form(
     names_a_slot = any(one.slot_kind is not None for one in in_slots)
     known_places = tuple(one for one in in_slots if one.spool_id is not None)
 
+    answered: tuple[PrintSpool, ...] = ()
+
     if (is_draft and known_places) or not asks_about_unknown_spool(attempt, saved):
+        answered = tuple(one for one in in_slots if one.spool_id is None)
         in_slots = known_places
 
-    places = FormPlaces(in_slots, saved)
+    places = FormPlaces(in_slots, saved, answered)
     named = {line.spool_id for line in saved} | {one.spool_id for one in in_slots}
     known = [spool_id for spool_id in named if spool_id is not None]
     stock = {one.spool_id: one for one in spools.list_stock(session, known)} if known else {}

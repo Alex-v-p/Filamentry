@@ -44,6 +44,7 @@ def upgrade() -> None:
         sa.Column("is_removed", sa.Boolean(), nullable=False),
         sa.Column("same_print_open", sa.Boolean(), nullable=False),
         sa.Column("merged_ids", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("later_part_ids", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("attempt_id", name=op.f("pk_spools_attempts")),
@@ -154,6 +155,8 @@ def upgrade() -> None:
         sa.Column("attempt_id", sa.Uuid(), nullable=False),
         sa.Column("number", sa.Integer(), nullable=False),
         sa.Column("void_reason", sa.String(), nullable=True),
+        sa.Column("forms_shown", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("opened_lines", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.ForeignKeyConstraint(

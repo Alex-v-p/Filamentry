@@ -33,6 +33,14 @@ export function shortMoment(instant: string, nowMs: number): string {
   return date.endsWith(year) ? date.slice(0, -year.length) : date;
 }
 
+/** "18:00" for today, else "12 Jan, 19:10". */
+export function momentWords(instant: string, nowMs: number): string {
+  const short = shortMoment(instant, nowMs);
+  const time = formatTime(instant)!;
+
+  return short === time ? time : `${short}, ${time}`;
+}
+
 export interface SlotMessage {
   content: SlotContent;
 

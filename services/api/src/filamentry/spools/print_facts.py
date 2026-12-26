@@ -20,7 +20,7 @@ from filamentry.spools.models import (
     WeighIn,
 )
 from filamentry.spools.print_contracts import PrintUse
-from filamentry.spools.print_rows import PrintRows, merged_records, stretch_of, uses_of
+from filamentry.spools.print_rows import PrintRows, later_parts, merged_records, stretch_of, uses_of
 from filamentry.spools.print_spools import SpoolInPrint, certain_spools, possible_spools
 
 # A weight, or grams the owner typed. All other usage is an estimate.
@@ -195,6 +195,7 @@ def _confirmed(
         print_id=attempt.attempt_id,
         label=attempt.label,
         merged_ids=merged_records(attempt),
+        later_part_ids=later_parts(attempt),
         began_at=earliest(line.began_at for line in lines),
         seen_running_until=attempt.ended_after,
         ended_by=attempt.effective_at,
@@ -289,6 +290,7 @@ def _not_confirmed(
         print_id=attempt.attempt_id,
         label=attempt.label,
         merged_ids=merged_records(attempt),
+        later_part_ids=later_parts(attempt),
         began_at=earliest(spool.began_at for spool in counted),
         seen_running_until=last_seen_running(attempt),
         ended_by=attempt.reported_ended_by if is_open else attempt.effective_at,
@@ -342,6 +344,10 @@ def with_answers(on_spool: PrintOnSpool, readings: SpoolReadings) -> PrintOnSpoo
         return on_spool
 
     if anchor.relation == WeighedWhen.BEFORE:
+        # The first part had used filament by then, so only the times say how they lie.
+        if anchor.during_attempt_id in on_spool.later_part_ids:
+            return on_spool
+
         # Also when the start turns out to be earlier, or was never known.
         return _began(on_spool, lambda moment: _not_before(moment, anchor.place_at))
 

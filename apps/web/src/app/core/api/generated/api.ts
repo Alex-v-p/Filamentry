@@ -5186,6 +5186,8 @@ export interface components {
             name: string | null;
             /** Settlement Number */
             settlement_number: number;
+            /** Started At */
+            started_at: string | null;
         };
         /** ConfirmRequest */
         ConfirmRequest: {
@@ -10323,7 +10325,9 @@ export interface components {
          * SlotChanged
          * @description ``event_id`` null: nothing changed. ``confirmed_prints``: ask what to do with their grams.
          *
-         *     ``reopened_prints`` are confirmed and got a second spool, so they wait for its grams.
+         *     The grams can move to ``grams_can_move_to``: the new spool, or the one that was in the slot
+         *     before when the present one went in later than was said. ``reopened_prints`` are confirmed and
+         *     got a second spool, or an unknown one, so they wait for its grams.
          */
         SlotChanged: {
             /** Changed */
@@ -10332,6 +10336,7 @@ export interface components {
             confirmed_prints: components["schemas"]["ConfirmedPrint"][];
             /** Event Id */
             event_id: string | null;
+            grams_can_move_to: components["schemas"]["SpoolRefOut"] | null;
             left: components["schemas"]["SlotRefOut"] | null;
             /** Reopened Prints */
             reopened_prints: string[];
@@ -10416,8 +10421,13 @@ export interface components {
         /**
          * SlotPreview
          * @description ``leaves``: where the chosen spool is now. ``spools``: those of which the figures change.
+         *
+         *     ``confirmed_prints_that_stay``: the change says that their spool wasn't in the slot, but there
+         *     is no other spool to move their grams to, so nothing is asked after saving.
          */
         SlotPreview: {
+            /** Confirmed Prints That Stay */
+            confirmed_prints_that_stay: components["schemas"]["ConfirmedPrint"][];
             leaves: components["schemas"]["SlotRefOut"] | null;
             /** Prints */
             prints: components["schemas"]["ChangedPrint"][];

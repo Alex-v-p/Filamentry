@@ -18,6 +18,7 @@ import { SpoolChanges } from '../forms/spool-changes';
 import type { SpoolRef } from '../data/filament-types';
 import { onSpoolText } from '../text/amount-text';
 import type { ConfirmedPrint } from './slot-types';
+import { momentWords } from './slot-words';
 
 export interface LateSwapData {
   prints: ConfirmedPrint[];
@@ -26,6 +27,29 @@ export interface LateSwapData {
 
   /** "Black C was in slot 1 since 18:50." */
   since: string;
+
+  /**
+   * The present on the clock of the slots, when each line says when its print started: the spool
+   * was in the slot before that one. Null leaves the start out.
+   */
+  startsSeenAtMs: number | null;
+}
+
+/** "Test clip started at 10:00 and is confirmed with 9 g on Black A." */
+function lineOf(print: ConfirmedPrint, startsSeenAtMs: number | null): string {
+  const name = print.name ?? 'A print';
+  const from = print.from_spool.label;
+
+  if (print.grams === null) {
+    return `How much ${name} used of ${from} is unknown.`;
+  }
+
+  const started =
+    startsSeenAtMs === null || print.started_at === null
+      ? ''
+      : ` started at ${momentWords(print.started_at, startsSeenAtMs)} and`;
+
+  return `${name}${started} is confirmed with ${formatGramsAmount(print.grams, 'used')} on ${from}.`;
 }
 
 @Component({
@@ -64,14 +88,9 @@ export class LateSwapDialog {
 
   private readonly changes = inject(SpoolChanges);
 
-  protected readonly lines = this.surface.data.prints.map((print) => {
-    const name = print.name ?? 'A print';
-    const from = print.from_spool.label;
-
-    return print.grams === null
-      ? `How much ${name} used of ${from} is unknown.`
-      : `${name} is confirmed with ${formatGramsAmount(print.grams, 'used')} on ${from}.`;
-  });
+  protected readonly lines = this.surface.data.prints.map((print) =>
+    lineOf(print, this.surface.data.startsSeenAtMs),
+  );
 
   /** Both spools before and after the move, as the server works it out. */
   private readonly preview = createResource({

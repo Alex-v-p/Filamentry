@@ -37,14 +37,14 @@ class TwoParts:
     first: Attempt
     second: Attempt
 
-    def weigh(self, when: WeighedWhen, about: Attempt) -> None:
+    def weigh(self, when: WeighedWhen, about: Attempt, spool: str = "Black A") -> None:
         request = WeighRequest(
             gross_g=Decimal(372),
             seen_question=WeighQuestion.PRINT_RUNNING,
             seen_attempt_id=about.id,
             when=when,
         )
-        spool_id = self.scene.spools["Black A"]
+        spool_id = self.scene.spools[spool]
         filament.save_weighing(self.scene.session, OWNER, spool_id, request, str(uuid4()))
 
     def merge(self, one: Attempt, other: Attempt) -> Done:
@@ -178,6 +178,45 @@ def test_not_sure_about_the_second_part_stays_at_most(
     clip.look_again()
 
     assert clip.amount() == (192, True)
+
+
+def test_not_sure_about_one_spool_survives_an_answer_about_another(session: Session) -> None:
+    """Nobody said what is in slot 1, so both can be the spool of the print."""
+    scene = empty_scene(session)
+    first = observed_since(scene, "Clip", utc_now() - timedelta(minutes=60))
+    scene.add("Black A", 192)
+    scene.add("Black B", 192)
+    end_now(scene, first)
+    second = observed_since(scene, "Clip again", utc_now())
+    second.possible_duplicate = True
+    session.flush()
+    clip = TwoParts(scene, first, second)
+    clip.weigh(WeighedWhen.NOT_SURE, second)
+    clip.weigh(WeighedWhen.BEFORE, second, "Black B")
+    before = clip.amount()
+
+    clip.merge(second, first)
+    clip.look_again()
+
+    assert clip.amount() == before == (192, True)
+
+
+def test_a_record_of_the_first_part_answers_for_the_whole_print(session: Session) -> None:
+    """It was logged by hand before the printer started again, and weighed before it started."""
+    clip = answered(session, WeighedWhen.BEFORE, survivor_starts_first=True)
+    first = clip.merge().attempt
+    end_now(clip.scene, first)
+    second = observed_since(clip.scene, "Clip again", utc_now())
+    second.possible_duplicate = True
+    session.flush()
+
+    merged = merging.merge(session, OWNER, second.id, first.id, second.version).attempt
+    clip.look_again()
+    assert clip.amount() == (172, False)
+
+    end_now(clip.scene, merged)
+    confirm(clip.scene, merged)
+    assert clip.amount() == (142, False)
 
 
 def test_undo_of_the_merge_gives_before_back_to_the_second_part(

@@ -4,6 +4,9 @@ exactly when the form asked about it, and only then the other spools stay held.
 The print ran from 18:01 to 18:40. What was in its slot, or in the holder of a printer for one
 spool, was Unknown until Black A was named in it at 18:15. The owner only ever gives the grams of
 Black A. Black C (176 g, on the shelf) may be the unknown one.
+
+"No slots": the printer didn't say from which slots it printed a plate in black and white. Its form
+then has an unknown spool for each colour, and Black A only answers for one of them.
 """
 
 from collections.abc import Callable
@@ -34,8 +37,15 @@ class Case:
     def __init__(self, workshop: Workshop, origin: str, place: str) -> None:
         self.workshop = workshop
         self.is_by_hand = origin == "by hand"
+        self.place = place
         self.channel = 1 if place == "slots" else None
+        self.plate_id: UUID | None = None
         workshop.swap(1, None, "08:10")
+
+        if place == "no slots":
+            workshop.swap(2, None, "08:10")
+            workshop.model("Label")
+            self.plate_id = workshop.two_colour_plate("Label", "01")
 
         with workshop.factory.begin() as session:
             if place == "holder":
@@ -45,13 +55,19 @@ class Case:
                     Capability.CHANNELS: CapabilitySupport.UNSUPPORTED,
                 }
 
-            change = SlotChange(
-                workshop.printer_id,
-                SlotKind.FEEDER if place == "slots" else SlotKind.EXTERNAL,
-                self.channel,
-                workshop.spools["Black A"],
-                at("18:15"),
-            )
+        self.name_black_a("18:15")
+
+    def name_black_a(self, since: str) -> None:
+        is_holder = self.place == "holder"
+        change = SlotChange(
+            self.workshop.printer_id,
+            SlotKind.EXTERNAL if is_holder else SlotKind.FEEDER,
+            None if is_holder else 1,
+            self.workshop.spools["Black A"],
+            at(since),
+        )
+
+        with self.workshop.factory.begin() as session:
             spools.assign_slot(session, OWNER, change)
 
     # --- The print ---
@@ -79,7 +95,9 @@ class Case:
         with self.workshop.factory.begin() as session:
             scene = self.workshop._scene(session)
             channels = () if self.channel is None else (self.channel,)
-            attempt = scene.start_print("Clip", *channels, started="18:01", seen="18:40")
+            attempt = scene.start_print(
+                "Clip", *channels, started="18:01", seen="18:40", plate_id=self.plate_id
+            )
             scene.end(attempt, "18:40")
 
             return str(attempt.id)
@@ -151,6 +169,23 @@ def changed_and_undone(case: Case) -> str:
     print_id = confirmed(case)
     saved = case.change(print_id)
     assert case.workshop.undo(saved["undo_id"]).status_code == 200
+
+    return print_id
+
+
+def slot_named_since(case: Case) -> str:
+    """Black A turns out to have been in the slot before the print, after the line was saved. It
+    stays open: only the owner can say that there was no other spool."""
+    print_id = confirmed(case)
+    case.name_black_a("17:50")
+    case.workshop.read_usage_again(UUID(print_id))
+
+    return print_id
+
+
+def slot_named_since_and_changed(case: Case) -> str:
+    print_id = slot_named_since(case)
+    case.change(print_id)
 
     return print_id
 
@@ -273,6 +308,12 @@ TABLE: list[tuple[Way, str, str, bool]] = [
     *((way, "by hand", "slots", False) for way in (*EVERYWHERE, *ONLY_BY_HAND)),
     *((way, "by hand", "holder", True) for way in (*EVERYWHERE, *ONLY_BY_HAND)),
     *((way, "by hand", place, False) for way in LOGGED_WITH_LINES for place in ("slots", "holder")),
+    *((way, "observed", "no slots", True) for way in EVERYWHERE),
+    *(
+        (way, "observed", place, True)
+        for way in (slot_named_since, slot_named_since_and_changed)
+        for place in ("slots", "holder")
+    ),
     *((merged_with_a_log, "observed", place, True) for place in ("slots", "holder")),
     (weighed, "observed", "slots", True),
     (weighed, "observed", "holder", True),

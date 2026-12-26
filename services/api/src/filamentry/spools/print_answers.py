@@ -18,7 +18,13 @@ from filamentry.spools.print_contracts import (
     PrintSpool,
 )
 from filamentry.spools.print_facts import last_seen_running, open_uses
-from filamentry.spools.print_rows import load_prints, merged_records, stretch_of, uses_of
+from filamentry.spools.print_rows import (
+    later_parts,
+    load_prints,
+    merged_records,
+    stretch_of,
+    uses_of,
+)
 from filamentry.spools.print_spools import certain_spools
 
 
@@ -134,6 +140,7 @@ def _on_each_spool(session: Session, attempt_id: UUID) -> dict[UUID, PrintOnSpoo
             print_id=attempt_id,
             label=attempt.label,
             merged_ids=merged_records(attempt),
+            later_part_ids=later_parts(attempt),
             began_at=began_at,
             seen_running_until=last_seen_running(attempt),
             ended_by=stretch.ended_by,

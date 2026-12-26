@@ -114,6 +114,31 @@ def test_before_it_started_counts_for_the_record_that_is_left(
     assert amount(session, black_a) == (162, False)
 
 
+def test_before_a_later_part_started_is_during_the_whole_print(
+    session: Session, black_a: UUID
+) -> None:
+    """The first part had used filament by then, so what came off after it has to be asked."""
+    load(session, black_a, 1, at("08:05"))
+    first, second = clip(session, at("17:50")), clip(session)
+    weigh_scale(session, black_a, 372, WEIGHED_DURING, WeighedWhen.BEFORE, second.attempt_id)
+    merged = replace(first, merged_ids=(second.attempt_id,), later_part_ids=(second.attempt_id,))
+    tell(session, replace(second, uses=(), removed=True))
+    tell(session, merged)
+
+    assert amount(session, black_a) == (172, True)
+
+    done = over(merged)
+    tell(session, done)
+
+    with pytest.raises(ConflictError) as asked:
+        confirm(session, done, used(black_a, 30))
+
+    assert asked.value.code == "weigh_in_during_print"
+
+    confirm(session, done, used(black_a, 30, after_weigh_in_g=10))
+    assert amount(session, black_a) == (162, False)
+
+
 def test_not_sure_counts_for_the_record_that_is_left(session: Session, black_a: UUID) -> None:
     asked_about, other = clip(session), clip(session, at("18:02"))
     weigh_scale(session, black_a, 372, WEIGHED_DURING, WeighedWhen.NOT_SURE, asked_about.attempt_id)
