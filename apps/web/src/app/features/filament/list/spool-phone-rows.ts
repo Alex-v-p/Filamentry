@@ -1,6 +1,6 @@
 /** The list on a phone: the whole row opens the spool, or ticks it while selecting (A15, H34). */
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, inject, input, output } from '@angular/core';
+import { Component, TemplateRef, computed, inject, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { Connection, OFFLINE_REASON_ID } from '../../../core/shell/connection';
@@ -60,6 +60,12 @@ type UsedUpRow = FilamentList['used_up'][number];
               <app-icon name="right" />
             </a>
           }
+        </li>
+      }
+
+      @if (more(); as more) {
+        <li class="border-b border-line py-3">
+          <ng-container [ngTemplateOutlet]="more" />
         </li>
       }
 
@@ -136,6 +142,9 @@ export class SpoolPhoneRows {
   readonly usedUp = input.required<readonly UsedUpRow[]>();
 
   readonly selection = input.required<Selection>();
+
+  /** What stands between the rows and the used up ones: "Show 24 more". */
+  readonly more = input<TemplateRef<unknown> | null>(null);
 
   readonly useAgain = output<SpoolRef>();
 

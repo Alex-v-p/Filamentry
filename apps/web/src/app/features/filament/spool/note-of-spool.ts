@@ -5,6 +5,7 @@
 import { toThousandths } from '../../../core/format/decimal';
 import { formatWhen } from '../../../shared/ui/numbers/times';
 import { roundedGrams } from '../text/amount-text';
+import { HistoryLine, unsurePrintName } from './history-words';
 import { SpoolData } from './spool-words';
 import { isPositive } from '../text/compare-grams';
 
@@ -28,6 +29,7 @@ export function noteOfSpool(
   data: SpoolData,
   nowMs: number,
   fullDates = false,
+  history: readonly HistoryLine[] = [],
 ): SpoolNoteText | null {
   const { amount } = data.page;
 
@@ -37,7 +39,7 @@ export function noteOfSpool(
 
   return (
     probablyEmpty(data) ??
-    atMost(data) ??
+    atMost(data, history) ??
     short(data) ??
     rough(data) ??
     oldReading(data, nowMs, fullDates) ??
@@ -63,7 +65,7 @@ function probablyEmpty({ page }: SpoolData): SpoolNoteText | null {
 }
 
 /** Five texts, told apart by what keeps the spool from being sure. */
-function atMost({ page }: SpoolData): SpoolNoteText | null {
+function atMost({ page }: SpoolData, history: readonly HistoryLine[]): SpoolNoteText | null {
   const { amount, holds } = page;
 
   if (amount.certainty !== 'at_most' || amount.net_g === null) {
@@ -82,7 +84,11 @@ function atMost({ page }: SpoolData): SpoolNoteText | null {
   } else if (holds.some((hold) => hold.held_as === 'unsplit_total')) {
     text = 'You don’t know how much came off after you weighed it. Weigh it again.';
   } else if (amount.uncounted_weighing_is_reason) {
-    text = 'Your last weighing isn’t counted, because you weren’t sure if the print had started.';
+    // Newest first.
+    const unsure = history.find((line) => line.not_counted === 'order_unknown');
+    const print = unsurePrintName(unsure?.during_attempt_id ?? null, holds, history);
+
+    text = `Your last weighing isn’t counted, because you weren’t sure if ${print} had started.`;
   } else if (amount.free_unknown_until !== null) {
     text = 'You weighed it during a print. Weigh it again after the print to be sure.';
   }

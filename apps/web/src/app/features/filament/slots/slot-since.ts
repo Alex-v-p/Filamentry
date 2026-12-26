@@ -1,7 +1,7 @@
 /** "Since when?" of a slot change: what is wrong with a day and time, and the instant of it. */
 import { formatTime } from '../../../core/format/instant';
 import { LocalDay, LocalTime, resolveLocalTime } from '../../../shared/ui/forms';
-import { shortMoment } from './slot-words';
+import { dayMonth } from '../forms/dates';
 
 export type SinceWhen = 'now' | 'earlier' | 'unknown';
 
@@ -46,7 +46,8 @@ export function earlierProblem(
   }
 
   if (lastChange !== null && Date.parse(instant) < Date.parse(lastChange)) {
-    const changed = `${shortMoment(lastChange, Date.parse(now))}, ${formatTime(lastChange)}`;
+    // With the day also for today, where the short form would repeat the time.
+    const changed = `${dayMonth(lastChange, Date.parse(now))}, ${formatTime(lastChange)}`;
 
     return `Choose a time after ${changed}. That’s when this slot last changed.`;
   }
