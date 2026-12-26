@@ -80,7 +80,7 @@ def catch_up(
     task = task or figure_store.new_task()
     figure_store.lock_plates(session, plate_ids)
     states = figure_store.read_states(session, plate_ids)
-    around = _read_around(session, plate_ids, states, revision_ids)
+    around = _read_around(session, plate_ids, states, revision_ids, is_stored=True)
     caught_up = {}
 
     for plate_id in sorted(plate_ids):
@@ -298,7 +298,10 @@ def _read_around(
     plate_ids: Collection[UUID],
     states: Mapping[UUID, PlateState],
     also: Collection[UUID] = (),
+    *,
+    is_stored: bool = False,
 ) -> _Around:
+    """``is_stored``: the plates remember which parts were merged, for when that is undone."""
     contents: defaultdict[UUID, list[PlateContent]] = defaultdict(list)
 
     for row in session.scalars(
@@ -326,6 +329,13 @@ def _read_around(
     }
     part_of = {revision_id: ref.part_id for revision_id, ref in refs.items()}
     part_of |= {best.revision_id: part_id for part_id, best in in_use.items()}
+    has_moved = any(
+        part_of.get(UUID(revision), UUID(part)) != UUID(part)
+        for state in states.values()
+        for revision, part in state.part_of.items()
+    )
+    # A read only has to know it to tell a merge from a split.
+    merged = library.parts_merged_into(session, model_ids) if is_stored or has_moved else {}
 
     return _Around(
         contents=contents,
@@ -333,7 +343,7 @@ def _read_around(
         in_use={part_id: best.revision_id for part_id, best in in_use.items()},
         shapes=shapes.rows_of(session, set(part_of)),
         links=links,
-        merged=library.parts_merged_into(session, model_ids),
+        merged=merged,
         now=moment_at(utc_now(), local_timezone()),
     )
 
