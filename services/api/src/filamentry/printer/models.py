@@ -193,7 +193,8 @@ class Job(IdMixin, CreatedMixin, Base):
     last_seen_at: Mapped[datetime]
     last_state: Mapped[str]
     last_progress_pct: Mapped[float | None]
-    derived_start_at: Mapped[datetime | None]
+    # How far the print was at the last look, calculated from the printer's total and time left.
+    last_elapsed_s: Mapped[int | None]
     expected_finish_at: Mapped[datetime | None]
 
 
@@ -245,7 +246,6 @@ class Attempt(IdMixin, TimestampMixin, VersionMixin, Base):
     started_after: Mapped[datetime | None]
     joined_late: Mapped[bool] = mapped_column(default=False)
     possible_duplicate: Mapped[bool] = mapped_column(default=False)
-    closed_by_owner: Mapped[bool] = mapped_column(default=False)
     reported_to_library: Mapped[bool] = mapped_column(default=False)
     merged_into_id: Mapped[UUID | None] = mapped_column(ForeignKey("printer_attempts.id"))
     # False: ``AttemptContentRow`` lists only what is known to have been on the plate, if anything.

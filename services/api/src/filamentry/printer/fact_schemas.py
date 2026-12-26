@@ -10,7 +10,13 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from filamentry.core.quantities import Grams, Seconds, UtcInstant
-from filamentry.printer.contracts import CapabilitySupport, OwnerResult
+from filamentry.printer.contracts import (
+    CapabilitySupport,
+    ConnectionProblem,
+    OwnerResult,
+    StartKnown,
+    StretchKind,
+)
 from filamentry.printer.result_contracts import EndView, SpoolRef
 from filamentry.printer.schemas import AttemptView, PrinterView
 
@@ -50,22 +56,6 @@ class PrinterPage(BaseModel):
 
 
 # --- One print over time --------------------------------------------------------------------------
-
-
-class StartKnown(StrEnum):
-    SEEN = "seen"
-    RANGE = "range"  # between two moments
-    FIRST_REPORT = "first_report"  # the first report said 0 %
-    ALREADY_PRINTING = "already_printing"
-
-
-class StretchKind(StrEnum):
-    STATUS_GAP = "status_gap"
-    CAMERA_GAP = "camera_gap"
-    PAUSED = "paused"
-    NOT_WATCHED = "not_watched"
-    READING_CHANGE = "reading_change"
-    ERROR_CODE = "error_code"
 
 
 class StretchView(BaseModel):
@@ -146,14 +136,6 @@ class PrintPage(BaseModel):
 
 
 # --- The connection -------------------------------------------------------------------------------
-
-
-class ConnectionProblem(StrEnum):
-    NO_ANSWER = "no_answer"
-    REFUSED = "refused"
-    DAMAGED_PICTURES = "damaged_pictures"
-    SAME_PICTURE = "same_picture"
-    NO_FREE_CONNECTION = "no_free_connection"
 
 
 class StreamDetails(BaseModel):

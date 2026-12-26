@@ -74,6 +74,37 @@ class OwnerResult(StrEnum):
     UNKNOWN = "unknown"
 
 
+class StartKnown(StrEnum):
+    """How the start of an observed print is known."""
+
+    SEEN = "seen"
+    RANGE = "range"  # between two moments
+    FIRST_REPORT = "first_report"  # the first report said 0 %
+    ALREADY_PRINTING = "already_printing"
+
+
+class StretchKind(StrEnum):
+    STATUS_GAP = "status_gap"
+    CAMERA_GAP = "camera_gap"
+    PAUSED = "paused"  # at the printer
+    # Filamentry didn't look: the owner paused the monitoring, or the app wasn't running.
+    NOT_WATCHED = "not_watched"
+    READING_CHANGE = "reading_change"
+    ERROR_CODE = "error_code"
+
+
+class ConnectionProblem(StrEnum):
+    """Why the printer or its camera gives nothing usable."""
+
+    NO_ANSWER = "no_answer"
+    REFUSED = "refused"
+    NO_FREE_CONNECTION = "no_free_connection"
+    # The status came in a form that the app can't read.
+    UNREADABLE_STATUS = "unreadable_status"
+    DAMAGED_PICTURES = "damaged_pictures"
+    SAME_PICTURE = "same_picture"
+
+
 class WaitingBecause(StrEnum):
     """Why a result that the owner saved isn't counted."""
 

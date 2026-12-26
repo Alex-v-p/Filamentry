@@ -36,7 +36,6 @@ from filamentry.spools import service as spools
 from filamentry.spools.contracts import ReservationNote
 from filamentry.spools.print_contracts import ReturnReservation
 
-EXACT_PAYLOAD = "exact_payload"
 BY_OWNER = "owner"
 NOT_IN_LIBRARY = "not_in_library"
 NEXT_PLANNED = "next_planned"
@@ -330,36 +329,10 @@ def undo_match(session: Session, actor: Actor, attempt: Attempt) -> UUID | None:
     )
 
 
-def exact_match(session: Session, attempt: Attempt) -> MatchCandidate | None:
-    """Only one exact, identical payload is certain enough. Anything else waits for the owner."""
-    exact = [
-        candidate
-        for candidate in candidates(session, attempt)
-        if candidate.exact and not _is_of_other_kind(session, attempt, candidate.plate_id)
-    ]
-
-    return exact[0] if len(exact) == 1 else None
-
-
 def _is_of_other_kind(session: Session, attempt: Attempt, plate_id: UUID) -> bool:
     plate = known_plate(session, plate_id)
 
     return plate is None or print_kind.is_of_other_kind(session, attempt, plate.model_id)
-
-
-def match_automatically(
-    session: Session, attempt: Attempt, exact: MatchCandidate, at: datetime
-) -> None:
-    """``exact`` comes from ``exact_match``; ``at`` is a moment on the printer's clock."""
-    apply_match(
-        session,
-        APP,
-        attempt,
-        plate_id=exact.plate_id,
-        method=EXACT_PAYLOAD,
-        evidence={"score": exact.score, "reasons": list(exact.reasons)},
-        occurred_at=at,
-    )
 
 
 # --- History --------------------------------------------------------------------------------------

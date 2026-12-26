@@ -71,15 +71,13 @@ def _candidate(plate_id: UUID, *, exact: bool) -> MatchCandidate:
     )
 
 
-def test_only_one_exact_payload_is_matched_by_itself(bench: Bench, others: Others) -> None:
+def test_an_identical_file_is_only_proposed(bench: Bench, others: Others) -> None:
     exact = others.add_plate((uuid4(), 2), grams=("41.71",))
-    others.candidates = [_candidate(exact, exact=False)]
-    bench.see(look(0, job="a"))
     others.candidates = [_candidate(exact, exact=True)]
-    bench.see(look(10, job="b", progress=0.5))
+    bench.see(look(0, job="a", progress=0.5))
 
-    ambiguous, certain = attempts_of(bench.factory)
-    assert (ambiguous.plate_id, certain.plate_id) == (None, exact)
+    [attempt] = attempts_of(bench.factory)
+    assert attempt.plate_id is None
 
 
 def test_a_match_can_be_answered_confirmed_again_and_undone(
