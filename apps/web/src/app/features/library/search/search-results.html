@@ -1,6 +1,11 @@
 @if (answer.hasFailed()) {
   <app-problem-block icon="warn" heading="The search didn’t load" text="It tries again by itself.">
-    <button type="button" class="btn pri" (click)="store.list.reload()">
+    <button
+      type="button"
+      class="btn pri"
+      appMovesFocusOn="[data-page-title]"
+      (click)="store.list.reload()"
+    >
       <app-icon name="reset" />
       Try again
     </button>

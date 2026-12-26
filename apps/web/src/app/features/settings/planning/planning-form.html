@@ -249,7 +249,13 @@
         </p>
 
         <div class="row g8">
-          <button appButton kind="quiet" [unavailable]="editForm.saving()" (click)="discard()">
+          <button
+            appButton
+            kind="quiet"
+            appMovesFocusOn
+            [unavailable]="editForm.saving()"
+            (click)="discard()"
+          >
             Discard
           </button>
 
@@ -257,6 +263,7 @@
             appButton
             kind="primary"
             type="submit"
+            appMovesFocusOn
             [saving]="editForm.saving()"
             [unavailable]="connection.isOffline()"
           >

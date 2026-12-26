@@ -9,10 +9,12 @@ import { Component, computed, inject } from '@angular/core';
 import { focusPageTitle } from '../../../core/shell/page-title-focus';
 import { ShellSearch } from '../../../core/shell/shell-search';
 import { Viewport } from '../../../core/shell/viewport';
+import { MovesFocusOn } from '../../../shared/ui/surface';
 import { SearchAnswer } from './search-answer';
 
 @Component({
   selector: 'app-search-heading',
+  imports: [MovesFocusOn],
   templateUrl: './search-heading.html',
   host: { class: 'block' },
 })

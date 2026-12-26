@@ -93,7 +93,12 @@
             heading="Can’t reach Filamentry"
             text="Check that this device is on your home network and that Filamentry is running. Nothing is saved on this device yet."
           >
-            <button type="button" class="btn pri" (click)="store.list.reload()">
+            <button
+              type="button"
+              class="btn pri"
+              appMovesFocusOn="[data-page-title]"
+              (click)="store.list.reload()"
+            >
               <app-icon name="reset" />
               Try again
             </button>
@@ -101,7 +106,12 @@
         } @else if (store.needsConnection()) {
           @if (store.offlineView()?.missing; as changes) {
             <app-problem-block icon="nolink" heading="This filter needs a connection">
-              <button type="button" class="btn pri" (click)="removeFilter(changes)">
+              <button
+                type="button"
+                class="btn pri"
+                appMovesFocusOn="[data-filter]"
+                (click)="removeFilter(changes)"
+              >
                 Remove filter
               </button>
             </app-problem-block>

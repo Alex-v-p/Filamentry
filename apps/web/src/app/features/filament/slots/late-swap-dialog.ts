@@ -192,5 +192,7 @@ export function openLateSwapDialog(surfaces: Surfaces, data: LateSwapData): void
     kind: 'dialog',
     title: `Move ${names} to ${data.toSpool.label}?`,
     data,
+    // The save it follows can get its answer long after its drawer closed, over another one.
+    waitsForRoom: true,
   });
 }

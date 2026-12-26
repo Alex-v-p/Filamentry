@@ -1,6 +1,7 @@
 import { Component, effect } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
+import { SessionCache } from '../../../core/data/session-cache';
 import { rememberPlace } from './focus-return';
 import { OpenSurface, injectSurface } from './open-surface';
 import { SurfaceKind, SurfaceOptions } from './surface-types';
@@ -351,6 +352,75 @@ describe('a second surface over one that may not close', () => {
 
     ref.close('saved');
     await expect(ref.closed).resolves.toBe('saved');
+  });
+
+  describe('with a question that a late answer brings', () => {
+    const askLate = (surfaces: Surfaces, title = 'Move it?') =>
+      surfaces.open(TestText, { kind: 'dialog', title, waitsForRoom: true });
+
+    it('waits until the save is done and the first has closed', async () => {
+      const { surfaces, ref } = await openForm('drawer');
+
+      ref.setSaving(true);
+
+      const question = askLate(surfaces);
+
+      await settle();
+      expect(document.querySelector('app-test-text')).toBeNull();
+      expect(question.isOpen()).toBe(true);
+
+      ref.close('saved');
+      await settle();
+      expect(openPanes()).toHaveLength(1);
+      expect(document.querySelector('app-test-text')).not.toBeNull();
+    });
+
+    it('waits when the owner keeps editing', async () => {
+      const { surfaces, ref } = await openForm('drawer');
+
+      await changeWeight();
+      askLate(surfaces);
+      await settle();
+      find('[data-surface-keep]').click();
+      await settle();
+      expect(document.querySelector('app-test-text')).toBeNull();
+      expect((find('.weight') as HTMLInputElement).value).toBe('360');
+
+      ref.close('saved');
+      await settle();
+      expect(document.querySelector('app-test-text')).not.toBeNull();
+    });
+
+    it('asks one after the other', async () => {
+      const { surfaces } = await openForm('drawer');
+      const first = askLate(surfaces, 'First?');
+
+      await settle();
+      askLate(surfaces, 'Second?');
+      await settle();
+      expect(openPanes()).toHaveLength(1);
+      expect(openPanes()[0].textContent).toContain('First?');
+
+      first.close();
+      await settle();
+      expect(openPanes()).toHaveLength(1);
+      expect(openPanes()[0].textContent).toContain('Second?');
+    });
+
+    it('is let go when the owner signs out', async () => {
+      const { surfaces, ref } = await openForm('drawer');
+
+      ref.setSaving(true);
+
+      const question = askLate(surfaces);
+
+      TestBed.inject(SessionCache).clear();
+      ref.close();
+      await settle();
+
+      expect(openPanes()).toHaveLength(0);
+      await expect(question.closed).resolves.toBeUndefined();
+    });
   });
 
   it.each([false, true])(
