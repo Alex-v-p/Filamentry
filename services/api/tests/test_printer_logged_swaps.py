@@ -264,3 +264,25 @@ def test_a_slot_that_becomes_unknown_brings_an_unknown_spool(
     case.finish()
     assert case.workshop.new_plates("Black C") == [14 if is_known else 0]
     assert (case.print_id in case.workshop.to_confirm()) == (not is_known)
+
+
+def test_a_swap_counts_from_the_logging_when_nobody_knows_the_start(case: Case) -> None:
+    """It was certainly printing when the owner logged it as such."""
+    workshop = case.workshop
+    case.print_id = workshop.log(
+        result=None,
+        name="Clip",
+        status="started",
+        printer_id=str(workshop.printer_id),
+        lines=[workshop.line("Black A", None, channel=None)],
+    )["id"]
+    assert workshop.new_plates("Black C") == [14]
+
+    with workshop.factory.begin() as session:
+        change = SlotChange(
+            workshop.printer_id, SlotKind.FEEDER, 1, workshop.spools["Black C"], None, move=True
+        )
+        spools.assign_slot(session, OWNER, change)
+
+    assert workshop.new_plates("Black C") == [0]
+    assert "Black C" in case.asks_about()

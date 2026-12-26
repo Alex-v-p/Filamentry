@@ -100,19 +100,35 @@ def open_gaps(rows: PrintRows, attempt: AttemptUsage) -> list[PrintUse]:
         return []
 
     lines = rows.lines.get(attempt.attempt_id, [])
-    named = {line.channel for line in lines if line.spool_id is None}
+    with_unknown_line = {line.channel for line in lines if line.spool_id is None}
     settlements = rows.settlements.get(attempt.attempt_id, [])
+    has_form = any(row.forms_shown for row in settlements)
     stretch, slots, stock = stretch_of(attempt), rows.slots_of(attempt), rows.stock_for(attempt)
+    found = []
 
-    return [
-        use
-        for use in rows.uses_of(attempt)
-        if use.slot_kind is not None
-        and use.chosen_spool_id is None
-        and not named & {None, use.channel}
-        and certain_spools(use, stretch, slots, stock).has_gap_since
-        and not is_gap_answered(settlements, (use.slot_kind, use.channel))
-    ]
+    for use in rows.uses_of(attempt):
+        if use.slot_kind is None or use.chosen_spool_id is not None:
+            continue
+
+        of_use = certain_spools(use, stretch, slots, stock)
+
+        if not of_use.has_gap_since or with_unknown_line & {None, use.channel}:
+            continue
+
+        if has_form:
+            is_answered = is_gap_answered(settlements, (use.slot_kind, use.channel))
+        else:
+            # Only the lines are known. A spool that wasn't in this slot, as far as anybody knew,
+            # says which one the unknown spool was.
+            in_slot = {spool.spool_id for spool in of_use.spools}
+            is_answered = any(
+                line.channel == use.channel and line.spool_id not in in_slot for line in lines
+            )
+
+        if not is_answered:
+            found.append(use)
+
+    return found
 
 
 def _for_unknown_spools(
