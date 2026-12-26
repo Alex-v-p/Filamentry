@@ -77,7 +77,8 @@ function workerRow(worker: Health['worker'], nowMs: number): HealthRow {
   }
 
   const jobs = worker.waiting_jobs;
-  const waiting = jobs === 0 ? 'Nothing waiting.' : `${jobs} ${jobs === 1 ? 'job' : 'jobs'} waiting`;
+  const noun = jobs === 1 ? 'job' : 'jobs';
+  const waiting = jobs === 0 ? 'Nothing waiting.' : `${jobs} ${noun} waiting`;
 
   return {
     name,

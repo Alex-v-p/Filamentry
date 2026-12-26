@@ -27,7 +27,10 @@ interface Row {
 }
 
 const NAMES: Record<components['schemas']['StoredKind'], { name: string; text: string }> = {
-  originals: { name: 'Original files', text: 'Your models as you added them, and photos of prints' },
+  originals: {
+    name: 'Original files',
+    text: 'Your models as you added them, and photos of prints',
+  },
   database: { name: 'Database', text: 'Names, notes, filament, plans, history and settings' },
   previews: { name: 'Previews', text: 'Pictures and light 3D views' },
   pictures: {

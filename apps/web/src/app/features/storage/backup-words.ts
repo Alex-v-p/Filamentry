@@ -177,7 +177,9 @@ export function countLine(backups: Backups): string {
     return `1 backup on this server takes ${size}, not counted above.`;
   }
 
-  return `${count} backups on this server take ${size}, not counted above. Filamentry never removes one.`;
+  const counted = `${count} backups on this server take ${size}, not counted above.`;
+
+  return `${counted} Filamentry never removes one.`;
 }
 
 /** "Restored from the backup of 15 January, 03:00", for 7 days; null otherwise. */

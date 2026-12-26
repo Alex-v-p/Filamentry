@@ -3,7 +3,13 @@ import { Component, computed, inject, input } from '@angular/core';
 import { Button } from '../../shared/ui/button/button';
 import { Note } from '../../shared/ui/feedback/note';
 import { Surfaces } from '../../shared/ui/surface';
-import { Backups, backupNote, countLine, restoredHeading, stoppedRestoreNote } from './backup-words';
+import {
+  Backups,
+  backupNote,
+  countLine,
+  restoredHeading,
+  stoppedRestoreNote,
+} from './backup-words';
 import { GuideData, GuideDialog } from './guide-dialog';
 import { GuideKind } from './guide-steps';
 
