@@ -66,7 +66,7 @@ def _backups_out(facts: backup_facts.BackupFacts) -> BackupsOut:
             BackupChoiceOut(
                 name=choice.backup.name,
                 at=time_of(choice.backup),
-                size_bytes=choice.backup.size_bytes or 0,
+                size_bytes=choice.backup.size_bytes,
                 changes_since=choice.changes_since,
                 made_before_restore_at=choice.made_before_restore_at,
                 is_suggested=choice.is_suggested,
