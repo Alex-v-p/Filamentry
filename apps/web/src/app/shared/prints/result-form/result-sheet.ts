@@ -351,9 +351,9 @@ export class ResultSheet implements OnInit {
     }
   }
 
-  protected keptApart(): void {
+  protected keptApart(otherId: string): void {
     this.mergeQuestion()?.answer(false);
-    this.controller()!.keepApart();
+    this.controller()!.keepApart(otherId);
     this.reload.emit();
   }
 

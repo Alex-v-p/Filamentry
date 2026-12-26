@@ -209,9 +209,7 @@ export class FilamentLine {
 
   protected readonly subtitle = computed(() => lineSubtitle(this.line()));
 
-  protected readonly question = computed(() =>
-    this.line().state.asksWeighing ? (this.line().source?.server.question ?? null) : null,
-  );
+  protected readonly question = computed(() => this.line().state.question);
 
   protected readonly intro = computed(() => {
     const question = this.question()!;

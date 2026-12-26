@@ -9,6 +9,8 @@ export type ResultFormFacts = Schemas['ResultFormFacts'];
 
 export type FormLine = Schemas['FormLine'];
 
+export type WeighingQuestion = Schemas['WeighingQuestion'];
+
 export type PartLine = Schemas['PartLine'];
 
 export type SavedResult = Schemas['SavedResult'];

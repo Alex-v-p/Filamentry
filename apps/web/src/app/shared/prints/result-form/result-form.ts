@@ -21,6 +21,8 @@ interface Loaded {
   facts: ResultFormFacts;
 
   attempt: AttemptView | null;
+
+  draft?: LogAttemptRequest;
 }
 
 @Component({
@@ -108,7 +110,7 @@ export class PrintResultForm {
       if ('body' in params) {
         return this.api
           .post('/api/v1/printer/attempts/draft-form', { body: params.body })
-          .pipe(map((facts) => ({ facts, attempt: null })));
+          .pipe(map((facts) => ({ facts, attempt: null, draft: params.body })));
       }
 
       const path = { attempt_id: params.printId };

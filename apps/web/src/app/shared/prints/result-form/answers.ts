@@ -4,7 +4,7 @@
  * a weighing, say) fills only the fields that nobody touched.
  */
 import type { DayAndTime } from '../../ui/forms';
-import type { FitResult, OwnerResult, SpoolRef } from './api-types';
+import type { FitResult, OwnerResult, SpoolRef, WeighingQuestion } from './api-types';
 
 /** "Still printing" only stands in the log. */
 export type Choice = OwnerResult | 'running';
@@ -39,6 +39,22 @@ export interface AmountAnswer {
 
   /** What "Don't know yet" is about, when it was pressed over grams that don't fit any more. */
   unknownAfter?: string | null;
+
+  /** The line that the grams were typed on. */
+  of?: TypedOn;
+
+  /** They were typed for a spool that isn't on this line, so they only stand under the field. */
+  isElsewhere?: boolean;
+}
+
+export interface TypedOn {
+  /** Null is "Unknown spool". */
+  spoolId: string | null;
+
+  label: string;
+
+  /** How many lines had this spool and slot then: several unknown ones can't be told apart. */
+  sameLines: number;
 }
 
 export interface LineAnswer {
@@ -51,14 +67,33 @@ export interface LineAnswer {
   weighed?: { answer: WeighedAnswer; weighedAt: string };
 }
 
-export interface AddedLine {
+export interface AddedLine extends LineAnswer {
   id: string;
 
   spool: SpoolRef | null;
+}
 
+/** Typed grams that aren't in their field, but stay readable. */
+export interface LeftOut {
   grams: string;
 
-  isUnknown: boolean;
+  /**
+   * Null: they were for the whole print. Else what came after the weighing of that moment, or after
+   * an 'earlier' one of which only saved grams are left.
+   */
+  after: string | null;
+
+  /** The spool they were typed for, when that isn't the one of the line. */
+  spool?: string;
+}
+
+/** What the server said about weighings of spools or times that the form's own facts don't cover. */
+export interface FoundWeighings {
+  /** The facts and times it was asked for, see `weighingsKey`: it says nothing about others. */
+  about: string;
+
+  /** By spool. */
+  questions: Record<string, WeighingQuestion>;
 }
 
 export type PhotoAnswer =
@@ -92,6 +127,12 @@ export interface Answers {
   lines: Record<string, LineAnswer>;
 
   added: AddedLine[];
+
+  /** Typed for a line that is gone, while no other line could take it. */
+  leftOver?: LeftOut[];
+
+  /** Not an answer of the owner, but kept with them: what is sent again has to be the same. */
+  weighings?: FoundWeighings;
 
   note?: string;
 

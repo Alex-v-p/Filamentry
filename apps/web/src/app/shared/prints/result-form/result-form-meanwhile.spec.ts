@@ -19,6 +19,7 @@ import {
   formChanged,
   gramsField,
   http,
+  lookUps,
   open,
   outcomes,
   press,
@@ -30,6 +31,7 @@ import {
   type,
   typeIn,
 } from './result-form-testing';
+import { ResultSheet } from './result-sheet';
 
 setUpResultForm();
 
@@ -320,6 +322,99 @@ it('says that it got no answer about merging, and keeps what was typed', async (
   );
   expect(gramsField().value).toBe('9');
 });
+
+const mergeRefusal = { code: 'disk_full', detail: 'The disk is full.', about_key: true };
+
+const noSpace = { status: 507, statusText: 'Insufficient Storage' };
+
+function toast() {
+  return TestBed.inject(ToastQueue).current();
+}
+
+it('asks again before it merges after a refusal, and keeps what was typed until then', async () => {
+  await open(confirm, facts({ same_print: samePrint('first') }));
+  answerOtherPrint();
+  await settle();
+  await press('Merge them');
+  http.expectOne(`${PRINT}/merge`).flush(mergeRefusal, noSpace);
+  await settle();
+  await type('9');
+  toast()!.action!.run();
+  await settle();
+
+  http.expectNone(`${PRINT}/merge`);
+  await answerLeaveQuestion('Keep editing');
+  http.expectNone(`${PRINT}/merge`);
+  expect(gramsField().value).toBe('9');
+});
+
+it('keeps what was typed when a merge is refused, also after "Discard changes"', async () => {
+  await mergeAfterTyping();
+  await answerLeaveQuestion('Discard changes');
+  http.expectOne(`${PRINT}/merge`).flush(mergeRefusal, noSpace);
+  await settle();
+
+  expect(toast()?.text).toBe('The two prints aren’t merged. The disk is full.');
+  expect(gramsField().value).toBe('9');
+  expect(outcomes).toEqual([]);
+});
+
+it('takes no other answer while nobody knows whether the merge worked', async () => {
+  await mergeAfterTyping();
+  await answerLeaveQuestion('Discard changes');
+  expect(http.match(`${PRINT}/merge`)).toHaveLength(1);
+  await settle(16_000);
+
+  expect(button('Merge them').getAttribute('aria-disabled')).toBe('true');
+  await press('Merge them');
+  await press('They’re two prints');
+  expect(TestBed.inject(FakeSurfaces).current).toBeNull();
+  http.expectNone(`${PRINT}/merge`);
+  http.expectNone(`${PRINT}/not-the-same`);
+});
+
+it('finds with "Check again" that the merge worked', async () => {
+  await mergeAfterTyping();
+  await answerLeaveQuestion('Discard changes');
+  http.match(`${PRINT}/merge`);
+  await settle(16_000);
+
+  lookUps.answer = { state: 'done', result: { id: 'print', undo_id: 'undo' } };
+  toast()!.action!.run();
+  await settle();
+  http.match(PRINT).forEach((request) => request.flush({ ...attempt, end: 'ended' }));
+  await settle();
+
+  expect(outcomes).toMatchObject([{ kind: 'merged', printId: 'print' }]);
+});
+
+it('answers "Try again" about the print it was pressed for, not about a newer question', async () => {
+  await open(confirm, facts({ same_print: samePrint('first') }));
+  await press('They’re two prints');
+  http.expectOne(`${PRINT}/not-the-same`).flush(mergeRefusal, noSpace);
+  await settle();
+  await askAboutAnother('second');
+  toast()!.action!.run();
+  await settle();
+
+  const again = http.expectOne(`${PRINT}/not-the-same`);
+
+  expect(again.request.body).toMatchObject({ other_attempt_id: 'first' });
+  again.flush(attempt);
+  await settle();
+
+  // The newer question isn't answered with it.
+  expect(button('They’re two prints')).toBeDefined();
+});
+
+/** The facts are read again, such as after a weighing, and ask about another print. */
+async function askAboutAnother(other: string): Promise<void> {
+  const sheet = fixture.debugElement.query(By.directive(ResultSheet)).componentInstance;
+
+  sheet.reload.emit();
+  await settle();
+  await answerFacts(facts({ same_print: samePrint(other), basis: other }));
+}
 
 it('keeps what was typed for "They’re two prints", without asking', async () => {
   await open(confirm, facts({ same_print: samePrint('first') }));

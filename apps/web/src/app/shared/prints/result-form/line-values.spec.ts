@@ -114,11 +114,25 @@ it('chooses "only that" for a weighing while it was seen printing', () => {
   expect(lineState(running, {}, 'good')).toMatchObject({ weighed: 'no', grams: '' });
 });
 
-it('says that nothing came after a weighing with "Yes"', () => {
+it('fills in what the weighing measured with "Yes", whatever the result', () => {
   const asked = source({ question: weighed });
-  const line = usageLine(lineState(asked, { weighed: answered('yes') }, 'good'), asked);
+  const yes = { weighed: answered('yes') };
+  const line = usageLine(lineState(asked, yes, 'good'), asked);
 
-  expect(line).toMatchObject({ after_weigh_in_g: '0', grams: '21.54' });
+  expect(line).toMatchObject({ after_weigh_in_g: '0', grams: '12.00', provenance: 'measured' });
+  expect(lineState(asked, yes, 'failed')).toMatchObject({ grams: '12', note: 'Measured' });
+});
+
+it('keeps the estimate with "Yes" when the weighing measured nothing, and typed grams always', () => {
+  const rough = source({ question: { ...weighed, first_part_g: null } });
+  const asked = source({ question: weighed });
+  const typedBefore = { ...typed('9'), asked: AT_18_40 };
+
+  expect(lineState(rough, { weighed: answered('yes') }, 'good').grams).toBe('21.54');
+  expect(lineState(asked, { weighed: answered('unknown') }, 'good').grams).toBe('21.54');
+  expect(lineState(asked, { weighed: answered('yes'), amount: typedBefore }, 'good').grams).toBe(
+    '9',
+  );
 });
 
 it('adds the first part to what came after it with "No"', () => {
@@ -262,6 +276,23 @@ it('fills in an old saved whole print again once the answer asks for that', () =
   const asked = source({ question: weighed }, yes, AT_18_20);
 
   expect(lineState(asked, { weighed: answered('yes') }, 'good').grams).toBe('21.54');
+});
+
+it('leaves the field empty when a saved "Yes" becomes "No"', () => {
+  const yes = { ...SAVED_AFTER_ONLY, grams: '21.54', after_weigh_in_g: '0' };
+  const asked = source({ question: weighed }, yes, AT_18_40);
+
+  expect(lineState(asked, { weighed: answered('no') }, 'good').grams).toBe('');
+});
+
+it('names what was saved for after a weighing when the line gets another spool', () => {
+  const atLeast = source({}, { ...SAVED_AFTER_ONLY, grams: null }, AT_18_40);
+
+  expect(lineState(atLeast, { spool: null }, 'good')).toMatchObject({
+    grams: '',
+    isUnknown: false,
+    leftOut: { grams: '6', after: 'earlier' },
+  });
 });
 
 it('gives every line a key of its own, the same after reading them again', () => {

@@ -6,8 +6,22 @@
 import { fromThousandths, toThousandths } from '../../../core/format/decimal';
 import { formatGramsAmount } from '../../ui/numbers/amounts';
 import { gramsText, parseGrams } from '../../ui/forms';
-import type { AddedLine, AmountAnswer, Choice, LineAnswer, WeighedAnswer } from './answers';
-import type { FormLine, Provenance, SpoolRef, UsageLineRequest, UsageLineView } from './api-types';
+import type {
+  AddedLine,
+  AmountAnswer,
+  Choice,
+  LeftOut,
+  LineAnswer,
+  WeighedAnswer,
+} from './answers';
+import type {
+  FormLine,
+  Provenance,
+  SpoolRef,
+  UsageLineRequest,
+  UsageLineView,
+  WeighingQuestion,
+} from './api-types';
 
 /** What the server knows about one line. */
 export interface LineSource {
@@ -49,21 +63,14 @@ export interface LineState {
 
   asksWeighing: boolean;
 
+  /** About the spool that is on the line now, also one that the owner chose. */
+  question: WeighingQuestion | null;
+
   /** The field is only for what came off after the weighing. */
   isAfterOnly: boolean;
 
   /** Typed or saved grams that aren't about what the field asks now, so they are left out of it. */
   leftOut: LeftOut | null;
-}
-
-export interface LeftOut {
-  grams: string;
-
-  /**
-   * Null: they were for the whole print. Else what came after the weighing of that moment, or after
-   * an 'earlier' one of which only saved grams are left.
-   */
-  after: string | null;
 }
 
 interface PlaceOfLine {
@@ -89,50 +96,87 @@ export function lineKeys(places: readonly PlaceOfLine[]): string[] {
   });
 }
 
+export function formLineKeys(lines: readonly FormLine[]): string[] {
+  return lineKeys(
+    lines.map(({ spool, channel }) => ({ spoolId: spool?.spool_id ?? null, channel })),
+  );
+}
+
+/** The two parts of a line's key without its number. */
+export function placeOfKey(key: string): PlaceOfLine {
+  const [, spoolId, channel] = /^(.*):([^:]*):\d+$/.exec(key) ?? [];
+
+  return {
+    spoolId: !spoolId || spoolId === 'unknown' ? null : spoolId,
+    channel: !channel || channel === '-' ? null : Number(channel),
+  };
+}
+
+/** How many of these lines have the same spool and slot as the one of `key`. */
+export function sameLines(key: string, keys: readonly string[]): number {
+  const placeOf = (one: string) => one.slice(0, one.lastIndexOf(':'));
+
+  return keys.filter((one) => placeOf(one) === placeOf(key)).length;
+}
+
+/** `question`: about the spool that is on the line now. */
 export function lineState(
   source: LineSource,
   answer: LineAnswer,
   result: Choice | null,
+  question: WeighingQuestion | null = questionOfServer(source.server, answer),
 ): LineState {
   const { server, saved } = source;
   const spool = answer.spool !== undefined ? answer.spool : server.spool;
-  const isOtherSpool =
-    answer.spool !== undefined && answer.spool?.spool_id !== server.spool?.spool_id;
+  const isOtherSpool = !isSpoolOf(server, answer);
 
-  // Nobody asked about a spool that the owner chose himself.
-  const question = isOtherSpool ? null : (server.question ?? null);
   const answered =
     question && answer.weighed?.weighedAt === question.weighed_at ? answer.weighed.answer : null;
-  // What was saved before this weighing answers nothing about it.
+  // What was saved about one spool answers nothing about another.
+  const savedWeighed = isOtherSpool ? null : savedAnswer(saved);
+  // What was saved before this weighing, or about another one, answers nothing about it.
   const isOldAnswer =
-    !!question && savedAnswer(saved) !== null && !isSavedSince(source.savedAt, question.weighed_at);
+    !!question &&
+    savedWeighed !== null &&
+    (server.question?.weighed_at !== question.weighed_at ||
+      !isSavedSince(source.savedAt, question.weighed_at));
   const weighed = question
-    ? (answered ??
-      (isOldAnswer ? null : savedAnswer(saved)) ??
-      (question.seen_running ? 'no' : null))
+    ? (answered ?? (isOldAnswer ? null : savedWeighed) ?? (question.seen_running ? 'no' : null))
     : null;
   const isAfterOnly = weighed === 'no';
   const asksAfter = isAfterOnly ? question!.weighed_at : null;
 
   // Old grams of the whole print count again once the answer asks for the whole print.
-  const isAskedAgain =
-    savedAnswer(saved) !== 'no' && (answered === 'yes' || answered === 'unknown');
+  const isAskedAgain = savedWeighed !== 'no' && (answered === 'yes' || answered === 'unknown');
   const isStaleSaved = isOldAnswer && !isAskedAgain;
+  // "At least 6 g" after a weighing that isn't asked about any more says nothing about the whole.
+  const isOnlyAfterSaved =
+    savedAnswer(saved) === 'no' && saved!.grams === null && (isOtherSpool || !question);
+  const isSavedLeftOut = isStaleSaved || isOnlyAfterSaved;
 
   const typed = answer.amount?.grams;
   const isFitting =
     !!answer.amount && isAboutThis(answer.amount, server, question, weighed, asksAfter);
   const isTyped = typed !== undefined && isFitting;
   const leftOutTyped = !isFitting ? leftOutOf(answer.amount) : null;
-  const leftOut = leftOutTyped ?? (isStaleSaved && !isTyped ? oldGrams(saved!) : null);
+  const leftOut = leftOutTyped ?? (isSavedLeftOut && !isTyped ? oldGrams(saved!) : null);
 
   // An estimate in place of what the owner typed or saved would look like the answer.
   const filled =
-    leftOut || isStaleSaved ? NOTHING : filledIn(source, result, isAfterOnly, isOtherSpool);
+    leftOut || isSavedLeftOut
+      ? NOTHING
+      : filledIn(source, result, {
+          isOtherSpool,
+          isAfterOnly,
+          savedAfterG: savedWeighed === 'no' ? saved!.after_weigh_in_g : null,
+          measuredG: weighed === 'yes' ? question!.first_part_g : null,
+          isJustAnswered: answered !== null,
+        });
   const grams = isTyped ? typed : filled.grams;
   const isSavedUnknown =
-    !!saved && saved.grams === null && !isAfterOnly && !leftOut && !isStaleSaved;
-  const isUnknown = chosenUnknown(answer.amount, asksAfter) ?? isSavedUnknown;
+    !!saved && saved.grams === null && !isAfterOnly && !leftOut && !isSavedLeftOut;
+  const isMeasuredNow = answered === 'yes' && question!.first_part_g !== null;
+  const isUnknown = chosenUnknown(answer.amount, asksAfter) ?? (isSavedUnknown && !isMeasuredNow);
   const note = isTyped ? (grams ? 'Entered by you' : null) : filled.note;
 
   return {
@@ -146,26 +190,38 @@ export function lineState(
     isSlicerValue: !isUnknown && !isTyped && filled.isSlicerValue,
     weighed,
     asksWeighing: !!question,
+    question,
     isAfterOnly,
     leftOut,
   };
 }
 
-export function addedLineState(added: AddedLine): LineState {
-  return {
+/** Whether the line still has the spool that the server put on it. */
+export function isSpoolOf(server: FormLine, answer: LineAnswer): boolean {
+  return answer.spool === undefined || answer.spool?.spool_id === server.spool?.spool_id;
+}
+
+/** The server's own question is about the spool that it named. */
+function questionOfServer(server: FormLine, answer: LineAnswer): WeighingQuestion | null {
+  return isSpoolOf(server, answer) ? (server.question ?? null) : null;
+}
+
+/** The server knows nothing about a line that the owner added, except about its weighing. */
+export function addedLineState(added: AddedLine, question: WeighingQuestion | null): LineState {
+  const source: LineSource = {
     key: added.id,
-    spool: added.spool,
-    channel: null,
-    isAdded: true,
-    grams: added.isUnknown ? '' : added.grams,
-    isUnknown: added.isUnknown,
-    note: added.grams && !added.isUnknown ? 'Entered by you' : null,
-    isSlicerValue: false,
-    weighed: null,
-    asksWeighing: false,
-    isAfterOnly: false,
-    leftOut: null,
+    server: {
+      spool: added.spool,
+      channel: null,
+      shape_not_checked: false,
+      waste_missing: false,
+    },
+    saved: null,
+    savedAt: null,
+    estimateProvenance: null,
   };
+
+  return { ...lineState(source, added, null, question), isAdded: true };
 }
 
 interface FilledIn {
@@ -183,23 +239,44 @@ const EMPTY_BECAUSE: Partial<Record<string, string>> = {
   not_confirmed: 'The estimate from the .gcode was never confirmed.',
 };
 
+interface FillingRules {
+  isOtherSpool: boolean;
+
+  isAfterOnly: boolean;
+
+  /** What was saved as used after the weighing that is asked about. */
+  savedAfterG: string | null;
+
+  /** After "Yes": what that weighing showed for the whole print. */
+  measuredG: string | null;
+
+  /** The question about the weighing was answered in this form. */
+  isJustAnswered: boolean;
+}
+
 function filledIn(
   { server, saved }: LineSource,
   result: Choice | null,
-  isAfterOnly: boolean,
-  isOtherSpool: boolean,
+  { isOtherSpool, isAfterOnly, savedAfterG, measuredG, isJustAnswered }: FillingRules,
 ): FilledIn {
   const entered = (grams: string | null | undefined, note: string): FilledIn =>
     grams ? { grams: gramsText(grams), note, isSlicerValue: false } : NOTHING;
 
   // The estimate is for the whole print, so it is left out after "No".
   if (isAfterOnly) {
-    return entered(saved?.after_weigh_in_g, 'Entered by you. Only this comes off.');
+    return entered(savedAfterG, 'Entered by you. Only this comes off.');
   }
 
   // A weighing that measured the print goes before everything; it says nothing of another spool.
   if (server.origin === 'measured' && !isOtherSpool) {
     return entered(server.suggested_g, 'Measured');
+  }
+
+  // Before an estimate, also a saved one, but never in place of what the owner entered.
+  const isEnteredBefore = !!saved?.grams && (saved.provenance === 'manual' || !isJustAnswered);
+
+  if (measuredG && !isEnteredBefore) {
+    return entered(measuredG, 'Measured');
   }
 
   if (saved?.grams) {
@@ -240,6 +317,11 @@ function savedAnswer(saved: UsageLineView | null): WeighedAnswer | null {
   return toThousandths(saved.after_weigh_in_g) === 0n ? 'yes' : 'no';
 }
 
+/**
+ * ASSUMPTION(saved-answer-weighing): a saved line doesn't say which weighing it answered, so any
+ * weighing before the save counts as that one. With two of them, and the answered one undone, the
+ * answer is taken for the other. Goes once the API sends the weighing's moment per saved line.
+ */
 function isSavedSince(savedAt: string | null, weighedAt: string): boolean {
   return savedAt !== null && Date.parse(savedAt) >= Date.parse(weighedAt);
 }
@@ -253,11 +335,13 @@ export function stayOf({ in_slot_from, in_slot_until }: FormLine): string | null
 function isAboutThis(
   amount: AmountAnswer,
   server: FormLine,
-  question: FormLine['question'] | null,
+  question: WeighingQuestion | null,
   weighed: WeighedAnswer | null,
   asksAfter: string | null,
 ): boolean {
-  if ((amount.stay ?? null) !== stayOf(server) || amount.after !== asksAfter) {
+  const isOfThisLine = !amount.isElsewhere && (amount.stay ?? null) === stayOf(server);
+
+  if (!isOfThisLine || amount.after !== asksAfter) {
     return false;
   }
 
@@ -266,7 +350,7 @@ function isAboutThis(
 }
 
 /** The typed grams that stay readable under the field. */
-function leftOutOf(amount: AmountAnswer | undefined): LeftOut | null {
+export function leftOutOf(amount: AmountAnswer | undefined): LeftOut | null {
   // "Don't know yet" that was chosen over these very grams took their place.
   const isReplaced = amount?.isUnknown && amount.unknownAfter === undefined;
 
@@ -274,7 +358,11 @@ function leftOutOf(amount: AmountAnswer | undefined): LeftOut | null {
     return null;
   }
 
-  return { grams: amount.grams, after: amount.after };
+  return {
+    grams: amount.grams,
+    after: amount.after,
+    ...(amount.isElsewhere && amount.of && { spool: amount.of.label }),
+  };
 }
 
 /** Undefined: "Don't know yet" says nothing about what is asked now. */
@@ -325,7 +413,7 @@ export function usageLine(state: LineState, source: LineSource | null): UsageLin
       line.part_after_unknown = true;
     } else {
       line.after_weigh_in_g = typed;
-      line.grams = wholePrint(source?.server.question?.first_part_g ?? null, typed);
+      line.grams = wholePrint(state.question?.first_part_g ?? null, typed);
       line.provenance = 'manual';
     }
   }

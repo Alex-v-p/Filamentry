@@ -1,5 +1,5 @@
 /** The question on top of the form, answered first (D6, "Merging two records"). */
-import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
 import { map } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
@@ -23,6 +23,18 @@ export interface Merged {
   printId: string;
 
   runs: 'yes' | 'no' | 'not-known';
+}
+
+/** The two prints as they were when "Merge them" was pressed. */
+interface AskedMerge {
+  attempt: AttemptView;
+
+  other: AttemptView;
+
+  keepResult: string | null;
+
+  /** For the focus after the questions. */
+  button: HTMLElement;
 }
 
 const RESULT_NAMES: Partial<Record<string, string>> = {
@@ -93,8 +105,8 @@ export class SamePrintQuestion {
   /** Asked before anything else: merging ends this form. */
   readonly mayMerge = input.required<(origin: HTMLElement) => Promise<boolean>>();
 
-  /** "They're two prints": the form reads the print again. */
-  readonly keptApart = output<void>();
+  /** "They're two prints", with the other one: the form reads the print again. */
+  readonly keptApart = output<string>();
 
   readonly merged = output<Merged>();
 
@@ -106,7 +118,10 @@ export class SamePrintQuestion {
 
   private readonly messages = inject(SavedMessages);
 
+  /** Also while nobody knows whether an answer was saved: both buttons wait for it. */
   protected readonly isBusy = signal(false);
+
+  private isClosed = false;
 
   /** Whether what was typed may go is being asked. */
   private isAsking = false;
@@ -144,8 +159,14 @@ export class SamePrintQuestion {
     ];
   });
 
+  constructor() {
+    inject(DestroyRef).onDestroy(() => (this.isClosed = true));
+  }
+
   protected keepApart(): void {
     const attempt = this.attempt();
+    // "Try again" can come when the form already asks about another one.
+    const otherId = this.question().other_attempt_id;
 
     void this.run({
       doing: `answering about ${this.name()}`,
@@ -153,34 +174,49 @@ export class SamePrintQuestion {
       send: (idempotencyKey) =>
         this.api.post('/api/v1/printer/attempts/{attempt_id}/not-the-same', {
           path: { attempt_id: attempt.id },
-          body: { version: attempt.version, other_attempt_id: this.question().other_attempt_id },
+          body: { version: attempt.version, other_attempt_id: otherId },
           idempotencyKey,
         }),
-      done: () => this.keptApart.emit(),
+      done: () => this.tellKeptApart(otherId),
     });
   }
 
-  protected async merge(event: Event): Promise<void> {
-    const button = event.currentTarget as HTMLElement;
-    const attempt = this.attempt();
+  protected merge(event: Event): void {
     const other = this.other.data();
-    let keepResult: string | null = null;
 
-    if (this.isBusy() || this.isAsking || !other) {
+    if (other) {
+      void this.askAndMerge({
+        attempt: this.attempt(),
+        other,
+        keepResult: null,
+        button: event.currentTarget as HTMLElement,
+      });
+    }
+  }
+
+  /** Also for "Try again" in the message: something can be typed since. */
+  private async askAndMerge(asked: AskedMerge): Promise<void> {
+    const { attempt, other, button } = asked;
+    let { keepResult } = asked;
+
+    if (this.isBusy() || this.isAsking) {
       return;
     }
 
-    this.isAsking = true;
+    // A form that closed asked about what was typed when it did.
+    if (!this.isClosed) {
+      this.isAsking = true;
 
-    const mayMerge = await this.mayMerge()(button);
+      const mayMerge = await this.mayMerge()(button);
 
-    this.isAsking = false;
+      this.isAsking = false;
 
-    if (!mayMerge) {
-      return;
+      if (!mayMerge) {
+        return;
+      }
     }
 
-    if (hasResult(attempt) && hasResult(other)) {
+    if (hasResult(attempt) && hasResult(other) && !keepResult) {
       button.focus();
       keepResult =
         (await openKeepResultDialog(this.surfaces, { choices: keptChoices(attempt, other) })
@@ -191,7 +227,17 @@ export class SamePrintQuestion {
       }
     }
 
-    await this.run({
+    await this.run(this.mergeAction(attempt, other, keepResult), () =>
+      this.askAndMerge({ ...asked, keepResult }),
+    );
+  }
+
+  private mergeAction(
+    attempt: AttemptView,
+    other: AttemptView,
+    keepResult: string | null,
+  ): SaveAction<AttemptView> {
+    return {
       doing: 'merging the two prints',
       notDone: 'The two prints aren’t merged.',
       send: (idempotencyKey) =>
@@ -215,28 +261,51 @@ export class SamePrintQuestion {
       },
       done: (view) => {
         if (!view) {
-          this.keptApart.emit();
+          this.tellKeptApart(other.id);
           return;
         }
 
         this.messages.withUndo('Merged into one print', this.name(), view.undo_id ?? null);
         this.messages.revision.update((count) => count + 1);
-        this.merged.emit({
-          printId: view.id,
-          runs: view.end === 'running' ? 'yes' : view.end === 'not_known' ? 'not-known' : 'no',
-        });
+
+        if (!this.isClosed) {
+          this.merged.emit({
+            printId: view.id,
+            runs: view.end === 'running' ? 'yes' : view.end === 'not_known' ? 'not-known' : 'no',
+          });
+        }
       },
-    });
+    };
   }
 
-  private async run<Result>(action: SaveAction<Result>): Promise<void> {
+  private tellKeptApart(otherId: string): void {
+    if (!this.isClosed) {
+      this.keptApart.emit(otherId);
+    }
+  }
+
+  /** `again` is what "Try again" does in the message about a refusal. */
+  private async run<Result>(
+    action: SaveAction<Result>,
+    again: () => Promise<void> = () => this.run(action),
+  ): Promise<void> {
     if (this.isBusy()) {
       return;
     }
 
     this.isBusy.set(true);
-    await this.actions.run(action);
-    this.isBusy.set(false);
+
+    // Without an answer the action goes on: it ends with one of these two, however late.
+    await this.actions.run({
+      ...action,
+      refusedAction: { label: 'Try again', run: () => void again() },
+      done: (result) => {
+        this.isBusy.set(false);
+
+        return action.done(result);
+      },
+      refused: () => this.isBusy.set(false),
+    });
   }
 }
 

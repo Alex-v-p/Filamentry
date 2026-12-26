@@ -25,7 +25,7 @@
           [name]="form.name"
           [error]="form.problems()?.samePrint ?? null"
           [mayMerge]="mayMerge"
-          (keptApart)="keptApart()"
+          (keptApart)="keptApart($event)"
           (merged)="showMerged($event)"
         />
       }

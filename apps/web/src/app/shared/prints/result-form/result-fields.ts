@@ -7,7 +7,14 @@ import { FORM_CHECKS, FormChecks } from '../../ui/forms/fields/field-base';
 import { textLength } from '../../ui/forms/values/text-rules';
 import { Icon } from '../../ui/icon/icon';
 import { Surfaces } from '../../ui/surface';
-import type { AddedLine, Choice, LineAnswer, PrintedThing, WeighedAnswer } from './answers';
+import type {
+  AmountAnswer,
+  Choice,
+  LineAnswer,
+  PrintedThing,
+  TypedOn,
+  WeighedAnswer,
+} from './answers';
 import type { FitResult, SpoolEffect } from './api-types';
 import { FilamentLine } from './filament-line';
 import { FitQuestion } from './fit-question';
@@ -19,10 +26,10 @@ import { shownMoment } from './print-times';
 import { PrintedField } from './printed-field';
 import type { ResultController } from './result-controller';
 import { ResultQuestion } from './result-question';
-import { stayOf } from './line-values';
+import { formLineKeys, sameLines, stayOf } from './line-values';
 import { chooseSpool } from './spool-choice';
 import { ChangedMoment, PrintMoments, TimesFields } from './times-fields';
-import { swapNote, wasteNote } from './words';
+import { leftOutSentence, swapNote, wasteNote } from './words';
 
 /** At most this many spools on one print (D6, "Filament lines"). */
 const MOST_LINES = 8;
@@ -97,6 +104,8 @@ export class ResultFields implements FormChecks {
   protected readonly swap = computed(() => swapNote(this.state().lines));
 
   protected readonly waste = computed(() => wasteNote(this.state().lines));
+
+  protected readonly leftOver = computed(() => this.state().leftOver.map(leftOutSentence));
 
   protected readonly canAddLine = computed(
     () => this.state().lines.length < MOST_LINES && !this.state().shown.spoolOnly,
@@ -211,39 +220,33 @@ export class ResultFields implements FormChecks {
   }
 
   /** Typed grams of the whole print stay between "Yes" and "I don't know" only. */
-  protected chooseWeighed({ state, source }: LineEntry, answer: WeighedAnswer): void {
-    const question = source?.server.question;
+  protected chooseWeighed(entry: LineEntry, answer: WeighedAnswer): void {
+    const { state } = entry;
 
-    if (!question) {
+    if (!state.question) {
       return;
     }
 
     // Grams that a new question left out are kept: an answer that asks for them brings them back.
     const isAboutOther = state.leftOut === null && (answer === 'no') !== state.isAfterOnly;
 
-    this.changeLine(source.key, {
-      weighed: { answer, weighedAt: question.weighed_at },
+    this.changeLine(entry, {
+      weighed: { answer, weighedAt: state.question.weighed_at },
       ...(isAboutOther && { amount: undefined }),
     });
   }
 
-  private changeAmount(
-    { state, source }: LineEntry,
-    change: { grams?: string; isUnknown: boolean },
-  ): void {
-    if (!source) {
-      this.changeAdded(state.key, change);
-      return;
-    }
-
-    const after = state.isAfterOnly ? source.server.question!.weighed_at : null;
-    const before = this.form().answers().lines[source.key]?.amount;
+  private changeAmount(entry: LineEntry, change: { grams?: string; isUnknown: boolean }): void {
+    const { state, source } = entry;
+    const asked = state.question?.weighed_at ?? null;
+    const after = state.isAfterOnly ? asked : null;
+    const stay = source ? stayOf(source.server) : null;
+    const before = this.amountOf(entry);
 
     if (change.grams !== undefined) {
-      const asked = state.asksWeighing ? source.server.question!.weighed_at : null;
-      const stay = stayOf(source.server);
-
-      this.changeLine(source.key, { amount: { ...change, after, asked, stay } });
+      this.changeLine(entry, {
+        amount: { ...change, after, asked, stay, of: this.typedOn(entry) },
+      });
       return;
     }
 
@@ -251,7 +254,7 @@ export class ResultFields implements FormChecks {
     if (state.leftOut && before?.grams !== undefined) {
       const amount = { ...before, isUnknown: change.isUnknown, unknownAfter: after };
 
-      this.changeLine(source.key, { amount });
+      this.changeLine(entry, { amount });
       return;
     }
 
@@ -259,21 +262,46 @@ export class ResultFields implements FormChecks {
     const kept = before?.after === after ? before : undefined;
     const amount = { ...kept, ...change, after, unknownAfter: undefined };
 
-    this.changeLine(source.key, { amount: { ...amount, stay: stayOf(source.server) } });
+    this.changeLine(entry, { amount: { ...amount, stay } });
   }
 
-  private changeLine(key: string, change: LineAnswer): void {
-    this.form().answer((current) => ({
-      ...current,
-      lines: { ...current.lines, [key]: { ...current.lines[key], ...change } },
-    }));
+  private amountOf({ state }: LineEntry): AmountAnswer | undefined {
+    const { lines, added } = this.form().answers();
+
+    return state.isAdded
+      ? added.find((line) => line.id === state.key)?.amount
+      : lines[state.key]?.amount;
   }
 
-  private changeAdded(id: string, change: Partial<AddedLine>): void {
-    this.form().answer((current) => ({
-      ...current,
-      added: current.added.map((line) => (line.id === id ? { ...line, ...change } : line)),
-    }));
+  /** So that the grams find their line again when the server gives other lines. */
+  private typedOn({ state }: LineEntry): TypedOn {
+    return {
+      spoolId: state.spool?.spool_id ?? null,
+      label: state.spool?.label ?? 'Unknown spool',
+      sameLines: state.isAdded ? 1 : sameLines(state.key, formLineKeys(this.facts().lines)),
+    };
+  }
+
+  private changeLine({ state: { key, isAdded } }: LineEntry, change: LineAnswer): void {
+    this.form().answer((current) =>
+      isAdded
+        ? {
+            ...current,
+            added: current.added.map((line) =>
+              line.id === key
+                ? {
+                    ...line,
+                    ...change,
+                    spool: change.spool === undefined ? line.spool : change.spool,
+                  }
+                : line,
+            ),
+          }
+        : {
+            ...current,
+            lines: { ...current.lines, [key]: { ...current.lines[key], ...change } },
+          },
+    );
   }
 
   protected removeLine(key: string): void {
@@ -290,11 +318,7 @@ export class ResultFields implements FormChecks {
       return;
     }
 
-    if (entry.source) {
-      this.changeLine(entry.source.key, { spool: picked });
-    } else {
-      this.changeAdded(entry.state.key, { spool: picked });
-    }
+    this.changeLine(entry, { spool: picked });
   }
 
   protected async addLine(origin: HTMLElement): Promise<void> {
@@ -306,10 +330,7 @@ export class ResultFields implements FormChecks {
 
     this.form().answer((current) => ({
       ...current,
-      added: [
-        ...current.added,
-        { id: `added-${Date.now()}`, spool: picked, grams: '', isUnknown: false },
-      ],
+      added: [...current.added, { id: `added-${Date.now()}`, spool: picked }],
     }));
   }
 

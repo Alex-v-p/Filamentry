@@ -81,6 +81,10 @@
     }
   </ul>
 
+  @for (sentence of leftOver(); track $index) {
+    <p class="s m">{{ sentence }}</p>
+  }
+
   @if (proposalNote()) {
     <p class="s m">{{ proposalNote() }}</p>
   }

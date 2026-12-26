@@ -2,22 +2,38 @@
  * One open form: its answers, what they show, and saving them with one key (D6, "Saving"). Call in
  * an injection context.
  */
-import { DestroyRef, Injector, Signal, computed, inject, signal } from '@angular/core';
-import { map, of, switchMap } from 'rxjs';
+import {
+  DestroyRef,
+  Injector,
+  Signal,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
+import { map, of, switchMap, tap } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { SessionStore } from '../../../core/auth/session-store';
 import { OpenSurface, PhoneForm } from '../../ui/surface';
 import { createEditForm } from '../../ui/forms';
-import { Answers, NO_ANSWERS } from './answers';
+import { Answers, FoundWeighings, NO_ANSWERS } from './answers';
 import type { AttemptView, ResultEffect, ResultFormFacts } from './api-types';
+import { carriedOver } from './carried-over';
 import { createEffectPreview } from './effect-preview';
 import { FormContext, FormState, formState } from './form-state';
 import { createPhotoUpload } from './photo-upload';
-import { confirmRequest, logRequest } from './request';
+import { confirmRequest, draftRequest, logRequest } from './request';
 import { SavedMessages } from './saved-messages';
 import type { ResultFormInput, ResultFormOutcome } from './result-form-types';
 import { Problems, hasProblems, problemsOf } from './validation';
+import {
+  askAboutWeighings,
+  questionInRefusal,
+  spoolsToAskAbout,
+  weighingsKey,
+} from './weighing-questions';
 import { formTitle, printName } from './words';
 
 export interface ControllerOptions {
@@ -159,6 +175,8 @@ export function createResultController({
     },
   });
 
+  /** Under way, or without an answer. */
+  const isSent = computed(() => form.saving() || form.noAnswer());
   const isBusy = computed(() => isPreparing() || form.saving());
   const isLocked = computed(() => isBusy() || form.noAnswer());
   const stopFollowing = surface?.followSaving(isPreparing);
@@ -188,6 +206,76 @@ export function createResultController({
             path: { attempt_id: printId! },
             body: confirmRequest(context(), state(), answers()),
           }),
+  });
+
+  /** Only spools and times that the facts of the form don't cover are asked about. */
+  const weighings = createEffectPreview<FoundWeighings['questions']>({
+    body: computed(() => {
+      const spools = spoolsToAskAbout(context(), answers());
+
+      return spools.length > 0 && !state().shown.spoolOnly
+        ? { about: weighingsKey(context(), answers()), spools }
+        : null;
+    }),
+    send: () => {
+      const about = weighingsKey(context(), answers());
+      const spools = spoolsToAskAbout(context(), answers());
+
+      return askAboutWeighings(api, context(), answers(), spools).pipe(
+        tap((questions) => rememberWeighings({ about, questions })),
+      );
+    },
+  });
+
+  function rememberWeighings(found: FoundWeighings): void {
+    const isNew = JSON.stringify(found) !== JSON.stringify(answers().weighings);
+
+    // What was sent stays as it is until its result is known.
+    if (isNew && !isSent() && found.about === weighingsKey(context(), answers())) {
+      setAnswers({ ...answers(), weighings: found });
+    }
+  }
+
+  // The save has the last word: what it refuses is asked, also when asking before didn't work.
+  effect(() => {
+    const problem = form.problem();
+
+    if (!problem || isSent()) {
+      return;
+    }
+
+    untracked(() => {
+      const refused = questionInRefusal(problem, context());
+      const about = weighingsKey(context(), answers());
+      const known = answers().weighings;
+
+      if (refused) {
+        const others = known?.about === about ? known.questions : {};
+
+        rememberWeighings({
+          about,
+          questions: { ...others, [refused.spoolId]: refused.question },
+        });
+      }
+    });
+  });
+
+  // Kept as soon as the lines change, so that it doesn't move again with the next key.
+  effect(() => {
+    const { facts, draft } = context();
+    const current = answers();
+    const isOfEarlierDraft =
+      input.use === 'log' && JSON.stringify(draft) !== JSON.stringify(draftRequest(input, current));
+
+    if (isSent() || isOfEarlierDraft) {
+      return;
+    }
+
+    const carried = carriedOver(current, facts.lines);
+
+    if (carried !== current) {
+      untracked(() => setAnswers(carried));
+    }
   });
 
   const problems = computed<Problems | null>(() =>
@@ -224,8 +312,12 @@ export function createResultController({
   }
 
   /** "They're two prints": that question is gone, also until the print is read again. */
-  function keepApart(): void {
-    keptApartIn.set(given().facts);
+  function keepApart(otherId: string): void {
+    const { facts } = given();
+
+    if (facts.same_print?.other_attempt_id === otherId) {
+      keptApartIn.set(facts);
+    }
   }
 
   function hasMistakes(): boolean {
@@ -243,21 +335,24 @@ export function createResultController({
       return 'stopped';
     }
 
-    attempts.update((count) => count + 1);
-
-    if (hasMistakes()) {
-      return 'mistakes';
-    }
-
-    // Also waits for the lines of the plate that was just chosen.
-    if (!areFactsCurrent()) {
-      return 'stopped';
-    }
-
     isPreparing.set(true);
 
     try {
-      return await saveChecked();
+      // A question about a weighing decides what the fields ask, so it comes before the mistakes.
+      await weighings.now();
+
+      if (isClosed) {
+        return 'stopped';
+      }
+
+      attempts.update((count) => count + 1);
+
+      if (hasMistakes()) {
+        return 'mistakes';
+      }
+
+      // Also waits for the lines of the plate that was just chosen.
+      return areFactsCurrent() ? await saveChecked() : 'stopped';
     } finally {
       isPreparing.set(false);
     }
@@ -277,6 +372,8 @@ export function createResultController({
     if (!hasPhoto) {
       return 'mistakes';
     }
+
+    await weighings.now();
 
     const asked = requestKey();
     const effect = await preview.now();
@@ -305,9 +402,9 @@ export function createResultController({
     return (await form.save()) === 'saved' ? 'saved' : 'stopped';
   }
 
-  /** Without the photo, which arrives by itself. */
+  /** Without the photo and the questions, which arrive by themselves. */
   function typedKey(): string {
-    return JSON.stringify({ ...answers(), photo: undefined });
+    return JSON.stringify({ ...answers(), photo: undefined, weighings: undefined });
   }
 
   inject(DestroyRef).onDestroy(() => {

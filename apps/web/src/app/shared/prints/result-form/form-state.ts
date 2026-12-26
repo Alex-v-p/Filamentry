@@ -1,10 +1,26 @@
 /** What the form shows now: the server's facts with the owner's answers on top. Pure. */
-import type { Answers, Choice } from './answers';
-import type { AttemptView, FitResult, PartLine, ResultFormFacts, SavedResult } from './api-types';
+import type { Answers, Choice, LeftOut } from './answers';
+import type {
+  AttemptView,
+  FitResult,
+  LogAttemptRequest,
+  PartLine,
+  ResultFormFacts,
+  SavedResult,
+} from './api-types';
+import { carriedOver } from './carried-over';
 import { ShownFields, shownFields } from './fields-shown';
-import { LineSource, LineState, addedLineState, lineKeys, lineState } from './line-values';
+import {
+  LineSource,
+  LineState,
+  addedLineState,
+  formLineKeys,
+  lineKeys,
+  lineState,
+} from './line-values';
 import { Goods, goodsForResult } from './parts-rules';
 import type { ResultFormInput } from './result-form-types';
+import { questionAbout } from './weighing-questions';
 
 export interface FormContext {
   input: ResultFormInput;
@@ -13,6 +29,9 @@ export interface FormContext {
 
   /** Null while a print is being logged. */
   attempt: AttemptView | null;
+
+  /** In the log: what the facts were asked for. */
+  draft?: LogAttemptRequest;
 }
 
 export interface PartState {
@@ -36,6 +55,9 @@ export interface FormState {
   parts: PartState[];
 
   lines: LineEntry[];
+
+  /** Typed grams that no line has any more. */
+  leftOver: readonly LeftOut[];
 
   shown: ShownFields;
 }
@@ -81,7 +103,9 @@ export function defaultResult(context: FormContext): Choice | null {
   }
 }
 
-export function formState(context: FormContext, answers: Answers): FormState {
+export function formState(context: FormContext, given: Answers): FormState {
+  // Before anything is saved: the lines can have changed since the owner filled them in.
+  const answers = carriedOver(given, context.facts.lines);
   const result = answers.result !== undefined ? answers.result : defaultResult(context);
   const parts = partStates(context, answers, result);
 
@@ -89,6 +113,7 @@ export function formState(context: FormContext, answers: Answers): FormState {
     result,
     parts,
     lines: lineEntries(context, answers, result),
+    leftOver: answers.leftOver ?? [],
     shown: shownFields({
       use: context.input.use,
       result,
@@ -134,9 +159,7 @@ function lineSources(context: FormContext): LineSource[] {
   const saved = result?.lines ?? [];
   const suggested = context.attempt?.suggested_lines ?? [];
   const savedKeys = lineKeys(saved.map((line) => ({ ...line, spoolId: line.spool_id })));
-  const keys = lineKeys(
-    context.facts.lines.map((line) => ({ ...line, spoolId: line.spool?.spool_id ?? null })),
-  );
+  const keys = formLineKeys(context.facts.lines);
 
   return context.facts.lines.map((server, index) => {
     const spoolId = server.spool?.spool_id ?? null;
@@ -152,11 +175,16 @@ function lineSources(context: FormContext): LineSource[] {
 }
 
 function lineEntries(context: FormContext, answers: Answers, result: Choice | null): LineEntry[] {
-  const fromServer = lineSources(context).map((source) => ({
-    source,
-    state: lineState(source, answers.lines[source.key] ?? {}, result),
+  const fromServer = lineSources(context).map((source) => {
+    const answer = answers.lines[source.key] ?? {};
+    const question = questionAbout(context, answers, source.server, answer);
+
+    return { source, state: lineState(source, answer, result, question) };
+  });
+  const added = answers.added.map((line) => ({
+    source: null,
+    state: addedLineState(line, questionAbout(context, answers, null, line)),
   }));
-  const added = answers.added.map((line) => ({ source: null, state: addedLineState(line) }));
 
   return [...fromServer, ...added];
 }

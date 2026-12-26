@@ -2,6 +2,7 @@
 import { formatTime } from '../../../core/format/instant';
 import { toThousandths } from '../../../core/format/decimal';
 import { formatGramsAmount } from '../../ui/numbers/amounts';
+import type { LeftOut } from './answers';
 import type { AttemptView, ResultEffect, ResultFormFacts, SpoolEffect } from './api-types';
 import type { LineEntry } from './form-state';
 import type { ResultFormInput } from './result-form-types';
@@ -271,8 +272,15 @@ export function usedAfterLabel(weighedAt: string): string {
 }
 
 /** Typed grams that aren't in the field any more, because a weighing changed what it asks. */
-export function leftOutSentence({ grams: typed, after }: { grams: string; after: string | null }) {
+export function leftOutSentence({ grams: typed, after, spool }: LeftOut): string {
   const amount = `You entered ${typed.trim()} g`;
+
+  // ASSUMPTION(typed-for-other-spool): the sentence with a spool is ours, D6 only has the others.
+  if (spool !== undefined) {
+    const since = after === null ? '' : ` after ${formatTime(after)}`;
+
+    return `${amount} for ${spool}${since}.`;
+  }
 
   if (after === null) {
     return `${amount} for the whole print.`;

@@ -3,7 +3,7 @@ import { parseInstant } from '../../../core/format/instant';
 import { localMoment, resolveLocalTime } from '../../ui/forms';
 import { missingTimeProblem } from '../../ui/forms/values/local-time';
 import type { Answers, MomentAnswer } from './answers';
-import { FormContext, isRunning } from './form-state';
+import type { FormContext } from './form-state';
 
 export type WhichMoment = 'started' | 'ended';
 
@@ -26,7 +26,7 @@ function savedInstant(context: FormContext, which: WhichMoment): string | null {
     return attempt.started_at;
   }
 
-  return isRunning(context) ? null : facts.end.ended_by;
+  return attempt.state === 'running' ? null : facts.end.ended_by;
 }
 
 function asMoment(instant: string | null): MomentAnswer {
@@ -65,6 +65,13 @@ export function instantOf(
   const shown = shownMoment(context, answers, which);
 
   return isSameMoment(shown, asMoment(saved)) ? saved : momentInstant(shown);
+}
+
+/** Whether the owner gave the print another start or end than the server knows. */
+export function hasOtherTimes(context: FormContext, answers: Answers): boolean {
+  return (['started', 'ended'] as const).some(
+    (which) => instantOf(context, answers, which) !== savedInstant(context, which),
+  );
 }
 
 export function isSameMoment(first: MomentAnswer, second: MomentAnswer): boolean {

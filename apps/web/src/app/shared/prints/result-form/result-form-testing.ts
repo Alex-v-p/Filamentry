@@ -1,6 +1,10 @@
 /** Set-up for the specs of the form: synthetic facts, and the form with a server that a test plays. */
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import {
+  HttpTestingController,
+  TestRequest,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
@@ -9,7 +13,7 @@ import { fakeSaving, forgetKeptSaves } from '../../../core/saves/save-testing';
 import { FORM_SURFACES } from '../../ui/forms';
 import { FakeSurfaces } from '../../ui/forms/fake-surfaces';
 import { Surfaces } from '../../ui/surface';
-import type { AttemptView, ResultEffect, ResultFormFacts } from './api-types';
+import type { AttemptView, ResultEffect, ResultFormFacts, SpoolRef } from './api-types';
 import { PrintResultForms } from './print-result-forms';
 import { PrintResultForm } from './result-form';
 import type { ResultFormInput, ResultFormOutcome } from './result-form-types';
@@ -29,6 +33,10 @@ export const spool = {
   colour_name: 'black',
   colour_hex: '#111111',
 };
+
+export const blackC: SpoolRef = { ...spool, spool_id: 'black-c', label: 'Black C', code: 'B-02' };
+
+export const white: SpoolRef = { ...spool, spool_id: 'white', label: 'White', code: 'W-01' };
 
 export function facts(changes: Partial<ResultFormFacts> = {}): ResultFormFacts {
   return {
@@ -101,6 +109,8 @@ export let element: HTMLElement;
 export let http: HttpTestingController;
 export let outcomes: ResultFormOutcome[];
 
+export let lookUps: ReturnType<typeof fakeSaving>['lookUps'];
+
 export let session: ReturnType<typeof fakeSaving>['session'];
 
 /** Call once in every spec file. */
@@ -113,6 +123,7 @@ function prepare(): void {
   const saving = fakeSaving();
 
   session = saving.session;
+  lookUps = saving.lookUps;
   vi.useFakeTimers();
 
   TestBed.configureTestingModule({
@@ -152,7 +163,29 @@ export async function open(
   fixture.componentRef.setInput('host', 'page');
   await settle();
   await answerFacts(shown, print);
-  http.match('/api/v1/filament');
+  spoolRequests = http.match('/api/v1/filament');
+}
+
+let spoolRequests: TestRequest[] = [];
+
+/** Chooses a spool in the list that the button opens. */
+export async function chooseSpool(opener: HTMLElement, chosen: SpoolRef): Promise<void> {
+  const { spool_id: id, ...named } = chosen;
+  const row = { spool: { id, ...named, is_demo: true }, amount: { net_g: null } };
+
+  spoolRequests.forEach((request) => request.flush({ items: [row] }));
+  spoolRequests = [];
+  await settle();
+  opener.click();
+  await settle();
+
+  const list = TestBed.inject(FakeSurfaces).current!.element;
+  const option = [...list.querySelectorAll<HTMLElement>('[role=option]')].find((one) =>
+    one.textContent?.includes(chosen.label),
+  );
+
+  option!.click();
+  await settle();
 }
 
 /** The same form in a drawer, or on a phone in a page. Its outcome goes to `outcomes` too. */
