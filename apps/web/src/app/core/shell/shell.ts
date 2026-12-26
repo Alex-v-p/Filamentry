@@ -6,6 +6,7 @@ import type { SurfaceRef } from '../../shared/ui/surface';
 import { SessionStore } from '../auth/session-store';
 import { Clock } from '../format/clock';
 import { PendingSaves } from '../saves/pending-saves';
+import { StorageStatus } from '../status/storage-status';
 import { BackTrail } from './back-trail';
 import { BottomTabs } from './bottom-tabs';
 import { Connection } from './connection';
@@ -41,6 +42,8 @@ export class Shell {
 
   private readonly surfaces = inject(SURFACE_OPENER);
 
+  private readonly storage = inject(StorageStatus);
+
   private readonly menu = signal<SurfaceRef<void> | null>(null);
 
   protected readonly viewport = inject(Viewport);
@@ -65,6 +68,8 @@ export class Shell {
 
   protected readonly status = currentPrinterStatus();
 
+  protected readonly disk = this.storage.disk;
+
   private readonly typing = signal(false);
 
   /** The tabs make room for the on-screen keyboard. */
@@ -79,6 +84,7 @@ export class Shell {
     const stopListening = inject(KeyboardShortcuts).listen();
 
     this.alertSummary.watch();
+    this.storage.watch();
     inject(NavigationMemory).start();
     // Before the first page is left, so that its back arrow knows where it came from.
     inject(BackTrail);
