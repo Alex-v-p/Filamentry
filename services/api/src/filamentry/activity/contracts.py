@@ -208,6 +208,10 @@ class UndoRule:
 
 NOT_OFFERED = "not_offered"
 CHANGED_SINCE = "changed_since"
+# It came with the demo data, and what it is about is the owner's own: a setting.
+SAMPLE_ENTRY = "sample_entry"
+# What it is about went away with the demo data.
+DEMO_REMOVED = "demo_removed"
 
 # The default: the entry has no undo at all, so nothing about undo is shown.
 NO_UNDO = UndoRule(possible=False, reason=NOT_OFFERED)
@@ -276,17 +280,24 @@ class UndoState:
     ``by_event_id`` is the entry that undid this one, or the one that stands in the way: a newer
     value, or the undo that took away the value this entry left.
     ``reason`` is a code and only set when undoing is impossible.
+    ``newer_changes`` are the changes of the entry in the way to the same fields, in the form of
+    ``ActivityEvent.changes``: what "to" says is the present value.
     """
 
     availability: UndoAvailability
     reason: str | None = None
     by_event_id: UUID | None = None
     by_occurred_at: datetime | None = None
+    newer_changes: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class EntryItem:
-    """A linked item as it was stored. No sentence of its own: the entry's sentence counts."""
+    """A linked item as it was stored. No sentence of its own: the entry's sentence counts.
+
+    Worked out on reading: ``is_gone``, when it doesn't exist any more, and
+    ``corrected_by_event_id``, in an entry about several things that were each corrected later.
+    """
 
     kind: str
     id: UUID
@@ -295,13 +306,26 @@ class EntryItem:
     facts: dict[str, Any]
     sentence: tuple[SentencePart, ...]
     detail: tuple[SentencePart, ...]
+    is_gone: bool = False
+    corrected_by_event_id: UUID | None = None
+
+
+@dataclass(frozen=True)
+class CorrectedCount:
+    """Of an entry about several prints: "1 of 2 corrected later"."""
+
+    corrected: int
+    total: int
 
 
 @dataclass(frozen=True)
 class ActivityEntry:
     """A stored event, as it is read back.
 
-    ``summary`` is the sentence and the line under it as plain text, for search.
+    ``summary`` is the sentence and the line under it as plain text, for search. ``result`` is
+    also ``corrected`` when only some of several things were; ``corrected_count`` tells.
+    ``is_waiting``: the owner can still answer it, also when the result says something else, such
+    as a failed print that isn't confirmed yet.
     """
 
     id: UUID
@@ -330,6 +354,8 @@ class ActivityEntry:
     result: ActivityResult
     corrected_by_event_id: UUID | None
     undo: UndoState
+    corrected_count: CorrectedCount | None = None
+    is_waiting: bool = False
 
 
 @dataclass(frozen=True)
@@ -345,13 +371,14 @@ class ActivityGroup:
     """Everything that followed from one request, oldest step first.
 
     ``occurred_at`` is the time of its last step. ``step_count`` is larger than the number of
-    ``steps`` when the list was cut off.
+    ``steps`` when the list was cut off. ``sample`` when one step is, shown or not.
     """
 
     correlation_id: str | None
     occurred_at: datetime
     steps: tuple[ActivityEntry, ...]
     step_count: int
+    sample: bool
 
 
 @dataclass(frozen=True)

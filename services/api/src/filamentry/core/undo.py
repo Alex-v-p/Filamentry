@@ -12,10 +12,15 @@ the whole undo, the one that joins them registers it: ``catalogue`` for the libr
 can archive a model that is printing, and ``filament`` for the spools, because a weighing can be
 saved together with a print.
 
-**Finding the handler.** Look up the action of the entry that a chain of undos started with, and
-give the handler the ID of the entry that has to be undone, which can be an undo itself. The actions
-of undos (``spool.undone``) are never registered. No handler means that the history offers no undo
-for this kind, whatever the entry's own ``UndoRule`` says: read it as ``not_offered``.
+**Finding the handler.** ``activity`` looks up the action of the entry that a chain of undos started
+with, and gives the handler the ID of the entry that has to be undone, which can be an undo itself.
+The actions of undos (``spool.undone``) are never registered. Without a handler the history offers
+no undo for this kind, also when the entry's own ``UndoRule`` allows one: it reads ``not_offered``.
+A reason that was stored when it happened (``pictures_deleted``) stays, handler or not.
+
+**What else is registered here**, because only the owner of a thing knows it now: whether an entry
+still waits for an answer (``add_still_waiting``) and which things still exist (``add_items``).
+Whoever builds these for a module adds them in the same ``register``.
 
 **What a handler promises.**
 
@@ -29,8 +34,9 @@ for this kind, whatever the entry's own ``UndoRule`` says: read it as ``not_offe
 - Neither commits, and neither knows about ``Idempotency-Key``: the route calls ``run_once``.
 """
 
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated, Any
 from uuid import UUID
 
@@ -62,16 +68,42 @@ class UndoHandler:
     undo: Callable[[Session, Actor, UUID], UndoEffect]
 
 
-# Of these entries, which were recorded as "waiting for you", the IDs of those that still are. An
-# entry about something that is gone doesn't wait any more. For many at once, because it is asked
-# for every page of the history.
-type StillWaiting = Callable[[Session, Sequence[ActivityEntry]], Collection[UUID]]
+class Waiting(StrEnum):
+    """What became of the question of an entry, such as "How did this print go?"."""
+
+    OPEN = "open"  # it still waits for the owner
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+    # Nothing left to answer, for example because the thing is gone.
+    OVER = "over"
+
+
+# Of these entries, the ones that ask the owner something. An entry that is left out asks nothing,
+# and reads as it was stored. For many at once, because it is asked for every page of the history.
+type StillWaiting = Callable[[Session, Sequence[ActivityEntry]], Mapping[UUID, Waiting]]
+
+# Of these IDs, the things that still exist, each with whether it came with the demo data. None:
+# the module doesn't keep that.
+type FindItems = Callable[[Session, Collection[UUID]], Mapping[UUID, bool | None]]
+
+
+@dataclass(frozen=True)
+class ItemKind:
+    """One kind of ``LinkedItem``.
+
+    ``can_come_back``: deleting it has an undo itself, as for a collection. Entries about a thing
+    that is gone for good have no undo.
+    """
+
+    find: FindItems
+    can_come_back: bool
 
 
 class UndoRegistry:
     def __init__(self) -> None:
         self._handlers: dict[str, UndoHandler] = {}
         self._still_waiting: dict[str, StillWaiting] = {}
+        self._items: dict[str, ItemKind] = {}
 
     def add(self, actions: Iterable[str], handler: UndoHandler) -> None:
         for action in actions:
@@ -81,6 +113,9 @@ class UndoRegistry:
         for action in actions:
             _add_once(self._still_waiting, action, still_waiting)
 
+    def add_items(self, kind: str, find: FindItems, *, can_come_back: bool = False) -> None:
+        _add_once(self._items, kind, ItemKind(find, can_come_back))
+
     def handler_for(self, action: str) -> UndoHandler | None:
         """None: the history offers no undo for this kind."""
         return self._handlers.get(action)
@@ -88,6 +123,14 @@ class UndoRegistry:
     def still_waiting_for(self, action: str) -> StillWaiting | None:
         """None: nobody can tell, so the stored outcome counts."""
         return self._still_waiting.get(action)
+
+    @property
+    def actions_that_wait(self) -> Collection[str]:
+        return self._still_waiting.keys()
+
+    def items_of(self, kind: str) -> ItemKind | None:
+        """None: nobody can tell, so these count as still there."""
+        return self._items.get(kind)
 
 
 def _add_once[T](known: dict[str, T], action: str, value: T) -> None:

@@ -82,6 +82,9 @@ def upgrade() -> None:
         "ix_activity_events_occurred_at", "activity_events", ["occurred_at", "id"], unique=False
     )
     op.create_index(
+        "ix_activity_events_recorded_at", "activity_events", ["recorded_at"], unique=False
+    )
+    op.create_index(
         "ix_activity_events_target",
         "activity_events",
         ["target_type", "target_id", "occurred_at"],
