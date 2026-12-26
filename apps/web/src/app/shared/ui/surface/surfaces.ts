@@ -14,6 +14,7 @@ import {
 } from '@angular/core';
 import { NavigationEnd, Router } from '@angular/router';
 
+import { SessionCache } from '../../../core/data/session-cache';
 import { firstFocus } from './first-focus';
 import { rememberPlace } from './focus-return';
 import { OpenSurface } from './open-surface';
@@ -30,7 +31,7 @@ import { Tooltips } from './tooltips';
 /**
  * Opens menus, popovers, pick lists, drawers and dialogs (docs/design/flows/D0.md): one at a time,
  * except a pick list that belongs to a field inside another surface. One that is saving or has
- * unsaved changes doesn't make room: then the new one doesn't open.
+ * unsaved changes doesn't make room: then the new one doesn't open, or waits (`waitsForRoom`).
  */
 @Injectable({ providedIn: 'root' })
 export class Surfaces implements SurfaceOpener {
@@ -55,6 +56,9 @@ export class Surfaces implements SurfaceOpener {
   /** From back to front. */
   private entries: SurfaceEntry[] = [];
 
+  /** Questions that open once the surface in their way has closed, see `waitsForRoom`. */
+  private readonly waiting = new Set<SurfaceRef<unknown>>();
+
   /** Closed surfaces that still take their last steps, see `beforeClosed`. */
   private readonly leaving = new Set<OpenSurface>();
 
@@ -68,6 +72,9 @@ export class Surfaces implements SurfaceOpener {
         this.closeOnOtherPages(pathOf(event.urlAfterRedirects));
       }
     });
+
+    // They are about the owner's data, and what was in their way closes with the sign-out.
+    inject(SessionCache).register(() => this.waiting.forEach((surface) => surface.close()));
 
     inject(ViewportRuler)
       .change()
@@ -115,6 +122,8 @@ export class Surfaces implements SurfaceOpener {
     options: SurfaceOptions<Data>,
     openedFrom: HTMLElement | null,
   ): void {
+    this.waiting.delete(surface);
+
     // Closed by its caller while it waited.
     if (!surface.isOpen()) {
       return;
@@ -124,10 +133,20 @@ export class Surfaces implements SurfaceOpener {
     const { origin, blocker } = room;
 
     if (blocker) {
+      const showOnceClosed = () =>
+        void blocker.closed.then(() => this.show(surface, component, options, origin));
+
+      if (options.waitsForRoom) {
+        this.waiting.add(surface);
+        showOnceClosed();
+
+        return;
+      }
+
       // "Discard changes" goes on to what was asked for, "Keep editing" drops it.
       const isWaiting = blocker.whenAnswered((discarded) => {
         if (discarded) {
-          void blocker.closed.then(() => this.show(surface, component, options, origin));
+          showOnceClosed();
         } else {
           surface.close();
         }
@@ -246,8 +265,9 @@ export class Surfaces implements SurfaceOpener {
     while (this.top && !canLieOn(this.top, options, origin)) {
       const below = this.top;
       const isInside = !!origin && below.overlayRef.overlayElement.contains(origin);
+      const isNextQuestion = !!options.waitsForRoom && !!below.options.waitsForRoom;
 
-      if (!below.surface.mayClose('replaced')) {
+      if (isNextQuestion || !below.surface.mayClose('replaced')) {
         this.pageLock.update(this.entries);
 
         if (!this.focusedElement()) {
