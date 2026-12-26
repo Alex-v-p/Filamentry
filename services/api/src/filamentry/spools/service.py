@@ -1,0 +1,120 @@
+"""Public functions of the spools module. Other modules call these, never the tables.
+
+The functions live in one file per subject; this is the only place other modules import from.
+"""
+
+from filamentry.spools.catalogue import (
+    add_spool,
+    find_spools,
+    get_spool,
+    list_stock,
+    low_stock,
+    update_spool,
+)
+from filamentry.spools.codes import find_by_code
+from filamentry.spools.free_filament import what_is_free
+from filamentry.spools.free_filament_types import (
+    Anchor,
+    AnchorKind,
+    FreeFilament,
+    LinkedEstimate,
+    PrintOnSpool,
+    SpoolFacts,
+    UsedStretch,
+)
+from filamentry.spools.history import usage as usage_value
+from filamentry.spools.inputs import less_empty_spool
+from filamentry.spools.ledger import adjust_spool, explain_balance, spool_ledger
+from filamentry.spools.preferences import get_preferences, update_preferences
+from filamentry.spools.previews import free_filament
+from filamentry.spools.print_answers import (
+    measured_by_weighing,
+    spools_of_print,
+    used_before_weighing,
+)
+from filamentry.spools.reports import report_print
+from filamentry.spools.reservations import replace_reservations, reservations_for_runs
+from filamentry.spools.run_links import link_run, lock_for_settlements, unlink_run
+from filamentry.spools.run_outcomes import await_settlement
+from filamentry.spools.settlements import settle_attempt
+from filamentry.spools.slot_answers import end_slots, keep_slot_spool, slot_colour_answers
+from filamentry.spools.slot_reading import slot_states, slots_at, slots_during
+from filamentry.spools.slots import assign_slot, clear_slot
+from filamentry.spools.spool_history import spool_history
+from filamentry.spools.tares import correct_tare, preview_tare_correction
+from filamentry.spools.undoing import preview_undo, undo
+from filamentry.spools.usage_report import attempt_costs, attempt_usage, last_print_cost
+from filamentry.spools.used_up import (
+    can_be_deleted,
+    delete_spool,
+    mark_labels_printed,
+    restore_spool,
+    retire_spool,
+    retire_spools,
+    used_up_obstacles,
+)
+from filamentry.spools.voiding import move_usage, void_usage
+from filamentry.spools.weighing import record_reading
+
+__all__ = [
+    "Anchor",
+    "AnchorKind",
+    "FreeFilament",
+    "LinkedEstimate",
+    "PrintOnSpool",
+    "SpoolFacts",
+    "UsedStretch",
+    "add_spool",
+    "adjust_spool",
+    "assign_slot",
+    "attempt_costs",
+    "attempt_usage",
+    "await_settlement",
+    "can_be_deleted",
+    "clear_slot",
+    "correct_tare",
+    "delete_spool",
+    "end_slots",
+    "explain_balance",
+    "find_by_code",
+    "find_spools",
+    "free_filament",
+    "get_preferences",
+    "get_spool",
+    "keep_slot_spool",
+    "last_print_cost",
+    "less_empty_spool",
+    "link_run",
+    "list_stock",
+    "lock_for_settlements",
+    "low_stock",
+    "mark_labels_printed",
+    "measured_by_weighing",
+    "move_usage",
+    "preview_tare_correction",
+    "preview_undo",
+    "record_reading",
+    "replace_reservations",
+    "report_print",
+    "reservations_for_runs",
+    "restore_spool",
+    "retire_spool",
+    "retire_spools",
+    "settle_attempt",
+    "slot_colour_answers",
+    "slot_states",
+    "slots_at",
+    "slots_during",
+    "spool_history",
+    "spool_ledger",
+    "spools_of_print",
+    "undo",
+    "unlink_run",
+    "update_preferences",
+    "update_spool",
+    "usage_value",
+    "used_before_weighing",
+    "used_up_obstacles",
+    "void_usage",
+    "what_is_free",
+]

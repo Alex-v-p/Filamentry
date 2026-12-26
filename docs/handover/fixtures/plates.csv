@@ -1,0 +1,13 @@
+plate,name,material,colour,estimate_g,reserve_g,duration_s,optional
+01,Clip and sleeve tests,PETG,Black,21.54,27,7791,false
+02,Short four-bay gauge,PETG,White,47.68,55,10344,false
+03,First rail pair,PETG,White,41.71,49,9253,false
+04,Frame,PETG,White,287.40,314,74409,false
+05,Rear sleeve,PETG,Black,133.14,147,26215,false
+06,Front hood and grille,PETG,Black,135.23,150,25644,false
+07,Second rail pair,PETG,White,41.71,49,9250,false
+08,Third rail pair,PETG,White,41.71,49,9250,false
+09,Fourth rail pair,PETG,White,41.71,49,9250,false
+10,Lower panel,PETG,Black,146.48,162,50306,false
+11,Upper panel,PETG,Black,143.16,158,44165,false
+12,Optional nut holder,PETG,White,29.10,35,14527,true

@@ -1,0 +1,96 @@
+"""What the form of a print asks about its spools, and which of that a save leaves open.
+
+The one rule about "Unknown spool": every save that books or keeps a result adds an open line for
+each unknown spool that the form asks about and that the lines say nothing about. Leaving it out
+isn't the same as 0 g, so the other spools stay held (D4, "Unknown spool" and "Spool changed in the
+middle of a print"). The ledger and the kept forms only ever get the whole answer.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from filamentry.core.signals import Provenance
+from filamentry.spools.contracts import UsageLine
+from filamentry.spools.print_contracts import PrintSpool
+
+
+@dataclass(frozen=True)
+class FormPlaces:
+    """``in_print``: the spools of the print, with an unknown one for every slot, or filament, of
+    which nobody knows the spool. ``saved``: what the form opens with."""
+
+    in_print: tuple[PrintSpool, ...] = ()
+    saved: tuple[UsageLine, ...] = ()
+
+    def unanswered(self, lines: Sequence[UsageLine]) -> list[PrintSpool]:
+        """The unknown spools of the print that none of these lines is about."""
+        return _unanswered(self.in_print, lines)
+
+    def with_open_lines(self, lines: Sequence[UsageLine]) -> tuple[UsageLine, ...]:
+        """These lines, and an open one for every unknown spool of the form that they leave out."""
+        left_out = [*self.unanswered(lines), *_unanswered(self._only_saved(), lines)]
+        channels = dict.fromkeys(place.channel for place in left_out)
+
+        return (
+            *lines,
+            *(UsageLine(None, channel, None, Provenance.MANUAL) for channel in channels),
+        )
+
+    def _only_saved(self) -> list[PrintSpool]:
+        """The saved lines, with those for an unknown spool that the print itself doesn't have any
+        more: its slot can be known by now, but the form still shows the line."""
+        in_print = [place for place in self.in_print if place.spool_id is None]
+
+        return [
+            PrintSpool(line.spool_id, None, line.channel, None, None)
+            for line in self.saved
+            if line.spool_id is not None or _unanswered(in_print, [line]) == in_print
+        ]
+
+
+# A form that asks nothing: the lines are those of an earlier save, exactly as they were.
+NOTHING_ASKED = FormPlaces()
+
+
+def _unanswered(places: Sequence[PrintSpool], lines: Sequence[UsageLine]) -> list[PrintSpool]:
+    """The unknown spools among ``places`` that no line is about.
+
+    A line answers with "Unknown spool", or with the spool that the owner chose. One that names a
+    slot is about that slot. The spool holder has no number, so a line with another number can be
+    about it. A spool without a slot answers for one filament, never for all of them.
+    """
+    # "Unknown spool" without a slot can be any of them, and 0 g says that there was no other spool.
+    if any(line.spool_id is None and line.channel is None for line in lines):
+        return []
+
+    known = {place.spool_id for place in places if place.spool_id is not None}
+    gaps = [place for place in places if place.spool_id is None]
+    numbers = {place.channel for place in gaps} - {None}
+    left = [gap for gap in gaps if gap.channel is None or not _names_its_spool(gap, places, lines)]
+    spare = [line for line in lines if line.channel not in numbers and line.spool_id not in known]
+
+    # Those with a number first: they can only be about a filament without one.
+    for line in sorted(spare, key=lambda one: one.channel is None):
+        answered = next(
+            (gap for gap in left if line.channel is None or gap.channel is None),
+            None,
+        )
+
+        if answered is not None:
+            left.remove(answered)
+
+    return left
+
+
+def _names_its_spool(
+    gap: PrintSpool, places: Sequence[PrintSpool], lines: Sequence[UsageLine]
+) -> bool:
+    """The spool of another slot can be the unknown one too, when its line names this slot."""
+    in_this_slot = {
+        place.spool_id
+        for place in places
+        if place.spool_id is not None
+        and (place.slot_kind, place.channel) == (gap.slot_kind, gap.channel)
+    }
+
+    return any(line.channel == gap.channel and line.spool_id not in in_this_slot for line in lines)

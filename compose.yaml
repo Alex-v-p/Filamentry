@@ -1,0 +1,180 @@
+# The portable topology. Nothing is published here; see compose.dev.yaml and compose.lan.yaml.
+name: filamentry
+
+x-api-environment: &api-environment
+  FILAMENTRY_ENVIRONMENT: production
+  FILAMENTRY_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:?}
+  FILAMENTRY_DEMO: ${FILAMENTRY_DEMO:-false}
+  FILAMENTRY_LOG_LEVEL: ${FILAMENTRY_LOG_LEVEL:-INFO}
+  FILAMENTRY_TIMEZONE: ${FILAMENTRY_TIMEZONE:-Europe/Brussels}
+  FILAMENTRY_MAX_UPLOAD_BYTES: ${FILAMENTRY_MAX_UPLOAD_BYTES:-1073741824}
+  FILAMENTRY_AUTH_ENABLED: ${FILAMENTRY_AUTH_ENABLED:-true}
+  FILAMENTRY_AUTH_SETUP_TOKEN: ${FILAMENTRY_AUTH_SETUP_TOKEN:-}
+  FILAMENTRY_HTTPS_ADDRESS: ${FILAMENTRY_HTTPS_ADDRESS:-}
+  FILAMENTRY_SESSION_COOKIE_SECURE: ${FILAMENTRY_SESSION_COOKIE_SECURE:-true}
+  FILAMENTRY_SESSION_LIFETIME_S: ${FILAMENTRY_SESSION_LIFETIME_S:-2592000}
+  FILAMENTRY_REPLAY_URL: ${FILAMENTRY_REPLAY_URL:-}
+  # The defaults are those of filamentry/printer/config.py.
+  FILAMENTRY_PRINTER_POLL_S: ${FILAMENTRY_PRINTER_POLL_S:-2}
+  FILAMENTRY_PRINTER_REPLAY_STEP_S: ${FILAMENTRY_PRINTER_REPLAY_STEP_S:-15}
+  FILAMENTRY_PRINTER_TELEMETRY_STALE_S: ${FILAMENTRY_PRINTER_TELEMETRY_STALE_S:-30}
+  FILAMENTRY_PRINTER_TELEMETRY_UNAVAILABLE_S: ${FILAMENTRY_PRINTER_TELEMETRY_UNAVAILABLE_S:-120}
+  FILAMENTRY_PRINTER_CAMERA_STALE_S: ${FILAMENTRY_PRINTER_CAMERA_STALE_S:-10}
+  FILAMENTRY_PRINTER_CAMERA_UNAVAILABLE_S: ${FILAMENTRY_PRINTER_CAMERA_UNAVAILABLE_S:-60}
+  FILAMENTRY_PRINTER_FROZEN_AFTER_S: ${FILAMENTRY_PRINTER_FROZEN_AFTER_S:-30}
+  FILAMENTRY_PRINTER_RECOVERY_S: ${FILAMENTRY_PRINTER_RECOVERY_S:-60}
+  FILAMENTRY_PRINTER_TEMPERATURE_DROP_C: ${FILAMENTRY_PRINTER_TEMPERATURE_DROP_C:-25}
+  FILAMENTRY_PRINTER_FINISH_SHIFT_S: ${FILAMENTRY_PRINTER_FINISH_SHIFT_S:-600}
+  FILAMENTRY_ALERTS_REOPEN_S: ${FILAMENTRY_ALERTS_REOPEN_S:-600}
+  FILAMENTRY_CC2_ENABLED: ${FILAMENTRY_CC2_ENABLED:-false}
+  FILAMENTRY_AI_PROVIDER: ${FILAMENTRY_AI_PROVIDER:-off}
+  FILAMENTRY_AI_DISPLAY_NAME: ${FILAMENTRY_AI_DISPLAY_NAME:-Local AI}
+  FILAMENTRY_AI_BASE_URL: ${FILAMENTRY_AI_BASE_URL:-}
+  FILAMENTRY_AI_API_KEY: ${FILAMENTRY_AI_API_KEY:-}
+  FILAMENTRY_AI_TEXT_MODEL: ${FILAMENTRY_AI_TEXT_MODEL:-}
+  FILAMENTRY_AI_VISION_MODEL: ${FILAMENTRY_AI_VISION_MODEL:-}
+
+x-api: &api
+  build:
+    context: .
+    dockerfile: services/api/Dockerfile
+    target: production
+  environment: *api-environment
+  # Each kind of data has its own volume, so it can be backed up or cleared on its own.
+  volumes:
+    - ${FILAMENTRY_ORIGINALS_PATH:-originals}:/data/originals
+    - ${FILAMENTRY_DERIVED_PATH:-derived}:/data/derived
+    - ${FILAMENTRY_CACHE_PATH:-cache}:/data/cache
+    - ${FILAMENTRY_WATCHED_PATH:-watched}:/data/watched:ro
+  security_opt: ['no-new-privileges:true']
+  cap_drop: [ALL]
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      target: production
+    environment:
+      FILAMENTRY_PROXY_MAX_BODY: ${FILAMENTRY_PROXY_MAX_BODY:-1200MB}
+      FILAMENTRY_TRUSTED_PROXY: ${FILAMENTRY_TRUSTED_PROXY:-127.0.0.1/32}
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+      start_interval: 1s
+    restart: unless-stopped
+
+  api:
+    <<: *api
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/health/ready', timeout=4)"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+      start_interval: 1s
+    restart: unless-stopped
+
+  worker:
+    <<: *api
+    command: ['python', '-m', 'filamentry.worker']
+    # Only the worker talks to the printer, so only it gets the address, the code and the serial.
+    environment:
+      <<: *api-environment
+      FILAMENTRY_CC2_HOST: ${FILAMENTRY_CC2_HOST:-}
+      FILAMENTRY_CC2_ACCESS_CODE: ${FILAMENTRY_CC2_ACCESS_CODE:-}
+      FILAMENTRY_PRINTER_CC2_SERIAL: ${FILAMENTRY_PRINTER_CC2_SERIAL:-}
+      FILAMENTRY_PRINTER_CC2_MQTT_PORT: ${FILAMENTRY_PRINTER_CC2_MQTT_PORT:-1883}
+      FILAMENTRY_PRINTER_CC2_CAMERA_PORT: ${FILAMENTRY_PRINTER_CC2_CAMERA_PORT:-8080}
+    # Reads untrusted files; its parser process has tighter limits of its own.
+    mem_limit: 4g
+    pids_limit: 256
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -m
+        - filamentry.heartbeat
+      # Unhealthy about a minute after the database is gone.
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  # One-shot: upgrades the database before the API and worker start.
+  migrate:
+    <<: *api
+    command: ['alembic', 'upgrade', 'head']
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  postgres:
+    image: postgres:18.7-trixie
+    security_opt: ['no-new-privileges:true']
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: ${POSTGRES_DB:?}
+    volumes:
+      # PostgreSQL 18 images keep the data in a versioned folder under this path.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      # -h: during first-run setup the server only listens on its socket, so this waits for the real one.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+      start_interval: 1s
+    restart: unless-stopped
+
+  # The synthetic, read-only replay from the handover. Demo and development only.
+  mock-printer:
+    profiles: [demo]
+    build:
+      context: .
+      dockerfile: tools/mock-printer/Dockerfile
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request as r; r.urlopen('http://127.0.0.1:8793/health', timeout=4)"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+      start_interval: 1s
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  originals:
+  derived:
+  cache:
+  watched:

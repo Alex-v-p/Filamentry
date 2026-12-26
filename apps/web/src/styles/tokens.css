@@ -1,0 +1,121 @@
+/* Theme tokens (docs/design/D0.md, "Tokens"). The only place with colour values. */
+
+:root,
+[data-theme='light'] {
+  --ground: #f3f4f2;
+  --surface: #ffffff;
+  --sunken: #e8eae7;
+  --away: #d5dad5;
+  --home: #ffffff;
+  --hover: #eceeeb;
+  --selected: #dfe3df;
+  --line: #d8dcd7;
+  --line-strong: #767d78;
+  --ink: #1b1e1c;
+  --ink-2: #555c57;
+  --primary: #1b1e1c;
+  --on-primary: #ffffff;
+  --link: #1d5c94;
+  --focus: #2a72b5;
+  --ok: #1d6843;
+  --ok-bg: #e0eee5;
+  --warn: #805000;
+  --warn-bg: #f7ead0;
+  --bad: #a3281c;
+  --bad-bg: #f8e3e0;
+  --hatch: repeating-linear-gradient(135deg, #8a918c 0 1.5px, transparent 1.5px 6px);
+  --fil-ring: #767d78;
+  --flange: #ffffff;
+  --pop: 0 1px 2px rgba(20, 24, 21, 0.08), 0 16px 40px rgba(20, 24, 21, 0.16);
+  --r-s: 6px;
+  --r-m: 10px;
+  --r-l: 14px;
+
+  color-scheme: light;
+}
+
+/* Also on a part of a page, to show both themes beside each other. */
+[data-theme='dark'] {
+  --ground: #161917;
+  --surface: #1f2321;
+  --sunken: #7c817e;
+  --away: #0e100f;
+  --home: #39413c;
+  --hover: #292e2b;
+  --selected: #343b37;
+  --line: #343a36;
+  --line-strong: #7f8882;
+  --ink: #ecefec;
+  --ink-2: #a9b1ab;
+  --primary: #ecefec;
+  --on-primary: #161917;
+  --link: #8dbee9;
+  --focus: #8dbee9;
+  --ok: #86cfa5;
+  --ok-bg: #1e3328;
+  --warn: #edbe68;
+  --warn-bg: #392c14;
+  --bad: #f2a097;
+  --bad-bg: #41211d;
+  --hatch: repeating-linear-gradient(135deg, #7b847e 0 1.5px, transparent 1.5px 6px);
+  --fil-ring: #d8deda;
+  --flange: #7c817e;
+  --pop: 0 1px 2px rgba(0, 0, 0, 0.4), 0 16px 40px rgba(0, 0, 0, 0.5);
+
+  color-scheme: dark;
+}
+
+/* The same tokens as Tailwind utilities: bg-surface, text-ink-2, border-line, rounded-m, text-t2. */
+@theme inline {
+  --color-*: initial;
+  --color-ground: var(--ground);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-away: var(--away);
+  --color-home: var(--home);
+  --color-hover: var(--hover);
+  --color-selected: var(--selected);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-link: var(--link);
+  --color-focus: var(--focus);
+  --color-ok: var(--ok);
+  --color-ok-bg: var(--ok-bg);
+  --color-warn: var(--warn);
+  --color-warn-bg: var(--warn-bg);
+  --color-bad: var(--bad);
+  --color-bad-bg: var(--bad-bg);
+  --color-fil-ring: var(--fil-ring);
+  --color-flange: var(--flange);
+
+  --radius-*: initial;
+  --radius-s: var(--r-s);
+  --radius-m: var(--r-m);
+  --radius-l: var(--r-l);
+  --radius-full: 9999px;
+
+  --font-sans: 'Hanken Grotesk Variable', 'Helvetica Neue', Arial, sans-serif;
+
+  --text-*: initial;
+  --text-xs: 13px;
+  --text-sm: 14px;
+  --text-base: 15px;
+  --text-input: 16px;
+  --text-t2: 19px;
+  --text-t1: 28px;
+  --text-weigh: 36px;
+  --text-display: 40px;
+
+  --shadow-*: initial;
+  --shadow-pop: var(--pop);
+
+  /* Desktop form from 900 px, side columns from 1100 px. Below 900 px is the phone form. */
+  --breakpoint-*: initial;
+  --breakpoint-sm: 600px;
+  --breakpoint-md: 900px;
+  --breakpoint-lg: 1100px;
+}

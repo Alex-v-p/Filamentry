@@ -1,0 +1,111 @@
+"""Every action the code records has a finished sentence.
+
+The actions are read from the source, so a new one can't be forgotten: it needs a sentence, with a
+row in docs/design/D9.md, "What is written down".
+"""
+
+import ast
+
+import pytest
+
+from tests.test_activity_sentences_source import (
+    SOURCE,
+    ActionReader,
+    Recorded,
+    SentenceForm,
+    SourceFile,
+    source_files,
+)
+
+# Their row in D9 has nothing to link or mark, so their sentence may be plain text. Keep this short:
+# for every other action plain text means that its links were forgotten.
+PLAIN_TEXT_BY_DESIGN = {
+    "auth.failed",
+    "auth.password_reset",
+    "auth.password_set",
+    "auth.signed_in",
+    "auth.signed_out",
+    "printer.monitoring_paused",
+    "printer.monitoring_resumed",
+}
+
+
+def _is_finished(entry: Recorded) -> bool:
+    if entry.sentence is SentenceForm.PLAIN:
+        return entry.action in PLAIN_TEXT_BY_DESIGN
+
+    return entry.sentence is SentenceForm.TYPED
+
+
+def test_every_recorded_action_has_a_sentence() -> None:
+    recorded = list(ActionReader(source_files()).recorded())
+    # One place without a sentence is enough.
+    unfinished = {entry.action for entry in recorded if not _is_finished(entry)}
+
+    assert recorded
+    assert unfinished == set()
+    assert {entry.action for entry in recorded} >= PLAIN_TEXT_BY_DESIGN
+
+
+# A module of ours, with the call of its helper left open.
+_MODULE = """
+from filamentry.activity.contracts import ActivityEvent
+from filamentry.activity.sentences import counted, old_to_new
+from filamentry.activity.service import undo_text
+
+def note(action, summary=None, *, sentence=None):
+    ActivityEvent(OWNER, action, "spool", None, summary=summary, sentence=sentence)
+
+def moved(spool):
+    return t"Moved {{spool}}"
+
+def renamed(spool):
+    return f"Renamed {{spool}}"
+
+def save(spool, session):
+    text = t"Weighed {{spool}}"
+    undone = undo_text(session, spool)
+    note("spool.other", sentence=t"Added {{spool}}")
+    note("spool.tried", {arguments})
+"""
+
+_TRIED = {"spool.other", "spool.tried"}
+
+
+@pytest.mark.parametrize(
+    ("arguments", "form"),
+    [
+        ('"Weighed it"', SentenceForm.MISSING),
+        ('sentence="Weighed it"', SentenceForm.PLAIN),
+        ('sentence=f"Weighed {spool}"', SentenceForm.PLAIN),
+        ('sentence=t"Weighed it"', SentenceForm.PLAIN),
+        ('sentence="Weighed " + spool', SentenceForm.PLAIN),
+        ('sentence=counted(2, "spool")', SentenceForm.PLAIN),
+        ("sentence=renamed(spool)", SentenceForm.PLAIN),
+        ('sentence=text if spool else "Weighed it"', SentenceForm.PLAIN),
+        ("sentence=text", SentenceForm.TYPED),
+        ("sentence=moved(spool)", SentenceForm.TYPED),
+        ("sentence=old_to_new(None, spool)", SentenceForm.TYPED),
+        ("sentence=undone.sentence", SentenceForm.TYPED),
+    ],
+)
+def test_plain_text_is_told_from_a_typed_sentence(arguments: str, form: SentenceForm) -> None:
+    tried = SourceFile(
+        SOURCE / "spools" / "tried.py", ast.parse(_MODULE.format(arguments=arguments))
+    )
+    recorded = ActionReader([*source_files(), tried]).recorded()
+
+    # Each caller of the helper counts by itself.
+    assert {entry.action: entry.sentence for entry in recorded if entry.action in _TRIED} == {
+        "spool.other": SentenceForm.TYPED,
+        "spool.tried": form,
+    }
+
+
+def test_a_sentence_that_cannot_be_followed_fails() -> None:
+    tried = SourceFile(
+        SOURCE / "spools" / "tried.py", ast.parse(_MODULE.format(arguments="sentence=WORDS[spool]"))
+    )
+
+    with pytest.raises(AssertionError, match="tried"):
+        list(ActionReader([tried]).recorded())

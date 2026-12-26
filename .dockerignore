@@ -1,0 +1,14 @@
+.git
+.claude
+.agents
+.env
+.env.*
+!.env.example
+**/node_modules
+**/.angular
+**/dist
+**/__pycache__
+**/.venv
+**/.mypy_cache
+**/.pytest_cache
+**/.ruff_cache

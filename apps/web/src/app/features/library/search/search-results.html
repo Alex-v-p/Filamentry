@@ -1,0 +1,50 @@
+@if (answer.hasFailed()) {
+  <app-problem-block icon="warn" heading="The search didn’t load" text="It tries again by itself.">
+    <button type="button" class="btn pri" (click)="store.list.reload()">
+      <app-icon name="reset" />
+      Try again
+    </button>
+  </app-problem-block>
+} @else if (answer.isSearching()) {
+  <h2 class="t2 mb-4">Searching for “{{ answer.text() }}”</h2>
+} @else if (answer.total() === 0) {
+  <app-nothing-found [words]="answer.text()" [exact]="answer.exactShown()" />
+} @else {
+  @if (showsList()) {
+    <app-model-table [models]="answer.models()" />
+  } @else {
+    @if (answer.clearMatch(); as model) {
+      <app-large-match class="mb-11" [model]="model" />
+
+      @if (tiles().length > 0) {
+        <h2 class="t2 mb-4">Related</h2>
+      }
+    }
+
+    <div
+      class="mt-4 grid grid-cols-2 gap-x-3.5 gap-y-6 min-[600px]:grid-cols-3 min-[600px]:gap-x-5 min-[600px]:gap-y-8 min-[900px]:grid-cols-2 min-[900px]:gap-x-6 min-[900px]:gap-y-9 min-[1100px]:grid-cols-3"
+    >
+      @for (tile of tiles(); track tile.model.id) {
+        <app-model-tile
+          [model]="tile.model"
+          context="search"
+          [line]="tile.phrase?.text ?? null"
+          [marks]="tile.phrase?.ranges ?? []"
+        />
+      }
+    </div>
+  }
+
+  @if (!answer.clearMatch() && !answer.exactShown() && answer.total(); as count) {
+    <app-show-more
+      class="mt-9"
+      noun="models"
+      endText="That’s everything."
+      [shown]="answer.models().length"
+      [total]="count"
+      [busy]="store.list.busy()"
+      [failed]="store.moreFailed()"
+      (more)="showMore()"
+    />
+  }
+}

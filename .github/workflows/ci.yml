@@ -1,0 +1,133 @@
+name: CI
+on:
+  pull_request:
+    branches: [main, dev]
+  push:
+    branches: [main, dev]
+  workflow_dispatch:
+  merge_group:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  tooling-checks:
+    name: Tooling checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Hook and script tests
+        run: node --test .claude/hooks/guard.test.mjs scripts/check-changed.test.mjs
+      - name: Handover fixtures and replay
+        run: |
+          python3 docs/handover/fixtures/make_samples.py "$RUNNER_TEMP/samples"
+          python3 docs/handover/mock/server.py --check
+
+  api-checks:
+    name: API checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      IMAGE: filamentry-api-check
+      COMPOSE: docker compose -p filamentry-ci-api --env-file .env.example
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the development image
+        run: docker build --target development -t "$IMAGE" -f services/api/Dockerfile .
+      - name: Format and lint
+        run: docker run --rm "$IMAGE" sh -c 'ruff format --check . && ruff check .'
+      - name: Types
+        run: docker run --rm "$IMAGE" mypy src tests
+      - name: One migration head
+        run: test "$(docker run --rm "$IMAGE" alembic heads | grep -c '(head)')" = 1
+      - name: API contract matches the committed file
+        run: |
+          docker run --name openapi "$IMAGE" python scripts/generate_openapi.py
+          docker cp openapi:/app/services/api/openapi/api-v1.json "$RUNNER_TEMP/api-v1.json"
+          diff -u services/api/openapi/api-v1.json "$RUNNER_TEMP/api-v1.json"
+
+  # The suite is too long for one job, so its files are split over four that run side by side.
+  api-tests:
+    name: API tests (part ${{ matrix.part }} of 4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    env:
+      IMAGE: filamentry-api-check
+      COMPOSE: docker compose -p filamentry-ci-api --env-file .env.example
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Build the development image
+        run: docker build --target development -t "$IMAGE" -f services/api/Dockerfile .
+      - name: Tests, with a disposable PostgreSQL
+        run: |
+          # Assigned first, so a failing split stops the step. The number of parts is the matrix's.
+          files="$(node scripts/api-test-part.mjs ${{ matrix.part }} ${{ strategy.job-total }})"
+          # Only the database values: the file is meant for Compose, not for a shell.
+          eval "$(grep -E '^POSTGRES_[A-Z]+=[A-Za-z0-9_-]+$' .env.example)"
+          $COMPOSE up -d --wait postgres
+          docker run --rm --network filamentry-ci-api_default \
+            --env "FILAMENTRY_TEST_DATABASE_URL=postgresql+psycopg://$POSTGRES_USER:$POSTGRES_PASSWORD@postgres:5432/$POSTGRES_DB" \
+            "$IMAGE" pytest -q $files
+      - name: Remove the test database
+        if: always()
+        run: $COMPOSE down --volumes
+
+  web-checks:
+    name: Web checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the development image
+        run: docker build --target development -t filamentry-web-check -f apps/web/Dockerfile .
+      - name: Format, API types and production build
+        run: docker run --rm filamentry-web-check npm run check
+      - name: Tests
+        run: docker run --rm filamentry-web-check npm test
+
+  stack-checks:
+    name: Production stack starts
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE: docker compose -p filamentry-ci-stack --env-file .env.example -f compose.yaml -f compose.dev.yaml --profile demo
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compose files are valid
+        run: |
+          docker compose --env-file .env.example -f compose.yaml -f compose.lan.yaml config --quiet
+          docker compose --env-file .env.example -f compose.yaml -f compose.dev.yaml -f compose.develop.yaml config --quiet
+      - name: Start and wait until healthy
+        run: $COMPOSE up --build -d --wait --wait-timeout 300
+      - name: The web app and the API answer on one origin
+        run: |
+          curl --fail --silent --show-error http://127.0.0.1:4600/ > "$RUNNER_TEMP/index.html"
+          grep -q '<app-root>' "$RUNNER_TEMP/index.html"
+      - name: The page needs no inline script, which the content policy blocks
+        run: |
+          ! grep -Eq 'media="print"|onload=|<script>' "$RUNNER_TEMP/index.html"
+      - name: Pages are never cached, missing built files are 404
+        run: |
+          curl --silent --head http://127.0.0.1:4600/some/page | grep -qi 'cache-control: no-cache'
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:4600/chunk-AAAAAAAA.js)" = 404
+      - name: The API is reached through the same origin
+        run: |
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:4600/api/v1/system/info)" = 401
+      - name: Show logs after a failure
+        if: failure()
+        run: $COMPOSE logs --tail 100
+      - name: Stop
+        if: always()
+        run: $COMPOSE down --volumes

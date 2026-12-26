@@ -1,0 +1,80 @@
+<th scope="row">
+  <span class="row g12 max-[1439px]:gap-2">
+    <span class="relative h-12 w-[60px] flex-none max-[1439px]:w-11">
+      <span class="tile absolute inset-0">
+        <app-model-preview [model]="model()" />
+      </span>
+
+      @if (selection && !connection.isOffline()) {
+        <label
+          class="absolute inset-0 grid cursor-pointer place-items-center rounded-m bg-[var(--surface)] opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 focus-within:opacity-100 pointer-coarse:pointer-events-none"
+          [class.!opacity-100]="isSelecting()"
+          [class.!pointer-events-auto]="isSelecting()"
+        >
+          <input
+            type="checkbox"
+            class="size-[18px] accent-[var(--ink)]"
+            [checked]="isSelected()"
+            [attr.aria-label]="'Select ' + model().name"
+            (click)="tick($event.shiftKey)"
+          />
+        </label>
+      }
+    </span>
+
+    <a
+      class="min-w-36 [overflow-wrap:anywhere] max-[1439px]:min-w-24"
+      [routerLink]="link()"
+      [attr.data-model-link]="model().id"
+    >
+      {{ model().name }}
+    </a>
+
+    @if (model().favourite) {
+      <app-icon name="star" [size]="15" class="[&_svg]:fill-current" />
+
+      <span class="sr">Favourite</span>
+    }
+
+    <app-demo-mark [demo]="model().is_demo" />
+  </span>
+</th>
+
+<td class="min-[900px]:max-[1099px]:hidden">{{ collection() }}</td>
+
+<td>
+  <span class="row g6">
+    <span class="row g4" aria-hidden="true">
+      @for (colour of colours(); track $index) {
+        <app-filament-dot [colour]="colour.hex" />
+      }
+    </span>
+
+    {{ materials() }}
+  </span>
+</td>
+
+<td class="min-[900px]:max-[1099px]:hidden min-[1440px]:whitespace-nowrap">{{ size() }}</td>
+
+<td class="min-w-28">
+  @if (status(); as state) {
+    <app-status [kind]="state.kind" [icon]="state.icon" [words]="state.words" />
+  } @else {
+    <span class="skel block h-3.5 w-24" aria-hidden="true"></span>
+  }
+</td>
+
+<td class="min-[1440px]:whitespace-nowrap">{{ lastPrint() }}</td>
+
+<td class="r max-[1439px]:min-w-20">{{ grams() }}</td>
+
+<td>
+  <button
+    type="button"
+    class="btn quiet sm icon"
+    [attr.aria-label]="'More for ' + model().name"
+    (click)="openMenu($event)"
+  >
+    <app-icon name="more" />
+  </button>
+</td>

@@ -1,0 +1,61 @@
+<div (appLongPress)="openMenu($event)">
+  <app-model-row [model]="shown()" [listedIds]="listedIds()">
+    @if (about(); as text) {
+      <p class="s m">{{ text }}</p>
+    }
+
+    @if (viewport.isPhone()) {
+      <p class="t2">{{ grams() }}</p>
+
+      @if (source(); as words) {
+        <p class="s m">{{ words }}</p>
+      }
+    }
+
+    @if (spools(); as state) {
+      <p class="s" [class]="state.isAmber ? 'text-warn' : 'm'">{{ state.text }}</p>
+
+      @if (state.warning; as warning) {
+        <app-status kind="warn" icon="q" [words]="warning" />
+      }
+    }
+
+    @if (row().estimate_state === 'old') {
+      <app-status kind="warn" icon="clock" words="Old estimate" />
+    } @else if (row().estimate_state === 'not_confirmed') {
+      <app-status kind="warn" icon="q" words="Shape not checked" />
+    }
+
+    @if (isButtonUnder() && (row().estimate_state === 'old' || print())) {
+      <div>
+        <ng-container [ngTemplateOutlet]="button" />
+      </div>
+    }
+
+    <div rowEnd class="row g12 flex-none">
+      @if (!viewport.isPhone()) {
+        <div class="text-right">
+          <p class="num">{{ grams() }}</p>
+
+          @if (source(); as words) {
+            <p class="s m">{{ words }}</p>
+          }
+        </div>
+      }
+
+      @if (!isButtonUnder()) {
+        <ng-container [ngTemplateOutlet]="button" />
+      }
+
+      <app-row-menu-button [model]="row().model" />
+    </div>
+  </app-model-row>
+</div>
+
+<ng-template #button>
+  @if (row().estimate_state === 'old') {
+    <a class="btn sm relative" [routerLink]="modelLink()">Open model</a>
+  } @else if (print(); as action) {
+    <a class="btn sm relative" [routerLink]="action.link">{{ action.words }}</a>
+  }
+</ng-template>

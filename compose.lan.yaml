@@ -1,0 +1,5 @@
+# Publishes only the web app on every interface, for a private LAN or VPN behind your own HTTPS.
+services:
+  web:
+    ports:
+      - '${WEB_PORT:-4600}:8080'

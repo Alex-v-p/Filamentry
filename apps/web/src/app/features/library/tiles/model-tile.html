@@ -1,0 +1,115 @@
+<article
+  class="group relative flex h-full flex-col rounded-m has-[a:focus-visible]:outline-[2.5px] has-[a:focus-visible]:outline-offset-[3px] has-[a:focus-visible]:outline-[var(--focus)]"
+  [class.outline-[2.5px]]="isSelected()"
+  [class.outline-offset-[3px]]="isSelected()"
+  [class.outline-[var(--ink)]]="isSelected()"
+  (appLongPress)="openMenu($event)"
+>
+  <!--
+    The link's ::after covers the whole tile. z-[1] keeps it above the picture, which comes later,
+    and under the tick box, star and "…" (z-10).
+  -->
+  <!-- The caption comes first for Tab (tile, tick box, star, "…") and shows below the picture. -->
+  <div class="cap order-2">
+    <div class="row g8 sp top">
+      <h3 class="min-w-0 [overflow-wrap:anywhere]" [class]="large() ? 't2' : 't3'">
+        <a
+          class="outline-none after:absolute after:inset-0 after:z-[1]"
+          [routerLink]="link()"
+          [attr.data-model-link]="model().id"
+        >
+          {{ model().name }}
+        </a>
+
+        <app-demo-mark class="ml-2" [demo]="model().is_demo" />
+      </h3>
+
+      <span class="row g4 flex-none" aria-hidden="true">
+        @for (colour of dots(); track $index) {
+          <app-filament-dot [size]="large() ? 18 : 14" [colour]="colour.hex" />
+        }
+
+        @if (moreColours() > 0) {
+          <span class="s m">+{{ moreColours() }}</span>
+        }
+      </span>
+    </div>
+
+    <p class="m" [class.s]="!large()">
+      <app-marked-text [text]="factsText()" [ranges]="shownMarks()" />
+    </p>
+
+    @if (status(); as state) {
+      <app-status [kind]="state.kind" [icon]="state.icon" [words]="state.words" />
+    } @else {
+      <span class="skel my-[3px] block h-3.5 w-1/2" aria-hidden="true"></span>
+    }
+  </div>
+
+  <!-- While something is selected, a click anywhere on the tile ticks it instead of opening. -->
+  @if (isSelecting()) {
+    <button
+      type="button"
+      class="absolute inset-0 z-[5] border-0 bg-transparent p-0"
+      tabindex="-1"
+      aria-hidden="true"
+      data-tile-tick
+      (click)="tick($event.shiftKey)"
+    ></button>
+  }
+
+  <div
+    class="relative order-1"
+    [class]="
+      large()
+        ? 'aspect-[1.18] min-[600px]:aspect-auto min-[600px]:flex-1 min-[900px]:max-[1099px]:aspect-[3/2] min-[900px]:max-[1099px]:flex-none min-[1100px]:min-h-[480px]'
+        : 'aspect-square min-[600px]:aspect-[4/3]'
+    "
+  >
+    <span class="tile absolute inset-0">
+      <app-model-preview [model]="model()" />
+    </span>
+
+    @if (selection && !connection.isOffline()) {
+      <label
+        class="absolute top-2.5 left-2.5 z-10 grid size-9 cursor-pointer place-items-center rounded-full bg-[var(--surface)] opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 focus-within:opacity-100 pointer-coarse:pointer-events-none"
+        [class.!opacity-100]="isSelecting()"
+        [class.!pointer-events-auto]="isSelecting()"
+      >
+        <input
+          type="checkbox"
+          class="size-[18px] cursor-pointer accent-[var(--ink)]"
+          [checked]="isSelected()"
+          [attr.aria-label]="'Select ' + model().name"
+          (click)="tick($event.shiftKey)"
+        />
+      </label>
+    }
+
+    <button
+      type="button"
+      class="absolute top-2.5 right-2.5 z-10 grid size-9 place-items-center rounded-full border-0 bg-[var(--surface)] p-0 before:absolute before:-inset-1 before:content-[''] group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 focus-visible:opacity-100"
+      [class.opacity-0]="!model().favourite"
+      [class.pointer-coarse:pointer-events-none]="!model().favourite"
+      [class.[&_svg]:fill-current]="model().favourite"
+      [attr.aria-pressed]="model().favourite"
+      [attr.aria-label]="'Favourite: ' + model().name"
+      [attr.aria-disabled]="connection.isOffline() || null"
+      [attr.aria-describedby]="connection.isOffline() ? offlineReasonId : null"
+      [attr.title]="connection.isOffline() ? offlineReason : null"
+      (click)="pressStar($event)"
+    >
+      <app-icon name="star" />
+    </button>
+
+    <button
+      #more
+      type="button"
+      class="absolute right-2.5 bottom-2.5 z-10 grid size-9 place-items-center rounded-full border-0 bg-[var(--surface)] p-0 opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 focus-visible:opacity-100 pointer-coarse:pointer-events-none"
+      [attr.aria-label]="'More for ' + model().name"
+      (click)="openMenu()"
+    >
+      <app-icon name="more" />
+    </button>
+  </div>
+</article>

@@ -1,0 +1,96 @@
+"""Small shared rules: how estimates are stored, compared and summed."""
+
+import re
+from collections.abc import Sequence
+from decimal import Decimal
+from pathlib import PurePosixPath
+from typing import Any
+
+from filamentry.core.quantities import format_decimal
+from filamentry.core.text import visible_text
+from filamentry.imports.contracts import ChannelRequirement
+
+# Slicers round each channel on its own, so a total may differ slightly from their sum.
+GRAM_TOLERANCE = Decimal("0.1")
+
+_MODEL_SUFFIXES = (".gcode.3mf", ".3mf", ".stl", ".gcode")
+
+
+def channel_to_json(channel: ChannelRequirement) -> dict[str, Any]:
+    return {
+        "channel": channel.channel,
+        "material": channel.material,
+        "colour_name": channel.colour_name,
+        "colour_hex": channel.colour_hex,
+        "grams": None if channel.grams is None else format_decimal(channel.grams),
+    }
+
+
+def channel_from_json(data: dict[str, Any]) -> ChannelRequirement:
+    grams = data.get("grams")
+
+    return ChannelRequirement(
+        channel=data["channel"],
+        material=data.get("material"),
+        colour_name=data.get("colour_name"),
+        colour_hex=data.get("colour_hex"),
+        grams=None if grams is None else Decimal(grams),
+    )
+
+
+def total_of(total: Decimal | None, channels: Sequence[ChannelRequirement]) -> Decimal | None:
+    """The stated total, or the channel sum when all are known. Neither counts when it is 0."""
+    if total:
+        return total
+
+    known = [channel.grams for channel in channels if channel.grams is not None]
+
+    if not channels or len(known) != len(channels):
+        return None
+
+    # A plate cannot use nothing: a total or a sum of 0 g is unknown, not a figure.
+    return sum(known, Decimal(0)) or None
+
+
+def total_conflict(total: Decimal | None, channels: Sequence[ChannelRequirement]) -> str | None:
+    """A message when the plate total and its channels disagree. Neither is changed."""
+    channel_sum = total_of(None, channels)
+
+    if total is None or channel_sum is None or abs(total - channel_sum) <= GRAM_TOLERANCE:
+        return None
+
+    return (
+        f"The plate total is {format_decimal(total)} g but the materials add up to "
+        f"{format_decimal(channel_sum)} g."
+    )
+
+
+def file_stem(file_name: str) -> str:
+    """The name without folders and the model or slice extension, unless that leaves nothing."""
+    name = PurePosixPath(file_name).name
+
+    for suffix in _MODEL_SUFFIXES:
+        if name.lower().endswith(suffix):
+            stem = name[: -len(suffix)]
+
+            return stem if visible_text(stem) else name
+
+    return PurePosixPath(name).stem or name
+
+
+def normalised_name(value: str) -> str:
+    """For comparing names: lower case words without punctuation or a file extension."""
+    return " ".join(re.findall(r"[a-z0-9]+", file_stem(value).lower()))
+
+
+def object_stem(object_name: str) -> str:
+    """The part an object is a copy of: "rail_2", "rail (3)" and "rail.stl" are all "rail"."""
+    name = re.sub(r"\.(stl|3mf|obj|step|stp)$", "", object_name.strip(), flags=re.IGNORECASE)
+    name = re.sub(r"(?i)([ _-]+copy)?([ _-]*(\(\d+\)|#\d+)|[_-]\d+)$", "", name)
+
+    return name.strip(" _-") or object_name.strip()
+
+
+def plate_key(slicer_plate_id: str) -> str:
+    """Plate numbers for matching: "01" and "1" are the same plate of one project."""
+    return slicer_plate_id.lstrip("0") or "0"

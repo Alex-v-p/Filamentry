@@ -1,0 +1,88 @@
+<app-surface-frame>
+  <div class="col g8">
+    <div class="row sp g8">
+      @if (surface.form() === 'popover') {
+        <h2 class="t3">Alerts</h2>
+      } @else {
+        <span></span>
+      }
+
+      @if (newest.data()?.newCount) {
+        <span class="row g8">
+          @if (connection.isOffline()) {
+            <span class="s m">Needs a connection</span>
+          }
+
+          <button
+            type="button"
+            class="btn quiet sm"
+            [disabled]="connection.isOffline()"
+            (click)="markAllSeen()"
+          >
+            Mark all as seen
+          </button>
+        </span>
+      }
+    </div>
+
+    @if (newest.data(); as data) {
+      @if (mutedFailures() > 0) {
+        <div class="note">
+          <app-icon name="bell" />
+
+          <div class="grow">
+            <p class="b">
+              {{ mutedFailures() }} {{ mutedFailures() === 1 ? 'failure' : 'failures' }} while muted
+            </p>
+
+            @if (data.mutedFailure; as failure) {
+              <p class="s m">{{ failure.title }} at {{ formatTime(failure.started_at) }}.</p>
+            }
+          </div>
+        </div>
+      }
+
+      <ul class="col">
+        @for (row of rows(); track row.alert.id; let last = $last) {
+          <li class="row g12 top py-2.5" [class.border-b]="!last">
+            <app-icon [name]="row.icon" />
+
+            <div class="col g4 min-w-0 grow">
+              <p class="b [overflow-wrap:anywhere]">
+                {{ row.alert.title }}
+
+                <app-demo-mark class="ml-1" [demo]="row.alert.is_demo" />
+              </p>
+
+              <p class="s m">{{ row.alert.detail }}</p>
+
+              @if (row.state; as state) {
+                <p class="s b row g4">
+                  <app-icon [name]="state.icon" [size]="16" />
+                  {{ state.words }}
+                </p>
+              }
+            </div>
+
+            <span class="s m flex-none">{{ row.time }}</span>
+          </li>
+        } @empty {
+          <li class="m py-2">No alerts</li>
+        }
+      </ul>
+    } @else if (newest.status() === 'failed') {
+      <div class="col g8 items-start" role="status">
+        <p class="b">Alerts didn’t load</p>
+
+        <button type="button" class="btn sm" (click)="newest.reload()">
+          <app-icon name="reset" />
+          Try again
+        </button>
+      </div>
+    } @else {
+      <span class="skel block h-3.5 w-3/4" aria-hidden="true"></span>
+
+      <span class="skel block h-3.5 w-1/2" aria-hidden="true"></span>
+    }
+  </div>
+</app-surface-frame>

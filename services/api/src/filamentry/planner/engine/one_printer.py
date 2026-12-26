@@ -1,0 +1,354 @@
+"""The best plan on one printer, level by level.
+
+First the fastest finish, then the fewest visits within the tolerance, then the details: spools
+to load, small leftovers, the accepted plan and the plate numbers. Which spool a run uses only
+changes the times when loading takes time; otherwise the first two levels are solved without
+looking at spools.
+"""
+
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+
+from filamentry.planner.engine.build_timing import (
+    build_timing,
+    in_accepted_order,
+    loaded_spools,
+)
+from filamentry.planner.engine.draft_builder import build_draft, undated_runs_of
+from filamentry.planner.engine.drafts import (
+    Candidate,
+    Draft,
+    moved_spools,
+    score_draft,
+    small_leftovers,
+    spool_key,
+)
+from filamentry.planner.engine.material import Allocation, AllocationSearch
+from filamentry.planner.engine.meter import Meter
+from filamentry.planner.engine.prepare import Prepared
+from filamentry.planner.engine.timeline import TimelineSearch
+from filamentry.planner.engine.timing import Aim, Limits, SearchOutcome, Timeline, Timing
+from filamentry.planner.engine.types import Level, Printer, UnplacedReason
+
+_MOST_ALLOCATIONS = 1_000
+# When loading takes time, every division over spools needs its own search for start times.
+_MOST_TIMED_ALLOCATIONS = 40
+_STEPS_PER_PAIR = 15
+_NEVER = 1 << 62
+
+_DETAILS = {
+    Level.SPOOL_LOADS,
+    Level.UNUSABLE_LEFTOVERS,
+    Level.MOVED_PLACES,
+    Level.MOVED_SPOOLS,
+}
+
+
+type _Rank = tuple[int, int, int, int, tuple[int, ...], tuple[int, ...]]
+
+
+@dataclass(frozen=True)
+class Schedule:
+    """``best`` None with ``impossible`` False: ``why_none`` says why that is no proof."""
+
+    best: Candidate | None
+    impossible: bool = False
+    why_none: UnplacedReason = UnplacedReason.OUT_OF_TIME
+    fastest_finish: int | None = None
+    fastest_visits: int | None = None
+    proven: frozenset[Level] = frozenset()
+
+
+@dataclass(frozen=True)
+class _SpoolChoice:
+    """One division over spools. ``bound``: no order of the runs does better with it."""
+
+    allocation: Allocation
+    key: tuple[int, ...]  # the stable last tie-breaker
+    loads: int
+    leftovers: int
+    moved: int
+
+    def bound(self, order: Timeline | None) -> _Rank:
+        """``order`` is the best order of the runs when nobody looks at spools."""
+        moved_places = 0 if order is None else order.moved
+        numbers = () if order is None else order.order
+
+        return (self.loads, self.leftovers, moved_places, self.moved, numbers, self.key)
+
+
+@dataclass(frozen=True)
+class _Found:
+    timeline: Timeline
+    choice: _SpoolChoice | None  # None: the times hold for every choice
+
+
+class OnePrinter:
+    def __init__(
+        self, prepared: Prepared, printer: Printer, run_ids: Iterable[str], meter: Meter
+    ) -> None:
+        self._prepared = prepared
+        self._printer = printer
+        self._run_ids = sorted(run_ids, key=lambda run_id: prepared.by_rank[run_id])
+        self._dated = [run_id for run_id in self._run_ids if run_id not in prepared.undated]
+        self._has_accepted_places = bool(prepared.accepted_places(self._dated))
+        self._meter = meter
+        self._needs = prepared.needs(self._run_ids)
+        self._loading_takes_time = prepared.problem.allowances.loading_s > 0
+
+    def least_late(self) -> tuple[int | None, bool]:
+        """Seconds late of the best plan in time (None: none was found), and whether that is
+        proven."""
+        if self._has_nothing_to_time():
+            return 0, True
+
+        choices, all_choices = self._spool_choices()
+        groups = self._timed_apart(choices)
+        found, complete = self._phase(groups, Aim.FASTEST, None, share=1)
+        is_proven = complete and (all_choices or not self._loading_takes_time)
+
+        return min((item.timeline.late for item in found), default=None), is_proven
+
+    def solve(self) -> Schedule:
+        choices, all_choices = self._spool_choices()
+
+        if not choices:
+            return Schedule(None, impossible=all_choices)
+
+        if self._has_nothing_to_time():
+            return self._without_times(choices, all_choices)
+
+        groups = self._timed_apart(choices)
+        fastest, fastest_complete = self._phase(groups, Aim.FASTEST, None, share=3)
+        fastest_complete &= all_choices or not self._loading_takes_time
+
+        if not fastest:
+            return Schedule(None, impossible=fastest_complete)
+
+        late, nights, first_finish = min(
+            (f.timeline.late, f.timeline.nights, f.timeline.finish) for f in fastest
+        )
+        tolerance = self._prepared.problem.rules.finish_tolerance_s
+        limits = Limits(late, nights, first_finish + tolerance)
+
+        fewest, visits_complete = self._phase(groups, Aim.VISITS, limits, share=2)
+        found = [
+            item
+            for item in [*fastest, *fewest]
+            if (item.timeline.late, item.timeline.nights) == (late, nights)
+            and item.timeline.finish <= first_finish + tolerance
+        ]
+        chosen = min(found, key=lambda item: (item.timeline.visits, item.timeline.finish))
+        fastest_visits = min(
+            item.timeline.visits for item in found if item.timeline.finish == first_finish
+        )
+
+        limits = Limits(late, nights, chosen.timeline.finish, chosen.timeline.visits)
+        best, details_complete = self._best_details(choices, chosen, limits)
+
+        proven: set[Level] = set()
+
+        if fastest_complete:
+            proven |= {Level.SOFT_DEADLINES, Level.NIGHT_FINISHES, Level.FASTEST_FINISH}
+
+            if visits_complete:
+                proven |= {Level.VISITS, Level.FINISH}
+
+                if details_complete and all_choices:
+                    proven |= _DETAILS
+
+        return Schedule(
+            best,
+            fastest_finish=first_finish,
+            fastest_visits=fastest_visits,
+            proven=frozenset(proven),
+        )
+
+    def _has_nothing_to_time(self) -> bool:
+        return not self._dated and self._prepared.active_on(self._printer.id) is None
+
+    def _without_times(self, choices: Sequence[_SpoolChoice], all_choices: bool) -> Schedule:
+        """Every run waits for a slice. Only the division over spools is left to choose."""
+        choice = choices[0]
+        draft = Draft((), undated=undated_runs_of(self._prepared, self._run_ids, choice.allocation))
+        score = score_draft(self._prepared, draft, self._needs, choice.allocation)
+        proven = frozenset(Level) if all_choices else frozenset[Level]()
+
+        return Schedule(Candidate(draft, score, choice.key), proven=proven)
+
+    # --- The levels ------------------------------------------------------------------------------
+
+    def _timed_apart(self, choices: Sequence[_SpoolChoice]) -> Sequence[_SpoolChoice | None]:
+        """The divisions that need their own times. One None: the times are the same for all."""
+        return choices if self._loading_takes_time else [None]
+
+    def _spool_choices(self) -> tuple[list[_SpoolChoice], bool]:
+        meter = self._meter.part(self._meter.max_steps // 4)
+        search = AllocationSearch(self._needs, self._prepared.capacities, meter)
+        loaded = loaded_spools(self._prepared, self._printer)
+        most = _MOST_TIMED_ALLOCATIONS if self._loading_takes_time else _MOST_ALLOCATIONS
+        choices: list[_SpoolChoice] = []
+
+        for allocation in search.solutions(most):
+            key = spool_key(self._needs, allocation)
+            dated = {
+                portion.spool
+                for need in self._needs
+                if need.run_id not in self._prepared.undated
+                for portion in allocation[need.key]
+            }
+            choices.append(
+                _SpoolChoice(
+                    allocation,
+                    key,
+                    loads=len(dated - loaded) if self._prepared.problem.rules.fewer_loads else 0,
+                    leftovers=small_leftovers(self._prepared, self._needs, allocation),
+                    moved=moved_spools(self._prepared, allocation),
+                )
+            )
+
+        return sorted(choices, key=lambda choice: choice.bound(None)), search.complete
+
+    def _phase(
+        self,
+        groups: Sequence[_SpoolChoice | None],
+        aim: Aim,
+        limits: Limits | None,
+        *,
+        share: int,
+    ) -> tuple[list[_Found], bool]:
+        found: list[_Found] = []
+        complete = True
+        budget = self._meter.remaining // share
+
+        # A search needs some room per run and per pair of runs. Better a few good searches than
+        # many hopeless ones; the divisions come with the most promising first.
+        room = max(1, budget // (_STEPS_PER_PAIR * max(1, len(self._dated)) ** 2))
+
+        if len(groups) > room:
+            groups = groups[:room]
+            complete = False
+
+        for choice in groups:
+            meter = self._meter.part(budget // max(1, len(groups)))
+            outcome = self._search(choice, aim, limits, meter)
+            complete &= outcome.complete
+            found += [_Found(timeline, choice) for timeline in outcome.timelines]
+
+        return found, complete
+
+    def _best_details(
+        self, choices: Sequence[_SpoolChoice], chosen: _Found, limits: Limits
+    ) -> tuple[Candidate, bool]:
+        """Go through the divisions from the most promising one until none can do better."""
+        if self._loading_takes_time:
+            return self._with_spools_in_time(choices, chosen, limits, None)
+
+        order, complete = self._best_order(chosen.timeline, limits)
+
+        if self._prepared.problem.rules.fewer_loads:
+            best, all_seen = self._with_spools_in_time(
+                choices, _Found(order, None), limits, order if complete else None
+            )
+            return best, complete and all_seen
+
+        # Without loads to save, the order and the spools have nothing to do with each other.
+        return self._candidate(order, choices[0]), complete
+
+    def _best_order(self, timeline: Timeline, limits: Limits) -> tuple[Timeline, bool]:
+        """The order nearest to the accepted plan, then with the lowest numbers first."""
+        if not self._has_accepted_places and not self._prepared.has_ranks:
+            return timeline, True
+
+        meter = self._meter.part(self._meter.remaining // 2)
+        outcome = self._search(None, Aim.DETAILS, limits, meter)
+        found = [item for item in outcome.timelines if _keeps(item, limits)]
+        best = min(found, key=lambda item: (item.moved, item.order), default=timeline)
+
+        return best, outcome.complete
+
+    def _with_spools_in_time(
+        self,
+        choices: Sequence[_SpoolChoice],
+        chosen: _Found,
+        limits: Limits,
+        best_order: Timeline | None,
+    ) -> tuple[Candidate, bool]:
+        """Which spool goes on which run changes what has to be loaded, and so the best order."""
+        first = chosen.choice or choices[0]
+        best = self._candidate(chosen.timeline, first)
+        complete = True
+
+        for choice in choices:
+            if _rank(best) <= choice.bound(best_order):
+                break
+
+            if self._meter.exhausted:
+                complete = False
+                break
+
+            if chosen.choice is None:
+                candidate = self._candidate(chosen.timeline, choice)
+                best = min(best, candidate, key=_rank)
+
+                if _rank(candidate) <= choice.bound(best_order):
+                    continue
+
+            meter = self._meter.part(self._meter.remaining // 3)
+            outcome = self._search(choice, Aim.DETAILS, limits, meter)
+            complete &= outcome.complete
+
+            for timeline in outcome.timelines:
+                if _keeps(timeline, limits):
+                    best = min(best, self._candidate(timeline, choice), key=_rank)
+
+        return best, complete
+
+    def _search(
+        self, choice: _SpoolChoice | None, aim: Aim, limits: Limits | None, meter: Meter
+    ) -> SearchOutcome:
+        allocation = choice.allocation if choice else None
+        timing = build_timing(self._prepared, self._printer, self._dated, self._needs, allocation)
+        outcome = _search_timeline(timing, aim, limits, meter)
+
+        if outcome.complete or not self._has_accepted_places:
+            return outcome
+
+        # A search that had to skip something may miss the order the owner has now. That order is
+        # quickly tried, so a new plan is never worse than the accepted one for lack of time.
+        kept = TimelineSearch(in_accepted_order(timing), aim, meter, limits).run()
+
+        return SearchOutcome((*outcome.timelines, *kept.timelines), complete=False)
+
+    def _candidate(self, timeline: Timeline, choice: _SpoolChoice) -> Candidate:
+        draft = build_draft(
+            self._prepared, self._printer, self._run_ids, timeline, choice.allocation
+        )
+        score = score_draft(self._prepared, draft, self._needs, choice.allocation)
+
+        return Candidate(draft, score, choice.key)
+
+
+def _search_timeline(
+    timing: Timing, aim: Aim, limits: Limits | None, meter: Meter
+) -> SearchOutcome:
+    has_a_first_project = any(job.goes_first for job in timing.jobs)
+
+    if aim is not Aim.FASTEST or not has_a_first_project:
+        return TimelineSearch(timing, aim, meter, limits).run()
+
+    # First every run as early as it can. Then with waiting, to see whether that beats it.
+    quick = TimelineSearch(timing, aim, meter.part(meter.remaining // 3), limits).run()
+    found = [(item.late, item.nights, item.finish) for item in quick.timelines]
+    to_beat = min(found, default=(_NEVER, 0, 0))
+    thorough = TimelineSearch(timing, aim, meter, limits, to_beat).run()
+
+    return SearchOutcome((*quick.timelines, *thorough.timelines), thorough.complete)
+
+
+def _keeps(timeline: Timeline, limits: Limits) -> bool:
+    return (timeline.late, timeline.nights) == (limits.late, limits.nights)
+
+
+def _rank(candidate: Candidate) -> _Rank:
+    return (*candidate.score.details, candidate.spool_key)

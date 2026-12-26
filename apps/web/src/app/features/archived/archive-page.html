@@ -1,0 +1,146 @@
+<div class="col g4 mb-5">
+  @if (!viewport.isPhone()) {
+    <h1 class="t1" data-page-title>Archived models</h1>
+  }
+
+  <p class="s m">
+    Not in the library. Search shows them only when nothing else matches.
+    @if (!viewport.isPhone()) {
+      Kept until you delete them for good.
+    }
+  </p>
+</div>
+
+<app-load-state
+  [resource]="models"
+  failedTitle="The archive didn’t load"
+  safeText="Your models and files are safe."
+  what="Loading the archive"
+>
+  <ng-template appLoadSkeleton>
+    <p class="s m">Loading</p>
+  </ng-template>
+
+  <ng-template appLoadEmpty>
+    <div class="col g12 items-start">
+      <app-icon name="reset" [size]="26" />
+
+      <p class="b">No archived models</p>
+
+      <p class="s m">
+        Archive a model to hide it from the library without losing its files or history.
+      </p>
+
+      <a class="btn sm" [routerLink]="allModels">Show all models</a>
+    </div>
+  </ng-template>
+
+  <ng-template appLoadContent>
+    @if (viewport.isPhone()) {
+      <ul class="col">
+        @for (model of shown(); track model.id) {
+          <li class="row g12 border-line py-3 not-first:border-t">
+            <span class="tile h-12 w-16 flex-none">
+              <app-model-preview [model]="model" />
+            </span>
+
+            <span class="min-w-0 grow [overflow-wrap:anywhere]">
+              <a [routerLink]="modelLink(model.id)">
+                <b>{{ model.name }}</b>
+              </a>
+
+              <span class="s m block">Archived {{ archivedOn(model) }}</span>
+
+              <span class="s m block">{{ history(model) }}</span>
+            </span>
+
+            <button
+              #more
+              type="button"
+              class="btn quiet icon"
+              [attr.aria-label]="'More for ' + model.name"
+              (click)="openMenu(model, more)"
+            >
+              <app-icon name="more" />
+            </button>
+          </li>
+        }
+      </ul>
+    } @else {
+      <table class="t panel">
+        <thead>
+          <tr>
+            <th scope="col">Model</th>
+
+            <th scope="col">Archived</th>
+
+            <th scope="col">Print history</th>
+
+            <th scope="col">
+              <span class="sr">Actions</span>
+            </th>
+          </tr>
+        </thead>
+
+        <tbody>
+          @for (model of shown(); track model.id) {
+            <tr>
+              <th scope="row">
+                <span class="row g16">
+                  <span class="tile h-[66px] w-[88px] flex-none">
+                    <app-model-preview [model]="model" />
+                  </span>
+
+                  <span class="min-w-40 [overflow-wrap:anywhere]">
+                    <a [routerLink]="modelLink(model.id)">{{ model.name }}</a>
+
+                    <span class="s m block font-normal">{{ factsOf(model) }}</span>
+                  </span>
+                </span>
+              </th>
+
+              <td>{{ archivedOn(model) }}</td>
+
+              <td>{{ history(model) }}</td>
+
+              <td>
+                <span class="row g8 justify-end">
+                  <button
+                    type="button"
+                    class="btn sm"
+                    [attr.aria-label]="'Put back ' + model.name"
+                    [attr.aria-disabled]="connection.isOffline() || null"
+                    (click)="putBack(model)"
+                  >
+                    Put back
+                  </button>
+
+                  <button
+                    #more
+                    type="button"
+                    class="btn sm quiet icon"
+                    [attr.aria-label]="'More for ' + model.name"
+                    (click)="openMenu(model, more)"
+                  >
+                    <app-icon name="more" />
+                  </button>
+                </span>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+
+    @if (total() > shown().length) {
+      <app-show-more
+        class="mt-6"
+        noun="models"
+        endText=""
+        [shown]="shown().length"
+        [total]="total()"
+        (more)="showMore()"
+      />
+    }
+  </ng-template>
+</app-load-state>

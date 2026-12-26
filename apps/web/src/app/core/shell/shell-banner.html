@@ -1,0 +1,59 @@
+@switch (banner()) {
+  @case ('unreachable') {
+    <!-- Stays at the top while scrolling; on a phone under the title bar, which is 60 px. -->
+    <div class="sticky z-20" [class]="underTitleBar() ? 'top-[60px]' : 'top-0'">
+      <app-page-banner announcesItself kind="warn" icon="nolink">
+        <span [id]="reasonId">
+          <!-- Only this sentence is announced; the age beside it keeps changing. -->
+          <span role="status"><b>Can’t reach Filamentry.</b></span>
+
+          @if (loaded(); as age) {
+            You see what was loaded at {{ age }}.
+          }
+
+          You can look around, but changes can’t be saved. Trying again every 10 s.
+        </span>
+
+        <button bannerAction type="button" class="btn sm" (click)="tryNow.emit()">Try now</button>
+      </app-page-banner>
+    </div>
+  }
+
+  @case ('back-online') {
+    <app-page-banner kind="none" icon="check">
+      <b>Back online.</b>
+
+      @if (!hasUnsaved()) {
+        Everything is up to date.
+      }
+    </app-page-banner>
+  }
+
+  @case ('not-private') {
+    <app-page-banner kind="warn" icon="lock">
+      <b>This connection isn’t private.</b> Others on your network could read what you send.
+
+      <app-guide-link bannerAction section="https" look="small">How to fix this</app-guide-link>
+    </app-page-banner>
+  }
+}
+
+@if (line(); as pageLine) {
+  <app-page-banner kind="none" [icon]="pageLine.icon">
+    <b>{{ pageLine.lead }}</b> {{ pageLine.text }}
+
+    <ng-container ngProjectAs="[bannerAction]">
+      @if (pageLine.action; as action) {
+        <button
+          appButton
+          small
+          [reasonId]="reasonId"
+          [unavailable]="lineUnavailable()"
+          (click)="action.run()"
+        >
+          {{ action.label }}
+        </button>
+      }
+    </ng-container>
+  </app-page-banner>
+}

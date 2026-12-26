@@ -1,0 +1,221 @@
+"""Entry point: read one stored file in a separate, limited process.
+
+The child gets its own process group, a memory and CPU limit and a wall-clock timeout, and answers
+with JSON only. Nothing it sends back is unpickled or executed.
+"""
+
+import contextlib
+import functools
+import json
+import logging
+import os
+import select
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Callable, Mapping
+from pathlib import Path
+
+import filamentry
+from filamentry.imports.parsing import isolation
+from filamentry.imports.parsing.types import ParsedFile, ParseLimits, ParseRefused
+
+logger = logging.getLogger(__name__)
+
+PREVIEW_NAME = "preview.glb"
+THUMBNAIL_NAME = "thumbnail.webp"
+
+# Far more than a result with every text field at its cap needs.
+_MAX_ANSWER_BYTES = 64 * 1024 * 1024
+_WORKING_PREFIX = ".reading-"
+# On top of the longest read: ending the reader and publishing its files.
+_ABANDONED_MARGIN_S = 120
+
+# How soon a read notices that the worker stops. Compose allows 30 s for the whole stop.
+_WAIT_STEP_S = 0.5
+
+
+def read_file(
+    path: Path,
+    original_name: str,
+    output_dir: Path,
+    limits: ParseLimits | None = None,
+    *,
+    while_waiting: Callable[[], None] = lambda: None,
+) -> ParsedFile:
+    """Parses ``path`` in a killable child process and writes derived files to ``output_dir``.
+
+    The contents decide the format; ``original_name`` is only a hint. Raises ``ParseRefused`` for
+    a file that is unsafe, damaged beyond use, too large, too slow, or that crashes the reader.
+    ``while_waiting`` is called all the time; when it raises, the reader is ended.
+    """
+    limits = limits or ParseLimits()
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    # The reader writes aside, so a failed or repeated read never damages files already in use.
+    with tempfile.TemporaryDirectory(dir=output_dir, prefix=_WORKING_PREFIX) as working_dir:
+        job = {
+            "path": str(path.resolve()),
+            "original_name": original_name,
+            "output_dir": str(Path(working_dir).resolve()),
+            "limits": limits.model_dump(),
+        }
+        parsed = _run_child(job, limits.timeout_s, while_waiting)
+        published = _publish(Path(working_dir), output_dir)
+
+    # The answer comes from the reader of an untrusted file, so it cannot name other files.
+    return parsed.model_copy(
+        update={
+            "preview_file": PREVIEW_NAME if PREVIEW_NAME in published else None,
+            "thumbnail_file": THUMBNAIL_NAME if THUMBNAIL_NAME in published else None,
+        }
+    )
+
+
+def _publish(working_dir: Path, output_dir: Path) -> set[str]:
+    """Moves the derived files into place, each in one step, and says which there were."""
+    published = set()
+
+    for name in (PREVIEW_NAME, THUMBNAIL_NAME):
+        made = working_dir / name
+
+        # A link could point anywhere, and the app serves what stands here.
+        if made.is_file() and not made.is_symlink():
+            made.replace(output_dir / name)
+            published.add(name)
+
+    return published
+
+
+def remove_abandoned_folders(imports_dir: Path) -> None:
+    """Working folders that a killed worker left behind.
+
+    Their age decides: a job renews its lease while it reads, so a lease says nothing about how
+    long a read takes.
+    """
+    oldest_in_use = time.time() - ParseLimits().timeout_s - _ABANDONED_MARGIN_S
+
+    for folder in imports_dir.glob(f"*/{_WORKING_PREFIX}*"):
+        with contextlib.suppress(FileNotFoundError):
+            if folder.stat().st_mtime < oldest_in_use:
+                shutil.rmtree(folder)
+
+
+@functools.cache
+def _warn_once_without_sandbox() -> None:
+    if not isolation.landlock_is_available():
+        logger.warning(
+            "Landlock is not available on this host, so the file reader can read the "
+            "environment of other processes of its user, such as the health check."
+        )
+
+
+def _child_command() -> list[str]:
+    # -P keeps the working directory off the import path.
+    return [sys.executable, "-P", "-m", "filamentry.imports.parsing.child"]
+
+
+def _child_environment() -> dict[str, str]:
+    """A minimal environment: the reader of untrusted files gets no settings or secrets."""
+    return {
+        "PYTHONPATH": str(Path(filamentry.__file__).resolve().parents[1]),
+        "LANG": "C.UTF-8",
+        # Thread pools and malloc arenas reserve address space that would count against the limit.
+        "OPENBLAS_NUM_THREADS": "1",
+        "OMP_NUM_THREADS": "1",
+        "MALLOC_ARENA_MAX": "2",
+    }
+
+
+def _run_child(
+    job: Mapping[str, object], timeout_s: int, while_waiting: Callable[[], None]
+) -> ParsedFile:
+    # Before the reader exists, so it never sees a worker it could read.
+    isolation.hide_this_process()
+    _warn_once_without_sandbox()
+
+    with tempfile.TemporaryFile() as answer_file:
+        process = subprocess.Popen(  # noqa: S603 - fixed command, the job travels on stdin
+            _child_command(),
+            stdin=subprocess.PIPE,
+            stdout=answer_file,
+            stderr=subprocess.DEVNULL,
+            env=_child_environment(),
+            start_new_session=True,
+        )
+
+        try:
+            finished = _send_and_wait(process, json.dumps(job).encode(), timeout_s, while_waiting)
+        finally:
+            _kill_group(process)
+
+        if not finished:
+            raise ParseRefused(
+                "took_too_long", "Reading this file took too long, so it was stopped."
+            )
+
+        if process.returncode == -signal.SIGXCPU:
+            raise ParseRefused("took_too_long", "Reading this file took too long.")
+
+        answer_file.seek(0)
+        answer = answer_file.read(_MAX_ANSWER_BYTES)
+
+    return _decode_answer(process.returncode, answer)
+
+
+def _send_and_wait(
+    process: subprocess.Popen[bytes],
+    job: bytes,
+    timeout_s: int,
+    while_waiting: Callable[[], None],
+) -> bool:
+    """Whether the reader ended in time. It is not reaped yet, so its group id stays its own."""
+    # A reader that died at once is judged by its exit code.
+    if process.stdin is not None:
+        with contextlib.suppress(BrokenPipeError):
+            process.stdin.write(job)
+            process.stdin.close()
+
+    descriptor = os.pidfd_open(process.pid)
+    deadline = time.monotonic() + timeout_s
+
+    try:
+        while (time_left := deadline - time.monotonic()) > 0:
+            ended, _, _ = select.select([descriptor], [], [], min(time_left, _WAIT_STEP_S))
+
+            if ended:
+                return True
+
+            while_waiting()
+    finally:
+        os.close(descriptor)
+
+    return False
+
+
+def _kill_group(process: subprocess.Popen[bytes]) -> None:
+    """Ends the reader and whatever it started, also after it has exited or crashed."""
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGKILL)
+
+    process.wait()
+
+
+def _decode_answer(return_code: int, answer: bytes) -> ParsedFile:
+    crashed = ParseRefused("reader_crashed", "The file could not be read.")
+
+    if return_code != 0:
+        raise crashed
+
+    try:
+        message = json.loads(answer)
+
+        if "refused" in message:
+            raise ParseRefused(message["refused"]["code"], message["refused"]["message"])
+
+        return ParsedFile.model_validate(message["result"])
+    except ValueError, KeyError, TypeError:
+        raise crashed from None

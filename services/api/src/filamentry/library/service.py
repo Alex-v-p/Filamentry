@@ -1,0 +1,240 @@
+"""Public functions of the library module. Other modules call these, never the tables.
+
+The work lives in the files of this module; this is the one door to it.
+"""
+
+from filamentry.library.bulk import (
+    bulk_archive,
+    bulk_collections,
+    bulk_favourites,
+    bulk_tags,
+)
+from filamentry.library.catalogue import (
+    ModelDetails,
+    added_model_item,
+    create_model,
+    is_empty,
+    mark_opened,
+    record_model_added,
+    set_archived,
+    set_description,
+    set_favourite,
+    update_model,
+)
+from filamentry.library.choices import filter_choices
+from filamentry.library.collection_changes import (
+    create_collection,
+    delete_collection,
+    list_collections,
+    mark_collection_opened,
+    merge_collections,
+    rename_collection,
+)
+from filamentry.library.context import model_context
+from filamentry.library.deletion import delete_model, deletion_preview
+from filamentry.library.entered_facts import (
+    record_filaments,
+    set_part_filaments,
+    set_revision_size,
+)
+from filamentry.library.file_moves import move_file_to_model, move_file_to_revision
+from filamentry.library.files import (
+    attach_file,
+    get_derivative,
+    hold_file,
+    mark_file_missing,
+    model_files_of,
+    record_derivative,
+    record_geometry,
+    record_parse_problem,
+    store_file,
+    stored_file_path,
+)
+from filamentry.library.filters import is_chosen
+from filamentry.library.other_names import (
+    add_other_name,
+    delete_other_name,
+    list_other_names,
+    merge_other_names,
+    rename_other_name,
+)
+from filamentry.library.part_moves import merge_parts, split_part
+from filamentry.library.parts import (
+    add_part,
+    parts_of,
+    parts_of_models,
+    rename_part,
+    reorder_parts,
+    suggest_first_part_name,
+    update_part,
+)
+from filamentry.library.prints import (
+    lock_models_of_prints,
+    record_imported_print,
+    record_prints,
+)
+from filamentry.library.ranking import ModelCache, library_counts, ranked_models
+from filamentry.library.recent_searches import (
+    clear_recent_searches,
+    decline_name,
+    name_offer,
+    recent_searches,
+    record_search,
+)
+from filamentry.library.records import recorded_as_demo
+from filamentry.library.revisions import (
+    add_older_revision,
+    add_revision,
+    record_fit,
+    revision_refs,
+    set_preferred,
+    update_revision,
+    values_changed_by_fit,
+)
+from filamentry.library.saved_searches import (
+    create_saved_search,
+    delete_saved_search,
+    list_saved_searches,
+    update_saved_search,
+)
+from filamentry.library.search import search
+from filamentry.library.sources import (
+    ModelMatch,
+    add_source,
+    find_source,
+    link_only_matches,
+    remove_source,
+    saved_elsewhere,
+    update_source,
+)
+from filamentry.library.suggesting import near_misses, suggest
+from filamentry.library.summaries import model_summaries
+from filamentry.library.tag_names import create_tag, delete_tag, list_tags, merge_tags, rename_tag
+from filamentry.library.tag_suggestions import (
+    DecidedSuggestion,
+    SuggestionOutcome,
+    close_suggestion,
+    decide_tag,
+    decided_suggestions,
+    is_as_accepted,
+    open_suggestions,
+    suggest_tag,
+)
+from filamentry.library.tags import add_tag, is_same_tag, remove_tag, set_tag_lock
+from filamentry.library.undo_values import description_value, revision_unused, tag_value
+from filamentry.library.undoing import undo, undo_several
+from filamentry.library.views import last_good_prints
+
+__all__ = [
+    "DecidedSuggestion",
+    "ModelCache",
+    "ModelDetails",
+    "ModelMatch",
+    "SuggestionOutcome",
+    "add_older_revision",
+    "add_other_name",
+    "add_part",
+    "add_revision",
+    "add_source",
+    "add_tag",
+    "added_model_item",
+    "attach_file",
+    "bulk_archive",
+    "bulk_collections",
+    "bulk_favourites",
+    "bulk_tags",
+    "clear_recent_searches",
+    "close_suggestion",
+    "create_collection",
+    "create_model",
+    "create_saved_search",
+    "create_tag",
+    "decide_tag",
+    "decided_suggestions",
+    "decline_name",
+    "delete_collection",
+    "delete_model",
+    "delete_other_name",
+    "delete_saved_search",
+    "delete_tag",
+    "deletion_preview",
+    "description_value",
+    "filter_choices",
+    "find_source",
+    "get_derivative",
+    "hold_file",
+    "is_as_accepted",
+    "is_chosen",
+    "is_empty",
+    "is_same_tag",
+    "last_good_prints",
+    "library_counts",
+    "link_only_matches",
+    "list_collections",
+    "list_other_names",
+    "list_saved_searches",
+    "list_tags",
+    "lock_models_of_prints",
+    "mark_collection_opened",
+    "mark_file_missing",
+    "mark_opened",
+    "merge_collections",
+    "merge_other_names",
+    "merge_parts",
+    "merge_tags",
+    "model_context",
+    "model_files_of",
+    "model_summaries",
+    "move_file_to_model",
+    "move_file_to_revision",
+    "name_offer",
+    "near_misses",
+    "open_suggestions",
+    "parts_of",
+    "parts_of_models",
+    "ranked_models",
+    "recent_searches",
+    "record_derivative",
+    "record_filaments",
+    "record_fit",
+    "record_geometry",
+    "record_imported_print",
+    "record_model_added",
+    "record_parse_problem",
+    "record_prints",
+    "record_search",
+    "recorded_as_demo",
+    "remove_source",
+    "remove_tag",
+    "rename_collection",
+    "rename_other_name",
+    "rename_part",
+    "rename_tag",
+    "reorder_parts",
+    "revision_refs",
+    "revision_unused",
+    "saved_elsewhere",
+    "search",
+    "set_archived",
+    "set_description",
+    "set_favourite",
+    "set_part_filaments",
+    "set_preferred",
+    "set_revision_size",
+    "set_tag_lock",
+    "split_part",
+    "store_file",
+    "stored_file_path",
+    "suggest",
+    "suggest_first_part_name",
+    "suggest_tag",
+    "tag_value",
+    "undo",
+    "undo_several",
+    "update_model",
+    "update_part",
+    "update_revision",
+    "update_saved_search",
+    "update_source",
+    "values_changed_by_fit",
+]

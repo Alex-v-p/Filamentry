@@ -1,0 +1,178 @@
+"""What the owner said is in the slots, now and earlier."""
+
+from collections.abc import Sequence
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import ColumnElement, and_, func, or_, select, true
+from sqlalchemy.orm import Session
+
+from filamentry.spools.contracts import (
+    SlotAssignment,
+    SlotContent,
+    SlotKind,
+    SlotState,
+    SlotStates,
+)
+from filamentry.spools.models import SlotInterval
+
+# ASSUMPTION(holder-without-printer): the spool holder also exists without a printer (D4). What is
+# on it then stands under this ID, because every place belongs to a printer.
+NO_PRINTER = UUID(int=0)
+
+
+def slots_at(session: Session, printer_id: UUID, at: datetime) -> list[SlotAssignment]:
+    """The manual slot mapping that was valid at an instant.
+
+    A slot that is missing here is unknown: nobody has said what was in it.
+    """
+    rows = session.scalars(
+        select(SlotInterval)
+        .where(
+            SlotInterval.printer_id == printer_id,
+            SlotInterval.voided_at.is_(None),
+            SlotInterval.loaded_from <= at,
+            or_(SlotInterval.loaded_until.is_(None), SlotInterval.loaded_until > at),
+        )
+        .order_by(SlotInterval.slot_kind, SlotInterval.channel, SlotInterval.id)
+        .execution_options(populate_existing=True)
+    )
+
+    return [to_assignment(row) for row in rows]
+
+
+def slots_during(
+    session: Session, printer_id: UUID, start: datetime, end: datetime | None
+) -> list[SlotAssignment]:
+    """Everything that was in the slots between two moments, oldest first. ``end`` None: until now.
+
+    A stretch that is missing here is unknown.
+    """
+    rows = session.scalars(
+        select(SlotInterval)
+        .where(
+            SlotInterval.printer_id == printer_id,
+            reaches(start),
+            true() if end is None else SlotInterval.loaded_from < end,
+        )
+        .order_by(SlotInterval.loaded_from, SlotInterval.id)
+        .execution_options(populate_existing=True)
+    )
+
+    return [to_assignment(row) for row in rows]
+
+
+def slot_states(
+    session: Session, printer_id: UUID | None, channels: Sequence[int] = ()
+) -> SlotStates:
+    """What the owner said is in each place now. Unknown is never the same as empty.
+
+    ``channels`` are the slots that the printer last reported. A slot that the owner filled in is
+    there too, whether or not the printer ever reported it. A spool that is in the printer in an
+    unknown place stands behind the slots, as a place of the kind ``unknown``. ``printer_id`` None:
+    no printer is connected.
+    """
+    printer_id = printer_id or NO_PRINTER
+    rows = session.scalars(
+        select(SlotInterval)
+        .where(
+            SlotInterval.printer_id == printer_id,
+            SlotInterval.voided_at.is_(None),
+            SlotInterval.loaded_until.is_(None),
+        )
+        .order_by(SlotInterval.loaded_from, SlotInterval.id)
+    ).all()
+    known = {
+        (SlotKind(row.slot_kind), row.channel): row
+        for row in rows
+        if row.slot_kind != SlotKind.UNKNOWN
+    }
+
+    unknown_since = _last_known_until(session, printer_id)
+
+    def state(kind: SlotKind, channel: int | None) -> SlotState:
+        place = (kind, channel)
+
+        if place not in known:
+            return SlotState(*place, SlotContent.UNKNOWN, since=unknown_since.get(place))
+
+        return _state(*place, known[place])
+
+    filled_in = {
+        channel for kind, channel in known if kind is SlotKind.FEEDER and channel is not None
+    }
+    in_unknown_place = [
+        _state(SlotKind.UNKNOWN, None, row) for row in rows if row.slot_kind == SlotKind.UNKNOWN
+    ]
+
+    return SlotStates(
+        printer_id=printer_id,
+        slots=(
+            *(state(SlotKind.FEEDER, channel) for channel in sorted({*channels, *filled_in})),
+            *in_unknown_place,
+        ),
+        holder=state(SlotKind.EXTERNAL, None),
+    )
+
+
+def _last_known_until(
+    session: Session, printer_id: UUID
+) -> dict[tuple[SlotKind, int | None], datetime]:
+    """When the last content of each place ended. A place that was never set isn't there."""
+    rows = session.execute(
+        select(SlotInterval.slot_kind, SlotInterval.channel, func.max(SlotInterval.loaded_until))
+        .where(
+            SlotInterval.printer_id == printer_id,
+            SlotInterval.voided_at.is_(None),
+            SlotInterval.loaded_until.is_not(None),
+        )
+        .group_by(SlotInterval.slot_kind, SlotInterval.channel)
+    )
+
+    return {(SlotKind(kind), channel): until for kind, channel, until in rows if until is not None}
+
+
+def _state(kind: SlotKind, channel: int | None, row: SlotInterval) -> SlotState:
+    since = (row.loaded_from, row.since_unknown)
+
+    if row.spool_id is None:
+        return SlotState(kind, channel, SlotContent.EMPTY, None, *since)
+
+    return SlotState(kind, channel, SlotContent.SPOOL, row.spool_id, *since)
+
+
+def row_before(session: Session, row: SlotInterval) -> SlotInterval | None:
+    """What was in the slot until this went in. None: that was unknown."""
+    if row.slot_kind == SlotKind.UNKNOWN:
+        return None
+
+    return session.scalar(
+        select(SlotInterval).where(
+            SlotInterval.printer_id == row.printer_id,
+            SlotInterval.slot_kind == row.slot_kind,
+            SlotInterval.channel.is_not_distinct_from(row.channel),
+            SlotInterval.voided_at.is_(None),
+            SlotInterval.loaded_until == row.loaded_from,
+        )
+    )
+
+
+def reaches(since: datetime) -> ColumnElement[bool]:
+    """Intervals that were still going on after this moment."""
+    return and_(
+        SlotInterval.voided_at.is_(None),
+        or_(SlotInterval.loaded_until.is_(None), SlotInterval.loaded_until > since),
+    )
+
+
+def to_assignment(row: SlotInterval) -> SlotAssignment:
+    return SlotAssignment(
+        id=row.id,
+        printer_id=row.printer_id,
+        slot_kind=SlotKind(row.slot_kind),
+        channel=row.channel,
+        spool_id=row.spool_id,
+        loaded_from=row.loaded_from,
+        loaded_until=row.loaded_until,
+        since_unknown=row.since_unknown,
+    )

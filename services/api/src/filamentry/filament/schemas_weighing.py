@@ -1,0 +1,130 @@
+"""Weighing a spool: what is sent, the question that comes with it, and what it does."""
+
+from enum import StrEnum
+from uuid import UUID
+
+from pydantic import BaseModel
+
+from filamentry.core.quantities import Grams, SignedGrams, UtcInstant
+from filamentry.filament.schemas_amounts import (
+    CorrectionNote,
+    EmptyWeight,
+    EnteredGrams,
+    HoldOut,
+    SpoolRefOut,
+)
+from filamentry.spools.administration import WeighedWhen
+from filamentry.spools.history_contracts import NotCountedReason
+from filamentry.spools.print_contracts import NotMeasuredReason
+from filamentry.spools.schemas import AmountOut
+
+
+class WeighQuestion(StrEnum):
+    """In the order of D4, "Which question comes with a weighing". One at a time."""
+
+    BELOW_EMPTY = "below_empty"  # can't be saved
+    PRINT_RUNNING = "print_running"  # answer with ``when``
+    MEASURED_PRINT = "measured_print"  # answer with ``use_for_print``
+    UNCONFIRMED_PRINTS = "unconfirmed_prints"  # only has to be seen
+    HEAVIER = "heavier"  # answer with ``heavier_is_right``
+    SHORT = "short"  # only a note
+
+
+class WeighRequest(BaseModel):
+    """Give ``gross_g`` (the weight on the scale) or ``stated_net_g`` (grams the owner types).
+
+    ``corrects_amount``: "The number was wrong". ``seen_question`` is the one the page showed when
+    Save was pressed, and ``seen_attempt_id`` the print it was about. ``seen_attempt_ids``: every
+    print in ``WeighPreview.prints`` of the preview that the page showed; an ended print that isn't
+    among them is asked about first. ``for_attempt_id``: opened from the result form of this print,
+    which then isn't asked about.
+    """
+
+    gross_g: EnteredGrams | None = None
+    stated_net_g: EnteredGrams | None = None
+    tare_g: EmptyWeight | None = None
+    corrects_amount: bool = False
+    note: CorrectionNote | None = None
+
+    seen_question: WeighQuestion | None = None
+    seen_attempt_id: UUID | None = None
+    seen_attempt_ids: list[UUID] = []
+    when: WeighedWhen | None = None
+    use_for_print: bool | None = None
+    heavier_is_right: bool = False
+    for_attempt_id: UUID | None = None
+
+
+class PrintInQuestion(BaseModel):
+    """``can_have_ended``: the status isn't fresh, so "After it ended" is an answer too.
+
+    ``is_certain`` false: it may be using this spool. ``has_estimate``: only that much is held.
+    """
+
+    attempt_id: UUID
+    name: str | None
+    started_at: UtcInstant | None
+    is_certain: bool
+    has_estimate: bool
+    can_have_ended: bool
+    result_known: bool
+    same_print_open: bool
+
+
+class MeasuredOut(BaseModel):
+    """What this weighing says about the print of the form: its grams, or why it says nothing."""
+
+    used_g: Grams | None
+    reason: NotMeasuredReason | None
+
+
+class WeighPreview(BaseModel):
+    """What saving would do, and the question that has to be answered or seen first.
+
+    ``after`` null: it can't be saved (``below_empty``). ``delta_g`` null: the amount was or stays
+    unknown. ``other_spool_stays_open``: "Yes" settles the print for this spool only.
+    """
+
+    spool: SpoolRefOut
+    question: WeighQuestion | None
+    before: AmountOut
+    after: AmountOut | None
+    reading_net_g: Grams | None
+    delta_g: SignedGrams | None
+    not_counted: NotCountedReason | None
+    holds: list[HoldOut]
+    prints: list[PrintInQuestion]
+    used_g: Grams | None
+    other_spool_stays_open: bool
+    below_empty_by_g: Grams | None
+    measures: MeasuredOut | None
+
+
+class SavedWithPrint(BaseModel):
+    """``used_g`` null: the print was already confirmed, so the weighing was saved alone."""
+
+    attempt_id: UUID
+    name: str | None
+    used_g: Grams | None
+    is_complete: bool
+
+
+class WeighResult(BaseModel):
+    """``event_id`` is the entry in the history, for Undo."""
+
+    spool: SpoolRefOut
+    event_id: UUID
+    weigh_in_id: UUID
+    before: AmountOut
+    after: AmountOut
+    reading_net_g: Grams | None
+    delta_g: SignedGrams | None
+    not_counted: NotCountedReason | None
+    saved_with: SavedWithPrint | None
+    measures: MeasuredOut | None
+
+
+class SpoolToWeigh(BaseModel):
+    """Null: nothing to suggest, so the owner picks one."""
+
+    spool: SpoolRefOut | None

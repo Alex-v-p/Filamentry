@@ -1,0 +1,33 @@
+<p class="sr" role="status">{{ answer.title() }}</p>
+
+@if (isShown()) {
+  <div [class.mb-4]="!viewport.isPhone()">
+    <div class="row sp g16 top wrap">
+      <div class="col min-w-0">
+        @if (viewport.isPhone()) {
+          <h2 class="t2 [overflow-wrap:anywhere]" data-page-title>{{ answer.title() }}</h2>
+        } @else {
+          <h1 class="t1 [overflow-wrap:anywhere]" data-page-title>{{ answer.title() }}</h1>
+        }
+
+        @if (answer.matched(); as line) {
+          <p class="m">{{ line }}</p>
+        }
+      </div>
+
+      @if (hasClearSearch()) {
+        <button type="button" class="btn flex-none" (click)="clearSearch()">Clear search</button>
+      }
+    </div>
+
+    @if (answer.correction(); as line) {
+      <div class="col g8 mt-2 items-start">
+        <p class="m">{{ line }}</p>
+
+        <button type="button" class="btn sm" (click)="answer.searchExactly()">
+          Search for “{{ answer.text() }}” anyway
+        </button>
+      </div>
+    }
+  </div>
+}

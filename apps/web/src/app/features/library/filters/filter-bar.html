@@ -1,0 +1,87 @@
+@if (matches(); as sentence) {
+  <p class="m -mt-2 mb-4">{{ sentence }}</p>
+}
+
+<div class="row g12 top">
+  <app-filter-chips class="grow" [applied]="applied()" />
+
+  @if (!viewport.isPhone() && !viewport.isCompact() && hasSort()) {
+    <app-sort-menu [viewOnly]="isRecent()" />
+  }
+</div>
+
+@if (viewport.isPhone() || viewport.isCompact()) {
+  @if (applied().length > 0) {
+    <div
+      class="row g8 mt-3.5"
+      [class]="viewport.isPhone() ? '-mx-1 overflow-x-auto p-1 [scrollbar-width:none]' : 'wrap'"
+    >
+      <app-filters-in-use [applied]="applied()" />
+    </div>
+  }
+
+  <div class="row g8 sp mt-3.5" [class.top]="showsPhoneHeading()">
+    <div class="min-w-0">
+      <!-- D1, "Phone results": what was found stands here, below the chips. -->
+      @if (showsPhoneHeading()) {
+        <app-search-heading />
+      }
+
+      <p role="status">
+        @if (showsPlainCount() && count(); as words) {
+          <span [class]="applied().length > 0 ? 'b' : 'm'">{{ words }}</span>
+        }
+      </p>
+    </div>
+
+    <div class="row g8 flex-none">
+      @if (!viewport.isPhone()) {
+        @if (canSave()) {
+          <button type="button" class="btn sm" (click)="save($event)">Save this search</button>
+        } @else if (isChangedSearch()) {
+          <ng-container [ngTemplateOutlet]="changedSearch" />
+        }
+      }
+
+      @if (hasSort()) {
+        <app-sort-menu [viewOnly]="isRecent()" />
+      }
+    </div>
+  </div>
+
+  @if (viewport.isPhone()) {
+    @if (canSave()) {
+      <button type="button" class="btn sm mt-2" (click)="save($event)">Save this search</button>
+    } @else if (isChangedSearch()) {
+      <div class="row g8 wrap mt-2">
+        <ng-container [ngTemplateOutlet]="changedSearch" />
+      </div>
+    }
+  }
+} @else if (hasSecondLine()) {
+  <div class="row g8 wrap mt-3.5">
+    <p class="b mr-1.5" role="status" [class.sr]="!count()">{{ count() }}</p>
+
+    <app-filters-in-use [applied]="applied()" />
+
+    @if (canSave()) {
+      <button type="button" class="btn sm ml-auto" (click)="save($event)">Save this search</button>
+    } @else if (isChangedSearch()) {
+      <div class="row g8 ml-auto">
+        <ng-container [ngTemplateOutlet]="changedSearch" />
+      </div>
+    }
+  </div>
+}
+
+<ng-template #changedSearch>
+  @if (!connection.isOffline()) {
+    <button appButton small [saving]="isSavingChanges()" (click)="saveChanges()">
+      Save changes
+    </button>
+  }
+
+  <button type="button" class="btn sm quiet" (click)="address.restoreSaved()">
+    Go back to saved
+  </button>
+</ng-template>

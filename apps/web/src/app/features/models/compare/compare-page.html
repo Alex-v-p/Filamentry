@@ -1,0 +1,164 @@
+@let compared = comparison();
+@let main = button();
+
+<nav class="s m mb-4 flex flex-wrap items-center gap-2 max-md:hidden" aria-label="Breadcrumb">
+  <a class="link" routerLink="/">Library</a>
+  <app-icon name="right" [size]="14" />
+
+  @if (modelLink(); as link) {
+    <a class="link" [routerLink]="link">{{ compared.left.modelName }}</a>
+  } @else {
+    <span>{{ compared.left.modelName }}</span>
+  }
+
+  <app-icon name="right" [size]="14" />
+  <span aria-current="page">Compare</span>
+</nav>
+
+<!-- On a phone the bar at the top already says it. -->
+<h1 class="t1 mb-5 max-[640px]:sr-only" data-page-title>{{ title() }}</h1>
+
+@if (!isPhone()) {
+  <div class="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+    <div class="flex items-end gap-3">
+      <app-side-field
+        class="w-[220px]"
+        side="left"
+        [choices]="leftChoices()"
+        [chosenId]="compared.left.revisionId"
+        [otherId]="compared.right.revisionId"
+        (chosen)="chosen.emit($event)"
+      />
+
+      @if (!isTwoModels()) {
+        <button
+          appButton
+          icon
+          aria-label="Swap the two"
+          appTooltip="Swap the two"
+          (click)="swapped.emit()"
+        >
+          <app-icon name="swap" />
+        </button>
+      }
+
+      <app-side-field
+        class="w-[220px]"
+        side="right"
+        [choices]="rightChoices()"
+        [chosenId]="compared.right.revisionId"
+        [otherId]="compared.left.revisionId"
+        (chosen)="chosen.emit($event)"
+      />
+    </div>
+
+    <div class="flex items-start gap-3">
+      <app-view-switch
+        label="View"
+        [choices]="wideChoices()"
+        [shown]="isOverlay() ? 'overlay' : 'side'"
+        (chosen)="shownChange.emit($event)"
+      />
+
+      @if (main) {
+        <button appButton kind="primary" (click)="pressMain()">{{ main.label }}</button>
+      }
+    </div>
+  </div>
+}
+
+@if (messages().length) {
+  <div class="col g12 mb-6">
+    @for (message of messages(); track message.heading) {
+      <app-note [kind]="message.kind" [heading]="message.heading" [body]="message.text">
+        <!-- One condition around one button, or the note can't put it in its place. -->
+        @if (actions().includes('set_unit') && message.setUnitOf; as side) {
+          <button noteAction appButton small (click)="setUnit(side)">
+            Set the unit of {{ side.label }}
+          </button>
+        }
+      </app-note>
+    }
+  </div>
+}
+
+@if (!isPhone() && !isOverlay()) {
+  <div class="mb-4 grid grid-cols-2 gap-6">
+    @for (side of [compared.left, compared.right]; track side.revisionId) {
+      @let fit = fitWords(side);
+
+      <div class="row sp">
+        <h2 class="t2">{{ sideName(side, isTwoModels()) }}</h2>
+        <app-status pill [kind]="fit.kind" [icon]="fit.icon" [words]="fit.words" />
+      </div>
+    }
+  </div>
+}
+
+<app-compare-previews
+  class="max-[640px]:-mx-4"
+  [comparison]="compared"
+  [shown]="shown()"
+  [isPhone]="isPhone()"
+  [standsOut]="drawnStandsOut()"
+  (overlayBlocked)="overlayProblem.set($event)"
+  (bothShown)="areBothShown.set($event)"
+/>
+
+@if (isPhone()) {
+  @let fit = fitWords(phoneSide(), false);
+
+  <div class="col g8 pt-4">
+    <app-view-switch
+      label="Which revision"
+      [choices]="phoneChoices()"
+      [shown]="phoneShown()"
+      (chosen)="shownChange.emit($event)"
+    />
+
+    <p class="s m">{{ phoneViewText() }}</p>
+  </div>
+
+  <div class="row sp g8 my-6">
+    <app-status [kind]="fit.kind" [icon]="fit.icon" [words]="fit.words" />
+
+    <button appButton small kind="quiet" (click)="chooseOthers($event)">Choose others</button>
+  </div>
+} @else {
+  <div class="mt-3 mb-8 flex flex-wrap items-center justify-between gap-6">
+    @if (isOverlay()) {
+      <div class="col g8 w-[480px] max-w-full">
+        <label class="lab" [attr.for]="sliderId">Which one stands out</label>
+
+        <div class="row g12">
+          <span class="s nw">{{ sideName(compared.left, false) }}</span>
+
+          <input
+            type="range"
+            class="h-11 grow accent-ink"
+            min="0"
+            max="100"
+            [id]="sliderId"
+            [value]="standsOut()"
+            [attr.aria-valuetext]="sliderWords()"
+            (input)="slide($event)"
+          />
+
+          <span class="s nw">{{ sideName(compared.right, false) }}</span>
+        </div>
+      </div>
+    }
+
+    @if (scaleText(); as text) {
+      <p class="s m">{{ text }}</p>
+    }
+  </div>
+}
+
+<app-compare-table [comparison]="compared" [isPhone]="isPhone()" />
+
+@if (isPhone() && main) {
+  <button appButton kind="primary" class="mt-6 w-full" (click)="pressMain()">
+    {{ main.label }}
+  </button>
+}

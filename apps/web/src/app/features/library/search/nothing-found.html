@@ -1,0 +1,160 @@
+<!-- On a computer the title and "Clear search" stand above the chips, in the heading. -->
+@if (viewport.isPhone()) {
+  <div class="col g12 mb-6 items-start">
+    <app-icon name="search" [size]="26" />
+
+    <h1 class="t2 [overflow-wrap:anywhere]" data-page-title>Nothing matches “{{ words() }}”</h1>
+  </div>
+}
+
+<div class="flex flex-col gap-11 min-[1100px]:flex-row min-[1100px]:items-start">
+  <div class="col g24 min-w-0 flex-1">
+    <div class="col g12 items-start">
+      @if (filterText(); as sentence) {
+        @if (!viewport.isPhone()) {
+          <h2 class="t2">Search without the filter</h2>
+        }
+
+        <p class="m">{{ sentence }}</p>
+      } @else if (nothingText(); as sentence) {
+        <p class="m">{{ sentence }}</p>
+      }
+
+      <div class="row g8 wrap">
+        @for (removal of removals(); track removal.label) {
+          <button type="button" class="btn" (click)="remove(removal.changes)">
+            <app-icon name="x" />
+            {{ removal.label }}
+          </button>
+        }
+
+        @if (hasMoreFilters()) {
+          <button type="button" class="btn quiet" (click)="removeAll()">Remove all filters</button>
+        }
+
+        @if (viewport.isPhone()) {
+          <button type="button" class="btn" (click)="clearSearch()">Clear search</button>
+        }
+      </div>
+    </div>
+
+    @if (viewport.isPhone()) {
+      <ng-container [ngTemplateOutlet]="found" />
+    }
+
+    <section class="col">
+      <h2 [class]="viewport.isPhone() ? 't3' : 't2'" class="mb-2">Try another way</h2>
+
+      <button
+        type="button"
+        class="row g12 min-h-14 border-0 border-b border-[var(--line)] bg-transparent py-3 text-left"
+        (click)="otherWords()"
+      >
+        <app-icon name="search" />
+
+        <span class="col grow">
+          <b>Use fewer or other words</b>
+
+          <span class="s m">Dutch and English both work</span>
+        </span>
+
+        <app-icon name="right" />
+      </button>
+
+      @if (links.saveLink; as saveLink) {
+        <a class="row g12 min-h-14 border-b border-[var(--line)] py-3" [routerLink]="saveLink">
+          <app-icon name="link" />
+
+          <span class="col grow">
+            <b>Save a link for later</b>
+
+            <span class="s m">For a model you found online</span>
+          </span>
+
+          <app-icon name="right" />
+        </a>
+      }
+    </section>
+  </div>
+
+  @if (!viewport.isPhone() && (tags().length > 0 || archived().length > 0)) {
+    <div class="col g24 min-w-0 flex-1">
+      <ng-container [ngTemplateOutlet]="found" />
+    </div>
+  }
+</div>
+
+<ng-template #found>
+  @if (tags().length > 0) {
+    <section class="col g12">
+      <h2 [class]="viewport.isPhone() ? 't3' : 't2'">Only a suggested tag matches</h2>
+
+      @for (tag of tags(); track tag.proposal_id) {
+        <article class="row g16 top">
+          <span class="tile grid h-[78px] w-[104px] flex-none place-items-center">
+            <app-icon name="file" />
+          </span>
+
+          <div class="col g8 min-w-0 items-start">
+            <h3 class="t3 [overflow-wrap:anywhere]">
+              {{ tag.model_name }}
+
+              <app-demo-mark class="ml-2" [demo]="tag.is_demo" />
+            </h3>
+
+            <span class="row g8">
+              <span class="s rounded-s border border-dashed border-[var(--line)] px-2.5 py-0.5">
+                {{ tag.tag }}
+              </span>
+
+              @if (tag.is_sample) {
+                <app-sample-mark />
+              }
+            </span>
+
+            <p class="s m">
+              Suggested by {{ tag.origin === 'rule' ? 'a fixed rule' : 'AI' }}, not accepted yet.
+              Accept it to find the model by this word.
+            </p>
+
+            <div class="row g8">
+              <button
+                type="button"
+                class="btn sm"
+                [disabled]="connection.isOffline()"
+                (click)="acceptTag(tag)"
+              >
+                Accept tag
+              </button>
+
+              <a class="btn quiet sm" [routerLink]="links.model(tag.model_id)">Open model</a>
+            </div>
+          </div>
+        </article>
+      }
+    </section>
+  }
+
+  @for (model of archived(); track model.model_id) {
+    <article class="row g16">
+      <div class="col min-w-0 grow">
+        <h3 class="t3 [overflow-wrap:anywhere]">
+          <a [routerLink]="links.model(model.model_id)">{{ model.model_name }}</a>
+
+          <app-demo-mark class="ml-2" [demo]="model.is_demo" />
+        </h3>
+
+        <p class="s m">In the archive</p>
+      </div>
+
+      <button
+        type="button"
+        class="btn sm flex-none"
+        [disabled]="connection.isOffline()"
+        (click)="putBack(model)"
+      >
+        Put back
+      </button>
+    </article>
+  }
+</ng-template>

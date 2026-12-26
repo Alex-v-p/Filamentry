@@ -1,0 +1,57 @@
+/** Line icons on a 24 px grid, from docs/design/kit/kit.mjs. Static markup, never user input. */
+export const ICONS = {
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+  bell: '<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  warn: '<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4M12 17v.01"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+  q: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.1.9-1.1 1.8M12 16.5v.01"/>',
+  star: '<path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.500 9.700l5.900-.8z"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  right: '<path d="m9 6 6 6-6 6"/>',
+  left: '<path d="m15 6-6 6 6 6"/>',
+  lib: '<path d="M12 3 4 7.500v9L12 21l8-4.500v-9z"/><path d="m4 7.500 8 4.500 8-4.500M12 12v9"/>',
+  spool:
+    '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v0M7 12a5 5 0 0 1 5-5"/>',
+  plan: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4M8 14h5"/>',
+  printer:
+    '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8h16M12 8v4m-2 0h4M8 17h8"/>',
+  filter: '<path d="M4 7h16M7 12h10M10 17h4"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1"/><path d="M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/>',
+  file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
+  fit: '<path d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/><path d="m12 7.500 4 2.250v4.500l-4 2.250-4-2.250v-4.500z"/>',
+  full: '<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/>',
+  photo:
+    '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.500" cy="10" r="1.500"/><path d="m4 17 5-4 3 2.500 4-4 5 4.500"/>',
+  reset: '<path d="M4 12a8 8 0 1 0 2.500-5.800L4 8.500"/><path d="M4 4v4.500h4.500"/>',
+  ruler: '<path d="m3 16 13-13 5 5L8 21z"/><path d="m7 12 2 2M10 9l2 2M13 6l2 2"/>',
+  parts:
+    '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/><path d="M13 7.500h3.500V11M11 16.500H7.500V13"/>',
+  compare: '<path d="M12 3v18"/><path d="M4 7h5v10H4zM15 7h5v10h-5z"/>',
+  scale: '<path d="M5 20h14l-1.500-11h-11z"/><path d="M9 9a3 3 0 0 1 6 0M12 9l1.500 4"/>',
+  cam: '<path d="M4 7h11v10H4zM15 11l5-3v8l-5-3"/>',
+  camoff: '<path d="M4 7h11v10H4zM15 11l5-3v8l-5-3M3 3l18 18"/>',
+  nolink: '<path d="M9 7H8a5 5 0 0 0 0 10h1M15 7h1a5 5 0 0 1 3.500 8.500M8 12h3M4 4l16 16"/>',
+  eye: '<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="2.800"/>',
+  pin: '<path d="M9 4h6l-1 6 3 3v1H7v-1l3-3zM12 14v6"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  upload: '<path d="M12 16V4m-4.500 4.500L12 4l4.500 4.500M4 16v4h16v-4"/>',
+  folder: '<path d="M3 6h6l2 2.500h10V19H3z"/>',
+  cog: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M18.400 5.600l-2.100 2.100M7.700 16.300l-2.100 2.100"/>',
+  history:
+    '<path d="M4 12a8 8 0 1 0 2.500-5.800L4 8.500"/><path d="M4 4v4.500h4.500M12 8v4.500l3 1.500"/>',
+  ai: '<path d="M5 5h14v10H11l-4 4v-4H5z"/><path d="M9 9h6M9 12h3"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  swap: '<path d="M7 4 3.500 7.500 7 11M3.500 7.500H17M17 13l3.500 3.500L17 20M20.500 16.500H7"/>',
+  moon: '<path d="M20 14.500A8.500 8.500 0 1 1 9.500 4a7 7 0 0 0 10.500 10.500z"/>',
+  drive: '<path d="M5 5h14l1.500 9v5h-17v-5z"/><path d="M3.500 14h17M16.500 16.500h.01"/>',
+  signout: '<path d="M14 4h5v16h-5M4 12h11M11 8l4 4-4 4"/>',
+} as const;
+
+export type IconName = keyof typeof ICONS;
