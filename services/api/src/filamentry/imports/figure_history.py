@@ -29,7 +29,7 @@ from filamentry.library import service as library
 TASK = "figures_task"
 _PLATES = "plate_ids"
 _IS_TAKEN_BACK = "is_taken_back"
-# What the undo needs of a file that moved or was deleted.
+# What the undo needs of a file that moved.
 _FILE = "figures_file"
 
 
@@ -230,10 +230,8 @@ def record_file_deleted(
     actor: Actor,
     model_id: UUID,
     model_file_id: UUID,
-    task: UUID,
-    plate_ids: Sequence[UUID],
-    move: dict[str, Any],
 ) -> None:
+    """It ends the undo of an earlier move of the file, and has none itself."""
     file = file_item(session, model_file_id)
     model = history.model_item(session, model_id)
     own = replace(model, sentence=t"You deleted {file}")
@@ -245,9 +243,7 @@ def record_file_deleted(
         None,
         target=file,
         items=[own],
-        facts={**_facts(task, plate_ids), _FILE: move},
         changed_values=[undo_values.file_revision(model_file_id)],
-        can_undo=True,
     )
 
 

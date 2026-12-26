@@ -1,4 +1,4 @@
-"""Files that move to another revision or go: E14 to E16 of docs/design/D3.md, and their undo."""
+"""Files that move to another revision or go: E14 to E16 of docs/design/D3.md."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -21,23 +21,22 @@ from filamentry.library import service as library
 
 @dataclass(frozen=True)
 class FileMove:
-    """What an entry keeps about a file that left, to take it back or to do it again."""
+    """What an entry keeps about a file that moved, to take it back or to do it again."""
 
     file_id: UUID
     # The revisions that it was with, and those that never had it before.
     left: tuple[UUID, ...]
-    added: tuple[UUID, ...] = ()
-    # Not set for a file that was deleted.
-    from_id: UUID | None = None
-    to_id: UUID | None = None
+    added: tuple[UUID, ...]
+    from_id: UUID
+    to_id: UUID
 
     def as_facts(self) -> dict[str, Any]:
         return {
             "file_id": str(self.file_id),
             "left": [str(one) for one in self.left],
             "added": [str(one) for one in self.added],
-            "from_id": str(self.from_id) if self.from_id else None,
-            "to_id": str(self.to_id) if self.to_id else None,
+            "from_id": str(self.from_id),
+            "to_id": str(self.to_id),
         }
 
     @classmethod
@@ -46,25 +45,22 @@ class FileMove:
             file_id=UUID(facts["file_id"]),
             left=tuple(UUID(one) for one in facts["left"]),
             added=tuple(UUID(one) for one in facts["added"]),
-            from_id=UUID(facts["from_id"]) if facts["from_id"] else None,
-            to_id=UUID(facts["to_id"]) if facts["to_id"] else None,
+            from_id=UUID(facts["from_id"]),
+            to_id=UUID(facts["to_id"]),
         )
 
 
 def file_deleted(session: Session, actor: Actor, model_file_id: UUID) -> None:
     """E15: the figures stay with the plate. A project keeps its settings and date there.
 
-    Writes the entry about it, which ``undo_event`` takes back for the plates and the shapes. The
-    file itself is up to the module that deletes it.
+    Writes the entry about it, which has no undo (D9). The file itself is up to the module that
+    deletes it.
     """
     record = record_of(session, model_file_id)
-    task, plate_ids, left = _leave(session, actor, model_file_id, Gone.DELETED)
+    _leave(session, actor, model_file_id, Gone.DELETED)
 
     if record is not None and record.model_id is not None:
-        move = FileMove(model_file_id, left).as_facts()
-        figure_history.record_file_deleted(
-            session, actor, record.model_id, model_file_id, task, plate_ids, move
-        )
+        figure_history.record_file_deleted(session, actor, record.model_id, model_file_id)
 
 
 def file_replaced(session: Session, actor: Actor, model_file_id: UUID) -> None:
@@ -192,5 +188,5 @@ def leave_again(session: Session, move: FileMove) -> None:
     shapes.mark_gone(session, move.file_id)
     record = record_of(session, move.file_id)
 
-    if record is not None and move.from_id is not None and move.to_id is not None:
+    if record is not None:
         _note_at(session, record, move.file_id, move.from_id, move.to_id)

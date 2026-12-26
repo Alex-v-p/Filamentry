@@ -4,7 +4,8 @@ from decimal import Decimal
 
 import pytest
 
-from filamentry.activity.contracts import OWNER
+from filamentry.activity.contracts import CHANGED_SINCE, NOT_OFFERED, OWNER
+from filamentry.core.errors import ConflictError
 from filamentry.imports import plates, service
 from filamentry.imports.contracts import (
     EstimateState,
@@ -293,12 +294,28 @@ def test_chain_98_the_only_file_of_a_shape_is_deleted(story: Story) -> None:
     assert story.do(service.shapes_of, [revision_id])[revision_id].fingerprints == ("round",)
     assert story.do(service.shape_file, revision_id) == story.files["a.3mf"].model_file_id
 
-    undone = story.undo_last("file.deleted")
-    assert story.state is OLD
-    assert story.do(service.shape_file, revision_id) == file_id
+    # A deleted file has no undo in the history (D9).
+    with pytest.raises(ConflictError) as refused:
+        story.undo_last("file.deleted")
 
-    story.do(service.undo_event, OWNER, undone)
+    assert refused.value.code == "cannot_be_undone"
+    assert refused.value.context["reason"] == NOT_OFFERED
     assert (story.in_use, story.state) == ("a.3mf", CURRENT)
+
+
+def test_a_move_can_not_be_undone_once_the_file_is_deleted(story: Story) -> None:
+    story.file("hub.3mf", three_mf(saved=on(15), grams="20"))
+    b = story.revision
+    part_id = story.do(library.revision_refs, [b])[b].part_id
+    c = story.do(library.add_older_revision, OWNER, NewRevision(part_id, "c"))
+    hub = story.files["hub.3mf"].model_file_id
+    story.do(service.file_moved, OWNER, hub, b, c)
+    story.do(service.file_deleted, OWNER, hub)
+
+    with pytest.raises(ConflictError) as refused:
+        story.undo_last("file.moved_to_revision")
+
+    assert refused.value.context["reason"] == CHANGED_SINCE
 
 
 def test_chain_99_a_nozzle_set_here_until_the_whole_project_comes(story: Story) -> None:
