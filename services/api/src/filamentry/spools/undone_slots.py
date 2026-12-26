@@ -110,9 +110,7 @@ def prints_joined_by(
     ]
 
 
-def _joins(
-    rows: PrintRows, attempt: AttemptUsage, row: SlotInterval, before: SlotsBefore
-) -> bool:
+def _joins(rows: PrintRows, attempt: AttemptUsage, row: SlotInterval, before: SlotsBefore) -> bool:
     stretch = stretch_of(attempt)
     start, end = stretch.looked_from, stretch.ended_by
     uses = rows.uses_of(attempt)

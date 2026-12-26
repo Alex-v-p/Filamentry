@@ -116,6 +116,13 @@ class Case:
             assert (self.print_id in self.workshop.to_confirm()) == is_held
             self.a_minute_later()
 
+    def check_nothing_waits(self) -> None:
+        """The print stays confirmed as it is, and Black C has its 14 g free."""
+        for _ in range(2):
+            assert self.workshop.new_plates("Black C") == [14]
+            assert self.print_id not in self.workshop.to_confirm()
+            self.a_minute_later()
+
 
 @pytest.fixture
 def case(workshop: Workshop) -> Case:
@@ -373,13 +380,15 @@ def test_an_undo_after_the_print_asks_nothing_about_a_question_that_was_left(cas
     """Black A was in the slot when it was logged, and H33.7 about Black C got "Leave it"."""
     case.log_ended("Black A")
     case.set_slot(1, "Black C", "17:30")
-    case.check(is_held=False)
+    case.check_nothing_waits()
 
     case.set_slot(1, "White", "19:30")
     case.undo_slot()
 
-    case.check(is_held=False)
+    case.check_nothing_waits()
     assert case.workshop.net("Black A") == 174
+    # "Change" has a line for every spool that was in the slot (D6, "Filament lines").
+    assert case.asks_about() == {"Black A", "Black C"}
 
 
 @pytest.mark.parametrize("is_ended", [True, False], ids=["ended", "still printing"])
@@ -437,7 +446,8 @@ def test_c62_without_a_start_a_confirmed_print_asks_about_a_spool_from_long_befo
         name="Clip",
         printer_id=str(workshop.printer_id),
         ended_at="18:40",
-        lines=[workshop.line("Black A", "9", channel=None)],
+        # Black A was weighed that morning. Without a start, that is asked about too.
+        lines=[workshop.line("Black A", "9", channel=None, after_weigh_in_g="9")],
     )["id"]
 
     case.set_slot(1, "Black C", "17:00")

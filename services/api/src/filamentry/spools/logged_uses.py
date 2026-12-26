@@ -301,8 +301,7 @@ def _is_known(
 def _usable_until(filaments: Sequence[_Named], place: _Place) -> datetime | None:
     """Until when one of the filaments may use this slot. None: the whole print."""
     moments = [
-        None if one.only_from is None or place in one.places else one.only_from
-        for one in filaments
+        None if one.only_from is None or place in one.places else one.only_from for one in filaments
     ]
     known = [moment for moment in moments if moment is not None]
 

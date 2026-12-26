@@ -274,7 +274,9 @@ def cases() -> list[tuple[str, Case]]:
 
     for black_a, change, is_known in product(BLACK_A, CHANGES, (True, False)):
         slot, spool, since = change
-        steps = [] if black_a is None else [(black_a[0], "Black A", clock(black_a[1]))]
+        steps: list[tuple[int, str | None, int]] = (
+            [] if black_a is None else [(black_a[0], "Black A", clock(black_a[1]))]
+        )
         later = (slot, spool, clock(since))
         known = _said(sorted([*steps, later], key=lambda step: step[2]) if is_known else steps)
         now = known if is_known or known is None else put(known, *later)

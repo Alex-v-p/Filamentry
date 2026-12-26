@@ -6,6 +6,7 @@ and is confirmed with 9 g on Black A. Black A had 192 g. Black C has 176 g with 
 """
 
 from collections.abc import Sequence
+from decimal import Decimal
 from uuid import UUID
 
 import pytest
@@ -58,7 +59,7 @@ def print_clip(scene: Scene) -> Attempt:
     return clip(scene, started="18:01", ended="18:40")
 
 
-def new_plates(scene: Scene, spool: str) -> object:
+def new_plates(scene: Scene, spool: str) -> Decimal | None:
     return scene.free(spool).new_plates_g
 
 
@@ -72,11 +73,13 @@ def black_a_in(scene: Scene) -> UUID:
 def test_c61_the_spool_that_was_there_all_along_joins(scene: Scene, black_a_in: UUID) -> None:
     print_ = print_clip(scene)
     confirm(scene, print_, ("Black A", "9"))
-    assert (scene.free("Black A").net_g, new_plates(scene, "Black C")) == (183, 14)
+    assert scene.free("Black A").net_g == 183
+    assert new_plates(scene, "Black C") == 14
 
     undone = undo(scene, black_a_in)
     assert booked(scene, print_) == A_AND_OPEN_C
-    assert (scene.free("Black A").net_g, new_plates(scene, "Black C")) == (183, 0)
+    assert scene.free("Black A").net_g == 183
+    assert new_plates(scene, "Black C") == 0
     assert not print_.settlement_complete
 
     put_back = undo(scene, *undone)
@@ -99,7 +102,8 @@ def test_c61_it_makes_no_difference_who_chose_the_spool(scene: Scene, black_a_in
     undo(scene, black_a_in)
 
     assert booked(scene, print_) == {"Black B": 9, "Black C": None}
-    assert (scene.free("Black B").net_g, new_plates(scene, "Black C")) == (149, 0)
+    assert scene.free("Black B").net_g == 149
+    assert new_plates(scene, "Black C") == 0
 
     confirm(scene, print_, ("Black B", "9"), ("Black C", "0"))
     assert new_plates(scene, "Black C") == 14
@@ -115,7 +119,8 @@ def test_c61_a_slot_that_was_unknown_before_asks_nothing(scene: Scene) -> None:
     undo(scene, black_a_in)
 
     assert booked(scene, print_) == {"Black A": 9}
-    assert (scene.free("Black A").net_g, new_plates(scene, "Black C")) == (183, 14)
+    assert scene.free("Black A").net_g == 183
+    assert new_plates(scene, "Black C") == 14
     assert print_.settlement_complete
 
 

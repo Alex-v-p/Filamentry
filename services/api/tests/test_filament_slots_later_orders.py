@@ -350,7 +350,8 @@ def with_black_a_since(scene: Scene, start: str) -> tuple[Attempt, PrintSteps]:
         ("unknown, confirm, undo slot, 12:00, move, 10:40, undo move", A_AND_OPEN_C),
         ("unknown, confirm, undo slot, 09:30", ONLY_A),
         ("clear, confirm, undo slot", A_AND_OPEN_C),
-        ("clear, confirm, undo slot, put back slot", ONLY_A),
+        # Of an unknown slot the form asked for Black C too, and leaving it out is no answer (D6).
+        ("clear, confirm, undo slot, put back slot", A_AND_OPEN_C),
         ("clear, confirm, undo slot, 10:40", A_AND_OPEN_C),
         ("empty, confirm, undo slot", A_AND_OPEN_C),
         ("empty, confirm, undo slot, put back slot", ONLY_A),
