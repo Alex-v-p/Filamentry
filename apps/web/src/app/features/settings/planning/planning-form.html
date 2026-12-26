@@ -1,0 +1,259 @@
+<form class="col g48" [appEditForm]="editForm">
+  <section class="col g24" aria-labelledby="hours">
+    <div class="col g4">
+      <!-- On a phone the bar at the top already names the page. -->
+      <h2 class="t2" [class.sr]="viewportIsPhone()" appSectionTitle="hours">Hours and planning</h2>
+
+      <p class="m">New plans use these. A plan you already accepted stays as it is.</p>
+    </div>
+
+    <app-changed-elsewhere-note [form]="editForm" />
+
+    <div class="col">
+      <h3 class="t3 pb-2">
+        When you can swap plates
+
+        <app-demo-mark [demo]="view().hours_owner === 'demo'" />
+      </h3>
+
+      @if (showsDemoHours()) {
+        <p class="s m pb-2">These are sample hours. Change them to your own.</p>
+      }
+
+      <div class="flex flex-col gap-2 border-t border-line py-3.5 sm:flex-row sm:gap-6">
+        <p class="b w-37 flex-none sm:pt-2.5">Monday to Friday</p>
+
+        <div class="col g8 grow">
+          @if (editForm.values().weekday.length === 0 && saved().weekday.length === 0) {
+            <p class="m">Not set</p>
+          }
+
+          <app-hours-field
+            label="Monday to Friday"
+            hideLabel
+            [class]="editForm.values().weekday.length >= 4 ? '[&_.btn.sm]:hidden' : ''"
+            [days]="weekdays"
+            [others]="[{ days: weekend, rows: editForm.values().weekend }]"
+            [formField]="editForm.fields.weekday"
+          />
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2 border-t border-line py-3.5 sm:flex-row sm:gap-6">
+        <p class="b w-37 flex-none sm:pt-2.5">Saturday and Sunday</p>
+
+        <div class="col g8 grow">
+          @if (editForm.values().weekend.length === 0 && saved().weekend.length === 0) {
+            <p class="m">Not set</p>
+          }
+
+          <app-hours-field
+            label="Saturday and Sunday"
+            hideLabel
+            [class]="editForm.values().weekend.length >= 4 ? '[&_.btn.sm]:hidden' : ''"
+            [days]="weekend"
+            [others]="[{ days: weekdays, rows: editForm.values().weekday }]"
+            [formField]="editForm.fields.weekend"
+          />
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2 border-t border-line py-3.5 sm:flex-row sm:gap-6">
+        <p class="b w-37 flex-none sm:pt-2.5">Asleep, every night</p>
+
+        <div class="flex items-start gap-2">
+          <app-time-field
+            class="w-28"
+            label="Asleep, from"
+            hideLabel
+            [formField]="editForm.fields.sleep.from"
+          />
+
+          <span class="m pt-2.5">to</span>
+
+          <app-time-field
+            class="w-28"
+            label="Asleep, until"
+            hideLabel
+            isEnd
+            [formField]="editForm.fields.sleep.to"
+          />
+        </div>
+      </div>
+    </div>
+
+    <app-dates-section />
+
+    <div class="col">
+      <h3 class="t3 pb-2">How plans are made</h3>
+
+      <app-setting-row
+        title="Prints may run overnight"
+        text="A finished print waits on the bed until you’re up. When this is off, the planner can still allow it for a single plate."
+      >
+        <app-switch-field
+          label="Prints may run overnight"
+          hideLabel
+          [checked]="switches.state().overnight"
+          [saveStatus]="switches.status()"
+          [saveProblem]="switches.problem()"
+          [unavailable]="connection.isOffline() ? 'Needs a connection' : null"
+          (checkedChange)="setSwitch({ overnight: $event })"
+        />
+      </app-setting-row>
+
+      <app-setting-row
+        title="Avoid prints that end at night"
+        text="The whole plan may then take longer."
+      >
+        <app-switch-field
+          label="Avoid prints that end at night"
+          hideLabel
+          [checked]="switches.state().avoidNightEnds"
+          [saveStatus]="switches.status()"
+          [saveProblem]="switches.problem()"
+          [unavailable]="connection.isOffline() ? 'Needs a connection' : null"
+          (checkedChange)="setSwitch({ avoidNightEnds: $event })"
+        />
+      </app-setting-row>
+
+      <app-setting-row
+        title="Finish later to save a visit"
+        text="Up to this much later if it means one trip less. 0 always picks the earliest finish."
+      >
+        <app-number-field
+          label="Minutes later allowed"
+          unit="min"
+          unitName="minutes"
+          [least]="0"
+          [most]="240"
+          [formField]="editForm.fields.finishLaterMin"
+        />
+      </app-setting-row>
+
+      <app-setting-row
+        title="Time for a swap"
+        text="Cooling, taking the print off and starting the next one."
+      >
+        <app-number-field
+          label="Minutes per swap"
+          unit="min"
+          unitName="minutes"
+          [least]="0"
+          [most]="120"
+          [formField]="editForm.fields.swapMin"
+        />
+      </app-setting-row>
+
+      <app-setting-row
+        title="More rules in the planner"
+        text="Exceptions for a single plate, changing spools less often and avoiding small leftovers."
+        stacks
+      >
+        <a class="btn sm self-start" routerLink="/planner/rules">Open planner rules</a>
+      </app-setting-row>
+    </div>
+  </section>
+
+  <section class="col g8" aria-labelledby="filament">
+    <div class="col g4">
+      <h2 class="t2" appSectionTitle="filament">Filament</h2>
+
+      <p class="m">
+        Spare filament kept free for each plate and colour. It’s reserved, never counted as used.
+      </p>
+    </div>
+
+    <app-setting-row
+      title="Extra on top of the estimate"
+      text="Kept free for a print that takes more than the slicer expects."
+    >
+      <app-number-field
+        label="Spare percentage"
+        unit="%"
+        decimal
+        [least]="0"
+        [most]="50"
+        [formField]="editForm.fields.extraPercent"
+      />
+    </app-setting-row>
+
+    <app-setting-row title="Plus a fixed amount" [text]="fixedExample()">
+      <app-number-field
+        label="Fixed spare grams"
+        unit="g"
+        decimal
+        [least]="0"
+        [most]="50"
+        [formField]="editForm.fields.extraGrams"
+      />
+    </app-setting-row>
+
+    <app-setting-row
+      title="Call a weighing old after"
+      text="You get a hint to weigh again. Nothing is blocked."
+    >
+      <app-number-field
+        label="Days until a weighing is old"
+        unit="days"
+        [least]="1"
+        [most]="365"
+        [formField]="editForm.fields.oldAfterDays"
+      />
+    </app-setting-row>
+  </section>
+
+  <p class="s m">
+    Switches save right away. After you type a value, “Save changes” appears here. Times are in
+    {{ view().timezone }}, set at installation.
+  </p>
+
+  @if (showsBar()) {
+    <div
+      class="sticky bottom-[calc(80px+env(safe-area-inset-bottom))] z-10 col g8 min-[900px]:bottom-6"
+    >
+      @if (!editForm.noAnswer()) {
+        <app-save-problem what="Your change" [form]="editForm" />
+      }
+
+      <div
+        class="panel flex flex-col gap-3 py-3 pr-4 pl-5 shadow-[var(--pop)] sm:flex-row sm:items-center"
+        role="region"
+        aria-label="Unsaved changes"
+      >
+        <p class="b grow" role="status">
+          @if (editForm.noAnswer()) {
+            <span class="st warn">
+              <app-icon name="nolink" />
+              No answer. It may be saved.
+            </span>
+          } @else if (editForm.saving()) {
+            Saving your settings
+          } @else if (editForm.problem()) {
+            Not saved
+          } @else if (changes() === 1) {
+            1 change not saved
+          } @else {
+            {{ changes() }} changes not saved
+          }
+        </p>
+
+        <div class="row g8">
+          <button appButton kind="quiet" [unavailable]="editForm.saving()" (click)="discard()">
+            Discard
+          </button>
+
+          <button
+            appButton
+            kind="primary"
+            type="submit"
+            [saving]="editForm.saving()"
+            [unavailable]="connection.isOffline()"
+          >
+            {{ editForm.noAnswer() ? 'Check again' : 'Save changes' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+</form>

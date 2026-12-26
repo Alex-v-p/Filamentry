@@ -1,0 +1,118 @@
+<app-settings-frame phoneTitle="Printer" first="printer">
+  <section class="col g24">
+    <h2 class="t2" appSectionTitle="printer">Printer</h2>
+
+    <div class="note">
+      <app-icon name="eye" />
+
+      <div>
+        <p class="b">Filamentry only watches</p>
+
+        <p class="s">
+          It asks the printer for its status, temperatures, slots and camera picture. It has no way
+          to start, pause, stop or heat anything, or to send files.
+        </p>
+      </div>
+    </div>
+
+    <app-load-state
+      variant="part"
+      [resource]="printing"
+      failedTitle="The printer settings didn’t load"
+      safeText="Nothing was changed."
+      what="Loading the printer settings"
+    >
+      <ng-template appLoadSkeleton>
+        <app-skeleton-rows [count]="4" />
+      </ng-template>
+
+      <ng-template appLoadContent let-data>
+        @if (data.source === 'off') {
+          <div class="note">
+            <app-icon name="camoff" />
+
+            <div>
+              <p class="b">Nothing is watched</p>
+
+              <p class="s">You can log prints by hand. What was recorded before stays.</p>
+            </div>
+          </div>
+        } @else if (data.page.printer; as printer) {
+          <div class="col">
+            <div class="row sp wrap pb-2">
+              <h3 class="t3">
+                {{
+                  data.source === 'demo'
+                    ? 'What the demo gives right now'
+                    : 'What your printer gives right now'
+                }}
+              </h3>
+
+              <a class="link nw" routerLink="/printer/connection">Connection details</a>
+            </div>
+
+            @if (data.source === 'cc2' && !printer.verified_hardware) {
+              <p class="pb-2">
+                <app-status kind="warn" icon="warn" words="Not tested on a real printer" />
+              </p>
+            }
+
+            @for (row of rows(); track row.name) {
+              <div class="row sp border-t border-line py-3">
+                <span class="grow">{{ row.name }}</span>
+
+                <app-status
+                  [kind]="row.value.kind"
+                  [icon]="row.value.icon"
+                  [words]="row.value.words"
+                />
+              </div>
+            }
+
+            @if (printer.monitoring_paused) {
+              <div class="note mt-3">
+                <app-icon name="minus" />
+
+                <div class="grow">
+                  <p class="b">
+                    Monitoring is paused
+                    @if (pausedUntil(); as until) {
+                      until {{ until }}
+                    }
+                  </p>
+
+                  <p class="s">
+                    You paused the app, not the printer. This time shows as “not observed”, never as
+                    finished or failed.
+                  </p>
+                </div>
+
+                <button
+                  appButton
+                  small
+                  [unavailable]="connection.isOffline()"
+                  (click)="watchAgain()"
+                >
+                  Watch again now
+                </button>
+              </div>
+            } @else if (data.source === 'cc2') {
+              <div class="col g12 border-t border-line pt-3">
+                <div>
+                  <button appButton small [unavailable]="connection.isOffline()" (click)="pause()">
+                    Pause monitoring
+                  </button>
+                </div>
+
+                <p class="s m">
+                  The printer accepts only a few connections. Pause monitoring if OrcaSlicer can’t
+                  connect.
+                </p>
+              </div>
+            }
+          </div>
+        }
+      </ng-template>
+    </app-load-state>
+  </section>
+</app-settings-frame>

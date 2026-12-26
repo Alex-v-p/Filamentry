@@ -1,0 +1,47 @@
+<form novalidate [appEditForm]="editForm">
+  <app-surface-frame [unsaved]="unsaved()">
+    <div class="col g16">
+      <app-segmented-field
+        label="Kind"
+        hideLabel
+        [choices]="kinds"
+        [formField]="editForm.fields.kind"
+      />
+
+      <div class="grid grid-cols-[1fr_104px] gap-3">
+        <app-date-field
+          label="From"
+          [earliest]="startIsFixed ? null : today"
+          [unavailable]="startIsFixed ? 'These dates have started.' : null"
+          [formField]="editForm.fields.firstDay"
+        />
+
+        <app-time-field
+          [label]="editForm.values().kind === 'home' ? 'Home from' : 'Time'"
+          [unavailable]="startIsFixed ? '' : null"
+          [formField]="editForm.fields.fromTime"
+        />
+
+        <app-date-field label="Until" [earliest]="today" [formField]="editForm.fields.lastDay" />
+
+        <app-time-field
+          [label]="editForm.values().kind === 'home' ? 'Home until' : 'Time'"
+          isEnd
+          [formField]="editForm.fields.untilTime"
+        />
+      </div>
+
+      <p class="s m">{{ meaning() }}</p>
+
+      <app-save-problem what="These dates" [form]="editForm" />
+    </div>
+
+    <button surfaceOther appButton (click)="surface.requestClose()">
+      {{ editForm.noAnswer() ? 'Close' : 'Cancel' }}
+    </button>
+
+    <button surfaceMain appButton kind="primary" type="submit" [saving]="editForm.saving()">
+      {{ submitText }}
+    </button>
+  </app-surface-frame>
+</form>

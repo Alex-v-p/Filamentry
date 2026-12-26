@@ -1,0 +1,178 @@
+import { Component, inject } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { firstValueFrom, map, tap } from 'rxjs';
+
+import { ApiClient } from '../../../core/api/api-client';
+import type { components } from '../../../core/api/generated/api';
+import { createResource } from '../../../core/data/resource';
+import { Connection } from '../../../core/shell/connection';
+import { LoadContent, LoadState } from '../../../shared/ui/feedback';
+import { SwitchField, createImmediateSave } from '../../../shared/ui/forms';
+import { Surfaces } from '../../../shared/ui/surface';
+import { ask } from '../ask-dialog';
+import { SectionTitle } from '../section-title';
+import { SettingRow } from '../setting-row';
+
+type Controls = components['schemas']['ControlsOut'];
+
+interface Switches {
+  enabled: boolean;
+  autoAccept: boolean;
+}
+
+function switchesOf(controls: Controls | undefined): Switches {
+  return {
+    enabled: controls?.enabled ?? false,
+    autoAccept: controls?.auto_accept_tags ?? false,
+  };
+}
+
+/** The two AI switches of the settings; the rest is on the AI settings page. */
+@Component({
+  selector: 'app-ai-section',
+  imports: [LoadContent, LoadState, RouterLink, SectionTitle, SettingRow, SwitchField],
+  host: { class: 'col g8' },
+  template: `
+    <div class="row sp">
+      <h2 class="t2" appSectionTitle="ai">AI</h2>
+
+      <a class="link" routerLink="/ai/settings">All AI settings</a>
+    </div>
+
+    <app-load-state
+      variant="part"
+      [resource]="controls"
+      failedTitle="Your AI settings didn’t load"
+      safeText="Nothing was changed."
+      what="Loading your AI settings"
+    >
+      <ng-template appLoadContent>
+        <app-setting-row title="Use AI" text="Search, filament and planning work without it.">
+          <app-switch-field
+            label="Use AI"
+            hideLabel
+            [checked]="switches.state().enabled"
+            [saveStatus]="switches.status()"
+            [saveProblem]="switches.problem()"
+            [unavailable]="connection.isOffline() ? 'Needs a connection' : null"
+            (checkedChange)="setEnabled($event)"
+          />
+        </app-setting-row>
+
+        <app-setting-row
+          title="Accept AI tags by themselves"
+          text="Only tags. Each one is marked as AI and can be undone. Your own tags are never changed."
+        >
+          <app-switch-field
+            label="Accept AI tags by themselves"
+            hideLabel
+            [checked]="switches.state().autoAccept"
+            [saveStatus]="switches.status()"
+            [saveProblem]="switches.problem()"
+            [unavailable]="connection.isOffline() ? 'Needs a connection' : null"
+            (checkedChange)="setAutoAccept($event)"
+          />
+        </app-setting-row>
+      </ng-template>
+    </app-load-state>
+  `,
+})
+export class AiSection {
+  private readonly api = inject(ApiClient);
+
+  private readonly surfaces = inject(Surfaces);
+
+  protected readonly connection = inject(Connection);
+
+  protected readonly controls = createResource({
+    params: () => 'settings-ai',
+    load: () => this.api.get('/api/v1/ai/controls'),
+  });
+
+  /** One queue for both switches: they are one record with one version. */
+  protected readonly switches = createImmediateSave<Switches>({
+    id: 'settings-ai-switches',
+    name: 'Your AI settings',
+    current: () => switchesOf(this.controls.data()),
+    version: () => this.controls.data()?.version ?? null,
+    same: (first, second) =>
+      first.enabled === second.enabled && first.autoAccept === second.autoAccept,
+    send: (state, idempotencyKey) => {
+      const store = this.controls.setter();
+      const body = {
+        ...this.controls.data()!,
+        enabled: state.enabled,
+        auto_accept_tags: state.autoAccept,
+      };
+
+      return this.api.put('/api/v1/ai/controls', { body, idempotencyKey }).pipe(tap(store));
+    },
+    readNewest: () => {
+      const store = this.controls.setter();
+
+      return this.api.get('/api/v1/ai/controls').pipe(
+        tap(store),
+        map((controls) => switchesOf(controls)),
+      );
+    },
+  });
+
+  /** Turning AI off asks first, because running work stops (F23.11). */
+  protected async setEnabled(enabled: boolean): Promise<void> {
+    if (!enabled && !(await this.askToTurnOff())) {
+      return;
+    }
+
+    this.switches.set({ ...this.switches.state(), enabled });
+  }
+
+  protected async setAutoAccept(autoAccept: boolean): Promise<void> {
+    const agreed =
+      !autoAccept ||
+      (await ask(this.surfaces, {
+        title: 'Accept AI tags without asking?',
+        paragraphs: [
+          'New tags from AI are added at once. Each one is marked as AI and can be undone. ' +
+            'Tags you typed or locked never change. It only covers tags.',
+        ],
+        stay: 'Keep asking me',
+        go: 'Accept them',
+      }));
+
+    if (agreed) {
+      this.switches.set({ ...this.switches.state(), autoAccept });
+    }
+  }
+
+  private async askToTurnOff(): Promise<boolean> {
+    const waiting = await this.waitingJobs();
+    const cancelled =
+      waiting === 0
+        ? ''
+        : waiting === 1
+          ? ' 1 waiting job is cancelled.'
+          : ` ${waiting} waiting jobs are cancelled.`;
+
+    return ask(this.surfaces, {
+      title: 'Turn AI off?',
+      paragraphs: [
+        'Written answers, suggested tags by AI, search by meaning and camera detection stop. ' +
+          'The print running now is not checked further.',
+        `Tags and summaries you accepted stay.${cancelled}`,
+      ],
+      stay: 'Keep AI on',
+      go: 'Turn AI off',
+    });
+  }
+
+  /** 0 also when it can't be read: the question then names no number. */
+  private async waitingJobs(): Promise<number> {
+    try {
+      const status = await firstValueFrom(this.api.get('/api/v1/ai/status'));
+
+      return Object.values(status.queued).reduce((sum, count) => sum + count, 0);
+    } catch {
+      return 0;
+    }
+  }
+}
