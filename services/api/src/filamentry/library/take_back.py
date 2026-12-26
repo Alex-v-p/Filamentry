@@ -45,6 +45,7 @@ from filamentry.library.models import (
     Part,
     PrintRecord,
     Revision,
+    SearchWord,
     SourceLink,
     Tag,
     TagProposal,
@@ -286,6 +287,8 @@ def put_model_back(session: Session, model_id: UUID, changes: Sequence[RowBefore
     The caller checked with ``state_of_rows`` that nothing else changed since, and holds the lock
     on the model. The bytes of the file stay as long as somebody holds them.
     """
+    # The index can name a part that goes. It is made again right after.
+    session.execute(delete(SearchWord).where(SearchWord.model_id == model_id))
     put_rows_back(session, _tables_of(model_id), changes)
     reindex(session, model_id)
 
