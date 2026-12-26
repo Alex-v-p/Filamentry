@@ -62,16 +62,38 @@ def contradicted_by_later_start(
     too_early: SlotInterval,
     since: datetime,
     before: SlotInterval | None,
-    stayed_until: datetime,
 ) -> ContradictedPrints:
-    """The same spool only went in at ``since``. ``before`` was in the slot until ``stayed_until``;
-    None: nobody knows what was. From then on nobody knows either."""
+    """The same spool only went in at ``since``. ``before`` was in the slot until its end; None:
+    nobody knows what was. From then on nobody knows either."""
     charged = _charged_between(session, too_early, since)
     move_to = None if before is None else before.spool_id
-    to_ask = tuple(one for one in charged if move_to is not None and one.ended_by <= stayed_until)
+    stayed_until = None if before is None else before.loaded_until
+    to_ask = tuple(
+        one
+        for one in charged
+        if move_to is not None and stayed_until is not None and one.ended_by <= stayed_until
+    )
 
     return ContradictedPrints(
         to_ask, move_to if to_ask else None, tuple(one for one in charged if one not in to_ask)
+    )
+
+
+def both_contradicted(
+    by_content: ContradictedPrints, by_later_start: ContradictedPrints
+) -> ContradictedPrints:
+    """Of one change. There is one question with one spool to move to; the other prints stay."""
+    if not by_content.to_ask:
+        return ContradictedPrints(
+            by_later_start.to_ask,
+            by_later_start.move_to_spool_id,
+            (*by_later_start.staying, *by_content.staying),
+        )
+
+    return ContradictedPrints(
+        by_content.to_ask,
+        by_content.move_to_spool_id,
+        (*by_later_start.to_ask, *by_later_start.staying, *by_content.staying),
     )
 
 

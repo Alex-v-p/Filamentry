@@ -143,7 +143,10 @@ def _state(kind: SlotKind, channel: int | None, row: SlotInterval) -> SlotState:
 
 
 def row_before(session: Session, row: SlotInterval) -> SlotInterval | None:
-    """What was in the slot until this went in. None: that was unknown."""
+    """What was in the slot until this went in. None: that was unknown.
+
+    ``row`` can be voided: what was before it can have stayed longer than was said then.
+    """
     if row.slot_kind == SlotKind.UNKNOWN:
         return None
 
@@ -153,7 +156,8 @@ def row_before(session: Session, row: SlotInterval) -> SlotInterval | None:
             SlotInterval.slot_kind == row.slot_kind,
             SlotInterval.channel.is_not_distinct_from(row.channel),
             SlotInterval.voided_at.is_(None),
-            SlotInterval.loaded_until == row.loaded_from,
+            SlotInterval.loaded_from < row.loaded_from,
+            SlotInterval.loaded_until >= row.loaded_from,
         )
     )
 

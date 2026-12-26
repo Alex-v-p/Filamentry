@@ -45,12 +45,16 @@ from filamentry.spools.slot_reading import (
     to_assignment,
 )
 from filamentry.spools.slot_review import (
+    ContradictedPrints,
     WrongContent,
+    both_contradicted,
     charged_during,
     contradicted_by_content,
     contradicted_by_later_start,
 )
 from filamentry.spools.slot_starts import (
+    can_have_given,
+    last_known_start,
     says_the_same,
     start_given,
     starts_later,
@@ -166,9 +170,13 @@ def assign_slot(
         if before_it is not None:
             stayed_until = would_have_stayed_until(session, before_it, too_early, since)
 
+    # "I don't know" said nothing about confirmed prints, so the time from before that counts.
+    last_known = last_known_start(session, current) if is_new_start and current else None
+    before_last_known = None if last_known is None else row_before(session, last_known)
+
     at_start = (
-        PrintsAtStart(session, current, since)
-        if is_new_start and current is not None and current.spool_id is not None
+        PrintsAtStart(session, current, last_known, since)
+        if last_known is not None and current is not None and current.spool_id is not None
         else None
     )
     replaced = ReplacedIntervals()
@@ -207,21 +215,26 @@ def assign_slot(
         reopened = NOTHING_REOPENED
 
         if at_start is not None and current is not None:
-            reopened = at_start.follow(lines_opened_by(session, current))
+            reopened = at_start.follow(
+                lines_opened_by(session, current), since_unknown=change.since_unknown
+            )
 
     if too_early is None:
         contradicted = contradicted_by_content(
             session, wrong_here, left_places, since, change.spool_id
         )
     else:
-        contradicted = contradicted_by_later_start(
-            session,
-            too_early,
-            since,
-            # ASSUMPTION(start-unknown): "I don't know" doesn't say that the spool from before was
-            # there until now, so it asks nothing about confirmed prints.
-            None if change.since_unknown else before_it,
-            stayed_until,
+        contradicted = ContradictedPrints((), None, ())
+
+    if last_known is not None and last_known.loaded_from < since:
+        # ASSUMPTION(start-unknown): "I don't know" doesn't say that the spool from before was
+        # there until now, so it asks nothing about confirmed prints. The next known time does.
+        can_ask = not change.since_unknown and can_have_given(session, before_last_known)
+        contradicted = both_contradicted(
+            contradicted,
+            contradicted_by_later_start(
+                session, last_known, since, before_last_known if can_ask else None
+            ),
         )
 
     recorded = [*later_here, *elsewhere, interval]
@@ -265,7 +278,7 @@ def assign_slot(
         left=[*otherwise_elsewhere, *([] if left is None else [left.row])],
         facts=facts,
         also_needs=also_needs,
-        changed_prints=reopened.attempt_ids,
+        changed_prints=sorted(reopened.booked_in),
         demo_at=demo_at,
     )
 

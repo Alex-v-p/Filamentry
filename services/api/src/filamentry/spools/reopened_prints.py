@@ -7,6 +7,9 @@ moment').
 
 The line is booked, because the slots alone can't tell it afterwards: they look the same when the
 owner answered "Leave it", or left the spool out of the form.
+
+The grams of the print can be on Black C by then, moved with H33.7. Nothing is booked in that case,
+but the entry of the slot change has the line all the same: it opens when that move is undone.
 """
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -76,19 +79,24 @@ class OpenLine:
 @dataclass(frozen=True)
 class ReopenedPrints:
     """What one change did. ``kept``: lines of an earlier change that are still open for the same
-    reason."""
+    reason.
+
+    ``opened`` and ``closed`` also have the lines of prints that aren't charged to the spool of the
+    slot now. ``booked_in`` are the prints of which the lines really changed.
+    """
 
     opened: tuple[OpenLine, ...] = ()
     closed: tuple[OpenLine, ...] = ()
     kept: tuple[OpenLine, ...] = ()
+    booked_in: frozenset[UUID] = frozenset()
 
     @property
     def opened_in(self) -> set[UUID]:
-        return {line.attempt_id for line in self.opened}
+        return {line.attempt_id for line in self.opened if line.attempt_id in self.booked_in}
 
     @property
     def attempt_ids(self) -> list[UUID]:
-        """The prints of which the lines changed."""
+        """The prints of which an undo of this can change the lines."""
         return sorted({line.attempt_id for line in (*self.opened, *self.closed)})
 
     def as_facts(self) -> dict[str, Any]:
@@ -104,7 +112,7 @@ NOTHING_REOPENED = ReopenedPrints()
 
 
 def lines_opened_by(session: Session, current: SlotInterval) -> list[OpenLine]:
-    """The lines that are open because of the start that this row gives."""
+    """The lines that belong beside the spool of this row, because of the start that it gives."""
     if current.spool_id is None:
         return []
 
@@ -113,14 +121,49 @@ def lines_opened_by(session: Session, current: SlotInterval) -> list[OpenLine]:
     return [] if entry is None else _lines_in(entry.facts, _OPENED_FACT, _KEPT_OPEN_FACT)
 
 
+def with_open_lines(
+    session: Session, attempt: AttemptUsage, lines: Sequence[UsageLine]
+) -> tuple[UsageLine, ...]:
+    """These lines, with the open ones that belong beside them by what the slots say now.
+
+    For lines from before or after a move of the grams, that count again: the start of a spool in
+    the slot can have been corrected in the meantime.
+    """
+    charged = {line.spool_id for line in lines if line.spool_id is not None}
+    rows = session.scalars(
+        select(SlotInterval)
+        .where(
+            SlotInterval.printer_id == attempt.printer_id,
+            SlotInterval.spool_id.in_(charged),
+            SlotInterval.voided_at.is_(None),
+        )
+        .order_by(SlotInterval.loaded_from, SlotInterval.id)
+    ).all()
+    found = list(lines)
+
+    for row in rows:
+        for line in lines_opened_by(session, row):
+            if line.attempt_id == attempt.attempt_id and not line.is_said_in(found):
+                found.append(_as_usage(line))
+
+    return tuple(found)
+
+
 def take_back_reopening(session: Session, facts: Mapping[str, Any], *, is_undo: bool) -> None:
     """An undo of the change, or putting it back. A line that got its grams meanwhile stays."""
     opened, closed = _lines_in(facts, _OPENED_FACT), _lines_in(facts, _CLOSED_FACT)
 
+    if not opened and not closed:
+        return
+
+    # Only another start of a spool opens or closes lines.
+    beside = session.get_one(SlotInterval, UUID(facts["interval_id"])).spool_id
+    assert beside is not None  # noqa: S101 - see above
+
     if is_undo:
-        _book(session, close=opened, open_=closed)
+        _book(session, beside, close=opened, open_=closed)
     else:
-        _book(session, close=closed, open_=opened)
+        _book(session, beside, close=closed, open_=opened)
 
 
 def lock_reopened(session: Session, facts: Mapping[str, Any]) -> None:
@@ -139,9 +182,10 @@ def _lines_in(facts: Mapping[str, Any], *names: str) -> list[OpenLine]:
 
 def lock_prints_during(session: Session, change: SlotChange, since: datetime) -> None:
     """The confirmed prints that a new start for what is in the slot can open or close, because the
-    old or the new start lies in them. Prints are locked before slots and spools."""
-    start = session.scalar(
-        select(SlotInterval.loaded_from).where(
+    old or the new start lies in them, or because they have an open line of an earlier change.
+    Prints are locked before slots and spools."""
+    current = session.scalar(
+        select(SlotInterval).where(
             SlotInterval.printer_id == change.printer_id,
             SlotInterval.slot_kind == change.slot_kind,
             SlotInterval.channel.is_not_distinct_from(change.channel),
@@ -152,8 +196,10 @@ def lock_prints_during(session: Session, change: SlotChange, since: datetime) ->
     )
 
     # Any other content opens no line here.
-    if start is not None:
-        _lock(session, _confirmed_during(session, change.printer_id, (start, since)))
+    if current is not None:
+        during = _confirmed_during(session, change.printer_id, (current.loaded_from, since))
+        with_line = [line.attempt_id for line in lines_opened_by(session, current)]
+        _lock(session, sorted({*during, *with_line}))
 
 
 def _confirmed_during(
@@ -189,9 +235,12 @@ class PrintsAtStart:
     """The confirmed prints in which the old or the new start of a spool lies.
 
     Make it before the slot changes, and call ``follow`` after it. Requires ``lock_prints_during``.
+    ``last_known`` is ``current``, or the row with the start that was told before "I don't know".
     """
 
-    def __init__(self, session: Session, current: SlotInterval, since: datetime) -> None:
+    def __init__(
+        self, session: Session, current: SlotInterval, last_known: SlotInterval, since: datetime
+    ) -> None:
         self._session = session
         self._spool_id = current.spool_id
         self._slot = (current.slot_kind, current.channel)
@@ -199,9 +248,21 @@ class PrintsAtStart:
             session, current.printer_id, (current.loaded_from, since)
         )
         self._before = self._in_slot()
+        # The slot doesn't show it any more, but the forms of these prints had both spools.
+        self._had_both_before = (
+            set()
+            if last_known is current
+            else set(_confirmed_during(session, current.printer_id, (last_known.loaded_from,)))
+        )
 
-    def follow(self, open_so_far: Sequence[OpenLine]) -> ReopenedPrints:
-        """Opens and closes lines as the slot says now. ``open_so_far``: those of the old start."""
+    def follow(self, open_so_far: Sequence[OpenLine], *, since_unknown: bool) -> ReopenedPrints:
+        """Opens and closes lines as the slot says now. ``open_so_far``: those of the old start.
+
+        "I don't know" since when takes no spool out of a print, so every open line stays.
+        """
+        if since_unknown:
+            return ReopenedPrints(kept=tuple(open_so_far))
+
         self._session.flush()
         now = self._in_slot()
         kept = [line for line in open_so_far if self._is_beside(line, now)]
@@ -209,7 +270,8 @@ class PrintsAtStart:
         opened = []
 
         for attempt_id, contents in now.items():
-            if not self._is_charged(attempt_id):
+            # A print from before the new start stays as it is, or asks where its grams belong.
+            if self._spool_id not in contents or attempt_id in self._had_both_before:
                 continue
 
             for spool_id in sorted(contents - {self._spool_id}, key=str):
@@ -219,7 +281,8 @@ class PrintsAtStart:
                 if line not in kept and not self._is_beside(line, self._before):
                     opened.append(line)
 
-        booked = _book(self._session, close=closed, open_=opened)
+        assert self._spool_id is not None  # noqa: S101 - by the caller
+        booked = _book(self._session, self._spool_id, close=closed, open_=opened)
 
         return replace(booked, kept=tuple(kept))
 
@@ -228,11 +291,6 @@ class PrintsAtStart:
         contents = in_slot.get(line.attempt_id, set())
 
         return self._spool_id in contents and line.spool_id in contents
-
-    def _is_charged(self, attempt_id: UUID) -> bool:
-        return any(
-            line.spool_id == self._spool_id for line in active_lines(self._session, attempt_id)
-        )
 
     def _in_slot(self) -> dict[UUID, set[UUID | None]]:
         """Per print that used this slot, the spools that were in it. None: an unknown one."""
@@ -260,11 +318,16 @@ class PrintsAtStart:
 
 
 def _book(
-    session: Session, *, close: Sequence[OpenLine], open_: Sequence[OpenLine]
+    session: Session, beside: UUID, *, close: Sequence[OpenLine], open_: Sequence[OpenLine]
 ) -> ReopenedPrints:
-    """Returns what was really opened and closed. The other lines stay as they are booked."""
+    """Of prints that are charged to ``beside``; returns what was really opened and closed there.
+
+    A print that isn't charged to it, because its grams moved to another spool, stays as it is. Its
+    lines are returned as they were given, for when that move is undone.
+    """
     opened: list[OpenLine] = []
     closed: list[OpenLine] = []
+    booked_in: set[UUID] = set()
 
     for attempt_id in sorted({line.attempt_id for line in (*close, *open_)}):
         attempt = lock_attempt(session, attempt_id)
@@ -273,6 +336,12 @@ def _book(
             continue
 
         lines = [as_usage(line) for line in active_lines(session, attempt_id)]
+
+        if all(line.spool_id != beside for line in lines):
+            opened += [line for line in open_ if line.attempt_id == attempt_id]
+            closed += [line for line in close if line.attempt_id == attempt_id]
+            continue
+
         to_close = {
             (line.spool_id, line.channel): line for line in close if line.attempt_id == attempt_id
         }
@@ -293,6 +362,7 @@ def _book(
 
         opened += to_open
         closed += [to_close[line.spool_id, line.channel] for line in lines if line not in kept]
+        booked_in.add(attempt_id)
         settle_now(
             session,
             # Not recorded: the entry of the slot change says who.
@@ -309,7 +379,9 @@ def _book(
             ),
         )
 
-    return ReopenedPrints(opened=tuple(opened), closed=tuple(closed))
+    return ReopenedPrints(
+        opened=tuple(opened), closed=tuple(closed), booked_in=frozenset(booked_in)
+    )
 
 
 def _as_usage(line: OpenLine) -> UsageLine:

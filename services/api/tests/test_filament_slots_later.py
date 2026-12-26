@@ -38,6 +38,11 @@ WITHOUT_A_SPOOL_BEFORE = ["empty", "unknown", "in_another_slot", "used_up", "del
 @pytest.fixture
 def scene(session: Session, monkeypatch: pytest.MonkeyPatch) -> Scene:
     follow(monkeypatch)
+
+    return new_scene(session)
+
+
+def new_scene(session: Session) -> Scene:
     scene = empty_scene(session)
     scene.add("Black A", 192)
     scene.add("Black C", 176)

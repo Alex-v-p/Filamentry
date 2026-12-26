@@ -1,12 +1,12 @@
 """Since when something is in a slot, and what was there when that turns out to be later."""
 
-from collections.abc import Sequence
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from filamentry.activity.contracts import ActivityEntry
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import InvalidInputError
 from filamentry.spools import history
@@ -67,20 +67,22 @@ def would_have_stayed_until(
     """
     assert before.loaded_until is not None  # noqa: S101 - something came after it
     until: datetime | None = before.loaded_until
-    # Two empty rows never follow each other, so one of them has a spool.
-    about = before.spool_id or current.spool_id
-    row_id: UUID | None = current.id
+    row: SlotInterval | None = current
 
-    # A start that was corrected before replaced another row, which has the older answer.
-    while about is not None and row_id is not None:
-        entry = history.entry_of_slot_content(session, about, row_id)
+    # A start or a content that was corrected replaced another row, which has the older answer.
+    while row is not None:
+        entry = _entry_of(session, row, before)
 
-        if entry is None or str(before.id) not in entry.facts["ended_intervals"]:
+        if entry is None:
             break
 
-        said_until = entry.facts["ended_intervals"][str(before.id)]["until"]
-        until = None if said_until is None else datetime.fromisoformat(said_until)
-        row_id = _replaced_start(session, entry.facts["voided_intervals"], current)
+        ended = entry.facts["ended_intervals"].get(str(before.id))
+
+        # Not there when the row that this one replaced had ended it at the same moment already.
+        if ended is not None:
+            until = None if ended["until"] is None else datetime.fromisoformat(ended["until"])
+
+        row = _replaced(session, entry, row)
 
     ends = [since] if until is None else [since, until]
 
@@ -90,18 +92,59 @@ def would_have_stayed_until(
     return max(before.loaded_until, min(ends))
 
 
-def _replaced_start(
-    session: Session, voided_ids: Sequence[str], current: SlotInterval
-) -> UUID | None:
-    """The row with the same content and an earlier answer about its start."""
+def last_known_start(session: Session, current: SlotInterval) -> SlotInterval:
+    """The row with the last time that the owner gave for this content, before "I don't know". The
+    present row when there is none."""
+    row = current
+
+    while row.since_unknown:
+        entry = _entry_of(session, row)
+        replaced = None if entry is None else _replaced(session, entry, row)
+
+        if replaced is None or replaced.spool_id != current.spool_id:
+            return current
+
+        row = replaced
+
+    return row
+
+
+def can_have_given(session: Session, row: SlotInterval | None) -> bool:
+    """Whether grams can move to what this row says: a spool that isn't used up by now."""
+    if row is None or row.spool_id is None:
+        return False
+
+    spool = session.get(Spool, row.spool_id)
+
+    return spool is not None and spool.retired_at is None
+
+
+def _entry_of(
+    session: Session, row: SlotInterval, before: SlotInterval | None = None
+) -> ActivityEntry | None:
+    """The change that recorded this row. An empty one is found by the spool from ``before`` it."""
+    about = row.spool_id or (None if before is None else before.spool_id)
+
+    return None if about is None else history.entry_of_slot_content(session, about, row.id)
+
+
+def _replaced(session: Session, entry: ActivityEntry, row: SlotInterval) -> SlotInterval | None:
+    """The row of the same slot that ``row`` took the place of: the same content with an earlier
+    answer about its start, or a wrong content that was corrected at the same moment."""
     return session.scalar(
-        select(SlotInterval.id).where(
-            SlotInterval.id.in_([UUID(row_id) for row_id in voided_ids]),
-            SlotInterval.printer_id == current.printer_id,
-            SlotInterval.slot_kind == current.slot_kind,
-            SlotInterval.channel.is_not_distinct_from(current.channel),
-            SlotInterval.spool_id.is_not_distinct_from(current.spool_id),
+        select(SlotInterval)
+        .where(
+            SlotInterval.id.in_([UUID(row_id) for row_id in entry.facts["voided_intervals"]]),
+            SlotInterval.printer_id == row.printer_id,
+            SlotInterval.slot_kind == row.slot_kind,
+            SlotInterval.channel.is_not_distinct_from(row.channel),
+            or_(
+                SlotInterval.spool_id.is_not_distinct_from(row.spool_id),
+                SlotInterval.loaded_from == row.loaded_from,
+            ),
         )
+        .order_by(SlotInterval.loaded_from, SlotInterval.id)
+        .limit(1)
     )
 
 

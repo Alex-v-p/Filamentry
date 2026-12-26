@@ -39,7 +39,7 @@ from filamentry.spools.models import (
     Tare,
     WeighIn,
 )
-from filamentry.spools.reopened_prints import take_back_reopening
+from filamentry.spools.reopened_prints import take_back_reopening, with_open_lines
 from filamentry.spools.settlements import as_usage, settle_now
 from filamentry.spools.slot_history import EMPTIED_INTERVALS_FACT
 from filamentry.spools.stock import current_tares, mark_stock_changed, refuse_retired
@@ -389,11 +389,14 @@ def _slot_colour(session: Session, step: UndoStep) -> None:
 
 
 def _moved_usage(session: Session, step: UndoStep) -> None:
-    """Books the lines from before the move again, or those from after it."""
+    """Books the lines from before the move again, or those from after it.
+
+    A spool that the slot has beside the charged one since a newer correction gets its open line.
+    """
     assert step.original.target_id is not None  # noqa: S101 - it is about a print
     attempt = lock_attempt(session, step.original.target_id)
     number = step.facts[SETTLEMENT_NUMBER_FACT] - (1 if step.is_undo else 0)
-    lines = _lines_at(session, attempt.attempt_id, number)
+    lines = with_open_lines(session, attempt, _lines_at(session, attempt.attempt_id, number))
 
     if set(lines) == {as_usage(line) for line in active_lines(session, attempt.attempt_id)}:
         return
