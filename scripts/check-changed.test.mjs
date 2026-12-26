@@ -11,7 +11,9 @@ import { combineStatuses, countParts, failedTests, splitIntoParts } from './chec
 
 // CI runs only this file of the scripts tests, so the others come along.
 import './api-test-part.test.mjs'
+import './backup.test.mjs'
 import './compose.test.mjs'
+import './restore.test.mjs'
 
 const script = fileURLToPath(new URL('./check-changed.mjs', import.meta.url))
 

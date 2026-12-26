@@ -40,6 +40,7 @@ from filamentry.imports import undoing as imports_undoing
 from filamentry.library import jobs as library_jobs
 from filamentry.library import models as library_models
 from filamentry.library import routes as library_routes
+from filamentry.library import undoing as library_undoing
 from filamentry.library.in_use import RevisionInUse
 from filamentry.planner import jobs as planner_jobs
 from filamentry.planner import models as planner_models
@@ -112,6 +113,8 @@ _UNDO_MODULES = [
     catalogue_undoing,
     filament_undoing,
     imports_undoing,
+    # Only what the history asks about the things of the library, not the undo itself.
+    library_undoing,
 ]
 
 
