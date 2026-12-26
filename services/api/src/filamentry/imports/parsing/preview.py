@@ -1,13 +1,27 @@
-"""The preview mesh: simplified when large, written as binary glTF with one node per component."""
+"""The preview mesh: simplified when large, written as binary glTF with one node per component.
+
+Copies of one object share one mesh and differ by the matrix of their node.
+"""
 
 import json
 import struct
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
-from filamentry.imports.parsing.scene import Indices, Instance, Points, corner_blocks
+from filamentry.imports.parsing.assembled import column_major, node_extras
+from filamentry.imports.parsing.scene import (
+    Indices,
+    Instance,
+    Matrix,
+    Points,
+    corner_blocks,
+    place,
+)
 
 _MAX_COARSENINGS = 24
 # Triangles kept for every component before the rest of the budget is shared out by area.
@@ -35,7 +49,11 @@ _BOX_TRIANGLES = (
 class PreviewNode:
     name: str
     vertices: Points
+    # (n, 3); (n, 2) for the lines around holes.
     triangles: Indices
+    # Where the node puts its corners; None: they are placed already.
+    matrix: Matrix | None = None
+    extras: Mapping[str, Any] = field(default_factory=dict)
 
 
 def _weld(vertices: Points, triangles: Indices) -> tuple[Points, Indices]:
@@ -145,12 +163,12 @@ def _outward(instance: Instance, triangles: Indices) -> Indices:
     return triangles[:, ::-1] if mirrored else triangles
 
 
-def _simplified(instance: Instance, area: float, share: int) -> PreviewNode:
+def _simplified(instance: Instance, area: float, share: int) -> tuple[Points, Indices]:
     """One component within its share of triangles. It is never left out."""
     if len(instance.mesh.triangles) <= share:
         vertices, triangles = _original(instance)
 
-        return PreviewNode(instance.name, vertices, _outward(instance, triangles))
+        return vertices, _outward(instance, triangles)
 
     lower, upper = _bounds(instance)
     finest = float((upper - lower).max()) / (2**_CELL_BITS - 2)
@@ -167,41 +185,117 @@ def _simplified(instance: Instance, area: float, share: int) -> PreviewNode:
         vertices, triangles = clustered
 
         if len(triangles):
-            return PreviewNode(instance.name, vertices, _outward(instance, triangles))
+            return vertices, _outward(instance, triangles)
 
         break
 
     # The whole component fell into too few cells: its outline still shows that it is there.
-    return PreviewNode(instance.name, *_box(lower, upper))
+    return _box(lower, upper)
 
 
-def build_preview(instances: list[Instance], max_triangles: int) -> tuple[list[PreviewNode], bool]:
-    """Returns the nodes and whether they were simplified."""
-    instances = [i for i in instances if len(i.mesh.triangles)]
-
-    if sum(len(i.mesh.triangles) for i in instances) <= max_triangles:
-        nodes = []
-
-        for instance in instances:
-            vertices, triangles = _original(instance)
-            nodes.append(PreviewNode(instance.name, vertices, _outward(instance, triangles)))
-
-        return nodes, False
-
+def _shares(instances: list[Instance], max_triangles: int) -> list[int]:
+    """Every component gets a few triangles; the rest is shared out by surface area."""
     areas = [_surface_area(instance) for instance in instances]
     reserved = min(max_triangles // len(instances), _MIN_SHARE)
     spare = max_triangles - reserved * len(instances)
     total_area = sum(areas) or 1.0
 
-    nodes = [
-        _simplified(instance, area, max(reserved + int(spare * area / total_area), 1))
-        for instance, area in zip(instances, areas, strict=True)
+    return [max(reserved + int(spare * area / total_area), 1) for area in areas]
+
+
+def _is_sheared(matrix: Matrix) -> bool:
+    """A glTF node can only move, turn and scale, so a sheared shape has to be placed here."""
+    axes = matrix[:3, :3]
+    lengths = np.linalg.norm(axes, axis=1)
+
+    if not (lengths > 1e-9).all():
+        return True
+
+    cosines = (axes / lengths[:, None]) @ (axes / lengths[:, None]).T
+
+    return bool((np.abs(cosines - np.eye(3)) > 1e-5).any())
+
+
+def _copy_keys(instances: list[Instance]) -> list[tuple[int, bytes] | None]:
+    """Instances with the same key can share a mesh; None: this one has a mesh of its own."""
+    keys = [
+        None if _is_sheared(one.placement) else (id(one.mesh), one.local.tobytes())
+        for one in instances
+    ]
+    copies = Counter(keys)
+
+    return [key if key is not None and copies[key] > 1 else None for key in keys]
+
+
+def build_preview(instances: list[Instance], max_triangles: int) -> tuple[list[PreviewNode], bool]:
+    """Returns the nodes, one per instance that has triangles, and whether they were simplified."""
+    instances = [i for i in instances if len(i.mesh.triangles)]
+    simplified = sum(len(i.mesh.triangles) for i in instances) > max_triangles
+    # Nothing is simplified when everything fits.
+    shares = (
+        _shares(instances, max_triangles)
+        if simplified
+        else [len(i.mesh.triangles) for i in instances]
+    )
+    keys = _copy_keys(instances)
+    smallest_share: dict[tuple[int, bytes], int] = {}
+
+    for key, share in zip(keys, shares, strict=True):
+        if key is not None:
+            smallest_share[key] = min(share, smallest_share.get(key, share))
+
+    shared: dict[tuple[int, bytes], tuple[Points, Indices]] = {}
+    nodes = []
+
+    for instance, share, key in zip(instances, shares, keys, strict=True):
+        matrix = None
+
+        if key is None:
+            vertices, triangles = _shape(instance, share, simplified)
+        else:
+            # In the coordinates of the object; the node's matrix places the copy.
+            unplaced = replace(instance, placement=np.eye(4))
+            matrix = instance.placement
+
+            if key not in shared:
+                shared[key] = _shape(unplaced, smallest_share[key], simplified)
+
+            vertices, triangles = shared[key]
+
+        extras = node_extras(instance, matrix)
+        nodes.append(PreviewNode(instance.name, vertices, triangles, matrix, extras))
+
+    return nodes, simplified
+
+
+def _shape(instance: Instance, share: int, simplified: bool) -> tuple[Points, Indices]:
+    if not simplified:
+        vertices, triangles = _original(instance)
+
+        return vertices, _outward(instance, triangles)
+
+    return _simplified(instance, _surface_area(instance), share)
+
+
+def placed(nodes: Sequence[PreviewNode]) -> list[PreviewNode]:
+    """The nodes with their corners where they stand, for drawing the thumbnail."""
+    return [
+        node
+        if node.matrix is None
+        else replace(node, vertices=place(node.vertices, node.matrix), matrix=None)
+        for node in nodes
     ]
 
-    return nodes, True
 
-
-def write_glb(path: Path, nodes: list[PreviewNode], unit: str | None, simplified: bool) -> None:
+def write_glb(
+    path: Path,
+    nodes: list[PreviewNode],
+    unit: str | None,
+    simplified: bool,
+    *,
+    outlines: Sequence[PreviewNode] = (),
+) -> None:
+    """``outlines`` are the lines around holes."""
     binary = bytearray()
     views: list[dict[str, int]] = []
     accessors: list[dict[str, object]] = []
@@ -216,7 +310,10 @@ def write_glb(path: Path, nodes: list[PreviewNode], unit: str | None, simplified
 
         return len(accessors) - 1
 
-    for node in nodes:
+    mesh_numbers: dict[tuple[int, int], int] = {}
+    node_entries: list[dict[str, object]] = []
+
+    def add_mesh(node: PreviewNode) -> int:
         positions = node.vertices.astype("<f4")
         indices = node.triangles.astype("<u4").reshape(-1)
 
@@ -235,7 +332,30 @@ def write_glb(path: Path, nodes: list[PreviewNode], unit: str | None, simplified
         index = add_accessor(
             indices, 34963, {"componentType": 5125, "count": len(indices), "type": "SCALAR"}
         )
-        meshes.append({"primitives": [{"attributes": {"POSITION": position}, "indices": index}]})
+        primitive: dict[str, object] = {"attributes": {"POSITION": position}, "indices": index}
+
+        if node.triangles.shape[1] == 2:
+            primitive["mode"] = 1  # lines
+
+        meshes.append({"primitives": [primitive]})
+
+        return len(meshes) - 1
+
+    for node in [*nodes, *outlines]:
+        arrays = (id(node.vertices), id(node.triangles))
+
+        if arrays not in mesh_numbers:
+            mesh_numbers[arrays] = add_mesh(node)
+
+        entry: dict[str, object] = {"name": node.name, "mesh": mesh_numbers[arrays]}
+
+        if node.matrix is not None:
+            entry["matrix"] = column_major(node.matrix)
+
+        if node.extras:
+            entry["extras"] = dict(node.extras)
+
+        node_entries.append(entry)
 
     document = {
         "asset": {
@@ -244,8 +364,8 @@ def write_glb(path: Path, nodes: list[PreviewNode], unit: str | None, simplified
             "extras": {"unit": unit, "up": "z", "simplified": simplified},
         },
         "scene": 0,
-        "scenes": [{"nodes": list(range(len(nodes)))}],
-        "nodes": [{"name": node.name, "mesh": number} for number, node in enumerate(nodes)],
+        "scenes": [{"nodes": list(range(len(node_entries)))}],
+        "nodes": node_entries,
         "meshes": meshes,
         "accessors": accessors,
         "bufferViews": views,
@@ -262,3 +382,44 @@ def write_glb(path: Path, nodes: list[PreviewNode], unit: str | None, simplified
         target.write(struct.pack("<4sII", b"glTF", 2, total))
         target.write(struct.pack("<I4s", len(text), b"JSON") + text)
         target.write(struct.pack("<I4s", len(binary), b"BIN\0") + binary)
+
+
+def read_description(path: Path) -> dict[str, Any]:
+    """The JSON part of a preview, without its numbers."""
+    with path.open("rb") as source:
+        header = source.read(20)
+        length = struct.unpack_from("<I", header, 12)[0]
+        description: dict[str, Any] = json.loads(source.read(length))
+
+    return description
+
+
+def _is_surface(mesh: Mapping[str, Any]) -> bool:
+    """Triangles, not the lines around holes."""
+    return bool(mesh["primitives"][0].get("mode", 4) == 4)
+
+
+def triangle_count(path: Path) -> int:
+    """How many triangles the viewer draws, copies included."""
+    description = read_description(path)
+    per_mesh = []
+
+    for mesh in description["meshes"]:
+        indices = description["accessors"][mesh["primitives"][0]["indices"]]["count"]
+        per_mesh.append(indices // 3 if _is_surface(mesh) else 0)
+
+    return sum(per_mesh[node["mesh"]] for node in description["nodes"])
+
+
+def hole_count(path: Path) -> int | None:
+    """The holes of all shapes, copies counted once. None: nobody looked."""
+    description = read_description(path)
+    # Nodes of copies share a mesh. The lines around holes are no shapes.
+    counts = {
+        node["mesh"]: node.get("extras", {}).get("hole_count")
+        for node in description["nodes"]
+        if _is_surface(description["meshes"][node["mesh"]])
+    }
+    found = [count for count in counts.values() if count is not None]
+
+    return sum(found) if found else None

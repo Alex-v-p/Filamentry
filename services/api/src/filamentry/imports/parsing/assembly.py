@@ -158,7 +158,9 @@ def assemble(model: Model, names: ObjectNames, limits: ParseLimits, root: str) -
                 if used_names[name] > 1:
                     name = f"{name} ({used_names[name]})"
 
-                instances.append(Instance(target.mesh, transform, group, name, item.transform))
+                instances.append(
+                    Instance(target.mesh, transform, group, name, item.transform, part_id)
+                )
                 members[group].append(target)
 
             pending.extend(
