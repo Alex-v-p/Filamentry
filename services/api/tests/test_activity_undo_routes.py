@@ -7,11 +7,12 @@ asks the history whether it may, compares the present value and records its own 
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service
@@ -172,6 +173,40 @@ def test_an_undo_is_undone_with_the_handler_of_the_first_entry(
     assert _label(boxes, session_factory) == "Lid"
     assert entry(client, renamed)["result"] == "succeeded"
     assert entry(client, renamed)["undo"]["availability"] == "possible"
+
+
+def test_a_long_chain_of_undos_takes_no_more_queries_than_a_short_one(
+    client: TestClient, session_factory: Factory, boxes: _Boxes, renamed: UUID
+) -> None:
+    def undo(event_id: str) -> str:
+        return str(client.post(f"{ACTIVITY}/{event_id}/undo").json()["event_id"])
+
+    def queries_of_preview(event_id: str) -> int:
+        sent = []
+
+        def note(*arguments: Any) -> None:
+            sent.append(arguments[2])
+
+        with session_factory() as session:
+            engine = session.get_bind()
+
+        event.listen(engine, "before_cursor_execute", note)
+
+        try:
+            ask(client, f"/{event_id}/undo")
+        finally:
+            event.remove(engine, "before_cursor_execute", note)
+
+        return len(sent)
+
+    last = undo(str(renamed))
+    after_one = queries_of_preview(last)
+
+    for _ in range(4):
+        last = undo(last)
+
+    assert _label(boxes, session_factory) == "Box"
+    assert queries_of_preview(last) == after_one
 
 
 def test_the_same_request_again_undoes_once(

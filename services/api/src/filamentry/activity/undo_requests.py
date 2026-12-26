@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity import service
 from filamentry.activity.contracts import NOT_OFFERED, Actor, UndoAvailability, UndoState
-from filamentry.activity.undo import refusal
+from filamentry.activity.undo import first_action_of, refusal
 from filamentry.core.undo import UndoEffect, UndoHandler, UndoRegistry
 
 
@@ -40,12 +40,7 @@ def _handler_of(session: Session, registry: UndoRegistry, event_id: UUID) -> Und
     if entry.undo.availability is not UndoAvailability.POSSIBLE:
         raise refusal(entry.undo)
 
-    first = entry
-
-    while first.undoes_event_id is not None:
-        first = service.get_event(session, first.undoes_event_id)
-
-    handler = registry.handler_for(first.action)
+    handler = registry.handler_for(first_action_of(session, event_id))
 
     if handler is None:
         raise refusal(UndoState(UndoAvailability.IMPOSSIBLE, reason=NOT_OFFERED))

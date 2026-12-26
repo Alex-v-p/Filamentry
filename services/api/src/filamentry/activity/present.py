@@ -46,7 +46,8 @@ class _Gone:
     ids: frozenset[UUID]
     # Without those that an undo can bring back.
     for_good: frozenset[UUID]
-    # Those that the owner deleted. The others went with the demo data.
+    # Those that the owner deleted himself. What went along with them (the parts of a model) or with
+    # the demo data has no entry of its own, so it isn't here.
     deleted: frozenset[UUID]
 
 
@@ -72,7 +73,12 @@ def as_things_are_now(
                 _without_dead_links(entry, gone),
                 result=_result(entry, waiting),
                 is_waiting=entry.is_waiting if waiting is None else waiting is Waiting.OPEN,
-                undo=_undo(entry.undo, lost, gone, has_undo=has_undo),
+                undo=_undo(
+                    entry.undo,
+                    is_lost=bool(lost),
+                    went_with_the_demo=_went_with_the_demo(entry, lost, gone),
+                    has_undo=has_undo,
+                ),
             )
         )
 
@@ -164,6 +170,15 @@ def _things_lost(entry: ActivityEntry, gone: _Gone) -> list[EntryItem]:
     return list(about) if all(item.id in gone.for_good for item in about) else []
 
 
+def _went_with_the_demo(entry: ActivityEntry, lost: Sequence[EntryItem], gone: _Gone) -> bool:
+    """Whether removing the demo data took what the entry is about.
+
+    An entry about a part or a revision links to its model too. When the owner deleted that model,
+    he deleted them with it. So nothing that the entry links to may be deleted by him.
+    """
+    return bool(lost) and not any(item.id in gone.deleted for item in entry.items)
+
+
 def _without_dead_links(entry: ActivityEntry, gone: _Gone) -> ActivityEntry:
     if not any(item.id in gone.ids for item in entry.items):
         return entry
@@ -209,12 +224,12 @@ def _first_actions(session: Session, rows: Sequence[ActivityRecord]) -> list[str
     return [actions[root_id_of(row)] for row in rows]
 
 
-def _undo(state: UndoState, lost: list[EntryItem], gone: _Gone, *, has_undo: bool) -> UndoState:
+def _undo(
+    state: UndoState, *, is_lost: bool, went_with_the_demo: bool, has_undo: bool
+) -> UndoState:
     """The state of the history, unless what the entry is about is gone or has no undo at all."""
     if state.availability is UndoAvailability.UNDONE:
         return state
-
-    went_with_the_demo = bool(lost) and not any(item.id in gone.deleted for item in lost)
 
     if state.availability is UndoAvailability.IMPOSSIBLE and state.by_event_id is None:
         # Decided when it was recorded, such as "the pictures are gone". A handler can't help.
@@ -226,7 +241,7 @@ def _undo(state: UndoState, lost: list[EntryItem], gone: _Gone, *, has_undo: boo
     if went_with_the_demo and has_undo:
         return UndoState(UndoAvailability.IMPOSSIBLE, reason=DEMO_REMOVED)
 
-    if lost or not has_undo:
+    if is_lost or not has_undo:
         return UndoState(UndoAvailability.IMPOSSIBLE, reason=NOT_OFFERED)
 
     return state

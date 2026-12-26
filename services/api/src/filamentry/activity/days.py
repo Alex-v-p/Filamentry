@@ -52,7 +52,9 @@ def list_days(
     steps_limit: int,
 ) -> ActivityDays:
     place = None if before is None else _read_place(before)
-    # Read before the list: what is written in between is new then, and never missed.
+    # Read before the list, so what is saved in between is new. One gap stays: an entry gets its
+    # moment when it is written, not when it is committed. One that was written before ``newest``
+    # and is committed after this list was read shows up only when the page is loaded again.
     newest = queries.newest_recorded_at(session)
     known = known_results(session, wanted, registry)
     # One more than fits, to see whether there is more.

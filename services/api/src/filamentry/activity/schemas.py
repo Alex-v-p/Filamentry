@@ -127,7 +127,7 @@ class ActivityTotalsOut(BaseModel):
     total: int
     sample_total: int
     oldest_at: datetime | None
-    # Pass it to ``/activity/new`` as ``since``. Null: nothing was ever written.
+    # Pass it to ``/activity/new`` as ``recorded_after``. Null: nothing was ever written.
     newest_recorded_at: datetime | None
 
 

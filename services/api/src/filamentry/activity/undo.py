@@ -68,6 +68,13 @@ def root_id_of(row: ActivityRecord) -> UUID:
     return row.undo_root_id or row.id
 
 
+def first_action_of(session: Session, event_id: UUID) -> str:
+    """The action that the chain of undos of this entry started with, which has the handler."""
+    row = session.get_one(ActivityRecord, event_id)
+
+    return session.get_one(ActivityRecord, root_id_of(row)).action
+
+
 def _steps(session: Session, rows: Sequence[ActivityRecord]) -> dict[UUID, list[ActivityRecord]]:
     """Every undo step on these entries, per root and in order."""
     roots = {root_id_of(row) for row in rows}

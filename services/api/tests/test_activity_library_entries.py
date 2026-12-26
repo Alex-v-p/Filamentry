@@ -14,7 +14,7 @@ from filamentry.library import service as library
 from filamentry.library import undoing as library_undoing
 from filamentry.library.contracts import SuggestionOrigin, TagSuggestion
 from tests.test_activity_history_support import ACTIVITY, Factory, ask, registered
-from tests.test_library_api import create
+from tests.test_library_api import create, post
 
 pytestmark = pytest.mark.postgres
 
@@ -106,6 +106,44 @@ def test_the_entries_of_a_deleted_model_keep_its_name_without_a_link(
 
     [suggested] = [entry for entry in entries if entry["action"] == "tag.suggested"]
     assert (suggested["result"], suggested["is_waiting"]) == ("seen", False)
+
+
+def test_the_parts_and_revisions_of_a_deleted_model_did_not_go_with_the_demo(
+    client: TestClient, session_factory: Factory
+) -> None:
+    """They have no entry of their own about being deleted, only their model has."""
+    created = post(client, "/models", {"name": "Clip"}).json()
+    model_id, part_id = created["model_id"], created["part_id"]
+    revision = post(client, f"/parts/{part_id}/revisions", {"label": "a"}).json()["id"]
+    changed = client.patch(
+        f"/api/v1/library/parts/{part_id}",
+        json={
+            "version": client.get(f"/api/v1/library/models/{model_id}").json()["parts"][0][
+                "version"
+            ],
+            "quantity": 2,
+        },
+    )
+    fitted = post(client, f"/revisions/{revision}/fit", {"verdict": "failed"})
+    assert (changed.status_code, fitted.status_code) == (200, 201)
+
+    actions = ("part.updated", "revision.added", "revision.fit_recorded")
+
+    def undo_of(action: str) -> tuple[str, str | None]:
+        [found] = ask(client, action=action)["items"]
+        assert found["target_id"] in (part_id, revision)
+
+        return found["undo"]["availability"], found["undo"]["reason"]
+
+    assert undo_of("part.updated") == ("possible", None)
+
+    with unit_of_work(session_factory) as session:
+        library.bulk_archive(session, OWNER, [UUID(model_id)], True)
+        library.delete_model(session, OWNER, UUID(model_id))
+
+    assert {action: undo_of(action) for action in actions} == dict.fromkeys(
+        actions, ("impossible", "not_offered")
+    )
 
 
 def test_deleting_a_collection_can_still_be_undone(
