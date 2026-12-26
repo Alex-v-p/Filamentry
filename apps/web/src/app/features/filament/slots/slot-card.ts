@@ -86,10 +86,20 @@ export class SlotCard {
     return `since ${shortMoment(since, now ? Date.parse(now) : this.clock.now())}`;
   });
 
-  /** On a phone "since" stands on its own line, or inside a sentence. */
+  /** On a phone "since" stands on its own line. */
   protected readonly sinceAlone = computed(() => capitalized(this.since() ?? ''));
 
-  protected readonly sinceInText = computed(() => uncapitalized(this.since() ?? ''));
+  protected readonly contentWord = computed(() =>
+    this.place().content === 'empty' ? 'Empty' : 'Unknown',
+  );
+
+  /** The holder without a spool on a phone: "Empty since 18:00. Outside the feeder." */
+  protected readonly phoneHolderText = computed(() => {
+    const since = this.since();
+    const state = since ? `${this.contentWord()} ${uncapitalized(since)}` : this.contentWord();
+
+    return `${state}. Outside the feeder.`;
+  });
 
   protected readonly inUse = computed(() => {
     if (!this.place().in_use) {
@@ -102,7 +112,12 @@ export class SlotCard {
       return `In use at ${formatTime(new Date(offlineSince).toISOString())}`;
     }
 
-    return this.activeIsFresh() ? 'In use now' : null;
+    if (!this.activeIsFresh()) {
+      return null;
+    }
+
+    // Half the width of a phone has no room for "now" (A15).
+    return this.phone.isPhone() ? 'In use' : 'In use now';
   });
 
   protected readonly amount = computed(() => {

@@ -125,8 +125,14 @@ export class OpenSurface<Data = unknown, Result = unknown> implements SurfaceRef
     this.lastSteps.push(step);
   }
 
+  /** Whether closing goes on after it left the screen, see `beforeClosed`. */
+  get hasLastSteps(): boolean {
+    return this.lastSteps.length > 0;
+  }
+
+  /** One that fails is reported and holds up nothing: others wait for `closed`. */
   private async takeLastSteps(): Promise<void> {
-    if (!this.lastSteps.length) {
+    if (!this.hasLastSteps) {
       return;
     }
 
@@ -134,7 +140,11 @@ export class OpenSurface<Data = unknown, Result = unknown> implements SurfaceRef
     await untilRouterAnswered();
 
     for (const step of this.lastSteps) {
-      await step();
+      try {
+        await step();
+      } catch (error) {
+        console.error(error);
+      }
     }
   }
 

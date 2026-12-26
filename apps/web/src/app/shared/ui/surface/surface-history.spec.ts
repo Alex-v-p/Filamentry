@@ -3,6 +3,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
+import { UnsavedChanges, leavePageGuard } from './leave-page';
 import { SurfaceHistory } from './surface-history';
 import { SurfaceKind } from './surface-types';
 import { TestForm, cleanUpPage, find, openPanes, setUpSurfaces, settle } from './surface-testing';
@@ -413,5 +414,78 @@ describe('a step that belongs to closing', () => {
 
     expect(router.url).toBe('/settings');
     expect(openPanes()).toHaveLength(1);
+  });
+
+  it('keeps a surface that took the place of one whose address is left', async () => {
+    const { open, router } = await onLibrary();
+    const drawer = await open('drawer');
+
+    drawer.beforeClosed(async () => {
+      await router.navigateByUrl('/settings');
+    });
+
+    const next = await open('dialog');
+
+    await settle();
+
+    expect(router.url).toBe('/settings');
+    expect(next.isOpen()).toBe(true);
+
+    // From then on it belongs to that page.
+    await router.navigateByUrl('/spools');
+    await settle();
+
+    expect(next.isOpen()).toBe(false);
+  });
+
+  it('drops a surface that was closed while it waited for the address', async () => {
+    const { open, router, surfaces } = await onLibrary();
+    const drawer = await open('drawer');
+
+    drawer.beforeClosed(async () => {
+      await router.navigateByUrl('/settings');
+    });
+    surfaces.open(TestForm, { kind: 'dialog', title: 'Next' }).close();
+    await settle();
+    await settle();
+
+    expect(router.url).toBe('/settings');
+    expect(openPanes()).toHaveLength(0);
+  });
+
+  it('still asks on a page with changes when the step leaves that page', async () => {
+    const { open, router } = await onLibrary();
+    const drawer = await open('drawer');
+    const changes = TestBed.inject(UnsavedChanges);
+
+    changes.register({ sentence: () => 'You changed the time.', lastField: () => null });
+    TestBed.inject(Router).config.find(({ path }) => path === 'library')!.canDeactivate = [
+      leavePageGuard,
+    ];
+    drawer.beforeClosed(async () => {
+      await router.navigateByUrl('/settings');
+    });
+    drawer.close();
+    await settle();
+
+    expect(openPanes()).toHaveLength(1);
+    expect(openPanes()[0].textContent).toContain('You changed the time.');
+  });
+
+  it('counts as closed when a step fails, and the other steps still run', async () => {
+    const { open } = await onLibrary();
+    const drawer = await open('drawer');
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const failure = new Error('No such page');
+    const second = vi.fn(() => Promise.resolve());
+
+    drawer.beforeClosed(() => Promise.reject(failure));
+    drawer.beforeClosed(second);
+    drawer.close();
+
+    await expect(drawer.closed).resolves.toBeUndefined();
+    expect(second).toHaveBeenCalled();
+    expect(reported).toHaveBeenCalledWith(failure);
+    reported.mockRestore();
   });
 });

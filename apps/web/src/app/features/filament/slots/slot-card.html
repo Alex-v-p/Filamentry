@@ -66,15 +66,12 @@
     } @else {
       @if (!isHolder()) {
         <p [class.t2]="!phone.isPhone()" class="b">
-          {{ place().content === 'empty' ? 'Empty' : 'Unknown' }}
+          {{ contentWord() }}
         </p>
       }
 
       @if (isHolder() && phone.isPhone()) {
-        <p class="s m">
-          {{ place().content === 'empty' ? 'Empty' : 'Unknown' }} {{ sinceInText() }}. Outside the
-          feeder.
-        </p>
+        <p class="s m">{{ phoneHolderText() }}</p>
       } @else if (isHolder()) {
         <p class="s m">{{ emptyText() ?? 'Unknown' }}</p>
       } @else if (emptyText() && !phone.isPhone()) {

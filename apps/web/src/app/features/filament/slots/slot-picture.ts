@@ -1,8 +1,9 @@
 /** The picture of what a slot holds (A12, A15): the spool drawing, "Empty" or "Unknown". */
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, inject, input } from '@angular/core';
 
 import { SpoolGlyph } from '../../../shared/ui/filament';
 import { Icon } from '../../../shared/ui/icon/icon';
+import { PhoneForm } from '../../../shared/ui/surface/phone-form';
 import type { SlotOut } from '../data/filament-types';
 
 @Component({
@@ -25,12 +26,15 @@ import type { SlotOut } from '../data/filament-types';
         [style.height.px]="size()"
         aria-hidden="true"
       >
-        @if (place().content === 'empty') {
-          <app-icon name="plus" [size]="iconSize()" />
-        } @else {
-          <span class="bg-surface inline-flex rounded-full">
-            <app-icon name="q" [size]="iconSize()" />
-          </span>
+        <!-- A phone draws the plain circle: the word stands beside it (A15). -->
+        @if (!isPhone()) {
+          @if (place().content === 'empty') {
+            <app-icon name="plus" [size]="iconSize()" />
+          } @else {
+            <span class="bg-surface inline-flex rounded-full">
+              <app-icon name="q" [size]="iconSize()" />
+            </span>
+          }
         }
       </span>
     }
@@ -40,6 +44,8 @@ export class SlotPicture {
   readonly place = input.required<SlotOut>();
 
   readonly size = input.required<number>();
+
+  protected readonly isPhone = inject(PhoneForm).isPhone;
 
   protected readonly iconSize = computed(() => (this.size() > 60 ? 18 : 16));
 

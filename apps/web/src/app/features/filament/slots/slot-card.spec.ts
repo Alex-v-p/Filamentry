@@ -1,7 +1,9 @@
-import { inputBinding } from '@angular/core';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { Provider, inputBinding } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
-import { cleanUpPage, settle } from '../../../shared/ui/surface/surface-testing';
+import { cleanUpPage, setUpSurfaces, settle } from '../../../shared/ui/surface/surface-testing';
 import { setUpOrganise } from '../../library/select/organise-testing';
 import type { SlotOut } from '../data/filament-types';
 import { amount } from '../text/test-amounts';
@@ -91,5 +93,33 @@ describe('the picture of a slot', () => {
     expect(drawingWidth(empty)).toBeUndefined();
     expect(drawingWidth(unknown)).toBeUndefined();
     expect(picture(empty)).not.toBe(picture(unknown));
+  });
+});
+
+describe('the row of the spool holder on a phone', () => {
+  beforeEach(async () => {
+    await setUpSurfaces({
+      phone: true,
+      providers: [provideHttpClient() as unknown as Provider, provideHttpClientTesting()],
+    });
+  });
+
+  afterEach(() => cleanUpPage());
+
+  const HOLDER: SlotOut = { ...UNKNOWN, slot_kind: 'external', channel: null };
+
+  it('leaves out "since" when the holder was never set', async () => {
+    expect(await cardText(HOLDER)).toContain('Unknown. Outside the feeder.');
+  });
+
+  it('says since when inside the sentence', async () => {
+    const empty: SlotOut = { ...HOLDER, content: 'empty' };
+
+    expect(await cardText({ ...empty, since: '2026-01-15T17:00:00Z' })).toContain(
+      'Empty since 18:00. Outside the feeder.',
+    );
+    expect(await cardText({ ...empty, since_unknown: true })).toContain(
+      'Empty since unknown. Outside the feeder.',
+    );
   });
 });
