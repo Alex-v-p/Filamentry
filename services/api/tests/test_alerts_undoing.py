@@ -540,9 +540,12 @@ def test_a_mute_until_a_print_ends_stays_when_the_earlier_one_is_over(
 
 
 def test_a_print_that_is_not_running_any_more_is_a_reason_too(
-    client: TestClient, session_factory: Factory
+    client: TestClient, session_factory: Factory, it_is: Callable[[str], None]
 ) -> None:
     """Without an alert about its end, such as a print that was merged into another one."""
+    # The preview and the refusal both give the time, so the clock stands still.
+    it_is("18:00")
+
     with session_factory.begin() as session:
         print_id = running_print(session)
 
@@ -562,8 +565,14 @@ def test_a_print_that_is_not_running_any_more_is_a_reason_too(
     ("is_turned_on_first", "reason"), [(False, "mute_ended"), (True, "print_already_ended")]
 )
 def test_a_mute_until_the_end_of_a_print_does_not_outlive_it(
-    client: TestClient, session_factory: Factory, is_turned_on_first: bool, reason: str
+    client: TestClient,
+    session_factory: Factory,
+    it_is: Callable[[str], None],
+    is_turned_on_first: bool,
+    reason: str,
 ) -> None:
+    it_is("18:00")
+
     with session_factory.begin() as session:
         print_id = running_print(session)
 
