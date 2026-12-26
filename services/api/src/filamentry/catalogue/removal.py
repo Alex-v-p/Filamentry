@@ -1,7 +1,7 @@
 """Archiving models, also by an undo, and deleting an archived one for good.
 
-The library does all of it, but it can't know whether a model is in the accepted plan or printing
-now. That is refused here.
+The library does all of it, but it can't know whether a model is in an open project, in the
+accepted plan or printing now. That is refused here.
 """
 
 from collections.abc import Callable, Collection, Sequence
@@ -21,9 +21,13 @@ from filamentry.printer import service as printer
 
 PRINTING_NOW = "printing_now"
 PLANNED = "planned"
+OPEN_PROJECT = "open_project"
 _NOT_ARCHIVED_NOW = Refusal(PRINTING_NOW, "It's printing now. Archive it when the print is done.")
 _NOT_WHILE_PLANNED = Refusal(PLANNED, "It's in your plan. Take it out first.")
 _NOT_DELETED_NOW = Refusal(PRINTING_NOW, "It's printing now. Delete it when the print is done.")
+_NOT_WHILE_OPEN = Refusal(
+    OPEN_PROJECT, "It's in an open project. Stop the project first, then delete it."
+)
 _BEING_READ = Refusal(
     "being_added", "A file of this model is still being read. Delete it when that is done."
 )
@@ -138,8 +142,15 @@ def _let_no_print_start(session: Session, model_ids: Sequence[UUID]) -> None:
 
 
 def _refusal(session: Session, model_id: UUID) -> Refusal | None:
+    """The first that applies, in the order of D1: printing, an open project, the plan."""
     if printing_now(session, [model_id]):
         return _NOT_DELETED_NOW
+
+    if planner.uses_of(session, [model_id])[model_id].open_project_ids:
+        return _NOT_WHILE_OPEN
+
+    if model_id in planner.plan_facts(session, [model_id]):
+        return _NOT_WHILE_PLANNED
 
     # Said before the owner chooses "Delete"; the imports would refuse it then.
     is_being_read = imports.model_facts(session, [model_id])[model_id].is_being_added
