@@ -69,6 +69,7 @@ export function createWeighState({ printId, words }: WeighStateSources) {
   const question = createQuestion({
     values: entered,
     preview,
+    isLoading: computed(() => live()?.isLoading() ?? false),
     printId,
     words,
     slot: () => info()?.page.slot?.channel ?? null,

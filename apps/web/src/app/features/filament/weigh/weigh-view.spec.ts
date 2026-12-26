@@ -36,7 +36,7 @@ describe('weighView, one row of D4 each', () => {
   it('waits for an answer about a print that is using the spool', () => {
     const running = print();
     const asked = preview({ question: 'print_running', prints: [running] });
-    const view = weighView(state({ preview: asked, running }));
+    const view = weighView(state({ preview: asked, asked, running }));
 
     expect(view.context).toBe('In slot 1, printing since 18:01');
     expect(view.choices?.options.map((option) => option.value)).toEqual([
@@ -45,6 +45,8 @@ describe('weighView, one row of D4 each', () => {
       'not_sure',
     ]);
     expect(view.result).toBeNull();
+    // The room of the result, so that it pushes no answer away when it comes.
+    expect(view.room).not.toBeNull();
     expect(view.buttons).toEqual([
       { action: 'save', label: 'Save weight', primary: true, unavailable: 'Choose one first' },
     ]);
