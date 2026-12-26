@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.core.jobs import JobContext, JobRegistry, Lane, LoopTask
 from filamentry.core.settings import get_settings
-from filamentry.imports import checker, discarding, pipeline, watched
+from filamentry.imports import checker, discarding, full_preview, pipeline, watched
 from filamentry.imports.folders import jobs as folder_jobs
 from filamentry.imports.parsing import reader
 from filamentry.imports.watched_preview import SCAN_JOB
@@ -34,6 +34,7 @@ def register(registry: JobRegistry) -> None:
     folder_jobs.register(registry)
     registry.handler(pipeline.PARSE_JOB, pipeline.parse_job, Lane.PARSING)
     registry.handler(pipeline.PICTURES_JOB, pipeline.pictures_job, Lane.PARSING)
+    registry.handler(full_preview.FULL_PREVIEW_JOB, full_preview.full_preview_job, Lane.PARSING)
     registry.handler(SCAN_JOB, scan_job, Lane.BACKGROUND)
     registry.loop(
         LoopTask("imports.watched_scan", SCAN_INTERVAL_S, scan_loop, max_run_s=SCAN_MAX_RUN_S)

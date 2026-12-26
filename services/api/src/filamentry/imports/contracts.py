@@ -21,6 +21,13 @@ class ImportStatus(StrEnum):
     DISCARDED = "discarded"  # thrown away by the owner; its bytes go when the undo has passed
 
 
+class PreviewVersion(StrEnum):
+    """Of the 3D view: ``LIGHT`` can leave triangles out, so that a phone can show it."""
+
+    LIGHT = "light"
+    FULL = "full"
+
+
 class ImportTargetKind(StrEnum):
     NEW_MODEL = "new_model"
     MODEL = "model"

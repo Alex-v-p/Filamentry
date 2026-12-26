@@ -37,6 +37,7 @@ from filamentry.library.entered_facts import (
     set_part_filaments,
     set_revision_size,
 )
+from filamentry.library.downloads import derived_file
 from filamentry.library.file_changes import remove_file, rename_file, restore_file
 from filamentry.library.file_moves import move_file_to_model, move_file_to_revision
 from filamentry.library.files import (
@@ -199,6 +200,7 @@ __all__ = [
     "delete_revision",
     "delete_saved_search",
     "delete_tag",
+    "derived_file",
     "deletion_preview",
     "description_value",
     "files_of_page",

@@ -182,6 +182,8 @@ class FileRole(StrEnum):
 class DerivativeKind(StrEnum):
     THUMBNAIL = "thumbnail"  # small image for browsing
     PREVIEW_MESH = "preview_mesh"  # light mesh for the viewer
+    # Every triangle, made when it is asked for. After a failure its path names no file.
+    PREVIEW_FULL = "preview_full"
     COMPONENT_LIST = "component_list"
     # A read that ended without a picture. Its path names no file.
     NO_THUMBNAIL = "no_thumbnail"

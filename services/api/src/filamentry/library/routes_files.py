@@ -1,4 +1,7 @@
-"""Routes that send files: originals as downloads, previews and thumbnails as pictures."""
+"""Routes that send files: originals as downloads, and thumbnails as pictures.
+
+The 3D view is in ``catalogue``, because ``imports`` can still have to make it.
+"""
 
 from typing import Annotated
 from uuid import UUID
@@ -26,13 +29,6 @@ def download_model_files(
 ) -> StreamingResponse:
     """The files of a model as one zip: all of them, or the chosen ones."""
     return files_as_zip(session, model_id, file_id)
-
-
-@router.get("/files/{stored_file_id}/preview", response_class=Response)
-def get_preview(
-    session: SessionDep, stored_file_id: UUID, if_none_match: IfNoneMatch = None
-) -> Response:
-    return derived_file(session, stored_file_id, DerivativeKind.PREVIEW_MESH, if_none_match)
 
 
 @router.get("/files/{stored_file_id}/thumbnail", response_class=Response)

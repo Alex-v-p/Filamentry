@@ -3,7 +3,8 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Header, Query
+from fastapi.responses import Response
 
 from filamentry.auth.dependencies import OwnerDep
 from filamentry.catalogue import service
@@ -31,6 +32,7 @@ from filamentry.catalogue.schemas import (
 )
 from filamentry.core.database import SessionDep
 from filamentry.core.idempotency import IdempotencyKey, run_once
+from filamentry.imports.contracts import PreviewVersion
 from filamentry.library.plain_text import Text
 from filamentry.library.saved_filters import LONGEST_SEARCH
 from filamentry.library.schemas import Done
@@ -154,6 +156,18 @@ def delete_model(
         result_type=ModelDeleted,
         operation=delete,
     )
+
+
+@library_router.get("/files/{stored_file_id}/preview", response_class=Response)
+def get_preview(
+    session: SessionDep,
+    stored_file_id: UUID,
+    version: PreviewVersion = PreviewVersion.LIGHT,
+    if_none_match: Annotated[str | None, Header()] = None,
+) -> Response:
+    """The 3D view. `full` has every triangle; a 404 `preview_not_ready` says since when it is being
+    made."""
+    return service.preview(session, stored_file_id, version, if_none_match)
 
 
 @library_router.post("/undo/{event_id}")

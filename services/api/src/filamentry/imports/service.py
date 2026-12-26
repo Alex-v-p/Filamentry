@@ -15,6 +15,7 @@ from filamentry.imports import (
     figure_moves,
     figure_plate_changes,
     figure_views,
+    full_preview,
     history,
     locks,
     manual,
@@ -91,6 +92,10 @@ record_last_print = figure_last_print.record_last_print
 # The shape of a revision, for merging parts and for the 3D view.
 shapes_of = shapes.shapes_of
 shape_file = shapes.shape_file
+
+# Which version of the 3D view answers a request, and since when a missing one is waited for.
+kind_to_serve = full_preview.kind_to_serve
+telling_since = full_preview.telling_since
 
 # For deleting a model for good.
 files_still_used = removal.files_still_used
