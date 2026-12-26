@@ -10,7 +10,6 @@ from filamentry.library.bulk import (
     bulk_tags,
 )
 from filamentry.library.catalogue import (
-    ModelDetails,
     added_model_item,
     create_model,
     is_empty,
@@ -19,7 +18,6 @@ from filamentry.library.catalogue import (
     set_archived,
     set_description,
     set_favourite,
-    update_model,
 )
 from filamentry.library.choices import filter_choices
 from filamentry.library.collection_changes import (
@@ -30,13 +28,16 @@ from filamentry.library.collection_changes import (
     merge_collections,
     rename_collection,
 )
+from filamentry.library.comparing import compared_sides
 from filamentry.library.context import model_context
 from filamentry.library.deletion import delete_model, deletion_preview
+from filamentry.library.editing import ModelDetails, save_details, update_model
 from filamentry.library.entered_facts import (
     record_filaments,
     set_part_filaments,
     set_revision_size,
 )
+from filamentry.library.file_changes import remove_file, rename_file, restore_file
 from filamentry.library.file_moves import move_file_to_model, move_file_to_revision
 from filamentry.library.files import (
     attach_file,
@@ -51,6 +52,13 @@ from filamentry.library.files import (
     stored_file_path,
 )
 from filamentry.library.filters import is_chosen
+from filamentry.library.fits import (
+    clear_fit_of_print,
+    record_fit,
+    save_fit,
+    values_changed_by_fit,
+)
+from filamentry.library.in_use import keep_in_use
 from filamentry.library.other_names import (
     add_other_name,
     delete_other_name,
@@ -58,6 +66,9 @@ from filamentry.library.other_names import (
     merge_other_names,
     rename_other_name,
 )
+from filamentry.library.own_tags import keep_tag, set_own_tags_only
+from filamentry.library.page import model_page
+from filamentry.library.page_files import files_of_page
 from filamentry.library.part_moves import merge_parts, split_part
 from filamentry.library.parts import (
     add_part,
@@ -83,14 +94,17 @@ from filamentry.library.recent_searches import (
     record_search,
 )
 from filamentry.library.records import recorded_as_demo
+from filamentry.library.related import answer_related, answered_pairs
 from filamentry.library.revisions import (
     add_older_revision,
     add_revision,
-    record_fit,
+    add_revision_with_entry,
+    delete_revision,
+    next_revision_label,
     revision_refs,
+    save_revision,
     set_preferred,
     update_revision,
-    values_changed_by_fit,
 )
 from filamentry.library.saved_searches import (
     create_saved_search,
@@ -99,11 +113,13 @@ from filamentry.library.saved_searches import (
     update_saved_search,
 )
 from filamentry.library.search import search
+from filamentry.library.sizes import size_of
 from filamentry.library.sources import (
     ModelMatch,
     add_source,
     find_source,
     link_only_matches,
+    mark_source,
     remove_source,
     saved_elsewhere,
     update_source,
@@ -137,6 +153,7 @@ from filamentry.library.take_back import (
 )
 from filamentry.library.undo_values import description_value, revision_unused, tag_value
 from filamentry.library.undoing import undo, undo_several
+from filamentry.library.units import set_model_size, set_unit
 from filamentry.library.unused_files import release_file, remove_unused
 from filamentry.library.views import last_good_prints
 
@@ -153,17 +170,22 @@ __all__ = [
     "add_other_name",
     "add_part",
     "add_revision",
+    "add_revision_with_entry",
     "add_source",
     "add_tag",
     "added_model_item",
+    "answer_related",
+    "answered_pairs",
     "attach_file",
     "bulk_archive",
     "bulk_collections",
     "bulk_favourites",
     "bulk_tags",
     "changed_rows",
+    "clear_fit_of_print",
     "clear_recent_searches",
     "close_suggestion",
+    "compared_sides",
     "create_collection",
     "create_model",
     "create_saved_search",
@@ -174,10 +196,12 @@ __all__ = [
     "delete_collection",
     "delete_model",
     "delete_other_name",
+    "delete_revision",
     "delete_saved_search",
     "delete_tag",
     "deletion_preview",
     "description_value",
+    "files_of_page",
     "filter_choices",
     "find_source",
     "get_derivative",
@@ -186,6 +210,8 @@ __all__ = [
     "is_chosen",
     "is_empty",
     "is_same_tag",
+    "keep_in_use",
+    "keep_tag",
     "last_good_prints",
     "library_counts",
     "link_only_matches",
@@ -197,17 +223,20 @@ __all__ = [
     "mark_collection_opened",
     "mark_file_missing",
     "mark_opened",
+    "mark_source",
     "merge_collections",
     "merge_other_names",
     "merge_parts",
     "merge_tags",
     "model_context",
     "model_files_of",
+    "model_page",
     "model_summaries",
     "move_file_to_model",
     "move_file_to_revision",
     "name_offer",
     "near_misses",
+    "next_revision_label",
     "open_suggestions",
     "parts_merged_into",
     "parts_of",
@@ -228,26 +257,36 @@ __all__ = [
     "record_search",
     "recorded_as_demo",
     "release_file",
+    "remove_file",
     "remove_source",
     "remove_tag",
     "remove_unused",
     "rename_collection",
+    "rename_file",
     "rename_other_name",
     "rename_part",
     "rename_tag",
     "reorder_parts",
+    "restore_file",
     "revision_refs",
     "revision_unused",
     "rows_of_model",
+    "save_details",
+    "save_fit",
+    "save_revision",
     "saved_elsewhere",
     "search",
     "set_archived",
     "set_description",
     "set_favourite",
+    "set_model_size",
+    "set_own_tags_only",
     "set_part_filaments",
     "set_preferred",
     "set_revision_size",
     "set_tag_lock",
+    "set_unit",
+    "size_of",
     "split_part",
     "state_of_new_model",
     "state_of_rows",

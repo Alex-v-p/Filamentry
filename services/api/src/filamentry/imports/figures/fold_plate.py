@@ -156,7 +156,11 @@ def contents_set(state: PlateState, event: ContentsSet, number: int) -> Applied:
         copies_set = state.parts.without_copies_of(state.told, frozenset(named.values()))
         state = replace(state, parts=replace(state.parts, copies_set=copies_set))
 
-    changed = told(with_parts(state, named), event.objects, is_other_file=False)
+    known = with_parts(state, named)
+    objects, merged = _as_pieces(known, event) if event.is_entered else (event.objects, {})
+    changed = told(known, objects, is_other_file=False)
+    in_use = {**changed.parts.in_use, **merged}
+    changed = replace(changed, parts=replace(changed.parts, in_use=in_use))
 
     if event.is_entered:
         changed = _with_numbers_entered(changed, event)
@@ -167,7 +171,24 @@ def contents_set(state: PlateState, event: ContentsSet, number: int) -> Applied:
     linked = in_all_facts(changed, linked_to(event.objects))
     linked = _projects_moved_along(before, linked)
 
-    return _filled_in(before, linked, with_shapes=event.is_entered), None
+    return _filled_in(linked, event), None
+
+
+def _as_pieces(
+    state: PlateState, event: ContentsSet
+) -> tuple[tuple[PlateObject, ...], dict[str, str]]:
+    """What was entered, with the pieces of merged parts still apart, and the revision that each of
+    these parts prints. The number entered for them comes on top, as any other that is set here."""
+    pieces = state.parts.merged_pieces(state.told)
+    entered = {one.part: one.revision for one in event.objects}
+    merged = {
+        one.part: revision
+        for one in pieces
+        if one.part is not None and (revision := entered.get(one.part)) is not None
+    }
+    others = [one for one in event.objects if one.part not in merged]
+
+    return (*others, *(one for one in pieces if one.part in merged)), merged
 
 
 def _with_numbers_entered(state: PlateState, event: ContentsSet) -> PlateState:
@@ -198,7 +219,7 @@ def parts_linked(state: PlateState, event: PartsLinked, number: int) -> Applied:
     linked = in_all_facts(linked, linked_to(event.links, event.parts))
     linked = _projects_with_links(state, linked)
 
-    return _filled_in(state, linked, with_shapes=False), None
+    return _filled_in(linked, event), None
 
 
 def _as_printed_now(state: PlateState, parts: Collection[str | None]) -> PlateState:
@@ -264,12 +285,14 @@ def _with_new_links(state: PlateState, old: ProjectHere, new: ProjectHere) -> Co
     return state.combination(tuple(added)) | left
 
 
-def _filled_in(before: PlateState, after: PlateState, *, with_shapes: bool) -> PlateState:
+def _filled_in(state: PlateState, event: ContentsSet | PartsLinked) -> PlateState:
     """What is on the plate is known for the first time: that fills in both sides."""
-    if before.contents or not after.contents:
-        return after
+    if event.filled_in is None:
+        return state
 
-    return contents_filled_in(after, after.now().facts, with_shapes=with_shapes)
+    is_entered = isinstance(event, ContentsSet) and event.is_entered
+
+    return contents_filled_in(state, event.filled_in, with_shapes=is_entered)
 
 
 def with_parts(state: PlateState, parts: Mapping[str, str]) -> PlateState:
@@ -305,6 +328,23 @@ def _logged(
     return replace(after, change_log=(*after.change_log, change))
 
 
+def newly_known(before: PlateFacts, after: PlateFacts) -> tuple[PlateFacts, PlateFacts] | None:
+    """The settings and filaments of a plate, when a change names one that nobody knew."""
+    is_new = (
+        not after.settings.keys() <= before.settings.keys()
+        or (bool(after.filaments) and not before.filaments)
+        or any(one.material is None or one.colour is None for one in before.filaments or ())
+    )
+
+    if not is_new:
+        return None
+
+    return (
+        PlateFacts(filaments=before.filaments, settings=before.settings),
+        PlateFacts(filaments=after.filaments, settings=after.settings),
+    )
+
+
 def plate_changed(state: PlateState, event: PlateChanged, number: int) -> Applied:
     before = state.now().facts
     filaments = event.filaments if event.filaments is not None else state.filaments_here
@@ -318,11 +358,13 @@ def plate_changed(state: PlateState, event: PlateChanged, number: int) -> Applie
     after = changed.now().facts
 
     # What was never known isn't changed but filled in, on both sides (E11).
-    changed = in_all_figures(
-        changed,
-        lambda facts: fill_in(facts, before, after),
-        only=lambda one: not _names_another_filament(one, after),
-    )
+    if event.filled_in is not None:
+        unknown, known = event.filled_in
+        changed = in_all_figures(
+            changed,
+            lambda facts: fill_in(facts, unknown, known),
+            only=lambda one: not _names_another_filament(one, known),
+        )
 
     if compare(after, before).differences:
         return _logged(state, changed, event.at), None

@@ -132,6 +132,20 @@ export class LibraryStore {
     load: () => this.api.get('/api/v1/library/saved-searches'),
   });
 
+  /** The saved searches of the server, else, without it, those kept on this device. */
+  readonly searches = computed<SavedSearch[] | undefined>(() => {
+    const fromServer = this.savedSearches.data();
+
+    if (fromServer) {
+      return fromServer;
+    }
+
+    const isUnreachable =
+      this.connection.isOffline() || this.savedSearches.problem()?.isConnectionProblem === true;
+
+    return isUnreachable ? this.deviceCopy.library()?.searches : undefined;
+  });
+
   private readonly tags = createResource({
     params: () => (this.isOpen() ? 'tags' : undefined),
     load: () => this.api.get('/api/v1/library/tags'),
@@ -244,6 +258,15 @@ export class LibraryStore {
 
       if (list) {
         untracked(() => void this.deviceCopy.remember(list.items, contents, tags));
+      }
+    });
+
+    effect(() => {
+      const searches = this.savedSearches.data();
+
+      // Also when the list arrives first: without a copy yet there is nothing to add them to.
+      if (searches && this.list.data()) {
+        untracked(() => this.deviceCopy.rememberSearches(searches));
       }
     });
 

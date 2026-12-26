@@ -62,6 +62,89 @@ It clears the old password at once, signs out every device and prints a new setu
 Filamentry and choose a new password with that code. Your library, settings and history stay the
 same.
 
+<!-- section: backup -->
+## Backup
+
+Run this on the server, in the Filamentry folder:
+
+```
+./scripts/backup
+```
+
+It makes a folder in `backups`, named by date and time, such as `2026-01-15-0300`. Filamentry goes on
+meanwhile; what you change after the start is in the next backup. The page "Storage and backup" shows
+within a minute how it went.
+
+In a backup: the database, your original files, and the pictures of alerts, trials and prints. Not in
+it: the installation settings, who is signed in, previews and the cache. Previews are made again.
+
+1. Copy the new folder in `backups` to another disk. A backup on the disk that breaks is no backup.
+2. Keep a copy of your installation settings there too, the file `.env`. It holds the access code of
+   the printer and the password of the database, so keep it to yourself.
+3. Keep a copy of this guide there as well. You also find it in the Filamentry repository, as
+   `docs/guide.md`.
+
+To make one every night at 3:00, open the list of planned commands with `crontab -e` and add this
+line, with your own folder in it:
+
+```
+0 3 * * * cd /path/to/filamentry && ./scripts/backup
+```
+
+Backups are never deleted by themselves. Keep at least the last 7. This removes one:
+
+```
+rm -r backups/2026-01-15-0300
+```
+
+Set `FILAMENTRY_BACKUPS_PATH` to keep the backups in another folder, for example on a second disk.
+
+<!-- section: restore -->
+## Restore a backup
+
+A restore replaces everything in Filamentry with a backup: models, filament, plans, history and
+settings. The password of then comes back, and every device is signed out.
+
+To keep the changes of today, make a backup first with `./scripts/backup`. Then run this, with the
+name of the folder of your backup:
+
+```
+./scripts/restore 2026-01-15-0300
+```
+
+It checks the whole backup, tells how many changes you lose, and asks. Type `yes` to go on. After
+that, sign in with the password you had then.
+
+Your present data stays in use until the backup turned out to work, so there must be room for both. If
+anything goes wrong, Filamentry goes on with the data it had. Nobody watches the printer meanwhile,
+and near the end Filamentry is away for a moment. After a good restore the replaced data is kept in a
+second database, until the next good backup. Your original files are never deleted: files that you
+added after the backup stay on the disk, but not in the library.
+
+Was it stopped halfway, for example by a power cut? Run the same command again. It finds out how far it
+came, and asks whether to finish or to go back. If Filamentry was already running with the backup, it
+also tells how many changes you made since. When you go back, those are kept in a second database too,
+until the next good backup.
+
+A backup of a newer version of Filamentry can't be put back in an older one. Update first.
+
+<!-- section: new-server -->
+## A new or broken server
+
+For this you need a backup on another disk and your copy of the installation settings.
+
+1. Install Filamentry on the new server, the same version or a newer one.
+2. Put your copy of the installation settings in place, as `.env` in the Filamentry folder. Without a
+   copy, fill them in again as at a first installation: nothing in your library depends on them.
+3. Start Filamentry with the command at the top of this guide.
+4. Copy the folder of your backup into `backups`.
+5. Run the command below, with the name of that folder.
+6. Open Filamentry and sign in with the password you had then. You don't have to set it up first.
+
+```
+./scripts/restore 2026-01-15-0300
+```
+
 <!-- section: rights -->
 ## Folders and rights
 
@@ -71,6 +154,8 @@ own folders instead, give them to user and group 10001, which Filamentry runs as
 - `FILAMENTRY_ORIGINALS_PATH`, `FILAMENTRY_DERIVED_PATH`, `FILAMENTRY_CACHE_PATH` and
   `FILAMENTRY_PICTURES_PATH`: Filamentry reads and writes them.
 - `FILAMENTRY_WATCHED_PATH`: Filamentry only reads it, and never changes anything in it.
+
+The folder for backups is yours: whoever runs `./scripts/backup` must be able to write in it.
 
 ```
 sudo chown -R 10001:10001 /path/to/your/folder

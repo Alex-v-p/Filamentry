@@ -202,10 +202,12 @@ export class TagForm {
     const added = add.filter((name) => !present.some((tag) => sameTag(tag.name, name)));
 
     return [
-      ...present.map((tag) => ({
-        name: tag.name,
-        note: this.isSeveral ? `${tag.count} of ${total}` : '',
-      })),
+      ...present.map((tag) => {
+        // Picked again for the models that don't have it yet.
+        const count = add.some((name) => sameTag(name, tag.name)) ? total : tag.count;
+
+        return { name: tag.name, note: this.isSeveral ? `${count} of ${total}` : '' };
+      }),
       ...added.map((name) => ({ name, note: 'new' })),
     ];
   });

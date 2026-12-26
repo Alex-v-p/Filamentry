@@ -31,7 +31,7 @@ export const FILTER_FROM_SPOOLS = 10;
           <app-icon name="down" [size]="15" />
         </button>
 
-        <button type="button" class="btn sm quiet" (click)="select.emit()">Select</button>
+        <button type="button" class="btn sm quiet" (click)="selectRequested.emit()">Select</button>
 
         <app-search-field
           class="w-full"
@@ -72,7 +72,7 @@ export const FILTER_FROM_SPOOLS = 10;
           <app-icon name="down" [size]="15" />
         </button>
 
-        <button type="button" class="chip" (click)="select.emit()">Select</button>
+        <button type="button" class="chip" (click)="selectRequested.emit()">Select</button>
 
         <a
           class="chip"
@@ -143,7 +143,8 @@ export class ListTools {
 
   readonly changed = output<ListView>();
 
-  readonly select = output<void>();
+  // Not "select": an output with the name of a browser event hears that event too.
+  readonly selectRequested = output<void>();
 
   /** Enter in the search field, which opens the only result. */
   readonly enter = output<string>();

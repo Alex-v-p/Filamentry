@@ -73,7 +73,7 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
       }
 
       if (url.endsWith('/slots/preview')) {
-        return { leaves: null, prints: [], spools: [] };
+        return { leaves: null, prints: [], spools: [], confirmed_prints_that_stay: [] };
       }
 
       return url.endsWith('/tare/preview')

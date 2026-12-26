@@ -22,6 +22,7 @@ import { libraryLinks } from '../data/library-links';
 import { catalogueQuery } from '../data/library-query';
 import { LibraryStore } from '../data/library-store';
 import { appliedFilters } from '../filters/applied-filters';
+import { injectRemoveByStep } from '../filters/remove-by-step';
 import { LibraryChanges } from '../tags/library-changes';
 import { FilterRemoval, filterRemoval, withoutFilterText } from './search-words';
 
@@ -65,6 +66,8 @@ export class NothingFound {
   private readonly changes = inject(LibraryChanges);
 
   private readonly document = inject(DOCUMENT);
+
+  private readonly removeByStep = injectRemoveByStep();
 
   protected readonly viewport = inject(Viewport);
 
@@ -170,11 +173,11 @@ export class NothingFound {
   });
 
   protected remove(changes: Parameters<LibraryAddress['set']>[0]): void {
-    void this.address.set(changes);
+    this.removeByStep(this.address.set(changes), 'first-filter');
   }
 
   protected removeAll(): void {
-    void this.address.clearFilters();
+    this.removeByStep(this.address.clearFilters());
   }
 
   protected clearSearch(): void {

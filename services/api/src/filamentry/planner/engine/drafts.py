@@ -49,7 +49,26 @@ class Draft:
     undated: tuple[Undated, ...] = ()  # after the others, in the order in which they can go
 
 
-type _Details = tuple[int, int, int, int, tuple[int, ...]]
+type Details = tuple[int, int, int, int, tuple[int, ...]]
+
+
+def rank_details(
+    *,
+    loads: int,
+    leftovers: int,
+    leftovers_first: bool,
+    moved_places: int,
+    moved_spools: int,
+    order: tuple[int, ...],
+) -> Details:
+    """What still counts between plans that end at the same moment with as many visits.
+
+    A plan the owner accepted doesn't change only for small leftovers, unless that wish is newer.
+    """
+    if leftovers_first:
+        return (loads, leftovers, moved_places, moved_spools, order)
+
+    return (loads, moved_places, moved_spools, leftovers, order)
 
 
 class Score(NamedTuple):
@@ -64,6 +83,7 @@ class Score(NamedTuple):
     visits: int
     loads: int
     leftovers: int
+    leftovers_first: bool
     moved_places: int
     moved_spools: int
     order: tuple[int, ...]  # the numbers of the runs, when their order means something
@@ -73,18 +93,18 @@ class Score(NamedTuple):
         return (self.late, self.nights)
 
     @property
-    def rest(self) -> tuple[int, int, _Details]:
+    def rest(self) -> tuple[int, int, Details]:
         return (self.visits, self.finish, self.details)
 
     @property
-    def details(self) -> _Details:
-        """What still counts between plans that end at the same moment with as many visits."""
-        return (
-            self.loads,
-            self.leftovers,
-            self.moved_places,
-            self.moved_spools,
-            self.order,
+    def details(self) -> Details:
+        return rank_details(
+            loads=self.loads,
+            leftovers=self.leftovers,
+            leftovers_first=self.leftovers_first,
+            moved_places=self.moved_places,
+            moved_spools=self.moved_spools,
+            order=self.order,
         )
 
 
@@ -183,6 +203,7 @@ def score_draft(
         visits=len(visited_windows(prepared.calendar, draft)),
         loads=loads if prepared.problem.rules.fewer_loads else 0,
         leftovers=small_leftovers(prepared, needs, allocation),
+        leftovers_first=prepared.problem.rules.leftovers_first,
         moved_places=moved_places(prepared, draft),
         moved_spools=moved_spools(prepared, allocation),
         order=order if prepared.has_ranks else (),

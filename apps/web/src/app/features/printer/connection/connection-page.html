@@ -1,0 +1,167 @@
+<app-load-state
+  [resource]="page"
+  failedTitle="Connection details didn’t load"
+  safeText="Your printer isn’t affected."
+>
+  <ng-template appLoadSkeleton>
+    <div class="skel h-60"></div>
+  </ng-template>
+
+  <ng-template appLoadContent>
+    @if (hasNoPrinter()) {
+      <p class="t2">No printer connected</p>
+    } @else {
+      <app-load-state
+        variant="part"
+        [resource]="details"
+        failedTitle="Connection details didn’t load"
+        safeText="Your printer isn’t affected."
+      >
+        <ng-template appLoadSkeleton>
+          <div class="skel h-60"></div>
+        </ng-template>
+
+        <ng-template appLoadContent>
+          @if (details.data(); as details) {
+            <div class="col g32">
+              <p class="m">
+                {{ details.printer.display_name
+                }}{{ details.printer.simulated ? ', simulated' : '' }}. Status and pictures come in
+                separately, so one can fail while the other works.
+              </p>
+
+              <div class="grid gap-6 lg:grid-cols-2">
+                @for (card of cards(); track card.title) {
+                  <section class="panel col g16 p-4 md:p-6">
+                    <div class="row sp">
+                      <h2 class="t2">{{ card.title }}</h2>
+                      <app-status
+                        [kind]="card.state.kind"
+                        [icon]="card.state.icon"
+                        [words]="card.state.words"
+                      />
+                    </div>
+
+                    <dl class="kv">
+                      @for (row of card.rows; track row.name) {
+                        <dt>{{ row.name }}</dt>
+                        <dd>{{ row.value }}</dd>
+                      }
+                    </dl>
+                  </section>
+                }
+              </div>
+
+              @if (canTryNow()) {
+                <button
+                  appButton
+                  class="self-start"
+                  [unavailable]="connection.isOffline()"
+                  (click)="tryNow(details.printer.id)"
+                >
+                  <app-icon name="reset" />
+                  Try now
+                </button>
+              }
+
+              <div class="split" style="--side: 420px">
+                <section class="col g16">
+                  <h2 class="t2">What this printer can tell us</h2>
+
+                  <ul class="col">
+                    @for (row of support(); track row.what) {
+                      <li class="border-line col g4 border-b py-3">
+                        <span class="row sp g12">
+                          <span class="b">{{ row.what }}</span>
+                          <app-status
+                            [kind]="abilityWords[row.state].kind"
+                            [icon]="abilityWords[row.state].icon"
+                            [words]="abilityWords[row.state].words"
+                          />
+                        </span>
+
+                        @if (row.note) {
+                          <span class="s m">{{ row.note }}</span>
+                        }
+                      </li>
+                    }
+                  </ul>
+
+                  @if (details.printer.simulated) {
+                    <p class="s m">
+                      The connection for a real Centauri Carbon 2 is off. It hasn’t been tested on a
+                      real printer yet.
+                    </p>
+                  }
+                </section>
+
+                <div class="col g32">
+                  <section class="col g16">
+                    <h2 class="t2">Stop watching for a while</h2>
+
+                    @if (pausedUntil(); as until) {
+                      <p>Monitoring is paused {{ until }}.</p>
+                      <button
+                        appButton
+                        class="self-start"
+                        [unavailable]="connection.isOffline()"
+                        (click)="watchAgain(details.printer.id)"
+                      >
+                        <app-icon name="eye" />
+                        Watch again now
+                      </button>
+                    } @else {
+                      <p>
+                        The printer allows only a few connections. If OrcaSlicer can’t connect, let
+                        Filamentry go for a while.
+                      </p>
+                      <p class="m">
+                        This pauses the app, not your printer. A running print goes on. You get no
+                        status, pictures or alerts, and that time shows as “not observed”.
+                      </p>
+
+                      <div class="row g8 wrap" role="group" aria-label="How long">
+                        @for (option of lengths; track option[0]) {
+                          <button
+                            type="button"
+                            class="chip"
+                            [attr.aria-pressed]="length() === option[0]"
+                            (click)="length.set(option[0])"
+                          >
+                            {{ option[1] }}
+                          </button>
+                        }
+                      </div>
+
+                      <button
+                        appButton
+                        class="self-start"
+                        [unavailable]="connection.isOffline()"
+                        (click)="pause(details.printer.id, $event.currentTarget)"
+                      >
+                        <app-icon name="camoff" />
+                        Pause monitoring
+                      </button>
+                    }
+                  </section>
+
+                  <section class="col g16">
+                    <h2 class="t2">Diagnostic file</h2>
+                    <p class="m">
+                      For finding out what goes wrong. It has times, error messages and software
+                      versions. It leaves out addresses, access codes, serial numbers and pictures.
+                    </p>
+                    <a class="btn self-start" download [href]="diagnosticFile(details.printer.id)">
+                      <app-icon name="file" />
+                      Download diagnostic file
+                    </a>
+                  </section>
+                </div>
+              </div>
+            </div>
+          }
+        </ng-template>
+      </app-load-state>
+    }
+  </ng-template>
+</app-load-state>

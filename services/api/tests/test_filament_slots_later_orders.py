@@ -1,0 +1,552 @@
+"""A slot's "Since when" corrected more than once, with undo in between (D4, criterion 54).
+
+The scene is that of ``test_filament_slots_later``: Black C was in slot 1 until Black A, since
+09:00, and Test clip printed from slot 1 from 10:00 to 11:00. Whatever the order of the steps, the
+same slots with the same charged spool end with the same lines and the same free grams.
+"""
+
+from collections.abc import Sequence
+from uuid import UUID
+
+import pytest
+from sqlalchemy.orm import Session
+
+from filamentry.activity.contracts import OWNER
+from filamentry.core.errors import ConflictError
+from filamentry.filament import service as filament
+from filamentry.filament.schemas_slots import SlotChanged
+from filamentry.printer import merging, undoing
+from filamentry.printer import service as printer
+from filamentry.printer.models import Attempt
+from filamentry.printer.print_acts import Done
+from filamentry.spools import service as spools
+from filamentry.spools.contracts import SlotContent
+from tests.filament_scene import Scene, empty_scene, follow
+from tests.test_filament_slots_later import (
+    booked,
+    clip,
+    confirm,
+    correct,
+    fill_slot,
+    in_print,
+    move_grams,
+    new_scene,
+    preview,
+    request,
+    undo,
+)
+
+pytestmark = pytest.mark.postgres
+
+ONLY_A = {"Black A": 9}
+ONLY_C = {"Black C": 9}
+A_AND_OPEN_C = {"Black A": 9, "Black C": None}
+
+
+@pytest.fixture
+def scene(session: Session, monkeypatch: pytest.MonkeyPatch) -> Scene:
+    follow(monkeypatch)
+
+    return new_scene(session)
+
+
+class Steps:
+    """Does "12:00", "unknown", "move", "undo move" or "undo slot", as the owner would.
+
+    "undo slot" and "put back slot" are about the last correction of the slot.
+    """
+
+    def __init__(self, scene: Scene) -> None:
+        self._scene = scene
+        self._asked: SlotChanged | None = None
+        self._last_of_slot: Sequence[UUID] = ()
+        self._last_of_move: Sequence[UUID] = ()
+
+    def do(self, step: str) -> None:
+        if step == "move":
+            assert self._asked is not None
+            self._last_of_move = move_grams(self._scene, self._asked)
+        elif step in ("undo move", "put back move"):
+            self._last_of_move = undo(self._scene, *self._last_of_move)
+        elif step in ("undo slot", "put back slot"):
+            self._last_of_slot = undo(self._scene, *self._last_of_slot)
+        else:
+            changed = correct(self._scene, None if step == "unknown" else step)
+            assert changed.event_id is not None
+            self._last_of_slot = [changed.event_id]
+
+            if changed.confirmed_prints:
+                self._asked = changed
+
+
+@pytest.mark.parametrize(
+    ("steps", "in_slot", "lines"),
+    [
+        # The new start lies inside the print.
+        ("10:30", ["Black C", "Black A"], A_AND_OPEN_C),
+        ("12:00, 10:30", ["Black C", "Black A"], A_AND_OPEN_C),
+        ("12:00, move, 10:30, undo move", ["Black C", "Black A"], A_AND_OPEN_C),
+        ("12:00, move, 10:30, 10:40, undo move", ["Black C", "Black A"], A_AND_OPEN_C),
+        ("12:00, move, undo move, 10:30", ["Black C", "Black A"], A_AND_OPEN_C),
+        ("12:00, move, undo slot, 10:30, undo move", ["Black C", "Black A"], A_AND_OPEN_C),
+        ("10:30, 12:00, undo slot", ["Black C", "Black A"], A_AND_OPEN_C),
+        ("10:30, 12:00, move, undo move, undo slot", ["Black C", "Black A"], A_AND_OPEN_C),
+        (
+            "12:00, move, 10:30, undo slot, undo move, put back slot",
+            ["Black C", "Black A"],
+            A_AND_OPEN_C,
+        ),
+        (
+            "12:00, move, 10:30, 12:30, undo slot, undo move",
+            ["Black C", "Black A"],
+            A_AND_OPEN_C,
+        ),
+        ("12:00, 10:30, unknown, 10:40", ["Black C", "Black A"], A_AND_OPEN_C),
+        # The grams stay moved.
+        ("12:00, move, 10:30", ["Black C", "Black A"], ONLY_C),
+        ("12:00, move, 10:30, undo move, put back move", ["Black C", "Black A"], ONLY_C),
+        # Black A went in after the print.
+        ("12:00", ["Black C"], ONLY_A),
+        ("12:00, move, undo move", ["Black C"], ONLY_A),
+        ("12:00, move, 10:30, undo move, undo slot", ["Black C"], ONLY_A),
+        ("12:00, move, 10:30, undo slot, undo move", ["Black C"], ONLY_A),
+        ("10:30, 12:00, undo slot, put back slot", ["Black C"], ONLY_A),
+        ("10:30, 12:00, move, undo move", ["Black C"], ONLY_A),
+        ("12:00, move, 10:30, 12:30, undo move", ["Black C"], ONLY_A),
+        ("12:00, move", ["Black C"], ONLY_C),
+        ("unknown, 12:00, move", ["Black C"], ONLY_C),
+        ("10:30, unknown, 12:00", ["Black C"], ONLY_A),
+        # Black A was there from the start after all.
+        ("12:00, move, undo slot, undo move", ["Black A"], ONLY_A),
+        ("10:30, unknown, 09:30", ["Black A"], ONLY_A),
+        # "I don't know" proves nothing, so what is open stays open.
+        ("10:30, unknown", ["Black C"], A_AND_OPEN_C),
+        ("10:30, unknown, undo slot, put back slot", ["Black C"], A_AND_OPEN_C),
+        ("12:00, move, 10:30, unknown, undo move", ["Black C"], A_AND_OPEN_C),
+        ("unknown", ["Black C"], ONLY_A),
+    ],
+)
+def test_the_order_of_corrections_and_undos_changes_nothing(
+    scene: Scene, steps: str, in_slot: list[str], lines: dict[str, int | None]
+) -> None:
+    fill_slot(scene)
+    print_ = clip(scene)
+    confirm(scene, print_, ("Black A", "9"))
+    owner = Steps(scene)
+
+    for step in steps.split(", "):
+        owner.do(step)
+
+    assert booked(scene, print_) == lines
+    # Every spool that the slot had in the print has its grams, or there is only the charged one.
+    has_more_in_slot = lines == ONLY_C and len(in_slot) > 1
+    assert print_.settlement_complete is (None not in lines.values() and not has_more_in_slot)
+
+    is_charged_to_c = lines == ONLY_C
+    assert scene.free("Black A").net_g == (192 if is_charged_to_c else 183)
+    assert scene.free("Black C").net_g == (167 if is_charged_to_c else 176)
+
+    if lines == A_AND_OPEN_C:
+        assert scene.free("Black C").new_plates_g == 0
+    elif lines == ONLY_A:
+        assert scene.free("Black C").new_plates_g == 176
+
+    # The form of the print asks about what the slot says.
+    spools_in_form = {name for name in in_print(scene, print_) if name is not None}
+    assert spools_in_form == set(in_slot)
+
+
+def test_i_dont_know_keeps_the_open_line_of_an_unknown_spool(scene: Scene) -> None:
+    fill_slot(scene, "unknown")
+    # On the shelf, so it may be the unknown one.
+    scene.add("Black D", 100)
+    print_ = clip(scene)
+    confirm(scene, print_, ("Black A", "9"))
+    correct(scene, "10:30")
+
+    correct(scene, None)
+    assert booked(scene, print_) == {"Black A": 9, None: None}
+    assert not print_.settlement_complete
+    assert scene.free("Black D").new_plates_g == 0
+
+    # Black A was in it for the whole print.
+    correct(scene, "09:30")
+    assert booked(scene, print_) == ONLY_A
+    assert scene.free("Black D").new_plates_g == 100
+
+
+def test_a_known_time_after_i_dont_know_asks_about_the_confirmed_print(scene: Scene) -> None:
+    fill_slot(scene)
+    print_ = clip(scene)
+    confirm(scene, print_, ("Black A", "9"))
+    correct(scene, None)
+    assert preview(scene, "12:00").confirmed_prints_that_stay == []
+
+    changed = correct(scene, "12:00")
+
+    assert [one.attempt_id for one in changed.confirmed_prints] == [print_.id]
+    assert changed.grams_can_move_to is not None
+    assert changed.grams_can_move_to.label == "Black C"
+
+
+def test_a_spool_that_is_used_up_since_i_dont_know_is_not_asked_about(scene: Scene) -> None:
+    fill_slot(scene)
+    print_ = clip(scene)
+    confirm(scene, print_, ("Black A", "9"))
+    correct(scene, None)
+    spools.retire_spool(scene.session, OWNER, scene.spools["Black C"])
+
+    assert len(preview(scene, "12:00").confirmed_prints_that_stay) == 1
+    changed = correct(scene, "12:00")
+    assert (changed.confirmed_prints, changed.grams_can_move_to) == ([], None)
+
+
+def test_an_answered_question_does_not_come_back_through_i_dont_know(scene: Scene) -> None:
+    fill_slot(scene)
+    print_ = clip(scene)
+    confirm(scene, print_, ("Black A", "9"))
+    correct(scene, "12:00")
+    correct(scene, None)
+
+    assert correct(scene, "12:30").confirmed_prints == []
+
+
+def test_a_form_that_had_both_spools_stays_answered_through_i_dont_know(scene: Scene) -> None:
+    """Black A was in it since 10:30 when the print was confirmed, so the form showed Black C."""
+    scene.load(1, "Black C")
+    scene.load(1, "Black A", "10:30")
+    print_ = clip(scene)
+    confirm(scene, print_, ("Black A", "9"))
+    correct(scene, None)
+
+    assert correct(scene, "10:40").reopened_prints == []
+    assert booked(scene, print_) == ONLY_A
+
+
+def test_a_print_confirmed_during_i_dont_know_asks_for_the_spool_from_before(scene: Scene) -> None:
+    """Its form showed only Black C, so nobody was asked how the grams are divided."""
+    scene.load(1, "Black C")
+    scene.load(1, "Black A", "10:30")
+    print_ = clip(scene)
+    correct(scene, None)
+    assert in_print(scene, print_) == ["Black C"]
+    confirm(scene, print_, ("Black A", "9"))
+
+    changed = correct(scene, "10:40")
+
+    assert changed.reopened_prints == [print_.id]
+    assert booked(scene, print_) == A_AND_OPEN_C
+    assert not print_.settlement_complete
+    assert scene.free("Black C").new_plates_g == 0
+
+    put_back = undo(scene, changed.event_id)
+    assert booked(scene, print_) == ONLY_A
+    assert scene.free("Black C").new_plates_g == 176
+
+    undo(scene, *put_back)
+    assert booked(scene, print_) == A_AND_OPEN_C
+
+
+ONLY_A_AND_NO_C = {"Black A": 9, "Black C": 0}
+
+
+class PrintSteps(Steps):
+    """Also what happens to the print: "confirm", "correct" to 8 g, "answer" for both spools,
+    "merge" and "undo merge". And "clear" or "empty": another content since 10:30."""
+
+    def __init__(self, scene: Scene, print_: Attempt) -> None:
+        super().__init__(scene)
+        self._print = print_
+        self._merged: Done | None = None
+        self._other: Attempt | None = None
+
+    def do(self, step: str) -> None:
+        if step == "confirm":
+            confirm(self._scene, self._print, ("Black A", "9"))
+        elif step == "correct":
+            confirm(self._scene, self._print, ("Black A", "8"))
+        elif step == "answer":
+            confirm(self._scene, self._print, ("Black A", "9"), ("Black C", "0"))
+        elif step == "merge":
+            self._merge()
+        elif step == "undo merge":
+            assert self._merged is not None and self._merged.undo_id is not None
+            undoing.undo(self._scene.session, OWNER, self._merged.undo_id)
+        elif step in ("clear", "empty"):
+            self._change_content(is_known=step == "empty")
+        else:
+            super().do(step)
+
+    def settle_other(self) -> None:
+        """The print that was merged and is on its own again used nothing, so it holds nothing."""
+        if self._other is not None:
+            # "No, another print".
+            self._other.possible_duplicate = False
+            confirm(self._scene, self._other, ("Black A", "0"), ("Black C", "0"))
+
+    def _merge(self) -> None:
+        session = self._scene.session
+
+        if self._other is None:
+            self._other = clip(self._scene, started="11:05", ended="11:20")
+            self._other.possible_duplicate = True
+            session.flush()
+
+        self._merged = merging.merge(
+            session, OWNER, self._print.id, self._other.id, self._print.version
+        )
+
+    def _change_content(self, *, is_known: bool) -> None:
+        wanted = request(self._scene, "10:30", spool=None)
+
+        if not is_known:
+            wanted = wanted.model_copy(update={"content": SlotContent.UNKNOWN})
+
+        changed = filament.change_slot(self._scene.session, OWNER, wanted)
+        assert changed.event_id is not None
+        self._last_of_slot = [changed.event_id]
+
+
+def with_black_a_since(scene: Scene, start: str) -> tuple[Attempt, PrintSteps]:
+    scene.load(1, "Black C")
+    scene.load(1, "Black A", start)
+    print_ = clip(scene)
+
+    return print_, PrintSteps(scene, print_)
+
+
+@pytest.mark.parametrize(
+    ("steps", "lines"),
+    [
+        # The form had only Black C, so the slot asks as soon as it has both.
+        ("unknown, confirm", ONLY_A),
+        ("unknown, confirm, 10:40", A_AND_OPEN_C),
+        ("unknown, confirm, 10:40, 10:45", A_AND_OPEN_C),
+        ("unknown, confirm, 10:40, undo slot", ONLY_A),
+        ("unknown, confirm, 10:40, undo slot, 10:45", A_AND_OPEN_C),
+        ("unknown, confirm, 10:40, undo slot, put back slot, undo slot, 10:45", A_AND_OPEN_C),
+        ("unknown, confirm, 10:40, unknown, 12:00", ONLY_A),
+        ("unknown, confirm, correct, 10:40", {"Black A": 8, "Black C": None}),
+        ("unknown, undo slot, put back slot, confirm, 10:40", A_AND_OPEN_C),
+        ("12:00, confirm, 10:40", A_AND_OPEN_C),
+        # Right after an undo as well, and putting it back takes the line away.
+        ("unknown, confirm, undo slot", A_AND_OPEN_C),
+        ("unknown, confirm, undo slot, put back slot", ONLY_A),
+        ("unknown, confirm, undo slot, put back slot, undo slot", A_AND_OPEN_C),
+        ("unknown, confirm, undo slot, put back slot, 10:40", A_AND_OPEN_C),
+        ("unknown, confirm, undo slot, 10:40", A_AND_OPEN_C),
+        ("unknown, confirm, undo slot, unknown, 10:40", A_AND_OPEN_C),
+        ("unknown, confirm, undo slot, 12:00", ONLY_A),
+        ("unknown, confirm, undo slot, 12:00, undo slot", A_AND_OPEN_C),
+        ("unknown, confirm, undo slot, 12:00, move", ONLY_C),
+        ("unknown, confirm, undo slot, 12:00, move, 10:40, undo move", A_AND_OPEN_C),
+        ("unknown, confirm, undo slot, 09:30", ONLY_A),
+        ("clear, confirm, undo slot", A_AND_OPEN_C),
+        ("clear, confirm, undo slot, put back slot", ONLY_A),
+        ("clear, confirm, undo slot, 10:40", A_AND_OPEN_C),
+        ("empty, confirm, undo slot", A_AND_OPEN_C),
+        ("empty, confirm, undo slot, put back slot", ONLY_A),
+        ("empty, confirm, undo slot, 10:40", A_AND_OPEN_C),
+        # It had both.
+        ("confirm, unknown, 10:40", ONLY_A),
+        ("confirm, unknown, 10:40, undo slot, put back slot", ONLY_A),
+        ("confirm, unknown, undo slot, put back slot, 10:40", ONLY_A),
+        ("confirm, unknown, undo slot, 10:40", ONLY_A),
+        ("confirm, 12:00, 10:40", ONLY_A),
+        ("confirm, clear, undo slot, 10:40", ONLY_A),
+        ("unknown, undo slot, confirm, 10:40", ONLY_A),
+        ("unknown, undo slot, confirm, put back slot, 10:40", ONLY_A),
+        # One of the two forms had both.
+        ("confirm, unknown, correct, 10:40", {"Black A": 8}),
+        ("unknown, confirm, undo slot, correct, unknown, 10:40", {"Black A": 8}),
+        ("unknown, confirm, 10:40, answer, unknown, 10:45", ONLY_A_AND_NO_C),
+        # The form of before the merge counts, whatever the slot says when that is undone.
+        ("unknown, confirm, merge, undo merge", ONLY_A),
+        ("unknown, confirm, merge, undo slot, undo merge", A_AND_OPEN_C),
+        ("unknown, confirm, merge, 10:40, undo merge", A_AND_OPEN_C),
+        ("unknown, confirm, merge, 10:40, undo merge, 10:45", A_AND_OPEN_C),
+        ("unknown, confirm, merge, 10:40, undo merge, unknown", A_AND_OPEN_C),
+        ("unknown, confirm, merge, 10:40, undo merge, 12:00", ONLY_A),
+        ("unknown, confirm, merge, 10:40, undo merge, 12:00, undo slot", A_AND_OPEN_C),
+        ("unknown, confirm, merge, 10:40, undo merge, merge, undo merge, 12:00", ONLY_A),
+        ("unknown, confirm, merge, 10:40, undo merge, answer, merge, undo merge", ONLY_A_AND_NO_C),
+        ("confirm, merge, undo merge", ONLY_A),
+        ("confirm, merge, unknown, undo merge", ONLY_A),
+        ("confirm, merge, 10:40, undo merge", ONLY_A),
+        ("unknown, confirm, merge, undo merge, 10:40", A_AND_OPEN_C),
+        ("unknown, confirm, merge, undo slot, undo merge, 10:40", A_AND_OPEN_C),
+        ("unknown, confirm, merge, undo slot, undo merge, unknown, 10:40", A_AND_OPEN_C),
+        ("unknown, confirm, 10:40, merge, undo merge", A_AND_OPEN_C),
+        ("confirm, merge, undo merge, 10:40", ONLY_A),
+        ("confirm, merge, unknown, undo merge, 10:40", ONLY_A),
+        ("confirm, merge, undo merge, unknown, merge, undo merge, 10:40", ONLY_A),
+    ],
+)
+def test_only_a_form_that_had_both_spools_counts_as_the_answer(
+    scene: Scene, steps: str, lines: dict[str, int | None]
+) -> None:
+    """Black A is in it since 10:30, during the print."""
+    print_, owner = with_black_a_since(scene, "10:30")
+
+    for step in steps.split(", "):
+        owner.do(step)
+
+    assert booked(scene, print_) == lines
+    assert print_.settlement_complete is (None not in lines.values())
+
+    owner.settle_other()
+
+    if lines != ONLY_C:
+        is_open = lines.get("Black C", 0) is None
+        assert scene.free("Black C").new_plates_g == (0 if is_open else 176)
+
+
+def test_a_start_corrected_between_a_merge_and_its_undo_opens_the_line(scene: Scene) -> None:
+    """The form had only Black A, which was there for the whole print."""
+    print_, owner = with_black_a_since(scene, "09:00")
+
+    for step in ("confirm", "merge", "10:30", "undo merge"):
+        owner.do(step)
+
+    assert booked(scene, print_) == A_AND_OPEN_C
+    assert not print_.settlement_complete
+    owner.settle_other()
+    assert scene.free("Black C").new_plates_g == 0
+
+    owner.do("09:00")
+    assert booked(scene, print_) == ONLY_A
+    assert scene.free("Black C").new_plates_g == 176
+
+
+def test_a_print_is_read_again_from_the_start_that_an_undo_brings_back(scene: Scene) -> None:
+    """Black A joined the confirmed print, so it waits for its grams without a line of its own."""
+    scene.load(1, "Black C")
+    print_ = clip(scene)
+    confirm(scene, print_, ("Black C", "9"))
+    swap = request(scene, "10:30")
+    filament.change_slot(scene.session, OWNER, swap)
+    printer.read_open_usage(scene.session, [print_.id])
+    assert not print_.settlement_complete
+
+    changed = correct(scene, None)
+    assert booked(scene, print_) == ONLY_C
+    assert print_.settlement_complete
+
+    put_back = undo(scene, changed.event_id)
+    assert not spools.attempt_usage(scene.session, print_.id).complete
+    assert not print_.settlement_complete
+
+    undo(scene, *put_back)
+    assert print_.settlement_complete
+
+
+def test_a_line_that_a_put_back_correction_opens_goes_with_its_undo(scene: Scene) -> None:
+    """Black A was there for the whole print when it was confirmed."""
+    print_, owner = with_black_a_since(scene, "09:00")
+
+    for step in ("confirm", "10:30", "undo slot"):
+        owner.do(step)
+
+    assert booked(scene, print_) == ONLY_A
+    owner.do("put back slot")
+    assert booked(scene, print_) == A_AND_OPEN_C
+
+
+@pytest.mark.parametrize(
+    ("start", "steps", "refused"),
+    [
+        ("10:30", "12:00, confirm", "undo slot"),
+        ("09:00", "10:30, undo slot, confirm", "put back slot"),
+    ],
+)
+def test_a_correction_that_moved_the_print_stays_once_it_is_confirmed(
+    scene: Scene, start: str, steps: str, refused: str
+) -> None:
+    print_, owner = with_black_a_since(scene, start)
+
+    for step in steps.split(", "):
+        owner.do(step)
+
+    with pytest.raises(ConflictError) as refusal:
+        owner.do(refused)
+
+    assert refusal.value.code == "cannot_be_undone"
+    assert booked(scene, print_) == ONLY_A
+
+
+@pytest.mark.parametrize("steps", ["unknown, confirm, undo slot", "clear, confirm, undo slot"])
+def test_the_demo_opens_the_line_after_an_undo_too(
+    session: Session, monkeypatch: pytest.MonkeyPatch, steps: str
+) -> None:
+    follow(monkeypatch, is_demo=True)
+    scene = empty_scene(session, is_demo=True)
+    scene.add("Black A", 192)
+    scene.add("Black C", 176)
+    print_, owner = with_black_a_since(scene, "10:30")
+
+    for step in steps.split(", "):
+        owner.do(step)
+
+    assert booked(scene, print_) == A_AND_OPEN_C
+
+
+def test_grams_given_after_an_undo_stay_when_it_is_put_back(scene: Scene) -> None:
+    print_, owner = with_black_a_since(scene, "10:30")
+
+    for step in ("unknown", "confirm", "undo slot"):
+        owner.do(step)
+
+    confirm(scene, print_, ("Black A", "6"), ("Black C", "3"))
+    owner.do("put back slot")
+
+    assert booked(scene, print_) == {"Black A": 6, "Black C": 3}
+
+
+def test_a_time_that_contradicts_prints_in_both_directions_asks_about_one(scene: Scene) -> None:
+    """ASSUMPTION(both-directions): there is one question, and the other prints are told to stay."""
+    fill_slot(scene)
+    on_a = clip(scene)
+    confirm(scene, on_a, ("Black A", "9"))
+    correct(scene, None)
+    on_c = clip(scene, started="12:30", ended="13:00")
+    assert in_print(scene, on_c) == ["Black C"]
+    confirm(scene, on_c, ("Black C", "5"))
+
+    # The first print was from before Black A went in, the second one from after it.
+    [stays] = preview(scene, "12:00").confirmed_prints_that_stay
+    assert (stays.attempt_id, stays.from_spool.label) == (on_a.id, "Black A")
+    assert stays.grams == 9
+
+    changed = correct(scene, "12:00")
+    [asked] = changed.confirmed_prints
+    assert (asked.attempt_id, asked.from_spool.label) == (on_c.id, "Black C")
+    assert asked.grams == 5
+    assert changed.grams_can_move_to is not None
+    assert changed.grams_can_move_to.label == "Black A"
+    assert changed.reopened_prints == []
+
+    move_grams(scene, changed)
+    assert booked(scene, on_a) == ONLY_A
+    assert booked(scene, on_c) == {"Black A": 5}
+
+
+@pytest.mark.parametrize("is_confirmed", [True, False], ids=["confirmed", "unconfirmed"])
+def test_a_wrong_pick_corrected_at_the_same_moment_hides_no_spool(
+    scene: Scene, is_confirmed: bool
+) -> None:
+    """Black B was picked by mistake; before Black A it was still Black C."""
+    scene.add("Black B", 158)
+    scene.load(1, "Black C")
+    scene.load(1, "Black B", "09:00")
+    scene.load(1, "Black A", "09:00")
+    print_ = clip(scene)
+
+    if is_confirmed:
+        confirm(scene, print_, ("Black A", "9"))
+
+    changed = correct(scene, "12:00")
+
+    assert in_print(scene, print_) == ["Black C"]
+    assert [one.attempt_id for one in changed.confirmed_prints] == (
+        [print_.id] if is_confirmed else []
+    )

@@ -48,7 +48,9 @@ class PrintReport:
 
     ``merged_ids``: every record that was merged into this one, also through another record that was
     merged itself. What the owner answered about one of them, when weighing a spool, is about this
-    print. After an undo of the merge the record is no longer in it.
+    print. After an undo of the merge the record is no longer in it. ``later_part_ids``: those of
+    them that are only a later part of the print, because the printer started it again. "Before it
+    started" about one says nothing about the start of the whole print.
 
     Send the first report before ``link_run``: only then is it known whether the print is a demo
     print. Refused: a chosen spool, or a plate, of the other kind.
@@ -68,6 +70,7 @@ class PrintReport:
     # "Is it the same print?" waits for an answer, so a weighing never offers to confirm it.
     same_print_open: bool = False
     merged_ids: tuple[UUID, ...] = ()
+    later_part_ids: tuple[UUID, ...] = ()
 
 
 @dataclass(frozen=True)

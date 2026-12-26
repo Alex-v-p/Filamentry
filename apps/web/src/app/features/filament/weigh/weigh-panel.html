@@ -219,8 +219,14 @@
       </div>
     }
 
-    @if (state.view().result; as result) {
-      <div class="col g4 order-6 md:order-3" role="status">
+    @if (state.view().result ?? state.view().room; as result) {
+      <div
+        class="col g4 order-6 md:order-3"
+        role="status"
+        [class.invisible]="!state.view().result"
+        [class.max-md:hidden]="!state.view().result"
+        [attr.aria-hidden]="state.view().result ? null : true"
+      >
         <p class="s m">Filament left</p>
         <p class="t1">{{ result.left }}</p>
 

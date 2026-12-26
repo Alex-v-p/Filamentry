@@ -40,7 +40,7 @@ from filamentry.printer.contracts import (
     WaitingBecause,
 )
 from filamentry.printer.form_lines import places_of_form
-from filamentry.printer.form_places import FormPlaces
+from filamentry.printer.form_places import NOTHING_ASKED, FormPlaces
 from filamentry.printer.history_results import Answers
 from filamentry.printer.history_subject import subject_of
 from filamentry.printer.kept_lines import KeptLines, filled_in, why_it_waits
@@ -55,7 +55,7 @@ from filamentry.printer.saved_form import (
     saved_form,
 )
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import PrintChanges, Settlement
+from filamentry.spools.contracts import PrintChanges, Settlement, ShownSpool
 from filamentry.spools.print_contracts import VoidReason
 
 __all__ = ["Confirmation", "ContentResult", "confirm", "to_confirm"]
@@ -184,6 +184,8 @@ def confirm(
         request_key,
         record_event=record_event,
         has_new_times=has_new_times,
+        # Without a form it is an earlier answer that is booked again.
+        form_showed=None if places is NOTHING_ASKED else places.shown(),
     )
 
 
@@ -309,6 +311,7 @@ def _book(
     *,
     record_event: bool,
     has_new_times: bool,
+    form_showed: tuple[ShownSpool, ...] | None,
 ) -> Confirmed:
     ends_undo: dict[str, str] = {}
     _enter(session, attempt, result)
@@ -348,6 +351,7 @@ def _book(
             request_key,
             also,
             record_event=record_event and not is_own_entry,
+            form_showed=form_showed,
         )
     elif attempt.planned_run_id is not None and not attempt.usage_confirmed:
         spools.await_settlement(session, attempt.planned_run_id, filament_use.times_of(attempt))
@@ -393,6 +397,7 @@ def _settle(
     also: PrintChanges,
     *,
     record_event: bool,
+    form_showed: tuple[ShownSpool, ...] | None,
 ) -> bool:
     """Returns False when the ledger already had this usage."""
     if attempt.origin == AttemptOrigin.IMPORTED:
@@ -400,7 +405,9 @@ def _settle(
 
     lines = form.lines or ()
     line_origins.check(session, attempt, lines)
-    settled = spools.settle_attempt(
+    # Without a form it is an earlier answer, and the slots can say something else by now.
+    settle = spools.settle_again if form_showed is None else spools.settle_attempt
+    settled = settle(
         session,
         actor,
         Settlement(
@@ -414,6 +421,7 @@ def _settle(
             label=attempt.label,
             also=also,
             record_event=record_event,
+            form_showed=form_showed,
         ),
     )
 

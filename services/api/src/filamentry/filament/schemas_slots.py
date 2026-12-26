@@ -108,28 +108,36 @@ class SpoolAfter(BaseModel):
     after: AmountOut
 
 
-class SlotPreview(BaseModel):
-    """``leaves``: where the chosen spool is now. ``spools``: those of which the figures change."""
-
-    leaves: SlotRefOut | None
-    prints: list[ChangedPrint]
-    spools: list[SpoolAfter]
-
-
 class ConfirmedPrint(BaseModel):
     """A confirmed print whose grams came off a spool that wasn't in the slot after all."""
 
     attempt_id: UUID
     name: str | None
+    started_at: UtcInstant | None
     settlement_number: int
     from_spool: SpoolRefOut
     grams: Grams | None
 
 
+class SlotPreview(BaseModel):
+    """``leaves``: where the chosen spool is now. ``spools``: those of which the figures change.
+
+    ``confirmed_prints_that_stay``: the change says that their spool wasn't in the slot, but there
+    is no other spool to move their grams to, so nothing is asked after saving.
+    """
+
+    leaves: SlotRefOut | None
+    prints: list[ChangedPrint]
+    spools: list[SpoolAfter]
+    confirmed_prints_that_stay: list[ConfirmedPrint]
+
+
 class SlotChanged(BaseModel):
     """``event_id`` null: nothing changed. ``confirmed_prints``: ask what to do with their grams.
 
-    ``reopened_prints`` are confirmed and got a second spool, so they wait for its grams.
+    The grams can move to ``grams_can_move_to``: the new spool, or the one that was in the slot
+    before when the present one went in later than was said. ``reopened_prints`` are confirmed and
+    got a second spool, or an unknown one, so they wait for its grams.
     """
 
     changed: bool
@@ -138,6 +146,7 @@ class SlotChanged(BaseModel):
     since: UtcInstant | None
     left: SlotRefOut | None
     confirmed_prints: list[ConfirmedPrint]
+    grams_can_move_to: SpoolRefOut | None
     reopened_prints: list[UUID]
 
 

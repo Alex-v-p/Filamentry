@@ -223,7 +223,14 @@ def _settings_plan(session: Session, row: SettingsRow, step: _Step) -> _Plan:
     ]
 
     return _Plan(
-        apply=lambda actor: preferences.write_values(session, row, actor, wanted, hours.sources),
+        apply=lambda actor: preferences.write_values(
+            session,
+            row,
+            actor,
+            wanted,
+            hours.sources,
+            leftovers_since=facts["avoid_leftovers_since_version"],
+        ),
         detail=history_text.settings_detail(current, wanted, changed) if changed else "No change.",
         changes={
             name: change(

@@ -35,12 +35,16 @@ export function previewQuery(values: WeighValues | null): PreviewQuery | null {
 interface Answer {
   key: string;
 
-  preview: WeighPreview;
+  /** Null when the server gave none. */
+  preview: WeighPreview | null;
 }
 
 export interface LivePreview {
   /** Null while there is nothing for the values in the fields. */
   readonly preview: Signal<WeighPreview | null>;
+
+  /** True from a change of what is asked until the server answered or failed. */
+  readonly isLoading: Signal<boolean>;
 
   /** A question that the server came back with when saving. One about another spool is dropped. */
   replace(preview: WeighPreview): void;
@@ -96,7 +100,7 @@ export function createLivePreview(
         .subscribe({
           next: (preview) => answer.set({ key: wanted, preview }),
           // Without a connection there is no result; the number can still be saved.
-          error: () => answer.set(null),
+          error: () => answer.set({ key: wanted, preview: null }),
         });
     }, ASK_AFTER_MS);
 
@@ -116,7 +120,7 @@ export function createLivePreview(
   const preview = computed(() => {
     const found = answer();
 
-    if (!found || found.key !== key()) {
+    if (!found?.preview || found.key !== key()) {
       return null;
     }
 
@@ -125,6 +129,7 @@ export function createLivePreview(
 
   return {
     preview,
+    isLoading: computed(() => key() !== null && answer()?.key !== key()),
     replace(replacement) {
       const wanted = untracked(key);
 

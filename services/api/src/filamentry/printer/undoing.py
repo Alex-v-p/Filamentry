@@ -254,7 +254,7 @@ def _book_as_before(
         matching.link_run(session, attempt, UUID(before["planned_run_id"]))
 
     if before["usage_confirmed"] and not attempt.usage_confirmed:
-        settled = spools.settle_attempt(
+        settled = spools.settle_again(
             session,
             actor,
             Settlement(

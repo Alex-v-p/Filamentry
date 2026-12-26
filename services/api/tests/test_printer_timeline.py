@@ -3,7 +3,7 @@ prints"; criteria 5, 17 and 47)."""
 
 from datetime import datetime, timedelta
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -365,7 +365,7 @@ def test_a_merged_print_has_both_timelines_in_order(
 def test_the_report_of_every_minute_asks_little_about_merged_records(
     bench: Bench, started_twice: Attempt
 ) -> None:
-    """One question for a print of one record, and one more about its records when there are."""
+    """One question per print, whether other records were merged into it or not."""
     asked: list[str] = []
 
     def note(*arguments: Any) -> None:
@@ -377,10 +377,18 @@ def test_the_report_of_every_minute_asks_little_about_merged_records(
         event.listen(session.get_bind(), "before_cursor_execute", note)
 
         try:
-            assert merged_records.reported_ids(session, other) == ()
+            assert _reported(session, other) == ([], ())
             assert len(asked) == 1
-            assert merged_records.reported_ids(session, merged) == (other.id,)
+            # The printer started it again, so the other record is a later part.
+            assert _reported(session, merged) == ([other.id], (other.id,))
         finally:
             event.remove(session.get_bind(), "before_cursor_execute", note)
 
-    assert len(asked) <= 5
+    assert len(asked) == 2
+
+
+def _reported(session: Session, attempt: Attempt) -> tuple[list[UUID], tuple[UUID, ...]]:
+    """The merged records of the print, and those that are only a later part of it."""
+    records = merged_records.merged_into(session, attempt.id)
+
+    return [one.id for one in records], merged_records.later_part_ids(attempt, records)

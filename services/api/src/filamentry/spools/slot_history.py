@@ -135,14 +135,16 @@ def record_change(
     moved: Sequence[Spool],
     replaced: ReplacedIntervals,
     left: Sequence[SlotInterval] = (),
-    facts: Mapping[str, str] | None = None,
+    facts: Mapping[str, Any] | None = None,
     also_needs: Sequence[str] = (),
+    changed_prints: Sequence[UUID] = (),
     demo_at: datetime | None = None,
 ) -> None:
     """``moved``: the spools that are in another place now. ``left``: what was recorded for the
     spool in other slots, or the slot that it left. ``also_needs``: values that only the undo
-    depends on. ``replaced`` is for the undo. ``demo_at``: an entry of the sample data, from that
-    moment and without undo."""
+    depends on. ``changed_prints``: those that got another open line, so that an older entry about
+    their grams can't be undone any more. ``replaced`` is for the undo. ``demo_at``: an entry of the
+    sample data, from that moment and without undo."""
     before, after = move.before.spool, move.after.spool
     slot = history.slot_content(change.printer_id, change.slot_kind, change.channel)
     left_slots = [
@@ -178,7 +180,7 @@ def record_change(
                 **(facts or {}),
             },
             undo=NO_UNDO if demo_at else history.while_unchanged(*values, *also_needs),
-            ends_undo=history.changed(*values),
+            ends_undo=history.changed(*values, *map(history.usage, changed_prints)),
             occurred_at=demo_at,
             sample=demo_at is not None,
         ),

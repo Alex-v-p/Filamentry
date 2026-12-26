@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass, field
 
 from filamentry.imports.parsing.archive import Archive
+from filamentry.imports.parsing.assembled import label_shapes
 from filamentry.imports.parsing.assembly import Assembly, assemble
 from filamentry.imports.parsing.config3mf import (
     MAX_PLATES,
@@ -332,6 +333,19 @@ def read_3mf(archive: Archive, limits: ParseLimits, file_name: str = "") -> Thre
     objects = _assign_objects(sources, items, own, found_settings is not None)
     plates = tuple(build_plate(source, settings, objects) for source in sources.values())
     geometry = describe_geometry(instances, groups, model.unit if model else None)
+
+    if instances:
+        # The items are the build items that have a shape, in the same order.
+        shaped = [number for number in range(len(assembly.item_keys)) if number in groups]
+        object_keys = dict(zip(shaped, objects.keys, strict=True))
+        plate_of = {
+            shaped[number]: plate_id
+            for plate_id, source in reversed(sources.items())
+            for number in source.items
+        }
+        instances = label_shapes(
+            archive, limits, assembly, object_keys, plate_of, own.layout, settings, plates
+        )
 
     has_slices = any(plate.has_slice for plate in plates)
     gcode = next((source.gcode for source in sources.values() if source.gcode), None)

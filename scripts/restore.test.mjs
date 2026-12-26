@@ -1,0 +1,228 @@
+// What protects the present data when a restore breaks off, with a stand-in for Docker:
+// `node --test scripts/restore.test.mjs`.
+
+import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import {
+  NAME,
+  calls,
+  databasesOf,
+  runScript,
+  runningIn,
+  setDatabases,
+  withFolder,
+  writeBackup,
+} from './backup-test-support.mjs'
+
+const ALL = ['api', 'postgres', 'worker']
+const PRESENT = { own: 'present' }
+const SWITCHED = { own: 'backup', _previous: 'present' }
+
+// Calls of the stand-in, as patterns.
+const SWAP = '--set leaving=_previous'
+const SWAP_BACK = '--set coming=_previous'
+const MAKE_FINAL = '--set kept='
+
+const RUNS_WITH_OLD_DATA = /Nothing was replaced/
+const IS_UNKNOWN = /isn't known which data is in use/
+
+function restore(folder, extra = {}) {
+  writeBackup(folder)
+
+  return runScript(folder, 'restore', [NAME], { input: 'yes\n', ...extra })
+}
+
+/** A run after one that broke off with the backup in use. */
+function resume(folder, answer, extra = {}) {
+  writeBackup(folder)
+  setDatabases(folder, SWITCHED)
+
+  return runScript(folder, 'restore', [], { input: `${answer}\n`, ...extra })
+}
+
+test('a restore keeps the data of before, and the worker waits until it is final', () => {
+  return withFolder((folder) => {
+    const done = restore(folder)
+
+    assert.equal(done.status, 0, done.output)
+    assert.deepEqual(databasesOf(folder), { own: 'backup', _before_: 'present' })
+    assert.deepEqual(runningIn(folder), ALL)
+
+    const all = calls(folder)
+    const steps = [/^stop .*worker$/m, /put-back-files/, /leaving=_previous/, /started api with backup/, /kept=/, /started worker/]
+    const places = steps.map((step) => all.search(step))
+
+    assert.ok(!places.includes(-1), all)
+    assert.deepEqual(places, places.toSorted((a, b) => a - b))
+    assert.equal(all.match(/started .*worker/g).length, 1)
+  })
+})
+
+for (const [when, extra] of [
+  ['the database is not readable', { FAKE_FAIL: 'pg_restore' }],
+  ['the files are not copied', { FAKE_FAIL: 'put-back-files' }],
+  ['the copy cannot be prepared', { FAKE_FAIL: 'prepare-database' }],
+  ['the owner stops it while it copies', { FAKE_STOP_AT: 'put-back-files' }],
+  ['the databases cannot be swapped', { FAKE_FAIL: SWAP }],
+  ['the owner stops it right after the switch', { FAKE_STOP_AT: SWAP }],
+  ['Filamentry does not start with the backup', { FAKE_NOT_READY_WITH: 'backup' }],
+  ['another database is in use than expected', { FAKE_FAIL: 'is-in-use' }],
+  ['the last step fails', { FAKE_FAIL: MAKE_FINAL }],
+  ['PostgreSQL is away for a moment after the switch', { FAKE_AWAY_AT: SWAP, FAKE_AWAY_FOR: '8' }],
+]) {
+  test(`the present data is in use again when ${when}`, () => {
+    return withFolder((folder) => {
+      const failed = restore(folder, { FILAMENTRY_START_TIMEOUT_S: '5', ...extra })
+
+      assert.equal(failed.status, 1, failed.output)
+      assert.match(failed.output, RUNS_WITH_OLD_DATA)
+      assert.deepEqual(databasesOf(folder), PRESENT)
+      assert.deepEqual(runningIn(folder), ALL)
+      assert.match(calls(folder), /restore-stopped/)
+      assert.doesNotMatch(calls(folder), /started .*worker with backup/)
+    })
+  })
+}
+
+test('without an answer of the database nobody claims to know which data is in use', () => {
+  return withFolder((folder) => {
+    const failed = restore(folder, { FAKE_AWAY_AT: SWAP })
+
+    assert.equal(failed.status, 1)
+    assert.match(failed.output, IS_UNKNOWN)
+    assert.doesNotMatch(failed.output, RUNS_WITH_OLD_DATA)
+    assert.deepEqual(databasesOf(folder), SWITCHED)
+    assert.doesNotMatch(calls(folder), /started .*worker/)
+  })
+})
+
+test('a stop during the last step comes too late: the restore is done', () => {
+  return withFolder((folder) => {
+    const done = restore(folder, { FAKE_STOP_AT: MAKE_FINAL })
+
+    assert.equal(done.status, 0, done.output)
+    assert.deepEqual(databasesOf(folder), { own: 'backup', _before_: 'present' })
+    assert.deepEqual(runningIn(folder), ALL)
+    assert.doesNotMatch(calls(folder), /restore-stopped/)
+  })
+})
+
+test('a last step that was done without an answer counts as done', () => {
+  return withFolder((folder) => {
+    const done = restore(folder, { FILAMENTRY_START_TIMEOUT_S: '5', FAKE_AWAY_AT: MAKE_FINAL, FAKE_AWAY_FOR: '2' })
+
+    assert.equal(done.status, 0, done.output)
+    assert.deepEqual(databasesOf(folder), { own: 'backup', _before_: 'present' })
+    assert.deepEqual(runningIn(folder), ALL)
+  })
+})
+
+test('a last step that may be done or not is never undone', () => {
+  return withFolder((folder) => {
+    const open = restore(folder, { FAKE_AWAY_AT: MAKE_FINAL })
+
+    assert.equal(open.status, 1)
+    assert.match(open.output, IS_UNKNOWN)
+    assert.doesNotMatch(open.output, RUNS_WITH_OLD_DATA)
+    assert.deepEqual(databasesOf(folder), { own: 'backup', _before_: 'present' })
+
+    // PostgreSQL is back, and the next run brings the worker back too.
+    writeFileSync(join(folder, 'away'), '\n')
+    const next = runScript(folder, 'restore', [], { FAKE_AWAY_FOR: '1' })
+
+    assert.equal(next.status, 0, next.output)
+    assert.deepEqual(runningIn(folder), ALL)
+  })
+})
+
+// --- A run after one that broke off ---------------------------------------------------------------
+
+test('a new restore never starts on top when the database does not answer', () => {
+  return withFolder((folder) => {
+    setDatabases(folder, SWITCHED)
+
+    const refused = restore(folder, { FAKE_FAIL: 'psql' })
+
+    assert.equal(refused.status, 1)
+    assert.deepEqual(databasesOf(folder), SWITCHED)
+    assert.doesNotMatch(calls(folder), /^(stop|start) /m)
+  })
+})
+
+test('"finish" goes on with the backup that is in use', () => {
+  return withFolder((folder) => {
+    const done = resume(folder, 'finish')
+
+    assert.equal(done.status, 0, done.output)
+    assert.deepEqual(databasesOf(folder), { own: 'backup', _before_: 'present' })
+  })
+})
+
+test('"back" tells how much was changed since, and keeps that too', () => {
+  return withFolder((folder) => {
+    const back = resume(folder, 'back')
+
+    assert.equal(back.status, 0, back.output)
+    assert.match(back.output, /2 changes/)
+    assert.deepEqual(databasesOf(folder), { own: 'present', _before_: 'backup' })
+    assert.deepEqual(runningIn(folder), ALL)
+
+    // The worker deletes what its database doesn't name, so the pictures are protected before that.
+    const all = calls(folder)
+    assert.ok(all.indexOf('keep-pictures') < all.search(/started .*worker with present/), all)
+    assert.notEqual(all.indexOf('keep-pictures'), -1)
+  })
+})
+
+test('"finish" that fails days later keeps what was changed since', () => {
+  return withFolder((folder) => {
+    const failed = resume(folder, 'finish', { FAKE_NOT_READY_WITH: 'backup' })
+
+    assert.equal(failed.status, 1)
+    assert.deepEqual(databasesOf(folder), { own: 'present', _before_: 'backup' })
+  })
+})
+
+test('"back" works beside a half copy of another restore', () => {
+  return withFolder((folder) => {
+    setDatabases(folder, { _restoring: 'half' })
+
+    const back = resume(folder, 'back')
+
+    assert.equal(back.status, 0, back.output)
+    assert.deepEqual(databasesOf(folder), { own: 'present', _before_: 'backup' })
+  })
+})
+
+test('"back" that breaks off can be asked again', () => {
+  return withFolder((folder) => {
+    const failed = resume(folder, 'back', { FAKE_FAIL: SWAP_BACK })
+
+    assert.equal(failed.status, 1)
+    assert.doesNotMatch(failed.output, /runs with the data it had/)
+    assert.deepEqual(databasesOf(folder), SWITCHED)
+
+    assert.equal(runScript(folder, 'restore', [], { input: 'back\n' }).status, 0)
+    assert.deepEqual(databasesOf(folder), { own: 'present', _before_: 'backup' })
+  })
+})
+
+for (const [answer, expected] of [
+  ['back', PRESENT],
+  ['finish\nyes', { own: 'backup', _before_: 'present' }],
+  ['', { own: 'present', _restoring: 'half' }],
+]) {
+  test(`a half copy, answered with ${JSON.stringify(answer)}`, () => {
+    return withFolder((folder) => {
+      writeBackup(folder)
+      setDatabases(folder, { _restoring: 'half' })
+
+      const ended = runScript(folder, 'restore', [], { input: `${answer}\n` })
+
+      assert.equal(ended.status, 0, ended.output)
+      assert.deepEqual(databasesOf(folder), expected)
+    })
+  })
+}

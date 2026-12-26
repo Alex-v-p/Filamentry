@@ -63,6 +63,7 @@ def report(session: Session, attempt: Attempt) -> bool:
     is_removed = attempt.merged_into_id is not None or attempt.removed_at is not None
     outcome = outcome_of(attempt)
     job = session.get(Job, attempt.observed_job_id) if attempt.observed_job_id else None
+    merged = merged_records.merged_into(session, attempt.id)
 
     return spools.report_print(
         session,
@@ -80,7 +81,8 @@ def report(session: Session, attempt: Attempt) -> bool:
             removed=is_removed,
             same_print_open=not is_removed and _is_never_confirmed_by_a_weighing(session, attempt),
             # In every report: one without them takes the answers about those records away.
-            merged_ids=merged_records.reported_ids(session, attempt),
+            merged_ids=tuple(one.id for one in merged),
+            later_part_ids=merged_records.later_part_ids(attempt, merged),
         ),
     )
 

@@ -44,16 +44,23 @@ function longestSide(model: ModelSummary): number | null {
   return size ? Math.max(Number(size.x), Number(size.y), Number(size.z)) : null;
 }
 
-function fitChoice(model: ModelSummary): string {
+/**
+ * As the server's filter "Fit" does, from what a model says about itself: a needed part without a
+ * fitting revision counts as bad when any of its revisions failed or fits poorly.
+ *
+ * ASSUMPTION(list-fit-state): the model doesn't carry the server's own answer. `trouble` ends with
+ * a later good print, which the filter doesn't look at, so in that case the two can differ.
+ */
+export function fitChoice(model: ModelSummary): 'fits' | 'poor_or_failed' | 'not_checked' {
   if (model.proven) {
     return 'fits';
   }
 
-  const { parts_failed, parts_poor_fit, failed_unknown_contents } = model.standing;
+  const isBad = model.standing.in_use.some(
+    (part) => part.fit !== 'fit_confirmed' && !!part.trouble,
+  );
 
-  return parts_failed || parts_poor_fit || failed_unknown_contents
-    ? 'poor_or_failed'
-    : 'not_checked';
+  return isBad ? 'poor_or_failed' : 'not_checked';
 }
 
 /** A model without any known filament has an unknown material and colour, as on the server. */
@@ -69,7 +76,15 @@ function printerOf(model: ModelSummary): string {
   return model.last_print ? (model.last_print.printer_name ?? 'unknown') : 'never';
 }
 
-function printedMatches(model: ModelSummary, within: string, now: number): boolean {
+/** The moments that "Last printed" counts from: demo prints go by the recording's clock. */
+export interface Moments {
+  now: number;
+
+  demoNow: number;
+}
+
+function printedMatches(model: ModelSummary, within: string, moments: Moments): boolean {
+  const now = model.last_print?.simulated ? moments.demoNow : moments.now;
   const printedAt = model.last_print?.finished_at;
 
   if (!printedAt) {
@@ -89,7 +104,7 @@ function matches(
   model: ModelSummary,
   question: LibraryQuestion,
   tags: Record<string, string>,
-  now: number,
+  moments: Moments,
 ): boolean {
   const { filters, place } = question;
   const oneOf = (wanted: readonly string[], values: readonly (string | null | undefined)[]) =>
@@ -116,7 +131,7 @@ function matches(
     oneOf(filters.fit, [fitChoice(model)]) &&
     oneOf(filters.printer, [printerOf(model)]) &&
     oneOf(filters.result, [model.standing.last_result ?? 'never']) &&
-    (!filters.printed || printedMatches(model, filters.printed, now)) &&
+    (!filters.printed || printedMatches(model, filters.printed, moments)) &&
     oneOf(filters.size, [sizeClass(longest)]) &&
     (!filters.minmm || (longest !== null && longest >= Number(filters.minmm))) &&
     (!filters.maxmm || (longest !== null && longest <= Number(filters.maxmm))) &&
@@ -177,7 +192,7 @@ export function searchCopy(
   question: LibraryQuestion,
   tags: Record<string, string>,
   grams: Record<string, string> = {},
-  now = Date.now(),
+  moments: Moments = { now: Date.now(), demoNow: Date.now() },
 ): ModelSummary[] {
   const listed =
     question.place.kind === 'recent'
@@ -187,5 +202,5 @@ export function searchCopy(
           .slice(0, RECENT_COUNT)
       : [...models].sort((first, second) => compare(first, second, question, grams));
 
-  return listed.filter((model) => matches(model, question, tags, now));
+  return listed.filter((model) => matches(model, question, tags, moments));
 }

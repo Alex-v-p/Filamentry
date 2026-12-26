@@ -1,6 +1,7 @@
 """Public functions of the activity module."""
 
-from collections.abc import Sequence
+from collections.abc import Collection
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -8,27 +9,45 @@ from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from filamentry.activity import queries, sentences, undo
+from filamentry.activity import days, queries, sentences, undo
 from filamentry.activity.contracts import (
     ActivityEntry,
     ActivityEvent,
     ActivityFilter,
     ActivityGroup,
-    ActivityOutcome,
-    ActivityResult,
     ActorType,
     Sentence,
-    UndoAvailability,
     UndoText,
     Wording,
 )
+from filamentry.activity.contracts_list import ActivityDays, NewActivity
+from filamentry.activity.days import groups_of
+from filamentry.activity.entries import entries_of, known_results
 from filamentry.activity.models import ActivityRecord
-from filamentry.activity.stored import linked_again, read_items, read_parts, text_of
-from filamentry.activity.topics import topic_of
+from filamentry.activity.naming import items_like
+from filamentry.activity.stored import linked_again, read_parts, text_of
 from filamentry.core.clock import utc_now
 from filamentry.core.correlation import current_correlation_id
 from filamentry.core.errors import NotFoundError
 from filamentry.core.ids import new_id
+from filamentry.core.undo import UndoRegistry
+
+__all__ = [
+    "GROUP_STEPS_LIMIT",
+    "count_entries",
+    "count_per_actor",
+    "count_related_events",
+    "get_event",
+    "items_like",
+    "list_days",
+    "list_events",
+    "list_groups",
+    "new_groups",
+    "record",
+    "related_events",
+    "require_undoable",
+    "undo_text",
+]
 
 # A group shows its first steps; the rest is found by filtering on the correlation ID.
 GROUP_STEPS_LIMIT = 50
@@ -168,99 +187,97 @@ def undo_text(
 # --- Reading ------------------------------------------------------------------------------------
 
 
-def _entries(session: Session, rows: Sequence[ActivityRecord]) -> list[ActivityEntry]:
-    """The rows with what newer entries say about them."""
-    if not rows:
-        return []
-
-    states = undo.undo_states(session, rows)
-    corrections = undo.corrected_by(session, rows)
-    entries = []
-
-    for row in rows:
-        result = ActivityResult(row.outcome)
-
-        if states[row.id].availability is UndoAvailability.UNDONE:
-            result = ActivityResult.UNDONE
-        elif row.id in corrections:
-            result = ActivityResult.CORRECTED
-
-        entries.append(
-            ActivityEntry(
-                id=row.id,
-                occurred_at=row.occurred_at,
-                recorded_at=row.recorded_at,
-                actor_type=ActorType(row.actor_type),
-                actor_name=row.actor_name,
-                action=row.action,
-                topic=topic_of(row.action, row.target_type),
-                target_type=row.target_type,
-                target_id=row.target_id,
-                target_label=row.target_label,
-                items=read_items(row.items),
-                outcome=ActivityOutcome(row.outcome),
-                result=result,
-                sentence=read_parts(row.sentence),
-                detail=read_parts(row.detail),
-                summary=row.summary,
-                facts=row.facts,
-                changes=row.changes,
-                source=row.source,
-                sample=row.sample,
-                ai=row.ai,
-                correlation_id=row.correlation_id,
-                corrects_event_id=row.corrects_event_id,
-                corrected_by_event_id=corrections.get(row.id),
-                undoes_event_id=row.undoes_event_id,
-                undo=states[row.id],
-            )
-        )
-
-    return entries
-
-
 def list_events(
-    session: Session, wanted: ActivityFilter, *, limit: int, offset: int = 0
+    session: Session,
+    wanted: ActivityFilter,
+    *,
+    limit: int,
+    offset: int = 0,
+    registry: UndoRegistry | None = None,
 ) -> tuple[list[ActivityEntry], int]:
-    """The matching events, newest first, and how many match in total."""
-    rows, total = queries.page_of_entries(session, wanted, limit=limit, offset=offset)
+    """The matching events, newest first, and how many match in total.
 
-    return _entries(session, rows), total
+    With the ``registry`` they read as the owner sees them: answered, gone, or without an undo in
+    the history. Only a route has it; another module asks what the history itself knows.
+    """
+    known = known_results(session, wanted, registry)
+    rows, total = queries.page_of_entries(session, wanted, known, limit=limit, offset=offset)
+
+    return entries_of(session, rows, registry), total
 
 
 def list_groups(
-    session: Session, wanted: ActivityFilter, *, limit: int, offset: int = 0
+    session: Session,
+    wanted: ActivityFilter,
+    *,
+    limit: int,
+    offset: int = 0,
+    registry: UndoRegistry | None = None,
 ) -> tuple[list[ActivityGroup], int]:
     """Entries grouped by the request they followed from, and how many groups match in total.
 
     A group matches as a whole when one of its steps does. The newest last step comes first.
     """
-    found, total = queries.page_of_groups(
-        session, wanted, limit=limit, offset=offset, steps_limit=GROUP_STEPS_LIMIT
-    )
-    rows = [row for _, steps, _ in found for row in steps]
-    entries = {entry.id: entry for entry in _entries(session, rows)}
+    known = known_results(session, wanted, registry)
+    found, total = queries.page_of_groups(session, wanted, known, limit=limit, offset=offset)
 
-    groups = [
-        ActivityGroup(
-            correlation_id=steps[0].correlation_id,
-            occurred_at=occurred_at,
-            steps=tuple(entries[row.id] for row in steps),
-            step_count=count,
-        )
-        for count, steps, occurred_at in found
-    ]
-
-    return groups, total
+    return groups_of(session, found, registry, steps_limit=GROUP_STEPS_LIMIT), total
 
 
-def get_event(session: Session, event_id: UUID) -> ActivityEntry:
+def list_days(
+    session: Session, wanted: ActivityFilter, registry: UndoRegistry, *, before: str | None = None
+) -> ActivityDays:
+    """One part of the list: 7 days counted back from the newest group that wasn't shown yet.
+
+    ``before`` is ``ActivityDays.older`` of the part above it.
+    """
+    return days.list_days(session, wanted, registry, before=before, steps_limit=GROUP_STEPS_LIMIT)
+
+
+def new_groups(
+    session: Session, wanted: ActivityFilter, registry: UndoRegistry, *, since: datetime | None
+) -> NewActivity:
+    """What was written after ``since`` (``ActivityTotals.newest_recorded_at``), by the real clock.
+
+    None: the history was still empty then. A group that got another step is new too.
+    """
+    return days.new_groups(session, wanted, registry, since=since, steps_limit=GROUP_STEPS_LIMIT)
+
+
+def count_per_actor(
+    session: Session, wanted: ActivityFilter, registry: UndoRegistry
+) -> dict[ActorType, int]:
+    """How many groups each choice of "Who" would show, with the other filters applied.
+
+    A group counts for everyone who did a step in it, so these can add up to more than the total.
+    """
+    found = queries.groups_per_actor(session, wanted, known_results(session, wanted, registry))
+
+    return {actor_type: found.get(actor_type, 0) for actor_type in ActorType}
+
+
+def count_entries(session: Session, *, without_actions: Collection[str] = ()) -> int:
+    """How many entries there are, samples included, leaving out these actions.
+
+    Entries are never deleted. So the number now less the number in a backup is how many were
+    written since that backup was made, whatever time they show.
+    """
+    return session.execute(
+        select(func.count())
+        .select_from(ActivityRecord)
+        .where(ActivityRecord.action.not_in(without_actions))
+    ).scalar_one()
+
+
+def get_event(
+    session: Session, event_id: UUID, *, registry: UndoRegistry | None = None
+) -> ActivityEntry:
     row = session.get(ActivityRecord, event_id)
 
     if row is None:
         raise NotFoundError("This history entry does not exist.")
 
-    return _entries(session, [row])[0]
+    return entries_of(session, [row], registry)[0]
 
 
 def _related_conditions(entry: ActivityEntry) -> list[ColumnElement[bool]]:
@@ -279,7 +296,9 @@ def count_related_events(session: Session, entry: ActivityEntry) -> int:
     ).scalar_one()
 
 
-def related_events(session: Session, entry: ActivityEntry, *, limit: int) -> list[ActivityEntry]:
+def related_events(
+    session: Session, entry: ActivityEntry, *, limit: int, registry: UndoRegistry | None = None
+) -> list[ActivityEntry]:
     """The other events of the same logical task, oldest first."""
     if entry.correlation_id is None:
         return []
@@ -291,4 +310,4 @@ def related_events(session: Session, entry: ActivityEntry, *, limit: int) -> lis
         .limit(limit)
     ).all()
 
-    return _entries(session, rows)
+    return entries_of(session, rows, registry)

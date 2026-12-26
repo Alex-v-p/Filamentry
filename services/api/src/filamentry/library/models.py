@@ -49,6 +49,17 @@ class Model(IdMixin, TimestampMixin, VersionMixin, Base):
     last_opened_at: Mapped[datetime | None]
     # Came with the sample data. Only loading it sets this.
     is_demo: Mapped[bool]
+    # The size that the owner typed while there is no revision, in millimetres. The first revision
+    # takes it over. A side that nobody measured is null.
+    entered_size_x: Mapped[Decimal | None] = mapped_column(SIZE)
+    entered_size_y: Mapped[Decimal | None] = mapped_column(SIZE)
+    entered_size_z: Mapped[Decimal | None] = mapped_column(SIZE)
+    entered_size_at: Mapped[datetime | None]
+    # "Keep my own tags": nothing is suggested or added by itself any more.
+    own_tags_only: Mapped[bool] = mapped_column(default=False)
+    # Set while the description is a suggestion that the owner accepted; an edit clears both.
+    description_proposal_id: Mapped[UUID | None]
+    description_accepted_at: Mapped[datetime | None]
 
 
 class ModelFilament(Base):
@@ -89,7 +100,14 @@ class Part(IdMixin, TimestampMixin, VersionMixin, Base):
 class Revision(IdMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "library_revisions"
     __table_args__ = (
-        UniqueConstraint("part_id", "label"),
+        # Capitals don't make another name, and a deleted revision gives its name free.
+        Index(
+            "uq_library_revisions_label",
+            "part_id",
+            text("lower(label)"),
+            unique=True,
+            postgresql_where=text("archived_at IS NULL"),
+        ),
         Index(
             "uq_library_revisions_preferred",
             "part_id",
@@ -102,16 +120,29 @@ class Revision(IdMixin, TimestampMixin, VersionMixin, Base):
     label: Mapped[str]
     notes: Mapped[str | None] = mapped_column(Text)
     fit: Mapped[str]  # the verdict of the latest fit record, kept here for filtering
+    # Stored as the choice for this part; at most one revision has it.
     preferred_at: Mapped[datetime | None]
+    # The app stored that choice, so that nothing else came into use by itself
+    # (``in_use.keep_in_use``).
+    kept_by_app: Mapped[bool] = mapped_column(default=False)
     archived_at: Mapped[datetime | None]
-    # Measured by the owner, in millimetres. All three or none.
+    # The revision with the same shape that this one became part of, when two parts were merged.
+    merged_into_id: Mapped[UUID | None] = mapped_column(ForeignKey("library_revisions.id"))
+    # What the owner says the numbers in its files mean, for files without a unit. Null: not said.
+    unit_choice: Mapped[str | None]
+    unit_set_at: Mapped[datetime | None]
+    # Measured by the owner, in millimetres. A side that nobody measured is null.
     entered_size_x: Mapped[Decimal | None] = mapped_column(SIZE)
     entered_size_y: Mapped[Decimal | None] = mapped_column(SIZE)
     entered_size_z: Mapped[Decimal | None] = mapped_column(SIZE)
+    entered_size_at: Mapped[datetime | None]
 
 
 class FitRecord(IdMixin, CreatedMixin, Base):
-    """One verdict of the owner on a revision. Records are added, never rewritten."""
+    """One verdict of the owner on a revision. A verdict itself is never rewritten.
+
+    The fit of the revision is the latest one by date, among those that no later answer replaced.
+    """
 
     __tablename__ = "library_fit_records"
 
@@ -119,7 +150,13 @@ class FitRecord(IdMixin, CreatedMixin, Base):
     verdict: Mapped[str]
     note: Mapped[str | None] = mapped_column(Text)
     noted_on: Mapped[date]
+    # The print it was tried on. Dropped when that print turns out to be about something else.
     attempt_id: Mapped[UUID | None]
+    # What was wrong: codes of ``FitReason``, and the owner's words for "something else".
+    reasons: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    other_reason: Mapped[str | None] = mapped_column(Text)
+    # The owner gave another answer, or the print turned out not to be of this model.
+    replaced_at: Mapped[datetime | None]
 
 
 class PrintRecord(IdMixin, TimestampMixin, Base):
@@ -183,6 +220,21 @@ class ModelFile(IdMixin, CreatedMixin, Base):
     is_cover: Mapped[bool] = mapped_column(default=False)
 
 
+class RemovedFile(Base):
+    """A reference that was taken out of its model and can still be put back.
+
+    The bytes are held for as long as this row exists (``file_changes.py``).
+    """
+
+    __tablename__ = "library_removed_files"
+
+    # The ID that the reference had and gets back.
+    model_file_id: Mapped[UUID] = mapped_column(primary_key=True)
+    model_id: Mapped[UUID] = mapped_column(ForeignKey("library_models.id"), index=True)
+    reference: Mapped[dict[str, Any]]  # its columns
+    removed_at: Mapped[datetime]
+
+
 class FileHold(CreatedMixin, Base):
     """Stored bytes used by a record of another module, such as the photo of a print.
 
@@ -226,6 +278,8 @@ class FileFacts(Base):
     triangle_count: Mapped[int | None]
     component_count: Mapped[int | None]
     is_closed: Mapped[bool | None]  # False: the mesh has holes; null: not checked
+    # Only of a file with several plates: per plate [x, y, z] as text, in the file's own unit.
+    plate_sizes: Mapped[list[list[str]] | None] = mapped_column(JSONB(none_as_null=True))
     problem: Mapped[str | None] = mapped_column(Text)
 
 
@@ -315,6 +369,25 @@ class SourceLink(IdMixin, CreatedMixin, Base):
     url: Mapped[str] = mapped_column(Text)
     url_key: Mapped[str] = mapped_column(Text, index=True)
     label: Mapped[str | None]
+    # What the source page calls the version of its file.
+    version_text: Mapped[str | None]
+    # Marked by the owner: the app never opens the address.
+    not_working_since: Mapped[datetime | None]
+
+
+class RelatedModels(Base):
+    """The owner's answer to "Looks like another model", once per pair."""
+
+    __tablename__ = "library_related_models"
+    __table_args__ = (CheckConstraint("first_id < second_id", name="in_order"),)
+
+    # The smaller ID of the two, so that a pair is one row.
+    first_id: Mapped[UUID] = mapped_column(ForeignKey("library_models.id"), primary_key=True)
+    second_id: Mapped[UUID] = mapped_column(
+        ForeignKey("library_models.id"), primary_key=True, index=True
+    )
+    answer: Mapped[str]
+    answered_at: Mapped[datetime]
 
 
 class SearchWord(IdMixin, Base):

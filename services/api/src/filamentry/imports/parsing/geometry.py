@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 import numpy as np
-from numpy.typing import NDArray
 
 from filamentry.imports.parsing.fingerprint import (
     scale_of,
@@ -13,9 +12,9 @@ from filamentry.imports.parsing.fingerprint import (
     side_down,
     stretch_of,
 )
+from filamentry.imports.parsing.holes import MAX_TRIANGLES_FOR_HOLES, open_edges
 from filamentry.imports.parsing.scene import (
     Instance,
-    Mesh,
     Points,
     corner_blocks,
     damaged_mesh,
@@ -25,13 +24,6 @@ from filamentry.imports.parsing.types import ParsedGeometry, ParsedVector
 _MILLIUNIT = Decimal("0.001")
 # Far beyond any printer; keeps sizes and their squares finite.
 _MAX_EXTENT = 1e9
-
-# Looking for holes sorts every edge. Above this it isn't done, so that reading stays quick.
-MAX_TRIANGLES_FOR_HOLES = 1_000_000
-# Corners in the same cell of a grid with this many cells along the longest side are one corner:
-# some programs round each triangle of an STL on its own. Three such numbers fit in 63 bits.
-_GRID_BITS = 20
-
 
 _VECTOR_STEP = Decimal("0.00001")
 # A scale that the fingerprint rounds to 100 %.
@@ -141,46 +133,7 @@ def is_closed(instances: list[Instance]) -> bool | None:
     if not meshes or sum(len(one.triangles) for one in meshes.values()) > MAX_TRIANGLES_FOR_HOLES:
         return None
 
-    return all(_has_no_open_edge(mesh) for mesh in meshes.values())
-
-
-def _has_no_open_edge(mesh: Mesh) -> bool:
-    # Two corners in one place can fall on both sides of a cell's border, so the grid is also
-    # tried half a cell further.
-    return any(_is_closed_on_grid(mesh, shift) for shift in (0.0, 0.5))
-
-
-def _is_closed_on_grid(mesh: Mesh, shift: float) -> bool:
-    numbers = _numbered_corners(mesh, shift)
-    corners = numbers[mesh.triangles]
-    # A triangle that is only a line or a point has no edge that could be open.
-    is_flat = (
-        (corners[:, 0] == corners[:, 1])
-        | (corners[:, 1] == corners[:, 2])
-        | (corners[:, 2] == corners[:, 0])
-    )
-    corners = corners[~is_flat]
-    starts = np.concatenate([corners[:, 0], corners[:, 1], corners[:, 2]])
-    ends = np.concatenate([corners[:, 1], corners[:, 2], corners[:, 0]])
-    # One number per edge, whichever way it runs.
-    edges = np.minimum(starts, ends) * len(numbers) + np.maximum(starts, ends)
-    _, triangles_at_edge = np.unique(edges, return_counts=True)
-
-    return bool((triangles_at_edge % 2 == 0).all())
-
-
-def _numbered_corners(mesh: Mesh, shift: float) -> NDArray[np.int64]:
-    """A number per vertex, the same for vertices in one place: an STL repeats every corner."""
-    vertices = np.asarray(mesh.vertices, dtype=np.float64)
-    lowest = vertices.min(axis=0)
-    extent = float((vertices.max(axis=0) - lowest).max()) or 1.0
-    # One less than the grid holds, so that the last corner and the shift stay inside.
-    cells = (vertices - lowest) / extent * (2**_GRID_BITS - 2) + shift
-    x, y, z = cells.astype(np.int64).T
-    places = (x << (2 * _GRID_BITS)) | (y << _GRID_BITS) | z
-    _, numbers = np.unique(places, return_inverse=True)
-
-    return numbers.astype(np.int64)
+    return all(len(open_edges(mesh)) == 0 for mesh in meshes.values())
 
 
 def describe_geometry(

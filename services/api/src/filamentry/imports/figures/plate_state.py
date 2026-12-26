@@ -1,12 +1,17 @@
 """What the events of a plate add up to, and the plate as it is now."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 
 from filamentry.imports.figures.by_date import ChangeHere, PlateHistory, ShapeSource, Version
 from filamentry.imports.figures.compare_objects import same_shape
-from filamentry.imports.figures.contents import Parts, with_copies
+from filamentry.imports.figures.contents import (
+    Parts,
+    merged_as_one,
+    parted_as,
+    with_copies,
+)
 from filamentry.imports.figures.facts import (
     FigureSet,
     Filament,
@@ -183,9 +188,12 @@ class PlateState:
     @property
     def combination_of_files(self) -> Combination:
         """That of the plate, with merged parts apart: a file for this plate still has both."""
+        return self._combination_of_files(self.contents)
+
+    def _combination_of_files(self, contents: tuple[PlateObject, ...]) -> Combination:
         merged = self.parts.merged_pieces(self.told)
         parts = {one.part for one in merged}
-        others = tuple(one for one in self.contents if one.part not in parts)
+        others = tuple(one for one in contents if one.part not in parts)
 
         return self.combination((*others, *merged))
 
@@ -195,7 +203,21 @@ class PlateState:
         return shapes.current.key if shapes and shapes.current else ""
 
     def project_of(self, contents: tuple[PlateObject, ...]) -> ProjectHere | None:
-        return self.project_at(self.combination(contents))
+        return self.project_at(self.combination(contents)) or self._project_of_merged(contents)
+
+    def _project_of_merged(self, contents: tuple[PlateObject, ...]) -> ProjectHere | None:
+        """Merging parts with the same shape changes nothing on a plate, so its project stays."""
+        here = self.project_at(self._combination_of_files(contents))
+        objects = self._with_parts_now(here.file.facts.objects) if here else ()
+
+        return here if objects and merged_as_one(objects, contents) is not None else None
+
+    def _with_parts_now(self, objects: Sequence[PlateObject] | None) -> tuple[PlateObject, ...]:
+        """The file can still call them by a part that was merged into another one."""
+        return tuple(
+            replace(one, part=self.part_of.get(one.revision or "", one.part))
+            for one in objects or ()
+        )
 
     def project_at(self, combination: Combination) -> ProjectHere | None:
         return next((one for one in self.projects if one.combination == combination), None)
@@ -238,9 +260,12 @@ class PlateState:
         if here is None or here.file.facts.objects is None:
             return self._objects_of_contents(contents) or None
 
-        return tuple(
-            replace(one, accepted=self._accepted(one.revision)) for one in here.file.facts.objects
-        )
+        objects = here.file.facts.objects
+
+        if here.combination != self.combination(contents):
+            objects = merged_as_one(self._with_parts_now(objects), contents) or objects
+
+        return tuple(replace(one, accepted=self._accepted(one.revision)) for one in objects)
 
     def _objects_of_contents(self, contents: tuple[PlateObject, ...]) -> tuple[PlateObject, ...]:
         """Without a project only the shape is known, and not how many there are of each."""
@@ -301,19 +326,34 @@ class PlateState:
 
     def is_undecided(self, figures: FigureSet) -> bool:
         contents = self.contents_with(figures.given_to)
-        combination = self.combination(contents)
+        combinations = (self.combination(contents), self._combination_of_files(contents))
 
         return any(
-            question.new.file == figures.file and question.combination == combination
+            question.new.file == figures.file and question.combination in combinations
             for question in self.questions
         )
 
     def verdict(self, set_id: str) -> Verdict:
         entry = self.sets[set_id]
 
-        return state_of(
-            entry.figures, self.plate_for(entry), is_undecided=self.is_undecided(entry.figures)
+        plate = self.plate_for(entry)
+        now = plate.facts.objects or ()
+
+        def as_now(facts: PlateFacts) -> PlateFacts:
+            if not facts.objects or not self.parts.once_merged:
+                return facts
+
+            return replace(facts, objects=parted_as(facts.objects, now, self.parts.once_merged))
+
+        figures = replace(
+            entry.figures,
+            made_for=as_now(entry.figures.made_for),
+            confirmations=tuple(
+                replace(one, plate=as_now(one.plate)) for one in entry.figures.confirmations
+            ),
         )
+
+        return state_of(figures, plate, is_undecided=self.is_undecided(entry.figures))
 
     def plate_for(self, entry: SetState) -> PlateNow:
         """Figures that wait for a revision are compared with the plate that has it. Once they

@@ -29,6 +29,7 @@ from filamentry.filament.schemas_amounts import SpoolRefOut
 from filamentry.filament.trial import leaving_nothing
 from filamentry.printer import service as printer
 from filamentry.spools import service as spools
+from filamentry.spools.contracts import PRINTS_WITH_OTHER_LINES_FACT
 from filamentry.spools.free_filament_types import FreeFilament
 from filamentry.spools.history_contracts import UndoOutcome
 from filamentry.spools.schemas import AdjustmentRequest, AmountOut, SpoolView
@@ -168,24 +169,35 @@ def _undo_one(
         outcome = spools.undo(session, actor, entry.id, demo_now=demo_now)
 
     session.flush()
-    _read_prints_again(session, entry)
+    _read_prints_again(session, entry, outcome)
 
     return outcome
 
 
-def _read_prints_again(session: Session, entry: ActivityEntry) -> None:
-    """A slot change that is put back can give confirmed prints a second spool again."""
+def _read_prints_again(session: Session, entry: ActivityEntry, outcome: UndoOutcome) -> None:
+    """A slot change that is undone or put back can give confirmed prints a second spool."""
+    steps = [] if outcome.event_id is None else [activity.get_event(session, outcome.event_id)]
+    steps.append(entry)
+
     # An undo only names the entry that it takes back, which has the time of the change.
     while entry.undoes_event_id is not None:
         entry = activity.get_event(session, entry.undoes_event_id)
+        steps.append(entry)
 
     moved = [entry.target_id] if entry.target_type == "attempt" and entry.target_id else []
+    moved += [
+        UUID(print_id)
+        for step in steps
+        for print_id in step.facts.get(PRINTS_WITH_OTHER_LINES_FACT, [])
+    ]
     since = (entry.changes.get("since") or {}).get("to")
 
     if entry.target_type == "printer" and since is not None:
-        printer.read_open_usage(
-            session, moved, printer_id=entry.target_id, since=datetime.fromisoformat(since)
-        )
+        # What came back can have been in the slot from before the change: "I don't know" has the
+        # moment of saving.
+        starts = [datetime.fromisoformat(since)]
+        starts += [] if outcome.slots_back_since is None else [outcome.slots_back_since]
+        printer.read_open_usage(session, moved, printer_id=entry.target_id, since=min(starts))
     else:
         printer.read_open_usage(session, moved)
 

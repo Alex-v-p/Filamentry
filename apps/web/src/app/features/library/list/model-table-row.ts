@@ -3,7 +3,6 @@ import { Component, ElementRef, computed, effect, inject, input, untracked } fro
 import { RouterLink } from '@angular/router';
 
 import { Clock } from '../../../core/format/clock';
-import { formatDate } from '../../../core/format/instant';
 import { ServerClock } from '../../../core/format/server-clock';
 import { Connection } from '../../../core/shell/connection';
 import { Status } from '../../../shared/ui/feedback';
@@ -17,8 +16,9 @@ import type { ModelSummary } from '../data/library-types';
 import { LibrarySelection } from '../select/library-selection';
 import { missingFromTotal, modelColours, neededAmount, sizeWords } from '../tiles/facts-line';
 import { ModelPreview } from '../tiles/model-preview';
-import { statusLine } from '../tiles/status-line';
+import { shortDate } from '../tiles/tile-dates';
 import { TileMenu } from '../tiles/tile-menu';
+import { gramsSource, lastResultWords, revisionThatFits } from './table-words';
 
 @Component({
   // An attribute, so that the row stays a real table row.
@@ -81,25 +81,31 @@ export class ModelTableRow {
 
   protected readonly size = computed(() => sizeWords(this.model()) ?? 'Unknown');
 
-  protected readonly status = computed(() =>
-    statusLine(this.model(), this.facts(), {
-      nowMs: this.clock.now() + this.serverClock.offsetMs(),
-    }),
-  );
+  protected readonly revision = computed(() => revisionThatFits(this.model()));
 
+  /** "4 Jan, failed": a print without its result would look like a good one. */
   protected readonly lastPrint = computed(() => {
-    const print = this.model().last_print;
+    const { last_print: print, standing } = this.model();
 
     if (!print) {
-      return 'Never';
+      return 'Not printed yet';
     }
 
-    return formatDate(print.finished_at) ?? 'Unknown';
+    const nowMs = this.clock.now() + this.serverClock.offsetMs();
+    const day = print.finished_at ? shortDate(print.finished_at, nowMs) : null;
+    const result = lastResultWords(standing.last_result, print.outcome);
+
+    return `${day ?? 'Date unknown'}, ${result}`;
+  });
+
+  private readonly needed = computed(() => {
+    const state = this.facts();
+
+    return state.state === 'ready' ? (state.facts.filament.value?.grams ?? null) : null;
   });
 
   protected readonly grams = computed(() => {
-    const state = this.facts();
-    const grams = state.state === 'ready' ? state.facts.filament.value?.grams : null;
+    const grams = this.needed();
 
     if (!grams?.known_g) {
       return 'Unknown';
@@ -112,6 +118,13 @@ export class ModelTableRow {
     }
 
     return [`At least ${amount}`, ...missingFromTotal(grams)].join(', ');
+  });
+
+  /** Where the grams come from stands under them (D1: "The page always says which."). */
+  protected readonly source = computed(() => {
+    const grams = this.needed();
+
+    return grams ? gramsSource(grams) : null;
   });
 
   constructor() {

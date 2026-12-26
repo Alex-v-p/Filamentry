@@ -3,7 +3,7 @@
 from collections.abc import Collection, Sequence
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, delete, func, select, update
+from sqlalchemy import ColumnElement, Select, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
@@ -12,6 +12,7 @@ from filamentry.core.errors import ConflictError
 from filamentry.core.jobs import enqueue
 from filamentry.library import history_text
 from filamentry.library.contracts import DeletedFile, DeletionPreview, KeptFile
+from filamentry.library.file_changes import forget_removed_files
 from filamentry.library.indexing import VISIBLE_TAG_STATES
 from filamentry.library.models import (
     Alias,
@@ -27,6 +28,8 @@ from filamentry.library.models import (
     Part,
     PrintRecord,
     RecentSearch,
+    RelatedModels,
+    RemovedFile,
     Revision,
     SearchWord,
     SourceLink,
@@ -166,6 +169,15 @@ def _kept_files(
 def _delete_rows(session: Session, model_id: UUID) -> None:
     session.flush()
     revisions = _revisions_of(model_id)
+    removed_files = session.scalars(
+        select(RemovedFile.model_file_id).where(RemovedFile.model_id == model_id)
+    ).all()
+    forget_removed_files(session, removed_files)
+    session.execute(
+        delete(RelatedModels).where(
+            or_(RelatedModels.first_id == model_id, RelatedModels.second_id == model_id)
+        )
+    )
     session.execute(
         update(RecentSearch)
         .where(RecentSearch.opened_model_id == model_id)
@@ -188,6 +200,8 @@ def _delete_rows(session: Session, model_id: UUID) -> None:
     ):
         session.execute(delete(table).where(table.model_id == model_id))
 
+    # A revision that became part of another one refers to it.
+    session.execute(update(Revision).where(Revision.id.in_(revisions)).values(merged_into_id=None))
     session.execute(delete(Revision).where(Revision.id.in_(revisions)))
     # A merged part refers to the one it went into.
     session.execute(update(Part).where(Part.model_id == model_id).values(merged_into_id=None))

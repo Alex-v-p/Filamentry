@@ -20,7 +20,7 @@ class PlanStatus(StrEnum):
 
 
 class Level(StrEnum):
-    """The ranking, most important first."""
+    """The ranking, most important first. ``Rules.leftovers_first`` moves one level up."""
 
     NEEDED_PLANNED = "needed_planned"  # needed runs in the plan; equal: the lowest ranks
     SOFT_DEADLINES = "soft_deadlines"  # seconds late, added up over the deadlines
@@ -30,9 +30,9 @@ class Level(StrEnum):
     VISITS = "visits"
     FINISH = "finish"
     SPOOL_LOADS = "spool_loads"  # only when the owner asks for fewer
-    UNUSABLE_LEFTOVERS = "unusable_leftovers"  # spools left nearly empty, only when asked for
     MOVED_PLACES = "moved_places"  # runs with another place than in the accepted plan
     MOVED_SPOOLS = "moved_spools"  # runs with another spool than in the accepted plan
+    UNUSABLE_LEFTOVERS = "unusable_leftovers"  # spools left nearly empty, only when asked for
 
 
 @dataclass(frozen=True)

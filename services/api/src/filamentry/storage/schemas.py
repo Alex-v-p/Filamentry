@@ -1,0 +1,126 @@
+"""Answers of the storage routes. Codes, sizes and times; never a folder or a path of the server."""
+
+from pydantic import BaseModel, ConfigDict
+
+from filamentry.core.quantities import UtcInstant
+from filamentry.storage.contracts import (
+    BackupProblem,
+    BackupState,
+    RestoreOutcome,
+    RestoreProblem,
+    StoredKind,
+    WaitingWork,
+)
+from filamentry.storage.health import LinkState, WorkerState
+
+
+class _FromFacts(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+# --- What is where --------------------------------------------------------------------------------
+
+
+class UsageRow(BaseModel):
+    kind: StoredKind
+    # None: not added up yet ("Adding up the space used.").
+    size_bytes: int | None
+    # Whether something came since the last good backup. None: not in a backup, or there is none.
+    has_newer_changes: bool | None
+
+
+class BackupOut(_FromFacts):
+    name: str
+    state: BackupState
+    at: UtcInstant | None
+    size_bytes: int | None
+    problem: BackupProblem | None
+
+
+class BackupChoiceOut(BaseModel):
+    """One of "Go back to". ``name`` goes in the command of the guide."""
+
+    name: str
+    at: UtcInstant
+    size_bytes: int
+    changes_since: int | None
+    made_before_restore_at: UtcInstant | None
+    is_suggested: bool
+
+
+class RestoreOut(_FromFacts):
+    backup_name: str
+    backup_at: UtcInstant | None
+    ended_at: UtcInstant
+    outcome: RestoreOutcome
+    problem: RestoreProblem | None
+
+
+class BackupsOut(BaseModel):
+    good_count: int
+    good_size_bytes: int
+    is_running: bool
+    last_try: BackupOut | None
+    last_good: BackupOut | None
+    choices: list[BackupChoiceOut]
+    # Since the last good backup, or at all without one.
+    own_models_since: int
+    last_restore: RestoreOut | None
+    shows_stopped_restore: bool
+
+
+class DiskStateOut(_FromFacts):
+    free_bytes: int | None
+    is_low: bool
+    has_room_for_previews: bool
+    has_room_for_files: bool
+    can_save: bool
+    can_reach_files: bool
+    files_lost_at: UtcInstant | None
+
+
+class StorageOut(BaseModel):
+    rows: list[UsageRow]
+    # The oldest count of the rows. None: not every row was added up yet.
+    counted_at: UtcInstant | None
+    disk: DiskStateOut
+    backups: BackupsOut
+
+
+class ClearedOut(BaseModel):
+    freed_bytes: int
+    # False: too little room, so previews come back once there is 1 GB free.
+    has_room_for_previews: bool
+
+
+# --- Health ---------------------------------------------------------------------------------------
+
+
+class WorkerHealthOut(_FromFacts):
+    state: WorkerState
+    stopped_at: UtcInstant | None
+    not_done: list[WaitingWork]
+    waiting_jobs: int
+
+
+class OfflineFolderOut(_FromFacts):
+    name: str
+    since: UtcInstant | None
+
+
+class LinkHealthOut(_FromFacts):
+    state: LinkState
+    since: UtcInstant | None
+    paused_until: UtcInstant | None
+
+
+class HealthOut(_FromFacts):
+    """Without a row for the database: when it is away, this answer is a refusal (503)."""
+
+    checked_at: UtcInstant
+    version: str
+    worker: WorkerHealthOut
+    offline_folders: list[OfflineFolderOut]
+    printer: LinkHealthOut
+    ai: LinkHealthOut
+    is_all_well: bool

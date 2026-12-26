@@ -374,6 +374,9 @@ class Rules:
     # Two wishes the owner can switch on. They rank plans that end equally well.
     fewer_loads: bool = True
     avoid_leftovers: bool = True
+    # Whether that wish goes before the order and the spools of the accepted plan. The caller knows:
+    # only when the owner switched it on after that plan was made.
+    leftovers_first: bool = False
     # A spool that ends with less than this, but not empty, counts as a leftover.
     unusable_below_g: Decimal = Decimal(50)
     # Constraints the owner locked. A proposal that would relax one says so.
@@ -420,7 +423,8 @@ class PlanningProblem:
     # each waiting run of these still waits for a plate, or can't start by then because of the
     # hours. A place the owner pinned goes before this rule.
     first_run_ids: tuple[str, ...] = ()
-    # The plan in use now. Of plans that are equally good, the one most like it wins.
+    # The plan in use now. Of plans that are equally good, the one most like it wins. Only small
+    # leftovers and the ranks of the runs count after it (see ``Rules.leftovers_first``).
     accepted: tuple[AcceptedPlace, ...] = ()
     deadlines: tuple[Deadline, ...] = ()
     allowances: Allowances = field(default_factory=Allowances)

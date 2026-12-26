@@ -1,0 +1,74 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ApplicationRef } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+
+import { forgetKeptSaves } from '../../../core/saves/save-testing';
+import { button, press } from '../testing';
+import { PrinterPage } from './printer-page';
+
+const NOW = '2026-01-15T17:00:00Z';
+
+async function openPage(isPaused: boolean) {
+  TestBed.configureTestingModule({
+    providers: [
+      provideHttpClient(),
+      provideHttpClientTesting(),
+      provideRouter([{ path: 'settings/printer', component: PrinterPage }]),
+    ],
+  });
+
+  const http = TestBed.inject(HttpTestingController);
+  const app = TestBed.inject(ApplicationRef);
+  const harness = await RouterTestingHarness.create();
+
+  await harness.navigateByUrl('/settings/printer');
+  http.expectOne('/api/v1/printer/demo-state').flush({ printer_source: 'cc2' });
+  http.expectOne('/api/v1/printer/page').flush({
+    watching_paused_until: isPaused ? '2026-01-15T18:00:00Z' : null,
+    printer: {
+      id: 'printer-1',
+      now: NOW,
+      monitoring_paused: isPaused,
+      camera: { has_frame: false, state: 'unknown', received_at: null },
+      status: { state: 'live', observed_at: NOW, value: 'idle' },
+      channels: { state: 'unknown', observed_at: null, value: null },
+    },
+  });
+  http.expectOne((request) => request.url === '/api/v1/spools/slots').flush({ slots: [] });
+  await app.whenStable();
+
+  const monitoring = () => http.expectOne('/api/v1/printer/printers/printer-1/monitoring');
+
+  return { http, monitoring };
+}
+
+afterEach(() => {
+  forgetKeptSaves();
+  document.querySelectorAll('.cdk-overlay-container').forEach((element) => element.remove());
+});
+
+describe('monitoring in the printer settings', () => {
+  it('pauses for one hour, after the question', async () => {
+    const { http, monitoring } = await openPage(false);
+
+    await press(button('Pause monitoring'));
+    await press(button('Keep watching'));
+    http.expectNone('/api/v1/printer/printers/printer-1/monitoring');
+
+    await press(button('Pause monitoring'));
+    await press(document.querySelector<HTMLElement>('app-ask-dialog button.pri')!);
+
+    expect((await vi.waitFor(monitoring)).request.body).toEqual({ paused: true, length: 'hour' });
+  });
+
+  it('goes on again without a question', async () => {
+    const { monitoring } = await openPage(true);
+
+    await press(button('Watch again now'));
+
+    expect(monitoring().request.body).toEqual({ paused: false });
+  });
+});

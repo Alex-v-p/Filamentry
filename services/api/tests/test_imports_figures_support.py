@@ -37,7 +37,7 @@ from filamentry.imports.figures.facts import (
     PlateObject,
     ShapeAnswer,
 )
-from filamentry.imports.figures.fold import fold
+from filamentry.imports.figures.fold import fold, recorded
 from filamentry.imports.figures.place import Place
 from filamentry.imports.figures.plate_state import PlateState
 from filamentry.imports.figures.state import State, Verdict
@@ -169,7 +169,7 @@ class PlateStory:
     def add(self, event: Event) -> int:
         # An event that was undone keeps its number.
         self.last_number += 1
-        self.events.append(Numbered(self.last_number, event))
+        self.events.append(Numbered(self.last_number, recorded(self.state, event)))
 
         return self.last_number
 

@@ -20,7 +20,7 @@ from filamentry.imports import plates
 from filamentry.imports.contracts import PlateContent
 from filamentry.imports.figures import events as event_types
 from filamentry.imports.figures.events import Event, Numbered, ProjectKept
-from filamentry.imports.figures.fold import apply, fold
+from filamentry.imports.figures.fold import apply, fold, recorded
 from filamentry.imports.figures.plate_state import PlateState
 from filamentry.imports.models import (
     Estimate,
@@ -103,6 +103,7 @@ def append(
 
     for event in events:
         number += 1
+        event = recorded(state, event)
         state = apply(state, event, number)
         kind = type(event).__name__
         session.add(

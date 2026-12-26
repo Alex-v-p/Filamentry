@@ -91,6 +91,10 @@ _FIELD_WORDS = {
     "tags": ("tags", "none"),
     "filaments": ("material", "unknown"),
     "size": ("measured size", "unknown"),
+    "unit": ("unit", "unknown"),
+    "file_name": ("name", "none"),
+    "version": ("version", "none"),
+    "link": ("link", "none"),
     "label": ("name", "none"),
     "url": ("link", "none"),
 }
@@ -395,16 +399,18 @@ def link_added(model: LinkedItem, url: str) -> Words:
     return Words(sentence=t"Added a link to {model}", detail=url)
 
 
-def link_changed(model: LinkedItem, *, urls: tuple[str, str], label: FieldChange | None) -> Words:
+def link_changed(
+    model: LinkedItem, *, urls: tuple[str, str], details: Sequence[FieldChange]
+) -> Words:
     old_url, new_url = urls
     address = t"{old_url} to {new_url}"
 
-    if label is None:
+    if not details:
         detail = address
     elif old_url == new_url:
-        detail = _per_field([label])
+        detail = _per_field(details)
     else:
-        detail = t"{_per_field([label])} {address}"
+        detail = t"{_per_field(details)} {address}"
 
     return Words(sentence=t"Changed the link of {model}", detail=detail)
 

@@ -121,6 +121,20 @@ def test_h16_a_swap_told_later_counts_from_when_it_happened(session: Session) ->
     assert spools.attempt_usage(session, attempt_id).settlement_number == 1
 
 
+def test_a_swap_told_later_only_returns_the_prints_from_that_slot(session: Session) -> None:
+    black_b = add_spool(session)
+    black_c = add_spool(session, "Black C", 176)
+    from_slot_1, from_slot_3 = uuid4(), uuid4()
+    _load(session, black_b, 1)
+    settle(session, from_slot_1, [used(black_b, 44, 1)])
+    settle(session, from_slot_3, [used(black_b, 5, 3)])
+
+    result = _load(session, black_c, 1, STARTED_AT)
+
+    assert [one.attempt_id for one in result.attempts_to_review] == [from_slot_1]
+    assert result.review_to_spool_id == black_c
+
+
 def test_a_swap_after_the_print_asks_for_no_review(session: Session) -> None:
     black_b = add_spool(session)
     black_c = add_spool(session, "Black C", 176)

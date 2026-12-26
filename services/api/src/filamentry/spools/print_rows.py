@@ -40,6 +40,11 @@ def merged_records(attempt: AttemptUsage) -> frozenset[UUID]:
     return frozenset(UUID(record_id) for record_id in attempt.merged_ids)
 
 
+def later_parts(attempt: AttemptUsage) -> frozenset[UUID]:
+    """Those of them that began when the print had been going on already."""
+    return frozenset(UUID(record_id) for record_id in attempt.later_part_ids)
+
+
 def stretch_of(attempt: AttemptUsage) -> PrintStretch:
     """When it ran: as confirmed with its usage, or else as it was last reported."""
     if attempt.is_settled:

@@ -45,6 +45,8 @@ class Parts:
     ever_known: frozenset[str] = frozenset()
     # The ones among them that a split made, and that weren't merged since.
     made_by_split: frozenset[str] = frozenset()
+    # Revisions of parts that are, or were, merged into one here.
+    once_merged: frozenset[frozenset[str]] = frozenset()
 
     @property
     def known(self) -> frozenset[str]:
@@ -67,23 +69,43 @@ class Parts:
 
     def contents(self, told: Sequence[PlateObject]) -> tuple[PlateObject, ...]:
         """One entry per part and revision, with the copies as they are now."""
-        pieces = self._pieces(told)
-        copies = {one.revision: one.copies for one in pieces}
-
-        for entry in self.copies_set:
-            copies |= _shared(entry.copies, self._covered(entry, told))
+        pieces, _ = self._with_numbers(told)
 
         return as_contents(
             [
                 PlateObject(
-                    (Placement(copies[one.revision]),),
-                    part=one.part,
-                    revision=self._revision_now(one),
+                    (Placement(one.copies),), part=one.part, revision=self._revision_now(one)
                 )
                 for one in pieces
-                if copies[one.revision]
+                if one.copies
             ]
         )
+
+    def _with_numbers(
+        self, told: Sequence[PlateObject]
+    ) -> tuple[list[_Piece], list[dict[str, int]]]:
+        """The pieces with the numbers set here, and per number what each part got of it.
+
+        One after the other, so a number that was set for merged parts is shared out by the ones
+        from right before it.
+        """
+        pieces = self._pieces(told)
+        per_number: list[dict[str, int]] = []
+
+        for entry in self.copies_set:
+            shared = _shared(
+                entry.copies, [one for one in pieces if one.revision in entry.revisions]
+            )
+            pieces = [replace(one, copies=shared.get(one.revision, one.copies)) for one in pieces]
+            of_part: dict[str, int] = {}
+
+            for one in pieces:
+                if one.revision in shared:
+                    of_part[one.part] = of_part.get(one.part, 0) + one.copies
+
+            per_number.append(of_part)
+
+        return pieces, per_number
 
     def merged_pieces(self, told: Sequence[PlateObject]) -> tuple[PlateObject, ...]:
         """The parts that were merged here apart, as a file still lists them."""
@@ -106,12 +128,12 @@ class Parts:
             total[one.part or ""] = total.get(one.part or "", 0) + one.copies
 
         found: dict[str, int] = {}
+        pieces, per_number = self._with_numbers(told)
+        on_plate = {one.revision for one in pieces}
 
-        for entry in self.copies_set:
-            covered = self._covered(entry, told)
-
-            if covered:
-                found |= {part: total[part] for part in self._numbers(entry, told)}
+        for entry, of_part in zip(self.copies_set, per_number, strict=True):
+            if entry.revisions & on_plate:
+                found |= {part: total.get(part, 0) for part in of_part}
             else:
                 # A part that isn't on the plate at the moment keeps its number.
                 found.setdefault(self._part_now(entry), entry.copies)
@@ -131,19 +153,26 @@ class Parts:
     def without_copies_of(
         self, told: Sequence[PlateObject], parts: Collection[str]
     ) -> tuple[CopiesSet, ...]:
-        """The numbers of the other parts, also where one number was about both."""
-        kept: list[CopiesSet] = []
+        """The numbers of the other parts, also where one number was about both.
 
-        for entry in self.copies_set:
+        A number from before a merge stays under the one for the merged part: it counts again when
+        the merge is undone.
+        """
+        kept: list[CopiesSet] = []
+        _, per_number = self._with_numbers(told)
+
+        for entry, of_part in zip(self.copies_set, per_number, strict=True):
             now = {self.part_of.get(one, entry.part) for one in entry.revisions} or {entry.part}
 
-            if not now & set(parts):
+            is_from_before = len(now) == 1 and entry.revisions < self._revisions_of(min(now))
+
+            if not now & set(parts) or is_from_before:
                 kept.append(entry)
                 continue
 
             kept += [
                 CopiesSet(part, number, entry.revisions & self._revisions_of(part))
-                for part, number in self._numbers(entry, told).items()
+                for part, number in of_part.items()
                 if part not in parts
             ]
 
@@ -168,21 +197,6 @@ class Parts:
 
         return self.with_copies_set(told, whole) if whole else self.copies_set
 
-    def _numbers(self, entry: CopiesSet, told: Sequence[PlateObject]) -> dict[str, int]:
-        """Per part that the number is about by now. Empty: it doesn't count at the moment."""
-        covered = self._covered(entry, told)
-        shared = _shared(entry.copies, covered)
-        numbers: dict[str, int] = {}
-
-        for one in covered:
-            if one.revision in shared:
-                numbers[one.part] = numbers.get(one.part, 0) + shared[one.revision]
-
-        return numbers
-
-    def _covered(self, entry: CopiesSet, told: Sequence[PlateObject]) -> list[_Piece]:
-        return [one for one in self._pieces(told) if one.revision in entry.revisions]
-
     def _part_now(self, entry: CopiesSet) -> str:
         now = {self.part_of[one] for one in entry.revisions if one in self.part_of}
 
@@ -206,8 +220,20 @@ class Parts:
         )
 
         ever_known = self.ever_known.union(self.part_of.values(), parts.values())
+        merged = {
+            frozenset(one for one, its_part in part_of.items() if its_part == part)
+            for revision, part in parts.items()
+            if self.part_of.get(revision, part) != part
+        }
+        once_merged = self.once_merged.union(one for one in merged if len(one) > 1)
 
-        return replace(self, part_of=part_of, copies_set=copies_set, ever_known=ever_known)
+        return replace(
+            self,
+            part_of=part_of,
+            copies_set=copies_set,
+            ever_known=ever_known,
+            once_merged=once_merged,
+        )
 
     def with_merged(self, merged: Collection[str], made_by_split: Collection[str]) -> Parts:
         """Parts that are one with a part here by now, and parts that a split made."""
@@ -245,23 +271,42 @@ class Parts:
 
 
 def _shared(copies: int, covered: Sequence[_Piece]) -> dict[str, int]:
-    """The number over the pieces that it was set for, by revision. Empty: what was told counts."""
-    told = sum(one.copies for one in covered)
+    """The number over the pieces that it was set for, by revision, in the proportion that they
+    have. Empty: that gives no whole numbers, so the number doesn't count."""
+    before = sum(one.copies for one in covered)
+    of_part: dict[str, list[_Piece]] = {}
 
-    if told == copies or not covered:
+    if before == copies:
         return {one.revision: one.copies for one in covered}
 
-    if len({one.part for one in covered}) == 1:
-        # Several revisions of one part become the one in use anyway.
-        rest = {one.revision: 0 for one in covered}
+    for one in covered:
+        of_part.setdefault(one.part, []).append(one)
 
-        return {**rest, covered[0].revision: copies}
+    if len(of_part) == 1:
+        return _within_part(copies, covered)
 
-    # They were one part when it was set. Nobody knows how many of each when it doesn't divide.
-    if any(one.copies * copies % told for one in covered):
-        return {}
+    shared: dict[str, int] = {}
 
-    return {one.revision: one.copies * copies // told for one in covered}
+    # They were one part when it was set.
+    for pieces in of_part.values():
+        number = sum(one.copies for one in pieces) * copies
+
+        if before == 0 or number % before:
+            return {}
+
+        shared |= _within_part(number // before, pieces)
+
+    return shared
+
+
+def _within_part(copies: int, pieces: Sequence[_Piece]) -> dict[str, int]:
+    """Several revisions of one part become the one in use anyway, so only the sum counts."""
+    before = sum(one.copies for one in pieces)
+
+    if before and not any(one.copies * copies % before for one in pieces):
+        return {one.revision: one.copies * copies // before for one in pieces}
+
+    return {one.revision: 0 for one in pieces} | {pieces[0].revision: copies}
 
 
 def as_contents(objects: Sequence[PlateObject]) -> tuple[PlateObject, ...]:
@@ -354,6 +399,82 @@ def _alike(objects: Sequence[PlateObject]) -> list[PlateObject]:
                 alike[index] = replace(alike[index], placements=(more,))
 
     return alike
+
+
+def merged_as_one(
+    objects: Sequence[PlateObject], contents: Sequence[PlateObject]
+) -> tuple[PlateObject, ...] | None:
+    """The objects of a file, with the parts that were merged here since as the revision that is
+    printed. None: they don't all print the same, so the file isn't about the merged part."""
+    revisions = {one.part: one.revision for one in contents}
+    of_part: dict[str | None, list[PlateObject]] = {}
+
+    for one in objects:
+        of_part.setdefault(one.part if one.revision else None, []).append(one)
+
+    together: list[PlateObject] = []
+
+    for part, group in of_part.items():
+        if part is None or len({one.revision for one in group}) == 1:
+            together += group
+            continue
+
+        printed = next((one for one in group if one.revision == revisions.get(part)), None)
+
+        if printed is None or not _is_one_shape(group):
+            return None
+
+        copies = sum(one.copies for one in group)
+        together.append(replace(printed, placements=copies_of(printed.placements[:1], copies)))
+
+    return tuple(together)
+
+
+def parted_as(
+    objects: Sequence[PlateObject],
+    now: Sequence[PlateObject],
+    once_merged: Collection[frozenset[str]],
+) -> tuple[PlateObject, ...]:
+    """What figures were made for, with parts that were merged or parted since as they are now.
+
+    Only when nothing else changed: the same shape everywhere, in the same number together.
+    """
+    parted = tuple(objects)
+
+    # The largest first: a later merge took the earlier ones along.
+    for revisions in sorted(once_merged, key=lambda one: (-len(one), sorted(one))):
+        then = [one for one in parted if one.revision in revisions]
+        here = [one for one in now if one.revision in revisions]
+
+        if (
+            {one.revision for one in then} == {one.revision for one in here}
+            or sum(one.copies for one in then) != sum(one.copies for one in here)
+            or not _is_one_shape(then)
+            or not _is_one_shape(here)
+        ):
+            continue
+
+        first = then[0]
+        of_now = [
+            replace(
+                first,
+                part=one.part,
+                revision=one.revision,
+                name=one.name,
+                placements=copies_of(first.placements[:1], one.copies),
+            )
+            for one in here
+        ]
+        parted = (*(one for one in parted if one.revision not in revisions), *of_now)
+
+    return parted
+
+
+def _is_one_shape(objects: Sequence[PlateObject]) -> bool:
+    """Whether they are known to print the same, whichever part each of them is."""
+    bare = [replace(one, part=None, revision=None, accepted=frozenset()) for one in objects]
+
+    return bool(bare) and bare[0].shape is not None and len(_alike(bare)) == 1
 
 
 def _prints_the_same(one: PlateObject, other: PlateObject) -> bool:

@@ -123,11 +123,21 @@
 
   <hr class="rule mt-4 mb-2" />
 
-  <a [routerLink]="links.tagsAndNames">
+  <a
+    [routerLink]="links.tagsAndNames"
+    routerLinkActive="current"
+    ariaCurrentWhenActive="page"
+    [routerLinkActiveOptions]="{
+      paths: 'exact',
+      queryParams: 'ignored',
+      matrixParams: 'ignored',
+      fragment: 'ignored',
+    }"
+  >
     <span>Tags and names</span>
   </a>
 
-  <a [routerLink]="links.archive">
+  <a [routerLink]="links.archive" routerLinkActive="current" ariaCurrentWhenActive="page">
     <span>Archived</span>
     <span class="m">{{ contents()?.counts?.archived }}</span>
   </a>

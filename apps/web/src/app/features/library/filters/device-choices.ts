@@ -126,8 +126,10 @@ export function deviceChoices(copy: StoredLibrary, question: LibraryQuestion): D
     ([value]) => !matching({ estimate: [value] as LibraryFilters['estimate'] }).missing,
   );
 
+  const total = view.models.length === 0 && isUnsure(view) ? NOT_COUNTED : view.models.length;
+
   const choices: CatalogueChoices = {
-    total: view.models.length,
+    total,
     on_hand: null,
     estimates: counted(keptEstimates, (value) => ({
       estimate: [value] as LibraryFilters['estimate'],

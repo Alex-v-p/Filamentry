@@ -7,7 +7,14 @@
         @if (viewport.isPhone()) {
           <h2 class="t2 [overflow-wrap:anywhere]" data-page-title>{{ answer.title() }}</h2>
         } @else {
-          <h1 class="t1 [overflow-wrap:anywhere]" data-page-title>{{ answer.title() }}</h1>
+          <div class="row g12 min-w-0">
+            <h1 class="t1 min-w-0 [overflow-wrap:anywhere]" data-page-title>
+              {{ answer.title() }}
+            </h1>
+
+            <!-- The "…" of the collection or saved search that is open. -->
+            <ng-content />
+          </div>
         }
 
         @if (answer.matched(); as line) {

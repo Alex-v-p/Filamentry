@@ -54,7 +54,7 @@ export type RowModel = Pick<
       <h3 class="t3 [overflow-wrap:anywhere]">
         <a [routerLink]="link()" [attr.data-model-link]="model().id">{{ model().name }}</a>
 
-        <app-demo-mark class="ml-2" [demo]="model().is_demo" />
+        <app-demo-mark class="ml-2 whitespace-nowrap empty:hidden" [demo]="model().is_demo" />
       </h3>
 
       <ng-content />

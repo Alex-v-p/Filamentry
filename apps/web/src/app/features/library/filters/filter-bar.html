@@ -1,5 +1,5 @@
 @if (matches(); as sentence) {
-  <p class="m -mt-2 mb-4">{{ sentence }}</p>
+  <p class="m mb-4" [class.-mt-2]="!viewport.isPhone()">{{ sentence }}</p>
 }
 
 <div class="row g12 top">
@@ -28,14 +28,16 @@
       }
 
       <p role="status">
-        @if (showsPlainCount() && count(); as words) {
+        <!-- On a phone the sentence about the grams above has said the number. -->
+        @if (showsPlainCount() && !(viewport.isPhone() && matches()) && count(); as words) {
           <span [class]="applied().length > 0 ? 'b' : 'm'">{{ words }}</span>
         }
       </p>
     </div>
 
     <div class="row g8 flex-none">
-      @if (!viewport.isPhone()) {
+      <!-- With nothing to sort, "Save this search" stands beside the number (board A5). -->
+      @if (!viewport.isPhone() || !hasSort()) {
         @if (canSave()) {
           <button type="button" class="btn sm" (click)="save($event)">Save this search</button>
         } @else if (isChangedSearch()) {
@@ -49,7 +51,7 @@
     </div>
   </div>
 
-  @if (viewport.isPhone()) {
+  @if (viewport.isPhone() && hasSort()) {
     @if (canSave()) {
       <button type="button" class="btn sm mt-2" (click)="save($event)">Save this search</button>
     } @else if (isChangedSearch()) {
@@ -81,7 +83,5 @@
     </button>
   }
 
-  <button type="button" class="btn sm quiet" (click)="address.restoreSaved()">
-    Go back to saved
-  </button>
+  <button type="button" class="btn sm quiet" (click)="restoreSaved()">Go back to saved</button>
 </ng-template>

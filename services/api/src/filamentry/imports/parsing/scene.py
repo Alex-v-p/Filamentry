@@ -3,7 +3,7 @@
 Transforms are 4x4 matrices for row vectors, as 3MF writes them: ``point @ matrix``.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -43,6 +43,22 @@ def corner_blocks(mesh: Mesh, matrix: Matrix) -> Iterator[Points]:
 
 
 @dataclass(frozen=True, eq=False)
+class ShapeLabel:
+    """What the preview says about a shape, so that the viewer can tell which is which.
+
+    None means that the file doesn't say.
+    """
+
+    object_key: str | None = None  # a ParsedObject.key
+    plate: str | None = None  # the slicer's plate id
+    copy: int = 0  # which copy of the object, from 0
+    shape: int = 0  # which shape within that copy, from 0
+    assembled: Matrix | None = None  # where it sits in the finished model
+    # By source ("file_shape", "file_plate"), the main colour first.
+    colours: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, eq=False)
 class Instance:
     """One mesh at one place."""
 
@@ -51,6 +67,8 @@ class Instance:
     group: int  # instances of one assembled object share it
     name: str
     placement: Matrix = field(default_factory=lambda: np.eye(4))  # the build item's transform
+    part_id: str = ""  # the slicer's id of this shape within its object
+    label: ShapeLabel = field(default_factory=ShapeLabel)
 
     @property
     def transform(self) -> Matrix:

@@ -8,10 +8,11 @@ import { firstValueFrom } from 'rxjs';
 
 import { SessionCache } from '../../../core/data/session-cache';
 import { Connection } from '../../../core/shell/connection';
+import { PRINTER_STATUS_SOURCE } from '../../../core/shell/shell-sources';
 import { markDeviceCopy } from './clear-device-copy';
 import { DEVICE_STORAGE, StoredLibrary } from './device-storage';
 import type { KeptFacts } from './kept-facts';
-import type { CatalogueContents, ModelFacts, ModelSummary } from './library-types';
+import type { CatalogueContents, ModelFacts, ModelSummary, SavedSearch } from './library-types';
 import { withAnswer } from './tile-facts';
 
 export const MOST_MODELS_KEPT = 500;
@@ -40,6 +41,8 @@ export class DeviceCopy {
   private readonly http = inject(HttpClient);
 
   private readonly connection = inject(Connection);
+
+  private readonly printer = inject(PRINTER_STATUS_SOURCE);
 
   private readonly current = signal<StoredLibrary | null>(null);
 
@@ -83,6 +86,8 @@ export class DeviceCopy {
         facts: previous?.facts,
         contents: contents ?? previous?.contents ?? null,
         tags: { ...previous?.tags, ...tags },
+        searches: previous?.searches,
+        demoClockOffsetMs: this.printer.lastSeen?.()?.clockOffsetMs ?? previous?.demoClockOffsetMs,
         savedAt,
       };
 
@@ -93,6 +98,24 @@ export class DeviceCopy {
     });
 
     return this.work;
+  }
+
+  /** Before the first list arrived there is nothing to keep them with; the next answer does. */
+  rememberSearches(searches: SavedSearch[]): void {
+    const generation = this.generation;
+
+    this.work = this.work.then(async () => {
+      const previous = this.current();
+
+      if (generation !== this.generation || !previous) {
+        return;
+      }
+
+      const library = { ...previous, searches };
+
+      this.current.set(library);
+      await this.storage.write(library);
+    });
   }
 
   /**

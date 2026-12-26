@@ -22,6 +22,8 @@ class ActivityRecord(IdMixin, Base):
     __tablename__ = "activity_events"
     __table_args__ = (
         Index("ix_activity_events_occurred_at", "occurred_at", "id"),
+        # What was written since a page was loaded, asked every 30 seconds.
+        Index("ix_activity_events_recorded_at", "recorded_at"),
         Index("ix_activity_events_target", "target_type", "target_id", "occurred_at"),
         Index("ix_activity_events_correlation_id", "correlation_id"),
         Index("ix_activity_events_corrects_event_id", "corrects_event_id"),

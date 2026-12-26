@@ -32,7 +32,7 @@ export const WIDE_ONLY = 'min-[900px]:max-[1099px]:hidden';
 
           <th scope="col" [class]="wideOnly">Size</th>
 
-          <th scope="col">Version that fits</th>
+          <th scope="col">Revision that fits</th>
 
           <th scope="col" [attr.aria-sort]="direction('last_printed')">
             <button type="button" class="btn sm quiet -ml-3" (click)="sort('last_printed')">

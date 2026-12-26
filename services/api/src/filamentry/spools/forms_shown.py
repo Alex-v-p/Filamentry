@@ -1,0 +1,172 @@
+"""What the form of a print showed when the owner confirmed it.
+
+The slots can change afterwards, more than once and back again. A later change only asks for a
+spool when no form that the owner saved had it beside the other one (D4, '"Since when" corrected to
+a later moment'). So the answer is stored with the confirmation, and never worked out from the slots
+as they are now.
+"""
+
+from collections.abc import Collection, Iterable, Sequence
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from filamentry.spools.contracts import ShownSpool, SlotKind, UsageLine
+from filamentry.spools.models import SettlementLine, SettlementRow
+
+type _Amounts = set[tuple[UUID | None, int | None, Decimal | None]]
+
+
+def note_form(
+    session: Session, attempt_id: UUID, number: int, shown: Collection[ShownSpool]
+) -> None:
+    """The owner saved this form. Also when it said the same as before: then it is one more form
+    for the settlement that counts already."""
+    row = _row(session, attempt_id, number)
+    form = [_stored(one) for one in shown]
+
+    if form not in row.forms_shown:
+        row.forms_shown = [*row.forms_shown, form]
+        session.flush()
+
+
+def note_booked_again(
+    session: Session, attempt_id: UUID, number: int, lines: Iterable[UsageLine]
+) -> None:
+    """The app books what was taken back before, such as after an undone merge. The owner said it
+    in the forms of that time, so those count and not the slots of today."""
+    rows = _rows(session, attempt_id)
+    wanted = _amounts(lines)
+    stretch: list[SettlementRow] = []
+    found: list[SettlementRow] = []
+
+    for row in rows:
+        if row.number >= number:
+            break
+
+        if row.void_reason is None:
+            stretch.append(row)
+            continue
+
+        taken_back = session.scalars(
+            select(SettlementLine).where(SettlementLine.superseded_by_id == row.id)
+        )
+
+        # The newest one counts.
+        if _amounts(taken_back) == wanted:
+            found = stretch
+
+        stretch = []
+
+    if found:
+        again = _row(session, attempt_id, number)
+        again.forms_shown = [form for row in found for form in row.forms_shown]
+        again.opened_lines = [line for row in found for line in row.opened_lines]
+        session.flush()
+
+
+def note_opened(
+    session: Session, attempt_id: UUID, number: int, lines: Sequence[dict[str, Any]]
+) -> None:
+    """The lines that the slots opened in what was booked again."""
+    row = _row(session, attempt_id, number)
+    row.opened_lines = [*row.opened_lines, *lines]
+    session.flush()
+
+
+def opened_when_booked_again(session: Session, interval_id: UUID) -> list[dict[str, Any]]:
+    """Those of this row of a slot, of prints that weren't taken back since."""
+    rows = session.scalars(
+        select(SettlementRow)
+        .where(SettlementRow.opened_lines.contains([{"interval_id": str(interval_id)}]))
+        .order_by(SettlementRow.attempt_id, SettlementRow.number)
+    ).all()
+
+    return [
+        line
+        for row in rows
+        if row in _since_taken_back(session, row.attempt_id)
+        for line in row.opened_lines
+        if line["interval_id"] == str(interval_id)
+    ]
+
+
+def has_form(session: Session, attempt_id: UUID) -> bool:
+    """Whether it is known what the owner had in a form about what counts now."""
+    return any(row.forms_shown for row in _since_taken_back(session, attempt_id))
+
+
+def were_shown_together(
+    session: Session,
+    attempt_id: UUID,
+    slot: tuple[str, int | None],
+    spool_ids: Collection[UUID | None],
+) -> bool:
+    """Whether one form had all of these for this slot, so that the owner had their say about how
+    the grams are divided. Only forms from after everything was last taken back count."""
+    forms = [
+        [_read(one) for one in form]
+        for row in _since_taken_back(session, attempt_id)
+        for form in row.forms_shown
+    ]
+
+    return any(
+        set(spool_ids) <= {one.spool_id for one in form if _is_of_slot(one, slot)} for form in forms
+    )
+
+
+def _is_of_slot(shown: ShownSpool, slot: tuple[str, int | None]) -> bool:
+    """A form that is filled in before the print is known has only the number of the slot."""
+    slot_kind, channel = slot
+
+    return shown.channel == channel and shown.slot_kind in (None, slot_kind)
+
+
+def _rows(session: Session, attempt_id: UUID) -> Sequence[SettlementRow]:
+    return session.scalars(
+        select(SettlementRow)
+        .where(SettlementRow.attempt_id == attempt_id)
+        .order_by(SettlementRow.number)
+    ).all()
+
+
+def _since_taken_back(session: Session, attempt_id: UUID) -> list[SettlementRow]:
+    since: list[SettlementRow] = []
+
+    for row in _rows(session, attempt_id):
+        since = [] if row.void_reason is not None else [*since, row]
+
+    return since
+
+
+def _row(session: Session, attempt_id: UUID, number: int) -> SettlementRow:
+    return session.scalars(
+        select(SettlementRow).where(
+            SettlementRow.attempt_id == attempt_id, SettlementRow.number == number
+        )
+    ).one()
+
+
+def _amounts(lines: Iterable[UsageLine | SettlementLine]) -> _Amounts:
+    return {(line.spool_id, line.channel, line.grams) for line in lines}
+
+
+def _stored(shown: ShownSpool) -> dict[str, str | int | None]:
+    return {
+        "spool_id": None if shown.spool_id is None else str(shown.spool_id),
+        "slot_kind": shown.slot_kind,
+        "channel": shown.channel,
+    }
+
+
+def _read(stored: dict[str, str | int | None]) -> ShownSpool:
+    spool_id, slot_kind, channel = stored["spool_id"], stored["slot_kind"], stored["channel"]
+
+    return ShownSpool(
+        None if spool_id is None else UUID(str(spool_id)),
+        None if slot_kind is None else SlotKind(str(slot_kind)),
+        None if channel is None else int(channel),
+    )

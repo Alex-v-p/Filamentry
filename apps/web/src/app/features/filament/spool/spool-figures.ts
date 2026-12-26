@@ -13,11 +13,13 @@ import {
   onSpoolText,
   reservedText,
   reservedWasteNote,
+  roundedGrams,
 } from '../text/amount-text';
 import { SampleClock } from '../data/sample-clock';
 import { expectedLeftText, freeText } from '../text/free-text';
-import { ShareBarView } from './share-bar';
+import { ShareBarView, WEIGH_TO_SEE } from './share-bar';
 import { shareBar } from './share-parts';
+import { weightAge } from '../../../shared/ui/numbers/times';
 import {
   SpoolData,
   expectedCaption,
@@ -81,7 +83,7 @@ import {
       <p class="b">{{ expectedSentence() }}</p>
     }
 
-    <app-share-bar [bar]="bar()" [isUnknown]="isUnknown()" />
+    <app-share-bar [bar]="bar()" [isUnknown]="isUnknown()" [unknownText]="unknownText()" />
 
     @if (missesWaste()) {
       <p class="s m row g8">
@@ -107,6 +109,24 @@ export class SpoolFigures {
   private readonly amount = computed(() => this.page().amount);
 
   protected readonly isUnknown = computed(() => this.amount().certainty === 'unknown');
+
+  /** A weighing that only waits for the empty weight says so (H11.18). */
+  protected readonly unknownText = computed(() => {
+    const weighing = this.page().last_weighing;
+
+    if (!weighing?.empty_weight_missing || weighing.gross_g === null) {
+      return WEIGH_TO_SEE;
+    }
+
+    const now = this.sampleClock.nowFor(this.page().spool.is_demo, weighing.measured_at);
+    const age = weightAge(weighing.measured_at, now)!.text;
+    const gross = roundedGrams(weighing.gross_g, 'onSpool');
+
+    return (
+      `Weighed ${age}, ${gross} with the spool. ` +
+      'It counts as soon as you enter the empty weight.'
+    );
+  });
 
   protected readonly onSpool = computed(() => onSpoolText(this.amount()));
 

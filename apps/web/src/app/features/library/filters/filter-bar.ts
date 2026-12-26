@@ -4,14 +4,11 @@
  * on, how many match and for how many nobody knows.
  */
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, effect, inject, untracked } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
 
-import { ApiClient } from '../../../core/api/api-client';
-import { createResource } from '../../../core/data/resource';
 import { Connection } from '../../../core/shell/connection';
 import { Viewport } from '../../../core/shell/viewport';
 import { Button } from '../../../shared/ui/button/button';
-import { DeviceCopy } from '../data/device-copy';
 import { LibraryAddress } from '../data/library-address';
 import { LibraryStore } from '../data/library-store';
 import { askFits } from '../fits/fit-results';
@@ -20,12 +17,12 @@ import { SaveSearch } from '../saved/save-search';
 import { SearchAnswer } from '../search/search-answer';
 import { SearchHeading } from '../search/search-heading';
 import { SortMenu } from '../sort/sort-menu';
-import { LibraryChanges } from '../tags/library-changes';
 import { appliedFilters } from './applied-filters';
-import type { FilterNames } from './filter-catalogue';
 import { FilterChips } from './filter-chips';
 import { countWords, matchSentence } from './filter-count';
+import { injectFilterNames } from './filter-names';
 import { FiltersInUse } from './filters-in-use';
+import { injectRemoveByStep } from './remove-by-step';
 
 @Component({
   selector: 'app-filter-bar',
@@ -42,36 +39,17 @@ export class FilterBar {
 
   private readonly store = inject(LibraryStore);
 
-  private readonly api = inject(ApiClient);
-
   private readonly saveSearch = inject(SaveSearch);
 
   private readonly search = inject(SearchAnswer);
-
-  private readonly deviceCopy = inject(DeviceCopy);
-
-  private readonly changes = inject(LibraryChanges);
 
   private readonly grams = askGrams(this.address);
 
   private readonly fits = askFits(this.address);
 
-  /** Only read when a tag is in use: the address holds its id. */
-  private readonly tags = createResource({
-    params: () => (this.address.filters().tag.length > 0 ? 'tags' : undefined),
-    load: () => this.api.get('/api/v1/library/tags'),
-  });
+  private readonly removeByStep = injectRemoveByStep();
 
-  private readonly names = computed<FilterNames>(() => ({
-    tag: {
-      // Without the server the names are those kept with the models.
-      ...this.deviceCopy.library()?.tags,
-      ...Object.fromEntries((this.tags.data()?.tags ?? []).map((tag) => [tag.id, tag.name])),
-    },
-    collection: Object.fromEntries(
-      (this.store.contents()?.collections ?? []).map((one) => [one.id, one.name]),
-    ),
-  }));
+  private readonly names = injectFilterNames(this.address);
 
   protected readonly applied = computed(() =>
     appliedFilters(
@@ -89,7 +67,7 @@ export class FilterBar {
   protected readonly isRecent = computed(() => this.address.place().kind === 'recent');
 
   /** A clear match stands alone, so it has nothing to sort (D1, "Which layout"). */
-  protected readonly hasSort = computed(() => this.viewport.isPhone() || !this.search.clearMatch());
+  protected readonly hasSort = computed(() => !this.search.clearMatch());
 
   /**
    * Null while unknown, and when the title of a search says it already. With "Fits filament on
@@ -165,21 +143,16 @@ export class FilterBar {
     () => this.hasSecondLine() || this.address.place().kind === 'all',
   );
 
-  constructor() {
-    // A deleted tag that Undo brought back has a name again.
-    effect(() => {
-      if (this.changes.revision() > 0) {
-        untracked(() => this.tags.reload());
-      }
-    });
-  }
-
   protected save(event: Event): void {
     const question = this.address.question();
 
     if (question) {
       this.saveSearch.save(question, event.currentTarget as HTMLElement);
     }
+  }
+
+  protected restoreSaved(): void {
+    this.removeByStep(this.address.restoreSaved());
   }
 
   protected saveChanges(): void {

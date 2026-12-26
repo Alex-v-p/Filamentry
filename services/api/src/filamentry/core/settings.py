@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     # Pictures that the app keeps itself, such as the last camera picture of each print. They can't
     # be made again, so they are no cache.
     pictures_dir: Path = Path("/data/pictures")
+    # Made by the backup script on the host. The API only reads them.
+    backups_dir: Path = Path("/data/backups")
     max_upload_bytes: int = Field(default=1024 * 1024 * 1024, gt=0)
 
     # Sign-in

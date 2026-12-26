@@ -2,7 +2,7 @@
 
 At a weighing the owner can say that a print hadn't started yet. That answer is about one record.
 When the printer started the print again, it is only about a later part of it: the first part had
-used filament by then, so the whole print lies around that weighing.
+used filament by then. So ``spools`` is told which records are such parts.
 """
 
 from collections.abc import Sequence
@@ -11,36 +11,8 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityFilter
 from filamentry.printer.contracts import AttemptOrigin
 from filamentry.printer.models import Attempt
-from filamentry.spools import service as spools
-
-# The entries of a weighing and of a typed amount. Both name the print that they were about.
-_WEIGHINGS = ("spool.weighed", "spool.amount_estimated")
-
-_ALL = 10_000
-
-
-def reported_ids(session: Session, attempt: Attempt) -> tuple[UUID, ...]:
-    """``PrintReport.merged_ids`` for this print.
-
-    STOPGAP(merged-parts): ``spools`` can't be told that a record is only a part of the print, so
-    "Before it started" about one would move the start of the whole print. A record is left out
-    once a weighing about it counts and fell after the start of the print: by the times alone the
-    weighing then is during the print, and the form asks what came off after it. "I'm not sure"
-    doesn't count as a weighing, so its record stays in. Goes when ``PrintReport`` has the parts.
-    """
-    merged = merged_into(session, attempt.id)
-    parts = [one for one in (attempt, *merged) if one.origin == AttemptOrigin.OBSERVED]
-
-    # Any other record is a second one of the same stretch, and an answer about it is about all.
-    if len(parts) > 1:
-        weighed_during = _weighed_during(session, attempt, [one.id for one in merged])
-        merged = [one for one in merged if one.id not in weighed_during]
-
-    return tuple(one.id for one in merged)
 
 
 def merged_into(session: Session, attempt_id: UUID) -> Sequence[Attempt]:
@@ -55,26 +27,37 @@ def merged_into(session: Session, attempt_id: UUID) -> Sequence[Attempt]:
     ).all()
 
 
-def _weighed_during(session: Session, attempt: Attempt, record_ids: Sequence[UUID]) -> set[UUID]:
-    """The records about which a weighing counts that was made after the whole print began.
+def later_part_ids(attempt: Attempt, merged: Sequence[Attempt]) -> tuple[UUID, ...]:
+    """The records that began when this print had been going on already.
 
-    Every report asks this, so a print without such a weighing costs one look in the history.
+    Of two prints that the printer reported, the first one always stays in a merge. So every other
+    one is a later part. A record logged by hand is a second one of the part that it was merged
+    into, or of the whole print when it began before the second part.
     """
-    began_at = None if attempt.joined_late else attempt.started_at
-    entries, _ = activity.list_events(
-        session, ActivityFilter(item_ids=tuple(record_ids), actions=_WEIGHINGS), limit=_ALL
-    )
-    spool_ids = {entry.target_id for entry in entries if entry.target_id is not None}
-    found = set()
+    if attempt.origin != AttemptOrigin.OBSERVED:
+        return ()
 
-    for spool_id in sorted(spool_ids):
-        lines, _ = spools.spool_history(session, spool_id, limit=_ALL, offset=0)
-        found |= {
-            line.during_attempt_id
-            for line in lines
-            if line.during_attempt_id in record_ids
-            and line.not_counted is None
-            and (began_at is None or line.happened_at is None or line.happened_at >= began_at)
-        }
+    observed = [one for one in merged if one.origin == AttemptOrigin.OBSERVED]
+    starts = [one.started_at for one in observed if one.started_at is not None]
 
-    return {record_id for record_id in found if record_id is not None}
+    if not starts:
+        return ()
+
+    second_part_began = min(starts)
+    later = {one.id for one in observed}
+    by_hand = [one for one in merged if one.id not in later]
+    # Merged into the whole print, so its own start has to say it.
+    later |= {
+        one.id
+        for one in by_hand
+        if one.merged_into_id == attempt.id
+        and (one.started_at is None or one.started_at >= second_part_began)
+    }
+
+    # Then those that were merged into one of these. Each round finds those of the round before.
+    while found := {
+        one.id for one in by_hand if one.id not in later and one.merged_into_id in later
+    }:
+        later |= found
+
+    return tuple(sorted(later))
