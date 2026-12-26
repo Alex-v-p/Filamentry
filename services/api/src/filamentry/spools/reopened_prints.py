@@ -43,6 +43,7 @@ from filamentry.spools.forms_shown import (
     was_answered,
 )
 from filamentry.spools.models import AttemptUsage, SlotInterval
+from filamentry.spools.open_uses import names_its_spool
 from filamentry.spools.print_rows import certainly_there_from, load_prints, stretch_of
 from filamentry.spools.print_spools import certain_spools
 from filamentry.spools.reservation_rows import lock_runs
@@ -436,7 +437,7 @@ def _in_slot(
             contents = found.setdefault(attempt_id, set())
             contents |= {spool.spool_id for spool in of_use.spools}
 
-            if of_use.has_gap:
+            if of_use.has_gap and not names_its_spool(attempt, use):
                 contents.add(None)
 
     return found
