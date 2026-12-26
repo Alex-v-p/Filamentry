@@ -175,8 +175,8 @@ def assign_slot(
     before_last_known = None if last_known is None else row_before(session, last_known)
 
     at_start = (
-        PrintsAtStart(session, current, last_known, since)
-        if last_known is not None and current is not None and current.spool_id is not None
+        PrintsAtStart(session, current, since)
+        if is_new_start and current is not None and current.spool_id is not None
         else None
     )
     replaced = ReplacedIntervals()

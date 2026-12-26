@@ -1,6 +1,5 @@
 """Since when something is in a slot, and what was there when that turns out to be later."""
 
-from collections.abc import Sequence
 from datetime import datetime
 from uuid import UUID
 
@@ -108,32 +107,6 @@ def last_known_start(session: Session, current: SlotInterval) -> SlotInterval:
         row = replaced
 
     return row
-
-
-def was_replaced_at(session: Session, row: SlotInterval, moments: Sequence[datetime]) -> list[bool]:
-    """Per moment, whether another answer about the slot counted then in place of this row. After
-    an undo of that answer the row counts again, until it is put back."""
-    if row.spool_id is None:
-        return [False for _ in moments]
-
-    entries = history.slot_entries(session, row.spool_id)
-    undone_by = {entry.undoes_event_id: entry for entry in entries}
-    replacing = [
-        entry for entry in entries if str(row.id) in entry.facts.get("voided_intervals", [])
-    ]
-
-    def counted_at(entry: ActivityEntry, moment: datetime) -> bool:
-        counts = False
-        step: ActivityEntry | None = entry
-
-        # The change itself, its undo, putting it back, and so on.
-        while step is not None and step.recorded_at <= moment:
-            counts = not counts
-            step = undone_by.get(step.id)
-
-        return counts
-
-    return [any(counted_at(entry, moment) for entry in replacing) for moment in moments]
 
 
 def can_have_given(session: Session, row: SlotInterval | None) -> bool:

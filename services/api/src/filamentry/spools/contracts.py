@@ -221,6 +221,16 @@ PRINTS_WITH_OTHER_LINES_FACT = "prints_with_other_lines"
 
 
 @dataclass(frozen=True)
+class ShownSpool:
+    """A spool that the result form asked about. ``spool_id`` None: "Unknown spool". ``slot_kind``
+    None: only the number of the slot was known."""
+
+    spool_id: UUID | None
+    slot_kind: SlotKind | None
+    channel: int | None
+
+
+@dataclass(frozen=True)
 class Settlement:
     """The complete usage of one attempt, as confirmed by the owner.
 
@@ -240,6 +250,9 @@ class Settlement:
     ``record_event`` False: the caller writes one entry about several prints, with the action
     ``ledger.consumed_together``. It holds an item per print with ``SETTLEMENT_NUMBER_FACT`` in
     its facts, and ends the undo of ``spools.usage_value``. ``also`` then goes unused.
+
+    ``form_showed`` is what the owner had in the form that says this. None: no form, or one of
+    before, because the app books again what was taken back.
     """
 
     attempt_id: UUID
@@ -252,6 +265,7 @@ class Settlement:
     label: str | None = None  # what the history calls the print
     also: PrintChanges = field(default_factory=PrintChanges)  # not part of what is a repeat
     record_event: bool = True
+    form_showed: tuple[ShownSpool, ...] | None = None
 
 
 class LineEffect(StrEnum):

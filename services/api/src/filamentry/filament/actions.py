@@ -169,19 +169,27 @@ def _undo_one(
         outcome = spools.undo(session, actor, entry.id, demo_now=demo_now)
 
     session.flush()
-    _read_prints_again(session, entry)
+    _read_prints_again(session, entry, outcome.event_id)
 
     return outcome
 
 
-def _read_prints_again(session: Session, entry: ActivityEntry) -> None:
-    """A slot change that is put back can give confirmed prints a second spool again."""
+def _read_prints_again(session: Session, entry: ActivityEntry, undone_by: UUID | None) -> None:
+    """A slot change that is undone or put back can give confirmed prints a second spool."""
+    steps = [] if undone_by is None else [activity.get_event(session, undone_by)]
+    steps.append(entry)
+
     # An undo only names the entry that it takes back, which has the time of the change.
     while entry.undoes_event_id is not None:
         entry = activity.get_event(session, entry.undoes_event_id)
+        steps.append(entry)
 
     moved = [entry.target_id] if entry.target_type == "attempt" and entry.target_id else []
-    moved += [UUID(print_id) for print_id in entry.facts.get(PRINTS_WITH_OTHER_LINES_FACT, [])]
+    moved += [
+        UUID(print_id)
+        for step in steps
+        for print_id in step.facts.get(PRINTS_WITH_OTHER_LINES_FACT, [])
+    ]
     since = (entry.changes.get("since") or {}).get("to")
 
     if entry.target_type == "printer" and since is not None:

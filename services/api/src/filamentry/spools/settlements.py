@@ -29,6 +29,7 @@ from filamentry.spools.contracts import (
     SettlementResult,
     UsageLine,
 )
+from filamentry.spools.forms_shown import note_booked_again, note_form
 from filamentry.spools.inputs import not_negative_grams
 from filamentry.spools.models import (
     AttemptUsage,
@@ -77,8 +78,14 @@ def settle_attempt(session: Session, actor: Actor, settlement: Settlement) -> Se
     def settle_once() -> _Receipt:
         nonlocal changed, reservation_note
         changed, reservation_note = settle_now(session, actor, settlement)
+        number = lock_attempt(session, settlement.attempt_id).settlement_number
 
-        return _Receipt(number=lock_attempt(session, settlement.attempt_id).settlement_number)
+        if settlement.form_showed is not None:
+            note_form(session, settlement.attempt_id, number, settlement.form_showed)
+        elif changed:
+            note_booked_again(session, settlement.attempt_id, number, settlement.lines)
+
+        return _Receipt(number=number)
 
     with session.begin_nested():
         run_once(

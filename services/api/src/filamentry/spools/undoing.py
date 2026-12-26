@@ -6,6 +6,7 @@ counts from the moment of the entry it takes back, and a newer weighing stays as
 
 from dataclasses import replace
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -28,7 +29,7 @@ from filamentry.spools.models import (
     Spool,
 )
 from filamentry.spools.print_contracts import SpoolChange
-from filamentry.spools.reopened_prints import lock_reopened
+from filamentry.spools.reopened_prints import lock_reopened, open_after_undo
 from filamentry.spools.reservation_rows import lock_runs
 from filamentry.spools.savepoints import leaving_nothing
 from filamentry.spools.stock import lock_spools_in_use
@@ -42,7 +43,7 @@ def preview_undo(
 ) -> UndoOutcome:
     """What undoing this entry would do, or the refusal. Writes nothing."""
     with leaving_nothing(session):
-        outcome, _ = _take_back(session, _step(session, event_id, demo_now))
+        outcome, _, _ = _take_back(session, _step(session, event_id, demo_now))
 
         return outcome
 
@@ -58,8 +59,8 @@ def undo(
     ``demo_now`` is the clock of the recorded demo, for the slots of sample spools.
     """
     step = _step(session, event_id, demo_now)
-    outcome, taken_out = _take_back(session, step)
-    recorded = _record(session, actor, event_id, step, outcome, taken_out)
+    outcome, taken_out, reopened = _take_back(session, step)
+    recorded = _record(session, actor, event_id, step, outcome, taken_out, reopened)
 
     return replace(outcome, event_id=recorded)
 
@@ -79,11 +80,16 @@ def _step(session: Session, event_id: UUID, demo_now: datetime | None) -> UndoSt
     return UndoStep(entry, is_undo, demo_now, newer_facts)
 
 
-def _take_back(session: Session, step: UndoStep) -> tuple[UndoOutcome, TakenOut | None]:
+def _take_back(
+    session: Session, step: UndoStep
+) -> tuple[UndoOutcome, TakenOut | None, dict[str, Any]]:
     """Prints and planned runs are locked before slots and spools, as everywhere.
 
-    Also which slots were left by spools that are marked as used up again.
+    Also which slots were left by spools that are marked as used up again, and the facts about
+    confirmed prints that ask for another spool because of this.
     """
+    reopened: dict[str, Any] = {}
+
     if step.original.action == "ledger.corrected":
         assert step.original.target_id is not None  # noqa: S101 - it is about a print
         attempt = lock_attempt(session, step.original.target_id)
@@ -91,7 +97,7 @@ def _take_back(session: Session, step: UndoStep) -> tuple[UndoOutcome, TakenOut 
         if attempt.planned_run_id is not None:
             lock_runs(session, [attempt.planned_run_id])
 
-    if step.original.action == "slot.assigned":
+    if step.original.action in _CHANGES_SLOTS:
         lock_reopened(session, step.facts)
 
     slots.lock_slots(session)
@@ -104,6 +110,9 @@ def _take_back(session: Session, step: UndoStep) -> tuple[UndoOutcome, TakenOut 
         with StockWatch(session):
             taken_out = TAKE_BACK[step.original.action](session, step)
             session.flush()
+
+            if step.original.action in _CHANGES_SLOTS:
+                reopened = open_after_undo(session, step.facts)
     except NoResultFound as missing:
         # The history normally says so itself; this is for what it can't know.
         raise ConflictError(
@@ -127,7 +136,7 @@ def _take_back(session: Session, step: UndoStep) -> tuple[UndoOutcome, TakenOut 
         else tuple((spool_id, False) for spool_id, rows in taken_out.left_slots.items() if rows),
     )
 
-    return outcome, taken_out
+    return outcome, taken_out, reopened
 
 
 _CHANGES_AMOUNTS = {
@@ -181,6 +190,7 @@ def _record(
     step: UndoStep,
     outcome: UndoOutcome,
     taken_out: TakenOut | None,
+    reopened: dict[str, Any],
 ) -> UUID:
     original = step.original
     change = _amounts_text(session, outcome)
@@ -212,8 +222,8 @@ def _record(
             sentence=words.sentence,
             detail=words.detail,
             changes=changes,
-            # The slots that it left now, for undoing this step again.
-            facts={} if taken_out is None else taken_out.replaced.as_facts(),
+            # The slots that it left now, or the lines it opened, for undoing this step again.
+            facts=reopened if taken_out is None else taken_out.replaced.as_facts(),
             undoes_event_id=event_id,
         ),
     )

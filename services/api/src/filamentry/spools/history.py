@@ -7,7 +7,13 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import CHANGED_SINCE, ActivityEntry, ActivityFilter, UndoRule
+from filamentry.activity.contracts import (
+    CHANGED_SINCE,
+    ActivityEntry,
+    ActivityFilter,
+    UndoAvailability,
+    UndoRule,
+)
 from filamentry.spools.contracts import SETTLEMENT_NUMBER_FACT, SlotKind
 from filamentry.spools.models import WeighIn
 
@@ -101,14 +107,12 @@ def entry_of_slot_content(
     return _entry_with(session, spool_id, ("slot.assigned",), "interval_id", str(interval_id))
 
 
-def slot_entries(session: Session, spool_id: UUID) -> list[ActivityEntry]:
-    """The slot changes about this spool with their undos, newest first."""
-    wanted = ActivityFilter(
-        item_ids=(spool_id,), actions=("slot.assigned", "slot.undone", "slot.put_back")
-    )
+def undone_slot_changes(session: Session, spool_id: UUID) -> list[ActivityEntry]:
+    """The undos of slot changes about this spool that still count, and what was put back."""
+    wanted = ActivityFilter(item_ids=(spool_id,), actions=("slot.undone", "slot.put_back"))
     entries, _ = activity.list_events(session, wanted, limit=_LOOK_BACK)
 
-    return entries
+    return [entry for entry in entries if entry.undo.availability is not UndoAvailability.UNDONE]
 
 
 def entry_of_settlement(session: Session, attempt_id: UUID, number: int) -> ActivityEntry | None:
