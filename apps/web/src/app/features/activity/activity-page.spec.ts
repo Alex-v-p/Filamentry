@@ -211,4 +211,179 @@ describe('the Activity page', () => {
     expect(document.body.textContent).not.toContain('Nothing was changed');
     http.expectNone((sent) => sent.method === 'POST' && sent.url.endsWith('/rename/undo'));
   });
+
+  /** Presses Undo in the row and in the window. */
+  async function undoFrom(
+    page: Awaited<ReturnType<typeof open>>,
+    eventId: string,
+    refusal?: { reason: string },
+  ) {
+    const row = page.page().querySelector(`[data-entry="${eventId}"]`)!;
+
+    [...row.querySelectorAll('button')]
+      .find((one) => one.textContent!.trim() === 'Undo')!
+      .click();
+    page.harness.detectChanges();
+    await page.answer(`/api/v1/activity/${eventId}/undo`, { changes: {}, facts: {} });
+
+    const confirm = await vi.waitFor(() => {
+      const found = [...document.querySelectorAll<HTMLElement>('.cdk-overlay-container button')];
+      const button = found.find((one) => one.textContent!.trim() === 'Undo');
+
+      expect(button).toBeDefined();
+
+      return button!;
+    });
+
+    confirm.click();
+
+    const sent = TestBed.inject(HttpTestingController).expectOne(
+      (one) => one.method === 'POST' && one.url.endsWith(`/${eventId}/undo`),
+    );
+
+    if (refusal) {
+      sent.flush(
+        {
+          title: 'Conflict',
+          status: 409,
+          code: 'cannot_be_undone',
+          detail: 'No.',
+          about_key: true,
+          context: refusal,
+        },
+        { status: 409, statusText: 'Conflict' },
+      );
+    }
+
+    return sent;
+  }
+
+  const rowsOf = (page: HTMLElement) =>
+    [...page.querySelectorAll('[data-entry]')].map((row) => row.getAttribute('data-entry'));
+
+  const at = (id: string, time: string, changes: Parameters<typeof entry>[0] = {}) =>
+    group([entry({ id, occurred_at: time, recorded_at: time, ...changes })]);
+
+  it('keeps an earlier undo in the list after the next one', async () => {
+    const a = at('a', '2026-01-15T16:01:00Z');
+    const b = at('b', '2026-01-15T16:02:00Z');
+    const undidA = at('undid-a', '2026-01-15T17:01:00Z');
+    const undidB = at('undid-b', '2026-01-15T17:02:00Z');
+    const opened = await open('/activity');
+
+    await opened.answer(DAYS, daysAnswer([b, a]));
+    (await undoFrom(opened, 'a')).flush({ event_id: 'undid-a', changes: {}, facts: {} });
+    await opened.answer(DAYS, daysAnswer([undidA, b, a]));
+    await vi.waitFor(() => expect(rowsOf(opened.page())).toEqual(['undid-a', 'b', 'a']));
+
+    (await undoFrom(opened, 'b')).flush({ event_id: 'undid-b', changes: {}, facts: {} });
+    await opened.answer(DAYS, daysAnswer([undidB, undidA, b, a]));
+
+    await vi.waitFor(() => {
+      opened.harness.detectChanges();
+      expect(rowsOf(opened.page())).toEqual(['undid-b', 'undid-a', 'b', 'a']);
+    });
+  });
+
+  it('reads the list again after a refusal, so that the row says why', async () => {
+    const weighed = at('weighed', '2026-01-15T16:01:00Z');
+    const refused = at('weighed', '2026-01-15T16:01:00Z', {
+      undo: undo({ availability: 'impossible', reason: 'mute_ended' }),
+    });
+    const opened = await open('/activity');
+
+    await opened.answer(DAYS, daysAnswer([weighed]));
+    await undoFrom(opened, 'weighed', { reason: 'mute_ended' });
+    await opened.answer(DAYS, daysAnswer([refused]));
+
+    await vi.waitFor(() => {
+      opened.harness.detectChanges();
+      expect(opened.page().textContent).toContain('this mute has already ended');
+    });
+  });
+
+  it('loads older parts until the entry that undid this one is there', async () => {
+    const undone = at('undone', '2026-01-15T16:01:00Z', {
+      undo: undo({
+        availability: 'undone',
+        by_event_id: 'far',
+        by_occurred_at: '2026-01-02T10:00:00Z',
+      }),
+    });
+    const far = at('far', '2026-01-02T10:00:00Z', {
+      sentence: [{ type: 'text', text: 'Undid something' }],
+    });
+    const opened = await open('/activity?q=desk');
+
+    await opened.answer(DAYS, daysAnswer([undone]));
+    opened.button('Undone on 2 January at 11:00')!.click();
+    await opened.answer('/api/v1/activity/far', {
+      event: far.steps[0],
+      related: [],
+      related_total: 0,
+    });
+    // Without the filters it is a part further down.
+    await opened.answer(DAYS, daysAnswer([undone], { older: 'place' }));
+
+    const request = await opened.answer(DAYS, daysAnswer([far]));
+
+    expect(request.params.get('before')).toBe('place');
+    await vi.waitFor(() => {
+      opened.harness.detectChanges();
+      expect(document.activeElement?.textContent).toContain('Undid something');
+    });
+  });
+
+  it('keeps the filters and says so when an entry can’t be shown', async () => {
+    const undone = at('undone', '2026-01-15T16:01:00Z', {
+      undo: undo({
+        availability: 'undone',
+        by_event_id: 'gone',
+        by_occurred_at: '2026-01-15T17:02:00Z',
+      }),
+    });
+    const opened = await open('/activity?q=desk');
+    const http = TestBed.inject(HttpTestingController);
+
+    await opened.answer(DAYS, daysAnswer([undone]));
+    opened.page().querySelector<HTMLElement>('[data-undone]')!.click();
+    http
+      .expectOne('/api/v1/activity/gone')
+      .flush(
+        { title: 'Not found', status: 404, code: 'not_found', detail: 'No.' },
+        { status: 404, statusText: 'Not Found' },
+      );
+
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain('That entry can’t be shown.'),
+    );
+    expect(TestBed.inject(Router).url).toContain('q=desk');
+  });
+
+  it('keeps the focus on the button when older entries fail', async () => {
+    const opened = await open('/activity');
+    const http = TestBed.inject(HttpTestingController);
+
+    await opened.answer(DAYS, daysAnswer([renamed], { older: 'place' }));
+
+    const button = opened.button('Show older')!;
+    const fail = async () => {
+      const request = await vi.waitFor(() => http.expectOne((sent) => sent.url === DAYS));
+
+      request.error(new ProgressEvent('error'));
+      await vi.waitFor(() => {
+        opened.harness.detectChanges();
+        expect(button.textContent!.trim()).toBe('Try again');
+      });
+    };
+
+    button.focus();
+    button.click();
+    await fail();
+    button.click();
+    await fail();
+
+    expect(button.isConnected).toBe(true);
+    expect(document.activeElement).toBe(button);
+  });
 });

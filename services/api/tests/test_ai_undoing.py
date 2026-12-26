@@ -227,6 +227,34 @@ def test_undoing_a_setting_starts_no_ai_run(client: TestClient, session_factory:
     assert work() == before
 
 
+def test_the_preview_reads_as_the_settings_page_does(client: TestClient) -> None:
+    one = _save(client, detection_sensitivity="high")
+    assert ask(client, f"/{one}/undo")["facts"] == {"detail": "High to Medium."}
+
+    several = _save(client, queue_limit=60, auto_accept_tags=True)
+    detail = ask(client, f"/{several}/undo")["facts"]["detail"]
+    assert "Waiting jobs 60 to 50." in detail
+    assert "Accept AI tags by themselves on to off." in detail
+
+
+def test_a_refusal_names_the_setting_and_its_newer_value(
+    client: TestClient, session_factory: Factory
+) -> None:
+    both = _save(client, queue_limit=60, auto_generate=True)
+    _save(client, auto_generate=False)
+    assert _refused(client, both)["context"]["newer_detail"] == (
+        "Suggest tags for new models on to off."
+    )
+
+    # Also when no entry says so.
+    waiting = _save(client, queue_limit=70)
+
+    with unit_of_work(session_factory) as session:
+        service.controls(session, lock=True).queue_limit = 80
+
+    assert _refused(client, waiting)["context"]["newer_detail"] == "Waiting jobs 70 to 80."
+
+
 # --- A tag that AI added by itself ----------------------------------------------------------------
 
 

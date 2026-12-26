@@ -147,4 +147,34 @@ describe('the words of the undo window', () => {
 
     expect(asPlainText(refusalOf(entry(), undone, TODAY).reason)).toBe('This was already undone.');
   });
+
+  it('names the setting and its newer value, and where to change it', () => {
+    const refusal = refusalOf(
+      entry({ topic: 'settings', action: 'ai.controls_changed' }),
+      refused({
+        reason: 'changed_since',
+        by_event_id: 'e2',
+        by_occurred_at: '2026-01-15T16:55:00Z',
+        newer_changes: { auto_generate: { from: true, to: false } },
+        newer_detail: 'Suggest tags for new models on to off.',
+      }),
+      TODAY,
+    );
+
+    expect(asPlainText(refusal.reason)).toBe(
+      'You changed this again on 15 Jan 2026, 17:55. Suggest tags for new models on to off. Change it in Settings instead.',
+    );
+    expect(refusal.open).toEqual({ words: 'Open settings', page: '/settings' });
+  });
+
+  it('calls a weighing a weighing when a newer one counts', () => {
+    const textFor = (action: string) =>
+      asPlainText(
+        refusalOf({ ...correction, action }, refused({ reason: 'newer_weighing' }), TODAY).reason,
+      );
+
+    expect(textFor('spool.weighed')).toBe('Undoing the old weighing has no effect on it.');
+    expect(textFor('spool.tare_corrected')).toBe('Undoing the old correction has no effect on it.');
+    expect(textFor('spool.undone')).toBe('Undoing the older change has no effect on it.');
+  });
 });

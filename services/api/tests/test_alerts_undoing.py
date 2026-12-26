@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from filamentry.activity.contracts import CHANGED_SINCE
+from filamentry.activity.contracts import CHANGED_SINCE, OWNER, ActivityEvent, UndoRule
 from filamentry.activity.sentences import moment
 from filamentry.alerts import service as alerts
 from filamentry.alerts import sources
@@ -17,7 +17,7 @@ from filamentry.alerts.models import Incident
 from filamentry.core.clock import local_timezone, utc_now
 from filamentry.printer.contracts import AttemptState
 from filamentry.printer.models import Attempt
-from tests.test_activity_history_support import ACTIVITY, Factory, ask, entry
+from tests.test_activity_history_support import ACTIVITY, Factory, ask, entry, record
 from tests.test_alerts_support import at, running_print, signal
 
 pytestmark = pytest.mark.postgres
@@ -346,6 +346,65 @@ def test_a_preview_changes_nothing(client: TestClient, session_factory: Factory)
 
     assert preview["changes"] == {"answer": {"from": "dismissed", "to": None}}
     assert (_state(client, alert_id), ask(client)["total"]) == (before, entries)
+
+
+def test_the_preview_says_what_happens_in_words(
+    client: TestClient, session_factory: Factory, it_is: Callable[[str], None]
+) -> None:
+    def detail(event_id: str) -> str:
+        return str(ask(client, f"/{event_id}/undo")["facts"]["detail"])
+
+    alert_id = _strands(session_factory)
+    assert detail(_mark(client, alert_id, seen=True)) == "Seen to new."
+    assert detail(_mark(client, alert_id, seen=False)) == "New to seen."
+    assert detail(_answer(client, alert_id, "dismissed")) == "Looks fine to not answered."
+
+    it_is("18:00")
+    until = _local("07:00", day=16).isoformat()
+    assert detail(_choose(client, "camera", muted=True, until=until)) == "On again."
+    assert detail(_choose(client, "camera", muted=False)) == "Muted until tomorrow 07:00."
+
+    _choose(client, "status", muted=True)
+    assert detail(_choose(client, "status", muted=False)) == "Muted."
+
+
+def test_a_result_that_was_noted_since_keeps_the_dot_away(
+    client: TestClient, session_factory: Factory
+) -> None:
+    print_id = uuid4()
+    finished = signal(AlertCategory.PRINT_FINISHED, 0, attempt_id=print_id)
+    [alert_id] = _report(session_factory, finished)
+    seen = _mark(client, alert_id, seen=True)
+
+    with session_factory.begin() as session:
+        alerts.handle_print_result(session, OWNER, print_id)
+
+    assert _refusal(client, seen) == CHANGED_SINCE
+    assert _state(client, alert_id)["is_new"] is False
+
+
+@pytest.mark.parametrize(
+    ("action", "facts"), [("alert.seen", {}), ("alert_kind.muted", {"kind": "camera"})]
+)
+def test_an_entry_from_before_undo_was_built_offers_none(
+    client: TestClient, session_factory: Factory, action: str, facts: dict[str, Any]
+) -> None:
+    [old] = record(
+        session_factory,
+        ActivityEvent(
+            OWNER,
+            action,
+            "alert",
+            None,
+            "Synthetic entry",
+            changes={"seen": {"from": False, "to": True}},
+            facts=facts,
+            undo=UndoRule(possible=True),
+        ),
+    )
+
+    assert entry(client, old)["undo"]["reason"] == "not_offered"
+    assert _refusal(client, str(old)) == "not_offered"
 
 
 # --- Muting ---------------------------------------------------------------------------------------

@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from tests.filament_scene import enclosure_scene, follow
 from tests.test_activity_history_support import ACTIVITY, Factory, ask, entry
+from tests.test_planner_settings_support import saved
 
 pytestmark = pytest.mark.postgres
 
@@ -88,3 +89,16 @@ def test_a_corrected_weighing_names_the_correction_and_an_older_one_the_newer_we
     _undo(client, UUID(correction["id"]))
 
     assert entry(client, second)["undo"]["availability"] == "possible"
+
+
+def test_a_refused_undo_of_settings_names_the_setting_and_its_newer_value(
+    client: TestClient,
+) -> None:
+    saved(client, swap_time_s=1200, extra_percent="10")
+    [both] = ask(client, action="settings.changed")["items"]
+    saved(client, swap_time_s=1500)
+
+    refused = client.post(f"{ACTIVITY}/{both['id']}/undo").json()
+
+    assert refused["context"]["reason"] == "changed_since"
+    assert refused["context"]["newer_detail"] == "Time for a swap 20 min to 25 min."

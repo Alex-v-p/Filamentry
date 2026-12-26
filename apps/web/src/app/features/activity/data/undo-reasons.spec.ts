@@ -1,6 +1,6 @@
 import type { Entry, UndoState } from './activity-types';
 import { entry, undo } from './test-entries';
-import { asPlainText, rowReason } from './undo-reasons';
+import { asPlainText, rowReason, undoneAtText } from './undo-reasons';
 
 const TODAY = '2026-01-15';
 
@@ -97,5 +97,10 @@ describe('why an entry can’t be undone', () => {
   it('says nothing where no undo is offered, or where it still can be', () => {
     expect(textOf({ reason: 'not_offered' })).toBeNull();
     expect(rowReason(entry(), TODAY)).toBeNull();
+  });
+
+  it('gives the day of an undo that isn’t of today', () => {
+    expect(undoneAtText('2026-01-15T17:02:00Z', TODAY)).toBe('Undone at 18:02');
+    expect(undoneAtText('2026-01-14T17:02:00Z', TODAY)).toBe('Undone on 14 January at 18:02');
   });
 });
