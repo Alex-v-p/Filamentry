@@ -11,11 +11,12 @@ from filamentry.imports.parsing.archive import Archive
 from filamentry.imports.parsing.config3mf import ProjectSettings
 from filamentry.imports.parsing.gcode import read_gcode
 from filamentry.imports.parsing.geometry import describe_geometry, measure_groups
+from filamentry.imports.parsing.holes import find_holes
 from filamentry.imports.parsing.objects import Item, group_objects
 from filamentry.imports.parsing.plates import PlateSources, build_plate
-from filamentry.imports.parsing.preview import PreviewNode, build_preview, write_glb
+from filamentry.imports.parsing.preview import PreviewNode, build_preview, placed, write_glb
 from filamentry.imports.parsing.reader import PREVIEW_NAME, THUMBNAIL_NAME
-from filamentry.imports.parsing.scene import Instance, TooComplex
+from filamentry.imports.parsing.scene import Instance, ShapeLabel, TooComplex
 from filamentry.imports.parsing.stl import (
     HEADER_BYTES,
     binary_size,
@@ -32,6 +33,7 @@ from filamentry.imports.parsing.threemf import (
 )
 from filamentry.imports.parsing.thumbnail import render, save_embedded
 from filamentry.imports.parsing.types import (
+    FileContainer,
     ImportKind,
     ParsedFile,
     ParseLimits,
@@ -41,6 +43,9 @@ from filamentry.imports.parsing.types import (
 from filamentry.imports.parsing.values import clean_text
 
 _SNIFF_BYTES = 4096
+# What a phone can show; a model above it gets a light preview.
+# Stopgap until ParseLimits.max_preview_triangles says so itself.
+_PHONE_TRIANGLES = 300_000
 # Some exporters pad a binary STL; more than this is not the file the header describes.
 _MAX_STL_PADDING = 512
 
@@ -62,7 +67,7 @@ def parse_document(
     name = original_name.lower()
 
     if head.startswith(b"PK"):
-        return _three_mf(path, output_dir, limits)
+        return _three_mf(path, original_name, output_dir, limits)
 
     if len(head) >= HEADER_BYTES and _is_binary_stl(head, size, name):
         return _stl(path, original_name, output_dir, limits, binary_triangle_count(head))
@@ -107,11 +112,11 @@ def _looks_like_gcode(head: bytes, name: str) -> bool:
     )
 
 
-def _three_mf(path: Path, output_dir: Path, limits: ParseLimits) -> ParsedFile:
+def _three_mf(path: Path, original_name: str, output_dir: Path, limits: ParseLimits) -> ParsedFile:
     archive = Archive(path, limits)
 
     try:
-        content = read_3mf(archive, limits)
+        content = read_3mf(archive, limits, original_name)
     finally:
         archive.close()
 
@@ -138,7 +143,7 @@ def _stl(
             mesh = read_binary(path, triangle_count, limits)
 
         label = clean_text(Path(original_name).stem) or "Object"
-        instances = [Instance(mesh, np.eye(4), 0, label)]
+        instances = [Instance(mesh, np.eye(4), 0, label, label=ShapeLabel(object_key="mesh"))]
         groups = measure_groups(instances)
         geometry = describe_geometry(instances, groups, unit=None)
         items = [Item("mesh", None, shape) for shape in groups.values()]
@@ -154,7 +159,11 @@ def _stl(
         problems = (ParseProblem(code="no_shape", message="The file holds no triangles."),)
 
     parsed = ParsedFile(
-        kind=ImportKind.PLAIN_MESH, geometry=geometry, objects=objects, problems=problems
+        kind=ImportKind.PLAIN_MESH,
+        container=FileContainer.STL,
+        geometry=geometry,
+        objects=objects,
+        problems=problems,
     )
 
     return _with_pictures(parsed, instances, [], output_dir, limits)
@@ -167,6 +176,7 @@ def _gcode(path: Path, output_dir: Path, limits: ParseLimits) -> ParsedFile:
     plate = build_plate(PlateSources("1", gcode=summary), ProjectSettings(), group_objects([]))
     parsed = ParsedFile(
         kind=ImportKind.GCODE,
+        container=FileContainer.GCODE,
         plates=(plate,),
         printer_model=summary.printer_model,
         nozzle_mm=summary.nozzle_mm,
@@ -177,6 +187,15 @@ def _gcode(path: Path, output_dir: Path, limits: ParseLimits) -> ParsedFile:
     thumbnails = [summary.thumbnail] if summary.thumbnail else []
 
     return _with_pictures(parsed, [], thumbnails, output_dir, limits)
+
+
+def _light_triangles(limits: ParseLimits) -> int:
+    default = ParseLimits.model_fields["max_preview_triangles"].default
+
+    if limits.max_preview_triangles == default:
+        return max(default, _PHONE_TRIANGLES)
+
+    return limits.max_preview_triangles
 
 
 def _with_pictures(
@@ -193,9 +212,11 @@ def _with_pictures(
 
     try:
         if any(len(instance.mesh.triangles) for instance in instances):
-            nodes, simplified = build_preview(instances, limits.max_preview_triangles)
+            nodes, simplified = build_preview(instances, _light_triangles(limits))
+            drawn = [one for one in instances if len(one.mesh.triangles)]
+            nodes, outlines = find_holes(drawn, nodes)
             unit = parsed.geometry.unit if parsed.geometry else None
-            write_glb(output_dir / PREVIEW_NAME, nodes, unit, simplified)
+            write_glb(output_dir / PREVIEW_NAME, nodes, unit, simplified, outlines=outlines)
             changes |= {"preview_file": PREVIEW_NAME, "preview_simplified": simplified}
     except Exception:  # the derived picture is optional; the parsed facts are not
         (output_dir / PREVIEW_NAME).unlink(missing_ok=True)
@@ -210,8 +231,10 @@ def _with_pictures(
             if embedded and THUMBNAIL_SKIPPED not in problems:
                 problems.append(THUMBNAIL_SKIPPED)
 
-            if nodes:
-                render(nodes, target)
+            # Drawing every triangle of a full preview takes too long, and the light read
+            # of the same file has drawn the thumbnail already.
+            if nodes and _light_triangles(limits) < limits.max_placed_triangles:
+                render(placed(nodes), target)
                 changes["thumbnail_file"] = THUMBNAIL_NAME
     except Exception:  # as above
         target.unlink(missing_ok=True)

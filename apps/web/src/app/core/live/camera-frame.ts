@@ -13,7 +13,7 @@ import { CAMERA_THRESHOLDS, ageOf } from './reading';
 /** Identical pictures for this long mean that the camera may be frozen. */
 export const FROZEN_AFTER_S = 30;
 
-const FRAME_INTERVAL_MS = 1000;
+const FRAME_INTERVAL_MS = 3000;
 
 /**
  * Only `live` may look live. `stalled`, `may_be_frozen` and `unavailable` can still have a
@@ -48,8 +48,16 @@ export interface CameraFrames {
   stop(): void;
 }
 
-/** Fetches still pictures one after another. Call in an injection context. */
-export function createCameraFrames(url: string): CameraFrames {
+/**
+ * Fetches still pictures one after another. Call in an injection context. `url` may read signals
+ * of its component, as long as they keep their value while it watches. `clockOffsetMs` is how far
+ * the clock that stamps the pictures is from this device's; the server's time when left out, the
+ * recording has a clock of its own.
+ */
+export function createCameraFrames(
+  url: string | (() => string),
+  clockOffsetMs?: () => number,
+): CameraFrames {
   const http = inject(HttpClient);
   const clock = inject(Clock);
   const serverClock = inject(ServerClock);
@@ -69,7 +77,11 @@ export function createCameraFrames(url: string): CameraFrames {
 
   const poller = new Poller<HttpResponse<ArrayBuffer>>(
     {
-      load: () => http.get(url, { observe: 'response', responseType: 'arraybuffer' }),
+      load: () =>
+        http.get(typeof url === 'string' ? url : url(), {
+          observe: 'response',
+          responseType: 'arraybuffer',
+        }),
       intervalMs: FRAME_INTERVAL_MS,
       maxBackoffMs: 10_000,
       timeoutMs: CAMERA_THRESHOLDS.staleAfterS * 1000,
@@ -130,7 +142,7 @@ export function createCameraFrames(url: string): CameraFrames {
       return waited > CAMERA_THRESHOLDS.staleAfterS || problem ? 'stalled' : 'connecting';
     }
 
-    const offset = serverClock.offsetMs();
+    const offset = clockOffsetMs?.() ?? serverClock.offsetMs();
     const age = ageOf(current.receivedAt, current.arrivedAtMs, now, offset);
 
     if (age === null || age > CAMERA_THRESHOLDS.staleAfterS) {

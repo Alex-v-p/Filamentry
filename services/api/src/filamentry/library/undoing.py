@@ -1,6 +1,9 @@
-"""Undoing an entry of the library, and putting it back (D9, "Undo")."""
+"""Undoing an entry of the library, and putting it back (D9, "Undo").
 
-from collections.abc import Callable, Sequence
+Also what the library tells the history about its entries: ``register``.
+"""
+
+from collections.abc import Callable, Collection, Mapping, Sequence
 from uuid import UUID
 
 from sqlalchemy import select
@@ -21,11 +24,18 @@ from filamentry.activity.contracts import (
 from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError
+from filamentry.core.undo import FindItems, UndoRegistry, Waiting
 from filamentry.library import history_text
 from filamentry.library.indexing import VISIBLE_TAG_STATES, reindex, reindex_tags
-from filamentry.library.models import Model, Tag, TagName
+from filamentry.library.models import Collection as ModelCollection
+from filamentry.library.models import Model, Part, Revision, Tag, TagName
 from filamentry.library.naming import keep_tag_name
 from filamentry.library.records import lock_models
+from filamentry.library.tag_suggestions import (
+    SuggestionOutcome,
+    decided_suggestions,
+    open_suggestions,
+)
 from filamentry.library.undo_rows import (
     RowChange,
     is_as_left,
@@ -240,3 +250,86 @@ def _follow(session: Session, changes: list[RowChange], models: dict[UUID, Model
 
     for model_id in sorted(searched):
         reindex(session, model_id)
+
+
+# --- What the history asks the library ------------------------------------------------------------
+
+
+def register(registry: UndoRegistry) -> None:
+    """What an entry says about the library that can change later.
+
+    Undoing the entries themselves is registered by ``catalogue``, which can do the whole undo.
+    """
+    registry.add_still_waiting(("tag.suggested",), _suggested_tags_now)
+
+    registry.add_items("model", _find_models)
+    registry.add_items("part", _find_parts)
+    registry.add_items("revision", _find_revisions)
+    registry.add_items("collection", _finder(ModelCollection), can_come_back=True)
+    registry.add_items("tag", _finder(TagName), can_come_back=True)
+
+
+_NOW: Mapping[SuggestionOutcome, Waiting] = {
+    SuggestionOutcome.ACCEPTED: Waiting.ACCEPTED,
+    SuggestionOutcome.ALREADY_THERE: Waiting.ACCEPTED,
+    SuggestionOutcome.REJECTED: Waiting.REJECTED,
+    # The owner typed the tag himself, so nobody has to answer the suggestion any more.
+    SuggestionOutcome.OVERTAKEN: Waiting.OVER,
+}
+
+
+def _suggested_tags_now(session: Session, entries: Sequence[ActivityEntry]) -> dict[UUID, Waiting]:
+    suggestions = {entry.id: _suggestion_of(entry) for entry in entries}
+    decided = decided_suggestions(session, [one for one in suggestions.values() if one])
+    still_open = set(open_suggestions(session))
+    now = {}
+
+    for entry_id, suggestion_id in suggestions.items():
+        if suggestion_id in still_open:
+            now[entry_id] = Waiting.OPEN
+        elif suggestion_id in decided:
+            now[entry_id] = _NOW[decided[suggestion_id].outcome]
+        else:
+            now[entry_id] = Waiting.OVER
+
+    return now
+
+
+def _suggestion_of(entry: ActivityEntry) -> UUID | None:
+    """The entry has one fact: the tag as it was suggested."""
+    [values] = entry.facts.values()
+    suggestion_id = values["to"]["proposal_id"]
+
+    return UUID(suggestion_id) if suggestion_id else None
+
+
+def _find_models(session: Session, ids: Collection[UUID]) -> dict[UUID, bool]:
+    query = select(Model.id, Model.is_demo).where(Model.id.in_(ids))
+
+    return {row.id: row.is_demo for row in session.execute(query)}
+
+
+def _find_parts(session: Session, ids: Collection[UUID]) -> dict[UUID, bool]:
+    query = select(Part.id, Model.is_demo).join(Model).where(Part.id.in_(ids))
+
+    return {row.id: row.is_demo for row in session.execute(query)}
+
+
+def _find_revisions(session: Session, ids: Collection[UUID]) -> dict[UUID, bool]:
+    query = (
+        select(Revision.id, Model.is_demo)
+        .join(Part, Part.id == Revision.part_id)
+        .join(Model, Model.id == Part.model_id)
+        .where(Revision.id.in_(ids))
+    )
+
+    return {row.id: row.is_demo for row in session.execute(query)}
+
+
+def _finder(table: type[ModelCollection | TagName]) -> FindItems:
+    """Collections and tags don't keep whether they came with the demo data."""
+
+    def find(session: Session, ids: Collection[UUID]) -> dict[UUID, bool | None]:
+        return dict.fromkeys(session.scalars(select(table.id).where(table.id.in_(ids))), None)
+
+    return find

@@ -1,6 +1,8 @@
 .git
 .claude
 .agents
+# Copies of the owner's data never belong in an image.
+/backups
 .env
 .env.*
 !.env.example

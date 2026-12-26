@@ -150,7 +150,7 @@ def test_a_manual_estimate_is_added_once_and_listed_beside_the_slicers(
     headers = {"Idempotency-Key": f"estimate-{uuid4()}"}
 
     for _ in range(2):
-        response = client.post(url, headers=headers, json={"total_grams": "12.5"})
+        response = client.post(url, headers=headers, json={"total_grams": "12.5", "duration_s": 60})
         assert response.status_code == 201
 
     listed = client.get(url).json()
@@ -160,7 +160,7 @@ def test_a_manual_estimate_is_added_once_and_listed_beside_the_slicers(
         ("manual", True),
         ("slicer", False),
     ]
-    assert listed["items"][0]["duration_s"] is None
+    assert [e["state"] for e in listed["items"]] == ["current", "current"]
 
 
 def test_a_duplicate_is_kept_or_cancelled_over_http(client: TestClient, importer: Importer) -> None:

@@ -36,7 +36,7 @@
       <span class="sr">Favourite</span>
     }
 
-    <app-demo-mark [demo]="model().is_demo" />
+    <app-demo-mark class="whitespace-nowrap empty:hidden" [demo]="model().is_demo" />
   </span>
 </th>
 
@@ -57,16 +57,18 @@
 <td class="min-[900px]:max-[1099px]:hidden min-[1440px]:whitespace-nowrap">{{ size() }}</td>
 
 <td class="min-w-28">
-  @if (status(); as state) {
-    <app-status [kind]="state.kind" [icon]="state.icon" [words]="state.words" />
-  } @else {
-    <span class="skel block h-3.5 w-24" aria-hidden="true"></span>
-  }
+  <app-status [kind]="revision().kind" [icon]="revision().icon" [words]="revision().words" />
 </td>
 
 <td class="min-[1440px]:whitespace-nowrap">{{ lastPrint() }}</td>
 
-<td class="r max-[1439px]:min-w-20">{{ grams() }}</td>
+<td class="r max-[1439px]:min-w-20">
+  {{ grams() }}
+
+  @if (source(); as words) {
+    <span class="s m block">{{ words }}</span>
+  }
+</td>
 
 <td>
   <button

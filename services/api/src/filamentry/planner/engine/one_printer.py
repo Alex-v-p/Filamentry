@@ -1,9 +1,9 @@
 """The best plan on one printer, level by level.
 
 First the fastest finish, then the fewest visits within the tolerance, then the details: spools
-to load, small leftovers, the accepted plan and the plate numbers. Which spool a run uses only
-changes the times when loading takes time; otherwise the first two levels are solved without
-looking at spools.
+to load, the accepted plan, small leftovers and the plate numbers (``drafts.rank_details``). Which
+spool a run uses only changes the times when loading takes time; otherwise the first two levels are
+solved without looking at spools.
 """
 
 from collections.abc import Iterable, Sequence
@@ -17,15 +17,18 @@ from filamentry.planner.engine.build_timing import (
 from filamentry.planner.engine.draft_builder import build_draft, undated_runs_of
 from filamentry.planner.engine.drafts import (
     Candidate,
+    Details,
     Draft,
     moved_spools,
+    rank_details,
     score_draft,
     small_leftovers,
     spool_key,
 )
-from filamentry.planner.engine.material import Allocation, AllocationSearch
+from filamentry.planner.engine.material import Allocation
 from filamentry.planner.engine.meter import Meter
 from filamentry.planner.engine.prepare import Prepared
+from filamentry.planner.engine.spool_divisions import spool_divisions
 from filamentry.planner.engine.timeline import TimelineSearch
 from filamentry.planner.engine.timing import Aim, Limits, SearchOutcome, Timeline, Timing
 from filamentry.planner.engine.types import Level, Printer, UnplacedReason
@@ -38,13 +41,13 @@ _NEVER = 1 << 62
 
 _DETAILS = {
     Level.SPOOL_LOADS,
-    Level.UNUSABLE_LEFTOVERS,
     Level.MOVED_PLACES,
     Level.MOVED_SPOOLS,
+    Level.UNUSABLE_LEFTOVERS,
 }
 
 
-type _Rank = tuple[int, int, int, int, tuple[int, ...], tuple[int, ...]]
+type _Rank = tuple[Details, tuple[int, ...]]
 
 
 @dataclass(frozen=True)
@@ -67,14 +70,21 @@ class _SpoolChoice:
     key: tuple[int, ...]  # the stable last tie-breaker
     loads: int
     leftovers: int
+    leftovers_first: bool
     moved: int
 
     def bound(self, order: Timeline | None) -> _Rank:
         """``order`` is the best order of the runs when nobody looks at spools."""
-        moved_places = 0 if order is None else order.moved
-        numbers = () if order is None else order.order
+        details = rank_details(
+            loads=self.loads,
+            leftovers=self.leftovers,
+            leftovers_first=self.leftovers_first,
+            moved_places=0 if order is None else order.moved,
+            moved_spools=self.moved,
+            order=() if order is None else order.order,
+        )
 
-        return (self.loads, self.leftovers, moved_places, self.moved, numbers, self.key)
+        return (details, self.key)
 
 
 @dataclass(frozen=True)
@@ -184,12 +194,13 @@ class OnePrinter:
 
     def _spool_choices(self) -> tuple[list[_SpoolChoice], bool]:
         meter = self._meter.part(self._meter.max_steps // 4)
-        search = AllocationSearch(self._needs, self._prepared.capacities, meter)
-        loaded = loaded_spools(self._prepared, self._printer)
         most = _MOST_TIMED_ALLOCATIONS if self._loading_takes_time else _MOST_ALLOCATIONS
+        allocations, complete = spool_divisions(self._prepared, self._needs, most, meter)
+        loaded = loaded_spools(self._prepared, self._printer)
+        rules = self._prepared.problem.rules
         choices: list[_SpoolChoice] = []
 
-        for allocation in search.solutions(most):
+        for allocation in allocations:
             key = spool_key(self._needs, allocation)
             dated = {
                 portion.spool
@@ -201,13 +212,14 @@ class OnePrinter:
                 _SpoolChoice(
                     allocation,
                     key,
-                    loads=len(dated - loaded) if self._prepared.problem.rules.fewer_loads else 0,
+                    loads=len(dated - loaded) if rules.fewer_loads else 0,
                     leftovers=small_leftovers(self._prepared, self._needs, allocation),
+                    leftovers_first=rules.leftovers_first,
                     moved=moved_spools(self._prepared, allocation),
                 )
             )
 
-        return sorted(choices, key=lambda choice: choice.bound(None)), search.complete
+        return sorted(choices, key=lambda choice: choice.bound(None)), complete
 
     def _phase(
         self,
@@ -351,4 +363,4 @@ def _keeps(timeline: Timeline, limits: Limits) -> bool:
 
 
 def _rank(candidate: Candidate) -> _Rank:
-    return (*candidate.score.details, candidate.spool_key)
+    return (candidate.score.details, candidate.spool_key)

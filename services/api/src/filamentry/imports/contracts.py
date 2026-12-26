@@ -1,9 +1,10 @@
 """What other modules may know about slicer projects, plates and slices."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
+from typing import Literal
 from uuid import UUID
 
 from filamentry.core.signals import Provenance
@@ -64,6 +65,233 @@ class PlateContent:
     channels: tuple[int, ...] | None = None
 
 
+# --- Whether figures count (docs/design/D3.md, "When figures count as current") -------------------
+
+
+class EstimateState(StrEnum):
+    """Worked out at every read. Only a current estimate is planned, reserved or added up."""
+
+    CURRENT = "current"
+    OLD = "old"  # a value differs from the plate as it is now
+    NOT_CONFIRMED = "not_confirmed"  # the file has no shape to compare, and nobody confirmed it
+    COULDNT_COMPARE = "couldnt_compare"  # a value is known on one side only; counts as old
+    INCOMPLETE = "incomplete"  # grams or the time are missing, or two totals disagree
+
+
+type EstimateOrigin = Literal["project_3mf", "sliced_3mf", "gcode", "typed", "last_print"]
+type FiguresPlace = Literal["in_use", "beside", "history"]
+
+
+@dataclass(frozen=True)
+class FilamentChoice:
+    """A filament that the owner chose in place of the plate's own."""
+
+    material: str | None
+    colour_name: str | None
+
+
+@dataclass(frozen=True)
+class DateInFile:
+    """A date as a file gives it. ``at`` None: the file only names the day."""
+
+    day: date
+    at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class ComparedValue:
+    """A row of "What is compared" that differs. The page makes the words."""
+
+    row: str  # the code of the row, such as "infill"
+    now: str | None = None
+    made_for: str | None = None
+    key: str | None = None  # which value of a row with several
+
+
+@dataclass(frozen=True)
+class DateNote:
+    """What the slicing date says about a file without a shape ("By date")."""
+
+    code: str
+    moments: tuple[DateInFile, ...] = ()
+
+
+@dataclass(frozen=True)
+class EstimateVerdict:
+    """The state of figures and why, as codes with values. Rows are in the order of D3."""
+
+    state: EstimateState
+    reason: str | None = None
+    differences: tuple[ComparedValue, ...] = ()
+    not_checked: tuple[str, ...] = ()  # known on one side only
+    missing_in_both: tuple[str, ...] = ()
+    not_compared: tuple[str, ...] = ()  # because another material is chosen
+    by_date: DateNote | None = None
+    # Whether a shape couldn't be read, and on which side.
+    shape_reading: str = "read"
+    # False: there is no project here, so the settings weren't compared.
+    has_project: bool = True
+
+
+@dataclass(frozen=True)
+class ConflictValue:
+    amount: Decimal
+    origin: str
+
+
+@dataclass(frozen=True)
+class EstimateConflict:
+    """Two values in one file for the same thing. Both are kept, and the owner decides."""
+
+    kind: Literal["plate_total", "duration"]
+    values: tuple[ConflictValue, ...]
+
+
+@dataclass(frozen=True)
+class FigureSummary:
+    """A set of figures of a plate that isn't the one in use."""
+
+    estimate_id: UUID
+    origin: EstimateOrigin
+    place: FiguresPlace
+    state: EstimateState
+    model_file_id: UUID | None
+    # None: the plate's own filament.
+    for_filaments: tuple[FilamentChoice, ...] | None = None
+    waits_for_revision_id: UUID | None = None
+
+
+@dataclass(frozen=True)
+class PlateProject:
+    """The file that the settings of the plate come from, and why it is that one."""
+
+    model_file_id: UUID
+    reason: str  # "only", "same", "date", "no_figures" or "answer"
+    gone: Literal["deleted", "moved"] | None = None
+    saved_at: DateInFile | None = None
+
+
+@dataclass(frozen=True)
+class SliceFirst:
+    """Which file "Slice … first" names. None: "Slice this plate first", without a name."""
+
+    model_file_id: UUID | None
+    why: Literal["project", "newest_project", "stl", "none"]
+    # The project that was here, when its file is gone.
+    gone_file_id: UUID | None = None
+
+
+@dataclass(frozen=True)
+class ProjectQuestion:
+    """ "Which one is your project now?" for one plate."""
+
+    plate_id: UUID
+    new_file_id: UUID
+    here_file_id: UUID | None
+
+
+@dataclass(frozen=True)
+class FiguresChoice:
+    """ "Which estimate counts": the owner can still choose the other one."""
+
+    there_id: UUID
+    new_id: UUID
+    reason: str
+
+
+@dataclass(frozen=True)
+class ShapeRef:
+    """The shape that a revision has, and the files that hold it."""
+
+    fingerprints: tuple[str, ...]
+    model_file_ids: tuple[UUID, ...]  # oldest first
+    was_read: bool
+    is_file_gone: bool = False
+
+
+@dataclass(frozen=True)
+class FigureSetView:
+    """One set of figures with its lines, state and place."""
+
+    summary: FigureSummary
+    channels: tuple[ChannelRequirement, ...]
+    not_used: tuple[int, ...]  # channels that the owner left out of these figures
+    total_grams: Decimal | None
+    duration_s: int | None
+    verdict: EstimateVerdict
+    shape_not_checked: bool
+    colour_change_waste: Literal["probably_missing"] | None
+    conflicts: tuple[EstimateConflict, ...]
+    is_confirmed: bool
+    # "Is this the shape you sliced?" waits for an answer.
+    asks_shape: bool
+    more_file_ids: tuple[UUID, ...]  # files with the same figures
+    # What was shown, for ``confirm_figures``: another outcome by then stores nothing.
+    outcome_key: str
+
+
+@dataclass(frozen=True)
+class PlanFigures:
+    """Grams and time that a new plan may reserve."""
+
+    plate_id: UUID
+    estimate_id: UUID
+    channels: tuple[ChannelRequirement, ...]
+    total_grams: Decimal | None
+    duration_s: int | None
+    colour_change_waste: Literal["probably_missing"] | None = None
+    # The old grams of a plate that waits for its new slice (board K7). It can't be printed next.
+    is_placeholder: bool = False
+
+
+@dataclass(frozen=True)
+class NotPlannable:
+    plate_id: UUID
+    # None: the plate has no figures at all.
+    state: EstimateState | None
+
+
+@dataclass(frozen=True)
+class PrintChoice:
+    """What a page or a planned print chooses in place of what the plate has. None: the same."""
+
+    revision_ids: tuple[UUID, ...] = ()
+    copies: tuple[PlateContent, ...] = ()
+    filaments: tuple[FilamentChoice, ...] | None = None
+    printer_model: str | None = None
+    nozzle_mm: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class FigureVerdict:
+    """How one set of figures compares with a choice. It changes no place."""
+
+    estimate_id: UUID
+    verdict: EstimateVerdict
+
+
+@dataclass(frozen=True)
+class PlateChange:
+    """What the owner changes on a plate in the app (E11). None: not changed."""
+
+    filaments: tuple[FilamentChoice, ...] | None = None
+    printer_model: str | None = None
+    nozzle_mm: Decimal | None = None
+    copies: tuple[PlateContent, ...] = ()
+
+
+@dataclass(frozen=True)
+class LastPrint:
+    """The last good print of a plate, as a source of figures. Unknown grams aren't given."""
+
+    attempt_id: UUID
+    channels: tuple[ChannelRequirement, ...]
+    duration_s: int
+    # When it started: its figures are made for the plate as it was then.
+    started_at: datetime | None
+    contents: tuple[PlateContent, ...] | None = None
+
+
 @dataclass(frozen=True)
 class PlateRequirement:
     """Everything planning and matching need to know about one plate."""
@@ -79,7 +307,8 @@ class PlateRequirement:
     unassigned_objects: tuple[str, ...]
     # False for a hand-made plate or a file without objects: "contents not set", never "empty".
     contents_known: bool
-    # Contains a revision that is no longer in use. A project can still allow it (planner).
+    # Its figures were made for another revision than the one in use. A project can still allow
+    # that (planner).
     holds_older_version: bool
     slicer_plate_id: str  # as the slicer wrote it, leading zeros included
     name: str
@@ -87,6 +316,7 @@ class PlateRequirement:
     total_grams: Decimal | None
     duration_s: int | None
     estimate_provenance: Provenance | None
+    # There are figures, and they don't count.
     estimate_stale: bool
     # Whether purge, priming and support are in the grams. None: the slicer did not say.
     grams_include_waste: bool | None
@@ -95,7 +325,23 @@ class PlateRequirement:
     printer_model: str | None
     nozzle_mm: Decimal | None
     # Conflicting figures found in the file, for review. Never summed or silently resolved.
-    conflicts: tuple[str, ...] = ()
+    conflicts: tuple[EstimateConflict, ...] = ()
+    # None: the plate has no figures.
+    state: EstimateVerdict | None = None
+    # The mark that stays with figures of a file without a shape, also once they are confirmed.
+    shape_not_checked: bool = False
+    estimate_origin: EstimateOrigin | None = None
+    # Two or more filaments, and the grams probably leave out what a colour change takes.
+    colour_change_waste: Literal["probably_missing"] | None = None
+    # Current figures for another filament, and what stands beside or in the history.
+    beside: tuple[FigureSummary, ...] = ()
+    project: PlateProject | None = None
+    slice_first: SliceFirst | None = None
+    project_questions: tuple[ProjectQuestion, ...] = ()
+    choices: tuple[FiguresChoice, ...] = ()
+    # What the last whole project replaced of the changes made in the app (B34.22): ``now`` is
+    # what the file has, ``made_for`` what was set here.
+    replaced_changes: tuple[ComparedValue, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -159,11 +405,14 @@ class NewPlate:
 
 @dataclass(frozen=True)
 class KnownTotals:
-    """A total over several plates. Unknown parts are counted, never added as zero."""
+    """A total over several plates. Unknown parts are counted, never added as zero.
 
-    known_grams: Decimal
+    Figures that don't count are unknown here. A total of which nothing is known is None.
+    """
+
+    known_grams: Decimal | None
     plates_without_grams: int
-    known_duration_s: int
+    known_duration_s: int | None
     plates_without_duration: int
 
     @property
@@ -172,14 +421,6 @@ class KnownTotals:
 
 
 # --- Many models at once --------------------------------------------------------------------------
-
-
-class EstimateState(StrEnum):
-    """Whether an estimate may be used for a plan. Only a current one ever counts as fitting."""
-
-    CURRENT = "current"
-    OLD = "old"  # the plate changed since it was sliced
-    NOT_CONFIRMED = "not_confirmed"  # the file has no shape to compare, and nobody confirmed it
 
 
 @dataclass(frozen=True)

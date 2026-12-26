@@ -1,104 +1,28 @@
-"""Turning a filter into conditions, and the pages of entries and groups."""
+"""The pages of entries and groups that match a filter, and counting them."""
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime
-from uuid import UUID
 
-from sqlalchemy import ColumnElement, String, case, cast, func, or_, select
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import Select, String, Subquery, cast, func, literal, select, tuple_
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import (
-    ActivityFilter,
-    ActivityResult,
-)
+from filamentry.activity.contracts import ActivityFilter, ActorType
+from filamentry.activity.contracts_list import ActivityTotals
+from filamentry.activity.filtering import KnownResults, conditions_of
 from filamentry.activity.models import ActivityRecord
-from filamentry.activity.topics import topic_column
-from filamentry.activity.undo import is_corrected, is_undone
 
 # Entries without a correlation ID stand alone.
 _GROUP_KEY = func.coalesce(ActivityRecord.correlation_id, cast(ActivityRecord.id, String))
 
-
-def _belongs_to(item_id: UUID) -> ColumnElement[bool]:
-    return ActivityRecord.items.contains([{"id": str(item_id)}])
-
-
-def _mentions(words: str) -> ColumnElement[bool]:
-    item = func.jsonb_array_elements(ActivityRecord.items, type_=JSONB).column_valued("item")
-
-    # autoescape: % and _ typed by the owner are ordinary characters.
-    in_an_item = (
-        select(item)
-        .where(
-            or_(
-                item["name"].astext.icontains(words, autoescape=True),
-                item["code"].astext.icontains(words, autoescape=True),
-            )
-        )
-        .correlate(ActivityRecord)
-        .exists()
-    )
-
-    return or_(
-        ActivityRecord.summary.icontains(words, autoescape=True),
-        ActivityRecord.target_label.icontains(words, autoescape=True),
-        in_an_item,
-    )
-
-
-def _result() -> ColumnElement[str]:
-    return case(
-        (is_undone(ActivityRecord), ActivityResult.UNDONE.value),
-        (is_corrected(ActivityRecord), ActivityResult.CORRECTED.value),
-        else_=ActivityRecord.outcome,
-    )
-
-
-def _conditions(wanted: ActivityFilter) -> list[ColumnElement[bool]]:
-    """One condition per field that has a choice; the choices inside a field are joined by or."""
-    conditions: list[ColumnElement[bool]] = []
-
-    if wanted.actor_types:
-        conditions.append(ActivityRecord.actor_type.in_(wanted.actor_types))
-
-    if wanted.actions:
-        conditions.append(ActivityRecord.action.in_(wanted.actions))
-
-    if wanted.topics:
-        conditions.append(topic_column().in_([topic.value for topic in wanted.topics]))
-
-    if wanted.target_types:
-        conditions.append(ActivityRecord.target_type.in_(wanted.target_types))
-
-    if wanted.item_ids:
-        conditions.append(or_(*(_belongs_to(item_id) for item_id in wanted.item_ids)))
-
-    if wanted.results:
-        conditions.append(_result().in_([result.value for result in wanted.results]))
-
-    if wanted.correlation_ids:
-        conditions.append(
-            ActivityRecord.correlation_id.in_([str(one) for one in wanted.correlation_ids])
-        )
-
-    if wanted.since is not None:
-        conditions.append(ActivityRecord.occurred_at >= wanted.since)
-
-    if wanted.until is not None:
-        conditions.append(ActivityRecord.occurred_at < wanted.until)
-
-    if wanted.text:
-        conditions.append(_mentions(wanted.text))
-
-    return conditions
+# --- Entries --------------------------------------------------------------------------------------
 
 
 def page_of_entries(
-    session: Session, wanted: ActivityFilter, *, limit: int, offset: int
+    session: Session, wanted: ActivityFilter, known: KnownResults, *, limit: int, offset: int
 ) -> tuple[Sequence[ActivityRecord], int]:
-    conditions = _conditions(wanted)
+    conditions = conditions_of(wanted, known)
     total = session.execute(
         select(func.count()).select_from(ActivityRecord).where(*conditions)
     ).scalar_one()
@@ -113,33 +37,133 @@ def page_of_entries(
     return rows, total
 
 
-def page_of_groups(
-    session: Session, wanted: ActivityFilter, *, limit: int, offset: int, steps_limit: int
-) -> tuple[list[tuple[int, list[ActivityRecord], datetime]], int]:
-    """Step count, first steps and time of the last step of each group with at least one match.
+# --- Groups ---------------------------------------------------------------------------------------
 
-    The newest group comes first; a group is as new as its last step, also when that step itself
-    does not match.
-    """
-    matching = select(_GROUP_KEY).where(*_conditions(wanted)).distinct().subquery()
-    total = session.execute(select(func.count()).select_from(matching)).scalar_one()
 
-    last_step_at = func.max(ActivityRecord.occurred_at)
-    groups = session.execute(
-        select(_GROUP_KEY, func.count(), last_step_at)
-        .where(_GROUP_KEY.in_(select(matching)))
+@dataclass(frozen=True)
+class GroupRow:
+    """A group is as new as its last step, also when that step itself doesn't match the filter."""
+
+    key: str
+    step_count: int
+    last_step_at: datetime
+    is_sample: bool
+
+
+@dataclass(frozen=True)
+class GroupPlace:
+    """Where a group stands in the list, newest first. The key decides between equal times."""
+
+    last_step_at: datetime
+    key: str
+
+
+def _matching_groups(wanted: ActivityFilter, known: KnownResults) -> Subquery:
+    """The groups with at least one step that matches everything."""
+    matching = select(_GROUP_KEY).where(*conditions_of(wanted, known))
+
+    return (
+        select(
+            _GROUP_KEY.label("key"),
+            func.count().label("step_count"),
+            func.max(ActivityRecord.occurred_at).label("last_step_at"),
+            func.max(ActivityRecord.recorded_at).label("last_recorded_at"),
+            func.bool_or(ActivityRecord.sample).label("is_sample"),
+        )
+        .where(_GROUP_KEY.in_(matching))
         .group_by(_GROUP_KEY)
-        .order_by(last_step_at.desc(), _GROUP_KEY.desc())
-        .limit(limit)
-        .offset(offset)
-    ).all()
+        .subquery()
+    )
 
+
+def _read_groups(session: Session, groups: Subquery, query: Select[tuple[()]]) -> list[GroupRow]:
+    """``query`` says which of the ``groups``."""
+    columns = groups.c
+    rows = session.execute(
+        query.add_columns(
+            columns.key, columns.step_count, columns.last_step_at, columns.is_sample
+        ).order_by(columns.last_step_at.desc(), columns.key.desc())
+    )
+
+    return [GroupRow(*row) for row in rows]
+
+
+def page_of_groups(
+    session: Session, wanted: ActivityFilter, known: KnownResults, *, limit: int, offset: int
+) -> tuple[list[GroupRow], int]:
+    """The newest groups first, and how many match in total."""
+    groups = _matching_groups(wanted, known)
+    total = session.execute(select(func.count()).select_from(groups)).scalar_one()
+
+    return _read_groups(session, groups, select().limit(limit).offset(offset)), total
+
+
+def groups_before(
+    session: Session,
+    wanted: ActivityFilter,
+    known: KnownResults,
+    before: GroupPlace | None,
+    *,
+    limit: int,
+) -> list[GroupRow]:
+    """The newest groups below this place in the list, or from the top."""
+    groups = _matching_groups(wanted, known)
+    query = select().limit(limit)
+
+    if before is not None:
+        query = query.where(
+            tuple_(groups.c.last_step_at, groups.c.key)
+            < tuple_(literal(before.last_step_at), literal(before.key))
+        )
+
+    return _read_groups(session, groups, query)
+
+
+def groups_written_after(
+    session: Session,
+    wanted: ActivityFilter,
+    known: KnownResults,
+    since: datetime | None,
+    *,
+    limit: int,
+) -> tuple[list[GroupRow], int]:
+    """Groups with a step that was written later, by the real clock, and how many there are."""
+    groups = _matching_groups(wanted, known)
+    is_new = groups.c.last_recorded_at > since if since is not None else literal(value=True)
+    count = session.execute(select(func.count()).select_from(groups).where(is_new)).scalar_one()
+
+    return _read_groups(session, groups, select().where(is_new).limit(limit)), count
+
+
+def newest_recorded_at(session: Session) -> datetime | None:
+    return session.scalar(select(func.max(ActivityRecord.recorded_at)))
+
+
+def totals(
+    session: Session, wanted: ActivityFilter, known: KnownResults, newest: datetime | None
+) -> ActivityTotals:
+    groups = _matching_groups(wanted, known)
+    total, sample_total, oldest_at = session.execute(
+        select(
+            func.count(),
+            func.count().filter(groups.c.is_sample),
+            func.min(groups.c.last_step_at),
+        )
+    ).one()
+
+    return ActivityTotals(total, sample_total, oldest_at, newest)
+
+
+def steps_of(
+    session: Session, keys: Collection[str], *, limit: int
+) -> dict[str, list[ActivityRecord]]:
+    """The first steps of each group, oldest first."""
     position = func.row_number().over(
         partition_by=_GROUP_KEY, order_by=(ActivityRecord.occurred_at, ActivityRecord.id)
     )
     numbered = (
         select(ActivityRecord.id, _GROUP_KEY.label("group_key"), position.label("position"))
-        .where(_GROUP_KEY.in_([key for key, _, _ in groups]))
+        .where(_GROUP_KEY.in_(keys))
         .subquery()
     )
     steps: dict[str, list[ActivityRecord]] = defaultdict(list)
@@ -147,9 +171,22 @@ def page_of_groups(
     for key, row in session.execute(
         select(numbered.c.group_key, ActivityRecord)
         .join(numbered, numbered.c.id == ActivityRecord.id)
-        .where(numbered.c.position <= steps_limit)
+        .where(numbered.c.position <= limit)
         .order_by(numbered.c.position)
     ):
         steps[key].append(row)
 
-    return [(count, steps[key], last) for key, count, last in groups], total
+    return steps
+
+
+def groups_per_actor(
+    session: Session, wanted: ActivityFilter, known: KnownResults
+) -> dict[ActorType, int]:
+    """How many groups each choice of "Who" would show, with the other filters applied."""
+    counts = session.execute(
+        select(ActivityRecord.actor_type, func.count(_GROUP_KEY.distinct()))
+        .where(*conditions_of(replace(wanted, actor_types=()), known))
+        .group_by(ActivityRecord.actor_type)
+    )
+
+    return {ActorType(actor_type): count for actor_type, count in counts}

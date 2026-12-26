@@ -25,7 +25,9 @@ from filamentry.library.models import (
     CollectionMember,
     FitRecord,
     Model,
+    ModelFile,
     Part,
+    RelatedModels,
     Revision,
     SavedSearch,
     SourceLink,
@@ -72,6 +74,9 @@ TABLES: Mapping[str, _Table] = {
     "part": _Table(Part, Part.__table__.c.model_id, is_archived_instead_of_deleted=True),
     "revision": _Table(Revision, Part.__table__.c.model_id, is_archived_instead_of_deleted=True),
     "fit_record": _Table(FitRecord, Part.__table__.c.model_id),
+    "file": _Table(ModelFile, ModelFile.__table__.c.model_id),
+    # Found from the first of the two.
+    "related": _Table(RelatedModels, RelatedModels.__table__.c.first_id),
 }
 
 # These have a lock of their own; the rows of a model are covered by the lock on the model.
@@ -81,6 +86,8 @@ _LOCKED_BY_THEMSELVES = ("collection", "tag_name", "saved_search")
 TAG_ROWS = ("tag", "tag_proposal")
 COLLECTION_ROWS = ("member",)
 MODEL_ROWS = ("model",)
+FILE_ROWS = ("file",)
+RELATED_ROWS = ("related",)
 _ALL_OF_A_MODEL = tuple(name for name, table in TABLES.items() if table.model_id is not None)
 
 
@@ -186,8 +193,10 @@ def changes_since(session: Session, before: Rows) -> list[RowChange]:
             old = {column: old[column] for column in changed}
             new = {column: new[column] for column in changed}
         elif new is not None and TABLES[key.table].is_archived_instead_of_deleted:
-            old = {"archived_at": to_json(utc_now())}
-            new = {"archived_at": None}
+            # An archived revision can't be the one that was chosen.
+            chosen = {name: new[name] for name in ("preferred_at",) if new.get(name)}
+            old = {"archived_at": to_json(utc_now()), **dict.fromkeys(chosen)}
+            new = {"archived_at": None, **chosen}
 
         model_id = after.model_of.get(key) or before.model_of.get(key)
         changes.append(RowChange(key, model_id, old, new))
@@ -375,6 +384,17 @@ def _from_json(column: KeyedColumnElement[Any], value: Any) -> Any:
             return Decimal(value)
         case _:
             return value
+
+
+def row_to_json(row: Base) -> Values:
+    """All columns of a row, for a row that is put back later."""
+    return {one.name: to_json(getattr(row, one.name)) for one in row.__table__.columns}
+
+
+def row_from_json[Row: Base](kind: type[Row], values: Values) -> Row:
+    columns = kind.__table__.columns
+
+    return kind(**{name: _from_json(columns[name], value) for name, value in values.items()})
 
 
 def model_ids_of(changes: Iterable[RowChange]) -> SomeOf[UUID]:

@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from filamentry.imports.parsing.model3mf import Model, ModelObject, ObjectKey, Reference
-from filamentry.imports.parsing.scene import Instance, Matrix, TooComplex
+from filamentry.imports.parsing.scene import Instance, Matrix, Mesh, TooComplex
 from filamentry.imports.parsing.types import ParseLimits, ParseRefused
 
 
@@ -26,6 +26,10 @@ class Assembly:
     # The target and name of each build item; ``Instance.group`` indexes these lists.
     item_keys: list[ObjectKey]
     item_names: list[str | None]
+    # Per build item the objects with a mesh in it, for what is painted on them, and the shapes
+    # that only change settings, by part id.
+    item_members: list[list[ModelObject]] = field(default_factory=list)
+    item_extras: list[dict[str, tuple[Mesh, Matrix]]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -125,6 +129,8 @@ def assemble(model: Model, names: ObjectNames, limits: ParseLimits, root: str) -
 
     item_keys = [item.target for item in placements]
     item_names = _item_names(model, names, root, item_keys)
+    members: list[list[ModelObject]] = [[] for _ in placements]
+    extras: list[dict[str, tuple[Mesh, Matrix]]] = [{} for _ in placements]
 
     for group, item in enumerate(placements):
         root_id = item.target[1]
@@ -136,6 +142,9 @@ def assemble(model: Model, names: ObjectNames, limits: ParseLimits, root: str) -
             target = model.objects[reference.target]
 
             if (root_id, part_id) in names.hidden_parts:
+                if target.mesh is not None and len(target.mesh.triangles):
+                    extras[group][part_id] = (target.mesh, transform)
+
                 continue
 
             # An object of one mesh is described by the object name alone.
@@ -149,14 +158,17 @@ def assemble(model: Model, names: ObjectNames, limits: ParseLimits, root: str) -
                 if used_names[name] > 1:
                     name = f"{name} ({used_names[name]})"
 
-                instances.append(Instance(target.mesh, transform, group, name, item.transform))
+                instances.append(
+                    Instance(target.mesh, transform, group, name, item.transform, part_id)
+                )
+                members[group].append(target)
 
             pending.extend(
                 (component, component.transform @ transform)
                 for component in reversed(target.components)
             )
 
-    return Assembly(instances, item_keys, item_names)
+    return Assembly(instances, item_keys, item_names, members, extras)
 
 
 def _node_name(object_name: str | None, part_name: str | None, is_whole_object: bool) -> str:

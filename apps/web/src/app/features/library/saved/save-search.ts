@@ -124,7 +124,7 @@ export class SaveSearch {
 
   /** "…" on a saved search, in the contents list and beside its title. */
   openMenu(searchId: string, origin: HTMLElement): void {
-    const search = this.store.savedSearches.data()?.find((one) => one.id === searchId);
+    const search = this.store.searches()?.find((one) => one.id === searchId);
 
     if (!search) {
       return;

@@ -11,6 +11,7 @@ import { SkeletonRows } from '../../../shared/ui/feedback/skeletons';
 import { Surfaces } from '../../../shared/ui/surface';
 import { filamentLinks } from '../data/filament-links';
 import { openCorrectAmountDialog } from '../forms/correct-amount-dialog';
+import { openEmptyWeightDialog } from '../forms/empty-weight-dialog';
 import { dayMonth } from '../forms/dates';
 import { SpoolChanges } from '../forms/spool-changes';
 import { UsedUp } from '../forms/used-up';
@@ -57,9 +58,15 @@ import type { SpoolData } from './spool-words';
             <app-spool-figures [data]="data" />
 
             @if (data.page.amount.certainty === 'unknown' && !data.page.retired_at) {
-              <button type="button" class="btn self-start" (click)="enterRoughAmount()">
-                Enter a rough amount
-              </button>
+              @if (data.page.last_weighing?.empty_weight_missing) {
+                <button type="button" class="btn self-start" (click)="enterEmptyWeight($event)">
+                  Enter the empty weight
+                </button>
+              } @else {
+                <button type="button" class="btn self-start" (click)="enterRoughAmount()">
+                  Enter a rough amount
+                </button>
+              }
             }
 
             <app-spool-reservations [page]="data.page" />
@@ -176,6 +183,12 @@ export class SpoolPage {
 
   protected correct(): void {
     openCorrectAmountDialog(this.surfaces, { spoolId: this.id(), mode: 'correct' });
+  }
+
+  protected enterEmptyWeight(event: Event): void {
+    const origin = event.currentTarget as HTMLElement;
+
+    openEmptyWeightDialog(this.surfaces, { spoolId: this.id(), origin });
   }
 
   protected enterRoughAmount(): void {

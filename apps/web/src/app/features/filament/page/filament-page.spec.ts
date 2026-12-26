@@ -226,6 +226,18 @@ describe('the Filament page', () => {
     expect(text()).toContain('mark Black A as used up');
   });
 
+  it('stays out of "Select" when the text in the search field is selected', async () => {
+    await open(false, list());
+    const search = page().querySelector<HTMLInputElement>('input[aria-label]')!;
+
+    // What the browser sends for Ctrl+A or a double-click.
+    search.dispatchEvent(new Event('select', { bubbles: true }));
+    fixture.detectChanges();
+
+    expect(page().querySelector('tbody input')).toBeNull();
+    expect(page().querySelector('input[aria-label]')).not.toBeNull();
+  });
+
   it('opens the only spool that Enter finds', async () => {
     await open(false, list());
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl');

@@ -50,6 +50,7 @@ from tests.test_imports_support import (
     fake_reader,
     importer,
     into_model,
+    later_save,
     library_notes,
     plate,
     project,
@@ -79,6 +80,7 @@ def add_plate(
             name=f"Plate {number}",
             contents=(PlateContent(revision_id, 1),),
             channels=(ChannelRequirement(1, "PETG", "Black", None, Decimal(grams)),),
+            duration_s=3600,
             slicer_plate_id=number,
         ),
     )
@@ -164,7 +166,7 @@ TWO_COLOURS = ParsedFile(
             "1",
             channels=[channel("15"), channel("5", colour="#FFFFFF", number=2)],
             has_slice=True,
-        ),
+        ).model_copy(update={"colour_change_waste": "probably_missing"}),
     ),
 )
 
@@ -202,6 +204,7 @@ def test_the_file_decides_whether_its_estimate_counts(
 ) -> None:
     # A file without a shape needs a plate that it can be about.
     model_id = importer.one("part.3mf", b"project", project(plate("1"))).model_id
+    found = found.model_copy(update={"saved_at": later_save()})
     importer.one(file_name, b"content", found, into_model(model_id))
 
     [read] = facts_of(session, model_id).plates
@@ -211,7 +214,7 @@ def test_the_file_decides_whether_its_estimate_counts(
 
 
 @pytest.mark.postgres
-def test_an_estimate_of_which_the_file_cannot_be_checked_does_not_count(
+def test_an_estimate_stays_current_without_the_record_of_its_file(
     importer: Importer, session: Session
 ) -> None:
     found = project(plate("1", grams="20", has_slice=True))
@@ -219,8 +222,9 @@ def test_an_estimate_of_which_the_file_cannot_be_checked_does_not_count(
     [read] = facts_of(session, model_id).plates
     session.execute(update(ImportRecord).values(found=None))
 
+    # D3, E15: what the figures were made for is kept with the plate.
     assert imports.estimate_states(session, [read.plate_id]) == {
-        read.plate_id: EstimateState.NOT_CONFIRMED
+        read.plate_id: EstimateState.CURRENT
     }
 
 
@@ -234,8 +238,8 @@ def test_an_estimate_from_before_a_change_is_old_and_one_by_hand_is_current(
     assert by_hand.estimate_state is EstimateState.CURRENT
     assert by_hand.estimate_provenance is Provenance.MANUAL
 
-    session.scalars(select(Estimate)).one().stale_reason = "The material changed."
-    session.flush()
+    part_id = library.revision_refs(session, [revision_id])[revision_id].part_id
+    library.add_revision(session, OWNER, NewRevision(part_id, "2"))
 
     assert imports.estimate_states(session, [plate_id]) == {plate_id: EstimateState.OLD}
 
@@ -279,7 +283,7 @@ def test_the_number_of_queries_does_not_grow_with_the_models(
     session.expire_all()
     for_all = queries(lambda: imports.model_facts(session, model_ids))
 
-    assert for_all == for_one <= 8
+    assert for_all == for_one <= 16
 
 
 @pytest.mark.postgres

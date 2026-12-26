@@ -58,6 +58,8 @@ const NOTHING: OfflineView = {
 
 export function offlineView(copy: StoredLibrary, question: LibraryQuestion): OfflineView {
   const { filters } = question;
+  const now = Date.now();
+  const demoNow = now + (copy.demoClockOffsetMs ?? 0);
   const facts = copy.facts ?? {};
   const keptFits = filters.fits
     ? facts.fits?.[fitsChoiceKey(filters.fits, filters.loaded)]
@@ -80,7 +82,7 @@ export function offlineView(copy: StoredLibrary, question: LibraryQuestion): Off
   const ownQuestion = filters.maxg
     ? { ...question, filters: { ...filters, material: [], colour: [] } }
     : question;
-  let models = searchCopy(copy.models, ownQuestion, copy.tags, copy.grams);
+  let models = searchCopy(copy.models, ownQuestion, copy.tags, copy.grams, { now, demoNow });
 
   if (filters.estimate.length > 0) {
     const chosen = new Set(filters.estimate.flatMap((choice) => facts.estimates![choice]!));

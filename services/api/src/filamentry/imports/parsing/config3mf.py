@@ -11,6 +11,8 @@ from decimal import Decimal
 
 from filamentry.imports.parsing.archive import Archive
 from filamentry.imports.parsing.assembly import ObjectNames
+from filamentry.imports.parsing.orca_names import EXTRUDER
+from filamentry.imports.parsing.plate_settings import RawSettings, is_listed
 from filamentry.imports.parsing.safe_xml import XmlBudget, stream_xml
 from filamentry.imports.parsing.types import ParsedChannel
 from filamentry.imports.parsing.values import (
@@ -26,6 +28,9 @@ PROJECT_SETTINGS = "Metadata/project_settings.config"
 MODEL_SETTINGS = "Metadata/model_settings.config"
 SLICE_INFO = "Metadata/slice_info.config"
 
+# Stored with the settings of a part that isn't printed itself, such as a modifier.
+PART_KIND = "part kind"
+
 MAX_PLATES = 500
 MAX_CHANNELS = 64
 MAX_PLATE_ITEMS = 10_000
@@ -40,6 +45,8 @@ class ProjectSettings:
     layer_height_mm: Decimal | None = None
     materials: tuple[str | None, ...] = ()  # one per filament slot
     colours: tuple[str | None, ...] = ()
+    # As written in the file; ``plate_settings`` reads what is compared.
+    raw: RawSettings = field(default_factory=dict)
 
 
 @dataclass
@@ -48,12 +55,16 @@ class LayoutPlate:
     name: str | None = None
     gcode_file: str | None = None
     instances: list[tuple[str, int]] = field(default_factory=list)  # (object id, instance)
+    settings: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
 class ModelSettings:
     names: ObjectNames = field(default_factory=ObjectNames)
     plates: list[LayoutPlate] = field(default_factory=list)
+    # Listed settings and the filament slot, per object id and per (object id, part id).
+    object_settings: dict[str, dict[str, str]] = field(default_factory=dict)
+    part_settings: dict[tuple[str, str], dict[str, str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -98,6 +109,7 @@ def read_project_settings(archive: Archive) -> ProjectSettings | None:
         layer_height_mm=to_positive_decimal(_first(settings.get("layer_height"))),
         materials=_per_slot(settings.get("filament_type"), clean_text),
         colours=_per_slot(settings.get("filament_colour"), to_colour),
+        raw={name: value for name, value in settings.items() if is_listed(name)},
     )
 
 
@@ -118,6 +130,8 @@ class _ModelSettingsReader:
         self.parts: dict[tuple[str, str], str] = {}
         self.hidden: set[tuple[str, str]] = set()
         self.plates: list[LayoutPlate] = []
+        self.object_settings: dict[str, dict[str, str]] = {}
+        self.part_settings: dict[tuple[str, str], dict[str, str]] = {}
         self.object_id: str | None = None
         self.part_id: str | None = None
         self.plate: LayoutPlate | None = None
@@ -131,6 +145,7 @@ class _ModelSettingsReader:
 
             if attributes.get("subtype", "normal_part") != "normal_part":
                 self.hidden.add((self.object_id, self.part_id))
+                self._own_setting(self.object_id, PART_KIND, attributes["subtype"][:32])
         elif tag == "plate" and len(self.plates) < MAX_PLATES:
             self.plate = LayoutPlate()
         elif tag == "model_instance" and self.plate is not None:
@@ -161,11 +176,21 @@ class _ModelSettingsReader:
                 self.plate.name = clean_text(value)
             elif key == "gcode_file":
                 self.plate.gcode_file = value or None
+            elif is_listed(key):
+                self.plate.settings[key] = value[:64]
+        elif self.object_id is not None and (is_listed(key) or key == EXTRUDER):
+            self._own_setting(self.object_id, key, value[:64])
         elif self.object_id is not None and key == "name" and (name := clean_text(value)):
             if self.part_id is None:
                 self.objects[self.object_id] = name
             else:
                 self.parts[(self.object_id, self.part_id)] = name
+
+    def _own_setting(self, object_id: str, key: str, value: str) -> None:
+        if self.part_id is None:
+            self.object_settings.setdefault(object_id, {})[key] = value
+        else:
+            self.part_settings.setdefault((object_id, self.part_id), {})[key] = value
 
     def _finish_instance(self) -> None:
         instance = self.instance
@@ -192,7 +217,7 @@ def read_model_settings(archive: Archive, budget: XmlBudget) -> ModelSettings:
 
     names = ObjectNames(reader.objects, reader.parts, frozenset(reader.hidden))
 
-    return ModelSettings(names, reader.plates)
+    return ModelSettings(names, reader.plates, reader.object_settings, reader.part_settings)
 
 
 class _SliceInfoReader:

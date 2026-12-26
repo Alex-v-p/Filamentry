@@ -13,7 +13,10 @@ from filamentry.imports.models import (
     ImportRecord,
     Plate,
     PlateContentRow,
+    PlateEvent,
+    PlateStateRow,
     ProjectObject,
+    RevisionShapeRow,
     Slice,
     SlicerProject,
     WatchedFile,
@@ -58,6 +61,7 @@ def remove_model(session: Session, model_id: UUID, revision_ids: Sequence[UUID])
         .where(ProjectObject.revision_id.in_(revision_ids))
         .values(revision_id=None)
     )
+    session.execute(delete(RevisionShapeRow).where(RevisionShapeRow.revision_id.in_(revision_ids)))
     _remove_imports(session, model_id)
     _remove_projects(session, model_id)
     _let_go_of_folder(session, model_id)
@@ -76,12 +80,8 @@ def _of_model(model_id: UUID) -> ColumnElement[bool]:
 def _remove_plates(session: Session, model_id: UUID) -> None:
     plates = select(Plate.id).where(Plate.model_id == model_id)
 
-    # An estimate points at the one that replaced it, and at its slice.
-    session.execute(
-        update(Estimate).where(Estimate.plate_id.in_(plates)).values(superseded_by_id=None)
-    )
-
-    for table in (Estimate, Slice, PlateContentRow):
+    # Figures point at their slice, so they go first.
+    for table in (PlateEvent, PlateStateRow, Estimate, Slice, PlateContentRow):
         session.execute(delete(table).where(table.plate_id.in_(plates)))
 
     session.execute(delete(Plate).where(Plate.model_id == model_id))

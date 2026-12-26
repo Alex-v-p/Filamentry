@@ -13,7 +13,7 @@ import random
 from collections import defaultdict
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import combinations
 from typing import Any
 from uuid import UUID
@@ -330,18 +330,36 @@ class World:
             assert assigned + len(waiting) == sum(plate.objects.values()), story
 
             if plate.project_id != record.project_id and plate_id in before.plates:
-                assert plate == before.plates[plate_id], story
+                assert plate == _with_parts_in_use(before.plates[plate_id], after), story
 
         if record.project_id is not None and record.id not in self.stored:
             self.stored.add(record.id)
             self.left_out -= {(record.project_id, entry.key) for entry in found.objects}
-            self._check_plate_of(record, after, found, story)
+            self._check_plate_of(record, before, after, found, story)
 
         self._check_waiting(after, story)
 
-    def _check_plate_of(self, record: Any, after: Snapshot, found: ParsedFile, story: str) -> None:
-        [plate] = [p for p in after.plates.values() if p.project_id == record.project_id]
-        assert plate.objects == objects_on_plate(found.plates[0]), story
+    def _check_plate_of(
+        self, record: Any, before: Snapshot, after: Snapshot, found: ParsedFile, story: str
+    ) -> None:
+        """A sliced file never changes what a plate holds (D3), it only brings figures."""
+        [(plate_id, plate)] = [
+            (plate_id, plate)
+            for plate_id, plate in after.plates.items()
+            if plate.project_id == record.project_id
+        ]
+        known = before.plates.get(plate_id)
+        in_file = objects_on_plate(found.plates[0])
+        linked = [after.objects[record.project_id, key].link for key in in_file]
+        # Nor does a file of a revision that isn't in use.
+        is_of_plate = found.geometry is not None and all(
+            link is None or after.in_use.get(link[0]) == link[1] for link in linked
+        )
+
+        if known is None or is_of_plate:
+            assert plate.objects == in_file, story
+        else:
+            assert plate.objects in (in_file, known.objects), story
 
     def _check_waiting(self, after: Snapshot, story: str) -> None:
         """An object without a part is asked about, and a question has something left to ask."""
@@ -651,6 +669,16 @@ def _parts_answers(record: Any, can_be_one_part: bool) -> list[Answer]:
         answers.append((Step(record.id, "one part", is_one_part=True), answer([], one_part=True)))
 
     return answers
+
+
+def _with_parts_in_use(plate: PlateNow, after: Snapshot) -> PlateNow:
+    """A plate holds the revision in use of each part, whichever file brought it (D3, E9)."""
+    contents = {
+        (part_id, after.in_use.get(part_id, revision_id)): copies
+        for (part_id, revision_id), copies in plate.contents.items()
+    }
+
+    return replace(plate, contents=contents)
 
 
 def make_model(

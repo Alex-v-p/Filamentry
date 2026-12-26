@@ -13,7 +13,14 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import Actor
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
-from filamentry.imports import filing, history_changes, manual, parts, plate_choice, plates
+from filamentry.imports import (
+    figure_events,
+    filing,
+    history_changes,
+    manual,
+    parts,
+    plate_choice,
+)
 from filamentry.imports.attaching import QuestionKind, attach, attach_to_new_model, finish_record
 from filamentry.imports.known_parts import holds_newer_revision
 from filamentry.imports.linking import (
@@ -278,28 +285,9 @@ def _add_revisions(
         for part_id in chosen
     }
 
-    if project is not None:
-        _mark_changed_plates_stale(session, project.id, new_revisions)
-
     record.target_revision_id = None
     rules = LinkRules(new_revisions=new_revisions)
     attach(session, record, parsed, model_id, project=project, rules=rules, actor=actor)
-
-
-def _mark_changed_plates_stale(
-    session: Session, project_id: UUID, new_revisions: dict[UUID, UUID]
-) -> None:
-    """Plates the new file does not hold keep the older version until they are sliced again."""
-    contents = {
-        plate.id: plates.contents_of(session, plate.id)
-        for plate in plates.project_plates(session, project_id)
-    }
-    used = [content.revision_id for on_plate in contents.values() for content in on_plate]
-    refs = library.revision_refs(session, used)
-
-    for plate_id, on_plate in contents.items():
-        if any(refs[content.revision_id].part_id in new_revisions for content in on_plate):
-            plates.mark_stale(session, plate_id, "The shape changed since this estimate.")
 
 
 def confirm_parts(
@@ -338,6 +326,7 @@ def confirm_parts(
         linked = apply_choices(session, actor, project, choices, asked)
 
     settle_others(session, project, linked, record)
+    figure_events.follow_links(session, project.model_id)
     record.question = None
     record.reason = None
     _close(session, actor, record)

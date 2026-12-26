@@ -1,93 +1,172 @@
-"""The one place that decides whether an estimate may be used for a plan.
+"""The one place that says whether the figures of a plate count.
 
-An old or unconfirmed estimate never counts as fitting, and its grams are never taken as the need.
+The rule itself is in ``figures/``; here it is read for stored plates. A state is never stored: a
+plate can change without anybody touching its figures.
 """
 
-from collections.abc import Mapping, Sequence
+import hashlib
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from filamentry.imports.contracts import ChannelRequirement, EstimateState
-from filamentry.imports.models import Estimate, ImportRecord, Slice
+from filamentry.imports.contracts import (
+    ComparedValue,
+    DateInFile,
+    DateNote,
+    EstimateState,
+    EstimateVerdict,
+    PlateRequirement,
+)
+from filamentry.imports.figure_catch_up import present_states
+from filamentry.imports.figures.facts import Moment
+from filamentry.imports.figures.findings import Difference
+from filamentry.imports.figures.plate_state import PlateState, SetState
+from filamentry.imports.figures.state import State, Verdict
+from filamentry.imports.models import Estimate
+
+
+def estimate_state(plate: PlateRequirement) -> EstimateState | None:
+    """None: the plate has no figures."""
+    return plate.state.state if plate.state else None
+
+
+def counts(plate: PlateRequirement) -> bool:
+    """Only current figures are planned, newly reserved or added up."""
+    return estimate_state(plate) is EstimateState.CURRENT
 
 
 @dataclass(frozen=True)
 class JudgedEstimate:
-    state: EstimateState
-    # Read from a file without a shape, such as a plain .gcode.
+    """The figures in use on a plate, with their state now."""
+
+    estimate: Estimate
+    entry: SetState
+    verdict: EstimateVerdict
+    # The mark that stays with figures of a file without a shape.
     is_without_shape: bool
+    # The state without looking at the time.
+    state_of_grams: EstimateState
+    # Without looking at the time or at a colour of which the grams are missing.
+    state_of_known_grams: EstimateState
 
-    def waste_missing(
-        self, channels: Sequence[ChannelRequirement], grams_include_waste: bool | None
-    ) -> bool:
-        """Two or more colours, while the file probably leaves out what a change of colour takes."""
-        used = [channel for channel in channels if channel.grams != 0]
-
-        return self.is_without_shape and not grams_include_waste and len(used) >= 2
+    @property
+    def state(self) -> EstimateState:
+        return self.verdict.state
 
 
-def judge_estimates(session: Session, estimates: Sequence[Estimate]) -> dict[UUID, JudgedEstimate]:
-    """Per estimate ID, in one query for all of them."""
-    has_shape = _shape_per_slice(session, [one.slice_id for one in estimates if one.slice_id])
-
-    return {
-        one.id: _judge(one, has_shape=one.slice_id is None or has_shape.get(one.slice_id, False))
-        for one in estimates
+def judge_plates(
+    session: Session, plate_ids: Sequence[UUID], states: Mapping[UUID, PlateState] | None = None
+) -> dict[UUID, JudgedEstimate]:
+    """The plates that have figures, in a fixed number of queries."""
+    states = present_states(session, plate_ids) if states is None else states
+    in_use = {
+        plate_id: entry
+        for plate_id, state in states.items()
+        if (entry := state.in_use()) is not None
     }
+    rows = rows_by_id(session, [UUID(entry.figures.id) for entry in in_use.values()])
+    judged = {}
+
+    for plate_id, entry in in_use.items():
+        row = rows.get(UUID(entry.figures.id))
+
+        if row is not None:
+            verdict = states[plate_id].verdict(entry.figures.id)
+            judged[plate_id] = JudgedEstimate(
+                row,
+                entry,
+                verdict_out(verdict),
+                verdict.shape_not_checked,
+                state_out(verdict.state_of_grams),
+                state_out(verdict.state_of_known_grams),
+            )
+
+    return judged
+
+
+def rows_by_id(session: Session, estimate_ids: Collection[UUID]) -> dict[UUID, Estimate]:
+    rows = session.scalars(select(Estimate).where(Estimate.id.in_(estimate_ids)))
+
+    return {row.id: row for row in rows}
 
 
 def estimate_states(
     session: Session, plate_ids: Sequence[UUID]
 ) -> dict[UUID, EstimateState | None]:
-    """The state of the estimate that counts for each plate. None: it has no estimate."""
-    counting = counting_estimates(session, plate_ids)
-    judged = judge_estimates(session, list(counting.values()))
+    """The state of the figures in use for each plate. None: it has none."""
+    judged = judge_plates(session, plate_ids)
 
     return {
-        plate_id: judged[counting[plate_id].id].state if plate_id in counting else None
+        plate_id: judged[plate_id].state if plate_id in judged else None for plate_id in plate_ids
+    }
+
+
+def states_of_known_grams(
+    session: Session, plate_ids: Sequence[UUID]
+) -> dict[UUID, EstimateState | None]:
+    """For a print that is running or not confirmed, never for a plan: whether the grams that the
+    figures in use do know count, colour by colour.
+
+    A missing time or another missing colour says nothing about them (D3, States). A colour whose
+    own grams are None stays unknown.
+    """
+    judged = judge_plates(session, plate_ids)
+
+    return {
+        plate_id: judged[plate_id].state_of_known_grams if plate_id in judged else None
         for plate_id in plate_ids
     }
 
 
-def counting_estimates(session: Session, plate_ids: Sequence[UUID]) -> dict[UUID, Estimate]:
-    """The newest accepted estimate per plate that nothing replaced."""
-    rows = session.scalars(
-        select(Estimate)
-        .where(
-            Estimate.plate_id.in_(plate_ids),
-            Estimate.superseded_by_id.is_(None),
-            Estimate.accepted_at.is_not(None),
-        )
-        .order_by(Estimate.accepted_at, Estimate.id)
+def outcome_key(state: PlateState, set_id: str) -> str:
+    """What the page showed about one set of figures: its state, its reasons and its place.
+
+    The keys of several plates are joined with a dot, in any order.
+    """
+    in_use = state.in_use(state.sets[set_id].figures.for_filaments)
+    shown = (
+        set_id,
+        verdict_out(state.verdict(set_id)),
+        state.sets[set_id].place.value,
+        in_use.figures.id if in_use else None,
     )
 
-    # Oldest first, so the newest one is the one that stays.
-    return {row.plate_id: row for row in rows}
+    return hashlib.sha256(repr(shown).encode()).hexdigest()[:32]
 
 
-def _judge(estimate: Estimate, *, has_shape: bool) -> JudgedEstimate:
-    if estimate.stale_reason is not None:
-        state = EstimateState.OLD
-    elif not has_shape:
-        # ASSUMPTION(confirm-estimate): nobody can confirm one yet, so without a shape to compare
-        # it always waits for that.
-        state = EstimateState.NOT_CONFIRMED
-    else:
-        state = EstimateState.CURRENT
-
-    return JudgedEstimate(state, is_without_shape=not has_shape)
+# --- The verdict for others -----------------------------------------------------------------------
 
 
-def _shape_per_slice(session: Session, slice_ids: Sequence[UUID]) -> Mapping[UUID, bool]:
-    """Whether the sliced file holds a shape. A slice whose file can't be checked is left out,
-    and then nobody can say that its estimate fits."""
-    rows = session.execute(
-        select(Slice.id, ImportRecord.found["geometry"]["triangle_count"].as_string())
-        .join(ImportRecord, ImportRecord.model_file_id == Slice.model_file_id)
-        .where(Slice.id.in_(slice_ids), ImportRecord.found.is_not(None))
+def verdict_out(verdict: Verdict) -> EstimateVerdict:
+    by_date = verdict.by_date
+
+    return EstimateVerdict(
+        state=state_out(verdict.state),
+        reason=verdict.reason.value if verdict.reason else None,
+        differences=values_out(verdict.differences),
+        not_checked=tuple(row.code for row in verdict.not_checked),
+        missing_in_both=tuple(row.code for row in verdict.missing_in_both),
+        not_compared=tuple(row.code for row in verdict.not_compared),
+        by_date=(
+            DateNote(by_date.outcome.value, tuple(date_out(one) for one in by_date.moments))
+            if by_date
+            else None
+        ),
+        shape_reading=verdict.shape.value,
+        has_project=verdict.has_project,
     )
 
-    return {slice_id: triangles is not None for slice_id, triangles in rows}
+
+def values_out(differences: Sequence[Difference]) -> tuple[ComparedValue, ...]:
+    return tuple(ComparedValue(one.row.code, one.now, one.made_for, one.key) for one in differences)
+
+
+def state_out(state: State) -> EstimateState:
+    return EstimateState(state.value)
+
+
+def date_out(moment: Moment) -> DateInFile:
+    return DateInFile(moment.day, moment.at)

@@ -142,6 +142,8 @@ export class LibraryChanges {
 
         undone?.();
         this.changed();
+        // Often nothing on the page shows it (board P8.3).
+        this.toasts.success('Undone');
       },
     };
   }

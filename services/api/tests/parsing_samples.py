@@ -211,6 +211,118 @@ def split_project(
     return write_zip(path, members | dict(extra or {}))
 
 
+# Every compared print setting, as OrcaSlicer is thought to write it.
+COMPARED_SETTINGS: dict[str, object] = {
+    "printer_model": "Demo FDM",
+    "nozzle_diameter": ["0.4"],
+    "layer_height": "0.2",
+    "initial_layer_print_height": "0.2",
+    "wall_loops": "3",
+    "top_shell_layers": "4",
+    "bottom_shell_layers": "3",
+    "sparse_infill_density": "15%",
+    "sparse_infill_pattern": "grid",
+    "enable_support": "1",
+    "support_type": "normal(auto)",
+    "support_threshold_angle": "30",
+    "support_on_build_plate_only": "0",
+    "brim_type": "outer_only",
+    "brim_width": "5",
+    "raft_layers": "0",
+    "outer_wall_speed": ["60"],
+    "inner_wall_speed": ["90"],
+    "sparse_infill_speed": ["100"],
+    "internal_solid_infill_speed": ["100"],
+    "top_surface_speed": ["80"],
+    "initial_layer_speed": ["30"],
+    "initial_layer_infill_speed": ["50"],
+    "travel_speed": ["200"],
+    "line_width": "0.42",
+    "outer_wall_line_width": "0.42",
+    "inner_wall_line_width": "0.45",
+    "sparse_infill_line_width": "0.45",
+    "internal_solid_infill_line_width": "0.42",
+    "top_surface_line_width": "0.42",
+    "initial_layer_line_width": "0.5",
+    "support_line_width": "0.42",
+    "print_flow_ratio": "1",
+    "ironing_type": "top",
+    "ironing_flow": "10%",
+    "ironing_spacing": "0.15",
+    "ironing_speed": "30",
+    "enable_prime_tower": "1",
+    "prime_tower_width": "35",
+    "prime_volume": "45",
+    "print_sequence": "by layer",
+    "filament_type": ["PETG", "PETG"],
+    "filament_colour": ["#111111", "#EEEEEE"],
+    "filament_flow_ratio": ["0.95", "0.95"],
+    "filament_max_volumetric_speed": ["16", "16"],
+}
+
+
+@dataclass(frozen=True)
+class ComparedPlate:
+    """One plate with one object, of which everything that is compared can be changed."""
+
+    settings: Mapping[str, object] = field(default_factory=lambda: COMPARED_SETTINGS)
+    size: float = 10
+    transforms: tuple[str, ...] = (IDENTITY,)
+    paint: str = ""  # attributes of the first triangle
+    object_settings: Mapping[str, str] = field(default_factory=dict)
+    plate_settings: Mapping[str, str] = field(default_factory=dict)
+    # Shapes that only change settings: their size and the settings inside them.
+    modifiers: tuple[tuple[float, Mapping[str, str]], ...] = ()
+    slots: tuple[int, ...] = (1, 2)
+    saved_on: str | None = None
+    extra: Mapping[str, str | bytes] = field(default_factory=dict)
+
+
+def _metadata(values: Mapping[str, str]) -> str:
+    return "".join(f'<metadata key="{key}" value="{value}"/>' for key, value in values.items())
+
+
+def compared_plate(path: Path, plate: ComparedPlate = ComparedPlate()) -> Path:
+    body = tetrahedron(plate.size).replace('v3="1"/>', f'v3="1" {plate.paint}/>', 1)
+    resources = f'<object id="1">{body}</object>'
+    components = '<component objectid="1"/>'
+    parts = (
+        f'<part id="1" subtype="normal_part">{_metadata({"extruder": str(plate.slots[0])})}</part>'
+    )
+
+    for slot in plate.slots[1:]:
+        parts += (
+            f'<part id="1{slot}" subtype="normal_part">{_metadata({"extruder": str(slot)})}</part>'
+        )
+
+    for number, (size, settings) in enumerate(plate.modifiers, start=50):
+        resources += f'<object id="{number}">{tetrahedron(size)}</object>'
+        components += f'<component objectid="{number}"/>'
+        parts += f'<part id="{number}" subtype="modifier_part">{_metadata(settings)}</part>'
+
+    resources += f'<object id="9"><components>{components}</components></object>'
+    build = "".join(f'<item objectid="9" transform="{one}"/>' for one in plate.transforms)
+    instances = "".join(
+        f"<model_instance>{_metadata({'object_id': '9', 'instance_id': str(number)})}"
+        "</model_instance>"
+        for number in range(len(plate.transforms))
+    )
+    layout = (
+        f'<config><object id="9">{_metadata({"name": "thing", **plate.object_settings})}{parts}'
+        f"</object><plate>{_metadata({'plater_id': '1', **plate.plate_settings})}{instances}"
+        "</plate></config>"
+    )
+    dates = {"ModificationDate": plate.saved_on} if plate.saved_on else {}
+    members: dict[str, str | bytes] = {
+        "_rels/.rels": relationships(),
+        "3D/3dmodel.model": model_xml(resources, build, dates),
+        "Metadata/model_settings.config": layout,
+        "Metadata/project_settings.config": json.dumps(dict(plate.settings)),
+    }
+
+    return write_zip(path, members | dict(plate.extra))
+
+
 def gcode_comments(
     grams: str = "11.55",
     time: str = "1h 5m 25s",

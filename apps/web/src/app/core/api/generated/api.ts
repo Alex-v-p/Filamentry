@@ -38,6 +38,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/activity/{event_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Activity Undo
+         * @description What undoing this entry would do. A 409 has the reason, as ``undo`` of the entry has it.
+         */
+        get: operations["activity_preview_activity_undo"];
+        put?: never;
+        /**
+         * Undo Activity
+         * @description Undoes the entry with a new one. The present values are checked again.
+         */
+        post: operations["activity_undo_activity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/activity/choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Activity Choices
+         * @description The numbers behind "Who", with the other filters applied.
+         */
+        get: operations["activity_get_activity_choices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/activity/days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Activity Days
+         * @description The list of the Activity page: the newest 7 days that have something, at most 100 groups.
+         *
+         *     ``before`` is ``older`` of the part above it.
+         */
+        get: operations["activity_list_activity_days"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/activity/groups": {
         parameters: {
             query?: never;
@@ -50,6 +116,48 @@ export interface paths {
          * @description Entries grouped per request; ``total``, ``limit`` and ``offset`` count groups.
          */
         get: operations["activity_list_groups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/activity/new": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List New Activity
+         * @description What was written after ``newest_recorded_at`` of the list, whatever time it shows.
+         *
+         *     Without ``recorded_after``: everything, because the history was empty.
+         */
+        get: operations["activity_list_new_activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/activity/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Suggest Activity Items
+         * @description Up to 5 things in the history with this in their name or code, for ``item_id``.
+         */
+        get: operations["activity_suggest_activity_items"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1411,6 +1519,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imports/figures/{estimate_id}/choose-value": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose Figure Value
+         * @description One of two totals or print times that the file gives.
+         */
+        post: operations["imports_choose_figure_value"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/figures/{estimate_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Figures
+         * @description "I sliced the plate as it is now". 409 `outcome_changed` when the page is out of date.
+         */
+        post: operations["imports_confirm_figures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/figures/{estimate_id}/shape-answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer Shape Question
+         * @description "Is this the shape you sliced?"
+         */
+        post: operations["imports_answer_shape_question"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/figures/{estimate_id}/use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Use Figures
+         * @description "Use these figures". Only current ones can be used.
+         */
+        post: operations["imports_use_figures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/imports/models/{model_id}/plates": {
         parameters: {
             query?: never;
@@ -1500,6 +1688,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imports/plates/{plate_id}/figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Plate Figures
+         * @description Every set of figures of the plate: the ones in use first, then the newest.
+         */
+        get: operations["imports_list_plate_figures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/imports/plates/{plate_id}/filament-names": {
         parameters: {
             query?: never;
@@ -1514,6 +1722,26 @@ export interface paths {
          * @description "Set colour" and "Set material": only the names change, the figures stay whose they are.
          */
         post: operations["imports_set_filament_names"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/plates/{plate_id}/project-answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer Project Question
+         * @description "Which one is your project now?", for all plates that both files have.
+         */
+        post: operations["imports_answer_project_question"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3767,6 +3995,114 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Storage */
+        get: operations["storage_get_storage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/cache/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clear Cache */
+        post: operations["storage_clear_cache"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Health */
+        get: operations["storage_get_health"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/health/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Health Now
+         * @description "Check now". Busy for 15 s at most; what gave no answer by then says so.
+         */
+        post: operations["storage_check_health_now"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/previews/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clear Previews */
+        post: operations["storage_clear_previews"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Disk State
+         * @description For the bars on every page. Asked every 30 s, so it counts nothing.
+         */
+        get: operations["storage_get_disk_state"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/info": {
         parameters: {
             query?: never;
@@ -3904,6 +4240,29 @@ export interface components {
             /** Value */
             value?: string | null;
         };
+        /** ActivityChoices */
+        ActivityChoices: {
+            /** Actor Types */
+            actor_types: components["schemas"]["ActorCount"][];
+        };
+        /** ActivityDayOut */
+        ActivityDayOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Groups */
+            groups: components["schemas"]["ActivityGroupOut"][];
+        };
+        /** ActivityDaysOut */
+        ActivityDaysOut: {
+            /** Days */
+            days: components["schemas"]["ActivityDayOut"][];
+            /** Older */
+            older: string | null;
+            totals: components["schemas"]["ActivityTotalsOut"];
+        };
         /** ActivityEventDetail */
         ActivityEventDetail: {
             event: components["schemas"]["ActivityEventOut"];
@@ -3929,6 +4288,7 @@ export interface components {
             };
             /** Corrected By Event Id */
             corrected_by_event_id: string | null;
+            corrected_count: components["schemas"]["CorrectedCountOut"] | null;
             /** Corrects Event Id */
             corrects_event_id: string | null;
             /** Correlation Id */
@@ -3944,6 +4304,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Is Waiting */
+            is_waiting: boolean;
             /** Items */
             items: components["schemas"]["LinkedItemOut"][];
             /**
@@ -3989,6 +4351,8 @@ export interface components {
              * Format: date-time
              */
             occurred_at: string;
+            /** Sample */
+            sample: boolean;
             /** Step Count */
             step_count: number;
             /** Steps */
@@ -4011,6 +4375,26 @@ export interface components {
          * @enum {string}
          */
         ActivityTopic: "models" | "filament" | "plans" | "prints" | "alerts" | "settings";
+        /**
+         * ActivityTotalsOut
+         * @description For the current filters; a group counts as one.
+         */
+        ActivityTotalsOut: {
+            /** Newest Recorded At */
+            newest_recorded_at: string | null;
+            /** Oldest At */
+            oldest_at: string | null;
+            /** Sample Total */
+            sample_total: number;
+            /** Total */
+            total: number;
+        };
+        /** ActorCount */
+        ActorCount: {
+            actor_type: components["schemas"]["ActorType"];
+            /** Count */
+            count: number;
+        };
         /**
          * ActorType
          * @enum {string}
@@ -4734,6 +5118,67 @@ export interface components {
             spool: components["schemas"]["SpoolRefOut"];
         };
         /**
+         * BackupChoiceOut
+         * @description One of "Go back to". ``name`` goes in the command of the guide.
+         */
+        BackupChoiceOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Changes Since */
+            changes_since: number | null;
+            /** Is Suggested */
+            is_suggested: boolean;
+            /** Made Before Restore At */
+            made_before_restore_at: string | null;
+            /** Name */
+            name: string;
+            /** Size Bytes */
+            size_bytes: number;
+        };
+        /** BackupOut */
+        BackupOut: {
+            /** At */
+            at: string | null;
+            /** Name */
+            name: string;
+            problem: components["schemas"]["BackupProblem"] | null;
+            /** Size Bytes */
+            size_bytes: number | null;
+            state: components["schemas"]["BackupState"];
+        };
+        /**
+         * BackupProblem
+         * @description Why a backup failed. ``scripts/backup`` writes these words.
+         * @enum {string}
+         */
+        BackupProblem: "no_room" | "file_missing" | "file_damaged" | "database_copy" | "file_copy" | "stopped" | "cut_off";
+        /** BackupsOut */
+        BackupsOut: {
+            /** Choices */
+            choices: components["schemas"]["BackupChoiceOut"][];
+            /** Good Count */
+            good_count: number;
+            /** Good Size Bytes */
+            good_size_bytes: number;
+            /** Is Running */
+            is_running: boolean;
+            last_good: components["schemas"]["BackupOut"] | null;
+            last_restore: components["schemas"]["RestoreOut"] | null;
+            last_try: components["schemas"]["BackupOut"] | null;
+            /** Own Models Since */
+            own_models_since: number;
+            /** Shows Stopped Restore */
+            shows_stopped_restore: boolean;
+        };
+        /**
+         * BackupState
+         * @enum {string}
+         */
+        BackupState: "running" | "good" | "failed";
+        /**
          * BalanceExplanationView
          * @description Start at ``anchor`` and add ``counted``. The anchor already contains ``contained``.
          */
@@ -5085,6 +5530,26 @@ export interface components {
             /** Verdicts */
             verdicts: components["schemas"]["MaterialVerdict"][];
         };
+        /** ChooseValueIn */
+        ChooseValueIn: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "plate_total" | "duration";
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "slice_results" | "gcode" | "filament_sum";
+        };
+        /** ClearedOut */
+        ClearedOut: {
+            /** Freed Bytes */
+            freed_bytes: number;
+            /** Has Room For Previews */
+            has_room_for_previews: boolean;
+        };
         /**
          * ClosedBy
          * @enum {string}
@@ -5164,6 +5629,17 @@ export interface components {
             revision_id: string;
             size_mm: components["schemas"]["Size"] | null;
         };
+        /** ComparedValueOut */
+        ComparedValueOut: {
+            /** Key */
+            key: string | null;
+            /** Made For */
+            made_for: string | null;
+            /** Now */
+            now: string | null;
+            /** Row */
+            row: string;
+        };
         /**
          * Confidence
          * @enum {string}
@@ -5188,6 +5664,16 @@ export interface components {
             settlement_number: number;
             /** Started At */
             started_at: string | null;
+        };
+        /** ConfirmFiguresIn */
+        ConfirmFiguresIn: {
+            /**
+             * Also
+             * @default []
+             */
+            also: string[];
+            /** Outcome Key */
+            outcome_key: string;
         };
         /** ConfirmRequest */
         ConfirmRequest: {
@@ -5218,6 +5704,13 @@ export interface components {
             times?: components["schemas"]["TimesRequest"] | null;
             /** Version */
             version: number;
+        };
+        /** ConflictValueOut */
+        ConflictValueOut: {
+            /** Amount */
+            amount: string;
+            /** Origin */
+            origin: string;
         };
         /** ConnectionDetails */
         ConnectionDetails: {
@@ -5395,6 +5888,13 @@ export interface components {
             /** Simulated Prints */
             simulated_prints: number;
         };
+        /** CorrectedCountOut */
+        CorrectedCountOut: {
+            /** Corrected */
+            corrected: number;
+            /** Total */
+            total: number;
+        };
         /**
          * Correction
          * @description A typed word that finds nothing, and the word that was searched instead.
@@ -5441,11 +5941,28 @@ export interface components {
             /** Watched Until */
             watched_until: string | null;
         };
+        /** DateInFileOut */
+        DateInFileOut: {
+            /** At */
+            at: string | null;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+        };
         /**
          * DateKind
          * @enum {string}
          */
         DateKind: "away" | "home";
+        /** DateNoteOut */
+        DateNoteOut: {
+            /** Code */
+            code: string;
+            /** Moments */
+            moments: components["schemas"]["DateInFileOut"][];
+        };
         /** DatesChange */
         DatesChange: {
             /**
@@ -5655,6 +6172,23 @@ export interface components {
             /** Sample */
             sample: boolean;
         };
+        /** DiskStateOut */
+        DiskStateOut: {
+            /** Can Reach Files */
+            can_reach_files: boolean;
+            /** Can Save */
+            can_save: boolean;
+            /** Files Lost At */
+            files_lost_at: string | null;
+            /** Free Bytes */
+            free_bytes: number | null;
+            /** Has Room For Files */
+            has_room_for_files: boolean;
+            /** Has Room For Previews */
+            has_room_for_previews: boolean;
+            /** Is Low */
+            is_low: boolean;
+        };
         /**
          * Done
          * @description The change is stored; read the model again for the new state.
@@ -5707,26 +6241,24 @@ export interface components {
          * @enum {string}
          */
         EstimateChoice: "slicer" | "entered" | "none";
-        /** EstimateIn */
-        EstimateIn: {
+        /** EstimateConflictOut */
+        EstimateConflictOut: {
             /**
-             * Channels
-             * @default []
+             * Kind
+             * @enum {string}
              */
-            channels: components["schemas"]["ChannelIn"][];
-            /** Duration S */
-            duration_s?: number | null;
-            /** Total Grams */
-            total_grams?: string | null;
+            kind: "plate_total" | "duration";
+            /** Values */
+            values: components["schemas"]["ConflictValueOut"][];
         };
+        /** @enum {string} */
+        EstimateOrigin: "project_3mf" | "sliced_3mf" | "gcode" | "typed" | "last_print";
         /** EstimateOut */
         EstimateOut: {
-            /** Accepted */
-            accepted: boolean;
             /** Channels */
             channels: components["schemas"]["ChannelOut"][];
             /** Conflicts */
-            conflicts: string[];
+            conflicts: components["schemas"]["EstimateConflictOut"][];
             /**
              * Created At
              * Format: date-time
@@ -5741,20 +6273,40 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** Replaced */
-            replaced: boolean;
+            place: components["schemas"]["FiguresPlace"] | null;
             source: components["schemas"]["Provenance"];
-            /** Stale Reason */
-            stale_reason: string | null;
+            state: components["schemas"]["EstimateState"] | null;
             /** Total Grams */
             total_grams: string | null;
         };
         /**
          * EstimateState
-         * @description Whether an estimate may be used for a plan. Only a current one ever counts as fitting.
+         * @description Worked out at every read. Only a current estimate is planned, reserved or added up.
          * @enum {string}
          */
-        EstimateState: "current" | "old" | "not_confirmed";
+        EstimateState: "current" | "old" | "not_confirmed" | "couldnt_compare" | "incomplete";
+        /**
+         * EstimateVerdictOut
+         * @description The state of figures, and why. Rows are codes, in the order of "What is compared".
+         */
+        EstimateVerdictOut: {
+            by_date: components["schemas"]["DateNoteOut"] | null;
+            /** Differences */
+            differences: components["schemas"]["ComparedValueOut"][];
+            /** Has Project */
+            has_project: boolean;
+            /** Missing In Both */
+            missing_in_both: string[];
+            /** Not Checked */
+            not_checked: string[];
+            /** Not Compared */
+            not_compared: string[];
+            /** Reason */
+            reason: string | null;
+            /** Shape Reading */
+            shape_reading: string;
+            state: components["schemas"]["EstimateState"];
+        };
         /** FactGroup[FilamentFacts] */
         FactGroup_FilamentFacts_: {
             state: components["schemas"]["FactState"];
@@ -5797,6 +6349,83 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** FigureChannelOut */
+        FigureChannelOut: {
+            /** Channel */
+            channel: number;
+            /** Colour Hex */
+            colour_hex: string | null;
+            /** Colour Name */
+            colour_name: string | null;
+            /** Grams */
+            grams: string | null;
+            /** Material */
+            material: string | null;
+        };
+        /** FiguresChoiceOut */
+        FiguresChoiceOut: {
+            /**
+             * New Id
+             * Format: uuid
+             */
+            new_id: string;
+            /** Reason */
+            reason: string;
+            /**
+             * There Id
+             * Format: uuid
+             */
+            there_id: string;
+        };
+        /**
+         * FigureSetOut
+         * @description One set of figures of a plate, whether it counts or not.
+         */
+        FigureSetOut: {
+            /** Asks Shape */
+            asks_shape: boolean;
+            /** Channels */
+            channels: components["schemas"]["FigureChannelOut"][];
+            /** Colour Change Waste */
+            colour_change_waste: "probably_missing" | null;
+            /** Conflicts */
+            conflicts: components["schemas"]["EstimateConflictOut"][];
+            /** Duration S */
+            duration_s: number | null;
+            /** Is Confirmed */
+            is_confirmed: boolean;
+            /** More File Ids */
+            more_file_ids: string[];
+            /** Not Used */
+            not_used: number[];
+            /** Outcome Key */
+            outcome_key: string;
+            /** Shape Not Checked */
+            shape_not_checked: boolean;
+            summary: components["schemas"]["FigureSummaryOut"];
+            /** Total Grams */
+            total_grams: string | null;
+            verdict: components["schemas"]["EstimateVerdictOut"];
+        };
+        /** @enum {string} */
+        FiguresPlace: "in_use" | "beside" | "history";
+        /** FigureSummaryOut */
+        FigureSummaryOut: {
+            /**
+             * Estimate Id
+             * Format: uuid
+             */
+            estimate_id: string;
+            /** For Filaments */
+            for_filaments: components["schemas"]["FilamentChoiceModel"][] | null;
+            /** Model File Id */
+            model_file_id: string | null;
+            origin: components["schemas"]["EstimateOrigin"];
+            place: components["schemas"]["FiguresPlace"];
+            state: components["schemas"]["EstimateState"];
+            /** Waits For Revision Id */
+            waits_for_revision_id: string | null;
+        };
         /**
          * Filament
          * @description A filament that a part or a model needs. A value that nobody knows is None.
@@ -5808,6 +6437,13 @@ export interface components {
             colour_name: string | null;
             /** Material */
             material: string | null;
+        };
+        /** FilamentChoiceModel */
+        FilamentChoiceModel: {
+            /** Colour Name */
+            colour_name?: string | null;
+            /** Material */
+            material?: string | null;
         };
         /** FilamentFacts */
         FilamentFacts: {
@@ -6304,19 +6940,15 @@ export interface components {
         };
         /**
          * FoundOut
-         * @description What the file held. Unknown figures are counted, never added as zero.
+         * @description What the file held. Unknown figures are counted, never added as zero. Null: none is known.
          */
         FoundOut: {
             /** Kind */
             kind: string;
             /** Known Duration S */
-            known_duration_s: number;
-            /**
-             * Known Grams
-             * Format: decimal
-             * @example 12.5
-             */
-            known_grams: string;
+            known_duration_s: number | null;
+            /** Known Grams */
+            known_grams: string | null;
             /** Metadata */
             metadata: {
                 [key: string]: string;
@@ -6453,6 +7085,26 @@ export interface components {
         Health: {
             /** Status */
             status: string;
+        };
+        /**
+         * HealthOut
+         * @description Without a row for the database: when it is away, this answer is a refusal (503).
+         */
+        HealthOut: {
+            ai: components["schemas"]["LinkHealthOut"];
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Is All Well */
+            is_all_well: boolean;
+            /** Offline Folders */
+            offline_folders: components["schemas"]["OfflineFolderOut"][];
+            printer: components["schemas"]["LinkHealthOut"];
+            /** Version */
+            version: string;
+            worker: components["schemas"]["WorkerHealthOut"];
         };
         /**
          * HeldAs
@@ -6703,6 +7355,24 @@ export interface components {
             count: number;
             kind: components["schemas"]["AlertKind"];
         };
+        /** KnownItemOut */
+        KnownItemOut: {
+            /** Code */
+            code: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Demo */
+            is_demo: boolean | null;
+            /** Is Gone */
+            is_gone: boolean;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+        };
         /** LabelsPrinted */
         LabelsPrinted: {
             /** Spool Ids */
@@ -6944,6 +7614,8 @@ export interface components {
         LinkedItemOut: {
             /** Code */
             code: string | null;
+            /** Corrected By Event Id */
+            corrected_by_event_id: string | null;
             /** Detail */
             detail: (components["schemas"]["TextPart"] | components["schemas"]["LinkPart"] | components["schemas"]["NamePart"] | components["schemas"]["SuggestedTagPart"] | components["schemas"]["AcceptedTagPart"])[];
             /** Facts */
@@ -6955,12 +7627,22 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Is Gone */
+            is_gone: boolean;
             /** Kind */
             kind: string;
             /** Name */
             name: string | null;
             /** Sentence */
             sentence: (components["schemas"]["TextPart"] | components["schemas"]["LinkPart"] | components["schemas"]["NamePart"] | components["schemas"]["SuggestedTagPart"] | components["schemas"]["AcceptedTagPart"])[];
+        };
+        /** LinkHealthOut */
+        LinkHealthOut: {
+            /** Paused Until */
+            paused_until: string | null;
+            /** Since */
+            since: string | null;
+            state: components["schemas"]["LinkState"];
         };
         /** LinkMatch */
         LinkMatch: {
@@ -7001,6 +7683,12 @@ export interface components {
              */
             type: "link";
         };
+        /**
+         * LinkState
+         * @description The printer connection and the AI.
+         * @enum {string}
+         */
+        LinkState: "working" | "unknown" | "lost" | "no_free_connection" | "paused" | "off" | "no_answer";
         /**
          * ListChoices
          * @description Counts follow the search and the other choices, never the choice itself.
@@ -7121,6 +7809,27 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /** ManualEstimateIn */
+        ManualEstimateIn: {
+            /**
+             * Channels
+             * @default []
+             */
+            channels: components["schemas"]["ChannelIn"][];
+            /** Duration S */
+            duration_s?: number | null;
+            /** For Filaments */
+            for_filaments?: components["schemas"]["FilamentChoiceModel"][] | null;
+            /** Grams Include Waste */
+            grams_include_waste?: boolean | null;
+            /**
+             * Not Used
+             * @default []
+             */
+            not_used: number[];
+            /** Total Grams */
+            total_grams?: string | null;
         };
         /** MatchRequest */
         MatchRequest: {
@@ -7749,6 +8458,14 @@ export interface components {
          * @enum {string}
          */
         NeedsNumber: "result_not_known" | "still_printing" | "same_print" | "merged" | "part_not_recognised" | "spool_unknown" | "spool_changed" | "weighed_in_between" | "no_estimate" | "estimate_old" | "estimate_not_confirmed" | "more_than_left" | "spool_still_open" | "not_confirmed";
+        /** NewActivityOut */
+        NewActivityOut: {
+            /** Count */
+            count: number;
+            /** Groups */
+            groups: components["schemas"]["ActivityGroupOut"][];
+            totals: components["schemas"]["ActivityTotalsOut"];
+        };
         /** NewPlaceIn */
         NewPlaceIn: {
             /**
@@ -7839,6 +8556,13 @@ export interface components {
             print_label: string | null;
             /** Reserved G */
             reserved_g?: string | null;
+        };
+        /** OfflineFolderOut */
+        OfflineFolderOut: {
+            /** Name */
+            name: string;
+            /** Since */
+            since: string | null;
         };
         /** OldCount */
         OldCount: {
@@ -8519,10 +9243,16 @@ export interface components {
         };
         /** PlateOut */
         PlateOut: {
+            /** Beside */
+            beside: components["schemas"]["FigureSummaryOut"][];
             /** Channels */
             channels: components["schemas"]["ChannelOut"][];
+            /** Choices */
+            choices: components["schemas"]["FiguresChoiceOut"][];
+            /** Colour Change Waste */
+            colour_change_waste: "probably_missing" | null;
             /** Conflicts */
-            conflicts: string[];
+            conflicts: components["schemas"]["EstimateConflictOut"][];
             /** Contents */
             contents: components["schemas"]["PlateContentModel"][];
             /** Contents Known */
@@ -8531,6 +9261,7 @@ export interface components {
             duration_s: number | null;
             /** Estimate Id */
             estimate_id: string | null;
+            estimate_origin: components["schemas"]["EstimateOrigin"] | null;
             estimate_provenance: components["schemas"]["Provenance"] | null;
             /** Estimate Stale */
             estimate_stale: boolean;
@@ -8556,19 +9287,41 @@ export interface components {
             plate_id: string;
             /** Printer Model */
             printer_model: string | null;
+            project: components["schemas"]["PlateProjectOut"] | null;
+            /** Project Questions */
+            project_questions: components["schemas"]["ProjectQuestionOut"][];
             readiness: components["schemas"]["PlateReadiness"];
+            /** Replaced Changes */
+            replaced_changes: components["schemas"]["ComparedValueOut"][];
+            /** Shape Not Checked */
+            shape_not_checked: boolean;
+            slice_first: components["schemas"]["SliceFirstOut"] | null;
             /** Slice Id */
             slice_id: string | null;
             /** Slicer Plate Id */
             slicer_plate_id: string;
             /** Slicer Project Id */
             slicer_project_id: string | null;
+            state: components["schemas"]["EstimateVerdictOut"] | null;
             /** Total Grams */
             total_grams: string | null;
             /** Unassigned Objects */
             unassigned_objects: string[];
             /** Version */
             version: number;
+        };
+        /** PlateProjectOut */
+        PlateProjectOut: {
+            /** Gone */
+            gone: ("deleted" | "moved") | null;
+            /**
+             * Model File Id
+             * Format: uuid
+             */
+            model_file_id: string;
+            /** Reason */
+            reason: string;
+            saved_at: components["schemas"]["DateInFileOut"] | null;
         };
         /**
          * PlateReadiness
@@ -9021,6 +9774,16 @@ export interface components {
              */
             type: string;
         };
+        /** ProjectAnswerIn */
+        ProjectAnswerIn: {
+            /** Is New File */
+            is_new_file: boolean;
+            /**
+             * New File Id
+             * Format: uuid
+             */
+            new_file_id: string;
+        };
         /** ProjectCandidateOut */
         ProjectCandidateOut: {
             /** Display Name */
@@ -9044,6 +9807,21 @@ export interface components {
         ProjectPartsIn: {
             /** Parts */
             parts: components["schemas"]["PartChoiceIn"][];
+        };
+        /** ProjectQuestionOut */
+        ProjectQuestionOut: {
+            /** Here File Id */
+            here_file_id: string | null;
+            /**
+             * New File Id
+             * Format: uuid
+             */
+            new_file_id: string;
+            /**
+             * Plate Id
+             * Format: uuid
+             */
+            plate_id: string;
         };
         /**
          * ProposalKind
@@ -9297,6 +10075,31 @@ export interface components {
              */
             weigh_in_id: string;
         };
+        /** RestoreOut */
+        RestoreOut: {
+            /** Backup At */
+            backup_at: string | null;
+            /** Backup Name */
+            backup_name: string;
+            /**
+             * Ended At
+             * Format: date-time
+             */
+            ended_at: string;
+            outcome: components["schemas"]["RestoreOutcome"];
+            problem: components["schemas"]["RestoreProblem"] | null;
+        };
+        /**
+         * RestoreOutcome
+         * @enum {string}
+         */
+        RestoreOutcome: "restored" | "stopped";
+        /**
+         * RestoreProblem
+         * @description Why a restore stopped. ``scripts/restore`` hands these words over.
+         * @enum {string}
+         */
+        RestoreProblem: "not_finished_backup" | "file_damaged" | "newer_version" | "no_room" | "database" | "file_copy" | "did_not_start" | "stopped";
         /**
          * ResultChoice
          * @description A ``PrintResult`` of the newest print, or no print at all.
@@ -10210,6 +11013,16 @@ export interface components {
          */
         Severity: "info" | "warning" | "critical";
         /**
+         * ShapeAnswer
+         * @description To "Is this the shape you sliced?".
+         * @enum {string}
+         */
+        ShapeAnswer: "yes" | "no" | "unknown";
+        /** ShapeAnswerIn */
+        ShapeAnswerIn: {
+            answer: components["schemas"]["ShapeAnswer"];
+        };
+        /**
          * SignalState
          * @description Why a live value is, or is not, shown. Only ``fresh`` may look live.
          * @enum {string}
@@ -10276,6 +11089,18 @@ export interface components {
             attempt_id: string;
             /** Reason */
             reason: string;
+        };
+        /** SliceFirstOut */
+        SliceFirstOut: {
+            /** Gone File Id */
+            gone_file_id: string | null;
+            /** Model File Id */
+            model_file_id: string | null;
+            /**
+             * Why
+             * @enum {string}
+             */
+            why: "project" | "newest_project" | "stl" | "none";
         };
         /**
          * SlotAssignmentView
@@ -10871,6 +11696,21 @@ export interface components {
             /** Vision Model */
             vision_model: string | null;
         };
+        /** StorageOut */
+        StorageOut: {
+            backups: components["schemas"]["BackupsOut"];
+            /** Counted At */
+            counted_at: string | null;
+            disk: components["schemas"]["DiskStateOut"];
+            /** Rows */
+            rows: components["schemas"]["UsageRow"][];
+        };
+        /**
+         * StoredKind
+         * @description The rows of "What is where" (docs/design/D9.md).
+         * @enum {string}
+         */
+        StoredKind: "originals" | "database" | "previews" | "pictures" | "cache";
         /**
          * StreamDetails
          * @description The status or the camera, each on its own.
@@ -11193,18 +12033,17 @@ export interface components {
             /** Started At */
             started_at: string | null;
         };
-        /** TotalsOut */
+        /**
+         * TotalsOut
+         * @description Figures that don't count are unknown. Null: nothing is known.
+         */
         TotalsOut: {
             /** Complete */
             complete: boolean;
             /** Known Duration S */
-            known_duration_s: number;
-            /**
-             * Known Grams
-             * Format: decimal
-             * @example 12.5
-             */
-            known_grams: string;
+            known_duration_s: number | null;
+            /** Known Grams */
+            known_grams: string | null;
             /** Plates Without Duration */
             plates_without_duration: number;
             /** Plates Without Grams */
@@ -11306,6 +12145,36 @@ export interface components {
             net_g_before: string | null;
             spool: components["schemas"]["SpoolRefOut"];
         };
+        /** UndoneEntry */
+        UndoneEntry: {
+            /** Changes */
+            changes: {
+                [key: string]: unknown;
+            };
+            /**
+             * Event Id
+             * Format: uuid
+             */
+            event_id: string;
+            /** Facts */
+            facts: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * UndoPreview
+         * @description What an undo would do, from the present value to the one that comes back.
+         */
+        UndoPreview: {
+            /** Changes */
+            changes: {
+                [key: string]: unknown;
+            };
+            /** Facts */
+            facts: {
+                [key: string]: unknown;
+            };
+        };
         /**
          * UndoSeveral
          * @description The entries of one action that was made in several tries.
@@ -11321,6 +12190,10 @@ export interface components {
             by_event_id: string | null;
             /** By Occurred At */
             by_occurred_at: string | null;
+            /** Newer Changes */
+            newer_changes: {
+                [key: string]: unknown;
+            };
             /** Reason */
             reason: string | null;
         };
@@ -11410,6 +12283,14 @@ export interface components {
             /** Spool Id */
             spool_id: string | null;
         };
+        /** UsageRow */
+        UsageRow: {
+            /** Has Newer Changes */
+            has_newer_changes: boolean | null;
+            kind: components["schemas"]["StoredKind"];
+            /** Size Bytes */
+            size_bytes: number | null;
+        };
         /**
          * UseAgainRequest
          * @description ``new_label`` for when another spool in use has its name by now.
@@ -11482,6 +12363,12 @@ export interface components {
             lines: components["schemas"]["FormLine"][];
             reason: components["schemas"]["NeedsNumber"] | null;
         };
+        /**
+         * WaitingWork
+         * @description What doesn't happen while a part of the background work stands still.
+         * @enum {string}
+         */
+        WaitingWork: "printer" | "files" | "ai";
         /**
          * WatchedOut
          * @description ``other_disk`` waits for the owner's answer (``trust-root``); "try again" is a new scan.
@@ -11679,6 +12566,21 @@ export interface components {
             /** Value */
             value: string | null;
         };
+        /** WorkerHealthOut */
+        WorkerHealthOut: {
+            /** Not Done */
+            not_done: components["schemas"]["WaitingWork"][];
+            state: components["schemas"]["WorkerState"];
+            /** Stopped At */
+            stopped_at: string | null;
+            /** Waiting Jobs */
+            waiting_jobs: number;
+        };
+        /**
+         * WorkerState
+         * @enum {string}
+         */
+        WorkerState: "working" | "stopped" | "unknown";
     };
     responses: never;
     parameters: never;
@@ -11761,6 +12663,151 @@ export interface operations {
             };
         };
     };
+    activity_preview_activity_undo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UndoPreview"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    activity_undo_activity: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UndoneEntry"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    activity_get_activity_choices: {
+        parameters: {
+            query?: {
+                action?: string[] | null;
+                actor_type?: components["schemas"]["ActorType"][] | null;
+                correlation_id?: string[] | null;
+                item_id?: string[] | null;
+                q?: string | null;
+                result?: components["schemas"]["ActivityResult"][] | null;
+                since?: string | null;
+                target_type?: string[] | null;
+                topic?: components["schemas"]["ActivityTopic"][] | null;
+                until?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityChoices"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    activity_list_activity_days: {
+        parameters: {
+            query?: {
+                action?: string[] | null;
+                actor_type?: components["schemas"]["ActorType"][] | null;
+                before?: string | null;
+                correlation_id?: string[] | null;
+                item_id?: string[] | null;
+                q?: string | null;
+                result?: components["schemas"]["ActivityResult"][] | null;
+                since?: string | null;
+                target_type?: string[] | null;
+                topic?: components["schemas"]["ActivityTopic"][] | null;
+                until?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityDaysOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     activity_list_groups: {
         parameters: {
             query?: {
@@ -11790,6 +12837,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_ActivityGroupOut_"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    activity_list_new_activity: {
+        parameters: {
+            query?: {
+                action?: string[] | null;
+                actor_type?: components["schemas"]["ActorType"][] | null;
+                correlation_id?: string[] | null;
+                item_id?: string[] | null;
+                q?: string | null;
+                recorded_after?: string | null;
+                result?: components["schemas"]["ActivityResult"][] | null;
+                since?: string | null;
+                target_type?: string[] | null;
+                topic?: components["schemas"]["ActivityTopic"][] | null;
+                until?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewActivityOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    activity_suggest_activity_items: {
+        parameters: {
+            query: {
+                text: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnownItemOut"][];
                 };
             };
             /** @description Any failure */
@@ -14441,6 +15560,150 @@ export interface operations {
             };
         };
     };
+    imports_choose_figure_value: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                estimate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChooseValueIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlateOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_confirm_figures: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                estimate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmFiguresIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlateOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_answer_shape_question: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                estimate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShapeAnswerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlateOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_use_figures: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                estimate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlateOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     imports_list_model_plates: {
         parameters: {
             query?: never;
@@ -14622,7 +15885,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["EstimateIn"];
+                "application/json": components["schemas"]["ManualEstimateIn"];
             };
         };
         responses: {
@@ -14633,6 +15896,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlateOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_list_plate_figures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FigureSetOut"][];
                 };
             };
             /** @description Any failure */
@@ -14660,6 +15954,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["FilamentNamesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlateOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_answer_project_question: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                plate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectAnswerIn"];
             };
         };
         responses: {
@@ -19599,6 +20930,186 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SlotsView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    storage_get_storage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    storage_clear_cache: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClearedOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    storage_get_health: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    storage_check_health_now: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    storage_clear_previews: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClearedOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    storage_get_disk_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiskStateOut"];
                 };
             };
             /** @description Any failure */

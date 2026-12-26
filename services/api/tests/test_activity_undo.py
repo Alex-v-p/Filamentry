@@ -125,7 +125,7 @@ def test_an_undo_can_be_undone_and_the_first_entry_undone_again(
 
 
 def test_a_newer_value_stands_in_the_way_until_it_is_undone(
-    record: Record, undo: Record, state: Any
+    record: Record, undo: Record, state: Any, session_factory: Factory
 ) -> None:
     older = record(WEIGHED)
     newer = record(WEIGHED)
@@ -139,7 +139,16 @@ def test_a_newer_value_stands_in_the_way_until_it_is_undone(
         undo(older)
 
     assert refused.value.code == "cannot_be_undone"
-    assert refused.value.context == {"reason": "newer_weighing", "by_event_id": str(newer)}
+    with session_factory() as session:
+        in_the_way = service.get_event(session, newer)
+
+    # Also what the page needs to say what it is now, and since when.
+    assert refused.value.context == {
+        "reason": "newer_weighing",
+        "by_event_id": str(newer),
+        "by_occurred_at": in_the_way.occurred_at.isoformat(),
+        "newer_changes": {"net_g": {"from": "553", "to": "584"}},
+    }
 
     undo(newer)
 

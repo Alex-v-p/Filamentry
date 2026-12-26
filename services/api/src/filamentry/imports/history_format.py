@@ -9,8 +9,13 @@ from filamentry.activity.contracts import LinkedItem, Wording
 from filamentry.activity.sentences import counted
 from filamentry.imports.contracts import ChannelRequirement, PlateContent
 from filamentry.imports.models import Estimate
-from filamentry.imports.parsing.types import ParsedFile, ParsedPlate
-from filamentry.imports.values import channel_from_json, total_conflict, total_of
+from filamentry.imports.parsing.types import ParsedFile
+from filamentry.imports.values import (
+    channel_from_json,
+    total_conflict,
+    total_in_file,
+    total_of,
+)
 from filamentry.library.contracts import RevisionRef
 
 NOT_SET = "not set"
@@ -91,7 +96,7 @@ def found_in(parsed: ParsedFile) -> str:
 
         return "One part, no estimate." if shapes <= 1 else f"{shapes:,} shapes, no estimate."
 
-    totals = [total_of(plate.total_grams, _channels(plate)) for plate in parsed.plates]
+    totals = [total_in_file(plate) for plate in parsed.plates]
     known = [total for total in totals if total is not None]
     number = counted(len(totals), "plate")
 
@@ -102,19 +107,6 @@ def found_in(parsed: ParsedFile) -> str:
         return f"{number}, {len(totals) - len(known):,} without estimate."
 
     return f"{number}, {grams(sum(known, Decimal(0)))} estimated."
-
-
-def _channels(plate: ParsedPlate) -> list[ChannelRequirement]:
-    return [
-        ChannelRequirement(
-            channel=channel.channel,
-            material=channel.material,
-            colour_name=None,
-            colour_hex=channel.colour_hex,
-            grams=channel.grams,
-        )
-        for channel in plate.channels
-    ]
 
 
 # --- What a plate prints ------------------------------------------------------------------------

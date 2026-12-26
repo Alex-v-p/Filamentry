@@ -1,5 +1,6 @@
 """Files on disk: originals by content hash, derived files in a separate, rebuildable tree."""
 
+import errno
 import hashlib
 import os
 import tempfile
@@ -9,7 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
-from filamentry.core.errors import InvalidInputError, PayloadTooLargeError
+from filamentry.core.disk import has_space
+from filamentry.core.errors import FilesUnreachableError, InvalidInputError, PayloadTooLargeError
 from filamentry.core.settings import get_settings
 
 CHUNK_BYTES = 1024 * 1024
@@ -27,6 +29,38 @@ def original_path(sha256: str) -> Path:
         raise ValueError("Not a SHA-256 hex digest.")
 
     return get_settings().originals_dir / sha256[:2] / sha256
+
+
+def can_reach_originals() -> bool:
+    """Whether their folder is there and can be written."""
+    root = get_settings().originals_dir
+
+    try:
+        return root.is_dir() and os.access(root, os.R_OK | os.W_OK | os.X_OK)
+    except OSError:
+        return False
+
+
+def holds_no_originals() -> bool:
+    """Nothing at all, as when a share isn't connected and only the empty folder is left."""
+    try:
+        return not any(path.is_dir() for path in get_settings().originals_dir.glob("[0-9a-f]?"))
+    except OSError:
+        return True
+
+
+def _writable_root() -> Path:
+    root = get_settings().originals_dir
+
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+    except OSError as failure:
+        raise FilesUnreachableError from failure
+
+    if not can_reach_originals():
+        raise FilesUnreachableError
+
+    return root
 
 
 def _sync_folder(folder: Path) -> None:
@@ -64,10 +98,16 @@ def store_original(
     The copy goes to a temporary file first and is moved into place when complete, so a crash
     never leaves a half-written original under its final name. ``before_placing`` gets the hash
     before anything looks whether these bytes are there already.
+
+    A full disk is an ``OSError`` here, also when it was seen beforehand: a request answers it with
+    ``disk_full``, and the watched folder tries the file again later.
     """
     limit = max_bytes or get_settings().max_upload_bytes
-    root = get_settings().originals_dir
-    root.mkdir(parents=True, exist_ok=True)
+    root = _writable_root()
+
+    if not has_space():
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
     digest = hashlib.sha256()
     size = 0
 

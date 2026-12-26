@@ -20,16 +20,25 @@ from filamentry.library.contracts import (
     FileRole,
     GeometryFacts,
     NewModelFile,
+    SizeUnit,
     StoredFileInfo,
 )
 from filamentry.library.indexing import reindex
-from filamentry.library.models import Derivative, FileFacts, FileHold, ModelFile, StoredFile
+from filamentry.library.models import (
+    Derivative,
+    FileFacts,
+    FileHold,
+    ModelFile,
+    Revision,
+    StoredFile,
+)
 from filamentry.library.originals import hold_bytes
 from filamentry.library.records import (
     file_item,
     get_model,
     get_model_file,
     get_revision,
+    is_demo_being_loaded,
     log,
     model_item,
     moment_of_change,
@@ -274,9 +283,27 @@ def record_geometry(session: Session, stored_file_id: UUID, facts: GeometryFacts
             "triangle_count": facts.triangle_count,
             "component_count": facts.component_count,
             "is_closed": facts.is_closed,
+            "plate_sizes": [[str(side) for side in one] for one in facts.plate_sizes] or None,
             "problem": None,
         },
     )
+
+    if is_demo_being_loaded() and facts.unit is None:
+        _leave_unit_open(session, stored_file_id)
+
+
+def _leave_unit_open(session: Session, stored_file_id: UUID) -> None:
+    """The one sample file without a unit stands for a size that nobody knows (D1, "Size").
+
+    STOPGAP: the sample data itself should say that the owner answered "I don't know"
+    (``DemoRevision`` and ``demo/seed.py``). Remove this once it does.
+    """
+    revision_ids = select(ModelFile.revision_id).where(
+        ModelFile.stored_file_id == stored_file_id, ModelFile.revision_id.is_not(None)
+    )
+
+    for revision in session.scalars(select(Revision).where(Revision.id.in_(revision_ids))):
+        revision.unit_choice = SizeUnit.UNKNOWN
 
 
 def record_parse_problem(session: Session, stored_file_id: UUID, message: str) -> None:

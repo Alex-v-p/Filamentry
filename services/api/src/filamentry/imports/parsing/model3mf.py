@@ -4,13 +4,16 @@ Slicers put meshes in separate parts (``3D/Objects/*.model``) that the root part
 ``p:path``, and two parts may use the same object id, so objects are keyed by (part, id).
 """
 
+import hashlib
 import posixpath
 from array import array
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import numpy as np
 
 from filamentry.imports.parsing.archive import Archive
+from filamentry.imports.parsing.orca_names import PAINTED_COLOURS, PAINTED_SUPPORTS
 from filamentry.imports.parsing.safe_xml import XmlBudget, local_name, stream_xml
 from filamentry.imports.parsing.scene import Matrix, Mesh, TooComplex, build_mesh, damaged_mesh
 from filamentry.imports.parsing.types import ParseRefused
@@ -35,10 +38,22 @@ class Reference:
 
 
 @dataclass(eq=False)
+class Paint:
+    """Which triangles are painted, and with what: a hash of the slicer's own text."""
+
+    triangles: array[int] = field(default_factory=lambda: array("i"))
+    strokes: array[int] = field(default_factory=lambda: array("Q"))
+    # The filament slots in the strokes, for painted colours only.
+    slots: set[int] = field(default_factory=set)
+
+
+@dataclass(eq=False)
 class ModelObject:
     name: str | None
     mesh: Mesh | None = None
     components: list[Reference] = field(default_factory=list)
+    # Painted triangles, per kind of paint.
+    painted: dict[str, Paint] = field(default_factory=dict)
 
 
 @dataclass(eq=False)
@@ -47,6 +62,54 @@ class Model:
     metadata: dict[str, str] = field(default_factory=dict)  # of the root part
     objects: dict[ObjectKey, ModelObject] = field(default_factory=dict)
     items: list[Reference] = field(default_factory=list)
+
+
+SUPPORTS = "supports"
+COLOURS = "colours"
+PAINT_ATTRIBUTES = {SUPPORTS: PAINTED_SUPPORTS, COLOURS: PAINTED_COLOURS}
+
+
+@lru_cache(maxsize=4096)
+def _stroke_number(stroke: str) -> int:
+    return int.from_bytes(hashlib.blake2b(stroke.encode(), digest_size=8).digest())
+
+
+@lru_cache(maxsize=4096)
+def painted_slots(stroke: str) -> frozenset[int]:
+    """The filament slots in the paint of one triangle.
+
+    ASSUMPTION(paint-slots): OrcaSlicer writes a triangle as PrusaSlicer does, not checked with a
+    real file. The hexadecimal digits are read from the last to the first. The two low bits of a
+    digit say in how many pieces the triangle is split; the digits of the pieces follow. When they
+    are 0, the high bits are the slot, and 3 means that it is the next digit plus 3. Slot 0 isn't
+    painted.
+    """
+    try:
+        digits = iter([int(digit, 16) for digit in reversed(stroke)])
+    except ValueError:
+        return frozenset()
+
+    slots = set()
+
+    for digit in digits:
+        if digit & 0b11:
+            continue
+
+        slot = digit >> 2
+
+        if slot == 3:
+            more = next(digits, 0)
+
+            # Fifteen says that another digit has the rest.
+            while more == 15:
+                slot += more
+                more = next(digits, 0)
+
+            slot += more
+
+        slots.add(slot)
+
+    return frozenset(slots - {0})
 
 
 def resolve_part(source_part: str, target: str) -> str:
@@ -177,6 +240,24 @@ class _PartReader:
 
         if self.triangle_budget[0] < 0:
             raise TooComplex
+
+        # Hardly any triangle has more than its corners, so this costs nearly nothing.
+        if len(attributes) > 3 and self.current is not None:
+            self._paint(self.current, attributes)
+
+    def _paint(self, painted: ModelObject, attributes: dict[str, str]) -> None:
+        for kind, names in PAINT_ATTRIBUTES.items():
+            stroke = next((attributes[name] for name in names if attributes.get(name)), None)
+
+            if stroke is None:
+                continue
+
+            paint = painted.painted.setdefault(kind, Paint())
+            paint.triangles.append(len(self.indices) // 3 - 1)
+            paint.strokes.append(_stroke_number(stroke))
+
+            if kind == COLOURS:
+                paint.slots |= painted_slots(stroke)
 
     def _reference(self, attributes: dict[str, str]) -> Reference:
         part = self.part

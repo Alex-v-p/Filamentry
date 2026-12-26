@@ -16,6 +16,9 @@ export interface QuestionSources {
   /** The server's answer for what is in the fields. */
   preview: Signal<WeighPreview | null>;
 
+  /** True while the answer for what is in the fields is on its way. */
+  isLoading: Signal<boolean>;
+
   printId: () => string | null;
 
   words: () => { save: string; cancel: string } | null;
@@ -56,9 +59,22 @@ export function createQuestion(sources: QuestionSources) {
     return answer && answer.attemptId === shown().measured?.attempt_id ? answer.value : true;
   });
 
+  /**
+   * While another answer is worked out for the same grams, the last one stays on screen, so that
+   * no radio moves under the pointer. One from before "When did you weigh it?" was answered says
+   * nothing about an answer.
+   */
+  const drawn = computed(() => {
+    const last = shown().preview;
+    const isStillGood =
+      sources.isLoading() && isForTheseGrams() && last?.question !== 'print_running';
+
+    return preview() ?? (isStillGood ? last : null);
+  });
+
   const view = computed(() =>
     weighView({
-      preview: preview(),
+      preview: drawn(),
       asked: isForTheseGrams() ? shown().preview : null,
       running: shown().running,
       measured: shown().measured,

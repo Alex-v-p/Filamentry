@@ -7,6 +7,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
@@ -15,6 +16,7 @@ from filamentry.imports.attaching import QuestionKind
 from filamentry.imports.contracts import ImportTarget, ImportTargetKind
 from filamentry.imports.decisions import RevisionAction
 from filamentry.imports.linking import PartChoice
+from filamentry.imports.models import ProjectObject
 from filamentry.imports.parsing.types import ImportKind, ParsedFile
 from filamentry.library import models as library_models
 from filamentry.library import service as library
@@ -256,13 +258,13 @@ UNSURE_CASES = {
     "new model instead of the same project": Case(
         LEFT, LEFT | RIGHT, (a_new_model,), {}, ("left", *RIGHTS), shape="kit", is_targeted=False
     ),
-    "sliced file, not asked": Case(LEFT, LEFT | RIGHT, (), {"only": 1}, RIGHTS, is_gcode=True),
+    # A sliced file never changes the plate (D3), so what it has more isn't on the plate.
+    "sliced file, not asked": Case(LEFT, LEFT | RIGHT, (), {"only": 1}, is_gcode=True),
     "sliced file for a plate": Case(
         TWO_PARTS,
         LEFT | RIGHT | BASE,
         (that_plate,),
         {"left": 1, "base": 1},
-        RIGHTS,
         is_gcode=True,
         is_targeted=False,
     ),
@@ -309,7 +311,7 @@ CERTAIN_CASES = {
         TWO_PARTS_WITH_RAIL,
         LEFT | EIGHT_RAILS,
         (that_plate,),
-        {"left": 1, "rail": 8},
+        {"left": 1, "rail": 1},
         is_gcode=True,
         is_targeted=False,
     ),
@@ -407,7 +409,12 @@ def test_confirming_the_parts_uses_the_revision_the_owner_just_made(
 
     assert record.question is None
     assert content.copies == 3
-    assert content.revision_id != proven
+    # The objects are the new revision; the plate holds the one in use, which fits (D3, E9).
+    linked = session.scalars(
+        select(ProjectObject.revision_id).where(ProjectObject.project_id == record.project_id)
+    ).all()
+    assert proven not in linked and len(set(linked)) == 1
+    assert content.revision_id == proven
 
 
 def test_the_part_the_owner_just_added_is_proposed_for_its_unsure_objects(

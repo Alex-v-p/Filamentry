@@ -12,7 +12,7 @@ from filamentry.activity.contracts import CHANGED_SINCE, Actor
 from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
-from filamentry.library import history_text
+from filamentry.library import history_text, in_use
 from filamentry.library.history_text import MoveEffects
 from filamentry.library.indexing import reindex
 from filamentry.library.models import Part, Revision
@@ -52,7 +52,8 @@ class RevisionMove:
     renamed: Sequence[RenamedRevision]
     # The moved revision that was in use in the source, if any.
     preferred: Revision | None
-    # The revision that was in use in the target already. It stays the one there.
+    # The one that was in use in the target already and stays so, where that says something: it
+    # was chosen, or ``preferred`` was only kept by the app.
     target_preferred: Revision | None
 
     @property
@@ -108,35 +109,50 @@ class RevisionMove:
 
 
 def _move_revisions(
-    session: Session, revisions: Sequence[Revision], source: Part, target: Part
+    session: Session,
+    revisions: Sequence[Revision],
+    source: Part,
+    target: Part,
+    *,
+    in_use_in_target: UUID | None = None,
 ) -> RevisionMove:
     """Moves revisions with their files, verdicts and prints, which all hang on the revision."""
     in_target = session.scalars(select(Revision).where(Revision.part_id == target.id)).all()
-    labels = {revision.label for revision in in_target}
+    # A name is free whatever its capitals are, and a deleted revision doesn't hold one.
+    labels = {one.label.lower() for one in in_target if one.archived_at is None}
     target_preferred = next((one for one in in_target if one.preferred_at is not None), None)
     preferred = next((one for one in revisions if one.preferred_at is not None), None)
     renamed: list[RenamedRevision] = []
 
+    # Only the app stored it, so that nothing switched in the source. It is no answer about the
+    # target, which has a revision in use of its own.
+    if preferred is not None and preferred.kept_by_app and target_preferred is None:
+        target_preferred = next((one for one in in_target if one.id == in_use_in_target), None)
+
     if preferred is not None and target_preferred is not None:
         preferred.preferred_at = None
+        preferred.kept_by_app = False
 
     for revision in revisions:
-        if revision.label in labels:
+        if revision.archived_at is None and revision.label.lower() in labels:
             old_label = revision.label
             suffix = f" ({source.name or 'merged'})"
 
-            while revision.label in labels:
+            while revision.label.lower() in labels:
                 revision.label += suffix
 
             renamed.append(RenamedRevision(revision.id, old_label, revision.label))
 
-        labels.add(revision.label)
+        if revision.archived_at is None:
+            labels.add(revision.label.lower())
+
         revision.part_id = target.id
         session.flush()
 
     return RevisionMove(source.id, target.id, revisions, renamed, preferred, target_preferred)
 
 
+@in_use.announced(in_use.of_part)
 def merge_parts(session: Session, actor: Actor, part_id: UUID, into_part_id: UUID) -> None:
     """Moves every revision of one part to another and archives the emptied part."""
     model, source = lock_part(session, part_id)
@@ -156,7 +172,13 @@ def merge_parts(session: Session, actor: Actor, part_id: UUID, into_part_id: UUI
     revisions = session.scalars(
         select(Revision).where(Revision.part_id == source.id).order_by(Revision.created_at)
     ).all()
-    move = _move_revisions(session, revisions, source, target)
+
+    # Only a choice of the owner comes along. Nothing else brings a moved one into use (D2).
+    with in_use.keep_in_use(session, target.id) as kept:
+        move = _move_revisions(
+            session, revisions, source, target, in_use_in_target=kept.in_use.get(target.id)
+        )
+
     source.archived_at = utc_now()
     source.merged_into_id = target.id
     words = history_text.parts_merged(
@@ -176,11 +198,16 @@ def merge_parts(session: Session, actor: Actor, part_id: UUID, into_part_id: UUI
             *[revision_item(model, target, revision) for revision in revisions],
         ],
         changes=move.changes(),
-        changed_values=[part_value(source.id, "archived"), *move.changed_values()],
+        changed_values=[
+            part_value(source.id, "archived"),
+            *move.changed_values(),
+            *kept.changed_values,
+        ],
     )
     reindex(session, model.id)
 
 
+@in_use.announced(in_use.of_part)
 def split_part(
     session: Session,
     actor: Actor,

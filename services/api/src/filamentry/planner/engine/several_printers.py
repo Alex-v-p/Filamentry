@@ -20,12 +20,13 @@ from filamentry.planner.engine.drafts import (
     spool_key,
 )
 from filamentry.planner.engine.floor import Floor, Option
-from filamentry.planner.engine.material import Allocation, AllocationSearch
+from filamentry.planner.engine.material import Allocation
 from filamentry.planner.engine.meter import Meter
 from filamentry.planner.engine.one_printer import OnePrinter, Schedule
 from filamentry.planner.engine.prepare import Prepared
 from filamentry.planner.engine.run_rules import can_print, order_pairs
 from filamentry.planner.engine.slot_board import SlotBoard
+from filamentry.planner.engine.spool_divisions import spool_divisions
 from filamentry.planner.engine.types import GateState, Printer, UnplacedReason
 
 _MOST_ALLOCATIONS = 12
@@ -99,16 +100,16 @@ class SeveralPrinters:
         return found
 
     def _spread(self) -> list[Candidate]:
-        search = AllocationSearch(
-            self._needs, self._prepared.capacities, self._meter.part(self._meter.remaining // 4)
-        )
         found: list[Candidate] = []
 
         if self._prepared.problem.allowances.swap_before_every_start:
             # These rules take a print off as soon as they can, never as part of the next start.
             return found
 
-        for allocation in search.solutions(_MOST_ALLOCATIONS):
+        meter = self._meter.part(self._meter.remaining // 4)
+        allocations, _ = spool_divisions(self._prepared, self._needs, _MOST_ALLOCATIONS, meter)
+
+        for allocation in allocations:
             for rule in _RULES:
                 draft = self._build(allocation, rule)
 

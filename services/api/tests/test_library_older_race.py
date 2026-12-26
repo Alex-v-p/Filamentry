@@ -11,9 +11,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from filamentry.activity.contracts import OWNER
 from filamentry.core.database import unit_of_work
 from filamentry.library import service as library
-from filamentry.library.contracts import FitNote, FitResult, NewModel, NewRevision
+from filamentry.library.contracts import FitResult, FitSave, NewModel, NewRevision
 from filamentry.library.models import Revision
-from filamentry.library.revisions import local_today
 from tests.test_library_parts import wait_until_blocked
 
 pytestmark = pytest.mark.postgres
@@ -24,8 +23,9 @@ def _use(session: Session, revision_id: UUID) -> None:
 
 
 def _fits(session: Session, revision_id: UUID) -> None:
-    note = FitNote(revision_id, FitResult.FIT_CONFIRMED, None, local_today())
-    library.record_fit(session, OWNER, note)
+    version = session.get_one(Revision, revision_id).version
+    form = FitSave(FitResult.FIT_CONFIRMED, version, use_now=True)
+    library.save_fit(session, OWNER, revision_id, form)
 
 
 @pytest.mark.parametrize("owner_saves", [_use, _fits])

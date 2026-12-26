@@ -4,7 +4,8 @@ when the worker cannot reach the database.
 Each job lane and loop has its own file, touched after a successful round and holding the number
 of seconds it may stay silent. One busy part therefore never hides another that hangs. A part also
 gives a sign of life while the database is away, because restarting the worker would not help then;
-so the database is asked separately. The container runs this every few seconds: keep it light.
+so the database is asked separately. For the storage page the worker copies these signs to the
+database (``worker._report_life``). The container runs this every few seconds: keep it light.
 """
 
 import shutil
@@ -30,6 +31,20 @@ def reset() -> None:
 
 def beat(name: str, max_silence_s: float) -> None:
     (FOLDER / name).write_text(str(max_silence_s))
+
+
+def signs_of_life() -> list[tuple[str, float, float]]:
+    """Every part with its last sign (seconds since 1970) and how long it may stay silent."""
+    signs = []
+
+    for path in sorted(FOLDER.iterdir()):
+        max_silence_s = path.read_text()
+
+        # Empty for a moment while it is being written; the next round has it.
+        if max_silence_s:
+            signs.append((path.name, path.stat().st_mtime, float(max_silence_s)))
+
+    return signs
 
 
 def silent_parts() -> list[str]:

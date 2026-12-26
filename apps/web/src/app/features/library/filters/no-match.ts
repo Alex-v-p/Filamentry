@@ -3,17 +3,28 @@
  * what removing it brings.
  */
 import { Component, computed, inject } from '@angular/core';
-import { forkJoin, map, of } from 'rxjs';
+import { Observable, forkJoin, map, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { ProblemBlock } from '../../../shared/ui/feedback';
 import { LibraryAddress } from '../data/library-address';
 import type { LibraryFilters } from '../data/library-filters';
-import { catalogueQuery } from '../data/library-query';
+import { DeviceCopy } from '../data/device-copy';
+import { LibraryQuestion, catalogueQuery } from '../data/library-query';
+import { offlineView } from '../data/offline-view';
 import { LibraryStore } from '../data/library-store';
 import { AppliedFilter, appliedFilters } from './applied-filters';
+import { injectFilterNames } from './filter-names';
 import { modelCount } from './filter-words';
+import { injectRemoveByStep } from './remove-by-step';
+
+/** How many models a question gives, and the first of them. */
+interface Brought {
+  total: number;
+
+  first: string | undefined;
+}
 
 /** What taking one filter off brings. The filter is named later, when its words are known. */
 interface Found {
@@ -68,25 +79,24 @@ export class FilterNoMatch {
 
   private readonly api = inject(ApiClient);
 
-  private readonly applied = computed(() => {
-    const names = {
-      tag: {},
-      collection: Object.fromEntries(
-        (this.store.contents()?.collections ?? []).map((one) => [one.id, one.name]),
-      ),
-    };
+  private readonly deviceCopy = inject(DeviceCopy);
 
-    return appliedFilters(
+  private readonly removeByStep = injectRemoveByStep();
+
+  private readonly names = injectFilterNames(this.address);
+
+  private readonly applied = computed(() =>
+    appliedFilters(
       this.address.filters(),
-      names,
+      this.names(),
       this.address.namesInAddress(),
       this.address.place().kind,
-    );
-  });
+    ),
+  );
 
-  private readonly found = createResource<LibraryFilters, Found[]>({
-    params: () => this.address.filters(),
-    load: () => this.loadRemovals(),
+  private readonly found = createResource<{ filters: LibraryFilters; offline: boolean }, Found[]>({
+    params: () => ({ filters: this.address.filters(), offline: this.store.isOffline() }),
+    load: ({ offline }) => this.loadRemovals(offline),
   });
 
   protected readonly removals = computed(() => {
@@ -99,22 +109,19 @@ export class FilterNoMatch {
         return [];
       }
 
-      // A tag's name is only known to the row of filters in use.
-      const values = id === 'tag' ? [filter.name] : filter.values;
-
-      return [{ filter, title: `Remove “${values.join(', ')}”`, brings }];
+      return [{ filter, title: `Remove “${filter.values.join(', ')}”`, brings }];
     });
   });
 
   protected remove(filter: AppliedFilter): void {
-    void this.address.set(filter.cleared);
+    this.removeByStep(this.address.set(filter.cleared), 'first-filter');
   }
 
   protected clearAll(): void {
-    void this.address.clearFilters();
+    this.removeByStep(this.address.clearFilters());
   }
 
-  private loadRemovals() {
+  private loadRemovals(isOffline: boolean) {
     const applied = this.applied();
 
     if (applied.length === 0) {
@@ -122,27 +129,39 @@ export class FilterNoMatch {
     }
 
     const without = applied.map((filter) => {
-      const query = catalogueQuery({
-        place: this.address.place(),
-        filters: { ...this.address.filters(), ...filter.cleared },
-        order: this.address.order(),
-      });
+      const filters = { ...this.address.filters(), ...filter.cleared };
+      const question = { place: this.address.place(), filters, order: this.address.order() };
+      const brought = isOffline ? this.onDevice(question) : this.onServer(question);
 
-      return this.api.get('/api/v1/catalogue/models', { query: { ...query, limit: 1 } }).pipe(
-        map((answer): Found | null => {
-          if (answer.total === 0) {
+      return brought.pipe(
+        map(({ total, first }): Found | null => {
+          if (total === 0) {
             return null;
           }
 
-          const name = answer.total === 1 ? `: ${answer.items[0].name}` : '';
-          return {
-            id: filter.id,
-            brings: `${modelCount(answer.total)}${name}`,
-          };
+          const name = total === 1 ? `: ${first}` : '';
+
+          return { id: filter.id, brings: `${modelCount(total)}${name}` };
         }),
       );
     });
 
     return forkJoin(without).pipe(map((found) => found.filter((one) => one !== null)));
+  }
+
+  private onServer(question: LibraryQuestion): Observable<Brought> {
+    const query = { ...catalogueQuery(question), limit: 1 };
+
+    return this.api
+      .get('/api/v1/catalogue/models', { query })
+      .pipe(map(({ total, items }) => ({ total, first: items[0]?.name })));
+  }
+
+  /** From the models on this device; a question that they can't answer brings nothing. */
+  private onDevice(question: LibraryQuestion): Observable<Brought> {
+    const copy = this.deviceCopy.library();
+    const models = copy ? offlineView(copy, question).models : [];
+
+    return of({ total: models.length, first: models[0]?.name });
   }
 }

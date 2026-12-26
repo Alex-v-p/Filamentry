@@ -8,9 +8,12 @@ from sqlalchemy.orm import Session
 
 from filamentry.core.quantities import format_decimal
 from filamentry.core.signals import Provenance
-from filamentry.imports import plates, queries, service, watched
+from filamentry.imports import queries, service, watched
 from filamentry.imports.attaching import QuestionKind
 from filamentry.imports.contracts import ImportStatus, PlateRequirement
+from filamentry.imports.estimate_state import state_out
+from filamentry.imports.figure_catch_up import present_states
+from filamentry.imports.figure_schemas import EstimateConflictOut
 from filamentry.imports.matching import project_candidates
 from filamentry.imports.models import (
     Estimate,
@@ -35,7 +38,7 @@ from filamentry.imports.schemas import (
     WatchedOut,
     WatchedSubfolderOut,
 )
-from filamentry.imports.values import channel_from_json, total_of
+from filamentry.imports.values import conflicts_from_json, shown_figures, total_in_file
 from filamentry.imports.watched_disk import FolderState
 from filamentry.imports.watched_states import FileState
 from filamentry.imports.watched_subfolders import LOST_STATES, SubfolderState
@@ -69,15 +72,17 @@ def import_out(session: Session, record: ImportRecord) -> ImportOut:
 
 def _found(parsed: ParsedFile) -> FoundOut:
     # A plate that this file only lists, without a slice or figures, is "not in this file".
-    grams = [total_of(plate.total_grams, plate.channels) for plate in parsed.plates]  # type: ignore[arg-type]
+    grams = [total_in_file(plate) for plate in parsed.plates]
     durations = [plate.duration_s for plate in parsed.plates]
+    known_grams = [value for value in grams if value is not None]
+    known_seconds = [value for value in durations if value is not None]
 
     return FoundOut(
         kind=parsed.kind,
         plates=len(parsed.plates),
-        known_grams=sum((value for value in grams if value is not None), Decimal(0)),
+        known_grams=sum(known_grams, Decimal(0)) if known_grams else None,
         plates_without_grams=sum(value is None for value in grams),
-        known_duration_s=sum(value or 0 for value in durations),
+        known_duration_s=sum(known_seconds) if known_seconds else None,
         plates_without_duration=sum(value is None for value in durations),
         problems=[ParseProblemOut.model_validate(problem) for problem in parsed.problems],
         metadata=parsed.metadata,
@@ -146,26 +151,30 @@ def model_plates(session: Session, model_id: UUID) -> ModelPlatesOut:
 
 
 def estimates_of(session: Session, plate_id: UUID) -> list[EstimateOut]:
-    current = plates.current_estimate(session, plate_id)
+    state = present_states(session, [plate_id])[plate_id]
     rows = session.scalars(
         select(Estimate).where(Estimate.plate_id == plate_id).order_by(Estimate.id.desc())
     )
+    in_use = state.in_use()
     results = []
 
     for row in rows:
-        channels = [channel_from_json(data) for data in row.channels]
+        entry = state.sets.get(str(row.id))
+        channels, total_grams, duration_s = shown_figures(row)
         results.append(
             EstimateOut(
                 id=row.id,
                 source=Provenance(row.source),
                 channels=[ChannelOut.model_validate(channel) for channel in channels],
-                total_grams=total_of(row.total_grams, channels),
-                duration_s=row.duration_s,
-                conflicts=row.conflicts,
-                accepted=row.accepted_at is not None,
-                current=current is not None and current.id == row.id,
-                replaced=row.superseded_by_id is not None,
-                stale_reason=row.stale_reason,
+                total_grams=total_grams,
+                duration_s=duration_s,
+                conflicts=[
+                    EstimateConflictOut.model_validate(one)
+                    for one in conflicts_from_json(row.conflicts)
+                ],
+                current=in_use is not None and in_use.figures.id == str(row.id),
+                place=entry.place.value if entry else None,
+                state=state_out(state.verdict(str(row.id)).state) if entry else None,
                 created_at=row.created_at,
             )
         )

@@ -37,13 +37,14 @@ class _Plate:
     """The filaments that the linked plate needs, and what its estimate is worth."""
 
     needed: Sequence[ChannelRequirement]
-    has_current_estimate: bool
+    # Its known grams count, also without a print time.
+    has_current_grams: bool
     waste_missing: bool
 
 
 _KNOWN = TypeAdapter(list[KnownContent])
 
-_NO_PLATE = _Plate((), has_current_estimate=False, waste_missing=False)
+_NO_PLATE = _Plate((), has_current_grams=False, waste_missing=False)
 
 
 def uses_of(session: Session, attempt: Attempt, job: Job | None) -> tuple[PrintUse, ...]:
@@ -200,11 +201,11 @@ def _plate_of(session: Session, attempt: Attempt) -> _Plate:
     if plate is None:
         return _NO_PLATE
 
-    state = imports.estimate_states(session, [plate.plate_id]).get(plate.plate_id)
+    state = imports.states_of_known_grams(session, [plate.plate_id]).get(plate.plate_id)
 
     return _Plate(
         needed=used_channels(plate),
-        has_current_estimate=state is EstimateState.CURRENT,
+        has_current_grams=state is EstimateState.CURRENT,
         waste_missing=waste_missing(session, plate),
     )
 
@@ -310,7 +311,7 @@ def _needs_on(
 def _use(
     slot: _Slot | None, need: ChannelRequirement, plate: _Plate, *, has_estimate: bool
 ) -> PrintUse:
-    grams = need.grams if has_estimate and plate.has_current_estimate else None
+    grams = need.grams if has_estimate and plate.has_current_grams else None
 
     return PrintUse(
         material=need.material,

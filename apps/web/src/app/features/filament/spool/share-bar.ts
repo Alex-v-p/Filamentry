@@ -10,6 +10,8 @@ const PART_CLASS: Record<SharePart['kind'], string> = {
   free: 'border border-dashed border-line-strong bg-surface',
 };
 
+export const WEIGH_TO_SEE = 'Weigh it to see what is left. Plans leave this spool out until then.';
+
 @Component({
   selector: 'app-share-bar',
   imports: [Hatch],
@@ -49,7 +51,7 @@ const PART_CLASS: Record<SharePart['kind'], string> = {
     } @else if (isUnknown()) {
       <app-hatch class="h-14 w-full max-md:h-12" />
 
-      <p class="s m">Weigh it to see what is left. Plans leave this spool out until then.</p>
+      <p class="s m">{{ unknownText() }}</p>
     }
   `,
 })
@@ -57,6 +59,11 @@ export class ShareBarView {
   readonly bar = input.required<ShareBar | null>();
 
   readonly isUnknown = input(false);
+
+  /** Why it is unknown, and what makes it known. */
+  readonly unknownText = input(
+    'Weigh it to see what is left. Plans leave this spool out until then.',
+  );
 
   protected readonly classOf = PART_CLASS;
 }

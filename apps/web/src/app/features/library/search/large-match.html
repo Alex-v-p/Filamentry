@@ -37,7 +37,7 @@
       <h2 [class]="viewport.isPhone() ? 't2' : 't1'" class="[overflow-wrap:anywhere]">
         {{ model().name }}
 
-        <app-demo-mark class="ml-2" [demo]="model().is_demo" />
+        <app-demo-mark class="ml-2 whitespace-nowrap empty:hidden" [demo]="model().is_demo" />
       </h2>
 
       @if (belongs()) {

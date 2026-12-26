@@ -72,7 +72,7 @@ interface HeldSource {
         [list]="list()"
         [counts]="counts()"
         (changed)="viewChanged.emit($event)"
-        (select)="selection().start()"
+        (selectRequested)="selection().start()"
         (enter)="enter.emit($event)"
       />
     }

@@ -28,13 +28,15 @@ class StartEstimate:
 
     need: ChannelRequirement
     provenance: Provenance | None
-    # None: the plate has no estimate.
+    # Of its grams: a missing print time says nothing about them. None: the plate has no estimate.
     state: EstimateState | None
     waste_missing: bool = False
 
     @property
     def is_current(self) -> bool:
-        return self.state is EstimateState.CURRENT and self.provenance is not None
+        is_known = self.need.grams is not None and self.provenance is not None
+
+        return self.state is EstimateState.CURRENT and is_known
 
 
 _ESTIMATES = TypeAdapter(tuple[StartEstimate, ...])
@@ -52,7 +54,7 @@ def keep(session: Session, attempt: Attempt) -> None:
         attempt.start_estimates = None
         return
 
-    state = imports.estimate_states(session, [plate.plate_id]).get(plate.plate_id)
+    state = imports.states_of_known_grams(session, [plate.plate_id]).get(plate.plate_id)
     leaves_out_waste = waste_missing(session, plate)
     stored: list[Any] = _ESTIMATES.dump_python(
         tuple(

@@ -11,7 +11,7 @@ from filamentry.imports import decisions, service
 from filamentry.imports.contracts import NewPlate
 from filamentry.imports.decisions import RevisionAction
 from filamentry.imports.linking import PartChoice
-from filamentry.imports.parsing.types import ImportKind, ParsedFile
+from filamentry.imports.parsing.types import FileContainer, ImportKind, ParsedFile
 from filamentry.library import service as library
 from filamentry.library.contracts import NewModel, PartKind
 from tests.test_activity_sentences_support import check_entry, the_entry, written_out
@@ -20,7 +20,6 @@ from tests.test_imports_history_plates import can_undo, enter
 from tests.test_imports_support import (
     Importer,
     described,
-    export,
     fake_reader,
     importer,
     into_model,
@@ -39,8 +38,12 @@ type Factory = sessionmaker[Session]
 def test_a_file_that_finds_its_plate_by_itself_says_old_and_new(
     importer: Importer, session_factory: Factory
 ) -> None:
-    first = importer.one("comb.3mf", b"comb", project(plate("1", grams="20", seconds=3600)))
-    sliced = export(plate("1", grams="22", seconds=3600, has_slice=True))
+    walls = {"walls": "3"}
+    first = importer.one("comb.3mf", b"comb", project(plate("1", grams="20", settings=walls)))
+    # It holds the shape and the same settings, so its figures count at once (D3, E2).
+    sliced = project(
+        plate("1", grams="22", has_slice=True, settings=walls), container=FileContainer.SLICED_3MF
+    )
     second = importer.one("comb.gcode.3mf", b"sliced", sliced, into_model(first.model_id))
 
     with session_factory() as session:
@@ -75,7 +78,7 @@ def test_a_file_that_replaces_an_estimate_by_hand_says_so_and_ends_its_undo(
         attached = the_entry(session, "estimate.attached")
         assert not can_undo(the_entry(session, "estimate.set"))
 
-    assert written_out(attached.detail) == "15.00 g black, 1 h to 22.00 g PETG, unknown time."
+    assert written_out(attached.detail) == "15.00 g black, 1 h to 22.00 g PETG, 1 h."
     assert can_undo(attached)
 
 
@@ -89,7 +92,7 @@ def test_the_same_figures_from_a_newer_file_stay(
 
     with session_factory() as session:
         newest, older = entries(session, "estimate.attached")
-        assert written_out(newest.detail) == "The estimate stays: 22.00 g PETG, unknown time."
+        assert written_out(newest.detail) == "The estimate stays: 22.00 g PETG, 1 h."
         # Undoing the older one would now replace the figures of the newest file.
         assert can_undo(newest)
         assert not can_undo(older)

@@ -1,10 +1,17 @@
 """Groups a file's build items into separately printed objects, for proposing parts."""
 
 from collections import Counter
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from filamentry.imports.parsing.geometry import GroupShape
-from filamentry.imports.parsing.types import ParsedObject, ParsedPlateObject
+from filamentry.imports.parsing.plate_settings import overrides
+from filamentry.imports.parsing.types import (
+    ParsedObject,
+    ParsedPlacement,
+    ParsedPlateObject,
+    ParsedVector,
+)
 
 _SHAPE_SUFFIX = 8
 
@@ -18,6 +25,13 @@ class Item:
     shape: GroupShape | None = None
     # What the id points to, when two parts of a file can share the id.
     target: str | None = None
+    # What is set on this object only; None where the file can't say it.
+    painted_supports: str | None = None
+    painted_colours: str | None = None
+    height_profile: str | None = None
+    settings: Mapping[str, object] | None = None
+    # Shapes and parts inside it that change settings, as text to compare.
+    extras: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -25,25 +39,70 @@ class Objects:
     objects: tuple[ParsedObject, ...] = ()
     # The object key of every item, in the order given.
     keys: tuple[str, ...] = ()
-    keys_by_id: dict[str, list[str]] = field(default_factory=dict)
+    items: tuple[Item, ...] = ()
+    # The numbers of the items per object id, one per instance.
+    numbers_by_id: dict[str, list[int]] = field(default_factory=dict)
 
-    def key_of(self, object_id: str, instance: int) -> str | None:
-        keys = self.keys_by_id.get(object_id)
+    def number_of(self, object_id: str, instance: int) -> int | None:
+        numbers = self.numbers_by_id.get(object_id)
 
-        if not keys:
+        if not numbers:
             return None
 
-        return keys[instance] if 0 <= instance < len(keys) else keys[0]
+        return numbers[instance] if 0 <= instance < len(numbers) else numbers[0]
 
-    def on_plate(self, keys: list[str]) -> tuple[tuple[ParsedPlateObject, ...], tuple[str, ...]]:
+    def on_plate(
+        self, numbers: Sequence[int], of_plate: Mapping[str, str]
+    ) -> tuple[tuple[ParsedPlateObject, ...], tuple[str, ...]]:
         """The copies per object on a plate, and the names of those objects."""
         names = {item.key: item.name for item in self.objects}
-        copies = Counter(keys)
-        plate_objects = tuple(
-            ParsedPlateObject(key=key, copies=number) for key, number in copies.items()
-        )
+        # Objects of one shape with other settings are entries of their own.
+        entries: dict[str, ParsedPlateObject] = {}
+        placed: dict[str, Counter[tuple[ParsedVector, ParsedVector]]] = {}
+        copies: Counter[str] = Counter()
 
-        return plate_objects, tuple(name for key in copies if (name := names.get(key)))
+        for number in numbers:
+            item = self.items[number]
+            entry = _plate_object(self.keys[number], item, of_plate)
+            identity = entry.model_dump_json()
+            entries.setdefault(identity, entry)
+            copies[identity] += 1
+
+            if item.shape is not None:
+                where = placed.setdefault(identity, Counter())
+                where[(item.shape.scale, item.shape.down)] += 1
+
+        plate_objects = tuple(
+            entry.model_copy(
+                update={
+                    "copies": copies[identity],
+                    "placements": tuple(
+                        ParsedPlacement(copies=number, scale=scale, down=down)
+                        for (scale, down), number in placed.get(identity, Counter()).items()
+                    ),
+                }
+            )
+            for identity, entry in entries.items()
+        )
+        keys = dict.fromkeys(entry.key for entry in plate_objects)
+
+        return plate_objects, tuple(name for key in keys if (name := names.get(key)))
+
+
+def _plate_object(key: str, item: Item, of_plate: Mapping[str, str]) -> ParsedPlateObject:
+    settings = None
+
+    if item.settings is not None:
+        settings = {**overrides(item.settings, of_plate), **item.extras}
+
+    return ParsedPlateObject(
+        key=key,
+        copies=1,
+        painted_supports=item.painted_supports,
+        painted_colours=item.painted_colours,
+        height_profile=item.height_profile,
+        settings=settings,
+    )
 
 
 def _identity(item: Item) -> tuple[str | None, str | None]:
@@ -65,9 +124,9 @@ def group_objects(items: list[Item]) -> Objects:
 
     keys: list[str] = []
     objects: dict[str, ParsedObject] = {}
-    keys_by_id: dict[str, list[str]] = {}
+    numbers_by_id: dict[str, list[int]] = {}
 
-    for item, (name, shape_id) in zip(items, identities, strict=True):
+    for number, (item, (name, shape_id)) in enumerate(zip(items, identities, strict=True)):
         if name is None:
             key = (shape_id or item.object_id)[: _SHAPE_SUFFIX * 2]
         elif shape_id != first_shapes[name]:
@@ -76,7 +135,7 @@ def group_objects(items: list[Item]) -> Objects:
             key = name
 
         keys.append(key)
-        keys_by_id.setdefault(item.object_id, []).append(key)
+        numbers_by_id.setdefault(item.object_id, []).append(number)
 
         if key not in objects:
             objects[key] = _parsed_object(key, item)
@@ -89,9 +148,9 @@ def group_objects(items: list[Item]) -> Objects:
 
     for object_id, found in targets.items():
         if len(found) > 1:
-            del keys_by_id[object_id]
+            del numbers_by_id[object_id]
 
-    return Objects(tuple(objects.values()), tuple(keys), keys_by_id)
+    return Objects(tuple(objects.values()), tuple(keys), tuple(items), numbers_by_id)
 
 
 def _parsed_object(key: str, item: Item) -> ParsedObject:
@@ -104,6 +163,8 @@ def _parsed_object(key: str, item: Item) -> ParsedObject:
         key=key,
         name=item.name,
         fingerprint=item.shape.fingerprint,
+        mesh_fingerprint=item.shape.mesh_fingerprint,
+        scale=item.shape.scale,
         size_x=size_x,
         size_y=size_y,
         size_z=size_z,

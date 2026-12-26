@@ -9,12 +9,19 @@ from sqlalchemy.orm import Session
 from filamentry.core import colours
 from filamentry.imports import (
     estimate_state,
+    figure_answers,
+    figure_files,
+    figure_last_print,
+    figure_moves,
+    figure_plate_changes,
+    figure_views,
     history,
     manual,
     matching,
     pipeline,
     queries,
     removal,
+    shapes,
     undo_values,
 )
 from filamentry.imports import model_facts as facts_of_models
@@ -47,8 +54,42 @@ models_of_plates = facts_of_models.models_of_plates
 watched_progress = facts_of_models.watched_progress
 colour_name = colours.colour_name
 
-# Whether an estimate is current, old or not confirmed. Nobody else decides that.
+# Whether figures count: "When figures count as current" in D3. Nobody else decides that.
+# ``estimate_states`` reads the state of many plates at once; ``counts`` is for one that was read.
+# ``states_of_known_grams`` is for the filament of a print that has started: the time plays no part.
 estimate_states = estimate_state.estimate_states
+states_of_known_grams = estimate_state.states_of_known_grams
+counts = estimate_state.counts
+
+# All sets of figures of a plate, and how they compare with another choice for one print.
+figure_sets = figure_views.figure_sets
+compare_for = figure_views.compare_for
+
+# The only function that gives grams for a new reservation.
+figures_for_new_plan = figure_views.figures_for_new_plan
+
+# What the owner says about figures, the project and the plate, and taking that back.
+confirm_figures = figure_answers.confirm_figures
+choose_figures = manual.accept_estimate
+answer_project = figure_answers.answer_project
+answer_shape = figure_answers.answer_shape
+change_plate = figure_plate_changes.change_plate
+undo_event = figure_answers.undo_event
+
+# What happens to the files of a plate, for the module that moves or deletes them.
+file_moved = figure_moves.file_moved
+file_deleted = figure_moves.file_deleted
+file_replaced = figure_moves.file_replaced
+read_again = figure_files.read_again
+shape_given = figure_files.shape_given
+unit_changed = figure_files.unit_changed
+
+# The last good print of a plate, as figures that count while nothing else does.
+record_last_print = figure_last_print.record_last_print
+
+# The shape of a revision, for merging parts and for the 3D view.
+shapes_of = shapes.shapes_of
+shape_file = shapes.shape_file
 
 # For deleting a model for good.
 files_still_used = removal.files_still_used
@@ -76,7 +117,7 @@ def plates_for_model(session: Session, model_id: UUID) -> list[PlateRequirement]
 
 
 def totals_for_model(session: Session, model_id: UUID) -> KnownTotals:
-    """What all plates of a model need together, with the number that is not known."""
+    """What all plates of a model need together. Figures that don't count are unknown."""
     return queries.totals_of(plates_for_model(session, model_id))
 
 

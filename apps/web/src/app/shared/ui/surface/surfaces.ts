@@ -69,6 +69,9 @@ export class Surfaces implements SurfaceOpener {
   /** From back to front. */
   private entries: Entry[] = [];
 
+  /** Closed surfaces that still take their last steps, see `beforeClosed`. */
+  private readonly leaving = new Set<OpenSurface>();
+
   private readonly pageLock = new PageLock(this.document);
 
   constructor() {
@@ -116,7 +119,10 @@ export class Surfaces implements SurfaceOpener {
     return surface;
   }
 
-  /** Puts the surface on the screen, at once or after the question of the one in its way. */
+  /**
+   * Puts the surface on the screen: at once, or after the question of the one in its way and once
+   * the address of a closed one is left.
+   */
   private show<Component, Data, Result>(
     surface: OpenSurface<Data, Result>,
     component: Type<Component>,
@@ -145,6 +151,13 @@ export class Surfaces implements SurfaceOpener {
       if (!isWaiting) {
         surface.close();
       }
+
+      return;
+    }
+
+    if (this.isAddressChanging()) {
+      this.pageLock.update(this.entries);
+      void this.addressLeft().then(() => this.show(surface, component, options, origin));
 
       return;
     }
@@ -287,7 +300,25 @@ export class Surfaces implements SurfaceOpener {
     return { origin, blocker: null };
   }
 
+  /**
+   * Whether a closed surface is about to leave its address. Opened now, the next one would count as
+   * part of the page that is left: it would close, or ask whether its changes may be lost. The
+   * question of a page that is being left does open, because the navigation waits for its answer.
+   */
+  private isAddressChanging(): boolean {
+    return this.leaving.size > 0 && !this.router.currentNavigation();
+  }
+
+  private async addressLeft(): Promise<void> {
+    await Promise.all([...this.leaving].map((surface) => surface.closed));
+  }
+
   private async remove(surface: OpenSurface): Promise<void> {
+    if (surface.hasLastSteps) {
+      this.leaving.add(surface);
+      void surface.closed.then(() => this.leaving.delete(surface));
+    }
+
     const index = this.entries.findIndex((entry) => entry.surface === surface);
 
     if (index >= 0) {

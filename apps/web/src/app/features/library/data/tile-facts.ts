@@ -42,12 +42,39 @@ export function withAnswer(
   return { facts, arrivedAt };
 }
 
-/** The facts that are as new as `bannerMs`, the age on screen. The other parts are unknown. */
+/**
+ * Whether a part says that something is going on, which may have ended since. One that says nothing
+ * of the kind leaves the tile to the model's own standing, as old as the list itself.
+ */
+function saysSomethingPassing(facts: ModelFacts, part: FactPart): boolean {
+  if (facts[part].state !== 'ready') {
+    return true;
+  }
+
+  switch (part) {
+    case 'prints':
+      return !!facts.prints.value?.running || !!facts.prints.value?.to_confirm;
+    case 'plan':
+      return !!facts.plan.value;
+    case 'files':
+      return !!facts.files.value?.folder_offline_since || !!facts.files.value?.is_being_added;
+    default:
+      return true;
+  }
+}
+
+/**
+ * The facts that are as new as `bannerMs`, the age on screen. An older part is unknown, unless it
+ * says nothing that could have passed: else any later answer, such as that of another page, would
+ * turn every tile into "Status unknown".
+ */
 export function factsAsOf(kept: KeptTile, bannerMs: number): ModelFacts {
   const facts = { ...kept.facts };
 
   for (const part of FACT_PARTS) {
-    if (kept.arrivedAt[part] < bannerMs - OLDER_THAN_THE_BANNER_MS) {
+    const isOld = kept.arrivedAt[part] < bannerMs - OLDER_THAN_THE_BANNER_MS;
+
+    if (isOld && saysSomethingPassing(kept.facts, part)) {
       Object.assign(facts, { [part]: { state: 'unavailable', value: null } });
     }
   }

@@ -5,16 +5,20 @@ import logging
 import os
 import signal
 import threading
+from datetime import UTC, datetime
 
 from sqlalchemy import Connection, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry import heartbeat
+from filamentry.ai import frames
 from filamentry.core.correlation import correlation
 from filamentry.core.database import get_engine, get_session_factory
 from filamentry.core.jobs import JobRegistry, Lane, LoopTask, run_next_job
 from filamentry.core.logs import configure_logging
 from filamentry.modules import build_job_registry
+from filamentry.storage import service as storage
+from filamentry.storage.contracts import SignOfLife
 
 logger = logging.getLogger(__name__)
 
@@ -110,6 +114,25 @@ def _watch(stopping: threading.Event) -> None:
             os._exit(1)
 
 
+def _report_life(factory: sessionmaker[Session], stopping: threading.Event) -> None:
+    """Tells the storage page which parts work. The app can't see the files of this container.
+
+    A thread of its own: ``_watch`` must go on when the database hangs.
+    """
+    while not stopping.is_set():
+        try:
+            signs = [
+                SignOfLife(name, datetime.fromtimestamp(last_sign, UTC), max_silence_s)
+                for name, last_sign, max_silence_s in heartbeat.signs_of_life()
+            ]
+            storage.report_parts(factory, signs)
+        except Exception as error:
+            # One line: while the database is away this fails every round.
+            logger.warning("The signs of life were not stored (%s)", type(error).__name__)
+
+        stopping.wait(WATCH_INTERVAL_S)
+
+
 def main() -> None:
     configure_logging()
 
@@ -119,6 +142,7 @@ def main() -> None:
         signal.signal(signal_number, lambda *_: stopping.set())
 
     heartbeat.reset()
+    frames.move_out_of_cache()
     factory = get_session_factory()
     registry = build_job_registry()
     threads = [
@@ -141,6 +165,11 @@ def main() -> None:
     for thread in threads:
         heartbeat.beat(thread.name, LANE_MAX_SILENCE_S)
         thread.start()
+
+    # Not waited for at a stop, because it may hang on the database.
+    threading.Thread(
+        target=_report_life, args=(factory, stopping), name="report-life", daemon=True
+    ).start()
     _watch(stopping)
 
     for thread in threads:

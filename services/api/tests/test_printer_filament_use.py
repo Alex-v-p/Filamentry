@@ -91,7 +91,7 @@ def plate_of(
     monkeypatch.setattr(
         imports, "plate_requirements", lambda session, ids: {plate_id: plate} if ids else {}
     )
-    monkeypatch.setattr(imports, "estimate_states", lambda session, ids: {plate_id: state})
+    monkeypatch.setattr(imports, "states_of_known_grams", lambda session, ids: {plate_id: state})
 
     return plate_id
 
@@ -332,7 +332,7 @@ def test_an_estimate_that_becomes_old_while_the_print_waits_is_noticed_within_a_
         black_a = scene.spools["Black A"]
 
     monkeypatch.setattr(
-        imports, "estimate_states", lambda session, ids: dict.fromkeys(ids, EstimateState.OLD)
+        imports, "states_of_known_grams", lambda session, ids: dict.fromkeys(ids, EstimateState.OLD)
     )
     filament_use.report_every_minute(session_factory)
 
