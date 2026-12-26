@@ -93,6 +93,19 @@ def test_the_same_name_after_a_gap_can_be_a_second_print(
     assert second.possible_duplicate
 
 
+def test_a_look_without_a_time_left_does_not_hide_a_second_print(
+    bench: Bench, others: Others
+) -> None:
+    """Else only the percentage would count, and that is higher."""
+    bench.see(_nameless(0, 20 * MINUTE, 30))
+    bench.see(_nameless(10, None, 30))
+    bench.see(_nameless(6 * 60 * MINUTE, 25 * MINUTE, 40))
+
+    first, second = attempts_of(bench.factory)
+    assert first.state == AttemptState.ENDED_UNKNOWN
+    assert second.possible_duplicate
+
+
 def test_a_print_that_starts_over_without_idle_in_between_is_possibly_the_same(
     bench: Bench, others: Others
 ) -> None:

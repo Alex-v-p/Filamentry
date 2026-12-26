@@ -226,6 +226,14 @@ def nozzle_dropped(
     _begin_change(session, attempt, at, values, ended_at=None)
 
 
+def nozzle_before_drop(session: Session, attempt: Attempt) -> float | None:
+    """How warm it was before the drop that still goes on. None: there is no such drop."""
+    current = _open_change(session, attempt)
+    before_c = None if current is None else current.values.get("nozzle_before_c")
+
+    return None if before_c is None else float(before_c)
+
+
 def nozzle_is_back(session: Session, attempt: Attempt, at: datetime) -> None:
     current = _open_change(session, attempt)
 

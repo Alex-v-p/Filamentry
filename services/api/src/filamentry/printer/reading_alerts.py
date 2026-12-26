@@ -157,19 +157,36 @@ def _check_temperature_back(
     *,
     follows_directly: bool,
 ) -> None:
-    """Closes a temperature alert once the nozzle stayed near its earlier value."""
+    """Closes a temperature alert once the nozzle stayed near its earlier value.
+
+    Pausing the monitoring closes the alert at once, but the drop on the timeline goes on until
+    the nozzle is seen to be back.
+    """
     key = f"{AlertCategory.TEMPERATURE}:{attempt.id}"
     current = alerts.unfinished_alert(session, key)
     nozzle = observation.nozzle_c.value
 
-    if current is None or nozzle is None:
+    if nozzle is None:
         return
 
-    if current.evidence["before_c"] - nozzle > _TEMPERATURE_BACK_WITHIN_C:
-        alerts.recovering(session, key, None)
+    if current is None:
+        before_c = stretches.nozzle_before_drop(session, attempt)
+    else:
+        before_c = current.evidence["before_c"]
+
+    if before_c is None:
+        return
+
+    if before_c - nozzle > _TEMPERATURE_BACK_WITHIN_C:
+        if current is not None:
+            alerts.recovering(session, key, None)
+
         return
 
     stretches.nozzle_is_back(session, attempt, observation.observed_at)
+
+    if current is None:
+        return
 
     # The owner closed it already: that it is over only tells the next drop apart from this one.
     if alerts.open_alert(session, key) is None:

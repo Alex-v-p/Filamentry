@@ -113,8 +113,11 @@ def _update_job(
     if observation.print_number is not None:
         job.print_number = observation.print_number
 
-    if seen is not None:
-        job.last_elapsed_s = elapsed_s(seen, observation)
+    elapsed = None if seen is None else elapsed_s(seen, observation)
+
+    # A look without a time left says nothing about it, like one without a percentage.
+    if elapsed is not None:
+        job.last_elapsed_s = elapsed
 
     # Every slot it ever printed from: the printer can go on from another one by itself.
     if seen is not None and seen.channels:
