@@ -13,10 +13,12 @@ from filamentry.core.signals import Provenance
 class ImportStatus(StrEnum):
     QUEUED = "queued"
     PARSING = "parsing"
-    DONE = "done"  # read; a question may still wait for the owner
+    READY = "ready"  # read, and waits for the owner to add it
+    DONE = "done"  # filed in the library; a question may still wait for the owner
     FAILED = "failed"
     DUPLICATE = "duplicate"  # the same bytes are known: keep as another reference, or cancel
     CANCELLED = "cancelled"
+    DISCARDED = "discarded"  # thrown away by the owner; its bytes go when the undo has passed
 
 
 class ImportTargetKind(StrEnum):

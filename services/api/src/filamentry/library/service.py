@@ -122,8 +122,10 @@ from filamentry.library.tag_suggestions import (
     suggest_tag,
 )
 from filamentry.library.tags import add_tag, is_same_tag, remove_tag, set_tag_lock
+from filamentry.library.take_back import state_of_new_model, take_back_new_model
 from filamentry.library.undo_values import description_value, revision_unused, tag_value
 from filamentry.library.undoing import undo, undo_several
+from filamentry.library.unused_files import release_file, remove_unused
 from filamentry.library.views import last_good_prints
 
 __all__ = [
@@ -206,8 +208,10 @@ __all__ = [
     "record_prints",
     "record_search",
     "recorded_as_demo",
+    "release_file",
     "remove_source",
     "remove_tag",
+    "remove_unused",
     "rename_collection",
     "rename_other_name",
     "rename_part",
@@ -225,12 +229,14 @@ __all__ = [
     "set_revision_size",
     "set_tag_lock",
     "split_part",
+    "state_of_new_model",
     "store_file",
     "stored_file_path",
     "suggest",
     "suggest_first_part_name",
     "suggest_tag",
     "tag_value",
+    "take_back_new_model",
     "undo",
     "undo_several",
     "update_model",
