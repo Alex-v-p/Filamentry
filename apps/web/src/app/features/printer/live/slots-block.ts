@@ -7,6 +7,7 @@ import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { FilamentStore } from '../../filament/data/filament-store';
 import { onSpoolText } from '../../filament/text/amount-text';
 import { printerLinks } from '../printer-links';
+import type { LastReadings } from './last-status';
 import type { PrinterData as Printer, PrinterPageData, SlotData } from './page-types';
 import type { HeadlineState } from './print-headline';
 import { celsius, clockTime } from './words';
@@ -122,6 +123,11 @@ export class SlotsBlock {
 
   readonly state = input.required<HeadlineState>();
 
+  /** Nothing the printer said counts as current, also under an ended print. */
+  readonly isStatusLost = input.required<boolean>();
+
+  readonly lastReadings = input.required<LastReadings | null>();
+
   private readonly store = inject(FilamentStore);
 
   protected readonly links = printerLinks;
@@ -129,10 +135,6 @@ export class SlotsBlock {
   private readonly printer = computed<Printer | null>(() => this.page().printer);
 
   protected readonly isOffline = computed(() => this.state() === 'app_not_reached');
-
-  private readonly isLost = computed(() =>
-    ['status_lost', 'app_not_reached', 'no_free_connection'].includes(this.state()),
-  );
 
   protected readonly hasTemperatures = computed(
     () => this.printer()?.nozzle_c.state !== 'unsupported',
@@ -145,13 +147,11 @@ export class SlotsBlock {
   protected readonly bed = computed(() => this.temperature('bed_c'));
 
   protected readonly lastKnown = computed(() => {
-    const last = this.page().last_known;
+    const last = this.lastReadings();
 
-    if (!this.isLost() || !last) {
-      return null;
-    }
-
-    return `Last known at ${clockTime(last.received_at)}: nozzle ${celsius(last.nozzle_c)}, bed ${celsius(last.bed_c)}`;
+    return last === null
+      ? null
+      : `Last known at ${clockTime(last.receivedAt)}: nozzle ${celsius(last.nozzleC)}, bed ${celsius(last.bedC)}`;
   });
 
   protected readonly rows = computed<SlotRow[]>(() => {
@@ -161,7 +161,7 @@ export class SlotsBlock {
       return [];
     }
 
-    const isUseKnown = slots.active_is_fresh && !this.isLost();
+    const isUseKnown = slots.active_is_fresh && !this.isStatusLost();
     const feeder = this.hasSlots() ? slots.slots : [];
     const hasHolder = slots.holder.content === 'spool' || !this.hasSlots();
     const places = hasHolder ? [...feeder, slots.holder] : feeder;
@@ -188,6 +188,6 @@ export class SlotsBlock {
   private temperature(name: 'nozzle_c' | 'bed_c'): string {
     const reading = this.printer()?.[name];
 
-    return reading?.state === 'fresh' && !this.isLost() ? celsius(reading.value) : 'Unknown';
+    return reading?.state === 'fresh' && !this.isStatusLost() ? celsius(reading.value) : 'Unknown';
   }
 }

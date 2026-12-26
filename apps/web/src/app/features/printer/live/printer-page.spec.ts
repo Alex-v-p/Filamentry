@@ -83,13 +83,6 @@ describe('the Printer page', () => {
     );
   });
 
-  it('has nothing on it that operates the printer', async () => {
-    const element = await show({ ...FINISHED, state: 'printing' });
-    const controls = [...element.querySelectorAll('button')].map((one) => one.textContent.trim());
-
-    expect(controls).toEqual([]);
-  });
-
   it('copes with a printer of which nothing was stored yet', async () => {
     const element = await show({ ...PAGE, state: 'connecting' });
 
@@ -102,5 +95,229 @@ describe('the Printer page', () => {
 
     expect(element.querySelector('app-no-printer')).not.toBeNull();
     expect(element.querySelector('app-slots-block')).toBeNull();
+  });
+});
+
+const CAMERA = { state: 'fresh', frozen: false, has_frame: true, received_at: NOW };
+
+const FRESH_PRINTER = {
+  ...PRINTER,
+  status: { state: 'fresh', value: 'printing', observed_at: NOW },
+  remaining_s: { state: 'fresh', value: 1260, observed_at: NOW },
+  printer_eta_at: '2026-01-15T19:01:00Z',
+  nozzle_c: { state: 'fresh', value: 235, observed_at: NOW },
+  bed_c: { state: 'fresh', value: 76, observed_at: NOW },
+  camera: CAMERA,
+} as unknown as PrinterData;
+
+const PRINTING: PrinterPageData = {
+  ...PAGE,
+  state: 'printing',
+  progress_pct: 24,
+  printer: FRESH_PRINTER,
+  headline: { ...PRINT, ended_by: null, ended_after: null },
+};
+
+/** The page after its first answer, on a clock that the test moves. */
+function open(page: PrinterPageData) {
+  vi.useFakeTimers({ now: Date.parse(NOW) });
+  TestBed.configureTestingModule({
+    providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+  });
+
+  const element = TestBed.createComponent(PrinterPage).nativeElement as HTMLElement;
+  const http = TestBed.inject(HttpTestingController);
+  const requests = () => http.match('/api/v1/printer/page').filter((one) => !one.cancelled);
+
+  TestBed.tick();
+  requests().forEach((request) => request.flush(page));
+  TestBed.tick();
+
+  return {
+    element,
+    /** Moves on in steps, so that every new question gets the same failure. */
+    failFor: async (seconds: number, status: number) => {
+      for (let second = 0; second < seconds; second += 1) {
+        await vi.advanceTimersByTimeAsync(1000);
+
+        for (const request of requests()) {
+          if (status === 0) {
+            request.error(new ProgressEvent('error'));
+          } else {
+            request.flush({ detail: 'broken' }, { status, statusText: 'x' });
+          }
+        }
+
+        TestBed.tick();
+      }
+    },
+  };
+}
+
+function buttonNames(element: HTMLElement): string[] {
+  return [...element.querySelectorAll('button')].map(
+    (one) => one.getAttribute('aria-label') ?? one.textContent.trim(),
+  );
+}
+
+describe('the Printer page without fresh readings', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('keeps the end of a print, and says that the status and the camera are gone', () => {
+    const at = '2026-01-15T18:10:00Z';
+    const { element } = open({
+      ...FINISHED,
+      printer: {
+        ...FRESH_PRINTER,
+        status: { state: 'unavailable', value: null, observed_at: at },
+        nozzle_c: { state: 'unavailable', value: null, observed_at: at },
+        camera: { ...CAMERA, state: 'unavailable', received_at: at },
+      } as unknown as PrinterData,
+      last_known: {
+        received_at: at,
+        progress_pct: 100,
+        finish_at: null,
+        nozzle_c: 176,
+        bed_c: 68,
+        active_channel: null,
+      },
+    });
+
+    expect(element.textContent).toContain('Finished at 19:30');
+    expect(element.textContent).toContain('No status for 30 min');
+    expect(element.textContent).toContain('No picture for 30 min');
+    expect(element.textContent).toContain('Last known at 19:10: nozzle 176 °C, bed 68 °C');
+    expect(element.textContent).not.toContain('Status from');
+    expect(element.textContent).not.toContain('still answers');
+  });
+
+  it('shows the last answer apart, with its time, when the app is out of reach', async () => {
+    const { element, failFor } = open(PRINTING);
+
+    expect(element.textContent).toContain('Done about 20:01');
+    await failFor(6, 0);
+
+    expect(element.querySelector('.display')?.textContent).toBe('Status unknown');
+    expect(element.textContent).toContain('Last known, 19:40');
+    expect(element.textContent).toContain('Printing, 24 %, done about 20:01');
+    expect(element.textContent).toContain('Last known at 19:40: nozzle 235 °C, bed 76 °C');
+    expect(element.querySelector('[role=progressbar]')).toBeNull();
+  });
+
+  it('stops showing readings as current when the server only answers with errors', async () => {
+    const { element, failFor } = open(PRINTING);
+
+    await failFor(10, 500);
+    expect(element.querySelector('.display')?.textContent).toBe('Done about 20:01');
+
+    await failFor(25, 500);
+    expect(element.querySelector('.display')?.textContent).toBe('Status unknown');
+    expect(element.textContent).toContain('Only the app is out of reach');
+    expect(element.textContent).not.toContain('Status from');
+  });
+
+  it('shows the code of a failure once, and none that came after it', () => {
+    const failedWith = (status: string) =>
+      open({
+        ...FINISHED,
+        state: 'failed',
+        error_code: '1234',
+        printer: {
+          ...FRESH_PRINTER,
+          status: { state: 'fresh', value: status, observed_at: NOW },
+        } as unknown as PrinterData,
+      }).element.textContent;
+
+    expect(failedWith('failed').split('1234')).toHaveLength(2);
+
+    TestBed.resetTestingModule();
+    expect(failedWith('idle')).not.toContain('1234');
+  });
+
+  it('hatches the meter for a code it doesn’t know, without a percentage', () => {
+    const { element } = open({ ...PRINTING, state: 'state_unknown' });
+
+    expect(element.querySelector('.meter.hatch')).not.toBeNull();
+    expect(element.querySelector('app-progress-block .num')).toBeNull();
+  });
+});
+
+describe('the buttons of the Printer page', () => {
+  /** Everything that may stand here. None of it reaches the printer. */
+  const ALLOWED = ['Full screen', 'Watch again now', 'Try now'];
+
+  const PAUSED = {
+    ...PRINTING,
+    state: 'paused_by_owner' as const,
+    printer: { ...FRESH_PRINTER, monitoring_paused: true },
+  };
+
+  beforeEach(() => {
+    URL.createObjectURL = () => 'blob:picture';
+    URL.revokeObjectURL = () => undefined;
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it('has nothing that operates the printer, in the states with the most buttons', () => {
+    const found = new Set<string>();
+
+    for (const page of [
+      PRINTING,
+      { ...PRINTING, state: 'paused' as const },
+      { ...PRINTING, state: 'no_free_connection' as const },
+      PAUSED,
+      { ...FINISHED, printer: FRESH_PRINTER },
+    ]) {
+      const { element } = open(page);
+
+      TestBed.inject(HttpTestingController)
+        .match('/api/v1/printer/printers/printer-1/camera/frame')
+        .forEach((request) =>
+          request.flush(new Uint8Array([1]).buffer, { headers: { 'X-Received-At': NOW } }),
+        );
+      TestBed.tick();
+      buttonNames(element).forEach((name) => found.add(name));
+      TestBed.resetTestingModule();
+      vi.useRealTimers();
+    }
+
+    expect([...found].sort()).toEqual([...ALLOWED].sort());
+  });
+
+  it('asks the app itself to watch again, and only while it can be reached', async () => {
+    const { element, failFor } = open(PAUSED);
+    const http = TestBed.inject(HttpTestingController);
+    const isMonitoring = (request: { url: string }) => request.url.endsWith('/monitoring');
+    const watchAgain = () =>
+      [...element.querySelectorAll('button')].find((one) =>
+        one.textContent.includes('Watch again now'),
+      )!;
+
+    watchAgain().click();
+
+    const [request] = http.match(isMonitoring);
+
+    expect(request.request.body).toEqual({ paused: false });
+    request.flush({});
+
+    await failFor(6, 0);
+    expect(watchAgain().getAttribute('aria-disabled')).toBe('true');
+    watchAgain().click();
+    expect(http.match(isMonitoring)).toEqual([]);
+  });
+
+  it('tries a full printer once when asked', () => {
+    const { element } = open({ ...PRINTING, state: 'no_free_connection' });
+
+    [...element.querySelectorAll('button')]
+      .find((one) => one.textContent.includes('Try now'))!
+      .click();
+
+    const requests = TestBed.inject(HttpTestingController).match((one) =>
+      one.url.endsWith('/look-now'),
+    );
+
+    expect(requests.map((one) => one.request.method)).toEqual(['POST']);
   });
 });

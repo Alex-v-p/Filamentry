@@ -5,6 +5,7 @@
 import { parseInstant } from '../../../core/format/instant';
 import { shownMinutes } from '../../../core/format/duration';
 import type { AlertData, PrinterPageData } from './page-types';
+import { isEndedState } from './page-view';
 import type { HeadlineState } from './print-headline';
 import { celsius, clockTime } from './words';
 
@@ -48,6 +49,10 @@ function openAlert(alerts: readonly NotedAlert[], category: string): NotedAlert 
   return alerts.find((one) => one.alert.category === category && one.alert.state !== 'closed');
 }
 
+function sentences(parts: readonly (string | null)[]): string {
+  return parts.filter((part) => part !== null).join(' ');
+}
+
 function temperatureDrop(alert: AlertData): number | null {
   const before = number(alert.evidence['before_c']);
   const nozzle = number(alert.evidence['nozzle_c']);
@@ -55,29 +60,82 @@ function temperatureDrop(alert: AlertData): number | null {
   return before === null || nozzle === null ? null : Math.round(before - nozzle);
 }
 
-function contactLostNote(input: NoteInput): PrintNote | null {
-  const seenAt = input.page.last_known?.received_at;
+/** The camera sends nothing either. One that repeats a picture still answers. */
+function isCameraGone(page: PrinterPageData): boolean {
+  const camera = page.printer?.camera;
 
-  if (input.state !== 'status_lost' || seenAt === undefined) {
-    return null;
-  }
+  return (
+    !!camera &&
+    camera.received_at !== null &&
+    !camera.frozen &&
+    !['fresh', 'unsupported'].includes(camera.state)
+  );
+}
 
-  const camera = input.page.printer?.camera;
-  const isCameraLive = camera?.state === 'fresh';
+function later(first: string, second: string | null | undefined): string {
+  return (parseInstant(second) ?? 0) > (parseInstant(first) ?? 0) ? second! : first;
+}
+
+/** What the other notes would say, as sentences of the note about the lost contact. */
+function takenIn(input: NoteInput, isWithoutCamera: boolean): (string | null)[] {
+  const problem = notedProblem(input.alerts);
   const temperature = openAlert(input.alerts, 'temperature')?.alert;
   const drop = temperature ? temperatureDrop(temperature) : null;
-  const sentences = [
-    isCameraLive ? 'The camera still works, so look there first.' : null,
+  const finish = laterFinish(openAlert(input.alerts, 'finish_shifted')?.alert);
+  const pictures =
+    isWithoutCamera && problem?.pictures === 2
+      ? 'The last two pictures'
+      : `${problem?.pictures} pictures`;
+  const title = problem?.alert.title ?? '';
+
+  return [
+    problem === null
+      ? null
+      : `${pictures} showed ${title.charAt(0).toLowerCase()}${title.slice(1)}, so go and look if you can.`,
     drop === null
       ? null
       : `Just before contact was lost, the nozzle had dropped ${drop} °C to ${celsius(number(temperature?.evidence['nozzle_c']))}.`,
-    'A lost connection doesn’t tell whether the print stopped. Trying again every 30 s.',
+    finish === null ? null : `The finish had moved from ${finish.from} to ${finish.to}.`,
   ];
+}
+
+/**
+ * Only on the word of the server. A status that got old on this screen can also mean that the
+ * page itself was asleep, so then the headline alone says "Status unknown".
+ */
+function contactLostNote(input: NoteInput): PrintNote | null {
+  const { page, state } = input;
+  const seenAt = page.last_known?.received_at;
+
+  if (state !== 'status_lost' || seenAt === undefined) {
+    return null;
+  }
+
+  if (isCameraGone(page)) {
+    const since = clockTime(later(seenAt, page.printer?.camera.received_at));
+
+    return {
+      id: 'contact',
+      heading: `No contact with the printer since ${since}`,
+      body: sentences([
+        'Both the status and the camera are gone. We can’t tell whether it is still printing.',
+        ...takenIn(input, true),
+        'Trying again every 30 s.',
+      ]),
+      isContactLost: true,
+    };
+  }
 
   return {
     id: 'contact',
     heading: `The printer stopped sending its status at ${clockTime(seenAt)}`,
-    body: sentences.filter((sentence) => sentence !== null).join(' '),
+    body: sentences([
+      page.printer?.camera.state === 'fresh'
+        ? 'The camera still works, so look there first.'
+        : null,
+      ...takenIn(input, false),
+      'A lost connection doesn’t tell whether the print stopped. Trying again every 30 s.',
+    ]),
     isContactLost: true,
   };
 }
@@ -97,19 +155,27 @@ function errorNote(page: PrinterPageData, state: HeadlineState): PrintNote | nul
   };
 }
 
-/** One picture gives only the line under the picture; two or more give this note. */
-function problemNote(alerts: readonly NotedAlert[]): PrintNote | null {
+/** One picture gives only the line under the picture; two or more give a note. */
+function notedProblem(alerts: readonly NotedAlert[]): NotedAlert | null {
   const found = openAlert(alerts, 'visual_failure');
 
-  if (!found || found.pictures < 2 || found.alert.answer === 'dismissed') {
+  return found && found.pictures >= 2 && found.alert.answer !== 'dismissed' ? found : null;
+}
+
+function problemNote(input: NoteInput): PrintNote | null {
+  const found = notedProblem(input.alerts);
+
+  if (found === null) {
     return null;
   }
 
   const { alert, pictures } = found;
+  const doubt =
+    input.state === 'printing'
+      ? 'The printer still reports printing, and the camera can be wrong.'
+      : 'The camera can be wrong.';
   const seen =
-    alert.answer === 'confirmed'
-      ? 'You saw it too.'
-      : 'The printer still reports printing, and the camera can be wrong. Go and look if you can.';
+    alert.answer === 'confirmed' ? 'You saw it too.' : `${doubt} Go and look if you can.`;
 
   return {
     id: alert.id,
@@ -153,7 +219,7 @@ function temperatureNote(input: NoteInput, alert: AlertData, finishText: string 
   return {
     id: alert.id,
     heading: `Nozzle dropped ${drop} °C. Go and look if you can.`,
-    body: [`${now}${celsius(before)}${ago}.`, finishText].filter((part) => part !== null).join(' '),
+    body: sentences([`${now}${celsius(before)}${ago}.`, finishText]),
     isContactLost: false,
   };
 }
@@ -161,15 +227,15 @@ function temperatureNote(input: NoteInput, alert: AlertData, finishText: string 
 function changeNote(input: NoteInput): PrintNote | null {
   const temperature = openAlert(input.alerts, 'temperature')?.alert;
   const finish = openAlert(input.alerts, 'finish_shifted')?.alert;
-  const later = laterFinish(finish);
+  const moved = laterFinish(finish);
 
   if (temperature) {
-    const also = later ? `The finish also moved from ${later.from} to ${later.to}.` : null;
+    const also = moved ? `The finish also moved from ${moved.from} to ${moved.to}.` : null;
 
     return temperatureNote(input, temperature, also);
   }
 
-  if (!finish || !later) {
+  if (!finish || !moved) {
     return null;
   }
 
@@ -183,12 +249,15 @@ export function printNotes(input: NoteInput): PrintNote[] {
     return [lost];
   }
 
-  // What the alerts say is about the print that runs, and the app has to be reached to know it.
-  if (input.page.headline === null || input.state === 'app_not_reached') {
+  // The notes are about a print that runs, and the app has to be reached to know it. An alert of the
+  // camera can still be open after the end; the error code is a fact of the ended print then.
+  const isOver = input.page.headline === null || isEndedState(input.state);
+
+  if (isOver || input.state === 'app_not_reached') {
     return [];
   }
 
-  const notes = [errorNote(input.page, input.state), problemNote(input.alerts), changeNote(input)];
+  const notes = [errorNote(input.page, input.state), problemNote(input), changeNote(input)];
 
   return notes.filter((note) => note !== null);
 }

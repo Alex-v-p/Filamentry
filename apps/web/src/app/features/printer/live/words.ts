@@ -16,8 +16,8 @@ export function timeLeftText(remainingS: number | null): string | null {
   return remainingS < 60 ? 'Less than 1 min left' : `${formatDuration(remainingS)} left`;
 }
 
-/** `"8 s ago"`, `"5 min ago"`; null when the age isn't known. */
-export function agoText(at: string | null | undefined, nowMs: number): string | null {
+/** `"8 s"`, `"5 min"`, in whole minutes that passed; null when the age isn't known. */
+export function ageText(at: string | null | undefined, nowMs: number): string | null {
   const instant = parseInstant(at);
 
   if (instant === null) {
@@ -26,7 +26,14 @@ export function agoText(at: string | null | undefined, nowMs: number): string | 
 
   const seconds = Math.max(0, Math.floor((nowMs - instant) / 1000));
 
-  return seconds < 60 ? `${seconds} s ago` : `${formatDuration(seconds - (seconds % 60))} ago`;
+  return seconds < 60 ? `${seconds} s` : formatDuration(seconds - (seconds % 60));
+}
+
+/** `"8 s ago"`, `"5 min ago"`; null when the age isn't known. */
+export function agoText(at: string | null | undefined, nowMs: number): string | null {
+  const age = ageText(at, nowMs);
+
+  return age === null ? null : `${age} ago`;
 }
 
 export function celsius(value: number | null | undefined): string {

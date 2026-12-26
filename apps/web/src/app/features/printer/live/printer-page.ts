@@ -4,6 +4,7 @@ import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { formatTime, parseInstant } from '../../../core/format/instant';
+import { CAMERA_THRESHOLDS } from '../../../core/live/reading';
 import { shownMinutes } from '../../../core/format/duration';
 import { Button } from '../../../shared/ui/button/button';
 import { Status } from '../../../shared/ui/feedback/status';
@@ -16,15 +17,17 @@ import { CameraPanel } from './camera-panel';
 import { EarlierPrints } from './earlier-prints';
 import { EndedFacts } from './ended-facts';
 import { EndedPrintPlace } from './ended-print-place';
+import { statusReceivedAt } from './last-status';
 import { NoPrinter } from './no-printer';
 import { headlineFacts, headlineText, isEndedState, stateText } from './page-view';
+import type { PrinterData as Printer } from './page-types';
 import { PlateBlock } from './plate-block';
 import { PrintNote, printNotes } from './print-notes';
 import { PrinterData } from './printer-data';
 import { ProgressBlock } from './progress-block';
 import { SlotsBlock } from './slots-block';
 import { StillNeedsYou } from './still-needs-you';
-import { agoText } from './words';
+import { ageText, agoText } from './words';
 
 /** While these show, the camera check line says nothing (D6, "Camera check"). */
 const WITHOUT_CAMERA_LINE = [
@@ -34,6 +37,34 @@ const WITHOUT_CAMERA_LINE = [
   'monitoring_paused',
   'connecting',
 ];
+
+interface Age {
+  kind: 'ok' | 'warn';
+
+  words: string;
+}
+
+/** The camera's own age, apart from the status. Null before its first picture. */
+function cameraAgeOf(camera: Printer['camera'], isAppReached: boolean, nowMs: number): Age | null {
+  const age = ageText(camera.received_at, nowMs);
+  const receivedAt = parseInstant(camera.received_at);
+
+  if (age === null || receivedAt === null) {
+    return null;
+  }
+
+  // Pictures do arrive then, so "No picture" would be wrong.
+  if (camera.frozen && isAppReached) {
+    return { kind: 'warn', words: 'The same picture keeps coming' };
+  }
+
+  // The page hears of new pictures only every few seconds, so 10 s here is no reason to warn yet.
+  const isOld = (nowMs - receivedAt) / 1000 > CAMERA_THRESHOLDS.unavailableAfterS;
+
+  return camera.state === 'fresh' && isAppReached && !isOld
+    ? { kind: 'ok', words: `Camera from ${age} ago` }
+    : { kind: 'warn', words: `No picture for ${age}` };
+}
 
 @Component({
   selector: 'app-printer-page',
@@ -70,7 +101,7 @@ export class PrinterPage {
   protected readonly state = this.data.state;
 
   protected readonly facts = computed(() =>
-    headlineFacts(this.page()!, this.data.isAppReached(), this.data.nowMs()),
+    headlineFacts(this.page()!, this.state()!, this.data.nowMs()),
   );
 
   protected readonly headline = computed(() => headlineText(this.facts()));
@@ -94,6 +125,12 @@ export class PrinterPage {
   protected readonly isOffline = computed(() => this.state() === 'app_not_reached');
 
   protected readonly isEnded = computed(() => isEndedState(this.state()!));
+
+  protected readonly codeOfFailure = computed(() => {
+    const stillReportsIt = this.printer()?.status.value === 'failed' && !this.data.isStatusLost();
+
+    return this.state() === 'failed' && stillReportsIt ? this.page()!.error_code : null;
+  });
 
   /** The print of which the result form would stand here; a folded one is in the note instead. */
   protected readonly endedPrint = computed(() => {
@@ -126,14 +163,15 @@ export class PrinterPage {
     return cameraCheckText(this.cameraCheck());
   });
 
-  protected readonly statusAge = computed(() => {
+  protected readonly statusAge = computed<Age | null>(() => {
     const printer = this.printer();
 
     if (printer?.monitoring_paused) {
       return null;
     }
 
-    const at = printer?.status.observed_at ?? this.page()?.last_known?.received_at;
+    const page = this.page();
+    const at = page ? statusReceivedAt(page) : null;
     const age = agoText(at, this.data.nowMs());
     const seenAt = parseInstant(at);
 
@@ -141,26 +179,29 @@ export class PrinterPage {
       return null;
     }
 
-    if (this.state() === 'status_lost' || this.isOffline()) {
+    if (this.data.isStatusLost()) {
       const minutes = shownMinutes(Math.max(0, (this.data.nowMs() - seenAt) / 1000));
 
-      return { kind: 'warn' as const, words: `No status for ${minutes} min` };
+      return { kind: 'warn', words: `No status for ${minutes} min` };
     }
 
-    return { kind: 'ok' as const, words: `Status from ${age}` };
+    return { kind: 'ok', words: `Status from ${age}` };
   });
 
   protected readonly cameraAge = computed(() => {
     const printer = this.printer();
-    const age = printer?.monitoring_paused
-      ? null
-      : agoText(printer?.camera.received_at, this.data.nowMs());
 
-    return age === null ? null : `Camera from ${age}`;
+    if (!printer || printer.monitoring_paused) {
+      return null;
+    }
+
+    return cameraAgeOf(printer.camera, this.data.isAppReached(), this.data.nowMs());
   });
 
   protected readonly ages = computed(
-    () => [this.statusAge()?.words, this.cameraAge()].filter((part) => !!part).join(', ') || null,
+    () =>
+      [this.statusAge()?.words, this.cameraAge()?.words].filter((part) => !!part).join(', ') ||
+      null,
   );
 
   protected readonly pausedUntil = computed(() => formatTime(this.page()?.watching_paused_until));
@@ -198,7 +239,7 @@ export class PrinterPage {
       unavailable,
       possible: found ? { what: found.alert.title, at: found.alert.first_observed_at } : null,
       coverage: null,
-      isStatusFresh: this.state() !== 'status_lost',
+      isStatusFresh: !this.data.isStatusLost(),
     };
   }
 }

@@ -44,7 +44,11 @@
       }
 
       @if (cameraAge(); as age) {
-        <app-status kind="ok" icon="cam" [words]="age" />
+        <app-status
+          [kind]="age.kind"
+          [icon]="age.kind === 'ok' ? 'cam' : 'camoff'"
+          [words]="age.words"
+        />
       }
 
       <a class="link s" [routerLink]="links.connection">Connection details</a>
@@ -75,6 +79,7 @@
             <app-camera-panel
               [printer]="printer"
               [state]="state()!"
+              [isStatusLost]="data.isStatusLost()"
               [nowMs]="data.nowMs()"
               [isShort]="endedPrint() !== null"
             />
@@ -94,19 +99,20 @@
         [facts]="facts()"
         [headline]="headline()"
         [text]="text()"
+        [lastReadings]="data.lastReadings()"
         [nowMs]="data.nowMs()"
         [ages]="ages()"
       />
 
       @if (printer()?.monitoring_paused) {
-        <button appButton class="self-start" (click)="watchAgain()">
+        <button appButton class="self-start" [unavailable]="isOffline()" (click)="watchAgain()">
           <app-icon name="eye" />
           Watch again now
         </button>
       }
 
       @if (state() === 'no_free_connection') {
-        <button appButton class="self-start" (click)="tryNow()">
+        <button appButton class="self-start" [unavailable]="isOffline()" (click)="tryNow()">
           <app-icon name="reset" />
           Try now
         </button>
@@ -127,7 +133,7 @@
           [print]="page()!.headline!"
           [state]="state()!"
           [stretches]="data.stretches()"
-          [errorCode]="page()!.error_code"
+          [codeOfFailure]="codeOfFailure()"
         />
       }
     </div>
@@ -156,7 +162,12 @@
         }
       }
 
-      <app-slots-block [page]="page()!" [state]="state()!" />
+      <app-slots-block
+        [page]="page()!"
+        [state]="state()!"
+        [isStatusLost]="data.isStatusLost()"
+        [lastReadings]="data.lastReadings()"
+      />
     </div>
   </div>
 

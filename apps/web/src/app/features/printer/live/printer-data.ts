@@ -13,6 +13,8 @@ import { Clock } from '../../../core/format/clock';
 import { parseInstant } from '../../../core/format/instant';
 import { ServerClock } from '../../../core/format/server-clock';
 import { Connection } from '../../../core/shell/connection';
+import { TELEMETRY_THRESHOLDS } from '../../../core/live/reading';
+import { isStatusLost, lastReadings } from './last-status';
 import type { PrinterPageData } from './page-types';
 import { headlineState, isEndedState } from './page-view';
 import type { NotedAlert } from './print-notes';
@@ -42,9 +44,18 @@ export class PrinterData {
 
   readonly problem = this.poller.problem;
 
-  readonly isAppReached = computed(
-    () => !this.connection.isOffline() && !this.poller.problem()?.isConnectionProblem,
-  );
+  /** Also false when the server keeps answering with an error: nothing on the page is new then. */
+  readonly isAppReached = computed(() => {
+    const problem = this.poller.problem();
+
+    if (this.connection.isOffline() || problem?.isConnectionProblem) {
+      return false;
+    }
+
+    const answerAgeMs = this.clock.now() - (this.poller.updatedAt() ?? this.clock.now());
+
+    return problem === null || answerAgeMs <= TELEMETRY_THRESHOLDS.staleAfterS * 1000;
+  });
 
   /** "Now" on the printer's clock, which is the recording's own clock in the demo. */
   readonly nowMs = computed(() => {
@@ -58,10 +69,25 @@ export class PrinterData {
     return this.clock.now() + (printerNow - receivedAt);
   });
 
-  readonly state = computed(() => {
+  /** No reading of the printer counts as current, whatever the headline says. */
+  readonly isStatusLost = computed(() => {
     const page = this.page();
 
-    return page ? headlineState(page, this.isAppReached()) : null;
+    return !this.isAppReached() || (!!page && isStatusLost(page, this.nowMs()));
+  });
+
+  /** To show apart with their time while the status is lost. */
+  readonly lastReadings = computed(() => {
+    const page = this.page();
+
+    return page && this.isStatusLost() ? lastReadings(page) : null;
+  });
+
+  readonly state = computed(() => {
+    const page = this.page();
+    const contact = { isAppReached: this.isAppReached(), isStatusLost: this.isStatusLost() };
+
+    return page ? headlineState(page, contact) : null;
   });
 
   private readonly headlineId = computed(() => this.page()?.headline?.id);
@@ -88,7 +114,12 @@ export class PrinterData {
       }),
   });
 
-  readonly stretches = computed(() => this.timelineResource.data()?.items ?? []);
+  /** Null when they couldn't be loaded, undefined while they are on their way. */
+  readonly stretches = computed(() => {
+    const items = this.timelineResource.data()?.items;
+
+    return items ?? (this.timelineResource.problem() ? null : undefined);
+  });
 
   private readonly aiResource = createResource({
     params: () => (this.headlineId() ? true : undefined),
@@ -113,6 +144,7 @@ export class PrinterData {
 
   constructor() {
     keepFresh(this.alertsResource, { everyMs: PAGE_EVERY_MS });
+    keepFresh(this.timelineResource);
     keepFresh(this.aiResource, { everyMs: AI_EVERY_MS });
     keepFresh(this.connectionResource, { everyMs: PAGE_EVERY_MS });
   }

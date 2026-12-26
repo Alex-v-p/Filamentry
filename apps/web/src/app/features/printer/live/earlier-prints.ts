@@ -3,6 +3,7 @@ import { Component, computed, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { ApiClient } from '../../../core/api/api-client';
+import { keepFresh } from '../../../core/data/freshness';
 import { createResource } from '../../../core/data/resource';
 import { formatDate } from '../../../core/format/instant';
 import { Status, StatusKind } from '../../../shared/ui/feedback/status';
@@ -70,11 +71,7 @@ export function resultOf(print: PrintData): Result {
   }
 }
 
-function usedText(row: PrintRowData | undefined): string | null {
-  if (!row) {
-    return null;
-  }
-
+function usedText(row: PrintRowData): string {
   const grams = formatGramsAmount(row.used_g, 'used');
 
   if (grams === null) {
@@ -173,7 +170,13 @@ export class EarlierPrints {
     load: () => this.api.get('/api/v1/printer/prints', { query: { limit: ROWS_ASKED } }),
   });
 
+  constructor() {
+    keepFresh(this.list);
+  }
+
   protected readonly rows = computed<Row[]>(() => {
+    // Blank only while the first answer is on its way.
+    const missing = this.list.data() || this.list.problem() ? 'Unknown' : null;
     const listed = new Map(this.list.data()?.items.map((row) => [row.attempt_id, row]));
 
     return this.prints().map((print) => {
@@ -187,8 +190,8 @@ export class EarlierPrints {
         name: row?.model_name ?? printName(print),
         isDemo: print.is_demo,
         result: resultOf(print),
-        spool: row?.spools.map((spool) => spool.label).join(', ') || null,
-        used: usedText(row),
+        spool: row?.spools.map((spool) => spool.label).join(', ') || missing,
+        used: row ? usedText(row) : missing,
         note: print.notes,
       };
     });

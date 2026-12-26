@@ -81,6 +81,11 @@ export class ConnectionPage {
     return this.clock.now() + (printerNow - receivedAt);
   });
 
+  /** After a failed refresh the page keeps the last answer, which then says nothing about now. */
+  private readonly isCurrent = computed(
+    () => !this.connection.isOffline() && this.details.problem() === null,
+  );
+
   protected readonly cards = computed(() => {
     const details = this.details.data();
 
@@ -95,7 +100,13 @@ export class ConnectionPage {
 
     return streams.map(({ title, stream, isCamera }) => ({
       title,
-      state: streamState(stream, this.nowMs()),
+      state: streamState(stream, {
+        isCamera,
+        isPaused: details.printer.monitoring_paused,
+        isCurrent: this.isCurrent(),
+        isPrinting: details.printer.active_attempt_id !== null,
+        nowMs: this.nowMs(),
+      }),
       rows: streamRows(stream, isCamera, this.nowMs()),
     }));
   });
@@ -103,7 +114,11 @@ export class ConnectionPage {
   protected readonly support = computed(() => {
     const details = this.details.data();
 
-    return details ? supportRows(details) : [];
+    if (!details) {
+      return [];
+    }
+
+    return supportRows(details, this.isCurrent() && !details.printer.monitoring_paused);
   });
 
   protected readonly pausedUntil = computed(() => {

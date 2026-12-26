@@ -62,6 +62,9 @@ export class CameraPanel {
 
   readonly state = input.required<HeadlineState>();
 
+  /** The printer itself doesn't answer either, also under an ended print. */
+  readonly isStatusLost = input.required<boolean>();
+
   /** "Now" on the printer's clock. */
   readonly nowMs = input.required<number>();
 
@@ -116,9 +119,7 @@ export class CameraPanel {
   /** Said only while the printer itself still answers. */
   protected readonly lostText = computed(() => {
     const received = parseInstant(this.receivedAt());
-    const isAnswering = !['status_lost', 'app_not_reached', 'no_free_connection'].includes(
-      this.state(),
-    );
+    const isAnswering = !this.isStatusLost() && this.state() !== 'connecting';
 
     if (this.isLive() || !isAnswering || !this.isWatching() || received === null) {
       return null;
@@ -146,7 +147,11 @@ export class CameraPanel {
       kind: 'dialog',
       title: 'Camera picture',
       width: 1600,
-      data: { url: () => this.url() },
+      data: {
+        url: () => this.url(),
+        isLive: () => this.isLive(),
+        caption: () => this.caption(),
+      },
     });
   }
 }

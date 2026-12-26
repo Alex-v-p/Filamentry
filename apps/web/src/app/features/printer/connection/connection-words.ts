@@ -1,10 +1,11 @@
 /** Codes of the connection in words, and the table of what the printer can tell (J10). */
 import { formatDuration } from '../../../core/format/duration';
 import { formatTime, parseInstant } from '../../../core/format/instant';
+import { CAMERA_THRESHOLDS, TELEMETRY_THRESHOLDS } from '../../../core/live/reading';
 import type { components } from '../../../core/api/generated/api';
 import type { IconName } from '../../../shared/ui/icon/icons';
 import type { StatusKind } from '../../../shared/ui/feedback/status';
-import { agoText } from '../live/words';
+import { ageText, agoText } from '../live/words';
 
 type Schemas = components['schemas'];
 
@@ -105,20 +106,64 @@ export interface StreamState {
   words: string;
 }
 
-export function streamState(stream: Stream, nowMs: number): StreamState {
+export interface StreamSituation {
+  isCamera: boolean;
+
+  isPaused: boolean;
+
+  /** False when the app itself couldn't load this again. */
+  isCurrent: boolean;
+
+  /** Without a print the camera is not asked for pictures while nobody looks. */
+  isPrinting: boolean;
+
+  nowMs: number;
+}
+
+/** From this age on a stream counts as silent, also when the server names no problem. */
+function silentAfterS(stream: Stream, isCamera: boolean): number {
+  // Nobody looks at the camera on this page, so its slower rhythm applies.
+  return isCamera
+    ? Math.max(CAMERA_THRESHOLDS.unavailableAfterS, 2 * (stream.unwatched_every_s ?? 0))
+    : TELEMETRY_THRESHOLDS.staleAfterS;
+}
+
+export function streamState(stream: Stream, situation: StreamSituation): StreamState {
+  const { isCamera, isPaused, isCurrent, isPrinting, nowMs } = situation;
   const received = parseInstant(stream.last_received_at);
 
-  if (stream.problem === null && stream.tries_since === 0 && received !== null) {
-    return { kind: 'ok', icon: 'check', words: 'Working' };
+  if (!isCurrent) {
+    return { kind: 'none', icon: 'q', words: 'Unknown' };
+  }
+
+  if (isPaused) {
+    return { kind: 'none', icon: 'camoff', words: 'Not watching' };
   }
 
   if (received === null) {
     return { kind: 'warn', icon: 'clock', words: 'No answer yet' };
   }
 
-  const age = formatDuration(Math.floor((nowMs - received) / 60_000) * 60);
+  const hasNoProblem = stream.problem === null && stream.tries_since === 0;
+  const isOld = (nowMs - received) / 1000 > silentAfterS(stream, isCamera);
 
-  return { kind: 'warn', icon: 'clock', words: `No answer for ${age}` };
+  if (hasNoProblem && !isOld) {
+    return { kind: 'ok', icon: 'check', words: 'Working' };
+  }
+
+  if (hasNoProblem && isCamera && !isPrinting) {
+    return {
+      kind: 'none',
+      icon: 'clock',
+      words: `Last picture ${agoText(stream.last_received_at, nowMs)}`,
+    };
+  }
+
+  return {
+    kind: 'warn',
+    icon: 'clock',
+    words: `No answer for ${ageText(stream.last_received_at, nowMs)}`,
+  };
 }
 
 export interface SupportRow {
@@ -146,7 +191,7 @@ const ABILITIES: [Schemas['Capability'], string][] = [
   ['device_alerts', 'Error codes'],
 ];
 
-function noteFor(details: Details, ability: string, state: Ability): string {
+function noteFor(details: Details, ability: string, state: Ability, isCurrent: boolean): string {
   if (state === 'unavailable_now') {
     const stream = ability === 'camera' ? details.camera : details.status;
     const time = formatTime(stream?.last_received_at);
@@ -162,14 +207,15 @@ function noteFor(details: Details, ability: string, state: Ability): string {
     return 'Never seen on this printer';
   }
 
-  return state === 'supported' ? 'Working now' : '';
+  return state === 'supported' && isCurrent ? 'Working now' : '';
 }
 
-export function supportRows(details: Details): SupportRow[] {
+/** `isCurrent`: the app watches and could load this again, so that "now" is true. */
+export function supportRows(details: Details, isCurrent: boolean): SupportRow[] {
   const reported = ABILITIES.flatMap(([ability, what]) => {
     const state = details.support[ability];
 
-    return state ? [{ what, state, note: noteFor(details, ability, state) }] : [];
+    return state ? [{ what, state, note: noteFor(details, ability, state, isCurrent) }] : [];
   });
 
   return [

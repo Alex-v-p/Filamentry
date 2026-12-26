@@ -4,7 +4,8 @@ import { RouterLink } from '@angular/router';
 
 import { parseInstant } from '../../../core/format/instant';
 import { formatDuration } from '../../../core/format/duration';
-import { Status } from '../../../shared/ui/feedback/status';
+import { Status, StatusKind } from '../../../shared/ui/feedback/status';
+import type { IconName } from '../../../shared/ui/icon/icons';
 import { printerLinks } from '../printer-links';
 import type { PrintData, StretchData } from './page-types';
 import type { HeadlineState } from './print-headline';
@@ -16,6 +17,13 @@ interface Fact {
 
   value: string;
 }
+
+/** Without a seen end there is none: the printer didn't report how that print ended. */
+const BADGES: Partial<Record<HeadlineState, { kind: StatusKind; icon: IconName }>> = {
+  finished: { kind: 'ok', icon: 'check' },
+  failed: { kind: 'bad', icon: 'x' },
+  cancelled: { kind: 'none', icon: 'x' },
+};
 
 /** Between two moments, or null when one of them isn't known. */
 function lasted(from: string | null, to: string | null): string | null {
@@ -30,7 +38,9 @@ function lasted(from: string | null, to: string | null): string | null {
   imports: [RouterLink, Status],
   host: { class: 'col g12' },
   template: `
-    <app-status kind="ok" icon="check" words="Reported by the printer" />
+    @if (badge(); as badge) {
+      <app-status [kind]="badge.kind" [icon]="badge.icon" words="Reported by the printer" />
+    }
 
     <dl class="kv">
       @for (fact of facts(); track fact.name) {
@@ -55,12 +65,27 @@ export class EndedFacts {
 
   readonly state = input.required<HeadlineState>();
 
-  readonly stretches = input.required<readonly StretchData[]>();
+  /** What happened during the print; null when that couldn't be loaded, undefined while loading. */
+  readonly stretches = input.required<readonly StretchData[] | null | undefined>();
 
-  /** Exactly as the printer sends it now. */
-  readonly errorCode = input<string | null>(null);
+  /**
+   * The code that the printer sends while it still reports this failure. One that came together
+   * with the failure isn't in the print's own stretches. Null for any code sent later.
+   */
+  readonly codeOfFailure = input<string | null>(null);
 
   protected readonly links = printerLinks;
+
+  protected readonly badge = computed(() => BADGES[this.state()]);
+
+  /** Exactly as the printer sent it during this print, the last one when there were more. */
+  private readonly errorCode = computed(() => {
+    const codes = (this.stretches() ?? [])
+      .filter((stretch) => stretch.kind === 'error_code')
+      .map((stretch) => stretch.values['code']);
+
+    return codes.at(-1) ?? this.codeOfFailure();
+  });
 
   protected readonly modelNames = computed(() => {
     const names = this.print()
@@ -85,18 +110,32 @@ export class EndedFacts {
       facts.push(timeFact);
     }
 
-    const notSeen = notSeenText(print, this.state(), this.stretches());
+    const notSeen = this.notSeen();
 
     if (notSeen) {
       facts.push({ name: 'Not seen', value: notSeen });
     }
 
-    if (this.errorCode() !== null) {
-      facts.push({ name: 'Error code', value: this.errorCode()! });
+    const errorCode = this.errorCode();
+
+    if (errorCode !== null) {
+      facts.push({ name: 'Error code', value: errorCode });
     }
 
     return facts;
   });
+
+  /** Without the stretches nobody knows whether there were gaps, so it never looks complete. */
+  private notSeen(): string | null {
+    const stretches = this.stretches();
+    const text = notSeenText(this.print(), this.state(), stretches ?? []);
+
+    if (stretches !== null) {
+      return text;
+    }
+
+    return text === null ? 'Unknown' : `${text} Whether there were other gaps is unknown.`;
+  }
 
   /** "Print time" when start and end were seen, else "At least" what was seen printing. */
   private timeFact(): Fact | null {

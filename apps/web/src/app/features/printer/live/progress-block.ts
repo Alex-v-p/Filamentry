@@ -10,6 +10,7 @@ import { ApiClient } from '../../../core/api/api-client';
 import { formatDuration } from '../../../core/format/duration';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { printerLinks } from '../printer-links';
+import type { LastReadings } from './last-status';
 import type { PrinterPageData } from './page-types';
 import { HeadlineFacts, finishText } from './print-headline';
 import type { HeadlineState } from './print-headline';
@@ -25,15 +26,10 @@ const LAST_STATUS_WORDS: Record<string, string> = {
   cancelled: 'Cancelled',
 };
 
-const RUNNING_STATES: readonly HeadlineState[] = [
-  'preparing',
-  'printing',
-  'paused',
-  'unknown_code',
-  'status_lost',
-  'no_free_connection',
-  'app_not_reached',
-];
+const RUNNING_STATES: readonly HeadlineState[] = ['preparing', 'printing', 'paused'];
+
+/** The last status had a print of which the progress and the finish were still to come. */
+const RUNNING_STATUSES = ['preparing', 'printing', 'paused'];
 
 @Component({
   selector: 'app-progress-block',
@@ -77,7 +73,7 @@ const RUNNING_STATES: readonly HeadlineState[] = [
     }
 
     @if (showsMeter()) {
-      @if (percent() === null || isLost()) {
+      @if (percent() === null) {
         <div class="meter hatch" role="img" aria-label="Progress unknown"></div>
       } @else {
         <div
@@ -126,6 +122,9 @@ export class ProgressBlock {
 
   readonly text = input.required<string | null>();
 
+  /** Shown only where the headline itself says that contact is lost. */
+  readonly lastReadings = input.required<LastReadings | null>();
+
   readonly nowMs = input.required<number>();
 
   /** "Status from 8 s ago", and the camera's, which a phone shows here. */
@@ -149,11 +148,14 @@ export class ProgressBlock {
     const value = this.page().progress_pct;
     const isRunning = RUNNING_STATES.includes(this.state());
 
-    return value === null || this.isLost() || !isRunning ? null : Math.round(value);
+    return value === null || !isRunning ? null : Math.round(value);
   });
 
   protected readonly showsMeter = computed(
-    () => (this.print() !== null && ['printing', 'paused'].includes(this.state())) || this.isLost(),
+    () =>
+      (this.print() !== null && ['printing', 'paused'].includes(this.state())) ||
+      this.state() === 'unknown_code' ||
+      this.isLost(),
   );
 
   protected readonly showsTimes = computed(
@@ -169,24 +171,21 @@ export class ProgressBlock {
   });
 
   protected readonly lastKnown = computed(() => {
-    const readings = this.page().last_known;
-    const status = this.page().printer?.last_known?.status;
+    const last = this.lastReadings();
 
-    if (!this.isLost() || !readings) {
+    if (!this.isLost() || last === null) {
       return null;
     }
 
+    const { status, progressPct, finishAt } = last;
+    const wasRunning = status === null || RUNNING_STATUSES.includes(status);
     const parts = [
       status ? LAST_STATUS_WORDS[status] : null,
-      readings.progress_pct === null ? null : `${Math.round(readings.progress_pct)} %`,
-      readings.finish_at === null
-        ? null
-        : `done about ${finishText(readings.finish_at, this.nowMs())}`,
+      progressPct === null || !wasRunning ? null : `${Math.round(progressPct)} %`,
+      finishAt === null || !wasRunning ? null : `done about ${finishText(finishAt, this.nowMs())}`,
     ].filter((part) => !!part);
 
-    return parts.length === 0
-      ? null
-      : { at: clockTime(readings.received_at), words: parts.join(', ') };
+    return parts.length === 0 ? null : { at: clockTime(last.receivedAt), words: parts.join(', ') };
   });
 
   protected readonly printerTime = computed(() => {

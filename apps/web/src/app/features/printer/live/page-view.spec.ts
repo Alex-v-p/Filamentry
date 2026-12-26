@@ -8,12 +8,26 @@ const PRINT = { label: 'Test clip', ended_by: '2026-01-15T18:30:00Z', end_seen: 
 
 describe('the facts for the headline', () => {
   it('says that the app is out of reach before anything the server said last', () => {
-    expect(headlineState({ ...PAGE, state: 'printing' }, false)).toBe('app_not_reached');
+    const contact = { isAppReached: false, isStatusLost: true };
+
+    expect(headlineState({ ...PAGE, state: 'printing' }, contact)).toBe('app_not_reached');
+  });
+
+  it('keeps the end of a print when the status is lost, but nothing that goes on', () => {
+    const contact = { isAppReached: true, isStatusLost: true };
+    const headline = PRINT as PrintData;
+
+    expect(headlineState({ ...PAGE, state: 'finished', headline }, contact)).toBe('finished');
+    expect(headlineState({ ...PAGE, state: 'printing', headline }, contact)).toBe('status_lost');
+    expect(headlineState({ ...PAGE, state: 'idle' }, contact)).toBe('status_lost');
+    expect(headlineState({ ...PAGE, state: 'no_free_connection' }, contact)).toBe(
+      'no_free_connection',
+    );
   });
 
   it('takes the end of an ended print, seen or not', () => {
     const page = { ...PAGE, state: 'finished' as const, headline: PRINT as PrintData };
-    const facts = headlineFacts(page, true, NOW);
+    const facts = headlineFacts(page, 'finished', NOW);
 
     expect(facts.endedAt).toBe('2026-01-15T18:30:00Z');
     expect(facts.isEndSeen).toBe(false);

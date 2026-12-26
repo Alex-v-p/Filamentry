@@ -7,8 +7,23 @@ import { clockTime, printName } from './words';
 
 const ENDED_STATES: readonly HeadlineState[] = ['failed', 'cancelled', 'finished', 'ended_unknown'];
 
-export function headlineState(page: PrinterPageData, isAppReached: boolean): HeadlineState {
-  if (!isAppReached) {
+/** What only a fresh status can say. An ended print stays ended without one. */
+const NEEDS_STATUS: readonly HeadlineState[] = [
+  'unknown_code',
+  'preparing',
+  'printing',
+  'paused',
+  'idle',
+];
+
+export interface Contact {
+  isAppReached: boolean;
+
+  isStatusLost: boolean;
+}
+
+export function headlineState(page: PrinterPageData, contact: Contact): HeadlineState {
+  if (!contact.isAppReached) {
     return 'app_not_reached';
   }
 
@@ -16,7 +31,11 @@ export function headlineState(page: PrinterPageData, isAppReached: boolean): Hea
     return 'monitoring_paused';
   }
 
-  return page.state === 'state_unknown' ? 'unknown_code' : page.state;
+  const state = page.state === 'state_unknown' ? 'unknown_code' : page.state;
+  // An end without its print is only what the printer shows at this moment.
+  const needsStatus = isEndedState(state) ? page.headline === null : NEEDS_STATUS.includes(state);
+
+  return needsStatus && contact.isStatusLost ? 'status_lost' : state;
 }
 
 export function isEndedState(state: HeadlineState): boolean {
@@ -25,10 +44,9 @@ export function isEndedState(state: HeadlineState): boolean {
 
 export function headlineFacts(
   page: PrinterPageData,
-  isAppReached: boolean,
+  state: HeadlineState,
   nowMs: number,
 ): HeadlineFacts {
-  const state = headlineState(page, isAppReached);
   const print = page.headline;
   const remaining = page.printer?.remaining_s;
 
