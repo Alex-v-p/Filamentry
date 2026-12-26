@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from filamentry.imports.parsing import document, holes
+from filamentry.imports.parsing import document, holes, preview
 from filamentry.imports.parsing.document import parse_document
 from filamentry.imports.parsing.types import ParsedFile, ParseLimits
 from tests import parsing_samples as samples
@@ -178,6 +178,48 @@ def test_a_file_without_colours_names_none(tmp_path: Path) -> None:
     assert "colours" not in _extras(document)[0]
 
 
+def _sliced_in_two_colours(path: Path, first_grams: str, second_grams: str) -> Path:
+    channels = "".join(
+        f'<filament id="{number}" type="PETG" color="{colour}" {grams}/>'
+        for number, colour, grams in (
+            (1, "#112233", first_grams),
+            (2, "#445566", second_grams),
+        )
+    )
+    settings = {"filament_type": ["PETG"] * 2, "filament_colour": ["#112233", "#445566"]}
+
+    return samples.split_project(
+        path,
+        [samples.SplitObject("clip", 10)],
+        [samples.Plate("1", [0])],
+        settings,
+        {
+            "Metadata/slice_info.config": samples.slice_info(
+                {"1": f'<metadata key="prediction" value="60"/>{channels}'}
+            )
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ("first_grams", "second_grams", "expected"),
+    [
+        ('used_g="2"', 'used_g="9"', ["#445566"]),
+        # Nobody knows which of the two is most of the plate.
+        ('used_g="2"', "", None),
+        ("", "", None),
+    ],
+)
+def test_the_main_colour_of_a_plate_is_never_guessed(
+    first_grams: str, second_grams: str, expected: list[str] | None, tmp_path: Path
+) -> None:
+    project = _sliced_in_two_colours(tmp_path / "duo.3mf", first_grams, second_grams)
+
+    _, document = _preview(project)
+
+    assert _extras(document)[0]["colours"].get("file_plate") == expected
+
+
 def _open_box(tmp_path: Path, missing: int, copies: int = 1) -> Path:
     """A box without its first ``missing`` sides; sides 1 and 2 are opposite each other."""
     mesh = samples.mesh(_BOX_CORNERS, _BOX_FACES[2 * missing :])
@@ -210,7 +252,9 @@ def test_holes_are_counted_and_their_rims_drawn(
         primitive = document["meshes"][outlines[0]["mesh"]]["primitives"][0]
         # Four edges around each missing side.
         assert document["accessors"][primitive["indices"]]["count"] == 4 * expected * 2
-        assert outlines[0]["extras"]["object_key"] == document["nodes"][0]["extras"]["object_key"]
+        shape = document["nodes"][0]["extras"]
+        assert outlines[0]["extras"]["object_key"] == shape["object_key"]
+        assert outlines[0]["extras"]["shape"] == shape["shape"]
 
 
 def test_the_rims_of_copies_move_with_their_copy(tmp_path: Path) -> None:
@@ -222,6 +266,62 @@ def test_the_rims_of_copies_move_with_their_copy(tmp_path: Path) -> None:
     assert [(n["extras"]["copy"], n["matrix"]) for n in outlines] == [
         (n["extras"]["copy"], n["matrix"]) for n in shapes
     ]
+
+
+@pytest.mark.parametrize(
+    ("missing", "copies", "expected"), [(0, 1, 0), (1, 1, 1), (2, 1, 2), (1, 3, 1)]
+)
+def test_the_holes_of_a_file_are_counted_once(
+    missing: int, copies: int, expected: int, tmp_path: Path
+) -> None:
+    path = _open_box(tmp_path, missing, copies)
+
+    _, document = _preview(path)
+
+    assert preview.hole_count(tmp_path / f"{path.name}.derived" / "preview.glb") == expected
+    assert all("hole_count" not in node["extras"] for node in _lines(document))
+
+
+def test_shapes_of_one_object_are_told_apart_and_get_no_rims_yet(tmp_path: Path) -> None:
+    closed = samples.mesh(_BOX_CORNERS, _BOX_FACES)
+    opened = samples.mesh(_BOX_CORNERS, _BOX_FACES[2:])
+    components = '<component objectid="1"/><component objectid="2"/>'
+    resources = (
+        f'<object id="1">{closed}</object><object id="2">{opened}</object>'
+        f'<object id="3"><components>{components}</components></object>'
+    )
+    moved = "1 0 0 0 1 0 0 0 1 50 0 0"
+    path = samples.placed_model(
+        tmp_path / "parts.3mf", resources, [(3, samples.IDENTITY), (3, moved)]
+    )
+
+    _, document = _preview(path)
+
+    found = [(e["copy"], e["shape"], e["hole_count"]) for e in _extras(document)]
+    assert found == [(0, 0, 0), (0, 1, 1), (1, 0, 0), (1, 1, 1)]
+    # The viewer would draw them on the first shape, which is closed.
+    assert _lines(document) == []
+
+
+def test_a_long_rim_in_any_order_is_counted_quickly(monkeypatch: pytest.MonkeyPatch) -> None:
+    corners = 100_000
+    order = np.random.default_rng(1).permutation(corners)
+    two_rims = order.reshape(2, -1)
+    edges = np.concatenate([np.stack([rim, np.roll(rim, 1)], axis=1) for rim in two_rims])
+    rounds = 0
+    real_unique = np.unique
+
+    def counting_unique(*args: Any, **kwargs: Any) -> Any:
+        nonlocal rounds
+        rounds += 1
+
+        return real_unique(*args, **kwargs)
+
+    monkeypatch.setattr(np, "unique", counting_unique)
+
+    assert holes._count_holes(edges) == 2
+    # Each round halves what is left, where one step per corner would take thousands.
+    assert rounds <= 20
 
 
 def test_too_many_open_edges_are_counted_but_not_drawn(

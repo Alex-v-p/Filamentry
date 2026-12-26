@@ -52,6 +52,7 @@ class ShapeLabel:
     object_key: str | None = None  # a ParsedObject.key
     plate: str | None = None  # the slicer's plate id
     copy: int = 0  # which copy of the object, from 0
+    shape: int = 0  # which shape within that copy, from 0
     assembled: Matrix | None = None  # where it sits in the finished model
     # By source ("file_shape", "file_plate"), the main colour first.
     colours: Mapping[str, tuple[str, ...]] = field(default_factory=dict)

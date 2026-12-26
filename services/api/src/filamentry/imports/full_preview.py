@@ -6,10 +6,10 @@ out. Both are derived files: they can be made again from the original.
 """
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, cast
@@ -19,6 +19,7 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from filamentry.core.clock import utc_now
 from filamentry.core.correlation import current_correlation_id
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import NotFoundError, Problem, problem_response
@@ -45,6 +46,11 @@ FULL_PREVIEW_JOB = "imports.full_preview"
 # Stopgap until ``DerivativeKind`` has ``PREVIEW_FULL``; the column is plain text.
 FULL_PREVIEW_KIND = cast("DerivativeKind", "preview_full")
 MAX_ATTEMPTS = 2
+# How long a failure counts that may not be the fault of the file.
+RETRY_AFTER = timedelta(hours=1)
+
+# Refusals that can also come from a full disk, a busy PC or an original that is away for a while.
+_DOUBTFUL_REFUSALS = ("reader_crashed", "took_too_long", "out_of_memory")
 
 _NOT_READY = "preview_not_ready"
 _FAILED = "preview_failed"
@@ -80,12 +86,14 @@ def kind_to_serve(
     Asking for a full version that isn't there queues it. The "not ready" answer is then returned
     instead of raised, so that the request's transaction keeps the job.
     """
-    if version is PreviewVersion.LIGHT or not _is_simplified(session, stored_file_id):
+    light = library.get_derivative(session, stored_file_id, DerivativeKind.PREVIEW_MESH)
+
+    if version is PreviewVersion.LIGHT or light is None or not _is_simplified(light.details):
         return DerivativeKind.PREVIEW_MESH
 
     full = library.get_derivative(session, stored_file_id, FULL_PREVIEW_KIND)
 
-    if full is not None and full.details.get("failed"):
+    if full is not None and _failure_counts(full.details, full.updated_at, light.updated_at):
         raise NotFoundError(
             "No full preview could be made of this file.",
             code=_FAILED,
@@ -119,10 +127,11 @@ def preview_facts(session: Session, stored_file_id: UUID) -> PreviewFacts:
     if light_path is None:
         return PreviewFacts(None, None, None)
 
+    light_file = library.get_derivative(session, stored_file_id, DerivativeKind.PREVIEW_MESH)
     light = _facts_of(light_path)
     holes = preview.hole_count(light_path)
 
-    if not _is_simplified(session, stored_file_id):
+    if light_file is None or not _is_simplified(light_file.details):
         return PreviewFacts(light, light, holes)
 
     full_path = _derived_path(session, stored_file_id, FULL_PREVIEW_KIND)
@@ -141,16 +150,18 @@ def full_preview_job(context: JobContext, payload: dict[str, Any]) -> None:
     except JobCancelled, JobReleased:
         raise
     except ParseRefused as refusal:
-        if refusal.code in ("reader_crashed", "took_too_long") and context.attempt < MAX_ATTEMPTS:
+        is_doubtful = refusal.code in _DOUBTFUL_REFUSALS
+
+        if is_doubtful and context.attempt < MAX_ATTEMPTS:
             raise
 
-        _record_failure(context, stored_file_id)
+        _record_failure(context, stored_file_id, refusal.code, may_pass=is_doubtful)
     except Exception as error:
         if is_lost_run(error) or context.attempt < MAX_ATTEMPTS:
             raise
 
         logger.exception("No full preview of stored file %s", stored_file_id)
-        _record_failure(context, stored_file_id)
+        _record_failure(context, stored_file_id, "unexpected_error", may_pass=True)
 
 
 def _make(context: JobContext, stored_file_id: UUID, file_name: str) -> None:
@@ -170,16 +181,24 @@ def _make(context: JobContext, stored_file_id: UUID, file_name: str) -> None:
     )
     context.checkpoint()
 
-    if parsed.preview_file is None or parsed.preview_simplified:
-        _record_failure(context, stored_file_id)
+    if parsed.preview_file is None:
+        # The reader leaves the preview out for any problem, also for a full disk.
+        _record_failure(context, stored_file_id, "no_preview", may_pass=True)
+        return
+
+    if parsed.preview_simplified:
+        _record_failure(context, stored_file_id, "too_many_triangles", may_pass=False)
         return
 
     _record(context, stored_file_id, f"{folder}/{parsed.preview_file}", {"failed": False})
 
 
-def _record_failure(context: JobContext, stored_file_id: UUID) -> None:
+def _record_failure(
+    context: JobContext, stored_file_id: UUID, reason: str, *, may_pass: bool
+) -> None:
     """So that nobody waits for a file that will not come."""
-    _record(context, stored_file_id, f"imports/full-{stored_file_id}/none", {"failed": True})
+    details = {"failed": True, "reason": reason, "may_pass": may_pass}
+    _record(context, stored_file_id, f"imports/full-{stored_file_id}/none", details)
 
 
 def _record(context: JobContext, stored_file_id: UUID, path: str, details: dict[str, Any]) -> None:
@@ -189,10 +208,22 @@ def _record(context: JobContext, stored_file_id: UUID, path: str, details: dict[
         )
 
 
-def _is_simplified(session: Session, stored_file_id: UUID) -> bool:
-    light = library.get_derivative(session, stored_file_id, DerivativeKind.PREVIEW_MESH)
+def _is_simplified(light_details: Mapping[str, Any]) -> bool:
+    return light_details.get("simplified") is True
 
-    return light is not None and light.details.get("simplified") is True
+
+def _failure_counts(
+    details: Mapping[str, Any], tried_at: datetime, light_made_at: datetime
+) -> bool:
+    """False when the full version didn't fail, or when it is worth trying again."""
+    if not details.get("failed"):
+        return False
+
+    # The file was read again since then, and that went well.
+    if light_made_at > tried_at:
+        return False
+
+    return not details.get("may_pass") or utc_now() - tried_at < RETRY_AFTER
 
 
 def _queued_since(session: Session, stored_file_id: UUID) -> datetime:

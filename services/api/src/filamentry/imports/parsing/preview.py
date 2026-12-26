@@ -394,25 +394,32 @@ def read_description(path: Path) -> dict[str, Any]:
     return description
 
 
+def _is_surface(mesh: Mapping[str, Any]) -> bool:
+    """Triangles, not the lines around holes."""
+    return bool(mesh["primitives"][0].get("mode", 4) == 4)
+
+
 def triangle_count(path: Path) -> int:
     """How many triangles the viewer draws, copies included."""
     description = read_description(path)
     per_mesh = []
 
     for mesh in description["meshes"]:
-        primitive = mesh["primitives"][0]
-        is_triangles = primitive.get("mode", 4) == 4
-        indices = description["accessors"][primitive["indices"]]["count"]
-        per_mesh.append(indices // 3 if is_triangles else 0)
+        indices = description["accessors"][mesh["primitives"][0]["indices"]]["count"]
+        per_mesh.append(indices // 3 if _is_surface(mesh) else 0)
 
     return sum(per_mesh[node["mesh"]] for node in description["nodes"])
 
 
 def hole_count(path: Path) -> int | None:
     """The holes of all shapes, copies counted once. None: nobody looked."""
-    nodes = read_description(path)["nodes"]
-    # Nodes of copies share a mesh; the line nodes have no count.
-    counts = {node["mesh"]: node.get("extras", {}).get("hole_count") for node in nodes}
+    description = read_description(path)
+    # Nodes of copies share a mesh. The lines around holes are no shapes.
+    counts = {
+        node["mesh"]: node.get("extras", {}).get("hole_count")
+        for node in description["nodes"]
+        if _is_surface(description["meshes"][node["mesh"]])
+    }
     found = [count for count in counts.values() if count is not None]
 
     return sum(found) if found else None

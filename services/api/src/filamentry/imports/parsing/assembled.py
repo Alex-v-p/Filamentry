@@ -131,11 +131,26 @@ def _shape_colour(
 
 
 def _plate_colour(plate: ParsedPlate) -> str | None:
-    """The main colour of a plate: of its filament with the most grams."""
-    if plate.channels:
-        return max(plate.channels, key=lambda channel: channel.grams or 0).colour_hex
+    """The main colour of a plate: of its filament with the most grams.
 
-    return next((one.colour_hex for one in plate.filaments if one.is_used), None)
+    None when the file doesn't say which one that is.
+    """
+    channels = [channel for channel in plate.channels if channel.grams != 0]
+
+    if channels:
+        known_grams = [channel.grams for channel in channels if channel.grams is not None]
+
+        if len(channels) == 1:
+            return channels[0].colour_hex
+
+        if len(known_grams) < len(channels):
+            return None
+
+        return channels[known_grams.index(max(known_grams))].colour_hex
+
+    used = [filament for filament in plate.filaments if filament.is_used]
+
+    return used[0].colour_hex if len(used) == 1 else None
 
 
 def column_major(matrix: Matrix) -> list[float]:
@@ -163,6 +178,7 @@ def node_extras(instance: Instance, matrix: Matrix | None) -> dict[str, Any]:
         "object_key": label.object_key,
         "plate": label.plate,
         "copy": label.copy,
+        "shape": label.shape,
         "assembled": None if assembled is None else column_major(assembled),
     }
 
@@ -192,6 +208,7 @@ def label_shapes(
         copy_of[group] = copies[key]
         copies[key] += 1
 
+    shapes_in_group: Counter[int] = Counter()
     labelled = []
 
     for instance in assembly.instances:
@@ -206,9 +223,11 @@ def label_shapes(
             object_key=object_keys.get(group),
             plate=plate,
             copy=copy_of.get(group, 0),
+            shape=shapes_in_group[group],
             assembled=assembled.get(group),
             colours={origin: (colour,) for origin, colour in sources.items() if colour},
         )
+        shapes_in_group[group] += 1
         labelled.append(replace(instance, label=label))
 
     return labelled

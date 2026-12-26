@@ -2,6 +2,7 @@
 lines that show them in the preview.
 """
 
+from collections import Counter
 from dataclasses import replace
 
 import numpy as np
@@ -77,20 +78,37 @@ def _numbered_corners(mesh: Mesh, shift: float) -> tuple[NDArray[np.int64], NDAr
 
 
 def _count_holes(edges: NDArray[np.int64]) -> int:
-    """Edges that hang together border the same hole."""
+    """Edges that hang together border the same hole.
+
+    Every round, each group of corners joins its lowest numbered neighbour. That at least halves
+    the groups that have a neighbour, so a long rim takes few rounds, however it is numbered.
+    """
     used, ends = np.unique(edges, return_inverse=True)
     a, b = ends.reshape(edges.shape).T
-    labels = np.arange(len(used))
+    count = len(used)
 
-    while True:
-        before = labels.copy()
-        lowest = np.minimum(labels[a], labels[b])
-        np.minimum.at(labels, a, lowest)
-        np.minimum.at(labels, b, lowest)
-        labels = labels[labels]
+    while len(a):
+        groups = np.arange(count)
+        # A group without a neighbour is a finished hole and stays itself.
+        joins = np.full(count, count)
+        np.minimum.at(joins, a, b)
+        np.minimum.at(joins, b, a)
+        joins = np.where(joins == count, groups, joins)
 
-        if np.array_equal(labels, before):
-            return len(np.unique(labels))
+        # Of two groups that chose each other, the lowest stays. Longer circles cannot happen.
+        stays = (joins[joins] == groups) & (groups < joins)
+        joins = np.where(stays, groups, joins)
+
+        while not np.array_equal(joins, joins[joins]):
+            joins = joins[joins]
+
+        left, numbers = np.unique(joins, return_inverse=True)
+        count = len(left)
+        a, b = numbers[a], numbers[b]
+        is_between_groups = a != b
+        a, b = a[is_between_groups], b[is_between_groups]
+
+    return count
 
 
 def _is_flat(mesh: Mesh) -> bool:
@@ -103,8 +121,8 @@ def find_holes(
 ) -> tuple[list[PreviewNode], list[PreviewNode]]:
     """Looks at the original meshes; ``nodes`` are their preview, in the same order.
 
-    Gives the nodes with the number of holes of their shape, and the line nodes around the holes.
-    A count is None when nobody looked.
+    Gives the nodes with the number of holes of their shape, and the line nodes around the holes,
+    which have no count. A count is None when nobody looked.
     """
     meshes = {id(one.mesh): one.mesh for one in instances if not _is_flat(one.mesh)}
 
@@ -117,17 +135,22 @@ def find_holes(
         replace(node, extras={**node.extras, "hole_count": counts.get(id(one.mesh))})
         for one, node in zip(instances, nodes, strict=True)
     ]
-    drawn = sum(len(edges.get(id(one.mesh), ())) for one in instances)
+    # Stopgap until the viewer matches lines to their shape by ``extras.shape``. Now it takes the
+    # first shape of the copy, so lines of an item with several shapes could show on the wrong one.
+    shapes_in_item = Counter(one.group for one in instances)
+    outlined = [
+        (one, node)
+        for one, node in zip(instances, nodes, strict=True)
+        if len(edges.get(id(one.mesh), ())) and shapes_in_item[one.group] == 1
+    ]
+    drawn = sum(len(edges[id(one.mesh)]) for one, _ in outlined)
     outlines: list[PreviewNode] = []
 
     if drawn <= MAX_DRAWN_EDGES:
         # Copies share their lines as they share their shape.
         shared: dict[int, PreviewNode] = {}
 
-        for one, node in zip(instances, labelled, strict=True):
-            if not len(edges.get(id(one.mesh), ())):
-                continue
-
+        for one, node in outlined:
             lines = shared.get(id(node.vertices))
 
             if lines is None:

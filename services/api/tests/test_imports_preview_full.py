@@ -2,14 +2,14 @@
 
 import json
 import struct
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 import pytest
 from fastapi.responses import Response
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.core.errors import NotFoundError
@@ -18,6 +18,8 @@ from filamentry.core.settings import get_settings
 from filamentry.imports import full_preview
 from filamentry.imports.full_preview import FULL_PREVIEW_JOB, FULL_PREVIEW_KIND, PreviewVersion
 from filamentry.imports.models import ImportRecord
+from filamentry.imports.parsing import reader
+from filamentry.imports.parsing.types import ParseRefused
 from filamentry.library import service as library
 from filamentry.library.contracts import DerivativeKind
 from filamentry.library.downloads import derived_file
@@ -189,6 +191,77 @@ def test_an_original_that_cannot_be_read_ends_as_failed(
     assert refused.value.code == "preview_failed"
     assert refused.value.context["since"]
     assert len(_jobs(session_factory)) == 1
+
+
+def _fail_with(code: str, factory: sessionmaker[Session], stored_file_id: UUID) -> None:
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise ParseRefused(code, "Synthetic refusal.")
+
+    _ask(factory, stored_file_id, PreviewVersion.FULL)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(reader, "read_file", refuse)
+
+        # The second attempt waits a while; here it is due at once.
+        for _ in range(full_preview.MAX_ATTEMPTS):
+            with factory() as session, session.begin():
+                session.execute(
+                    update(Job)
+                    .where(Job.kind == FULL_PREVIEW_JOB, Job.status == JobStatus.QUEUED)
+                    .values(run_after=Job.created_at)
+                )
+
+            _work(factory)
+
+
+def _move_back(
+    factory: sessionmaker[Session], stored_file_id: UUID, kind: DerivativeKind, by: timedelta
+) -> None:
+    with factory() as session, session.begin():
+        derivative = library.get_derivative(session, stored_file_id, kind)
+        assert derivative is not None
+        derivative.updated_at -= by
+
+
+@pytest.mark.parametrize(
+    ("code", "is_tried_again"), [("reader_crashed", True), ("damaged_mesh", False)]
+)
+def test_only_a_failure_that_may_pass_is_tried_again_after_a_while(
+    code: str, is_tried_again: bool, session_factory: sessionmaker[Session], stored: UUID
+) -> None:
+    _fail_with(code, session_factory, stored)
+
+    with pytest.raises(NotFoundError) as refused:
+        _ask(session_factory, stored, PreviewVersion.FULL)
+
+    assert refused.value.code == "preview_failed"
+
+    # Both, so that the light version stays the older one.
+    for kind in (FULL_PREVIEW_KIND, DerivativeKind.PREVIEW_MESH):
+        _move_back(session_factory, stored, kind, full_preview.RETRY_AFTER)
+
+    if not is_tried_again:
+        with pytest.raises(NotFoundError):
+            _ask(session_factory, stored, PreviewVersion.FULL)
+
+        return
+
+    assert _body(_ask(session_factory, stored, PreviewVersion.FULL))["code"] == "preview_not_ready"
+    _work(session_factory)
+    assert _ask(session_factory, stored, PreviewVersion.FULL).status_code == 200
+
+
+def test_reading_the_file_again_clears_a_failure(
+    session_factory: sessionmaker[Session], stored: UUID
+) -> None:
+    _fail_with("damaged_mesh", session_factory, stored)
+    # The light version is then the newer one, as after another read.
+    _move_back(session_factory, stored, FULL_PREVIEW_KIND, timedelta(minutes=30))
+
+    assert _ask(session_factory, stored, PreviewVersion.FULL).status_code == 404
+    _work(session_factory)
+
+    assert _ask(session_factory, stored, PreviewVersion.FULL).status_code == 200
 
 
 def test_a_light_version_with_every_triangle_is_the_full_one(
