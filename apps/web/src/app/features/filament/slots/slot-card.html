@@ -1,0 +1,117 @@
+<!-- A slot is a card, the spool holder a row (A12, A15). -->
+@if (!isHolder()) {
+  <div class="row sp g8">
+    <p class="b">
+      {{ title() }}
+
+      @if (since() && !phone.isPhone()) {
+        <span class="s m font-normal">{{ since() }}</span>
+      }
+    </p>
+
+    @if (inUse()) {
+      @if (phone.isPhone()) {
+        <span class="s m">{{ inUse() }}</span>
+      } @else {
+        <app-status pill kind="ok" icon="check" [words]="inUse()!" />
+      }
+    }
+  </div>
+}
+
+<div class="flex min-w-0 grow items-center gap-2 md:gap-4" [class.basis-0]="isHolder()">
+  <app-slot-picture [place]="place()" [size]="pictureSize()" />
+
+  <div class="min-w-0 grow break-words">
+    @if (isHolder()) {
+      <p class="b">
+        {{ title() }}
+
+        @if (since() && !phone.isPhone()) {
+          <span class="s m font-normal">{{ since() }}</span>
+        }
+      </p>
+    }
+
+    @if (place().spool; as spool) {
+      <p [class.t2]="!isHolder() && !phone.isPhone()">
+        @if (spoolLink() && !phone.isPhone()) {
+          <a class="link b" [routerLink]="spoolLink()">{{ spool.label }}</a>
+        } @else {
+          <span class="b">{{ spool.label }}</span>
+        }
+
+        <app-demo-mark class="ml-2" [demo]="spool.is_demo" />
+      </p>
+
+      <p class="s m">
+        {{
+          phone.isPhone()
+            ? spool.code
+            : spool.code + ', ' + spool.material + ', ' + (spool.colour_name ?? 'Unknown')
+        }}{{ amount() && (isHolder() || phone.isPhone()) ? ', ' + amount() : '' }}
+      </p>
+
+      @if (amount() && !isHolder() && !phone.isPhone()) {
+        <p class="s b mt-1">{{ amount() }}</p>
+      }
+
+      @if (beforePrint()) {
+        <p class="s m">{{ beforePrint() }}</p>
+      }
+
+      @if (isHolder() && phone.isPhone() && since()) {
+        <p class="s m">{{ since() }}</p>
+      }
+    } @else {
+      @if (!isHolder()) {
+        <p [class.t2]="!phone.isPhone()" class="b">
+          {{ place().content === 'empty' ? 'Empty' : 'Unknown' }}
+        </p>
+      }
+
+      @if (isHolder() && phone.isPhone()) {
+        <p class="s m">
+          {{ place().content === 'empty' ? 'Empty' : 'Unknown' }} {{ sinceInText() }}. Outside the
+          feeder.
+        </p>
+      } @else if (isHolder()) {
+        <p class="s m">{{ emptyText() ?? 'Unknown' }}</p>
+      } @else if (emptyText() && !phone.isPhone()) {
+        <p class="s m">{{ emptyText() }}</p>
+      }
+    }
+  </div>
+
+  @if (isHolder() && phone.isPhone()) {
+    <app-icon name="right" />
+  }
+</div>
+
+@if (!isHolder() && phone.isPhone() && since()) {
+  <p class="s m">{{ sinceAlone() }}</p>
+}
+
+<app-slot-colour-note
+  class="max-md:hidden"
+  [class.order-last]="isHolder()"
+  [class.basis-full]="isHolder()"
+  [place]="place()"
+  [printerId]="printerId()"
+  [isOffline]="offlineSince() !== null"
+  (changeRequested)="changeRequested.emit()"
+  (answered)="changed.emit()"
+/>
+
+<!-- On a phone the whole card is the button; this one stays for the keyboard and screen readers. -->
+<button
+  appButton
+  small
+  [class.w-full]="!isHolder() && !phone.isPhone()"
+  [class.sr-only]="phone.isPhone()"
+  [class.focus-visible:not-sr-only]="phone.isPhone()"
+  [unavailable]="offlineSince() !== null"
+  (click)="changeRequested.emit()"
+>
+  {{ buttonWords() }}
+</button>
