@@ -42,8 +42,7 @@ export function freshGroups(answer: NewAnswer, held: Held): { groups: Group[]; c
   const fresh = answer.groups.filter((group) => {
     // Inside what is loaded the page has every matching entry, so an unknown one is new. Outside
     // it only a later moment of writing tells.
-    const isInLoadedPart =
-      !held.hasOlder || (oldest !== undefined && group.occurred_at > oldest);
+    const isInLoadedPart = !held.hasOlder || (oldest !== undefined && group.occurred_at > oldest);
     const stepCount = stepCounts.get(groupKey(group));
 
     if (stepCount !== undefined && group.step_count > stepCount) {
@@ -74,9 +73,7 @@ export function mergeGroups(
 ): Day[] {
   const oldest = days.at(-1)?.groups.at(-1)?.occurred_at;
   const addedKeys = new Set(added.map(groupKey));
-  const kept = days
-    .flatMap((day) => day.groups)
-    .filter((group) => !addedKeys.has(groupKey(group)));
+  const kept = days.flatMap((day) => day.groups).filter((group) => !addedKeys.has(groupKey(group)));
   const fitting = added.filter(
     (group) => !hasOlder || (oldest !== undefined && group.occurred_at >= oldest),
   );

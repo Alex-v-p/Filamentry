@@ -33,7 +33,10 @@ describe('the line above the results', () => {
   });
 
   it.each([
-    [{ q: 'bracket', result: ['failed'], when: '7d' }, '1 entry with “bracket”, failed, in the last 7 days'],
+    [
+      { q: 'bracket', result: ['failed'], when: '7d' },
+      '1 entry with “bracket”, failed, in the last 7 days',
+    ],
     [{ when: 'today' }, '1 entry, today'],
     [{ when: '30d' }, '1 entry, in the last 30 days'],
     [{ from: '2026-01-09', to: '2026-01-15' }, '1 entry, from 9 to 15 Jan'],

@@ -49,7 +49,10 @@ export function resultLook(entry: Entry): ResultLook {
 
   // "1 of 2 corrected later"; all of them corrected reads like any other entry.
   if (count && count.corrected < count.total) {
-    return { ...RESULT_LOOKS.corrected, words: `${count.corrected} of ${count.total} corrected later` };
+    return {
+      ...RESULT_LOOKS.corrected,
+      words: `${count.corrected} of ${count.total} corrected later`,
+    };
   }
 
   return { ...look, words: RESULT_NAMES[entry.result] };

@@ -162,7 +162,9 @@ export class ActivitySearch {
       const step = event.key === 'ArrowDown' ? 1 : -1;
       const count = this.rows().length;
 
-      this.marked.update((marked) => (marked < 0 && step < 0 ? count - 1 : (marked + step + count) % count));
+      this.marked.update((marked) =>
+        marked < 0 && step < 0 ? count - 1 : (marked + step + count) % count,
+      );
     } else if (event.key === 'Enter' && row) {
       this.choose(row);
     } else if (event.key === 'Escape') {

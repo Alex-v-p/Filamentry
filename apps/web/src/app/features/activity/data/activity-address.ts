@@ -62,9 +62,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Only known choices are read, so that a typed address can't make the server refuse the list. */
-function choicesFilter<Choice extends string>(
-  choices: readonly Choice[],
-): FilterCodec<Choice[]> {
+function choicesFilter<Choice extends string>(choices: readonly Choice[]): FilterCodec<Choice[]> {
   return {
     fallback: [],
     read: (values) => choices.filter((choice) => values.includes(choice)),

@@ -38,7 +38,12 @@ export function windowWords(entry: Entry, preview: UndoPreview | null): WindowWo
   const keep = single && single.now !== 'Unknown' ? `Keep ${single.now}` : 'Keep it';
 
   if (entry.action === 'spool.tare_corrected') {
-    return { title: 'Undo the corrected weight?', keep, confirm: 'Undo the correction', note: BOTH_STAY };
+    return {
+      title: 'Undo the corrected weight?',
+      keep,
+      confirm: 'Undo the correction',
+      note: BOTH_STAY,
+    };
   }
 
   if (entry.action === 'spool.weighed') {

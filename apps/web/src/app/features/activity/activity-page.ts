@@ -262,8 +262,7 @@ export class ActivityPage {
   protected readonly itemName = computed(() => {
     const id = this.view().item;
     const item =
-      this.itemInList() ??
-      this.itemAlone.data()?.items[0]?.items.find((one) => one.id === id);
+      this.itemInList() ?? this.itemAlone.data()?.items[0]?.items.find((one) => one.id === id);
 
     return [item?.name, item?.code].filter(Boolean).join(' ');
   });

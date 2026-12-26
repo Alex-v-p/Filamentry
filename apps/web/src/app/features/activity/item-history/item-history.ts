@@ -13,12 +13,7 @@ import { LoadState } from '../../../shared/ui/feedback/load-state';
 import { SkeletonText } from '../../../shared/ui/feedback/skeletons';
 import { injectLocalNow } from '../../../shared/ui/forms/fields/local-now';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
-import {
-  SurfaceFrame,
-  SurfaceOpener,
-  SurfaceRef,
-  injectSurface,
-} from '../../../shared/ui/surface';
+import { SurfaceFrame, SurfaceOpener, SurfaceRef, injectSurface } from '../../../shared/ui/surface';
 import type { Entry } from '../data/activity-types';
 import { dayAndMonth } from '../data/entry-words';
 import { entriesWord } from '../data/filter-words';

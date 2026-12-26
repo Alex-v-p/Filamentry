@@ -27,8 +27,7 @@ export type ActivityFeed = ReturnType<typeof createFeed>;
 export function createFeed(query: () => ActivityQuery) {
   const api = inject(ApiClient);
 
-  const load = (wanted: ActivityQuery) =>
-    api.get('/api/v1/activity/days', { query: wanted });
+  const load = (wanted: ActivityQuery) => api.get('/api/v1/activity/days', { query: wanted });
 
   const first = createResource<ActivityQuery, DaysAnswer>({
     params: query,

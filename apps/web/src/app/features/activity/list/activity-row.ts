@@ -109,7 +109,9 @@ export interface UndoAsked {
       }
     </div>
 
-    <div class="col-span-3 min-[900px]:col-span-1 min-[900px]:col-start-5 min-[900px]:row-start-1 min-[900px]:justify-self-end">
+    <div
+      class="col-span-3 min-[900px]:col-span-1 min-[900px]:col-start-5 min-[900px]:row-start-1 min-[900px]:justify-self-end"
+    >
       @if (hasSteps()) {
         <button
           type="button"

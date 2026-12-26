@@ -61,9 +61,7 @@ describe('why an entry can’t be undone', () => {
     expect(textOf({ ...newer, by_measured_at: null })).toBe(
       'Can’t be undone: White has a newer weight from 20:00.',
     );
-    expect(textOf({ reason: 'newer_weighing' })).toBe(
-      'Can’t be undone: White has a newer weight.',
-    );
+    expect(textOf({ reason: 'newer_weighing' })).toBe('Can’t be undone: White has a newer weight.');
   });
 
   it('leads from the time of a correction to its entry', () => {

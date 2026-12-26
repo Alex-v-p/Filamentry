@@ -40,10 +40,7 @@ export function spoolAmounts(entry: Entry, preview: UndoPreview): SpoolAmount[] 
   const given = preview.facts['amounts'] as Amount[] | undefined;
   const change = preview.changes['net_g'] as { from: string | null; to: string | null } | undefined;
   const amounts =
-    given ??
-    (change
-      ? [{ spool_id: '', net_g_before: change.from, net_g_after: change.to }]
-      : []);
+    given ?? (change ? [{ spool_id: '', net_g_before: change.from, net_g_after: change.to }] : []);
 
   return amounts.map((amount) => ({
     name: spoolName(entry, amount.spool_id || undefined),
