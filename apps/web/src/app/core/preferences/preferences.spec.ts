@@ -3,6 +3,8 @@ import { TestBed } from '@angular/core/testing';
 import { PreferenceStore } from './preference-store';
 import { ThemeService } from './theme';
 
+const realMatchMedia = window.matchMedia;
+
 function fakeColorScheme(isDark: boolean) {
   const query = Object.assign(new EventTarget(), { matches: isDark });
 
@@ -18,6 +20,11 @@ const isNumber = (value: unknown): value is number => typeof value === 'number';
 
 describe('preferences', () => {
   beforeEach(() => localStorage.clear());
+
+  // Spec files can share one window: a fake that stays behind breaks the CDK in the next file.
+  afterEach(() => {
+    window.matchMedia = realMatchMedia;
+  });
 
   it('follows the device until a theme is chosen, and remembers the choice', () => {
     const setDeviceDark = fakeColorScheme(false);
