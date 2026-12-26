@@ -111,8 +111,11 @@ describe('the Activity page', () => {
       facts: {},
     });
 
-    await vi.waitFor(() => expect(document.body.textContent).toContain('Undo this change?'));
-    expect(document.body.textContent).toContain('Desk grommet back to Grommet');
+    // The title is there while the window still loads, so this waits for the effect itself.
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain('Desk grommet back to Grommet'),
+    );
+    expect(document.body.textContent).toContain('Undo this change?');
     expect(document.body.textContent).toContain('Keep it');
   });
 
