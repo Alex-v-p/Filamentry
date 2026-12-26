@@ -333,6 +333,10 @@ class Observation:
             return
 
         if unstored is None and not telemetry and not camera:
+            with unit_of_work(factory) as session:
+                waiting = session.get_one(Printer, printer_id, with_for_update=True)
+                alerting.note_quiet_round(session, waiting, get_printer_settings())
+
             return
 
         look = None
@@ -346,8 +350,9 @@ class Observation:
 
             with unit_of_work(factory) as session:
                 locked = session.get_one(Printer, printer_id, with_for_update=True)
+                was_paused_meanwhile = locked.paused
 
-                if not locked.paused:
+                if not was_paused_meanwhile:
                     ingest.apply(session, locked, look, get_printer_settings())
         except Exception:
             # The stored position did not move: reconnect from it next round.
@@ -358,6 +363,11 @@ class Observation:
 
             _record_failure(factory, printer_id)
             raise
+
+        if was_paused_meanwhile:
+            # The owner paused during this look: the slot is free at once, not a round later.
+            self._disconnect(spec.key)
+            return
 
         failed = look.error is not None or look.camera_error is not None
 
