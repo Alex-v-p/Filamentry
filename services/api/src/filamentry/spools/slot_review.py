@@ -82,7 +82,11 @@ def contradicted_by_later_start(
 def both_contradicted(
     by_content: ContradictedPrints, by_later_start: ContradictedPrints
 ) -> ContradictedPrints:
-    """Of one change. There is one question with one spool to move to; the other prints stay."""
+    """Of one change. A time after "I don't know" can contradict prints in both directions.
+
+    ASSUMPTION(both-directions): there is one question with one spool to move to. It is about the
+    prints that the new content contradicts; the other ones stay as they are, and H8 says so.
+    """
     if not by_content.to_ask:
         return ContradictedPrints(
             by_later_start.to_ask,

@@ -101,6 +101,16 @@ def entry_of_slot_content(
     return _entry_with(session, spool_id, ("slot.assigned",), "interval_id", str(interval_id))
 
 
+def slot_entries(session: Session, spool_id: UUID) -> list[ActivityEntry]:
+    """The slot changes about this spool with their undos, newest first."""
+    wanted = ActivityFilter(
+        item_ids=(spool_id,), actions=("slot.assigned", "slot.undone", "slot.put_back")
+    )
+    entries, _ = activity.list_events(session, wanted, limit=_LOOK_BACK)
+
+    return entries
+
+
 def entry_of_settlement(session: Session, attempt_id: UUID, number: int) -> ActivityEntry | None:
     return _entry_with(
         session,

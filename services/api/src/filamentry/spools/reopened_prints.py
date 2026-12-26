@@ -32,11 +32,12 @@ from filamentry.spools.contracts import (
     SlotChange,
     UsageLine,
 )
-from filamentry.spools.models import AttemptUsage, SlotInterval
+from filamentry.spools.models import AttemptUsage, SettlementRow, SlotInterval
 from filamentry.spools.print_rows import certainly_there_from, load_prints, stretch_of, uses_of
 from filamentry.spools.print_spools import certain_spools
 from filamentry.spools.reservation_rows import lock_runs
 from filamentry.spools.settlements import as_usage, settle_now
+from filamentry.spools.slot_starts import was_replaced_at
 
 _OPENED_FACT = "opened_lines"
 _CLOSED_FACT = "closed_lines"
@@ -248,7 +249,8 @@ class PrintsAtStart:
             session, current.printer_id, (current.loaded_from, since)
         )
         self._before = self._in_slot()
-        # The slot doesn't show it any more, but the forms of these prints had both spools.
+        self._last_known = last_known
+        # The slot doesn't show it any more, but with that start these prints had both spools.
         self._had_both_before = (
             set()
             if last_known is current
@@ -271,20 +273,32 @@ class PrintsAtStart:
 
         for attempt_id, contents in now.items():
             # A print from before the new start stays as it is, or asks where its grams belong.
-            if self._spool_id not in contents or attempt_id in self._had_both_before:
+            if self._spool_id not in contents:
                 continue
 
             for spool_id in sorted(contents - {self._spool_id}, key=str):
                 line = OpenLine(attempt_id, spool_id, self._slot[1])
 
-                # With both there before, the form asked about them, so the owner had their say.
-                if line not in kept and not self._is_beside(line, self._before):
+                if line not in kept and not self._was_asked_about(line):
                     opened.append(line)
 
         assert self._spool_id is not None  # noqa: S101 - by the caller
         booked = _book(self._session, self._spool_id, close=closed, open_=opened)
 
         return replace(booked, kept=tuple(kept))
+
+    def _was_asked_about(self, line: OpenLine) -> bool:
+        """Whether the form of the print had both spools, so that the owner had their say."""
+        had_both = line.attempt_id in self._had_both_before or self._is_beside(line, self._before)
+
+        return had_both and self._was_confirmed_with_last_known(line.attempt_id)
+
+    def _was_confirmed_with_last_known(self, attempt_id: UUID) -> bool:
+        """False when the print was only confirmed while another answer counted, such as "I don't
+        know": its form didn't have both spools."""
+        confirmed_at = _confirmed_at(self._session, attempt_id)
+
+        return not all(was_replaced_at(self._session, self._last_known, confirmed_at))
 
     def _is_beside(self, line: OpenLine, in_slot: Mapping[UUID, set[UUID | None]]) -> bool:
         """Whether the print used both the spool of the slot and the one of this line."""
@@ -312,6 +326,27 @@ class PrintsAtStart:
                     contents.add(None)
 
         return found
+
+
+def _confirmed_at(session: Session, attempt_id: UUID) -> list[datetime]:
+    """When the owner confirmed the usage that counts now, and corrected it."""
+    settlements = session.scalars(
+        select(SettlementRow)
+        .where(SettlementRow.attempt_id == attempt_id)
+        .order_by(SettlementRow.number)
+    ).all()
+    since_void: list[SettlementRow] = []
+
+    for one in settlements:
+        since_void = [] if one.void_reason is not None else [*since_void, one]
+
+    # Later ones without an entry were booked by a slot change or an undo, not by the owner.
+    return [
+        one.created_at
+        for one in since_void
+        if one is since_void[0]
+        or history.entry_of_settlement(session, attempt_id, one.number) is not None
+    ]
 
 
 # --- Booking --------------------------------------------------------------------------------------

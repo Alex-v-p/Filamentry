@@ -215,6 +215,102 @@ def test_a_form_that_had_both_spools_stays_answered_through_i_dont_know(scene: S
     assert booked(scene, print_) == ONLY_A
 
 
+def test_a_print_confirmed_during_i_dont_know_asks_for_the_spool_from_before(scene: Scene) -> None:
+    """Its form showed only Black C, so nobody was asked how the grams are divided."""
+    scene.load(1, "Black C")
+    scene.load(1, "Black A", "10:30")
+    print_ = clip(scene)
+    correct(scene, None)
+    assert in_print(scene, print_) == ["Black C"]
+    confirm(scene, print_, ("Black A", "9"))
+
+    changed = correct(scene, "10:40")
+
+    assert changed.reopened_prints == [print_.id]
+    assert booked(scene, print_) == A_AND_OPEN_C
+    assert not print_.settlement_complete
+    assert scene.free("Black C").new_plates_g == 0
+
+    put_back = undo(scene, changed.event_id)
+    assert booked(scene, print_) == ONLY_A
+    assert scene.free("Black C").new_plates_g == 176
+
+    undo(scene, *put_back)
+    assert booked(scene, print_) == A_AND_OPEN_C
+
+
+@pytest.mark.parametrize(
+    ("steps", "lines"),
+    [
+        # The form had only Black C at the time of confirming.
+        ("unknown, confirm, 10:40, 10:45", A_AND_OPEN_C),
+        ("unknown, confirm, 10:40, undo slot, 10:45", A_AND_OPEN_C),
+        ("unknown, confirm, undo slot, put back slot, 10:40", A_AND_OPEN_C),
+        ("unknown, confirm, undo slot, 10:40", A_AND_OPEN_C),
+        ("unknown, confirm, undo slot, unknown, 10:40", A_AND_OPEN_C),
+        ("unknown, undo slot, put back slot, confirm, 10:40", A_AND_OPEN_C),
+        ("12:00, confirm, 10:40", A_AND_OPEN_C),
+        ("unknown, confirm, 10:40, unknown, 12:00", ONLY_A),
+        # It had both.
+        ("confirm, unknown, 10:40", ONLY_A),
+        ("confirm, unknown, 10:40, undo slot, put back slot", ONLY_A),
+        ("confirm, unknown, undo slot, put back slot, 10:40", ONLY_A),
+        ("confirm, unknown, undo slot, 10:40", ONLY_A),
+        ("unknown, undo slot, confirm, 10:40", ONLY_A),
+        ("unknown, undo slot, confirm, put back slot, 10:40", ONLY_A),
+        # One of the two forms had both.
+        ("confirm, unknown, correct grams, 10:40", {"Black A": 8}),
+        ("unknown, confirm, undo slot, correct grams, unknown, 10:40", {"Black A": 8}),
+    ],
+)
+def test_only_a_form_that_had_both_spools_counts_as_the_answer(
+    scene: Scene, steps: str, lines: dict[str, int | None]
+) -> None:
+    """Black A is in it since 10:30, during the print."""
+    scene.load(1, "Black C")
+    scene.load(1, "Black A", "10:30")
+    print_ = clip(scene)
+    owner = Steps(scene)
+
+    for step in steps.split(", "):
+        if step == "confirm":
+            confirm(scene, print_, ("Black A", "9"))
+        elif step == "correct grams":
+            confirm(scene, print_, ("Black A", "8"))
+        else:
+            owner.do(step)
+
+    assert booked(scene, print_) == lines
+    assert print_.settlement_complete is (None not in lines.values())
+    assert scene.free("Black C").new_plates_g == (0 if "Black C" in lines else 176)
+
+
+def test_a_time_that_contradicts_prints_in_both_directions_asks_about_one(scene: Scene) -> None:
+    """ASSUMPTION(both-directions): there is one question, and the other prints are told to stay."""
+    fill_slot(scene)
+    on_a = clip(scene)
+    confirm(scene, on_a, ("Black A", "9"))
+    correct(scene, None)
+    on_c = clip(scene, started="12:30", ended="13:00")
+    assert in_print(scene, on_c) == ["Black C"]
+    confirm(scene, on_c, ("Black C", "5"))
+
+    # The first print was from before Black A went in, the second one from after it.
+    [stays] = preview(scene, "12:00").confirmed_prints_that_stay
+    assert (stays.attempt_id, stays.from_spool.label, stays.grams) == (on_a.id, "Black A", 9)
+
+    changed = correct(scene, "12:00")
+    [asked] = changed.confirmed_prints
+    assert (asked.attempt_id, asked.from_spool.label, asked.grams) == (on_c.id, "Black C", 5)
+    assert changed.grams_can_move_to is not None
+    assert changed.grams_can_move_to.label == "Black A"
+    assert changed.reopened_prints == []
+
+    move_grams(scene, changed)
+    assert booked(scene, on_a) == ONLY_A
+    assert booked(scene, on_c) == {"Black A": 5}
+
+
 @pytest.mark.parametrize("is_confirmed", [True, False], ids=["confirmed", "unconfirmed"])
 def test_a_wrong_pick_corrected_at_the_same_moment_hides_no_spool(
     scene: Scene, is_confirmed: bool
