@@ -48,7 +48,7 @@ from filamentry.planner.items import add_item, remove_item
 from filamentry.planner.material_check import judge, ran_out
 from filamentry.planner.models import DateRow, SettingsRow
 from filamentry.planner.needs import model_needs
-from filamentry.planner.preferences import get_preferences, save_preferences
+from filamentry.planner.preferences import get_preferences, leftovers_go_first, save_preferences
 from filamentry.planner.setting_rules import refusal
 from filamentry.planner.shelf import Shelf
 from filamentry.planner.stored_dates import today
@@ -67,6 +67,7 @@ __all__ = [
     "first_moment",
     "get_dates",
     "get_preferences",
+    "leftovers_go_first",
     "list_dates",
     "list_items",
     "load_sample_hours",
