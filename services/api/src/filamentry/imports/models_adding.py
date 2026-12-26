@@ -25,6 +25,7 @@ class TurnedDownFile(IdMixin, CreatedMixin, Base):
     device: Mapped[str | None]
     folder_id: Mapped[UUID | None] = mapped_column(index=True)
     is_demo: Mapped[bool] = mapped_column(default=False)
+    gone_at: Mapped[datetime | None]  # taken out of the list
 
 
 class CheckerSign(Base):

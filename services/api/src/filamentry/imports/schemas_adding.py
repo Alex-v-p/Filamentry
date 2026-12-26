@@ -88,8 +88,10 @@ class FileForPlateIn(Strict):
     # Of the sliced file; left out for a .gcode, which has one plate and doesn't name it.
     sliced_plate: str | None = None
     role: FileRoleHere
-    # The number of the plate in the project, or the ID of a plate that is there already.
+    # The number of the plate in the project.
     plate: str | None = None
+    # What is on a new plate, for a model with several parts.
+    contents: Annotated[list[PlateCopiesIn], Field(max_length=200)] = []
 
 
 class TypedEstimateIn(Strict):
@@ -263,6 +265,9 @@ class ReviewOut(BaseModel):
     outcome_key: str
     # The project changed since the tick, so it was taken away.
     ticks_cleared: bool = False
+    # Why it can't be added like this, such as ``model_archived``. Null: it can, or see
+    # ``waiting_for``.
+    problem_code: str | None = None
 
 
 # --- An import ------------------------------------------------------------------------------------

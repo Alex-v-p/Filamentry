@@ -1,5 +1,6 @@
 """Taking away what this module holds about a model that is deleted for good."""
 
+import hashlib
 from collections.abc import Sequence
 from uuid import UUID
 
@@ -66,6 +67,45 @@ def remove_model(session: Session, model_id: UUID, revision_ids: Sequence[UUID])
     _remove_projects(session, model_id)
     _let_go_of_folder(session, model_id)
     session.expire_all()
+
+
+def plates_state(session: Session, model_id: UUID) -> str:
+    """Changes when anything happened to the plates of the model. Reading changes nothing."""
+    rows = session.execute(
+        select(Plate.id, Plate.version, PlateStateRow.last_number)
+        .outerjoin(PlateStateRow, PlateStateRow.plate_id == Plate.id)
+        .where(Plate.model_id == model_id)
+        .order_by(Plate.id)
+    )
+    shown = [(str(plate_id), version, number) for plate_id, version, number in rows]
+
+    return hashlib.sha256(repr(shown).encode()).hexdigest()
+
+
+def release_imports(session: Session, model_id: UUID) -> list[ImportRecord]:
+    """The files of a model that is taken back wait for the owner again, with their drafts."""
+    records = session.scalars(
+        select(ImportRecord)
+        .where(ImportRecord.model_id == model_id, ImportRecord.waits_for_owner)
+        .order_by(ImportRecord.id)
+        .with_for_update()
+    ).all()
+
+    for one in records:
+        is_unread = one.found is None and one.reason_code is not None
+        one.status = ImportStatus.FAILED if is_unread else ImportStatus.READY
+        one.model_id = None
+        one.revision_id = None
+        one.model_file_id = None
+        one.project_id = None
+        one.starts_model = False
+        one.parts_not_in_file = None
+        one.added_at = None
+        one.added_state = None
+
+    session.flush()
+
+    return list(records)
 
 
 def _of_model(model_id: UUID) -> ColumnElement[bool]:

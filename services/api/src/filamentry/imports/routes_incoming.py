@@ -217,6 +217,22 @@ def replace_import_file(
     return review_page.detail(session, import_id)
 
 
+@router.post("/files/{import_id}/undo-replacement")
+def undo_import_replacement(
+    session: SessionDep, key: IdempotencyKey, import_id: UUID
+) -> ImportDetailOut:
+    change_once(
+        session,
+        scope=f"imports.undo_replacement:{import_id}",
+        key=key,
+        request={},
+        operation=lambda: receiving.undo_replacing(session, import_id),
+    )
+    session.flush()
+
+    return review_page.detail(session, import_id)
+
+
 @router.post("/uploads/files/{import_id}/sliced", status_code=201)
 def upload_sliced_file(
     session: SessionDep,

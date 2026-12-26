@@ -119,6 +119,7 @@ def upgrade() -> None:
         sa.Column("device", sa.String(), nullable=True),
         sa.Column("folder_id", sa.Uuid(), nullable=True),
         sa.Column("is_demo", sa.Boolean(), nullable=False),
+        sa.Column("gone_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_imports_turned_down")),

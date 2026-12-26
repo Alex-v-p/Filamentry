@@ -308,8 +308,25 @@ def confirm_parts(
         return record
 
     project = session.get_one(SlicerProject, record.project_id)
-    asked = _asked_about(session, record, question)
     before = history_changes.state_of(session, project.model_id)
+    apply_parts(session, actor, record, project, choices, one_part=one_part)
+    _close(session, actor, record)
+    history_changes.record_parts_answer(session, actor, project, before)
+
+    return record
+
+
+def apply_parts(
+    session: Session,
+    actor: Actor,
+    record: ImportRecord,
+    project: SlicerProject,
+    choices: Sequence[PartChoice],
+    *,
+    one_part: bool,
+) -> None:
+    """Answers the open parts question of the record, without an entry in the history."""
+    asked = _asked_about(session, record, record.question or {})
 
     if one_part:
         revision_id = parts.single_part_revision(session, actor, project.model_id)
@@ -329,10 +346,6 @@ def confirm_parts(
     figure_events.follow_links(session, project.model_id)
     record.question = None
     record.reason = None
-    _close(session, actor, record)
-    history_changes.record_parts_answer(session, actor, project, before)
-
-    return record
 
 
 def _asked_about(session: Session, record: ImportRecord, question: dict[str, Any]) -> AskedAbout:

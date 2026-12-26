@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import Actor
 from filamentry.core.errors import InvalidInputError
 from filamentry.imports import history_changes, parts, plates, slice_contents
+from filamentry.imports.contracts import FilamentChoice
 from filamentry.imports.grouping import ObjectGroup, PartChange, name_key
 from filamentry.imports.known_parts import linked_objects
 from filamentry.imports.models import ProjectObject, SlicerProject
@@ -36,6 +37,11 @@ class LinkRules:
     is_new_model: bool = False  # made for this file, so the file says how many copies it needs
     # Files grouped into one model: a shape the model does not have yet is asked about.
     ask_unmatched: bool = False
+    # The owner saw every shape and said which revision each object is. One that isn't here was
+    # left out, and stays without a part.
+    links: Mapping[str, UUID] | None = None
+    # The figures are for another filament than the plate has.
+    for_filaments: tuple[FilamentChoice, ...] | None = None
 
     @property
     def only_revision(self) -> UUID | None:
@@ -73,6 +79,9 @@ def link_groups(
     the file holds one group and the owner said which part the file is. No answer to another
     question makes an unsure group certain.
     """
+    if rules.links is not None:
+        return Links(dict(rules.links), answered_revisions=dict(rules.new_revisions))
+
     named = [rules.target_revision_id, rules.added_revision_id, project_revision_id]
     refs = library.revision_refs(session, [revision_id for revision_id in named if revision_id])
     answered = dict(rules.new_revisions)
