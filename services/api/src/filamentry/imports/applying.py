@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import Actor
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
-from filamentry.core.signals import Provenance
 from filamentry.imports import (
     attaching,
     decisions,
@@ -47,13 +46,13 @@ from filamentry.imports.shape_matches import from_json
 from filamentry.imports.upload_order import went_on_since
 from filamentry.imports.values import plate_key
 from filamentry.library import service as library
-from filamentry.library.contracts import FileRole, GeometryFacts, NewModel
+from filamentry.library.contracts import FileRole, NewModel, SizeUnit
 
 
 def apply(session: Session, actor: Actor, subject: Subject) -> Applied:
     record = subject.record
     belongs = subject.draft.belongs_to or BelongsTo(kind=Belongs.NEW_MODEL)
-    parsed = _with_unit(parsed_of(record), subject.draft)
+    parsed = parsed_of(record)
     result = Applied()
 
     if belongs.kind is Belongs.NEW_MODEL:
@@ -75,8 +74,8 @@ def apply(session: Session, actor: Actor, subject: Subject) -> Applied:
         result.filed.append(record)
         file_partners(session, actor, subject, parsed, result)
 
-    if subject.draft.unit is not None:
-        _record_unit(session, record, parsed)
+    if record in result.filed:
+        _note_unit(session, record, parsed, subject.draft)
 
     for one in result.filed:
         one.status = ImportStatus.DONE
@@ -94,34 +93,17 @@ def is_awaited(partner: ImportRecord, draft: ImportDraft) -> bool:
     return partner.status in receiving.BEING_READ and partner.id not in draft.left_out_files
 
 
-def _with_unit(parsed: ParsedFile | None, draft: ImportDraft) -> ParsedFile | None:
-    """An STL names no unit, so the owner can."""
-    if parsed is None or parsed.geometry is None or parsed.geometry.unit or draft.unit is None:
-        return parsed
+def _note_unit(
+    session: Session, record: ImportRecord, parsed: ParsedFile | None, draft: ImportDraft
+) -> None:
+    """An STL names no unit, so the owner can. That is his answer about the revision, as on the
+    page of the model: what was read from the file stays as it is."""
+    names_unit = parsed is None or parsed.geometry is None or parsed.geometry.unit is not None
 
-    geometry = parsed.geometry.model_copy(update={"unit": draft.unit})
-
-    return parsed.model_copy(update={"geometry": geometry})
-
-
-def _record_unit(session: Session, record: ImportRecord, parsed: ParsedFile | None) -> None:
-    if parsed is None or parsed.geometry is None:
+    if draft.unit is None or names_unit or record.revision_id is None:
         return
 
-    geometry = parsed.geometry
-    library.record_geometry(
-        session,
-        record.stored_file_id,
-        GeometryFacts(
-            size_x=geometry.size_x,
-            size_y=geometry.size_y,
-            size_z=geometry.size_z,
-            unit=geometry.unit,
-            unit_provenance=Provenance.MANUAL,
-            triangle_count=geometry.triangle_count,
-            component_count=len(geometry.component_names) or None,
-        ),
-    )
+    library.note_unit(session, record.revision_id, SizeUnit(draft.unit))
 
 
 def _model_of(session: Session, belongs: BelongsTo) -> KnownModel:

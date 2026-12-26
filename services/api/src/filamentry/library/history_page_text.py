@@ -18,6 +18,7 @@ UNIT_WORDS = {
     SizeUnit.MM: "millimetres",
     SizeUnit.CM: "centimetres",
     SizeUnit.INCH: "inches",
+    SizeUnit.METRE: "metres",
     SizeUnit.UNKNOWN: "unknown",
 }
 

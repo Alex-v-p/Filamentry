@@ -22,6 +22,7 @@ from filamentry.library.records import (
     active_parts,
     check_is_there,
     get_model,
+    get_revision,
     lock_revision,
     log,
     model_item,
@@ -121,6 +122,19 @@ def set_unit(session: Session, actor: Actor, revision_id: UUID, save: UnitSave) 
         changes=changes,
         changed_values=changed_values,
     )
+
+
+def note_unit(session: Session, revision_id: UUID, unit: SizeUnit) -> None:
+    """The unit that the owner named while he added the file of this revision.
+
+    Without an entry of its own: it is a part of adding the file. The caller locked the model.
+    """
+    revision = get_revision(session, revision_id)
+
+    if revision.unit_choice != unit:
+        revision.unit_choice = unit
+        revision.unit_set_at = utc_now()
+        session.flush()
 
 
 def _save_own(

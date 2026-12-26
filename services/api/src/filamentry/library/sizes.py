@@ -33,10 +33,12 @@ _SMALL_UP_TO = Decimal(50)
 _MEDIUM_UP_TO = Decimal(100)
 
 # In the order in which a measurement is compared with them.
+_MEASURED_IN = (SizeUnit.MM, SizeUnit.INCH, SizeUnit.CM)
 _MM_PER_UNIT = {
     SizeUnit.MM: Decimal(1),
     SizeUnit.INCH: Decimal("25.4"),
     SizeUnit.CM: Decimal(10),
+    SizeUnit.METRE: Decimal(1000),
 }
 
 type Facts = Mapping[UUID, FileFacts]
@@ -119,8 +121,8 @@ def unit_that_fits(measured: MeasuredSize, numbers: SizeMm) -> SizeUnit | None:
     return next(
         (
             unit
-            for unit, mm_per_unit in _MM_PER_UNIT.items()
-            if is_close(measured, _scaled(numbers, mm_per_unit))
+            for unit in _MEASURED_IN
+            if is_close(measured, _scaled(numbers, _MM_PER_UNIT[unit]))
         ),
         None,
     )

@@ -153,7 +153,7 @@ from filamentry.library.take_back import (
 )
 from filamentry.library.undo_values import description_value, revision_unused, tag_value
 from filamentry.library.undoing import undo, undo_several
-from filamentry.library.units import set_model_size, set_unit
+from filamentry.library.units import note_unit, set_model_size, set_unit
 from filamentry.library.unused_files import release_file, remove_unused
 from filamentry.library.views import last_good_prints
 
@@ -237,6 +237,7 @@ __all__ = [
     "name_offer",
     "near_misses",
     "next_revision_label",
+    "note_unit",
     "open_suggestions",
     "parts_merged_into",
     "parts_of",

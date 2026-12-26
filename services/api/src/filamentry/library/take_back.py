@@ -22,6 +22,7 @@ from sqlalchemy import (
     func,
     inspect,
     literal,
+    or_,
     select,
     text,
     update,
@@ -44,6 +45,8 @@ from filamentry.library.models import (
     ModelFile,
     Part,
     PrintRecord,
+    RelatedModels,
+    RemovedFile,
     Revision,
     SearchWord,
     SourceLink,
@@ -76,11 +79,16 @@ def state_of_new_model(session: Session, model_id: UUID) -> str:
     ]
     tables += [
         (table, table.model_id == model_id)
-        for table in (Alias, CollectionMember, ModelFile, PrintRecord, SourceLink, Tag)
+        for table in (Alias, CollectionMember, ModelFile, PrintRecord, RemovedFile, SourceLink, Tag)
     ]
+    tables.append((RelatedModels, _is_related(model_id)))
     known = [_rows_of(session, table, condition) for table, condition in tables]
 
     return hashlib.sha256(json.dumps(known, default=str).encode()).hexdigest()
+
+
+def _is_related(model_id: UUID) -> ColumnElement[bool]:
+    return or_(RelatedModels.first_id == model_id, RelatedModels.second_id == model_id)
 
 
 def _rows_of(
@@ -303,6 +311,7 @@ def _tables_of(model_id: UUID) -> list[RowsWanted]:
             CollectionMember,
             ModelFilament,
             PrintRecord,
+            RemovedFile,
             SourceLink,
             Tag,
             TagProposal,
@@ -316,6 +325,13 @@ def _tables_of(model_id: UUID) -> list[RowsWanted]:
         RowsWanted(Part, Part.model_id == model_id),
         RowsWanted(Revision, Revision.part_id.in_(parts), given_up_first={"preferred_at": None}),
         RowsWanted(FitRecord, FitRecord.revision_id.in_(revisions)),
-        RowsWanted(ModelFile, ModelFile.model_id == model_id, given_up_first={"is_cover": False}),
+        RowsWanted(
+            ModelFile,
+            ModelFile.model_id == model_id,
+            # Whether a file is in its folder is noted without the lock on the model.
+            not_compared=frozenset({"missing_since"}),
+            given_up_first={"is_cover": False},
+        ),
         *of_model,
+        RowsWanted(RelatedModels, _is_related(model_id)),
     ]

@@ -127,11 +127,15 @@ class TypedEstimateIn(Strict):
 
 
 class RevisionWords(Strict):
-    """How a new revision is called. ``use_now`` False: it is added beside the one in use."""
+    """How a new revision is called. ``use_now`` is the answer to "Use this one from now on".
+
+    False: it is added beside the one in use. Null: the owner left the box as it was, so it comes
+    into use unless he chose another one himself or another one fits.
+    """
 
     label: ShortName | None = None
     note: Typed | None = None
-    use_now: bool = True
+    use_now: bool | None = None
 
 
 class ImportDraft(Strict):

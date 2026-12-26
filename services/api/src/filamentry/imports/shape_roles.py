@@ -246,12 +246,18 @@ def _add_revision(
     if part.best_revision is None:
         return parts.revision_for_part(session, actor, part)
 
-    is_beside = is_older_file or (words is not None and not words.use_now)
     label = visible_text(words.label) if words else None
     label = label or next_label(_labels(session, model_id, part.part_id), part.best_revision)
-    add = library.add_older_revision if is_beside else library.add_revision
+    # The answer of the owner counts as his choice, that of an older file doesn't.
+    add = library.add_older_revision if is_older_file else library.add_revision
+    new = NewRevision(
+        part.part_id,
+        label,
+        words.note if words else None,
+        use_now=words.use_now if words else None,
+    )
 
-    return add(session, actor, NewRevision(part.part_id, label, words.note if words else None))
+    return add(session, actor, new)
 
 
 def _labels(session: Session, model_id: UUID, part_id: UUID) -> list[str]:
@@ -269,8 +275,10 @@ def next_label(taken: Sequence[str], in_use: RevisionRef | None) -> str:
     """After the last one: b to c, r2 to r3, 2 to 3. After z comes aa."""
     last = taken[-1] if taken else (in_use.revision_label if in_use else "0")
     label = _after(last)
+    # Capitals don't make another name.
+    lowered = {one.lower() for one in taken}
 
-    while label in taken:
+    while label.lower() in lowered:
         label = _after(label)
 
     return label

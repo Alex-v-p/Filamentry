@@ -12,6 +12,7 @@ from filamentry.core.database import unit_of_work
 from filamentry.imports import discarding
 from filamentry.imports.models import ModelDraft
 from filamentry.imports.parsing.types import FileContainer, ParsedFile
+from filamentry.library import service as library
 from tests.test_imports_drafts_rules import add_enclosure, gcode, kit, one_part
 from tests.test_imports_drafts_support import API, Incoming, fake_reader, incoming
 from tests.test_imports_support import channel, plate, project
@@ -88,6 +89,36 @@ def test_a_new_revision_with_its_words(incoming: Incoming) -> None:
     assert _get(incoming, draft)["files"][0]["state"] == "added"
     # A model draft is no import in the list.
     assert incoming.client.get(f"{API}/files").json()["total"] == 1
+
+
+@pytest.mark.parametrize(
+    ("words", "in_use"),
+    [
+        # The box is as it stood when the form opened: the one that fits stays (D2).
+        ({"label": "b"}, "v1"),
+        ({"label": "b", "use_now": False}, "v1"),
+        ({"label": "b", "use_now": True}, "b"),
+    ],
+)
+def test_the_answer_about_use_this_one_from_now_on_counts(
+    incoming: Incoming, words: dict[str, Any], in_use: str
+) -> None:
+    model_id = incoming.new_model("sleeve.3mf", one_part())
+    [part] = incoming.client.get(f"/api/v1/library/models/{model_id}").json()["parts"]
+    fits = incoming.client.post(
+        f"/api/v1/library/revisions/{part['revisions'][0]['id']}/fit",
+        json={"verdict": "fit_confirmed"},
+        headers=incoming.key(),
+    )
+    assert fits.status_code == 201, fits.text
+    draft = _with_file(incoming, _open(incoming, model_id, "revision"), "b.3mf", one_part("s-b"))
+    assert _save(incoming, draft, revision=words).status_code == 200
+
+    with incoming.factory() as session:
+        [now] = library.parts_of(session, UUID(model_id))
+
+    assert now.best_revision is not None
+    assert now.best_revision.revision_label == in_use
 
 
 def test_a_gcode_for_the_plate_of_the_form_asks_only_the_tick(incoming: Incoming) -> None:

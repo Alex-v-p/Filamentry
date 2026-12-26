@@ -14,7 +14,9 @@ from filamentry.imports.parsing.types import (
     ParsedObject,
     ParseProblem,
 )
-from filamentry.library.models import FileFacts, StoredFile
+from filamentry.library import service as library
+from filamentry.library.contracts import SizeMm, SizeOrigin
+from filamentry.library.models import FileFacts, Revision
 from tests.test_imports_drafts_routes import TWO_PARTS, a_gcode, a_project, a_sliced_3mf
 from tests.test_imports_drafts_rules import gcode, one_part
 from tests.test_imports_drafts_support import API, Incoming, fake_reader, incoming
@@ -234,18 +236,32 @@ def test_t22_a_revision_that_fits_stays_in_use_until_another_is_chosen(
 # --- The unit of an STL ---------------------------------------------------------------------------
 
 
-def test_the_owner_says_in_which_unit_an_stl_is(incoming: Incoming) -> None:
+@pytest.mark.parametrize(
+    ("unit", "sides"),
+    [
+        # 25 x 27 x 18 in the file.
+        ("mm", (Decimal(25), Decimal(27), Decimal(18))),
+        ("inch", (Decimal(635), Decimal("685.8"), Decimal("457.2"))),
+        ("m", (Decimal(25_000), Decimal(27_000), Decimal(18_000))),
+    ],
+)
+def test_the_owner_says_in_which_unit_an_stl_is(
+    incoming: Incoming, unit: str, sides: tuple[Decimal, Decimal, Decimal]
+) -> None:
     parsed = one_part().model_copy(update={"plates": ()})
     assert parsed.geometry is not None
     without_unit = parsed.geometry.model_copy(update={"unit": None})
     page = incoming.one("knob.stl", parsed.model_copy(update={"geometry": without_unit}))
-    incoming.added(incoming.say(page, unit="inch"))
+    incoming.added(incoming.say(page, unit=unit))
 
     with incoming.factory() as session:
-        [facts] = session.scalars(select(FileFacts).join(StoredFile)).all()
-        assert (facts.unit, facts.unit_provenance) == ("inch", "manual")
-        # The numbers of the file stay as they are.
-        assert facts.size_x == Decimal(25)
+        [facts] = session.scalars(select(FileFacts)).all()
+        [revision] = session.scalars(select(Revision)).all()
+        size = library.size_of(revision, facts)
+
+    # What the file says stays as it is, also its numbers.
+    assert (facts.unit, facts.size_x) == (None, Decimal(25))
+    assert (size.value, size.origin) == (SizeMm(*sides), SizeOrigin.SET_BY_YOU)
 
 
 # --- Figures for another filament -----------------------------------------------------------------
