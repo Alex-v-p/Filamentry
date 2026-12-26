@@ -31,7 +31,7 @@
       <div class="col g8 mt-2 items-start">
         <p class="m">{{ line }}</p>
 
-        <button type="button" class="btn sm" (click)="answer.searchExactly()">
+        <button type="button" class="btn sm" appMovesFocusOn (click)="answer.searchExactly()">
           Search for “{{ answer.text() }}” anyway
         </button>
       </div>

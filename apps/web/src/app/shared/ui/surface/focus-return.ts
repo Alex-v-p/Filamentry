@@ -18,27 +18,36 @@ export interface RememberedPlace {
 export function rememberPlace(control: HTMLElement): RememberedPlace {
   const focusBest = bestFocusFor(control);
 
-  return {
-    restore: () => {
-      focusBest();
-
-      if (control.isConnected) {
-        followWhenRemoved(control, focusBest);
-      }
-    },
-  };
+  return { restore: () => focusAndFollow(focusBest) };
 }
 
 /**
  * For a change that may take a control off the page. Nothing moves now; only when the control goes
  * and takes the focus with it, the focus moves on as after `restore`.
+ *
+ * `next` is a selector for the place that comes first then, before the next row. It is looked up
+ * once the control is gone, so it can name something that the change brings.
  */
-export function keepFocusNear(control: HTMLElement): void {
-  followWhenRemoved(control, bestFocusFor(control));
+export function keepFocusNear(control: HTMLElement, next = ''): void {
+  const focusBest = bestFocusFor(control, next);
+
+  followWhenRemoved(control, () => focusAndFollow(focusBest));
 }
 
-/** What to focus, worked out now, while the control still has its neighbours. */
-function bestFocusFor(control: HTMLElement): () => void {
+/** Focuses the best place there is. When that goes too, the focus moves on in the same way. */
+function focusAndFollow(focusBest: () => HTMLElement | null): void {
+  const focused = focusBest();
+
+  if (focused) {
+    followWhenRemoved(focused, () => focusAndFollow(focusBest));
+  }
+}
+
+/**
+ * What to focus, worked out now, while the control still has its neighbours. The function gives
+ * back what it focused.
+ */
+function bestFocusFor(control: HTMLElement, next = ''): () => HTMLElement | null {
   // A tile marks itself with `data-row`: the card inside it has no neighbours of its own.
   const row = control.closest<HTMLElement>('[data-row]') ?? control.closest<HTMLElement>(ROW);
   const nextRows = row ? siblingsOf(row, 'nextElementSibling') : [];
@@ -48,7 +57,13 @@ function bestFocusFor(control: HTMLElement): () => void {
   return () => {
     if (control.isConnected) {
       control.focus();
-      return;
+      return control;
+    }
+
+    const named = next ? control.ownerDocument.querySelector<HTMLElement>(next) : null;
+
+    if (named) {
+      return focusNamed(named);
     }
 
     for (const candidate of [...nextRows, ...previousRows]) {
@@ -56,22 +71,42 @@ function bestFocusFor(control: HTMLElement): () => void {
 
       if (target) {
         target.focus();
-        return;
+        return target;
       }
     }
 
-    if (title?.isConnected) {
-      focusHeading(title);
-    } else {
-      focusPage(control.ownerDocument);
-    }
+    const heading = title?.isConnected ? title : pageTitle(control.ownerDocument);
+
+    focusHeading(heading);
+
+    return heading;
   };
+}
+
+/** The control in it, such as the button of a chip. Text, or a part with `tabindex`, itself. */
+function focusNamed(named: HTMLElement): HTMLElement {
+  const target = named.hasAttribute('tabindex') ? named : focusTargetIn(named);
+
+  if (target) {
+    target.focus();
+    return target;
+  }
+
+  focusHeading(named);
+
+  return named;
 }
 
 /** The page's heading, or the page itself where it has none: never the body. */
 export function focusPage(document: Document): void {
-  focusHeading(
-    document.querySelector<HTMLElement>('main h1, h1') ?? document.querySelector('main'),
+  focusHeading(pageTitle(document));
+}
+
+function pageTitle(document: Document): HTMLElement | null {
+  return (
+    document.querySelector<HTMLElement>('[data-page-title]') ??
+    document.querySelector<HTMLElement>('main h1, h1') ??
+    document.querySelector<HTMLElement>('main')
   );
 }
 

@@ -5,6 +5,7 @@ import { Viewport } from '../../../core/shell/viewport';
 import { ProblemBlock } from '../../../shared/ui/feedback';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { ShowMore } from '../../../shared/ui/lists/show-more';
+import { MovesFocusOn } from '../../../shared/ui/surface';
 import { LibraryAddress } from '../data/library-address';
 import { LibraryStore } from '../data/library-store';
 import { ModelTable } from '../list/model-table';
@@ -20,7 +21,16 @@ const MOST_RELATED = 6;
 
 @Component({
   selector: 'app-search-results',
-  imports: [Icon, LargeMatch, ModelTable, ModelTile, NothingFound, ProblemBlock, ShowMore],
+  imports: [
+    Icon,
+    LargeMatch,
+    ModelTable,
+    ModelTile,
+    MovesFocusOn,
+    NothingFound,
+    ProblemBlock,
+    ShowMore,
+  ],
   templateUrl: './search-results.html',
   host: { class: 'block', '(click)': 'onClick($event)' },
 })

@@ -16,13 +16,13 @@ import { Viewport } from '../../../core/shell/viewport';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { SampleMark } from '../../../shared/ui/numbers/sample-mark';
+import { MovesFocusOn } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { LibraryAddress } from '../data/library-address';
 import { libraryLinks } from '../data/library-links';
 import { catalogueQuery } from '../data/library-query';
 import { LibraryStore } from '../data/library-store';
 import { appliedFilters } from '../filters/applied-filters';
-import { injectRemoveByStep } from '../filters/remove-by-step';
 import { LibraryChanges } from '../tags/library-changes';
 import { FilterRemoval, filterRemoval, withoutFilterText } from './search-words';
 
@@ -39,7 +39,7 @@ const MOST_REMOVALS = 3;
 
 @Component({
   selector: 'app-nothing-found',
-  imports: [DemoMark, Icon, NgTemplateOutlet, RouterLink, SampleMark],
+  imports: [DemoMark, Icon, MovesFocusOn, NgTemplateOutlet, RouterLink, SampleMark],
   templateUrl: './nothing-found.html',
   host: { class: 'block' },
 })
@@ -66,8 +66,6 @@ export class NothingFound {
   private readonly changes = inject(LibraryChanges);
 
   private readonly document = inject(DOCUMENT);
-
-  private readonly removeByStep = injectRemoveByStep();
 
   protected readonly viewport = inject(Viewport);
 
@@ -173,11 +171,11 @@ export class NothingFound {
   });
 
   protected remove(changes: Parameters<LibraryAddress['set']>[0]): void {
-    this.removeByStep(this.address.set(changes), 'first-filter');
+    void this.address.set(changes);
   }
 
   protected removeAll(): void {
-    this.removeByStep(this.address.clearFilters());
+    void this.address.clearFilters();
   }
 
   protected clearSearch(): void {
