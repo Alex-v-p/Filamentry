@@ -3,13 +3,13 @@ import { Component, computed, inject, input } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 
 import { DemoState } from '../../../core/demo/demo-state';
-import { Clock } from '../../../core/format/clock';
 import { Viewport } from '../../../core/shell/viewport';
 import { SpoolGlyph } from '../../../shared/ui/filament';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers';
 import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
 import { filamentLinks } from '../data/filament-links';
+import { SampleClock } from '../data/sample-clock';
 import { openEditSpoolDrawer } from '../forms/edit-spool-drawer';
 import { openEmptyWeightDialog } from '../forms/empty-weight-dialog';
 import { UsedUp, usedUpReason } from '../forms/used-up';
@@ -122,9 +122,9 @@ export class SpoolHeader {
 
   private readonly usedUp = inject(UsedUp);
 
-  private readonly clock = inject(Clock);
-
   private readonly demoState = inject(DemoState);
+
+  private readonly sampleClock = inject(SampleClock);
 
   protected readonly viewport = inject(Viewport);
 
@@ -143,7 +143,10 @@ export class SpoolHeader {
   protected readonly caption = computed(() => {
     const fullDates = this.page().spool.is_demo && this.demoState.usesFullDates();
 
-    return onSpoolCaption(this.page(), this.clock.now(), fullDates);
+    const measuredAt = this.page().last_weighing?.measured_at;
+    const now = this.sampleClock.nowFor(this.page().spool.is_demo, measuredAt);
+
+    return onSpoolCaption(this.page(), now, fullDates);
   });
 
   protected readonly weigh = computed(() => filamentLinks.weigh(this.spool().id));

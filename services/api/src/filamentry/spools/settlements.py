@@ -61,10 +61,14 @@ class _Receipt(BaseModel):
 # --- Settling -----------------------------------------------------------------------------------
 
 
-def settle_attempt(session: Session, actor: Actor, settlement: Settlement) -> SettlementResult:
+def settle_attempt(
+    session: Session, actor: Actor, settlement: Settlement, *, is_answer: bool = True
+) -> SettlementResult:
     """Records the usage, updates balances and closes the run's reservation, in one step.
 
-    The result describes the settlement that counts now, also when this was a repeat.
+    The result describes the settlement that counts now, also when this was a repeat. A line that
+    the owner left out is added without grams (``with_open_lines``), but not with ``is_answer``
+    False: an undo that books earlier lines again.
 
     Raises ConflictError with code ``already_settled`` (different lines without ``corrects``),
     ``weigh_in_during_print`` (the order of a weigh-in and the usage is unclear: ask the owner) or
@@ -76,7 +80,7 @@ def settle_attempt(session: Session, actor: Actor, settlement: Settlement) -> Se
 
     def settle_once() -> _Receipt:
         nonlocal changed, reservation_note
-        changed, reservation_note = settle_now(session, actor, settlement)
+        changed, reservation_note = settle_now(session, actor, settlement, is_answer=is_answer)
 
         return _Receipt(number=lock_attempt(session, settlement.attempt_id).settlement_number)
 

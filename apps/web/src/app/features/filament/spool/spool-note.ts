@@ -2,10 +2,10 @@ import { Component, computed, inject, input } from '@angular/core';
 import { Router } from '@angular/router';
 
 import { DemoState } from '../../../core/demo/demo-state';
-import { Clock } from '../../../core/format/clock';
 import { Note } from '../../../shared/ui/feedback/note';
 import { Surfaces } from '../../../shared/ui/surface';
 import { filamentLinks } from '../data/filament-links';
+import { SampleClock } from '../data/sample-clock';
 import { openEmptyWeightDialog } from '../forms/empty-weight-dialog';
 import { NoteAction, noteOfSpool } from './note-of-spool';
 import type { SpoolData } from './spool-words';
@@ -33,7 +33,7 @@ const BUTTON_TEXT: Record<NoteAction['kind'], string> = {
   `,
 })
 export class SpoolNote {
-  private readonly clock = inject(Clock);
+  private readonly sampleClock = inject(SampleClock);
 
   private readonly demoState = inject(DemoState);
 
@@ -53,8 +53,13 @@ export class SpoolNote {
     }
 
     const fullDates = page.spool.is_demo && this.demoState.usesFullDates();
+    const measuredAt = page.last_weighing?.measured_at;
 
-    return noteOfSpool(this.data(), this.clock.now(), fullDates);
+    return noteOfSpool(
+      this.data(),
+      this.sampleClock.nowFor(page.spool.is_demo, measuredAt),
+      fullDates,
+    );
   });
 
   protected run(action: NoteAction, event: Event): void {

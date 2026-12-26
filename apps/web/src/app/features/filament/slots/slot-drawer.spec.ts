@@ -123,12 +123,12 @@ describe('the slot drawer', () => {
     await vi.advanceTimersByTimeAsync(20);
   }
 
-  async function open(slot: SlotAddress = 1): Promise<HTMLElement> {
+  async function open(slot: SlotAddress = 1, slots = SLOTS): Promise<HTMLElement> {
     openSlotDrawer(TestBed.inject(Surfaces), { slot });
     http
       .match(({ method, url }) => method === 'GET' && url === SLOTS_URL)
       .filter((request) => !request.cancelled)
-      .forEach((request) => request.flush(SLOTS));
+      .forEach((request) => request.flush(slots));
     await settle();
 
     return current();
@@ -356,6 +356,56 @@ describe('the slot drawer', () => {
     expect(http.expectOne(`${SLOTS_URL}/late-swap`).request.body).toMatchObject({
       to_spool_id: 'spool-d',
     });
+  });
+
+  it('no longer says why it was refused once something else is chosen', async () => {
+    const drawer = await open();
+
+    await pick(drawer, option('Black C'));
+    await answerPreview();
+    await press('Save change', drawer);
+    saves()[0].flush(
+      { code: 'demo_print', detail: 'This is a demo print.' },
+      { status: 422, statusText: 'Refused' },
+    );
+    await settle();
+    expect(drawer.textContent).toContain('This is a demo print.');
+
+    await pick(drawer, option('Black A'));
+
+    expect(drawer.textContent).not.toContain('This is a demo print.');
+  });
+
+  it('offers no spool of your own to add where sample spools go', async () => {
+    rows = [row({ ...blackA, is_demo: true })];
+
+    const drawer = await open(1, { ...SLOTS, source: 'demo' });
+
+    await pick(drawer, (list) => {
+      const search = list.querySelector('input')!;
+
+      search.value = 'Pink';
+      search.dispatchEvent(new Event('input'));
+      TestBed.inject(ApplicationRef).tick();
+
+      expect(list.textContent).toContain('No spool called');
+      expect(list.textContent).not.toContain('Add a spool');
+      surfaces.current!.ref.close();
+    });
+  });
+
+  it('keeps "already in slot 1" and the answer while "Earlier" has no time yet', async () => {
+    const drawer = await open(3);
+
+    await pick(drawer, option('Black A'));
+    await answerPreview(FROM_SLOT_1);
+    radio('Move Black A to').click();
+    await settle();
+    radio('Earlier').click();
+    await settle(300);
+    await answerPreview(FROM_SLOT_1);
+
+    expect(radio('Move Black A to').checked).toBe(true);
   });
 
   it('does not choose "Slot is empty" for a name that no spool has', async () => {

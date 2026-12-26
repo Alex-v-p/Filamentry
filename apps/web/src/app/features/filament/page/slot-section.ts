@@ -30,6 +30,7 @@ import { SlotColourNote } from '../slots/slot-colour-note';
         <app-slot-card
           [place]="place"
           [printerId]="slots().printer_id"
+          [now]="slots().now"
           [activeIsFresh]="slots().active_is_fresh"
           [offlineSince]="offlineSince()"
           [spoolLink]="spoolLink(place)"
@@ -54,6 +55,7 @@ import { SlotColourNote } from '../slots/slot-colour-note';
     <app-slot-card
       [place]="slots().holder"
       [printerId]="slots().printer_id"
+      [now]="slots().now"
       [activeIsFresh]="slots().active_is_fresh"
       [offlineSince]="offlineSince()"
       [spoolLink]="spoolLink(slots().holder)"

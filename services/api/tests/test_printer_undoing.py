@@ -182,6 +182,23 @@ def test_undo_of_a_correction_keeps_the_note_about_colour_change_waste(
     assert [free_without_moments(workshop, one) for one in ("Black A", "White")] == before
 
 
+def test_undo_of_a_correction_asks_nothing_new_about_a_slot_set_to_unknown_since(
+    workshop: Workshop,
+) -> None:
+    clip = workshop.observed("Test clip", started="18:01", ended="18:40")
+    first = workshop.confirm(clip, lines=[workshop.line("Black A", "9")])
+    workshop.swap(1, None, "18:20")
+    second = workshop.confirm(
+        clip, lines=[workshop.line("Black A", "8")], corrects=first["settlement_number"]
+    )
+    assert [line.grams for line in ledger_lines(workshop, clip)] == [8, None]
+
+    assert workshop.undo(second["undo_id"]).status_code == 200
+
+    assert [line.grams for line in ledger_lines(workshop, clip)] == [9]
+    assert workshop.to_confirm() == {}
+
+
 def free_without_moments(workshop: Workshop, spool: str) -> tuple[object, ...]:
     free = workshop.free(spool)
 

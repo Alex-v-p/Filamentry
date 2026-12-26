@@ -105,6 +105,9 @@ const BUTTON_WORDS = { spool: 'Change spool', empty: 'Load a spool', unknown: 'S
 export class SlotCard {
   readonly place = input.required<SlotOut>();
 
+  /** The server's present on the clock of the printer source, which "since" is on too. */
+  readonly now = input<string | null>(null);
+
   /** For "White is right". */
   readonly printerId = input.required<string>();
 
@@ -134,7 +137,13 @@ export class SlotCard {
       return 'Since unknown';
     }
 
-    return since === null ? null : `since ${shortMoment(since, this.clock.now())}`;
+    if (since === null) {
+      return null;
+    }
+
+    const now = this.now();
+
+    return `since ${shortMoment(since, now ? Date.parse(now) : this.clock.now())}`;
   });
 
   protected readonly inUse = computed(() => {

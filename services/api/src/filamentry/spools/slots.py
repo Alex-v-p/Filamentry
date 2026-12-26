@@ -112,6 +112,8 @@ def assign_slot(
         emptied_before = emptied_with(session, current)
 
     # Its start was said too early, so what was in the slot before it stayed longer.
+    # ASSUMPTION(start-moved-later): prints from the time in between that were already confirmed
+    # with this spool stay as they are, and aren't returned for review.
     before_it = None
     stayed_until = since
 

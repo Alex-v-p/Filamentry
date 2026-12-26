@@ -45,7 +45,7 @@ import { UndoFilamentEntry } from '../weigh/undo-entry';
 import { openLateSwapDialog } from './late-swap-dialog';
 import { createSlotForm, slotRequest } from './slot-form';
 import { printNotes } from './slot-notes';
-import { SinceWhen } from './slot-since';
+import { SinceWhen, earlierInstant } from './slot-since';
 import type { SlotChanged, SlotPreview } from './slot-types';
 import { savedSlotText, shortMoment, slotName, slotTitle } from './slot-words';
 
@@ -190,8 +190,16 @@ export class SlotDrawer {
     };
   });
 
+  /** "Earlier" without a time that can be used: what the prints do then isn't known yet. */
+  private readonly lacksTime = computed(() => {
+    const { when, day, time } = this.values();
+    const hasMistake = this.form.fields.time().errors().length > 0;
+
+    return when === 'earlier' && (earlierInstant(day, time) === null || hasMistake);
+  });
+
   protected readonly notes = computed(() =>
-    printNotes(this.preview()?.prints ?? [], this.slotWords),
+    this.lacksTime() ? [] : printNotes(this.preview()?.prints ?? [], this.slotWords),
   );
 
   protected readonly today = computed(() => {
@@ -213,6 +221,7 @@ export class SlotDrawer {
     this.store.watchSlots();
 
     this.followPreview();
+    this.forgetRefusal();
 
     effect(() => {
       const printerId = this.slots()?.printer_id;
@@ -223,9 +232,32 @@ export class SlotDrawer {
     });
   }
 
+  /** What the server refused is no longer said once something else is chosen. */
+  private forgetRefusal(): void {
+    const chosen = computed(() => {
+      const { content, spoolId, move, when, day, time } = this.values();
+
+      return JSON.stringify([content, spoolId, move, when, day, time]);
+    });
+
+    let chosenBefore = untracked(chosen);
+
+    effect(() => {
+      const chosenNow = chosen();
+
+      if (chosenNow !== chosenBefore) {
+        chosenBefore = chosenNow;
+        // A save without an answer keeps its values locked, so only a refusal gets here.
+        untracked(() => this.form.dismissQuestion());
+      }
+    });
+  }
+
   /** "18:00" today, else "12 Jan, 19:10". */
   private sinceText(since: string): string {
-    const short = shortMoment(since, this.clock.now());
+    // Slots go by the clock of the printer source, which the server's "now" is on.
+    const now = this.slots()?.now;
+    const short = shortMoment(since, now ? Date.parse(now) : this.clock.now());
     const time = formatTime(since)!;
 
     return short === time ? time : `${short}, ${time}`;
@@ -248,7 +280,10 @@ export class SlotDrawer {
   private followPreview(): void {
     const body = computed(() => {
       const printerId = this.slots()?.printer_id ?? null;
-      const request = slotRequest({ ...this.values(), printerId, move: 'move' }, this.slot);
+      // Where the spool is now doesn't depend on the time, so it is asked also before there is
+      // one. Otherwise "already in slot 1" and the answer to it would go away meanwhile.
+      const when = this.lacksTime() ? 'now' : this.values().when;
+      const request = slotRequest({ ...this.values(), when, printerId, move: 'move' }, this.slot);
 
       return request ? JSON.stringify(request) : null;
     });

@@ -45,6 +45,11 @@ export function totalSentences(list: ShownList): string[] {
   const counted = `${list.matching} of ${groupThousands(String(list.spools_in_use))} ${noun}.`;
   const total = list.free_total;
 
+  // Only sample spools match: "0 of 2 spools." would stand above the rows that do.
+  if (list.counts_own_only && list.matching === 0 && list.matching_samples > 0) {
+    return [];
+  }
+
   if (!total) {
     return [counted];
   }
