@@ -29,6 +29,7 @@ from filamentry.printer.completion import confirm, take_back
 from filamentry.printer.completion_history import Confirmed, ended_by
 from filamentry.printer.contents import contents_of
 from filamentry.printer.contracts import OwnerResult, WeighedPrint
+from filamentry.printer.form_places import NOTHING_ASKED
 from filamentry.printer.history import About
 from filamentry.printer.history_format import joined
 from filamentry.printer.history_reservations import Reservations
@@ -305,7 +306,15 @@ def _take_back(session: Session, actor: Actor, attempt: Attempt, pair: _Pair) ->
             lines=None if used_before is None else as_usage(used_before),
             contents=_contents_before(session, attempt, pair),
         )
-        confirm(session, actor, attempt, form, f"again:{key}", record_event=False)
+        confirm(
+            session,
+            actor,
+            attempt,
+            form,
+            f"again:{key}",
+            record_event=False,
+            places=NOTHING_ASKED,
+        )
 
     filament_use.report(session, attempt)
 

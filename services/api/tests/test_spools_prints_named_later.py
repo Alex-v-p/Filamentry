@@ -14,16 +14,18 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER, ActivityFilter
 from filamentry.core.errors import ConflictError
+from filamentry.printer.form_places import FormPlaces
 from filamentry.spools import service as spools
 from filamentry.spools.administration import WeighedWhen
-from filamentry.spools.contracts import SlotChange, SlotKind, UsageLine
+from filamentry.spools.attempts import active_lines
+from filamentry.spools.contracts import SettlementResult, SlotChange, SlotKind, UsageLine
 from filamentry.spools.models import SlotInterval
 from filamentry.spools.print_contracts import PrintReport, PrintUse
+from filamentry.spools.settlements import as_usage
 from tests.test_spools_shelf_support import (
     PRINTER,
     WEIGHED_DURING,
     at,
-    confirm,
     free,
     from_slot,
     load,
@@ -34,6 +36,7 @@ from tests.test_spools_shelf_support import (
     tell,
     weigh_scale,
 )
+from tests.test_spools_shelf_support import confirm as settle_print
 from tests.test_spools_support import used
 
 pytestmark = pytest.mark.postgres
@@ -68,6 +71,18 @@ def finish(session: Session, report: PrintReport) -> PrintReport:
 
 def set_unknown(session: Session, since: datetime) -> None:
     spools.clear_slot(session, OWNER, SlotChange(PRINTER, SlotKind.FEEDER, 1, None, since))
+
+
+def confirm(
+    session: Session, report: PrintReport, *lines: UsageLine, corrects: int | None = None
+) -> SettlementResult:
+    """As the form of the print does it: the ledger gets what the owner left open too."""
+    places = FormPlaces(
+        spools.spools_of_print(session, report.attempt_id),
+        tuple(as_usage(line) for line in active_lines(session, report.attempt_id)),
+    )
+
+    return settle_print(session, report, *places.with_open_lines(lines), corrects=corrects)
 
 
 def amount(session: Session, spool_id: UUID) -> tuple[object, bool]:
@@ -482,3 +497,37 @@ def test_without_a_reported_slot_no_line_is_missing(session: Session, black_a: U
     tell(session, report)
 
     assert confirm(session, finish(session, report), used(black_a, 9, None)).complete
+
+
+def test_a_line_with_a_slot_number_can_be_about_the_spool_holder(
+    session: Session, black_a: UUID, black_b: UUID
+) -> None:
+    """The holder has no number, so a form that gives one still means it."""
+    holder = PrintUse(material="PETG", colour_name="Black", slot_kind=SlotKind.EXTERNAL)
+    chosen, half_told = running(holder), running(holder)
+    tell(session, chosen)
+    assert confirm(session, finish(session, chosen), used(black_b, 9, 1)).complete
+
+    # Black A was in it for a part of the print, so its line says nothing about the rest.
+    in_holder = SlotChange(PRINTER, SlotKind.EXTERNAL, None, black_a, NAMED)
+    spools.assign_slot(session, OWNER, in_holder)
+    tell(session, half_told)
+
+    assert not confirm(session, finish(session, half_told), used(black_a, 9, 1)).complete
+
+
+def test_a_line_without_a_slot_answers_for_one_unknown_slot(
+    session: Session, black_a: UUID, black_b: UUID
+) -> None:
+    label = running(from_slot(1), from_slot(2))
+    tell(session, label)
+    done = finish(session, label)
+
+    first = confirm(session, done, used(black_a, 9, None))
+    assert not first.complete
+    assert [line.spool_id for line in first.lines].count(None) == 1
+    assert free(session, black_b).new_plates_g == 0
+
+    # "Unknown spool" with 0 g and no slot says that there was no other spool at all.
+    nothing_else = (used(black_a, 9, None), used(None, 0, None))
+    assert confirm(session, done, *nothing_else, corrects=1).complete

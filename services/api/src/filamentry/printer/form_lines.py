@@ -17,6 +17,7 @@ from filamentry.core.signals import Provenance
 from filamentry.imports.contracts import EstimateState
 from filamentry.printer import waiting
 from filamentry.printer.contracts import AttemptState
+from filamentry.printer.form_places import FormPlaces
 from filamentry.printer.models import Attempt
 from filamentry.printer.print_filaments import is_same_filament
 from filamentry.printer.result_contracts import (
@@ -26,8 +27,8 @@ from filamentry.printer.result_contracts import (
     SpoolRef,
     WeighingQuestion,
 )
-from filamentry.printer.results import is_by_hand, outcome_of
-from filamentry.printer.saved_form import saved_form
+from filamentry.printer.results import outcome_of
+from filamentry.printer.saved_form import asks_about_unknown_spool, saved_form
 from filamentry.printer.start_estimates import StartEstimate, estimate_on, estimates_of
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SpoolStock, UsageLine
@@ -65,11 +66,32 @@ class DraftLine:
         return UsageLine(self.stock.spool_id, self.channel, self.grams, self.provenance)
 
 
-def draft_lines(session: Session, attempt: Attempt) -> list[DraftLine]:
+def draft_lines(session: Session, attempt: Attempt, *, is_draft: bool = False) -> list[DraftLine]:
     """The saved lines first, then every other spool of the print. Never empty."""
+    return _open_form(session, attempt, is_draft=is_draft)[0]
+
+
+def places_of_form(session: Session, attempt: Attempt, *, is_draft: bool = False) -> FormPlaces:
+    """What the same form asks, for whoever saves it."""
+    return _open_form(session, attempt, is_draft=is_draft)[1]
+
+
+def _open_form(
+    session: Session, attempt: Attempt, *, is_draft: bool
+) -> tuple[list[DraftLine], FormPlaces]:
+    """``is_draft``: a print that is being logged. Its form has the spool in use, else an unknown
+    one."""
     form = saved_form(session, attempt)
     saved = form.lines if form is not None and form.lines else ()
     in_slots = spools.spools_of_print(session, attempt.id)
+    # Another spool is no answer for a slot that the printer named.
+    names_a_slot = any(one.slot_kind is not None for one in in_slots)
+    known_places = tuple(one for one in in_slots if one.spool_id is not None)
+
+    if (is_draft and known_places) or not asks_about_unknown_spool(attempt, saved):
+        in_slots = known_places
+
+    places = FormPlaces(in_slots, saved)
     named = {line.spool_id for line in saved} | {one.spool_id for one in in_slots}
     known = [spool_id for spool_id in named if spool_id is not None]
     stock = {one.spool_id: one for one in spools.list_stock(session, known)} if known else {}
@@ -83,11 +105,13 @@ def draft_lines(session: Session, attempt: Attempt) -> list[DraftLine]:
     ]
     there = {line.spool_id for line in saved}
 
-    # The spool of a print logged by hand is what the owner says; who knows no slot asks nothing.
-    others = [one for one in in_slots if one.spool_id not in there] if saved else in_slots
-
-    if saved and is_by_hand(attempt):
-        others = [one for one in others if one.spool_id is not None]
+    # An unknown spool only where no saved line is about it.
+    unanswered = places.unanswered(saved)
+    others = [
+        one
+        for one in in_slots
+        if (one in unanswered if one.spool_id is None else one.spool_id not in there)
+    ]
 
     lines += [
         _open_line(
@@ -101,14 +125,20 @@ def draft_lines(session: Session, attempt: Attempt) -> list[DraftLine]:
         for one in others
     ]
 
-    if lines and all(line.stock is None for line in lines):
+    if lines and not names_a_slot and all(line.stock is None for line in lines):
         # Nobody knows a slot: the plate can still say which loaded spools it must be.
         found = _loaded_for_plate(session, attempt)
 
         if found:
-            return found
+            return found, FormPlaces(tuple(_as_place(line) for line in found))
 
-    return lines or [DraftLine(None, None, empty_because=EmptyBecause.NONE)]
+    return lines or [DraftLine(None, None, empty_because=EmptyBecause.NONE)], places
+
+
+def _as_place(line: DraftLine) -> PrintSpool:
+    spool_id = None if line.stock is None else line.stock.spool_id
+
+    return PrintSpool(spool_id, None, line.channel, None, None)
 
 
 def _place_of(line: UsageLine, in_slots: Sequence[PrintSpool]) -> PrintSpool | None:
