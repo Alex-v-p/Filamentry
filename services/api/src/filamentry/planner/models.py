@@ -48,6 +48,10 @@ class SettingsRow(TimestampMixin, VersionMixin, Base):
     avoid_night_ends: Mapped[bool] = mapped_column(default=False)
     fewer_loads: Mapped[bool] = mapped_column(default=True)
     avoid_leftovers: Mapped[bool] = mapped_column(default=True)
+    # The version of this record in which the owner switched "Avoid small leftovers" on. NULL: it
+    # is off, or on without the owner ever switching it on. A version and not a time, because a
+    # plan can be on the clock of a recording (see ``preferences.leftovers_go_first``).
+    avoid_leftovers_since_version: Mapped[int | None]
 
     finish_later_s: Mapped[int] = mapped_column(default=30 * 60)
     swap_time_s: Mapped[int] = mapped_column(default=15 * 60)
