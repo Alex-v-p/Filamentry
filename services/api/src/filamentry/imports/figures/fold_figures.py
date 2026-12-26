@@ -41,6 +41,30 @@ from filamentry.imports.figures.which_project import other_filaments
 
 
 def file_joined(state: PlateState, event: FileJoined, number: int) -> Applied:
+    state, figures = _with_project(state, event, number)
+
+    if figures is None:
+        return state, None
+
+    figures = _joined(state, figures)
+
+    if event.is_confirmed and event.plate is not None:
+        confirmation = Confirmation(number, event.plate, figures.made_for)
+        figures = replace(figures, confirmations=(confirmation,))
+
+    return _added(state, figures)
+
+
+def plate_when_joining(state: PlateState, event: FileJoined) -> PlateFacts | None:
+    """The plate that a tick while adding the file is about: its own project counts already."""
+    state, figures = _with_project(state, event, 0)
+
+    return state.now(figures.given_to).facts if figures else None
+
+
+def _with_project(
+    state: PlateState, event: FileJoined, number: int
+) -> tuple[PlateState, FigureSet | None]:
     figures = event.figures
     state = replace(state, parts=state.parts.with_revisions(event.part_of))
     for_filaments = None if event.is_whole_project else _for_other_filament(state, event)
@@ -63,14 +87,8 @@ def file_joined(state: PlateState, event: FileJoined, number: int) -> Applied:
     figures = replace(
         figures, number=number, given_to=figures.given_to or _not_in_use(state, figures)
     )
-    figures = _joined(state, figures)
 
-    if event.is_confirmed:
-        plate = state.now(figures.given_to).facts
-        confirmation = Confirmation(number, plate, figures.made_for)
-        figures = replace(figures, confirmations=(confirmation,))
-
-    return _added(state, figures)
+    return state, figures
 
 
 def _for_other_filament(state: PlateState, event: FileJoined) -> tuple[Filament, ...] | None:
@@ -162,9 +180,9 @@ def _joins_first_set(state: PlateState, there: SetState, figures: FigureSet) -> 
 
 
 def figures_typed(state: PlateState, event: FiguresTyped, number: int) -> Applied:
-    """Made for the plate as it is now, so typed figures that are complete are current."""
+    """Made for the plate as it was at that moment, so complete ones are current at first."""
     figures = event.figures
-    now = state.now(figures.given_to).facts
+    now = event.plate or PlateFacts()
 
     if figures.for_filaments is not None:
         now = with_filaments(now, figures.for_filaments)
@@ -173,6 +191,7 @@ def figures_typed(state: PlateState, event: FiguresTyped, number: int) -> Applie
         figures,
         number=number,
         made_for=_with_used(now, figures.lines),
+        is_plate_known=event.plate is not None,
     )
     figures = _joined(state, figures)
     there = state.in_use(figures.for_filaments)
@@ -231,11 +250,12 @@ def last_print_recorded(state: PlateState, event: LastPrintRecorded, number: int
 def figures_confirmed(state: PlateState, event: FiguresConfirmed, number: int) -> Applied:
     entry = state.sets.get(event.figures)
 
-    if entry is None:
+    # Without the plate of that moment nobody knows what was confirmed.
+    if entry is None or event.plate is None:
         return state, None
 
     figures = entry.figures
-    confirmation = Confirmation(number, state.plate_for(entry).facts, figures.made_for)
+    confirmation = Confirmation(number, event.plate, figures.made_for)
     figures = replace(figures, confirmations=(*figures.confirmations, confirmation))
     confirmed = replace(entry, figures=figures, chosen=number)
 
@@ -306,14 +326,16 @@ def shape_answered(state: PlateState, event: ShapeAnswered, number: int) -> Appl
     if entry is None:
         return state, None
 
-    now = state.plate_for(entry).facts
+    if event.plate is None and event.answer is ShapeAnswer.YES:
+        return state, None
+
+    now = event.plate or state.plate_for(entry).facts
     answers = dict.fromkeys(shape_keys(now), event.answer)
     figures = replace(entry.figures, shape_answers={**entry.figures.shape_answers, **answers})
 
     if event.answer is ShapeAnswer.YES:
         # Only the shape is filled in, so the state stays what it was.
-        shapes = state.objects_as_told(state.compared_with(entry))
-        figures = in_figures(figures, with_shape_of(now, shapes or ()))
+        figures = in_figures(figures, with_shape_of(now, event.objects))
     else:
         figures = replace(figures, refused_number=number)
 

@@ -8,6 +8,7 @@ from filamentry.imports.figures.compare import Comparison, compare, pair_filamen
 from filamentry.imports.figures.facts import (
     Confirmation,
     FigureSet,
+    Origin,
     PlateFacts,
     PlateFilament,
     ShapeAnswer,
@@ -155,6 +156,9 @@ def _judge(
         return Verdict(State.OLD, reason=Reason.SHAPE_NOT_CONFIRMED)
 
     if figures.holds_shape:
+        if gone := _no_longer_known(figures, plate.facts):
+            return Verdict(State.COULDNT_COMPARE, not_checked=gone)
+
         return _judge_with_shape(comparison)
 
     return _judge_without_shape(figures, plate, comparison)
@@ -175,6 +179,19 @@ def _was_another_shape(figures: FigureSet, now: PlateFacts) -> bool:
 def shape_keys(plate: PlateFacts) -> list[str]:
     """What an answer about the shape is stored under: the shape, else the revision."""
     return [key for one in plate.objects or () if (key := one.shape or one.revision)]
+
+
+def _no_longer_known(figures: FigureSet, now: PlateFacts) -> tuple[Row, ...]:
+    """What the plate said when these figures were typed, and doesn't say any more.
+
+    Without a project gaps don't count in general, but this one is between the plate then and now.
+    """
+    if figures.origin is not Origin.TYPED or now.has_project:
+        return ()
+
+    then = replace(figures.made_for, has_project=True)
+
+    return tuple(compare(replace(now, has_project=True), then).missing_here)
 
 
 def _judge_with_shape(comparison: Comparison) -> Verdict:
