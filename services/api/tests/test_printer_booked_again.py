@@ -256,6 +256,25 @@ def test_new_times_that_put_a_weighing_in_the_print_ask_about_it(
     assert case.figures() == (479, False, 479)
 
 
+@pytest.mark.parametrize("way", [put_back, change_undone])
+def test_after_it_started_counts_for_a_weighing_from_before_the_start_that_was_given(
+    workshop: Workshop, way: Way
+) -> None:
+    """D6, routes 34 and 35. Weighed at 490 g at 18:12, "After it started", but the owner gives
+    18:20 as the start. 3 g came off after the weighing and nobody knows what before: 490 - 3 = 487,
+    whatever is taken back and booked again."""
+    case = Case(workshop, is_by_hand=True)
+    case.weigh(490, "18:12", WeighedWhen.AFTER_START)
+    times = {"started_at": at("18:20").isoformat(), "ended_at": at("18:40").isoformat()}
+    lines = [workshop.line("Black E", None, after_weigh_in_g="3")]
+    workshop.confirm(case.print_id, lines=lines, times=times)
+    assert case.figures() == (487, False, 487)
+
+    way(case)
+
+    assert case.figures() == (487, False, 487)
+
+
 def test_an_answer_about_a_weighing_outside_the_new_times_divides_nothing(
     workshop: Workshop,
 ) -> None:

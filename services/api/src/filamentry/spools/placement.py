@@ -214,10 +214,23 @@ class Placement:
         )
 
     def _as_before(self, before: _BookedBefore, spool: Spool) -> _Split | None:
-        if before.split_at is None or not self._was_running_at(before.split_at):
+        split_at = before.split_at
+
+        if split_at is None:
             return None
 
-        return _Split(began_by(self.began_at(spool.id), before.split_at), before.split_at)
+        # "After it started" counts for a weighing from before the time that the owner gives as the
+        # start too, as it did when the line was booked first.
+        was_said_during = any(
+            reading.place_at == split_at
+            and self._order_against(spool.id, reading) is Order.AROUND_ANCHOR
+            for reading in self.readings[spool.id]
+        )
+
+        if not was_said_during and not self._was_running_at(split_at):
+            return None
+
+        return _Split(began_by(self.began_at(spool.id), split_at), split_at)
 
     def _last_during(self, spool_id: UUID) -> WeighIn | None:
         """The last weigh-in during the print, also when a later one was after its end."""
