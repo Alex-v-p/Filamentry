@@ -282,7 +282,7 @@ def test_the_holes_of_a_file_are_counted_once(
     assert all("hole_count" not in node["extras"] for node in _lines(document))
 
 
-def test_shapes_of_one_object_are_told_apart_and_get_no_rims_yet(tmp_path: Path) -> None:
+def test_only_the_open_shape_of_an_object_has_a_rim(tmp_path: Path) -> None:
     closed = samples.mesh(_BOX_CORNERS, _BOX_FACES)
     opened = samples.mesh(_BOX_CORNERS, _BOX_FACES[2:])
     components = '<component objectid="1"/><component objectid="2"/>'
@@ -297,10 +297,12 @@ def test_shapes_of_one_object_are_told_apart_and_get_no_rims_yet(tmp_path: Path)
 
     _, document = _preview(path)
 
-    found = [(e["copy"], e["shape"], e["hole_count"]) for e in _extras(document)]
+    lines = _lines(document)
+    shapes = [node["extras"] for node in document["nodes"] if node not in lines]
+    found = [(e["copy"], e["shape"], e["hole_count"]) for e in shapes]
     assert found == [(0, 0, 0), (0, 1, 1), (1, 0, 0), (1, 1, 1)]
-    # The viewer would draw them on the first shape, which is closed.
-    assert _lines(document) == []
+    rims = [(node["extras"]["copy"], node["extras"]["shape"]) for node in lines]
+    assert rims == [(0, 1), (1, 1)]
 
 
 def test_a_long_rim_in_any_order_is_counted_quickly(monkeypatch: pytest.MonkeyPatch) -> None:

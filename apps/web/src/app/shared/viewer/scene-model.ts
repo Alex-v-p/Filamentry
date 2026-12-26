@@ -55,6 +55,8 @@ interface NodeFacts {
   object_key?: unknown;
   plate?: unknown;
   copy?: unknown;
+  /** The number of the shape within its copy: an object can have several. */
+  shape?: unknown;
   assembled?: unknown;
 }
 
@@ -221,7 +223,12 @@ function edgesOf(
   const named = components.find((component) => {
     const other = component.object.userData as NodeFacts;
 
-    return key !== null && component.objectKey === key && other.copy === facts.copy;
+    return (
+      key !== null &&
+      component.objectKey === key &&
+      other.copy === facts.copy &&
+      other.shape === facts.shape
+    );
   });
   const owner = named ?? (components.length === 1 ? components[0] : null);
 
