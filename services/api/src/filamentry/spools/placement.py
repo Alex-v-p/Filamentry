@@ -17,7 +17,13 @@ from filamentry.spools.free_filament_types import PrintOnSpool
 from filamentry.spools.measuring import counted_readings, order_against
 from filamentry.spools.models import AttemptUsage, SettlementLine, Spool, WeighIn
 from filamentry.spools.print_facts import began_by, earliest
-from filamentry.spools.print_rows import load_prints, merged_records, stretch_of, uses_of
+from filamentry.spools.print_rows import (
+    later_parts,
+    load_prints,
+    merged_records,
+    stretch_of,
+    uses_of,
+)
 from filamentry.spools.print_spools import UseOfSpools, certain_spools
 
 type _Confirmed = tuple[UUID | None, int | None, Decimal | None, Decimal | None]
@@ -163,6 +169,7 @@ class Placement:
             print_id=self.attempt.attempt_id,
             label=None,
             merged_ids=merged_records(self.attempt),
+            later_part_ids=later_parts(self.attempt),
             began_at=self.began_at(spool_id),
             seen_running_until=self.attempt.ended_after,
             ended_by=self.attempt.effective_at,

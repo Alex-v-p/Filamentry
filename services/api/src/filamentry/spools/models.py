@@ -289,6 +289,8 @@ class AttemptUsage(TimestampMixin, Base):
     result: Mapped[str | None]
     # The other records of this print, as text (``PrintReport.merged_ids``).
     merged_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    # Those of them that are only a later part of it (``PrintReport.later_part_ids``).
+    later_part_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
     # The ``PrintUse``s. Null: this print was never reported.
     uses: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
     is_removed: Mapped[bool] = mapped_column(default=False)

@@ -136,6 +136,8 @@ class PrintOnSpool:
     uncounted_weighing_at: datetime | None = None
     # Other records of the same print, merged into this one.
     merged_ids: frozenset[UUID] = frozenset()
+    # Those of them that are only a later part of the print.
+    later_part_ids: frozenset[UUID] = frozenset()
 
     @property
     def record_ids(self) -> frozenset[UUID]:
