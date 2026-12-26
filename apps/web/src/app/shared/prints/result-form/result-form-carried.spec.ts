@@ -82,17 +82,63 @@ it('keeps the grams of a slot that got a name', async () => {
   ]);
 });
 
-it('names grams of a spool that is gone, and fills in no estimate for another one', async () => {
+it('names grams of a spool that is gone, and brings them back with its line', async () => {
   await open(log, withLines(line(spool, 1)));
   await type('9');
   await changeDraft(withLines(line(white, 2, '6')));
 
-  expect(gramsField().value).toBe('');
+  // White never had these grams, so it has its own estimate.
+  expect(gramsField().value).toBe('6');
   expect(element.textContent).toContain('You entered 9 g for Black A.');
 
-  // Back on its own spool the number is in the field again.
-  await changeDraft(withLines(line(spool, 1)), '18:05');
+  await changeDraft(withLines(line(white, 2, '6'), line(spool, 1)), '18:05');
+  expect(gramsField(0).value).toBe('6');
+  expect(gramsField(1).value).toBe('9');
+  expect(element.textContent).not.toContain('You entered 9 g for Black A.');
+});
+
+it('brings grams back that had no line, once their spool has one again', async () => {
+  await open(log, withLines(line(spool, 1), line(white, 2)));
+  await typeIn(gramsField(0), '9');
+  await typeIn(gramsField(1), '5');
+  await changeDraft(withLines(line(spool, 1)));
+  expect(element.textContent).toContain('You entered 5 g for White.');
+
+  await changeDraft(withLines(line(spool, 1), line(white, 2)), '18:05');
+  expect(gramsField(0).value).toBe('9');
+  expect(gramsField(1).value).toBe('5');
+});
+
+it('never gives 0 g of an unknown spool to the spool that was there already', async () => {
+  await open(confirm, withLines(line(spool, 1), line(null, 1, null)));
+  await typeIn(gramsField(1), '0');
+  await readAgain(withLines(line(spool, 1)));
+
+  expect(gramsField().value).toBe('21.54');
+  expect(element.textContent).toContain('You entered 0 g for Unknown spool.');
+});
+
+it('gives the grams of one unknown spool to neither of two colours, nor an estimate', async () => {
+  await open(log, withLines(line(null, null, null)));
+  await type('9');
+  await changeDraft(withLines(line(spool, 1), line(white, 2, '6')));
+
+  expect(gramsField(0).value).toBe('');
+  expect(gramsField(1).value).toBe('');
+  expect(element.textContent).toContain('You entered 9 g for Unknown spool.');
+
+  // The unknown place is there again.
+  await changeDraft(withLines(line(null, null, null)), '18:05');
   expect(gramsField().value).toBe('9');
+});
+
+it('gives the grams of one unknown spool to neither of two unknown ones', async () => {
+  await open(log, withLines(line(null, null, null)));
+  await type('9');
+  await changeDraft(withLines(line(null, null, null), line(null, null, null)));
+
+  expect(gramsField(0).value).toBe('');
+  expect(gramsField(1).value).toBe('');
 });
 
 it('names grams that no line has room for', async () => {

@@ -7,14 +7,7 @@ import { FORM_CHECKS, FormChecks } from '../../ui/forms/fields/field-base';
 import { textLength } from '../../ui/forms/values/text-rules';
 import { Icon } from '../../ui/icon/icon';
 import { Surfaces } from '../../ui/surface';
-import type {
-  AmountAnswer,
-  Choice,
-  LineAnswer,
-  PrintedThing,
-  TypedOn,
-  WeighedAnswer,
-} from './answers';
+import type { AmountAnswer, Choice, LineAnswer, PrintedThing, WeighedAnswer } from './answers';
 import type { FitResult, SpoolEffect } from './api-types';
 import { FilamentLine } from './filament-line';
 import { FitQuestion } from './fit-question';
@@ -26,7 +19,7 @@ import { shownMoment } from './print-times';
 import { PrintedField } from './printed-field';
 import type { ResultController } from './result-controller';
 import { ResultQuestion } from './result-question';
-import { formLineKeys, sameLines, stayOf } from './line-values';
+import { formLineKeys, stayOf } from './line-values';
 import { chooseSpool } from './spool-choice';
 import { ChangedMoment, PrintMoments, TimesFields } from './times-fields';
 import { leftOutSentence, swapNote, wasteNote } from './words';
@@ -245,7 +238,7 @@ export class ResultFields implements FormChecks {
 
     if (change.grams !== undefined) {
       this.changeLine(entry, {
-        amount: { ...change, after, asked, stay, of: this.typedOn(entry) },
+        amount: { ...change, after, asked, stay },
       });
       return;
     }
@@ -273,33 +266,25 @@ export class ResultFields implements FormChecks {
       : lines[state.key]?.amount;
   }
 
-  /** So that the grams find their line again when the server gives other lines. */
-  private typedOn({ state }: LineEntry): TypedOn {
-    return {
-      spoolId: state.spool?.spool_id ?? null,
-      label: state.spool?.label ?? 'Unknown spool',
-      sameLines: state.isAdded ? 1 : sameLines(state.key, formLineKeys(this.facts().lines)),
+  private changeLine({ state }: LineEntry, change: LineAnswer): void {
+    const { key, isAdded } = state;
+    const spool = change.spool !== undefined ? change.spool : state.spool;
+    const of = {
+      label: spool?.label ?? 'Unknown spool',
+      lines: formLineKeys(this.facts().lines),
     };
-  }
 
-  private changeLine({ state: { key, isAdded } }: LineEntry, change: LineAnswer): void {
     this.form().answer((current) =>
       isAdded
         ? {
             ...current,
             added: current.added.map((line) =>
-              line.id === key
-                ? {
-                    ...line,
-                    ...change,
-                    spool: change.spool === undefined ? line.spool : change.spool,
-                  }
-                : line,
+              line.id === key ? { ...line, ...change, spool, of } : line,
             ),
           }
         : {
             ...current,
-            lines: { ...current.lines, [key]: { ...current.lines[key], ...change } },
+            lines: { ...current.lines, [key]: { ...current.lines[key], ...change, of } },
           },
     );
   }

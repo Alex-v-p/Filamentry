@@ -278,6 +278,15 @@ it('fills in an old saved whole print again once the answer asks for that', () =
   expect(lineState(asked, { weighed: answered('yes') }, 'good').grams).toBe('21.54');
 });
 
+it('sends a measured figure as typed for a spool that the owner chose', () => {
+  const chosen = { ...source().server.spool!, spool_id: 'spool-c' };
+  const own = source();
+  const state = lineState(own, { spool: chosen, weighed: answered('yes') }, 'good', weighed);
+
+  expect(state).toMatchObject({ grams: '12', note: 'Measured' });
+  expect(usageLine(state, own)).toMatchObject({ grams: '12.00', provenance: 'manual' });
+});
+
 it('leaves the field empty when a saved "Yes" becomes "No"', () => {
   const yes = { ...SAVED_AFTER_ONLY, grams: '21.54', after_weigh_in_g: '0' };
   const asked = source({ question: weighed }, yes, AT_18_40);

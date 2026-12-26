@@ -119,12 +119,16 @@ export function sameLines(key: string, keys: readonly string[]): number {
   return keys.filter((one) => placeOf(one) === placeOf(key)).length;
 }
 
-/** `question`: about the spool that is on the line now. */
+/**
+ * `question`: about the spool that is on the line now. `isEstimateHeld`: grams that were typed for
+ * another line may be about this one, so no estimate takes their place.
+ */
 export function lineState(
   source: LineSource,
   answer: LineAnswer,
   result: Choice | null,
   question: WeighingQuestion | null = questionOfServer(source.server, answer),
+  isEstimateHeld = false,
 ): LineState {
   const { server, saved } = source;
   const spool = answer.spool !== undefined ? answer.spool : server.spool;
@@ -171,6 +175,7 @@ export function lineState(
           savedAfterG: savedWeighed === 'no' ? saved!.after_weigh_in_g : null,
           measuredG: weighed === 'yes' ? question!.first_part_g : null,
           isJustAnswered: answered !== null,
+          isEstimateHeld,
         });
   const grams = isTyped ? typed : filled.grams;
   const isSavedUnknown =
@@ -252,12 +257,21 @@ interface FillingRules {
 
   /** The question about the weighing was answered in this form. */
   isJustAnswered: boolean;
+
+  isEstimateHeld: boolean;
 }
 
 function filledIn(
   { server, saved }: LineSource,
   result: Choice | null,
-  { isOtherSpool, isAfterOnly, savedAfterG, measuredG, isJustAnswered }: FillingRules,
+  {
+    isOtherSpool,
+    isAfterOnly,
+    savedAfterG,
+    measuredG,
+    isJustAnswered,
+    isEstimateHeld,
+  }: FillingRules,
 ): FilledIn {
   const entered = (grams: string | null | undefined, note: string): FilledIn =>
     grams ? { grams: gramsText(grams), note, isSlicerValue: false } : NOTHING;
@@ -288,7 +302,7 @@ function filledIn(
   // The estimate is of the print, so it stays when the owner names another spool.
   const estimate = server.estimate_g ?? (isOtherSpool ? null : server.suggested_g);
 
-  if (result === 'good' && estimate) {
+  if (result === 'good' && estimate && !isEstimateHeld) {
     return slicerValue(server, estimate);
   }
 
@@ -339,9 +353,7 @@ function isAboutThis(
   weighed: WeighedAnswer | null,
   asksAfter: string | null,
 ): boolean {
-  const isOfThisLine = !amount.isElsewhere && (amount.stay ?? null) === stayOf(server);
-
-  if (!isOfThisLine || amount.after !== asksAfter) {
+  if ((amount.stay ?? null) !== stayOf(server) || amount.after !== asksAfter) {
     return false;
   }
 
@@ -358,11 +370,7 @@ export function leftOutOf(amount: AmountAnswer | undefined): LeftOut | null {
     return null;
   }
 
-  return {
-    grams: amount.grams,
-    after: amount.after,
-    ...(amount.isElsewhere && amount.of && { spool: amount.of.label }),
-  };
+  return { grams: amount.grams, after: amount.after };
 }
 
 /** Undefined: "Don't know yet" says nothing about what is asked now. */
@@ -442,7 +450,12 @@ export function wholePrint(firstPartG: string | null, afterG: string): string | 
 
 function provenanceOf(state: LineState, source: LineSource | null): Provenance {
   if (state.note === 'Measured') {
-    return 'measured';
+    // ASSUMPTION(measured-chosen-spool): the save only compares a measured figure with the spools
+    // it knew before the save, and refuses it for one that the owner chose. Until the API checks
+    // against the lines that are sent, such a figure goes as typed.
+    const isKnownSpool = !!state.spool && state.spool.spool_id === source?.server.spool?.spool_id;
+
+    return isKnownSpool ? 'measured' : 'manual';
   }
 
   if (state.isSlicerValue) {

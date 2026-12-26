@@ -8,12 +8,13 @@ import type {
   ResultFormFacts,
   SavedResult,
 } from './api-types';
-import { carriedOver } from './carried-over';
+import { carriedOver, linesWithKeptGrams } from './carried-over';
 import { ShownFields, shownFields } from './fields-shown';
 import {
   LineSource,
   LineState,
   addedLineState,
+  leftOutOf,
   formLineKeys,
   lineKeys,
   lineState,
@@ -113,7 +114,7 @@ export function formState(context: FormContext, given: Answers): FormState {
     result,
     parts,
     lines: lineEntries(context, answers, result),
-    leftOver: answers.leftOver ?? [],
+    leftOver: leftOver(answers),
     shown: shownFields({
       use: context.input.use,
       result,
@@ -125,6 +126,14 @@ export function formState(context: FormContext, given: Answers): FormState {
       canWeigh: context.facts.can_weigh,
     }),
   };
+}
+
+function leftOver({ kept = [] }: Answers): LeftOut[] {
+  return kept.flatMap(({ answer }) => {
+    const leftOut = leftOutOf(answer.amount);
+
+    return leftOut ? [{ ...leftOut, spool: answer.of?.label ?? 'another spool' }] : [];
+  });
 }
 
 function partStates(context: FormContext, answers: Answers, result: Choice | null): PartState[] {
@@ -175,11 +184,12 @@ function lineSources(context: FormContext): LineSource[] {
 }
 
 function lineEntries(context: FormContext, answers: Answers, result: Choice | null): LineEntry[] {
+  const held = linesWithKeptGrams(answers, context.facts.lines);
   const fromServer = lineSources(context).map((source) => {
     const answer = answers.lines[source.key] ?? {};
     const question = questionAbout(context, answers, source.server, answer);
 
-    return { source, state: lineState(source, answer, result, question) };
+    return { source, state: lineState(source, answer, result, question, held.has(source.key)) };
   });
   const added = answers.added.map((line) => ({
     source: null,

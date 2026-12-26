@@ -39,22 +39,6 @@ export interface AmountAnswer {
 
   /** What "Don't know yet" is about, when it was pressed over grams that don't fit any more. */
   unknownAfter?: string | null;
-
-  /** The line that the grams were typed on. */
-  of?: TypedOn;
-
-  /** They were typed for a spool that isn't on this line, so they only stand under the field. */
-  isElsewhere?: boolean;
-}
-
-export interface TypedOn {
-  /** Null is "Unknown spool". */
-  spoolId: string | null;
-
-  label: string;
-
-  /** How many lines had this spool and slot then: several unknown ones can't be told apart. */
-  sameLines: number;
 }
 
 export interface LineAnswer {
@@ -65,6 +49,22 @@ export interface LineAnswer {
 
   /** It says nothing about another weighing than the one of `weighedAt`. */
   weighed?: { answer: WeighedAnswer; weighedAt: string };
+
+  /** Where it was given, to find the line again when the server gives other lines. */
+  of?: {
+    /** The name of the spool, or "Unknown spool". */
+    label: string;
+
+    /** The keys of all lines of the form then. */
+    lines: string[];
+  };
+}
+
+/** An answer with typed grams whose line is gone, under the key of that line. */
+export interface KeptAnswer {
+  key: string;
+
+  answer: LineAnswer;
 }
 
 export interface AddedLine extends LineAnswer {
@@ -83,7 +83,7 @@ export interface LeftOut {
    */
   after: string | null;
 
-  /** The spool they were typed for, when that isn't the one of the line. */
+  /** The spool they were typed for, when it has no line now. */
   spool?: string;
 }
 
@@ -128,8 +128,8 @@ export interface Answers {
 
   added: AddedLine[];
 
-  /** Typed for a line that is gone, while no other line could take it. */
-  leftOver?: LeftOut[];
+  /** The one place for typed grams without a line, see `carriedOver`. */
+  kept?: KeptAnswer[];
 
   /** Not an answer of the owner, but kept with them: what is sent again has to be the same. */
   weighings?: FoundWeighings;
