@@ -16,7 +16,7 @@ from filamentry.spools.contracts import SlotChange, SlotChangeResult, SlotKind, 
 from filamentry.spools.history_format import slot_name
 from filamentry.spools.history_slot_text import SlotContent, SlotMove
 from filamentry.spools.inputs import past_instant
-from filamentry.spools.left_slots import emptied_with, leave_empty
+from filamentry.spools.left_slots import emptied_with, leave_empty, left_for
 from filamentry.spools.models import SlotInterval, Spool
 from filamentry.spools.slot_history import (
     ReplacedIntervals,
@@ -26,7 +26,7 @@ from filamentry.spools.slot_history import (
     spools_in,
     with_others,
 )
-from filamentry.spools.slot_reading import NO_PRINTER, reaches, to_assignment
+from filamentry.spools.slot_reading import NO_PRINTER, reaches, row_before, to_assignment
 from filamentry.spools.slot_review import charged_during
 from filamentry.spools.stock import lock_spools_in_use, refuse_other_kind, refuse_retired
 from filamentry.spools.stock_watch import StockWatch
@@ -93,10 +93,22 @@ def assign_slot(
     elsewhere = [] if spool is None else _spool_intervals_from(session, spool.id, since)
     elsewhere = [row for row in elsewhere if row not in later_here]
 
-    if spool is not None and elsewhere and not change.move:
-        raise _in_other_slot(spool, elsewhere[-1])
+    # Another start of the same content: the spool also left the other slot at that moment.
+    emptied_before: list[SlotInterval] = []
 
-    _refuse_before_last_change(session, change, since, elsewhere, is_new_start=is_new_start)
+    if is_new_start and current is not None:
+        emptied_before = emptied_with(session, current)
+
+    left_before = left_for(session, emptied_before, change.spool_id)
+    came_from = [row for row, _ in left_before]
+    otherwise_elsewhere = [row for row in elsewhere if row not in came_from]
+
+    if spool is not None and otherwise_elsewhere and not change.move:
+        raise _in_other_slot(spool, otherwise_elsewhere[-1])
+
+    _refuse_before_last_change(
+        session, change, since, otherwise_elsewhere, came_from, is_new_start=is_new_start
+    )
 
     # The same spool in the same slot stays right. Read this before the intervals are ended.
     wrong_intervals = [row for row in later_here if row.spool_id != change.spool_id] + elsewhere
@@ -105,12 +117,6 @@ def assign_slot(
     open_elsewhere = [row for row in elsewhere if row.loaded_until is None]
     left_slots = [(SlotKind(row.slot_kind), row.channel) for row in open_elsewhere]
 
-    # Another start of the same content: the slots that the spool left became empty then too.
-    emptied_before = []
-
-    if is_new_start and current is not None:
-        emptied_before = emptied_with(session, current)
-
     # Its start was said too early, so what was in the slot before it stayed longer.
     # ASSUMPTION(start-moved-later): prints from the time in between that were already confirmed
     # with this spool stay as they are, and aren't returned for review.
@@ -118,7 +124,7 @@ def assign_slot(
     stayed_until = since
 
     if is_new_start and current is not None and current.loaded_from < since:
-        before_it = _row_before(session, current)
+        before_it = row_before(session, current)
 
         if before_it is not None:
             stayed_until = _would_have_stayed_until(session, before_it, current, since)
@@ -138,6 +144,12 @@ def assign_slot(
             replaced.end([*later_here, *elsewhere], since, utc_now())
 
         replaced.void(emptied_before, utc_now())
+        session.flush()
+
+        # Until it moved, the spool was still in the slot that it came from.
+        for row, empty in left_before:
+            replaced.stay_until(row, min(since, empty.loaded_until or since))
+
         session.flush()
 
         interval = SlotInterval(
@@ -311,13 +323,15 @@ def _refuse_before_last_change(
     change: SlotChange,
     since: datetime,
     elsewhere: Sequence[SlotInterval],
+    came_from: Sequence[SlotInterval] = (),
     *,
     is_new_start: bool,
 ) -> None:
     """What was said about an earlier time stays: another content can only follow it.
 
     At the same moment the change saved last counts. Of the content that is there now the start
-    can move to a later time, or back up to the change before it.
+    can move to a later time, or back up to the change before it. ``came_from``: where its spool
+    was until that start, so the end of those rows is no change of its own.
     """
     of_slot = sorted(
         _intervals_from(session, change, datetime.min.replace(tzinfo=UTC)),
@@ -330,6 +344,7 @@ def _refuse_before_last_change(
     changes = [row.loaded_from for row in of_slot[-1:]]
     # The slot that the spool came from.
     changes += [row.loaded_until or row.loaded_from for row in elsewhere]
+    changes += [row.loaded_from for row in came_from]
 
     # A slot that was set to unknown changed when its last content ended.
     if of_slot and not is_new_start and of_slot[-1].loaded_until is not None:
@@ -390,22 +405,6 @@ def _spool_intervals_from(
         .order_by(SlotInterval.loaded_from)
         .execution_options(populate_existing=True)
     ).all()
-
-
-def _row_before(session: Session, row: SlotInterval) -> SlotInterval | None:
-    """What was in the slot until this went in. None: that was unknown."""
-    if row.slot_kind == SlotKind.UNKNOWN:
-        return None
-
-    return session.scalar(
-        select(SlotInterval).where(
-            SlotInterval.printer_id == row.printer_id,
-            SlotInterval.slot_kind == row.slot_kind,
-            SlotInterval.channel.is_not_distinct_from(row.channel),
-            SlotInterval.voided_at.is_(None),
-            SlotInterval.loaded_until == row.loaded_from,
-        )
-    )
 
 
 def _would_have_stayed_until(

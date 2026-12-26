@@ -141,6 +141,22 @@ def _state(kind: SlotKind, channel: int | None, row: SlotInterval) -> SlotState:
     return SlotState(kind, channel, SlotContent.SPOOL, row.spool_id, *since)
 
 
+def row_before(session: Session, row: SlotInterval) -> SlotInterval | None:
+    """What was in the slot until this went in. None: that was unknown."""
+    if row.slot_kind == SlotKind.UNKNOWN:
+        return None
+
+    return session.scalar(
+        select(SlotInterval).where(
+            SlotInterval.printer_id == row.printer_id,
+            SlotInterval.slot_kind == row.slot_kind,
+            SlotInterval.channel.is_not_distinct_from(row.channel),
+            SlotInterval.voided_at.is_(None),
+            SlotInterval.loaded_until == row.loaded_from,
+        )
+    )
+
+
 def reaches(since: datetime) -> ColumnElement[bool]:
     """Intervals that were still going on after this moment."""
     return and_(

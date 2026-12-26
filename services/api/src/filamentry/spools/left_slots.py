@@ -10,6 +10,7 @@ from filamentry.spools import history
 from filamentry.spools.contracts import SlotKind, SlotStart
 from filamentry.spools.models import SlotInterval
 from filamentry.spools.slot_history import EMPTIED_INTERVALS_FACT, ReplacedIntervals
+from filamentry.spools.slot_reading import row_before
 
 
 def emptied_with(session: Session, moved: SlotInterval) -> list[SlotInterval]:
@@ -27,6 +28,15 @@ def emptied_with(session: Session, moved: SlotInterval) -> list[SlotInterval]:
     rows = [session.get_one(SlotInterval, row_id) for row_id in row_ids]
 
     return [row for row in rows if row.voided_at is None]
+
+
+def left_for(
+    session: Session, emptied: Sequence[SlotInterval], spool_id: UUID | None
+) -> list[tuple[SlotInterval, SlotInterval]]:
+    """Where the spool was until it moved, each with the row that made that slot empty."""
+    found = [(row_before(session, empty), empty) for empty in emptied]
+
+    return [(row, empty) for row, empty in found if row is not None and row.spool_id == spool_id]
 
 
 def leave_empty(

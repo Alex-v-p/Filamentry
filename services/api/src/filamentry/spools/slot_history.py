@@ -55,6 +55,12 @@ class ReplacedIntervals:
             row.voided_at = now
             self.voided.append(row.id)
 
+    def stay_until(self, row: SlotInterval, until: datetime) -> None:
+        """Lets a row that ended last longer, when it turns out to have ended later."""
+        if row.loaded_until is not None and row.loaded_until < until:
+            self.ended[row.id] = EndedInterval(row.loaded_until, until)
+            row.loaded_until = until
+
     def start_later(
         self, row: SlotInterval, before: SlotInterval | None, until: datetime, now: datetime
     ) -> None:

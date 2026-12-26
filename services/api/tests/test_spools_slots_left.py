@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER, ActivityFilter
+from filamentry.core.errors import InvalidInputError
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SlotChange, SlotContent, SlotKind, SlotState
 from tests.test_spools_shelf_support import (
@@ -55,6 +56,15 @@ def _shown(session: Session, channel: int) -> tuple[SlotContent, datetime | None
     slot = _slot(session, channel)
 
     return slot.content, slot.since
+
+
+def _in_slot_1(session: Session) -> list[tuple[UUID | None, datetime, datetime | None]]:
+    """Everything that was in it. A time that is missing here was unknown."""
+    return [
+        (row.spool_id, row.loaded_from, row.loaded_until)
+        for row in spools.slots_during(session, PRINTER, at("08:00"), None)
+        if row.channel == 1
+    ]
 
 
 def _undo_newest(session: Session) -> UUID:
@@ -124,11 +134,35 @@ def test_the_slot_is_empty_from_the_corrected_time_of_the_move(
         load(session, black_a, 4, corrected)
         assert _shown(session, 1) == (SlotContent.EMPTY, corrected)
 
+        # It was still in slot 1 until then.
+        assert _in_slot_1(session) == [(black_a, at("08:05"), corrected), (None, corrected, None)]
+
     put_back = _undo_newest(session)
-    assert _shown(session, 1) == (SlotContent.EMPTY, at("18:20"))
+    assert _in_slot_1(session) == [
+        (black_a, at("08:05"), at("18:20")),
+        (None, at("18:20"), None),
+    ]
 
     spools.undo(session, OWNER, put_back)
-    assert _shown(session, 1) == (SlotContent.EMPTY, NAMED)
+    assert _in_slot_1(session) == [(black_a, at("08:05"), NAMED), (None, NAMED, None)]
+
+
+def test_a_move_can_turn_out_to_be_earlier_but_not_from_before_it_was_there(
+    session: Session, black_a: UUID
+) -> None:
+    load(session, black_a, 4, MOVED, move=True)
+    load(session, black_a, 4, at("18:05"))
+
+    assert _in_slot_1(session) == [(black_a, at("08:05"), at("18:05")), (None, at("18:05"), None)]
+    assert _shown(session, 4) == (SlotContent.SPOOL, at("18:05"))
+
+    with pytest.raises(InvalidInputError) as refused:
+        load(session, black_a, 4, at("08:00"))
+
+    assert refused.value.code == "before_last_change"
+
+    _undo_newest(session)
+    assert _in_slot_1(session) == [(black_a, at("08:05"), MOVED), (None, MOVED, None)]
 
 
 @pytest.mark.parametrize("corrected", [NAMED, at("18:30")], ids=["before_it", "after_it"])
@@ -142,12 +176,11 @@ def test_a_corrected_move_leaves_what_went_in_the_slot_since(
     assert (_slot(session, 1).spool_id, _slot(session, 4).spool_id) == (black_b, black_a)
 
     _undo_newest(session)
-    in_slot_1 = [
-        (row.spool_id, row.loaded_from)
-        for row in spools.slots_during(session, PRINTER, at("08:00"), None)
-        if row.channel == 1
+    assert _in_slot_1(session) == [
+        (black_a, at("08:05"), MOVED),
+        (None, MOVED, at("18:20")),
+        (black_b, at("18:20"), None),
     ]
-    assert in_slot_1 == [(black_a, at("08:05")), (None, MOVED), (black_b, at("18:20"))]
 
 
 # --- Unknown --------------------------------------------------------------------------------------
@@ -163,13 +196,17 @@ def test_set_to_unknown_has_a_time_and_never_set_has_none(session: Session, blac
 # --- A print that runs then -----------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("corrected", [None, at("18:05"), at("18:20")])
 def test_a_print_from_the_slot_that_was_left_has_no_unknown_spool(
-    session: Session, black_a: UUID, black_b: UUID
+    session: Session, black_a: UUID, black_b: UUID, corrected: datetime | None
 ) -> None:
     """The slot is empty, so no other spool on the shelf can be in it."""
     report = running(from_slot(1), label="Clip")
     tell(session, report)
     load(session, black_a, 4, MOVED, move=True)
+
+    if corrected is not None:
+        load(session, black_a, 4, corrected)
 
     lines = spools.spools_of_print(session, report.attempt_id)
     assert [line.spool_id for line in lines] == [black_a]
