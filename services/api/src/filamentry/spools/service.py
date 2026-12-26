@@ -33,7 +33,7 @@ from filamentry.spools.print_answers import (
     spools_of_print,
     used_before_weighing,
 )
-from filamentry.spools.reports import report_print
+from filamentry.spools.reports import report_print, was_said_to_be_over
 from filamentry.spools.reservations import replace_reservations, reservations_for_runs
 from filamentry.spools.run_links import link_run, lock_for_settlements, unlink_run
 from filamentry.spools.run_outcomes import await_settlement
@@ -127,5 +127,6 @@ __all__ = [
     "used_before_weighing",
     "used_up_obstacles",
     "void_usage",
+    "was_said_to_be_over",
     "what_is_free",
 ]
