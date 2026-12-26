@@ -61,6 +61,15 @@ describe('weighView, one row of D4 each', () => {
     expect(view.choices?.notes[0].title).toBe('Filamentry doesn’t know if the print has ended');
   });
 
+  it('says no more that the print may have ended once "After it ended" is chosen', () => {
+    const running = print({ can_have_ended: true });
+    const asked = preview({ question: 'print_running', prints: [running] });
+    const view = weighView(state({ preview: asked, asked, running, when: 'after_end' }));
+
+    expect(view.choices?.options).toHaveLength(4);
+    expect(view.choices?.notes).toEqual([]);
+  });
+
   it('shows the result and "Save and weigh next" after that answer', () => {
     const running = print({ has_estimate: true });
     const after = amount({

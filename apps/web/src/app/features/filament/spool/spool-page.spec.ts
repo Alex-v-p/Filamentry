@@ -5,7 +5,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { Toasts } from '../../../shared/ui/toast';
-import { amount } from '../text/test-amounts';
+import { amount, weighing } from '../text/test-amounts';
 import { SpoolPage } from './spool-page';
 import { spoolData } from './test-spool';
 
@@ -48,7 +48,7 @@ describe('the page of one spool', () => {
     fixture.detectChanges();
   }
 
-  beforeEach(async () => {
+  async function open(changes: Parameters<typeof spoolData>[0]): Promise<void> {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
@@ -58,12 +58,30 @@ describe('the page of one spool', () => {
     });
     fixture.detectChanges();
 
-    await answer(PAGE, spoolData({ amount: amount() }).page);
+    await answer(PAGE, spoolData(changes).page);
     await answer(SPOOL, { id: 'black-a', label: 'Black A' });
     await answer(`${PAGE}/history`, { items: [change], total: 1 });
+  }
+
+  const buttonTexts = () =>
+    [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].map((button) =>
+      button.textContent!.trim(),
+    );
+
+  it('asks for the empty weight that a weighing waits for, not for a guess', async () => {
+    await open({
+      amount: amount({ certainty: 'unknown', net_g: null }),
+      last_weighing: weighing({ empty_weight_missing: true, gross_g: '640', tare_g: null }),
+    });
+
+    expect(buttonTexts()).toContain('Enter the empty weight');
+    expect(buttonTexts()).not.toContain('Enter a rough amount');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('640 g with the spool');
   });
 
   it('takes back the change of the empty weight with "Undo the change"', async () => {
+    await open({ amount: amount() });
+
     const link = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find(
       (button) => button.textContent!.trim() === 'Undo the change',
     )!;
@@ -75,6 +93,8 @@ describe('the page of one spool', () => {
   });
 
   it('says "Undone" after it, without a button', async () => {
+    await open({ amount: amount() });
+
     const success = vi.spyOn(TestBed.inject(Toasts), 'success');
 
     [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')]

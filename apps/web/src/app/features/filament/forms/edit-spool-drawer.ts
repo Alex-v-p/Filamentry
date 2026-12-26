@@ -1,4 +1,13 @@
-import { Component, computed, effect, inject, untracked, viewChild } from '@angular/core';
+import {
+  Component,
+  computed,
+  effect,
+  inject,
+  untracked,
+  viewChild,
+  ElementRef,
+  afterRenderEffect,
+} from '@angular/core';
 import { FormField } from '@angular/forms/signals';
 import { map, tap } from 'rxjs';
 
@@ -219,7 +228,14 @@ export class EditSpoolDrawer {
     this.form.changed() && !this.form.noAnswer() ? 'You haven’t saved this spool.' : null,
   );
 
+  private readonly conflictValues = viewChild(ConflictValues, { read: ElementRef<HTMLElement> });
+
   constructor() {
+    // Both values stand at the end of the form, behind the buttons that choose between them.
+    afterRenderEffect(() => {
+      this.conflictValues()?.nativeElement.scrollIntoView?.({ block: 'nearest' });
+    });
+
     effect(() => {
       const spool = this.spool.data();
 
