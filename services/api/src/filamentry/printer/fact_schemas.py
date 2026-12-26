@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict
 from filamentry.core.quantities import Grams, Seconds, SignedGrams, UtcInstant
 from filamentry.printer.contracts import (
     AttemptState,
-    CapabilitySupport,
+    Capability,
     ConnectionProblem,
     OwnerResult,
     StartKnown,
@@ -198,21 +198,35 @@ class StreamDetails(BaseModel):
     """The status or the camera, each on its own."""
 
     usual_every_s: int
+    # Of the camera, while a print runs and nobody looks.
+    unwatched_every_s: int | None = None
     last_received_at: UtcInstant | None
     # The last answer at all, also one that couldn't be used.
     last_answer_at: UtcInstant | None
     lost_today: int
     tries_since: int
     next_try_at: UtcInstant | None
+    # Pictures that couldn't be read, since the last good one.
     unreadable: int
     problem: ConnectionProblem | None
 
 
+class AbilityState(StrEnum):
+    """Whether the printer gives something. An old value counts as unavailable now."""
+
+    SUPPORTED = "supported"
+    UNAVAILABLE_NOW = "unavailable_now"
+    NOT_TESTED = "not_tested"  # never seen on this printer
+    NOT_SUPPORTED = "not_supported"
+    NO_PERMISSION = "no_permission"
+
+
 class ConnectionDetails(BaseModel):
     printer: PrinterView
+    watching_paused_until: UtcInstant | None
     status: StreamDetails
     camera: StreamDetails | None  # None: this printer has none
-    support: dict[str, CapabilitySupport]
+    support: dict[Capability, AbilityState]
 
 
 # --- Which model is this? -------------------------------------------------------------------------

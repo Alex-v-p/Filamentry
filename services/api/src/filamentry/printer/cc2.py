@@ -70,9 +70,6 @@ class Cc2Observer:
         self._link: Cc2Link | None = None
         self._asked: dict[Cc2Request, int] = {}
         self._asked_status_at = 0.0
-        self._refusal: PrinterObservation | None = None
-        self._refusals = 0
-        self._try_again_at = 0.0
 
         # What the printer said
         self._memory = StatusMemory(state)
@@ -89,10 +86,6 @@ class Cc2Observer:
         return DESCRIPTION
 
     def observe(self) -> PrinterObservation:
-        # After a refusal the loop sees no failure, so the growing wait is kept here.
-        if self._refusal is not None and time.monotonic() < self._try_again_at:
-            return self._refusal
-
         try:
             snapshot = self._look()
         except Exception as failure:
@@ -104,12 +97,9 @@ class Cc2Observer:
             if outcome is not None:
                 snapshot = outcome
             elif isinstance(failure, Refused):
-                return self._refuse(failure)
+                return _refused(failure)
             else:
                 raise
-
-        self._refusal = None
-        self._refusals = 0
 
         identity = snapshot.identity
         remarks = (identity.remark,) if identity.remark else ()
@@ -194,17 +184,6 @@ class Cc2Observer:
         # Now and not after reconnecting: changes already arrive while the app registers.
         self._memory.forget()
 
-    def _refuse(self, refused: Refused) -> PrinterObservation:
-        self._refusals += 1
-        wait_s = self._settings.poll_s * 2 ** min(self._refusals, 10)
-        self._try_again_at = time.monotonic() + min(wait_s, self._settings.max_retry_s)
-        now = utc_now()
-        self._refusal = cc2_status.without_status(
-            f"cc2:refused:{now.isoformat()}", now, refused.state, refused.reason
-        )
-
-        return self._refusal
-
     # Answers
 
     def _receive(self, answer: Answer) -> None:
@@ -288,6 +267,15 @@ class Cc2Observer:
         )
 
         return reading.aged(utc_now(), self._settings.telemetry_stale_s)
+
+
+def _refused(refused: Refused) -> PrinterObservation:
+    """The observation loop decides when to try again."""
+    now = utc_now()
+
+    return cc2_status.without_status(
+        f"cc2:refused:{now.isoformat()}", now, refused.state, refused.reason, refused.problem
+    )
 
 
 class Cc2NotSetUp:

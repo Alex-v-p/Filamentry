@@ -60,8 +60,14 @@ class Printer(IdMixin, TimestampMixin, Base):
     # Why the last look failed, as a code. None: it didn't.
     last_problem: Mapped[str | None]
     camera_last_problem: Mapped[str | None]
-    # The last time the camera answered at all, also with a picture that couldn't be read.
+    # The last time each answered at all, also with something that couldn't be read.
+    status_last_contact_at: Mapped[datetime | None]
     camera_last_contact_at: Mapped[datetime | None]
+    # How many planned tries in a row found no free connection: they come further and further apart.
+    full_tries: Mapped[int] = mapped_column(default=0)
+    # "Try now": one look beside the planned ones.
+    look_now_at: Mapped[datetime | None]
+    # Since the last picture that could be read.
     unreadable_frames: Mapped[int] = mapped_column(default=0)
     # When a page last asked for a picture. Without a viewer the app fetches fewer of them.
     picture_wanted_at: Mapped[datetime | None]

@@ -4,16 +4,28 @@
 """
 
 from datetime import date
-from typing import Annotated, NoReturn
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Response
 
 from filamentry.core.database import SessionDep
-from filamentry.core.errors import DomainError
+from filamentry.core.errors import NotFoundError
 from filamentry.core.idempotency import IdempotencyKey, change_once
 from filamentry.core.pagination import Limit, Offset, Page
-from filamentry.printer import attempts, candidates, page, print_list, print_page, stretches
+from filamentry.printer import (
+    attempts,
+    candidates,
+    connection,
+    diagnostic_file,
+    frames,
+    kept_pictures,
+    page,
+    picture_rhythm,
+    print_list,
+    print_page,
+    stretches,
+)
 from filamentry.printer.contracts import OwnerResult
 from filamentry.printer.fact_schemas import (
     ConnectionDetails,
@@ -28,18 +40,14 @@ from filamentry.printer.fact_schemas import (
 router = APIRouter()
 
 
-class NotBuiltYetError(DomainError):
-    status = 501
-    code = "not_built_yet"
-    title = "Not there yet"
-
-
-def _not_built_yet() -> NoReturn:
-    raise NotBuiltYetError("This part of the printer isn't there yet.")
-
-
 @router.get("/page", response_model=PrinterPage)
 def get_page(session: SessionDep) -> PrinterPage:
+    """Asking for it says that somebody looks, so a picture comes every few seconds."""
+    printer = page.followed(session)
+
+    if printer is not None:
+        picture_rhythm.note_viewer(session, printer)
+
     return page.current(session)
 
 
@@ -105,12 +113,22 @@ def get_timeline(
     responses={200: {"content": {"image/jpeg": {}, "image/png": {}, "image/svg+xml": {}}}},
 )
 def get_kept_picture(session: SessionDep, attempt_id: UUID) -> Response:
-    _not_built_yet()
+    """The last camera picture of this print."""
+    attempt = attempts.get_attempt(session, attempts.present_id(session, attempt_id))
+    kept = kept_pictures.picture_of(attempt)
+
+    if kept is None:
+        raise NotFoundError("No camera picture of this print.", code="no_camera_picture")
+
+    # Until shortly after the end a newer one takes its place.
+    headers = frames.safe_headers(kept.media_type, "private, no-cache")
+
+    return Response(kept.data, media_type=kept.media_type, headers=headers)
 
 
 @router.get("/printers/{printer_id}/connection", response_model=ConnectionDetails)
 def get_connection(session: SessionDep, printer_id: UUID) -> ConnectionDetails:
-    _not_built_yet()
+    return connection.details(session, printer_id)
 
 
 @router.get(
@@ -119,15 +137,26 @@ def get_connection(session: SessionDep, printer_id: UUID) -> ConnectionDetails:
     responses={200: {"content": {"text/plain": {}}}},
 )
 def get_diagnostic_file(session: SessionDep, printer_id: UUID) -> Response:
-    _not_built_yet()
+    name, data = diagnostic_file.make(session, printer_id)
+
+    return Response(
+        data,
+        media_type="text/plain; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{name}"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.post("/printers/{printer_id}/look-now", status_code=204)
 def look_now(session: SessionDep, key: IdempotencyKey, printer_id: UUID) -> None:
+    """ "Try now": one look of the app beside its planned ones."""
     change_once(
         session,
         scope=f"printer.look_now:{printer_id}",
         key=key,
         request={},
-        operation=_not_built_yet,
+        operation=lambda: connection.look_now(session, printer_id),
     )

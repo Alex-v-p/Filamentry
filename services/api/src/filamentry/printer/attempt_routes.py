@@ -17,6 +17,7 @@ from filamentry.printer import (
     attempts,
     estimates,
     form_facts,
+    frames,
     merging,
     print_acts,
     print_edits,
@@ -227,7 +228,12 @@ def confirm_attempt(
         attempt = attempts.for_edit(session, attempt_id, request.version)
         form_facts.check_basis(session, attempt, request.basis)
         done = print_acts.save_result(
-            session, actor, attempt_id, request.version, confirmation_of(session, request), key
+            session,
+            actor,
+            attempt_id,
+            request.version,
+            confirmation_of(session, attempt, request),
+            key,
         )
         print_acts.note_kept_values(session, actor, attempt_id, request.not_used)
 
@@ -317,5 +323,5 @@ def get_attempt_photo(session: SessionDep, attempt_id: UUID) -> FileResponse:
     return FileResponse(
         library.stored_file_path(session, attempt.photo_file_id),
         media_type=attempt.photo_media_type,
-        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-cache"},
+        headers=frames.safe_headers(attempt.photo_media_type, "private, no-cache"),
     )

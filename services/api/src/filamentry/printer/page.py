@@ -56,6 +56,10 @@ _ENDED_UNSEEN = {
 }
 
 
+def followed(session: Session) -> Printer | None:
+    return service.followed_printer(session, service.source_state(session).kind)
+
+
 def current(session: Session) -> PrinterPage:
     source = service.source_state(session)
     printer = service.followed_printer(session, source.kind)

@@ -19,6 +19,7 @@ from filamentry.printer.contracts import (
     CapabilitySupport,
     ObservedChannel,
     OwnerResult,
+    PauseLength,
     PrintEnd,
     PrinterStatus,
     WaitingBecause,
@@ -107,6 +108,8 @@ class MonitoringRequest(BaseModel):
     paused: bool
     # Watching goes on by itself at this moment. None: when the owner turns it on.
     paused_until: UtcInstant | None = None
+    # Instead of ``paused_until``: the server works out the end.
+    length: PauseLength | None = None
 
 
 class HeaderState(StrEnum):

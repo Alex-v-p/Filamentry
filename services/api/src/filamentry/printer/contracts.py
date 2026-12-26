@@ -94,6 +94,14 @@ class StretchKind(StrEnum):
     ERROR_CODE = "error_code"
 
 
+class PauseLength(StrEnum):
+    """How long Filamentry doesn't look. The printer itself goes on."""
+
+    HOUR = "hour"
+    MORNING = "morning"  # tomorrow at 07:00
+    UNTIL_ON = "until_on"
+
+
 class ConnectionProblem(StrEnum):
     """Why the printer or its camera gives nothing usable."""
 
@@ -179,6 +187,8 @@ class PrinterObservation(BaseModel):
     bed_c: Reading[float]
     channels: Reading[tuple[ObservedChannel, ...]]
     diagnostics: tuple[str, ...] = ()
+    # Why there is no status, when the printer said so itself. The app then tries again later.
+    problem: ConnectionProblem | None = None
 
 
 @dataclass(frozen=True)

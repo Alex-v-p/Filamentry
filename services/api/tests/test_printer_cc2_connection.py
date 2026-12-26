@@ -15,7 +15,7 @@ from filamentry.core.settings import Settings, get_settings
 from filamentry.core.signals import SignalState
 from filamentry.printer.cc2_link import _MAX_PACKET_BYTES
 from filamentry.printer.config import PrinterSettings, get_printer_settings
-from filamentry.printer.contracts import PrinterStatus
+from filamentry.printer.contracts import ConnectionProblem, PrinterStatus
 from filamentry.printer.models import Attempt, Printer
 from filamentry.printer.observer import Observation
 from filamentry.printer.registry import configured_printers
@@ -148,45 +148,32 @@ def test_it_is_labelled_unverified() -> None:
 
 
 @pytest.mark.parametrize(
-    ("connect_code", "registration", "state"),
+    ("connect_code", "registration", "state", "problem"),
     [
-        (4, "ok", SignalState.PERMISSION_DENIED),
-        (5, "ok", SignalState.PERMISSION_DENIED),
-        (3, "ok", SignalState.UNAVAILABLE),
-        (0, "too many clients", SignalState.UNAVAILABLE),
-        (0, "fail", SignalState.UNAVAILABLE),
+        (4, "ok", SignalState.PERMISSION_DENIED, ConnectionProblem.REFUSED),
+        (5, "ok", SignalState.PERMISSION_DENIED, ConnectionProblem.REFUSED),
+        (3, "ok", SignalState.UNAVAILABLE, ConnectionProblem.REFUSED),
+        (0, "too many clients", SignalState.UNAVAILABLE, ConnectionProblem.NO_FREE_CONNECTION),
+        (0, "fail", SignalState.UNAVAILABLE, ConnectionProblem.REFUSED),
     ],
 )
-def test_a_refusal_is_named_and_not_repeated_at_once(
-    fake_printer: FakePrinter, connect_code: int, registration: str, state: SignalState
+def test_a_refusal_is_named_and_frees_its_place(
+    fake_printer: FakePrinter,
+    connect_code: int,
+    registration: str,
+    state: SignalState,
+    problem: ConnectionProblem,
 ) -> None:
     fake_printer.connect_code = connect_code
     fake_printer.registration = registration
-    observer = observer_of(fake_printer, poll_s=60)
-
+    observer = observer_of(fake_printer)
     seen = observer.observe()
-    again = observer.observe()
 
-    assert (seen.status.state, seen.status.value) == (state, None)
-    assert again.observation_key == seen.observation_key
-    assert fake_printer.connections == 1
+    assert (seen.status.state, seen.status.value, seen.problem) == (state, None, problem)
+    # When it is tried again is up to the observation loop.
+    assert observer._link is None
     # It never asked for more than the registration.
     assert fake_printer.methods() == []
-
-
-def test_it_waits_longer_after_each_refusal_up_to_a_limit(
-    fake_printer: FakePrinter, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    fake_printer.connect_code = 5
-    observer = observer_of(fake_printer, poll_s=1, max_retry_s=5)
-    waits = []
-
-    for _ in range(4):
-        observer._try_again_at = 0
-        observer.observe()
-        waits.append(round(observer._try_again_at - time.monotonic()))
-
-    assert waits == [2, 4, 5, 5]
 
 
 def test_it_recovers_after_a_refusal(fake_printer: FakePrinter) -> None:
@@ -194,7 +181,6 @@ def test_it_recovers_after_a_refusal(fake_printer: FakePrinter) -> None:
     observer = observer_of(fake_printer)
     observer.observe()
     fake_printer.registration = "ok"
-    observer._try_again_at = 0
 
     assert observer.observe().status.value is PrinterStatus.PRINTING
 

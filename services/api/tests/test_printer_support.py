@@ -215,6 +215,8 @@ class Bench:
             for row in session.scalars(select(Printer)):
                 row.retry_after = None
                 row.camera_retry_after = None
+                # Somebody has the page open, so every round has a picture.
+                row.picture_wanted_at = self.server_now()
 
         self.loop.run(self.factory)
 

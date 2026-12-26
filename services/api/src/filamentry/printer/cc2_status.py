@@ -12,6 +12,7 @@ from typing import Any
 from filamentry.core.signals import Provenance, Reading, SignalState
 from filamentry.printer.cc2_protocol import number, text, whole_number
 from filamentry.printer.contracts import (
+    ConnectionProblem,
     ObservedChannel,
     ObservedJob,
     PrinterObservation,
@@ -227,7 +228,11 @@ def observation(
 
 
 def without_status(
-    key: str, at: datetime, state: SignalState, diagnostic: str
+    key: str,
+    at: datetime,
+    state: SignalState,
+    diagnostic: str,
+    problem: ConnectionProblem | None = None,
 ) -> PrinterObservation:
     """The app knows why there is no status, and nothing else."""
     absent: Reading[Any] = Reading(state=state, observed_at=at)
@@ -243,6 +248,7 @@ def without_status(
         bed_c=absent,
         channels=absent,
         diagnostics=(diagnostic,),
+        problem=problem,
     )
 
 

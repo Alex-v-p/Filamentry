@@ -58,7 +58,10 @@ def upgrade() -> None:
         ),
         sa.Column("last_problem", sa.String(), nullable=True),
         sa.Column("camera_last_problem", sa.String(), nullable=True),
+        sa.Column("status_last_contact_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("camera_last_contact_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("full_tries", sa.Integer(), nullable=False),
+        sa.Column("look_now_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("unreadable_frames", sa.Integer(), nullable=False),
         sa.Column("picture_wanted_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column(

@@ -41,7 +41,15 @@ def _entry(previous: dict[str, Any] | None, reading: Reading[Any], at: datetime)
         value = reading.model_dump(mode="json")["value"]
         reported = SignalState.FRESH if value is not None else SignalState.UNKNOWN
 
-        return {"value": value, "observed_at": at.isoformat(), "reported": reported}
+        # Whether this printer ever gave it: a value goes when there is nothing to tell.
+        was_seen = value is not None or bool(previous and previous.get("was_seen"))
+
+        return {
+            "value": value,
+            "observed_at": at.isoformat(),
+            "reported": reported,
+            "was_seen": was_seen,
+        }
 
     kept = previous or {"value": None, "observed_at": None}
 

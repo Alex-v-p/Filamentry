@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 
 from filamentry.auth.dependencies import OwnerDep
 from filamentry.core.database import SessionDep
-from filamentry.core.errors import NotFoundError, ServiceUnavailableError
+from filamentry.core.errors import InvalidInputError, NotFoundError, ServiceUnavailableError
 from filamentry.core.idempotency import IdempotencyKey, change_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.core.signals import SignalState
@@ -21,6 +21,7 @@ from filamentry.printer import (
     fact_routes,
     frames,
     header_status,
+    picture_rhythm,
     result_routes,
     service,
     signals,
@@ -38,9 +39,6 @@ from filamentry.printer.schemas import (
 )
 
 router = APIRouter(prefix="/printer", tags=["printer"])
-
-# A picture can be opened directly: an SVG must never run as part of the app.
-_SVG_POLICY = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
 
 
 @router.get("/demo-state", response_model=DemoState)
@@ -80,18 +78,24 @@ def set_monitoring(
     printer_id: UUID,
     request: MonitoringRequest,
 ) -> PrinterView:
+    if request.length is not None and (request.paused_until is not None or not request.paused):
+        raise InvalidInputError("A pause has one end: its length, or a moment.")
+
+    def change() -> None:
+        # The end is worked out once, so a repeated request doesn't make the pause longer.
+        end = request.paused_until
+
+        if request.length is not None:
+            end = service.pause_end(request.length)
+
+        service.set_monitoring(session, actor, printer_id, paused=request.paused, paused_until=end)
+
     change_once(
         session,
         scope=f"printer.monitoring:{printer_id}",
         key=key,
         request=request,
-        operation=lambda: service.set_monitoring(
-            session,
-            actor,
-            printer_id,
-            paused=request.paused,
-            paused_until=request.paused_until,
-        ),
+        operation=change,
     )
 
     return views.printer_view(session, service.get_printer(session, printer_id))
@@ -135,21 +139,19 @@ def get_camera_frame(session: SessionDep, printer_id: UUID) -> Response:
     camera = views.camera_view(session, printer, now, get_printer_settings())
     frame = service.latest_frame(session, printer_id)
 
+    picture_rhythm.note_viewer(session, printer)
+
     if frame is None or camera.state is SignalState.UNAVAILABLE:
         raise ServiceUnavailableError("There is no current picture.", code="camera_unavailable")
 
+    if frame.media_type == frames.SVG and not printer.simulated:
+        raise ServiceUnavailableError("There is no usable picture.", code="camera_unavailable")
+
     headers = {
-        "Cache-Control": "no-store",
-        "X-Content-Type-Options": "nosniff",
+        **frames.safe_headers(frame.media_type, "no-store"),
         "X-Received-At": frame.received_at.isoformat(),
         "X-Frame-State": camera.state,
     }
-
-    if frame.media_type == frames.SVG:
-        if not printer.simulated:
-            raise ServiceUnavailableError("There is no usable picture.", code="camera_unavailable")
-
-        headers["Content-Security-Policy"] = _SVG_POLICY
 
     return Response(frame.data, media_type=frame.media_type, headers=headers)
 

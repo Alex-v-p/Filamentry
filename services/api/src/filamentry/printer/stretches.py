@@ -39,6 +39,8 @@ class Seen:
     # None: this look says nothing about it.
     is_status_good: bool | None
     is_camera_good: bool | None
+    # Nothing prints and nobody looks, so no picture is asked for.
+    is_camera_idle: bool
     # The last good ones before this look, or when watching began if that was later. None: never.
     last_status_at: datetime | None
     last_picture_at: datetime | None
@@ -78,6 +80,9 @@ def note_look(session: Session, printer: Printer, seen: Seen, settings: PrinterS
             last_good_at=seen.last_picture_at,
             limit=timedelta(seconds=settings.camera_unavailable_s),
         )
+
+    if seen.is_camera_idle:
+        _end(is_open, StretchKind.CAMERA_GAP, seen.at)
 
     if seen.is_status_good:
         until = _last_certain_moment(printer, seen, status_limit)
