@@ -486,12 +486,12 @@ def test_a_plate_without_its_own_figures_takes_those_for_the_spool(
 
     enter_figures_for(shop, plate, ("PETG", "White", "13.30"))
 
-    for spools, code in [
+    for choice, code in [
         ([], "no_estimate"),
         ([chosen(plate, black)], "no_estimate_for_filament"),
         ([chosen(plate, white, channel=2)], "no_estimate_for_filament"),
     ]:
-        assert refused(add(client, shop, spools=spools)) == code
+        assert refused(add(client, shop, spools=choice)) == code
 
     assert add(client, shop, spools=[chosen(plate, white)]).status_code == 201
     [item] = listed(client)
