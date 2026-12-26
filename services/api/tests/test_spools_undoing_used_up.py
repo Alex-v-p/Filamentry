@@ -142,9 +142,10 @@ def test_a_used_up_sample_leaves_its_slot_on_the_clock_of_the_recording(session:
     spools.restore_spool(session, OWNER, sample)
     load(session, sample, 1, at("08:30"))
     spools.undo(session, OWNER, the_entry(session, "spool.restored").id, demo_now=at("12:00"))
-    [interval] = spools.slots_during(session, PRINTER, at("08:00"), at("20:00"))
+    interval, empty = spools.slots_during(session, PRINTER, at("08:00"), at("20:00"))
 
     assert (interval.spool_id, interval.loaded_until) == (sample, at("12:00"))
+    assert (empty.spool_id, empty.loaded_from) == (None, at("12:00"))
 
 
 # --- Deleted for good -----------------------------------------------------------------------------

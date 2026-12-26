@@ -16,7 +16,12 @@ from filamentry.spools.contracts import SlotChange, SlotChangeResult, SlotKind, 
 from filamentry.spools.history_format import slot_name
 from filamentry.spools.history_slot_text import SlotContent, SlotMove
 from filamentry.spools.inputs import past_instant
-from filamentry.spools.left_slots import emptied_with, leave_empty, left_for
+from filamentry.spools.left_slots import (
+    emptied_with,
+    leave_empty,
+    left_for,
+    stay_since_same_moment,
+)
 from filamentry.spools.models import SlotInterval, Spool
 from filamentry.spools.slot_history import (
     ReplacedIntervals,
@@ -152,6 +157,11 @@ def assign_slot(
 
         session.flush()
 
+        for empty in emptied_before:
+            if change.spool_id is not None and empty not in [one for _, one in left_before]:
+                until = min(since, empty.loaded_until or since)
+                stay_since_same_moment(session, change.spool_id, empty, until, replaced)
+
         interval = SlotInterval(
             printer_id=change.printer_id,
             slot_kind=change.slot_kind,
@@ -278,10 +288,13 @@ def clear_slot(session: Session, actor: Actor, change: SlotChange) -> bool:
 def unload_spool(
     session: Session, spool_id: UUID, at: datetime, replaced: ReplacedIntervals
 ) -> Sequence[SlotInterval]:
-    """The spool leaves the printer. Requires ``lock_slots``. Returns where it was."""
+    """The spool leaves the printer, and its slot is empty from then on. Requires ``lock_slots``.
+    Returns where it was."""
     rows = _spool_intervals_from(session, spool_id, at)
+    was_in = [row for row in rows if row.loaded_until is None]
     replaced.end(rows, at, utc_now())
     session.flush()
+    leave_empty(session, was_in, at, SlotStart.JUST_NOW, replaced)
 
     return rows
 

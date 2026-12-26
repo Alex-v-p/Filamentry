@@ -165,6 +165,23 @@ def test_a_move_can_turn_out_to_be_earlier_but_not_from_before_it_was_there(
     assert _in_slot_1(session) == [(black_a, at("08:05"), MOVED), (None, MOVED, None)]
 
 
+def test_a_move_at_the_moment_it_went_in_can_turn_out_to_be_later(
+    session: Session, black_a: UUID
+) -> None:
+    went_in = at("08:05")
+    load(session, black_a, 4, went_in, move=True)
+
+    for corrected in (MOVED, at("18:05")):
+        load(session, black_a, 4, corrected)
+        assert _in_slot_1(session) == [(black_a, went_in, corrected), (None, corrected, None)]
+
+    put_back = _undo_newest(session)
+    assert _in_slot_1(session) == [(black_a, went_in, MOVED), (None, MOVED, None)]
+
+    spools.undo(session, OWNER, put_back)
+    assert _in_slot_1(session) == [(black_a, went_in, at("18:05")), (None, at("18:05"), None)]
+
+
 @pytest.mark.parametrize("corrected", [NAMED, at("18:30")], ids=["before_it", "after_it"])
 def test_a_corrected_move_leaves_what_went_in_the_slot_since(
     session: Session, black_a: UUID, black_b: UUID, corrected: datetime
@@ -181,6 +198,38 @@ def test_a_corrected_move_leaves_what_went_in_the_slot_since(
         (None, MOVED, at("18:20")),
         (black_b, at("18:20"), None),
     ]
+
+
+def test_the_slot_is_empty_until_its_next_change(
+    session: Session, black_a: UUID, black_b: UUID
+) -> None:
+    load(session, black_a, 4, at("09:00"), move=True)
+    load(session, black_b, 1, at("10:00"))
+    load(session, black_a, 4, at("12:00"))
+
+    assert _in_slot_1(session) == [
+        (black_a, at("08:05"), at("10:00")),
+        (black_b, at("10:00"), None),
+    ]
+    assert _shown(session, 4) == (SlotContent.SPOOL, at("12:00"))
+
+
+def test_a_move_at_an_unknown_time_leaves_the_slot_empty_since_unknown(
+    session: Session, black_a: UUID
+) -> None:
+    change = SlotChange(
+        PRINTER, SlotKind.FEEDER, 4, black_a, move=True, since_unknown=True, now=MOVED
+    )
+    spools.assign_slot(session, OWNER, change)
+
+    assert _shown(session, 1) == (SlotContent.EMPTY, MOVED)
+    assert _slot(session, 1).since_unknown
+
+    # The time is known after all.
+    load(session, black_a, 4, NAMED)
+
+    assert _shown(session, 1) == (SlotContent.EMPTY, NAMED)
+    assert not _slot(session, 1).since_unknown
 
 
 # --- Unknown --------------------------------------------------------------------------------------

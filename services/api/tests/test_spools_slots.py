@@ -247,7 +247,9 @@ def test_a_retired_spool_leaves_its_slot_and_cannot_be_loaded(session: Session) 
     _load(session, white, 2)
     spools.retire_spool(session, OWNER, white)
 
-    assert _loaded(session, spools.get_spool(session, white).retired_at or AFTER_PRINT) == {}
+    assert _loaded(session, spools.get_spool(session, white).retired_at or AFTER_PRINT) == {
+        (SlotKind.FEEDER, 2): None
+    }
 
     with pytest.raises(ConflictError) as refused:
         _load(session, white, 2, None)

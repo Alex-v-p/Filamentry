@@ -18,7 +18,7 @@ from filamentry.spools.history_format import spool_item
 from filamentry.spools.history_slot_text import SlotContent, SlotMove
 from filamentry.spools.models import SlotInterval, Spool
 
-# The slots that became empty because the spool of the entry left them.
+# The rows of the slots that the spool of the entry left: empty since then.
 EMPTIED_INTERVALS_FACT = "emptied_intervals"
 
 
@@ -32,7 +32,8 @@ class EndedInterval:
 class ReplacedIntervals:
     """The rows that a change ended or voided, as they were, and those it added.
 
-    ``added`` is the content of the slot itself, ``emptied`` the slots that its spool left.
+    ``added`` is the content of the slot itself, ``emptied`` the rows of the slots
+    that its spool left.
     """
 
     ended: dict[UUID, EndedInterval] = field(default_factory=dict)
