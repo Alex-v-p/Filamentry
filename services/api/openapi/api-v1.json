@@ -185,6 +185,76 @@
         "title": "AcceptedTagPart",
         "type": "object"
       },
+      "ActivityChoices": {
+        "properties": {
+          "actor_types": {
+            "items": {
+              "$ref": "#/components/schemas/ActorCount"
+            },
+            "title": "Actor Types",
+            "type": "array"
+          }
+        },
+        "required": [
+          "actor_types"
+        ],
+        "title": "ActivityChoices",
+        "type": "object"
+      },
+      "ActivityDayOut": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityGroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          }
+        },
+        "required": [
+          "day",
+          "groups"
+        ],
+        "title": "ActivityDayOut",
+        "type": "object"
+      },
+      "ActivityDaysOut": {
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityDayOut"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "older": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Older"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/ActivityTotalsOut"
+          }
+        },
+        "required": [
+          "days",
+          "older",
+          "totals"
+        ],
+        "title": "ActivityDaysOut",
+        "type": "object"
+      },
       "ActivityEventDetail": {
         "properties": {
           "event": {
@@ -252,6 +322,16 @@
             ],
             "title": "Corrected By Event Id"
           },
+          "corrected_count": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CorrectedCountOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "corrects_event_id": {
             "anyOf": [
               {
@@ -317,6 +397,10 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "is_waiting": {
+            "title": "Is Waiting",
+            "type": "boolean"
           },
           "items": {
             "items": {
@@ -464,6 +548,8 @@
           "correlation_id",
           "corrects_event_id",
           "corrected_by_event_id",
+          "corrected_count",
+          "is_waiting",
           "undoes_event_id",
           "undo"
         ],
@@ -489,6 +575,10 @@
             "title": "Occurred At",
             "type": "string"
           },
+          "sample": {
+            "title": "Sample",
+            "type": "boolean"
+          },
           "step_count": {
             "title": "Step Count",
             "type": "integer"
@@ -505,7 +595,8 @@
           "correlation_id",
           "occurred_at",
           "steps",
-          "step_count"
+          "step_count",
+          "sample"
         ],
         "title": "ActivityGroupOut",
         "type": "object"
@@ -549,6 +640,68 @@
         ],
         "title": "ActivityTopic",
         "type": "string"
+      },
+      "ActivityTotalsOut": {
+        "description": "For the current filters; a group counts as one.",
+        "properties": {
+          "newest_recorded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newest Recorded At"
+          },
+          "oldest_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest At"
+          },
+          "sample_total": {
+            "title": "Sample Total",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "sample_total",
+          "oldest_at",
+          "newest_recorded_at"
+        ],
+        "title": "ActivityTotalsOut",
+        "type": "object"
+      },
+      "ActorCount": {
+        "properties": {
+          "actor_type": {
+            "$ref": "#/components/schemas/ActorType"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "actor_type",
+          "count"
+        ],
+        "title": "ActorCount",
+        "type": "object"
       },
       "ActorType": {
         "enum": [
@@ -2835,6 +2988,211 @@
         "title": "BackInSlot",
         "type": "object"
       },
+      "BackupChoiceOut": {
+        "description": "One of \"Go back to\". ``name`` goes in the command of the guide.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "changes_since": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changes Since"
+          },
+          "is_suggested": {
+            "title": "Is Suggested",
+            "type": "boolean"
+          },
+          "made_before_restore_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Made Before Restore At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "at",
+          "size_bytes",
+          "changes_since",
+          "made_before_restore_at",
+          "is_suggested"
+        ],
+        "title": "BackupChoiceOut",
+        "type": "object"
+      },
+      "BackupOut": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackupProblem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "state": {
+            "$ref": "#/components/schemas/BackupState"
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "at",
+          "size_bytes",
+          "problem"
+        ],
+        "title": "BackupOut",
+        "type": "object"
+      },
+      "BackupProblem": {
+        "description": "Why a backup failed. ``scripts/backup`` writes these words.",
+        "enum": [
+          "no_room",
+          "file_missing",
+          "file_damaged",
+          "database_copy",
+          "file_copy",
+          "stopped",
+          "cut_off"
+        ],
+        "title": "BackupProblem",
+        "type": "string"
+      },
+      "BackupState": {
+        "enum": [
+          "running",
+          "good",
+          "failed"
+        ],
+        "title": "BackupState",
+        "type": "string"
+      },
+      "BackupsOut": {
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/BackupChoiceOut"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "good_count": {
+            "title": "Good Count",
+            "type": "integer"
+          },
+          "good_size_bytes": {
+            "title": "Good Size Bytes",
+            "type": "integer"
+          },
+          "is_running": {
+            "title": "Is Running",
+            "type": "boolean"
+          },
+          "last_good": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackupOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_restore": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RestoreOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_try": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackupOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "own_models_since": {
+            "title": "Own Models Since",
+            "type": "integer"
+          },
+          "shows_stopped_restore": {
+            "title": "Shows Stopped Restore",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "good_count",
+          "good_size_bytes",
+          "is_running",
+          "last_try",
+          "last_good",
+          "choices",
+          "own_models_since",
+          "last_restore",
+          "shows_stopped_restore"
+        ],
+        "title": "BackupsOut",
+        "type": "object"
+      },
       "BalanceExplanationView": {
         "description": "Start at ``anchor`` and add ``counted``. The anchor already contains ``contained``.",
         "properties": {
@@ -4006,6 +4364,24 @@
         "title": "ChooseValueIn",
         "type": "object"
       },
+      "ClearedOut": {
+        "properties": {
+          "freed_bytes": {
+            "title": "Freed Bytes",
+            "type": "integer"
+          },
+          "has_room_for_previews": {
+            "title": "Has Room For Previews",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "freed_bytes",
+          "has_room_for_previews"
+        ],
+        "title": "ClearedOut",
+        "type": "object"
+      },
       "ClosedBy": {
         "enum": [
           "problem",
@@ -5098,6 +5474,24 @@
         "title": "Copies",
         "type": "object"
       },
+      "CorrectedCountOut": {
+        "properties": {
+          "corrected": {
+            "title": "Corrected",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "corrected",
+          "total"
+        ],
+        "title": "CorrectedCountOut",
+        "type": "object"
+      },
       "Correction": {
         "description": "A typed word that finds nothing, and the word that was searched instead.",
         "properties": {
@@ -5817,6 +6211,64 @@
           "attempts"
         ],
         "title": "DetectionOut",
+        "type": "object"
+      },
+      "DiskStateOut": {
+        "properties": {
+          "can_reach_files": {
+            "title": "Can Reach Files",
+            "type": "boolean"
+          },
+          "can_save": {
+            "title": "Can Save",
+            "type": "boolean"
+          },
+          "files_lost_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files Lost At"
+          },
+          "free_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free Bytes"
+          },
+          "has_room_for_files": {
+            "title": "Has Room For Files",
+            "type": "boolean"
+          },
+          "has_room_for_previews": {
+            "title": "Has Room For Previews",
+            "type": "boolean"
+          },
+          "is_low": {
+            "title": "Is Low",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "free_bytes",
+          "is_low",
+          "has_room_for_previews",
+          "has_room_for_files",
+          "can_save",
+          "can_reach_files",
+          "files_lost_at"
+        ],
+        "title": "DiskStateOut",
         "type": "object"
       },
       "Done": {
@@ -8074,6 +8526,51 @@
         "title": "Health",
         "type": "object"
       },
+      "HealthOut": {
+        "description": "Without a row for the database: when it is away, this answer is a refusal (503).",
+        "properties": {
+          "ai": {
+            "$ref": "#/components/schemas/LinkHealthOut"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "is_all_well": {
+            "title": "Is All Well",
+            "type": "boolean"
+          },
+          "offline_folders": {
+            "items": {
+              "$ref": "#/components/schemas/OfflineFolderOut"
+            },
+            "title": "Offline Folders",
+            "type": "array"
+          },
+          "printer": {
+            "$ref": "#/components/schemas/LinkHealthOut"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          },
+          "worker": {
+            "$ref": "#/components/schemas/WorkerHealthOut"
+          }
+        },
+        "required": [
+          "checked_at",
+          "version",
+          "worker",
+          "offline_folders",
+          "printer",
+          "ai",
+          "is_all_well"
+        ],
+        "title": "HealthOut",
+        "type": "object"
+      },
       "HeldAs": {
         "enum": [
           "reservation",
@@ -8960,6 +9457,59 @@
         "title": "KindCount",
         "type": "object"
       },
+      "KnownItemOut": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_demo": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Demo"
+          },
+          "is_gone": {
+            "title": "Is Gone",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "name",
+          "code",
+          "is_gone",
+          "is_demo"
+        ],
+        "title": "KnownItemOut",
+        "type": "object"
+      },
       "LabelsPrinted": {
         "properties": {
           "spool_ids": {
@@ -9639,6 +10189,44 @@
         "title": "LicenceGroup",
         "type": "string"
       },
+      "LinkHealthOut": {
+        "properties": {
+          "paused_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused Until"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "state": {
+            "$ref": "#/components/schemas/LinkState"
+          }
+        },
+        "required": [
+          "state",
+          "since",
+          "paused_until"
+        ],
+        "title": "LinkHealthOut",
+        "type": "object"
+      },
       "LinkMatch": {
         "properties": {
           "model_id": {
@@ -9723,6 +10311,20 @@
         "title": "LinkPart",
         "type": "object"
       },
+      "LinkState": {
+        "description": "The printer connection and the AI.",
+        "enum": [
+          "working",
+          "unknown",
+          "lost",
+          "no_free_connection",
+          "paused",
+          "off",
+          "no_answer"
+        ],
+        "title": "LinkState",
+        "type": "string"
+      },
       "LinkedItemOut": {
         "properties": {
           "code": {
@@ -9735,6 +10337,18 @@
               }
             ],
             "title": "Code"
+          },
+          "corrected_by_event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected By Event Id"
           },
           "detail": {
             "items": {
@@ -9778,6 +10392,10 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "is_gone": {
+            "title": "Is Gone",
+            "type": "boolean"
           },
           "kind": {
             "title": "Kind",
@@ -9835,7 +10453,9 @@
           "code",
           "facts",
           "sentence",
-          "detail"
+          "detail",
+          "is_gone",
+          "corrected_by_event_id"
         ],
         "title": "LinkedItemOut",
         "type": "object"
@@ -12087,6 +12707,31 @@
         "title": "NeedsNumber",
         "type": "string"
       },
+      "NewActivityOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityGroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/ActivityTotalsOut"
+          }
+        },
+        "required": [
+          "groups",
+          "count",
+          "totals"
+        ],
+        "title": "NewActivityOut",
+        "type": "object"
+      },
       "NewPlaceIn": {
         "properties": {
           "place_id": {
@@ -12370,6 +13015,32 @@
           "print_label"
         ],
         "title": "ObstacleOut",
+        "type": "object"
+      },
+      "OfflineFolderOut": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          }
+        },
+        "required": [
+          "name",
+          "since"
+        ],
+        "title": "OfflineFolderOut",
         "type": "object"
       },
       "OldCount": {
@@ -17054,6 +17725,76 @@
         "title": "RestatedReadingView",
         "type": "object"
       },
+      "RestoreOut": {
+        "properties": {
+          "backup_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backup At"
+          },
+          "backup_name": {
+            "title": "Backup Name",
+            "type": "string"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "title": "Ended At",
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/RestoreOutcome"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RestoreProblem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "backup_name",
+          "backup_at",
+          "ended_at",
+          "outcome",
+          "problem"
+        ],
+        "title": "RestoreOut",
+        "type": "object"
+      },
+      "RestoreOutcome": {
+        "enum": [
+          "restored",
+          "stopped"
+        ],
+        "title": "RestoreOutcome",
+        "type": "string"
+      },
+      "RestoreProblem": {
+        "description": "Why a restore stopped. ``scripts/restore`` hands these words over.",
+        "enum": [
+          "not_finished_backup",
+          "file_damaged",
+          "newer_version",
+          "no_room",
+          "database",
+          "file_copy",
+          "did_not_start",
+          "stopped"
+        ],
+        "title": "RestoreProblem",
+        "type": "string"
+      },
       "ResultChoice": {
         "description": "A ``PrintResult`` of the newest print, or no print at all.",
         "enum": [
@@ -21696,6 +22437,55 @@
         "title": "StatusOut",
         "type": "object"
       },
+      "StorageOut": {
+        "properties": {
+          "backups": {
+            "$ref": "#/components/schemas/BackupsOut"
+          },
+          "counted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counted At"
+          },
+          "disk": {
+            "$ref": "#/components/schemas/DiskStateOut"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/UsageRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows",
+          "counted_at",
+          "disk",
+          "backups"
+        ],
+        "title": "StorageOut",
+        "type": "object"
+      },
+      "StoredKind": {
+        "description": "The rows of \"What is where\" (docs/design/D9.md).",
+        "enum": [
+          "originals",
+          "database",
+          "previews",
+          "pictures",
+          "cache"
+        ],
+        "title": "StoredKind",
+        "type": "string"
+      },
       "StreamDetails": {
         "description": "The status or the camera, each on its own.",
         "properties": {
@@ -22859,6 +23649,27 @@
         "title": "UndoAvailability",
         "type": "string"
       },
+      "UndoPreview": {
+        "description": "What an undo would do, from the present value to the one that comes back.",
+        "properties": {
+          "changes": {
+            "additionalProperties": true,
+            "title": "Changes",
+            "type": "object"
+          },
+          "facts": {
+            "additionalProperties": true,
+            "title": "Facts",
+            "type": "object"
+          }
+        },
+        "required": [
+          "changes",
+          "facts"
+        ],
+        "title": "UndoPreview",
+        "type": "object"
+      },
       "UndoSeveral": {
         "description": "The entries of one action that was made in several tries.",
         "properties": {
@@ -22908,6 +23719,11 @@
             ],
             "title": "By Occurred At"
           },
+          "newer_changes": {
+            "additionalProperties": true,
+            "title": "Newer Changes",
+            "type": "object"
+          },
           "reason": {
             "anyOf": [
               {
@@ -22924,7 +23740,8 @@
           "availability",
           "reason",
           "by_event_id",
-          "by_occurred_at"
+          "by_occurred_at",
+          "newer_changes"
         ],
         "title": "UndoStateOut",
         "type": "object"
@@ -23016,6 +23833,32 @@
           "net_g_after"
         ],
         "title": "UndoneAmount",
+        "type": "object"
+      },
+      "UndoneEntry": {
+        "properties": {
+          "changes": {
+            "additionalProperties": true,
+            "title": "Changes",
+            "type": "object"
+          },
+          "event_id": {
+            "format": "uuid",
+            "title": "Event Id",
+            "type": "string"
+          },
+          "facts": {
+            "additionalProperties": true,
+            "title": "Facts",
+            "type": "object"
+          }
+        },
+        "required": [
+          "changes",
+          "facts",
+          "event_id"
+        ],
+        "title": "UndoneEntry",
         "type": "object"
       },
       "UpdateSpoolRequest": {
@@ -23344,6 +24187,42 @@
         "title": "UsageLineView",
         "type": "object"
       },
+      "UsageRow": {
+        "properties": {
+          "has_newer_changes": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Newer Changes"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StoredKind"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          }
+        },
+        "required": [
+          "kind",
+          "size_bytes",
+          "has_newer_changes"
+        ],
+        "title": "UsageRow",
+        "type": "object"
+      },
       "UseAgainRequest": {
         "description": "``new_label`` for when another spool in use has its name by now.",
         "properties": {
@@ -23566,6 +24445,16 @@
         ],
         "title": "WaitingPrint",
         "type": "object"
+      },
+      "WaitingWork": {
+        "description": "What doesn't happen while a part of the background work stands still.",
+        "enum": [
+          "printer",
+          "files",
+          "ai"
+        ],
+        "title": "WaitingWork",
+        "type": "string"
       },
       "WatchedOut": {
         "description": "``other_disk`` waits for the owner's answer (``trust-root``); \"try again\" is a new scan.",
@@ -24259,6 +25148,53 @@
         ],
         "title": "WithoutFilter",
         "type": "object"
+      },
+      "WorkerHealthOut": {
+        "properties": {
+          "not_done": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingWork"
+            },
+            "title": "Not Done",
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/WorkerState"
+          },
+          "stopped_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stopped At"
+          },
+          "waiting_jobs": {
+            "title": "Waiting Jobs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "stopped_at",
+          "not_done",
+          "waiting_jobs"
+        ],
+        "title": "WorkerHealthOut",
+        "type": "object"
+      },
+      "WorkerState": {
+        "enum": [
+          "working",
+          "stopped",
+          "unknown"
+        ],
+        "title": "WorkerState",
+        "type": "string"
       },
       "filamentry__ai__answers__Comparison": {
         "properties": {
@@ -25147,6 +26083,488 @@
         ]
       }
     },
+    "/api/v1/activity/choices": {
+      "get": {
+        "description": "The numbers behind \"Who\", with the other filters applied.",
+        "operationId": "activity_get_activity_choices",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actor_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/ActorType"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maxLength": 100,
+                    "pattern": "^[a-z0-9_.]+$",
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Action"
+            }
+          },
+          {
+            "in": "query",
+            "name": "topic",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/ActivityTopic"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Topic"
+            }
+          },
+          {
+            "in": "query",
+            "name": "target_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maxLength": 100,
+                    "pattern": "^[a-z0-9_.]+$",
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Target Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "item_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Item Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "result",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/ActivityResult"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Result"
+            }
+          },
+          {
+            "in": "query",
+            "name": "correlation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Correlation Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityChoices"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Get Activity Choices",
+        "tags": [
+          "activity"
+        ]
+      }
+    },
+    "/api/v1/activity/days": {
+      "get": {
+        "description": "The list of the Activity page: the newest 7 days that have something, at most 100 groups.\n\n``before`` is ``older`` of the part above it.",
+        "operationId": "activity_list_activity_days",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "pattern": "^[0-9TZ:.+-]+~[\\x20-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actor_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/ActorType"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maxLength": 100,
+                    "pattern": "^[a-z0-9_.]+$",
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Action"
+            }
+          },
+          {
+            "in": "query",
+            "name": "topic",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/ActivityTopic"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Topic"
+            }
+          },
+          {
+            "in": "query",
+            "name": "target_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maxLength": 100,
+                    "pattern": "^[a-z0-9_.]+$",
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Target Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "item_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Item Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "result",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/ActivityResult"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Result"
+            }
+          },
+          {
+            "in": "query",
+            "name": "correlation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Correlation Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityDaysOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "List Activity Days",
+        "tags": [
+          "activity"
+        ]
+      }
+    },
     "/api/v1/activity/groups": {
       "get": {
         "description": "Entries grouped per request; ``total``, ``limit`` and ``offset`` count groups.",
@@ -25403,6 +26821,305 @@
         ]
       }
     },
+    "/api/v1/activity/new": {
+      "get": {
+        "description": "What was written after ``newest_recorded_at`` of the list, whatever time it shows.\n\nWithout ``recorded_after``: everything, because the history was empty.",
+        "operationId": "activity_list_new_activity",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "recorded_after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Recorded After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actor_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/ActorType"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maxLength": 100,
+                    "pattern": "^[a-z0-9_.]+$",
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Action"
+            }
+          },
+          {
+            "in": "query",
+            "name": "topic",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/ActivityTopic"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Topic"
+            }
+          },
+          {
+            "in": "query",
+            "name": "target_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maxLength": 100,
+                    "pattern": "^[a-z0-9_.]+$",
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Target Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "item_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Item Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "result",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/ActivityResult"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Result"
+            }
+          },
+          {
+            "in": "query",
+            "name": "correlation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Correlation Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewActivityOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "List New Activity",
+        "tags": [
+          "activity"
+        ]
+      }
+    },
+    "/api/v1/activity/suggestions": {
+      "get": {
+        "description": "Up to 5 things in the history with this in their name or code, for ``item_id``.",
+        "operationId": "activity_suggest_activity_items",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "text",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 2,
+              "pattern": "^[^\\x00]*$",
+              "title": "Text",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/KnownItemOut"
+                  },
+                  "title": "Response Activity Suggest Activity Items",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Suggest Activity Items",
+        "tags": [
+          "activity"
+        ]
+      }
+    },
     "/api/v1/activity/{event_id}": {
       "get": {
         "operationId": "activity_get_event",
@@ -25441,6 +27158,104 @@
           }
         },
         "summary": "Get Event",
+        "tags": [
+          "activity"
+        ]
+      }
+    },
+    "/api/v1/activity/{event_id}/undo": {
+      "get": {
+        "description": "What undoing this entry would do. A 409 has the reason, as ``undo`` of the entry has it.",
+        "operationId": "activity_preview_activity_undo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndoPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Preview Activity Undo",
+        "tags": [
+          "activity"
+        ]
+      },
+      "post": {
+        "description": "Undoes the entry with a new one. The present values are checked again.",
+        "operationId": "activity_undo_activity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndoneEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Undo Activity",
         "tags": [
           "activity"
         ]
@@ -40786,6 +42601,236 @@
         "summary": "Preview Tare",
         "tags": [
           "spools"
+        ]
+      }
+    },
+    "/api/v1/storage": {
+      "get": {
+        "operationId": "storage_get_storage",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Get Storage",
+        "tags": [
+          "storage"
+        ]
+      }
+    },
+    "/api/v1/storage/cache/clear": {
+      "post": {
+        "operationId": "storage_clear_cache",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClearedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Clear Cache",
+        "tags": [
+          "storage"
+        ]
+      }
+    },
+    "/api/v1/storage/health": {
+      "get": {
+        "operationId": "storage_get_health",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Get Health",
+        "tags": [
+          "storage"
+        ]
+      }
+    },
+    "/api/v1/storage/health/check": {
+      "post": {
+        "description": "\"Check now\". Busy for 15 s at most; what gave no answer by then says so.",
+        "operationId": "storage_check_health_now",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Check Health Now",
+        "tags": [
+          "storage"
+        ]
+      }
+    },
+    "/api/v1/storage/previews/clear": {
+      "post": {
+        "operationId": "storage_clear_previews",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClearedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Clear Previews",
+        "tags": [
+          "storage"
+        ]
+      }
+    },
+    "/api/v1/storage/state": {
+      "get": {
+        "description": "For the bars on every page. Asked every 30 s, so it counts nothing.",
+        "operationId": "storage_get_disk_state",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiskStateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Get Disk State",
+        "tags": [
+          "storage"
         ]
       }
     },
