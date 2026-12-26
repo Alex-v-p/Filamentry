@@ -24,7 +24,7 @@ def detail(session: Session, import_id: UUID) -> ImportDetailOut:
 
     draft = drafts.draft_in(record.draft)
     review, next_question = _review(session, record)
-    row = incoming_list.record_row(session, record)
+    row = incoming_list.record_row(session, record, next_question.code if next_question else None)
 
     return ImportDetailOut(
         **row.model_dump(exclude={"goes_with", "found"}),

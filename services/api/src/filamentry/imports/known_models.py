@@ -4,6 +4,7 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import cached_property
 from uuid import UUID
 
 from sqlalchemy import select
@@ -164,9 +165,32 @@ class ShapeIndex:
         return None
 
 
-def shape_index(session: Session, matches: Sequence[Match]) -> ShapeIndex:
+def _equal_shapes(session: Session) -> dict[str, str]:
     rows = session.execute(
         select(Shape.fingerprint, Shape.same_as).where(Shape.same_as.is_not(None))
     )
 
-    return ShapeIndex({row[0]: row[1] for row in rows if row[1]}, matches)
+    return {row[0]: row[1] for row in rows if row[1]}
+
+
+def shape_index(session: Session, matches: Sequence[Match]) -> ShapeIndex:
+    return ShapeIndex(_equal_shapes(session), matches)
+
+
+class KnownLibrary:
+    """Everything a file is compared with, read once for a whole list of files."""
+
+    def __init__(self, session: Session, model_ids: Sequence[UUID] | None = None) -> None:
+        self._session = session
+        self._model_ids = model_ids
+
+    @cached_property
+    def models(self) -> list[KnownModel]:
+        return load_models(self._session, self._model_ids)
+
+    @cached_property
+    def _same_as(self) -> dict[str, str]:
+        return _equal_shapes(self._session)
+
+    def index(self, matches: Sequence[Match]) -> ShapeIndex:
+        return ShapeIndex(self._same_as, matches)

@@ -12,7 +12,7 @@ from tests.test_imports_support import channel, described, plate, project
 __all__ = ["fake_reader", "incoming"]
 pytestmark = pytest.mark.postgres
 
-RAIL = {"rail": ("rail", "shape-rail")}
+RAIL: dict[str, tuple[str, str | None]] = {"rail": ("rail", "shape-rail")}
 
 
 def _two_plates() -> Any:

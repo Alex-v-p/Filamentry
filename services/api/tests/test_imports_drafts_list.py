@@ -10,8 +10,9 @@ from sqlalchemy import select, update
 
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
-from filamentry.core.jobs import JobRegistry, Lane, run_next_job
-from filamentry.imports import checker, discarding, model_facts
+from filamentry.core.jobs import JobRegistry, Lane, enqueue, run_next_job
+from filamentry.imports import checker, discarding, model_facts, pipeline
+from filamentry.imports import jobs as import_jobs
 from filamentry.imports.models import ImportRecord, TurnedDownFile
 from filamentry.imports.parsing.types import ParseRefused
 from filamentry.library import jobs as library_jobs
@@ -363,3 +364,36 @@ def test_a_waiting_import_is_no_model_being_added(incoming: Incoming) -> None:
 
     with incoming.factory() as session:
         assert model_facts.watched_progress(session) is None
+
+
+def test_a_read_that_is_delivered_twice_changes_nothing(incoming: Incoming) -> None:
+    """A23: also when the owner discarded or added the file in between."""
+    page = incoming.one("comb.3mf", one_part())
+    model_id = incoming.added(page)["model_id"]
+    registry = JobRegistry()
+    import_jobs.register(registry)
+
+    with unit_of_work(incoming.factory) as session:
+        enqueue(session, pipeline.PARSE_JOB, {"record_id": page["id"], "is_again": False})
+
+    assert run_next_job(incoming.factory, registry, Lane.PARSING)
+    assert incoming.get(page["id"])["status"] == "added"
+    assert incoming.library_rows()["library_models"] == 1
+    assert str(incoming.record(page["id"]).model_id) == model_id
+
+
+def test_two_devices_add_the_same_import_at_once(incoming: Incoming) -> None:
+    page = incoming.one("comb.3mf", one_part())
+    answers: list[Any] = []
+    devices = [
+        threading.Thread(target=lambda: answers.append(incoming.add(page))) for _ in range(2)
+    ]
+
+    for device in devices:
+        device.start()
+
+    for device in devices:
+        device.join(timeout=60)
+
+    assert sorted(one.status_code for one in answers) == [200, 409]
+    assert incoming.library_rows()["library_models"] == 1

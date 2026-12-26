@@ -15,7 +15,7 @@ from filamentry.imports import filing, gcode_names, plate_matching
 from filamentry.imports.contracts import ImportStatus
 from filamentry.imports.contracts_adding import Belongs, QuestionCode, ShapeMatch
 from filamentry.imports.grouping import group_objects
-from filamentry.imports.known_models import KnownModel, ShapeIndex, load_models, shape_index
+from filamentry.imports.known_models import KnownLibrary, KnownModel, ShapeIndex
 from filamentry.imports.models import ImportRecord
 from filamentry.imports.objects import file_objects
 from filamentry.imports.pairing import goes_with, parsed_of
@@ -47,16 +47,21 @@ class _Asked:
 
 
 def question_about_place(
-    session: Session, record: ImportRecord, *, only_model_id: UUID | None = None
+    session: Session,
+    record: ImportRecord,
+    *,
+    only_model_id: UUID | None = None,
+    known: KnownLibrary | None = None,
 ) -> QuestionOut | None:
-    """``only_model_id``: the file is being added to this model, so no other one is asked about."""
-    models = load_models(session, None if only_model_id is None else [only_model_id])
+    """``only_model_id``: the file is being added to this model, so no other one is asked about.
+    ``known``: shared between the files of a list."""
+    known = known or KnownLibrary(session, None if only_model_id is None else [only_model_id])
     asked = _Asked(
         record=record,
         parsed=parsed_of(record),
         partners=tuple(goes_with(session, record)) if only_model_id is None else (),
-        models=tuple(models),
-        index=shape_index(session, from_json(record.shape_matches)),
+        models=tuple(known.models),
+        index=known.index(from_json(record.shape_matches)),
     )
 
     if record.role != FileRole.MODEL:

@@ -14,6 +14,7 @@ from filamentry.core.errors import NotFoundError
 from filamentry.imports import belonging, checker, drafts, pairing, receiving, review, views
 from filamentry.imports.contracts import ImportStatus
 from filamentry.imports.contracts_adding import Device, QuestionCode, ShownStatus, StatusFilter
+from filamentry.imports.known_models import KnownLibrary
 from filamentry.imports.models import ImportRecord, TurnedDownFile
 from filamentry.imports.schemas_adding import (
     FileOnItsWayOut,
@@ -85,8 +86,10 @@ def list_imports(
         .where(ImportRecord.status == ImportStatus.QUEUED, ImportRecord.gone_at.is_(None))
     )
 
+    known = KnownLibrary(session)
+
     return ImportListOut(
-        items=[row_of(session, import_id) for import_id in session.scalars(page).all()],
+        items=[row_of(session, import_id, known) for import_id in session.scalars(page).all()],
         total=sum(counted.values()) if status is None else counted.get(status, 0),
         limit=limit,
         offset=offset,
@@ -194,11 +197,11 @@ def _since(within: Within, column: InstrumentedAttribute[datetime]) -> ColumnEle
 # --- One row --------------------------------------------------------------------------------------
 
 
-def row_of(session: Session, import_id: UUID) -> ImportRowOut:
+def row_of(session: Session, import_id: UUID, known: KnownLibrary | None = None) -> ImportRowOut:
     record = session.get(ImportRecord, import_id)
 
     if record is not None:
-        return record_row(session, record)
+        return record_row(session, record, question_code(session, record, known))
 
     turned_down = session.get(TurnedDownFile, import_id)
 
@@ -208,8 +211,9 @@ def row_of(session: Session, import_id: UUID) -> ImportRowOut:
     return _turned_down_row(turned_down)
 
 
-def record_row(session: Session, record: ImportRecord) -> ImportRowOut:
-    question = question_code(session, record)
+def record_row(
+    session: Session, record: ImportRecord, question: QuestionCode | None
+) -> ImportRowOut:
     parsed = pairing.parsed_of(record)
 
     return ImportRowOut(
@@ -264,7 +268,9 @@ def _turned_down_row(row: TurnedDownFile) -> ImportRowOut:
     )
 
 
-def question_code(session: Session, record: ImportRecord) -> QuestionCode | None:
+def question_code(
+    session: Session, record: ImportRecord, known: KnownLibrary | None = None
+) -> QuestionCode | None:
     """The one question that is asked now, worked out like the page does."""
     if not record.waits_for_owner or record.status not in receiving.WAITING:
         return None
@@ -278,7 +284,7 @@ def question_code(session: Session, record: ImportRecord) -> QuestionCode | None
 
         return question.code if question else None
 
-    if place := belonging.question_about_place(session, record):
+    if place := belonging.question_about_place(session, record, known=known):
         return place.code
 
     parsed = pairing.parsed_of(record)
