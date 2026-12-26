@@ -149,11 +149,11 @@ describe('camera frames', () => {
     send(1);
     expect(camera.status()).toBe('live');
 
-    vi.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(3000);
     send(2);
     expect(revoked).toEqual(['blob:1']);
 
-    vi.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(3000);
 
     const hanging = http.expectOne(url);
 
@@ -166,9 +166,9 @@ describe('camera frames', () => {
   it('flags a picture that stays identical for 30 s', () => {
     const { camera, send } = setup();
 
-    for (let second = 0; second < 30; second++) {
+    for (let picture = 0; picture < 10; picture++) {
       send(1);
-      vi.advanceTimersByTime(1000);
+      vi.advanceTimersByTime(3000);
     }
 
     expect(camera.status()).toBe('live');
@@ -182,7 +182,7 @@ describe('camera frames', () => {
     const { camera, send, refuse } = setup();
 
     send(1);
-    vi.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(3000);
     refuse(503, 'camera_unavailable');
 
     expect(camera.status()).toBe('unavailable');
@@ -203,7 +203,7 @@ describe('camera frames', () => {
     const { http, send } = setup();
 
     send(1);
-    vi.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(3000);
 
     const pending = http.expectOne(url);
 

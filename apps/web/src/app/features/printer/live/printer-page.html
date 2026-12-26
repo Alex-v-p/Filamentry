@@ -1,0 +1,190 @@
+@if (!page()) {
+  @if (data.problem()) {
+    <div class="col g8">
+      <h1 class="t2" tabindex="-1">The printer screen didn’t load</h1>
+      <p class="m">This is a problem with the app, it says nothing about your print.</p>
+      <button appButton class="self-start" (click)="data.reload()">
+        <app-icon name="reset" />
+        Try again
+      </button>
+    </div>
+  } @else {
+    <p class="s m" role="status">Loading</p>
+    <div class="skel h-60"></div>
+  }
+} @else if (state() === 'no_printer') {
+  <h1 class="t1" tabindex="-1">Printer</h1>
+
+  <app-no-printer />
+
+  @if (page()!.needs_you > 0) {
+    <app-still-needs-you [page]="page()!" />
+  }
+
+  @if (page()!.earlier.length > 0) {
+    <app-earlier-prints [prints]="page()!.earlier" />
+  }
+} @else {
+  <div class="row sp wrap g16">
+    <div>
+      <h1 class="t1" tabindex="-1">{{ printer()?.display_name ?? 'Printer' }}</h1>
+      <p class="m">
+        {{ printer()?.simulated ? 'Simulated printer. ' : '' }}Filamentry only watches, it can’t
+        control the printer.
+      </p>
+    </div>
+
+    <div class="row g24 wrap max-lg:hidden">
+      @if (statusAge(); as age) {
+        <app-status
+          [kind]="age.kind"
+          [icon]="age.kind === 'ok' ? 'check' : 'clock'"
+          [words]="age.words"
+        />
+      }
+
+      @if (cameraAge(); as age) {
+        <app-status kind="ok" icon="cam" [words]="age" />
+      }
+
+      <a class="link s" [routerLink]="links.connection">Connection details</a>
+    </div>
+  </div>
+
+  @if (isUnverified()) {
+    <div class="note">
+      <app-icon name="info" />
+      <div class="grow">
+        <p class="b">This connection hasn’t been tested on a real Centauri Carbon 2</p>
+        <p class="s">
+          It only reads. Compare it with the printer’s own screen before you rely on it.
+        </p>
+      </div>
+    </div>
+  }
+
+  <div class="max-lg:hidden">
+    <ng-container *ngTemplateOutlet="noteList; context: { $implicit: contactNotes() }" />
+  </div>
+
+  <div class="split" [style.--side]="endedPrint() ? '440px' : '400px'">
+    <div class="col g24 min-w-0">
+      @if (printer(); as printer) {
+        @if (printer.camera.state !== 'unsupported') {
+          <div class="col g12">
+            <app-camera-panel
+              [printer]="printer"
+              [state]="state()!"
+              [nowMs]="data.nowMs()"
+              [isShort]="endedPrint() !== null"
+            />
+
+            @if (cameraLine(); as line) {
+              <p class="s row g8 top">
+                <app-icon name="eye" />
+                <span class="m">{{ line }}</span>
+              </p>
+            }
+          </div>
+        }
+      }
+
+      <app-progress-block
+        [page]="page()!"
+        [facts]="facts()"
+        [headline]="headline()"
+        [text]="text()"
+        [nowMs]="data.nowMs()"
+        [ages]="ages()"
+      />
+
+      @if (printer()?.monitoring_paused) {
+        <button appButton class="self-start" (click)="watchAgain()">
+          <app-icon name="eye" />
+          Watch again now
+        </button>
+      }
+
+      @if (state() === 'no_free_connection') {
+        <button appButton class="self-start" (click)="tryNow()">
+          <app-icon name="reset" />
+          Try now
+        </button>
+      }
+
+      @if (page()!.needs_you > 0) {
+        <app-still-needs-you class="lg:hidden" [page]="page()!" />
+      }
+
+      <div class="col g12 lg:hidden">
+        <ng-container *ngTemplateOutlet="noteList; context: { $implicit: contactNotes() }" />
+      </div>
+
+      <ng-container *ngTemplateOutlet="noteList; context: { $implicit: otherNotes() }" />
+
+      @if (isEnded() && page()!.headline) {
+        <app-ended-facts
+          [print]="page()!.headline!"
+          [state]="state()!"
+          [stretches]="data.stretches()"
+          [errorCode]="page()!.error_code"
+        />
+      }
+    </div>
+
+    <div class="col g24 min-w-0">
+      @if (isOffline()) {
+        <section class="panel col g16 p-5">
+          <h2 class="t2">Your printer isn’t affected</h2>
+          <p class="m">Only the app is out of reach. A print goes on by itself.</p>
+          <ul class="col g8">
+            <li>Is this device on your home network?</li>
+            <li>Is the server on?</li>
+          </ul>
+        </section>
+      }
+
+      @if (endedPrint(); as print) {
+        <app-ended-print-place [print]="print" />
+      }
+
+      @if (page()!.headline; as print) {
+        <app-model-link-card class="empty:hidden" [print]="print" (changed)="data.reload()" />
+
+        @if (print.contents.length > 1) {
+          <app-plate-block [print]="print" />
+        }
+      }
+
+      <app-slots-block [page]="page()!" [state]="state()!" />
+    </div>
+  </div>
+
+  @if (page()!.needs_you > 0) {
+    <app-still-needs-you class="max-lg:hidden" [page]="page()!" />
+  }
+
+  <app-earlier-prints [prints]="page()!.earlier" />
+
+  <a class="btn self-start lg:hidden" [routerLink]="links.connection">Connection details</a>
+}
+
+<ng-template #noteList let-notes>
+  @for (note of notes; track note.id) {
+    <div class="note warn" role="status">
+      <app-icon name="warn" />
+
+      <div class="grow">
+        <p class="b">{{ note.heading }}</p>
+
+        @if (note.body) {
+          <p class="s">{{ note.body }}</p>
+        }
+      </div>
+
+      @if (note.isContactLost) {
+        <a class="btn sm" [routerLink]="links.connection">Connection details</a>
+      }
+    </div>
+  }
+</ng-template>
