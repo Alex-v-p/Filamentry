@@ -26,6 +26,7 @@ import {
   createEditForm,
 } from '../../../shared/ui/forms';
 import {
+  MovesFocusOn,
   SurfaceFrame,
   SurfaceMain,
   SurfaceOther,
@@ -66,6 +67,7 @@ export interface EditSpoolData {
     FormField,
     MaterialColourFields,
     MistakeSummary,
+    MovesFocusOn,
     PurchaseFields,
     SaveProblem,
     SurfaceFrame,
@@ -132,7 +134,9 @@ export interface EditSpoolData {
       @if (!spool.data() && spool.problem(); as problem) {
         <p role="alert">{{ problem.detail }}</p>
 
-        <button type="button" class="btn sm self-start" (click)="spool.reload()">Try again</button>
+        <button type="button" class="btn sm self-start" appMovesFocusOn (click)="spool.reload()">
+          Try again
+        </button>
       } @else if (!spool.data()) {
         <p class="s m" role="status">Loading</p>
       }

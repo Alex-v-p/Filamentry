@@ -188,6 +188,66 @@ describe('the Filament page', () => {
     expect(text()).not.toContain('All 2');
   });
 
+  describe('hands the focus on', () => {
+    const button = (label: string) =>
+      [...page().querySelectorAll('button')].find((one) => one.textContent!.trim() === label)!;
+
+    async function pressFocused(label: string): Promise<void> {
+      button(label).focus();
+      button(label).click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+    }
+
+    it.each([false, true])('to the bar after "Select", and back (phone: %s)', async (isPhone) => {
+      await open(isPhone, list());
+      await pressFocused('Select');
+
+      expect(document.activeElement).toBe(page().querySelector('[data-selected-bar]'));
+
+      await pressFocused('Cancel');
+
+      expect(document.activeElement).toBe(button('Select'));
+    });
+
+    it('from a tick box that Escape takes away', async () => {
+      await open(false, list());
+      await pressFocused('Select');
+      page().querySelector<HTMLElement>('tbody input[type=checkbox]')!.focus();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(document.activeElement).toBe(button('Select'));
+    });
+
+    it('from a filter to the next one, and from "Clear all" to the title of the list', async () => {
+      await open(false, list({ spools_in_use: 10 }));
+      query.set({ material: 'PETG', colour: 'Black' });
+      fixture.detectChanges();
+      await answerList(list({ spools_in_use: 10 }));
+
+      const [first, second] = page().querySelectorAll<HTMLElement>('[aria-label^="Remove filter"]');
+
+      // The address isn't tied to this page here, so the test takes the filter off itself.
+      first.focus();
+      first.click();
+      query.set({ colour: 'Black' });
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(document.activeElement).toBe(second);
+
+      button('Clear all').focus();
+      button('Clear all').click();
+      query.set({});
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(document.activeElement?.textContent).toBe('All spools');
+    });
+  });
+
   it('keeps the order on screen when a refresh sorts otherwise', async () => {
     await open(false, list());
     const reversed = list({ items: [row('2', 'Black B'), row('1', 'Black A')] });

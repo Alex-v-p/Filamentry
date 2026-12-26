@@ -93,7 +93,9 @@
 
             <p class="s m">Check the spelling, or look at other names.</p>
 
-            <button type="button" class="btn sm" (click)="search.set('')">Clear search</button>
+            <button type="button" class="btn sm" appMovesFocusOn (click)="search.set('')">
+              Clear search
+            </button>
           </div>
         } @else if (viewport.isPhone()) {
           <ul class="col">

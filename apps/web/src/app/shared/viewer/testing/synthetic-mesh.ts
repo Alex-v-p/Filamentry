@@ -15,6 +15,8 @@ export interface SyntheticPart {
   objectKey?: string;
   plate?: string | number;
   copy?: number;
+  /** Which shape of the copy it is, for an object of several shapes. */
+  shapeNumber?: number;
   /** Where it sits in the finished model. */
   assembledAt?: readonly [x: number, y: number, z: number];
   /** Pairs of corners that border a hole. */
@@ -176,6 +178,7 @@ export function syntheticMesh(
       ...(part.objectKey !== undefined && { object_key: part.objectKey }),
       ...(part.plate !== undefined && { plate: part.plate }),
       ...(part.copy !== undefined && { copy: part.copy }),
+      ...(part.shapeNumber !== undefined && { shape: part.shapeNumber }),
       ...(part.assembledAt && {
         assembled: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...part.assembledAt, 1],
       }),

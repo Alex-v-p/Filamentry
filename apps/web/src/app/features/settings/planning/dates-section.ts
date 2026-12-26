@@ -8,7 +8,7 @@ import { Connection } from '../../../core/shell/connection';
 import { Button } from '../../../shared/ui/button/button';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
-import { Surfaces } from '../../../shared/ui/surface';
+import { MovesFocusOn, Surfaces } from '../../../shared/ui/surface';
 import { DatesView, rowText, rowTitle, shortRange } from './date-words';
 import { DatesChanges } from './dates-changes';
 import { openDatesDialog } from './dates-dialog';
@@ -17,7 +17,7 @@ import { PlanningRecord } from './planning-record';
 /** "I'm away, or home at other times". Dates save from their dialog, outside the save bar. */
 @Component({
   selector: 'app-dates-section',
-  imports: [Button, DemoMark, Icon],
+  imports: [Button, DemoMark, Icon, MovesFocusOn],
   template: `
     <div class="col">
       <div class="row sp pb-2">
@@ -77,7 +77,9 @@ import { PlanningRecord } from './planning-record';
       } @else if (dates.status() === 'failed') {
         <p class="s m" role="alert">Your dates didn’t load.</p>
 
-        <button appButton small class="self-start" (click)="dates.reload()">Try again</button>
+        <button appButton small class="self-start" appMovesFocusOn (click)="dates.reload()">
+          Try again
+        </button>
       }
     </div>
   `,

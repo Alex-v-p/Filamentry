@@ -5,6 +5,7 @@ export type { DeleteOptions } from './confirm-delete';
 export { focusHeading, focusPage, keepFocusNear, rememberPlace } from './focus-return';
 export type { RememberedPlace } from './focus-return';
 export { UnsavedChanges, leavePageGuard, protectChanges } from './leave-page';
+export { MovesFocusOn } from './moves-focus-on';
 export { nextIndex, plainText } from './list-keys';
 export { Menu } from './menu';
 export { openMenu } from './menu-surface';

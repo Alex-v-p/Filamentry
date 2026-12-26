@@ -41,6 +41,13 @@ export interface SurfaceOptions<Data> {
    */
   keepsBelow?: boolean;
 
+  /**
+   * For a question that a late answer of the server brings, and that nothing asks a second time.
+   * It is never dropped: when a surface that is saving or has unsaved changes doesn't make room, or
+   * another such question is open, it waits until that one has closed. Signing out ends the wait.
+   */
+  waitsForRoom?: boolean;
+
   /** Deleting and leaving: a click outside does nothing. */
   ignoreOutsideClick?: boolean;
 
@@ -54,7 +61,8 @@ export interface SurfaceOptions<Data> {
 export interface SurfaceRef<Result> {
   /**
    * Settles when the surface has closed; undefined when it was cancelled. Also undefined when it
-   * never opened, because the surface that was open is saving or has unsaved changes to ask about.
+   * never opened, because the surface that was open is saving or has unsaved changes to ask about
+   * (see `waitsForRoom`).
    */
   readonly closed: Promise<Result | undefined>;
 
