@@ -35,7 +35,7 @@ from filamentry.imports.objects import (
     object_rows,
     store_objects,
 )
-from filamentry.imports.open_questions import lock_questions, settle_others
+from filamentry.imports.open_questions import lock_model_to_file, settle_others
 from filamentry.imports.parsing.types import ParsedFile
 from filamentry.imports.references import attach_reference
 from filamentry.imports.tags import suggest_tags
@@ -92,7 +92,7 @@ def attach(
     ``plate`` is the plate a plain G-code file was matched to, whatever number it claims.
     ``plate_map``: the same for every plate of the file, by the number that the file gives it.
     """
-    lock_questions(session, model_id, record)
+    lock_model_to_file(session, model_id, record)
     rules = rules or LinkRules(target_revision_id=record.target_revision_id)
     seen = file_objects(parsed, record.file_name)
     project_id = project.id if project else None

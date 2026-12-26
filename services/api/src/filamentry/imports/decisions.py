@@ -36,6 +36,7 @@ from filamentry.imports.open_questions import (
     files_stored_after,
     keys_decided_later,
     later_revisions,
+    lock_model_to_file,
     lock_questions,
     objects_of,
     settle_others,
@@ -73,7 +74,14 @@ def _load_to_answer(
 
     asked_model_id = (record.question or {}).get("model_id")
     model_id = chosen_model_id or record.model_id
-    lock_questions(session, model_id or (UUID(asked_model_id) if asked_model_id else None), record)
+    model_id = model_id or (UUID(asked_model_id) if asked_model_id else None)
+
+    if model_id is None:
+        lock_questions(session, None, record)
+    else:
+        lock_model_to_file(session, model_id, record)
+        # What was looked up to find the model can be gone by now.
+        session.expire_all()
 
     return record
 

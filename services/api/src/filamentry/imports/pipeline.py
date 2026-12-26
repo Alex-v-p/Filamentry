@@ -28,6 +28,7 @@ from filamentry.imports import (
     history,
     history_changes,
     history_text,
+    locks,
     pairing,
     references,
     shape_matches,
@@ -35,6 +36,7 @@ from filamentry.imports import (
 from filamentry.imports.contracts import ImportStatus, ImportTargetKind
 from filamentry.imports.history_format import found_in
 from filamentry.imports.models import ImportRecord
+from filamentry.imports.open_questions import lock_model_to_file
 from filamentry.imports.parsing import reader
 from filamentry.imports.parsing.types import ParsedFile, ParseLimits, ParseRefused
 from filamentry.library import service as library
@@ -180,6 +182,7 @@ def _parse_and_file(context: JobContext, record_id: UUID) -> None:
     matches = shape_matches.compare(path, to_compare, while_waiting=context.report_progress)
 
     with unit_of_work(context.session_factory) as session:
+        locks.lock_drop(session, record_id)
         record = session.get(ImportRecord, record_id, with_for_update=True)
 
         # Discarded, or given another file, while it was read: the result is thrown away.
@@ -200,7 +203,12 @@ def _parse_and_file(context: JobContext, record_id: UUID) -> None:
             _record_read(session, record, found_in(parsed))
             return
 
-        before = history_changes.state_of(session, _known_model_id(session, record))
+        model_id = _known_model_id(session, record)
+
+        if model_id is not None:
+            lock_model_to_file(session, model_id, record)
+
+        before = history_changes.state_of(session, model_id)
         filing.file_parsed(session, record, parsed)
         record.finished_at = utc_now()
         actor = attaching.handed_in_by(record)
@@ -218,6 +226,7 @@ def _draw_photo(context: JobContext, record_id: UUID, stored_file_id: UUID, path
         is_drawn = False
 
     with unit_of_work(context.session_factory) as session:
+        locks.lock_drop(session, record_id)
         record = session.get(ImportRecord, record_id, with_for_update=True)
 
         if (
@@ -369,6 +378,7 @@ def _record_no_thumbnail(
 
 def _fail(context: JobContext, record_id: UUID, code: str, message: str) -> None:
     with unit_of_work(context.session_factory) as session:
+        locks.lock_drop(session, record_id)
         record = session.get(ImportRecord, record_id, with_for_update=True)
 
         if record is None or record.status not in (ImportStatus.QUEUED, ImportStatus.PARSING):

@@ -53,13 +53,14 @@ from filamentry.planner.setting_rules import refusal
 from filamentry.planner.shelf import Shelf
 from filamentry.planner.stored_dates import today
 from filamentry.planner.undoing import preview_undo, undo
-from filamentry.planner.uses import list_items, plan_facts, uses_of
+from filamentry.planner.uses import are_planned, list_items, plan_facts, uses_of
 
 __all__ = [
     "CHECK_ALL_WITHIN_S",
     "SpoolCheck",
     "add_dates",
     "add_item",
+    "are_planned",
     "change_dates",
     "check_models",
     "check_needs",

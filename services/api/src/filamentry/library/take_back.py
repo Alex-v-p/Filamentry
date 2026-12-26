@@ -39,6 +39,7 @@ from filamentry.library.indexing import reindex
 from filamentry.library.models import (
     Alias,
     CollectionMember,
+    DeclinedName,
     FitRecord,
     Model,
     ModelFilament,
@@ -80,7 +81,18 @@ def state_of_new_model(session: Session, model_id: UUID) -> str:
     ]
     tables += [
         (table, table.model_id == model_id)
-        for table in (Alias, CollectionMember, ModelFile, PrintRecord, RemovedFile, SourceLink, Tag)
+        for table in (
+            Alias,
+            CollectionMember,
+            DeclinedName,
+            ModelFilament,
+            ModelFile,
+            PrintRecord,
+            RemovedFile,
+            SourceLink,
+            Tag,
+            TagProposal,
+        )
     ]
     tables.append((RelatedModels, _is_related(model_id)))
     known = [_rows_of(session, table, condition) for table, condition in tables]

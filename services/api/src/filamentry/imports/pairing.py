@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.core.clock import utc_now
-from filamentry.imports import gcode_names
+from filamentry.imports import gcode_names, locks
 from filamentry.imports.contracts import ImportStatus
 from filamentry.imports.models import ImportRecord
 from filamentry.imports.parsing.types import FileContainer, ParsedFile
@@ -41,6 +41,8 @@ def pair(session: Session, record: ImportRecord) -> None:
     if record.drop_id is None:
         return
 
+    # Before the lock below, as the worker does: a file that just came isn't seen by others yet.
+    locks.lock_drop(session, record.id)
     # Two files of one drop can be read at the same moment.
     session.execute(
         select(func.pg_advisory_xact_lock(func.hashtextextended(f"drop:{record.drop_id}", 0)))

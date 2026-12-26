@@ -296,7 +296,11 @@ def accept_estimate(session: Session, actor: Actor, estimate_id: UUID) -> UUID:
 
     # The plate goes first, as everywhere: two acts on one plate never wait for each other.
     plate = load_plate(session, plate_id, lock=True)
-    estimate = session.get_one(Estimate, estimate_id, populate_existing=True)
+    estimate = session.get(Estimate, estimate_id, populate_existing=True)
+
+    # The undo of the file that brought it was first.
+    if estimate is None:
+        raise ConflictError("These figures are no longer with their plate.", code="figures_gone")
 
     task = figure_store.new_task()
     current = plates.current_estimate(session, plate.id)

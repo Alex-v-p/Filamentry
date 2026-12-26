@@ -64,7 +64,7 @@ def create(session: Session, new: NewModelDraftIn) -> UUID:
     if new.revision_id is not None:
         ref = library.revision_refs(session, [new.revision_id]).get(new.revision_id)
 
-        if ref is None or ref.model_id != new.model_id:
+        if ref is None or ref.model_id != new.model_id or ref.is_deleted:
             raise NotFoundError("This revision does not belong to the model.")
 
     if new.plate_id is not None:

@@ -34,6 +34,7 @@ from filamentry.demo import routes as demo_routes
 from filamentry.filament import routes as filament_routes
 from filamentry.filament import undoing as filament_undoing
 from filamentry.imports import figure_catch_up as imports_figures
+from filamentry.imports import figure_files as imports_figure_files
 from filamentry.imports import jobs as imports_jobs
 from filamentry.imports import models as imports_models
 from filamentry.imports import routes as imports_routes
@@ -44,6 +45,7 @@ from filamentry.library import routes as library_routes
 from filamentry.library import undoing as library_undoing
 from filamentry.library.in_use import RevisionInUse
 from filamentry.library.shape_files import ShapeFilesAsked
+from filamentry.library.units import UnitsChanged
 from filamentry.planner import jobs as planner_jobs
 from filamentry.planner import models as planner_models
 from filamentry.planner import routes as planner_routes
@@ -61,6 +63,9 @@ from filamentry.storage import routes as storage_routes
 
 # The library announces which revision is in use; it may not call ``imports`` (core/listeners.py).
 subscribe(RevisionInUse, imports_figures.revision_in_use)
+
+# The same for the unit that the owner gives to the numbers of an STL.
+subscribe(UnitsChanged, imports_figure_files.units_changed)
 
 # The library asks which file holds the shape of a revision; it may not call ``imports`` either.
 subscribe(ShapeFilesAsked, catalogue_model_page.answer_shape_files)

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from filamentry.ai.models import DetectionReport, DetectionSample, TrialFrame
 from filamentry.core.jobs import Job, JobStatus, request_cancel
 from filamentry.core.signals import SignalState
+from filamentry.imports import service as imports
 from filamentry.imports.models import WatchedFolder
 from filamentry.imports.views import watched_status
 from filamentry.imports.watched_disk import FolderState
@@ -96,7 +97,10 @@ def forget_lost_previews(session: Session) -> list[tuple[UUID, str]]:
 
     session.flush()
 
-    return _names_of(session, lost)
+    # A file can be in a model and in an open import; one drawing is enough for both.
+    names = {**dict(imports.names_to_draw(session, lost)), **dict(_names_of(session, lost))}
+
+    return list(names.items())
 
 
 def _names_of(session: Session, stored_file_ids: set[UUID]) -> list[tuple[UUID, str]]:

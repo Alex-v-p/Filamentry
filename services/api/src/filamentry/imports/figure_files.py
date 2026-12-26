@@ -21,6 +21,7 @@ from filamentry.imports.models import ImportRecord, Plate, PlateEvent, ProjectOb
 from filamentry.imports.parsing.types import ParsedFile
 from filamentry.imports.values import plate_key
 from filamentry.library import service as library
+from filamentry.library.units import UnitsChanged
 
 # --- What is known about a file -------------------------------------------------------------------
 
@@ -173,11 +174,23 @@ def unit_changed(session: Session, actor: Actor, revision_ids: Collection[UUID])
             continue
 
         parsed = ParsedFile.model_validate(record.found)
-        found = tuple(figure_facts.shape_of_object(entry) for entry in parsed.objects)
+        found = shapes.under_known_names(
+            session, tuple(figure_facts.shape_of_object(entry) for entry in parsed.objects)
+        )
         plate_ids = plates_with(session, [revision_id])
         catch_up(session, plate_ids)
+
+        # The numbers mean something else now, and the shape that was read is still the same.
+        if shapes.holds_already(session, revision_id, model_file_id, found):
+            continue
+
         shapes.replace_shapes(session, revision_id, model_file_id, found)
 
         for plate_id in sorted(plate_ids):
             event = UnitChanged(str(revision_id), found)
             figure_store.append(session, actor, plate_id, [event], task)
+
+
+def units_changed(session: Session, event: UnitsChanged) -> None:
+    """Listens to the library, which has the unit of a revision."""
+    unit_changed(session, event.actor, event.revision_ids)

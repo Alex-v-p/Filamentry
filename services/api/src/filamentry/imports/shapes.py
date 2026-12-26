@@ -52,10 +52,10 @@ def with_known_shapes(session: Session, facts: PlateFacts) -> PlateFacts:
     if not facts.objects:
         return facts
 
-    return replace(facts, objects=_under_known_names(session, facts.objects))
+    return replace(facts, objects=under_known_names(session, facts.objects))
 
 
-def _under_known_names(session: Session, objects: Sequence[PlateObject]) -> tuple[PlateObject, ...]:
+def under_known_names(session: Session, objects: Sequence[PlateObject]) -> tuple[PlateObject, ...]:
     roots = _roots(session, {one.shape for one in objects if one.shape})
 
     return tuple(
@@ -81,7 +81,7 @@ def register(
 
     ``comes_back``: the file is with the revision now, also when it had left it before.
     """
-    known = _under_known_names(session, found)
+    known = under_known_names(session, found)
 
     for fingerprint in {one.shape for one in known if one.shape}:
         session.execute(
@@ -136,7 +136,7 @@ def note_file(
         current = shapes.current if shapes else None
         holds_it = current is None or all(
             current.holds(one, shapes.accepted if shapes else frozenset())
-            for one in _under_known_names(session, found)
+            for one in under_known_names(session, found)
         )
         is_accepted = file.part_of.get(str(revision_id)) in {str(one) for one in accepted_part_ids}
 
@@ -177,6 +177,20 @@ def replace_shapes(
         )
         .values(shapes=_SHAPES.dump_python(tuple(found), mode="json"))
     )
+
+
+def holds_already(
+    session: Session, revision_id: UUID, model_file_id: UUID, found: Sequence[PlateObject]
+) -> bool:
+    stored = session.scalars(
+        select(RevisionShapeRow.shapes).where(
+            RevisionShapeRow.revision_id == revision_id,
+            RevisionShapeRow.model_file_id == model_file_id,
+        )
+    ).all()
+    wanted = [one.shape for one in found]
+
+    return all([one.shape for one in _SHAPES.validate_python(row)] == wanted for row in stored)
 
 
 def mark_gone(session: Session, model_file_id: UUID) -> list[UUID]:

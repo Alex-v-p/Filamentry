@@ -206,6 +206,52 @@ def test_the_same_name_with_another_shape_asks_about_a_new_revision(incoming: In
     assert (added["model_id"], len(added["revision_ids"])) == (model_id, 1)
 
 
+def _with_a_deleted_revision(incoming: Incoming) -> tuple[str, str]:
+    """A model that had "another-shape" for a while. Returns it and the revision."""
+    model_id = incoming.new_model("sleeve.3mf", one_part())
+    page = incoming.one("sleeve-v2.3mf", one_part("another-shape"))
+    page = incoming.say(page, belongs_to=_question(page)["suggested"])
+    [revision_id] = incoming.added(page)["revision_ids"]
+
+    return model_id, revision_id
+
+
+def _delete_revision(incoming: Incoming, revision_id: str) -> None:
+    deleted = incoming.client.delete(
+        f"/api/v1/catalogue/revisions/{revision_id}", headers=incoming.key()
+    )
+    assert deleted.status_code == 200, deleted.text
+
+
+def test_a_deleted_revision_is_never_suggested(incoming: Incoming) -> None:
+    model_id, revision_id = _with_a_deleted_revision(incoming)
+    _delete_revision(incoming, revision_id)
+
+    assert incoming.one("export.3mf", one_part("another-shape"))["next_question"] is None
+
+    # Under the name of the model it is a new shape for it, as any other one.
+    page = incoming.one("sleeve.3mf", one_part("another-shape"))
+    assert _question(page)["code"] == "close_shape"
+    page = incoming.say(page, belongs_to=_question(page)["suggested"])
+    [added_id] = incoming.added(page)["revision_ids"]
+    assert added_id != revision_id
+
+
+def test_a_revision_that_was_deleted_meanwhile_is_refused(incoming: Incoming) -> None:
+    _, revision_id = _with_a_deleted_revision(incoming)
+    page = incoming.one("export.3mf", one_part("another-shape"))
+    suggested = _question(page)["suggested"]
+    assert (suggested["kind"], suggested["revision_id"]) == ("revision", revision_id)
+    page = incoming.say(page, belongs_to=suggested)
+    _delete_revision(incoming, revision_id)
+    before = incoming.library_rows()
+
+    refused = incoming.add(page)
+    assert (refused.status_code, refused.json()["code"]) == (409, "revision_gone")
+    assert incoming.library_rows() == before
+    assert incoming.get(page["id"])["review"]["problem_code"] == "revision_gone"
+
+
 def _sized(name: str, shape: str, side: str) -> ParsedFile:
     entry = ParsedObject(
         key=name,

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
 from filamentry.core.errors import ConflictError
-from filamentry.imports import figure_answers, manual
+from filamentry.imports import figure_answers, locks, manual
 from filamentry.imports.applied import Applied
 from filamentry.imports.contracts import (
     ChannelRequirement,
@@ -65,6 +65,7 @@ def model_before(session: Session, model_id: UUID | None) -> ModelBefore:
     if model_id is None:
         return ModelBefore()
 
+    locks.check_model_is_there(session, model_id)
     plates = load_requirements(session, Plate.model_id == model_id)
     parts = library.model_context(session, model_id).parts
 

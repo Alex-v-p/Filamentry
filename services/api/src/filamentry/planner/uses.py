@@ -4,7 +4,7 @@ from collections import defaultdict
 from collections.abc import Collection, Sequence
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.imports import service as imports
@@ -17,7 +17,7 @@ from filamentry.planner.contracts import (
     PlanItem,
 )
 from filamentry.planner.items import read_spool
-from filamentry.planner.models import ProjectPlateRow, ProjectRow, RunRow
+from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow, RunRow
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import PrintEnd
 
@@ -154,6 +154,28 @@ def uses_of(session: Session, model_ids: Collection[UUID]) -> dict[UUID, ModelIn
         )
         for model_id in wanted
     }
+
+
+def are_planned(
+    session: Session, *, plate_ids: Collection[UUID], revision_ids: Collection[UUID]
+) -> bool:
+    """Whether an open project, or a planned print outside any project, has one of these."""
+    is_open_run = or_(RunRow.project_id.is_(None), _IS_OPEN)
+    found = (
+        select(ProjectRow.id)
+        .join(ProjectPlateRow, ProjectPlateRow.project_id == ProjectRow.id)
+        .where(
+            _IS_OPEN, ProjectPlateRow.plate_id.in_(plate_ids), ProjectPlateRow.is_removed.is_(False)
+        ),
+        select(ProjectRow.id)
+        .join(ProjectPartRow, ProjectPartRow.project_id == ProjectRow.id)
+        .where(_IS_OPEN, ProjectPartRow.revision_id.in_(revision_ids)),
+        select(RunRow.id)
+        .outerjoin(ProjectRow, ProjectRow.id == RunRow.project_id)
+        .where(is_open_run, RunRow.plate_id.in_(plate_ids)),
+    )
+
+    return any(session.scalar(query.limit(1)) is not None for query in found)
 
 
 def _waiting_per_model(session: Session, model_ids: Collection[UUID]) -> dict[UUID, int]:

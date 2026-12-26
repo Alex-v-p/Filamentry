@@ -5,7 +5,7 @@ after it takes no step back one by one: it gives every row that changed its old 
 while nothing else touched them.
 """
 
-from collections.abc import Collection
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -70,15 +70,16 @@ def difference(before: RowsThen, after: RowsThen) -> dict[str, Any]:
     }
 
 
-def new_items(before: dict[str, Any]) -> list[UUID]:
-    """The plates and revisions that the file added."""
-    tables = {Plate.__tablename__, "library_revisions"}
+def new_plates(before: dict[str, Any]) -> list[UUID]:
+    return _new_rows(before["imports"], Plate.__tablename__)
 
-    return [
-        UUID(key[0])
-        for table, key, row in [*before["library"], *before["imports"]]
-        if table in tables and row is None
-    ]
+
+def new_revisions(before: dict[str, Any]) -> list[UUID]:
+    return _new_rows(before["library"], "library_revisions")
+
+
+def _new_rows(changes: Sequence[library.RowBefore], wanted: str) -> list[UUID]:
+    return [UUID(key[0]) for table, key, row in changes if table == wanted and row is None]
 
 
 def changed_values(model_id: UUID, before: dict[str, Any]) -> list[str]:

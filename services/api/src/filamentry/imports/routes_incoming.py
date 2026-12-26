@@ -1,6 +1,7 @@
 """HTTP routes of files on their way in: reading, reviewing, adding and discarding them.
 
-Nothing joins the library before ``add_import``. Thin: validation and calls to the service.
+Nothing joins the library before ``add_import``. Taking that back is in ``catalogue``, which knows
+about plans and prints. Thin: validation and calls to the service.
 """
 
 from typing import Annotated
@@ -147,21 +148,6 @@ def add_import(
             session, OWNER, import_id, version=choice.version, outcome_key=choice.outcome_key
         ),
     )
-
-
-@router.post("/files/{import_id}/take-back")
-def take_back_import(session: SessionDep, key: IdempotencyKey, import_id: UUID) -> ImportDetailOut:
-    """ "Undo" of adding: the file waits for the owner again."""
-    change_once(
-        session,
-        scope=f"imports.take_back:{import_id}",
-        key=key,
-        request={},
-        operation=lambda: adding.take_back(session, OWNER, import_id),
-    )
-    session.flush()
-
-    return review_page.detail(session, import_id)
 
 
 @router.post("/files/{import_id}/read-again")

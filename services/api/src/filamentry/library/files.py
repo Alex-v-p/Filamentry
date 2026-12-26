@@ -64,12 +64,14 @@ MILLIMETRES = {
 }
 
 
-def size_in_mm(facts: FileFacts | None) -> tuple[Decimal, Decimal, Decimal] | None:
+def size_in_mm(
+    facts: FileFacts | None, unit: str | None
+) -> tuple[Decimal, Decimal, Decimal] | None:
     """None when a side or the unit is unknown."""
     if facts is None or facts.size_x is None or facts.size_y is None or facts.size_z is None:
         return None
 
-    scale = MILLIMETRES.get(facts.unit or "")
+    scale = MILLIMETRES.get(unit or "")
 
     if scale is None:
         return None

@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -9,15 +10,26 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import select, text, update
+from sqlalchemy.orm import Session
 
+from filamentry.activity.contracts import OWNER
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
-from filamentry.imports import discarding
+from filamentry.imports import discarding, manual
+from filamentry.imports.contracts import NewPlate, PlateContent
 from filamentry.imports.models import ImportRecord, PlateEvent
 from filamentry.imports.parsing.types import FileContainer
+from filamentry.library import service as library
+from filamentry.library.contracts import NewModel
+from filamentry.library.models import DeclinedName, ModelFilament
+from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow
+from filamentry.printer import attempts
+from filamentry.printer.attempts import NewAttempt
+from filamentry.printer.contracts import AttemptState
 from tests.test_imports_drafts_rules import add_enclosure, gcode, kit, one_part
 from tests.test_imports_drafts_support import API, Incoming, fake_reader, incoming
 from tests.test_imports_support import channel, export, plate
+from tests.test_library_parts import wait_until_blocked
 
 __all__ = ["fake_reader", "incoming"]
 pytestmark = pytest.mark.postgres
@@ -40,6 +52,7 @@ _TABLES = (
     "library_tags",
     "library_tag_proposals",
     "library_undo_rows",
+    "library_declined_names",
     "library_search_words",
     "imports_projects",
     "imports_plates",
@@ -336,13 +349,12 @@ def test_the_undo_ends_after_a_while(incoming: Incoming) -> None:
 # --- A print of it --------------------------------------------------------------------------------
 
 
-def _print(incoming: Incoming, plate_id: str) -> None:
-    """A print that is still going on."""
+def _print(incoming: Incoming, plate_id: str, status: str = "started") -> None:
     logged = incoming.client.post(
         "/api/v1/printer/attempts",
         json={
             "plate_id": plate_id,
-            "status": "started",
+            "status": status,
             "started_at": (utc_now() - timedelta(minutes=5)).isoformat(),
         },
         headers=incoming.key(),
@@ -350,29 +362,232 @@ def _print(incoming: Incoming, plate_id: str) -> None:
     assert logged.status_code == 201, logged.text
 
 
+def _refused(incoming: Incoming, import_id: str) -> str | None:
+    """The reason that ``catalogue`` gives, if it was the one."""
+    refused = _take_back(incoming, import_id)
+    assert (refused.status_code, refused.json()["code"]) == (409, "changed_since_added")
+    reason: str | None = refused.json()["context"].get("reason")
+
+    return reason
+
+
 def test_a_new_model_that_is_printing_stays(incoming: Incoming) -> None:
     page = incoming.one("sleeve.3mf", one_part())
     model_id = incoming.added(page)["model_id"]
     _print(incoming, incoming.plates(model_id)["1"]["plate_id"])
-    refused = _take_back(incoming, page["id"])
 
-    assert (refused.status_code, refused.json()["code"]) == (409, "changed_since_added")
+    assert _refused(incoming, page["id"]) == "printing_now"
     assert incoming.library_rows()["library_models"] == 1
 
 
-def test_a_print_only_stands_in_the_way_of_what_the_file_added(incoming: Incoming) -> None:
-    """The print of a plate that stays doesn't care."""
+def test_nothing_is_taken_back_while_the_model_is_printing(incoming: Incoming) -> None:
     joining = _a_new_plate(incoming)
     incoming.added(joining.page)
-    plates = incoming.plates(joining.model_id)
-    _print(incoming, plates["1"]["plate_id"])
+    _print(incoming, incoming.plates(joining.model_id)["1"]["plate_id"])
+
+    assert _refused(incoming, joining.page["id"]) == "printing_now"
+
+
+def test_a_print_that_is_over_only_stands_in_the_way_of_what_the_file_added(
+    incoming: Incoming,
+) -> None:
+    joining = _a_new_plate(incoming)
+    incoming.added(joining.page)
+    _print(incoming, incoming.plates(joining.model_id)["1"]["plate_id"], "finished")
     assert _take_back(incoming, joining.page["id"]).status_code == 200
 
     page = incoming.get(joining.page["id"])
     incoming.added(page)
-    _print(incoming, incoming.plates(joining.model_id)["2"]["plate_id"])
-    refused = _take_back(incoming, page["id"])
-    assert (refused.status_code, refused.json()["code"]) == (409, "changed_since_added")
+    _print(incoming, incoming.plates(joining.model_id)["2"]["plate_id"], "finished")
+    assert _refused(incoming, page["id"]) is None
+
+
+def test_a_print_that_is_being_linked_is_waited_for(incoming: Incoming) -> None:
+    joining = _a_new_plate(incoming)
+    incoming.added(joining.page)
+    plate_id = UUID(incoming.plates(joining.model_id)["2"]["plate_id"])
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with unit_of_work(incoming.factory) as printing:
+            library.lock_models_of_prints(printing, model_ids=[UUID(joining.model_id)])
+            attempts.log(printing, OWNER, NewAttempt(AttemptState.RUNNING, plate_id=plate_id))
+            undoing = pool.submit(_refused, incoming, joining.page["id"])
+            wait_until_blocked(incoming.factory)
+
+        assert undoing.result(timeout=30) == "printing_now"
+
+
+# --- The planning list ----------------------------------------------------------------------------
+
+
+def _plan(
+    session: Session, model_id: str, *, plate_id: str | None = None, revision_id: str | None = None
+) -> None:
+    """An open project, as "Add to plan" makes it."""
+    project = ProjectRow(model_id=UUID(model_id), sets=1)
+    session.add(project)
+    session.flush()
+
+    if plate_id is not None:
+        session.add(
+            ProjectPlateRow(project_id=project.id, plate_id=UUID(plate_id), copies=1, position=0)
+        )
+
+    if revision_id is not None:
+        [part] = library.parts_of(session, UUID(model_id))
+        session.add(
+            ProjectPartRow(
+                project_id=project.id,
+                part_id=part.part_id,
+                revision_id=UUID(revision_id),
+                needed=1,
+                kind=part.kind,
+            )
+        )
+
+
+@pytest.mark.parametrize(("number", "is_refused"), [("1", False), ("2", True)])
+def test_a_planned_plate_of_the_file_stays(
+    incoming: Incoming, number: str, is_refused: bool
+) -> None:
+    joining = _a_new_plate(incoming)
+    incoming.added(joining.page)
+
+    with unit_of_work(incoming.factory) as session:
+        plate_id = incoming.plates(joining.model_id)[number]["plate_id"]
+        _plan(session, joining.model_id, plate_id=plate_id)
+
+    before = _everything(incoming)
+
+    if is_refused:
+        assert _refused(incoming, joining.page["id"]) == "planned"
+        assert _everything(incoming) == before
+    else:
+        assert _take_back(incoming, joining.page["id"]).status_code == 200
+
+
+def test_a_planned_revision_of_the_file_stays(incoming: Incoming) -> None:
+    joining = _a_new_revision(incoming)
+    [revision_id] = incoming.added(joining.page)["revision_ids"]
+
+    with unit_of_work(incoming.factory) as session:
+        _plan(session, joining.model_id, revision_id=revision_id)
+
+    assert _refused(incoming, joining.page["id"]) == "planned"
+
+
+def test_a_new_model_that_is_just_being_planned_stays(incoming: Incoming) -> None:
+    page = incoming.one("sleeve.3mf", one_part())
+    model_id = incoming.added(page)["model_id"]
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with unit_of_work(incoming.factory) as planning:
+            # As ``planner.add_item`` starts.
+            library.lock_models_of_prints(planning, model_ids=[UUID(model_id)])
+            _plan(planning, model_id)
+            undoing = pool.submit(_refused, incoming, page["id"])
+            wait_until_blocked(incoming.factory)
+
+        assert undoing.result(timeout=30) == "planned"
+
+    assert incoming.library_rows()["library_models"] == 1
+
+
+# --- Other things that hang on a new model --------------------------------------------------------
+
+
+def _decline_a_name(session: Session, model_id: UUID) -> None:
+    session.add(DeclinedName(model_id=model_id, key="tube"))
+
+
+def _name_a_filament(session: Session, model_id: UUID) -> None:
+    session.add(ModelFilament(model_id=model_id, position=9, material="PLA"))
+
+
+def _print_it_with_another_model(session: Session, model_id: UUID) -> None:
+    other = library.create_model(session, OWNER, NewModel("Hook"))
+    [part] = library.parts_of(session, model_id)
+    assert part.best_revision is not None
+    contents = (PlateContent(part.best_revision.revision_id, 1),)
+    manual.create_plate(session, OWNER, NewPlate(other.model_id, "Both", contents))
+
+
+@pytest.mark.parametrize(
+    "change", [_decline_a_name, _name_a_filament, _print_it_with_another_model]
+)
+def test_a_new_model_with_something_of_the_owner_stays(
+    incoming: Incoming, change: Callable[[Session, UUID], None]
+) -> None:
+    page = incoming.one("sleeve.3mf", one_part())
+    model_id = incoming.added(page)["model_id"]
+
+    with unit_of_work(incoming.factory) as session:
+        change(session, UUID(model_id))
+
+    before = _everything(incoming)
+    assert _refused(incoming, page["id"]) is None
+    assert _everything(incoming) == before
+
+
+# --- The files that went with it ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("is_new_model", [True, False])
+def test_a_file_that_was_left_out_is_beside_the_import_again(
+    incoming: Incoming, is_new_model: bool
+) -> None:
+    model_id = None if is_new_model else _sleeve(incoming)
+    ids = incoming.drop({"sleeve-b.3mf": one_part("shape-b"), "photo.txt": None})
+    page = incoming.get(ids[0])
+    assert [one["id"] for one in page["goes_with"]] == [ids[1]]
+
+    belongs = {"kind": "new_model" if is_new_model else "new_revision", "model_id": model_id}
+    page = incoming.say(page, belongs_to=belongs, left_out_files=[ids[1]])
+    incoming.added(page)
+    alone = incoming.record(ids[1])
+    assert (alone.goes_with_id, alone.kept_apart, alone.status) == (None, True, "ready")
+
+    undone = _take_back(incoming, page["id"])
+    assert undone.status_code == 200, undone.text
+    assert [one["id"] for one in undone.json()["goes_with"]] == [ids[1]]
+    together = incoming.record(ids[1])
+    assert (str(together.goes_with_id), together.kept_apart) == (ids[0], False)
+
+
+def test_a_file_that_was_left_out_and_discarded_stays_away(incoming: Incoming) -> None:
+    ids = incoming.drop({"sleeve.3mf": one_part(), "photo.txt": None})
+    page = incoming.say(incoming.get(ids[0]), left_out_files=[ids[1]])
+    incoming.added(page)
+    incoming.client.post(f"{API}/files/discard", json={"ids": [ids[1]]}, headers=incoming.key())
+    undone = _take_back(incoming, page["id"])
+
+    assert (undone.status_code, undone.json()["goes_with"]) == (200, [])
+
+
+# --- The same press twice -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("way", [_a_new_revision, _a_note])
+def test_undo_twice_with_the_same_key_is_one_undo(
+    incoming: Incoming, way: Callable[[Incoming], Joining]
+) -> None:
+    joining = way(incoming)
+    incoming.added(joining.page)
+    url = f"{API}/files/{joining.page['id']}/take-back"
+    key = incoming.key()
+    first = incoming.client.post(url, headers=key)
+    assert first.status_code == 200, first.text
+
+    # Added again in between: the repeat answers for the undo that was, and takes nothing back.
+    incoming.added(first.json())
+    after = _everything(incoming)
+    again = incoming.client.post(url, headers=key)
+
+    assert again.status_code == 200, again.text
+    assert again.json()["status"] == "added"
+    assert _everything(incoming) == after
+    actions = [one["action"] for one in _entries(incoming, joining.model_id).values()]
+    assert actions.count("import.taken_back") == 1
 
 
 # --- The list -------------------------------------------------------------------------------------

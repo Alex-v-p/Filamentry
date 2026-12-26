@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.core import colours
 from filamentry.imports import (
+    adding,
     estimate_state,
     figure_answers,
     figure_files,
@@ -20,9 +21,11 @@ from filamentry.imports import (
     locks,
     manual,
     matching,
+    open_files,
     pipeline,
     queries,
     removal,
+    review_page,
     shapes,
     undo_values,
 )
@@ -97,9 +100,26 @@ shape_file = shapes.shape_file
 kind_to_serve = full_preview.kind_to_serve
 telling_since = full_preview.telling_since
 
+# Files of open imports: in no model yet, and with pictures on a page.
+awaits_pictures = open_files.awaits_pictures
+
+
+def folders_of_open_imports(session: Session) -> frozenset[str]:
+    """Below the derived folder. They are never cleared."""
+    return open_files.folders_of(open_files.stored_files(session))
+
+
+names_to_draw = open_files.names_to_draw
+
 # For deleting a model for good.
 files_still_used = removal.files_still_used
 lock_files_of_model = locks.lock_files_of_model
+
+# "Undo" right after a file was added, in this order; ``catalogue`` looks at plans and prints in
+# between.
+lock_to_take_back = adding.lock_to_take_back
+take_back = adding.take_back
+import_detail = review_page.detail
 remove_model = removal.remove_model
 
 

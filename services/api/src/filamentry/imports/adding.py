@@ -25,9 +25,9 @@ from filamentry.imports import (
     review_page,
     settling,
 )
-from filamentry.imports.contracts import ImportStatus
+from filamentry.imports.contracts import AddedItems, ImportStatus
 from filamentry.imports.contracts_adding import Belongs
-from filamentry.imports.models import ImportRecord
+from filamentry.imports.models import ImportRecord, Plate
 from filamentry.imports.schemas_adding import AddedOut, ReviewOut
 from filamentry.library import service as library
 
@@ -87,23 +87,29 @@ def add(
     if model_id is None:
         raise ConflictError("There is nothing to add.", code="nothing_to_add")
 
-    for partner in subject.partners:
-        # Left out, or without a plate: an import of its own from now on.
-        if partner not in filed.applied.filed:
-            partner.goes_with_id = None
-            partner.kept_apart = True
+    # Left out, or without a plate: an import of its own from now on.
+    apart = [one for one in subject.partners if one not in filed.applied.filed]
+
+    for partner in apart:
+        partner.goes_with_id = None
+        partner.kept_apart = True
 
     session.flush()
+    before_undo = {
+        "files": [str(one) for one in file_ids],
+        "apart": [str(one.id) for one in apart],
+    }
 
     if rows_before is None:
         library_state = library.state_of_new_model(session, model_id)
         record.added_state = f"{library_state}.{removal.plates_state(session, model_id)}"
+        record.added_before = before_undo
     else:
         rows_after = added_rows.read(session, model_id, locked)
         record.added_state = rows_after.state
         record.added_before = {
             **added_rows.difference(rows_before, rows_after),
-            "files": [str(one) for one in file_ids],
+            **before_undo,
             "asking": [str(one) for one in sorted(locked.asking_ids)],
         }
 
@@ -136,45 +142,119 @@ def require_savable(shown: ReviewOut) -> None:
 # --- Taking it back -------------------------------------------------------------------------------
 
 
+def lock_to_take_back(session: Session, import_id: UUID) -> AddedItems | None:
+    """The first two steps of ``locks.py``, for ``catalogue``: it takes the next two and looks
+    whether anything of this is planned or printing. None: a second press, nothing is left to do."""
+    record = _locked_to_take_back(session, import_id)
+
+    if record is None:
+        return None
+
+    model_id, before = _what_was_added(record)
+    locks.lock_asking(session, model_id, _asking_ids(before))
+
+    if _is_new_model(before):
+        plate_ids = session.scalars(select(Plate.id).where(Plate.model_id == model_id)).all()
+        revision_ids = locks.revisions_of(session, model_id)
+    else:
+        plate_ids, revision_ids = added_rows.new_plates(before), added_rows.new_revisions(before)
+
+    return AddedItems(
+        model_id, _is_new_model(before), tuple(sorted(plate_ids)), tuple(sorted(revision_ids))
+    )
+
+
 def take_back(session: Session, actor: Actor, import_id: UUID) -> None:
     """The import waits again with its draft. The model that was made for it goes; one that was
-    there is again as it was."""
+    there is again as it was.
+
+    ``catalogue`` leads this: it called ``lock_to_take_back`` and looked at plans and prints.
+    """
+    record = _locked_to_take_back(session, import_id)
+
+    if record is None:
+        return
+
+    model_id, before = _what_was_added(record)
+    # Held from before the check until the end, so nothing that is saved in between gets lost.
+    locked = locks.lock_model(session, model_id, _asking_ids(before))
+
+    if _is_new_model(before):
+        _remove_new_model(session, actor, model_id, record.added_state or "", locked)
+    else:
+        _put_model_back(session, actor, record, model_id, before, locked)
+
+    _join_again(session, record, [UUID(one) for one in before["apart"]])
+
+
+def _locked_to_take_back(session: Session, import_id: UUID) -> ImportRecord | None:
+    """None: it waits for the owner again already."""
     one_at_a_time(session)
-    locks.lock_files(session, import_id)
+    before = session.scalar(select(ImportRecord.added_before).where(ImportRecord.id == import_id))
+    apart = [UUID(one) for one in before["apart"]] if before else []
+    locks.lock_files(session, import_id, also=apart)
     record = session.get(ImportRecord, import_id, with_for_update=True, populate_existing=True)
 
     if record is None or not record.waits_for_owner:
         raise NotFoundError("This import does not exist.")
 
-    # A second press.
     if record.status in receiving.WAITING:
-        return
+        return None
 
     limit = timedelta(seconds=UNDO_S + _UNDO_MARGIN_S)
 
     if (
         record.status != ImportStatus.DONE
-        or record.model_id is None
-        or record.added_state is None
         or record.added_at is None
         or utc_now() - record.added_at > limit
     ):
-        raise ConflictError("This can't be undone any more.", code="cannot_be_undone")
+        raise _too_late()
 
-    before = record.added_before
-    asking_ids = [UUID(one) for one in before["asking"]] if before else []
-    # Held from before the check until the end, so nothing that is saved in between gets lost.
-    locked = locks.lock_model(session, record.model_id, asking_ids)
-
-    if before is None:
-        _remove_new_model(session, actor, record.model_id, record.added_state)
-    else:
-        _put_model_back(session, actor, record, record.model_id, before, locked)
+    return record
 
 
-def _remove_new_model(session: Session, actor: Actor, model_id: UUID, added_state: str) -> None:
+def _what_was_added(record: ImportRecord) -> tuple[UUID, dict[str, Any]]:
+    if record.model_id is None or record.added_state is None or record.added_before is None:
+        raise _too_late()
+
+    return record.model_id, record.added_before
+
+
+def _is_new_model(before: dict[str, Any]) -> bool:
+    """Only a model that was there has rows to put back."""
+    return "library" not in before
+
+
+def _asking_ids(before: dict[str, Any]) -> list[UUID]:
+    return [UUID(one) for one in before.get("asking", ())]
+
+
+def _join_again(session: Session, record: ImportRecord, apart: Sequence[UUID]) -> None:
+    """The files that stayed behind are beside this one again, unless the owner did something else
+    with them since."""
+    for one in session.scalars(select(ImportRecord).where(ImportRecord.id.in_(apart))):
+        is_waiting = one.status in (*receiving.WAITING, *receiving.BEING_READ)
+
+        if is_waiting and one.kept_apart and one.goes_with_id is None and one.gone_at is None:
+            one.goes_with_id = record.id
+            one.kept_apart = False
+
+    session.flush()
+
+
+def _too_late() -> ConflictError:
+    return ConflictError("This can't be undone any more.", code="cannot_be_undone")
+
+
+def _remove_new_model(
+    session: Session, actor: Actor, model_id: UUID, added_state: str, locked: locks.Locked
+) -> None:
     known_model, _, known_plates = added_state.partition(".")
     _require_unused(session, [model_id])
+
+    # A plate of another model got a part of this one since, and would lose it.
+    if locked.other_plate_ids:
+        raise _changed()
 
     if removal.plates_state(session, model_id) != known_plates:
         raise _changed()
@@ -193,7 +273,7 @@ def _put_model_back(
     before: dict[str, Any],
     locked: locks.Locked,
 ) -> None:
-    new_items = added_rows.new_items(before)
+    new_items = [*added_rows.new_plates(before), *added_rows.new_revisions(before)]
 
     if new_items:
         _require_unused(session, new_items)
@@ -224,9 +304,8 @@ def _let_wait_again(session: Session, records: Sequence[ImportRecord]) -> None:
 
 
 def _require_unused(session: Session, item_ids: Sequence[UUID]) -> None:
-    """Not once a print or a plan is about them. This module may not ask the printer or the planner,
-    but both write an entry in the history as soon as they use a plate, a revision or a model."""
-    # Follow-up: ``catalogue/removal.py`` leads this undo, to wait for a print being linked now.
+    """Not once a print or a plan was about them, also one that is over. What is planned or printing
+    now is up to ``catalogue``, which can ask the planner and the printer."""
     used = ActivityFilter(
         item_ids=tuple(item_ids), topics=(ActivityTopic.PRINTS, ActivityTopic.PLANS)
     )

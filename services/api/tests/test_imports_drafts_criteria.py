@@ -7,6 +7,8 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
+from filamentry.imports import service as imports
+from filamentry.imports.models import ImportRecord
 from filamentry.imports.parsing.types import (
     FileContainer,
     ImportKind,
@@ -262,6 +264,83 @@ def test_the_owner_says_in_which_unit_an_stl_is(
     # What the file says stays as it is, also its numbers.
     assert (facts.unit, facts.size_x) == (None, Decimal(25))
     assert (size.value, size.origin) == (SizeMm(*sides), SizeOrigin.SET_BY_YOU)
+
+
+def _stl(shape: str = "shape-sleeve") -> ParsedFile:
+    parsed = one_part(shape)
+    assert parsed.geometry is not None
+    geometry = parsed.geometry.model_copy(update={"unit": None})
+
+    return parsed.model_copy(update={"plates": (), "geometry": geometry})
+
+
+def test_the_same_shape_again_keeps_the_unit_that_the_owner_gave_before(incoming: Incoming) -> None:
+    incoming.new_model("knob.stl", _stl(), unit="inch")
+    page = incoming.one("export.stl", _stl())
+    incoming.added(
+        incoming.say(page, belongs_to=page["next_question"]["suggested"], unit="m")
+    )
+
+    with incoming.factory() as session:
+        [revision] = session.scalars(select(Revision)).all()
+
+    assert revision.unit_choice == "inch"
+
+
+def test_the_figures_hear_that_a_unit_changed(incoming: Incoming) -> None:
+    """E23, from the form of the revision, and from its undo."""
+    model_id = incoming.new_model("knob.stl", _stl())
+
+    with incoming.factory() as session, session.begin():
+        [revision] = session.scalars(select(Revision)).all()
+        [record] = session.scalars(select(ImportRecord)).all()
+        # As a reader finds it that knows the unit.
+        record.found = _stl("in inches").model_dump(mode="json")
+
+    def shape_now() -> tuple[str, ...]:
+        with incoming.factory() as session:
+            return imports.shapes_of(session, [revision.id])[revision.id].fingerprints
+
+    assert shape_now() == ("shape-sleeve",)
+    saved = incoming.client.put(
+        f"/api/v1/library/revisions/{revision.id}/unit",
+        json={"version": revision.version, "choice": "inch"},
+        headers=incoming.key(),
+    )
+    assert saved.status_code == 200, saved.text
+    assert shape_now() == ("in inches",)
+
+    with incoming.factory() as session, session.begin():
+        [record] = session.scalars(select(ImportRecord)).all()
+        record.found = _stl().model_dump(mode="json")
+
+    undone = incoming.client.post(
+        f"/api/v1/library/undo/{saved.json()['event_id']}", headers=incoming.key()
+    )
+    assert undone.status_code == 200, undone.text
+    assert shape_now() == ("shape-sleeve",)
+    assert incoming.plates(model_id)["1"]["state"] is not None
+
+
+# --- A model that goes while a page offers it -----------------------------------------------------
+
+
+def test_a_model_that_was_deleted_meanwhile_is_gone(incoming: Incoming) -> None:
+    model_id = incoming.new_model("sleeve.3mf", one_part())
+    page = incoming.one("export.3mf", one_part())
+    page = incoming.say(page, belongs_to=page["next_question"]["suggested"])
+    archived = incoming.client.post(
+        "/api/v1/catalogue/archive",
+        json={"model_ids": [model_id], "archived": True},
+        headers=incoming.key(),
+    )
+    assert archived.status_code == 200, archived.text
+    deleted = incoming.client.delete(f"/api/v1/catalogue/models/{model_id}", headers=incoming.key())
+    assert deleted.status_code == 200, deleted.text
+
+    assert incoming.get(page["id"])["review"]["problem_code"] == "model_gone"
+    refused = incoming.add(page)
+    assert (refused.status_code, refused.json()["code"]) == (409, "model_gone")
 
 
 # --- Figures for another filament -----------------------------------------------------------------

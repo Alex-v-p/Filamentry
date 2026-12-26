@@ -13,7 +13,7 @@ from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.core.ids import new_id
 from filamentry.core.settings import get_settings
-from filamentry.imports import gate, pipeline, stored_bytes
+from filamentry.imports import gate, locks, pipeline, stored_bytes
 from filamentry.imports.contracts import ImportStatus, ImportTargetKind
 from filamentry.imports.contracts_adding import Device
 from filamentry.imports.gate import RefusalCode, Refused
@@ -168,6 +168,8 @@ def queue_reading(session: Session, record: ImportRecord, *, is_again: bool = Fa
 def load_waiting(session: Session, import_id: UUID) -> ImportRecord:
     """The import that the owner still has to add, locked. A file that goes with another one leads
     to that one."""
+    # All of them at once: what the page shows afterwards needs the others too.
+    locks.lock_files(session, import_id)
     record = _locked(session, import_id)
 
     if record is not None and record.goes_with_id is not None:

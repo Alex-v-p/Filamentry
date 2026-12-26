@@ -23,6 +23,7 @@ from filamentry.library.contracts import (
 from filamentry.library.models import Model
 from filamentry.library.schemas import Size
 from filamentry.library.sizes import size_class
+from filamentry.library.views import model_detail
 from tests.test_activity_sentences_support import written_out
 from tests.test_library_page_support import Sleeve, newest_entry
 
@@ -87,6 +88,28 @@ def test_inches_change_the_size_everywhere(session: Session, sleeve: Sleeve) -> 
 
     library.undo(session, OWNER, newest_entry(session))
     assert sleeve.card("b").size.origin is SizeOrigin.ASSUMED_MM
+
+
+def test_the_unit_of_the_owner_counts_for_the_files_and_the_ai_too(
+    session: Session, sleeve: Sleeve
+) -> None:
+    def seen() -> list[tuple[str | None, str | None]]:
+        """Of revision b: the unit that the AI hears, and the width of its file on the page."""
+        context = library.model_context(session, sleeve.id)
+        [geometry] = context.parts[0].revisions[1].geometry
+        detail = model_detail(session, sleeve.id)
+        [file] = next(one for one in detail.parts[0].revisions if one.label == "b").files
+        width = file.size_mm.x if file.size_mm else None
+
+        return [(geometry.unit, file.unit), (None if width is None else f"{width:.0f}", None)]
+
+    assert seen() == [(None, None), (None, None)]
+
+    set_unit(sleeve, "b", SizeUnit.INCH)
+    assert seen() == [("inch", "inch"), ("635", None)]
+
+    set_unit(sleeve, "b", SizeUnit.UNKNOWN)
+    assert seen() == [(None, None), (None, None)]
 
 
 def test_the_unit_can_go_for_other_revisions_too(session: Session, sleeve: Sleeve) -> None:

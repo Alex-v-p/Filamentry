@@ -115,8 +115,8 @@ class ImportRecord(IdMixin, TimestampMixin, VersionMixin, Base):
     added_at: Mapped[datetime | None]
     # What the model looked like right after it was added, for its undo.
     added_state: Mapped[str | None]
-    # The rows that it changed, as they were, when it joined a model that was there. Kept until its
-    # undo has passed, see ``added_rows.py``.
+    # The files of the import, also those that stayed behind; when it joined a model that was there
+    # also the rows that it changed, as they were. Kept until its undo has passed: ``adding.py``.
     added_before: Mapped[dict[str, Any] | None]
     gone_at: Mapped[datetime | None]  # discarded or cancelled
 

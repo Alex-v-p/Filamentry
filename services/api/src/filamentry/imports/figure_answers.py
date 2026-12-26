@@ -37,6 +37,16 @@ def _load(session: Session, figure_ids: Collection[UUID]) -> list[tuple[Plate, E
         raise NotFoundError("These figures do not exist.")
 
     figure_store.lock_plates(session, {row.plate_id for row in rows})
+    # The undo of the file that brought them can have been first.
+    rows = session.scalars(
+        select(Estimate)
+        .where(Estimate.id.in_(figure_ids))
+        .execution_options(populate_existing=True)
+    ).all()
+
+    if len(rows) != len(set(figure_ids)):
+        raise ConflictError("These figures are no longer with their plate.", code="figures_gone")
+
     plates = {
         plate.id: plate
         for plate in session.scalars(

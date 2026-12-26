@@ -313,6 +313,8 @@ class RevisionRef:
     revision_id: UUID
     revision_label: str
     fit: FitResult
+    # The owner deleted it, or removed its part. It can come back, and older things still name it.
+    is_deleted: bool = False
 
     @property
     def is_proven(self) -> bool:

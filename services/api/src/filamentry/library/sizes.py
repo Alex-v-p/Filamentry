@@ -116,6 +116,18 @@ def file_has_unit(facts: FileFacts) -> bool:
     return facts.unit in MILLIMETRES and facts.unit_provenance != Provenance.MANUAL
 
 
+def unit_of(facts: FileFacts, revision: Revision | None) -> tuple[str | None, str | None]:
+    """The unit of the numbers in a file, and who says it. As in ``size_of``: the file itself goes
+    first, then the owner. Nobody said anything: what was typed in with the sample data, if any."""
+    if revision is None or revision.unit_choice is None or file_has_unit(facts):
+        return facts.unit, facts.unit_provenance
+
+    if revision.unit_choice == SizeUnit.UNKNOWN:
+        return None, None
+
+    return revision.unit_choice, Provenance.MANUAL
+
+
 def unit_that_fits(measured: MeasuredSize, numbers: SizeMm) -> SizeUnit | None:
     """The unit in which the numbers of a file agree with what the owner measured."""
     return next(

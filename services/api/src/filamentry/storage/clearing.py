@@ -1,6 +1,7 @@
 """Clearing what can be made again. Originals, pictures and the database are out of reach here."""
 
 import time
+from collections.abc import Collection
 from datetime import timedelta
 from pathlib import Path
 
@@ -44,8 +45,12 @@ def delete_cache_files() -> int:
     return empty_folder(get_settings().cache_dir, skip=is_kept_in_cache)
 
 
-def delete_preview_files() -> int:
-    return empty_folder(get_settings().derived_dir, skip=_is_being_read)
+def delete_preview_files(kept_folders: Collection[str] = ()) -> int:
+    """``kept_folders``: below the derived folder, those of the imports that are open."""
+    root = get_settings().derived_dir
+    kept = {root / one for one in kept_folders}
+
+    return empty_folder(root, skip=lambda path: path in kept or _is_being_read(path))
 
 
 def note_cleared_cache(session: Session, actor: Actor, freed_bytes: int) -> None:

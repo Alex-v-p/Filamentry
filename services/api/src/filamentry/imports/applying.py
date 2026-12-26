@@ -81,7 +81,7 @@ def apply(session: Session, actor: Actor, subject: Subject) -> Applied:
         file_partners(session, actor, subject, parsed, result)
 
     if record in result.filed:
-        _note_unit(session, record, parsed, subject.draft)
+        _note_unit(session, actor, record, parsed, subject.draft)
 
     for one in result.filed:
         one.status = ImportStatus.DONE
@@ -100,34 +100,36 @@ def is_awaited(partner: ImportRecord, draft: ImportDraft) -> bool:
 
 
 def _note_unit(
-    session: Session, record: ImportRecord, parsed: ParsedFile | None, draft: ImportDraft
+    session: Session,
+    actor: Actor,
+    record: ImportRecord,
+    parsed: ParsedFile | None,
+    draft: ImportDraft,
 ) -> None:
     """An STL names no unit, so the owner can. That is his answer about the revision, as on the
-    page of the model: what was read from the file stays as it is."""
+    page of the model: what was read from the file stays as it is, and so does an earlier answer."""
     names_unit = parsed is None or parsed.geometry is None or parsed.geometry.unit is not None
 
     if draft.unit is None or names_unit or record.revision_id is None:
         return
 
-    library.note_unit(session, record.revision_id, SizeUnit(draft.unit))
+    library.note_unit(session, actor, record.revision_id, SizeUnit(draft.unit))
 
 
 def _model_of(session: Session, belongs: BelongsTo) -> KnownModel:
     if belongs.model_id is None:
         raise InvalidInputError("Choose the model this file belongs to.")
 
-    found = load_models(session, [belongs.model_id])
+    # Locked by now, so it is there.
+    [found] = load_models(session, [belongs.model_id])
 
-    if not found:
-        raise ConflictError("This model is gone. Choose another one.", code="model_gone")
-
-    if found[0].is_archived:
+    if found.is_archived:
         raise ConflictError(
             "This model is archived. Bring it back, or choose another model.",
             code="model_archived",
         )
 
-    return found[0]
+    return found
 
 
 # --- A new model ----------------------------------------------------------------------------------
@@ -252,6 +254,7 @@ def _add_to_model(
 ) -> None:
     record = subject.record
     is_first_file = not model.plates and not model.shapes
+    _check_revision(session, belongs)
 
     if belongs.kind is Belongs.OLDER_FILE or record.role != FileRole.MODEL:
         attach_reference(session, record, model.model_id, None, actor)
@@ -384,9 +387,18 @@ def _revision_given(
     if belongs.revision_id is None:
         raise InvalidInputError("Choose the revision this file belongs to.")
 
-    ref = library.revision_refs(session, [belongs.revision_id]).get(belongs.revision_id)
-
-    if ref is None or ref.model_id != belongs.model_id:
-        raise ConflictError("This revision is gone. Choose another one.", code="revision_gone")
+    ref = library.revision_refs(session, [belongs.revision_id])[belongs.revision_id]
 
     return (ref.revision_id, ref.part_id) if groups == 1 else None
+
+
+def _check_revision(session: Session, belongs: BelongsTo) -> None:
+    """The revision that the file goes to can be deleted while the page is open."""
+    # A new revision only names the one that it comes after.
+    if belongs.revision_id is None or belongs.kind is Belongs.NEW_REVISION:
+        return
+
+    ref = library.revision_refs(session, [belongs.revision_id]).get(belongs.revision_id)
+
+    if ref is None or ref.model_id != belongs.model_id or ref.is_deleted:
+        raise ConflictError("This revision is gone. Choose another one.", code="revision_gone")

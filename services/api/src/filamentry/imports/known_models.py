@@ -163,8 +163,11 @@ def _shapes(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, dict[str,
     known: defaultdict[UUID, dict[str, RevisionRef]] = defaultdict(dict)
 
     for model_id, fingerprint, revision_id in rows:
-        if fingerprint and revision_id in refs:
-            known[model_id][fingerprint] = refs[revision_id]
+        ref = refs.get(revision_id) if revision_id else None
+
+        # A deleted revision is no answer, and an older one with this shape can still be.
+        if fingerprint and ref is not None and not ref.is_deleted:
+            known[model_id][fingerprint] = ref
 
     return known
 

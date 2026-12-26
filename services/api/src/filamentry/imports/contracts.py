@@ -28,6 +28,16 @@ class PreviewVersion(StrEnum):
     FULL = "full"
 
 
+@dataclass(frozen=True)
+class AddedItems:
+    """What there is because of the file: of a model that was made for it, that is everything."""
+
+    model_id: UUID
+    is_new_model: bool
+    plate_ids: tuple[UUID, ...]
+    revision_ids: tuple[UUID, ...]
+
+
 class ImportTargetKind(StrEnum):
     NEW_MODEL = "new_model"
     MODEL = "model"

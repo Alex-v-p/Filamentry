@@ -1,7 +1,8 @@
-"""Archiving models, also by an undo, and deleting an archived one for good.
+"""Archiving models, also by an undo, deleting an archived one for good, and taking an added file
+back out.
 
-The library does all of it, but it can't know whether a model is in an open project, in the
-accepted plan or printing now. That is refused here.
+The library and the imports do all of it, but they can't know whether a model is in an open project,
+in the accepted plan or printing now. That is refused here.
 """
 
 from collections.abc import Callable, Collection, Sequence
@@ -14,6 +15,7 @@ from filamentry.catalogue.prints import printing_now
 from filamentry.catalogue.schemas import DeletionOut
 from filamentry.core.errors import ConflictError
 from filamentry.imports import service as imports
+from filamentry.imports.contracts import AddedItems
 from filamentry.library import service as library
 from filamentry.library.contracts import BulkItem, BulkResult, Refusal
 from filamentry.planner import service as planner
@@ -133,6 +135,49 @@ def delete_model(session: Session, actor: Actor, model_id: UUID) -> None:
     printer.keep_names(session, revision_ids)
     imports.remove_model(session, model_id, revision_ids)
     library.delete_model(session, actor, model_id, still_used=still_used)
+
+
+def take_back_file(session: Session, actor: Actor, import_id: UUID) -> None:
+    """ "Undo" right after a file was added. The locks are taken in the order of
+    ``imports/locks.py``."""
+    added = imports.lock_to_take_back(session, import_id)
+
+    # A second press.
+    if added is None:
+        return
+
+    _let_no_print_start(session, [added.model_id])
+    reason = _why_not_taken_back(session, added)
+
+    if reason is not None:
+        raise ConflictError(
+            "This model was planned or printed after it was added, so adding it can't be undone.",
+            code="changed_since_added",
+            context={"reason": reason},
+        )
+
+    printer.keep_names(session, added.revision_ids)
+    imports.take_back(session, actor, import_id)
+
+
+def _why_not_taken_back(session: Session, added: AddedItems) -> str | None:
+    """Only the plates and revisions of the file count for a plan: an open project of a model that
+    was there already goes on with the plates that it had."""
+    if printing_now(session, [added.model_id]):
+        return PRINTING_NOW
+
+    if planner.are_planned(
+        session, plate_ids=added.plate_ids, revision_ids=added.revision_ids
+    ) or (added.is_new_model and _is_in_a_plan(session, added.model_id)):
+        return PLANNED
+
+    return None
+
+
+def _is_in_a_plan(session: Session, model_id: UUID) -> bool:
+    uses = planner.uses_of(session, [model_id])[model_id]
+
+    return bool(uses.open_project_ids) or uses.is_planned
 
 
 def _let_no_print_start(session: Session, model_ids: Sequence[UUID]) -> None:
