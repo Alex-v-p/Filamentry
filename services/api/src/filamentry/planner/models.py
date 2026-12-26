@@ -106,7 +106,7 @@ class ProjectRow(IdMixin, TimestampMixin, VersionMixin, Base):
     )
 
     model_id: Mapped[UUID] = mapped_column(index=True)
-    # How many finished models are wanted.
+    # How many finished models are wanted: only whole sets of the project's plates count.
     sets: Mapped[int]
     state: Mapped[str] = mapped_column(String(10), default="open")
     stopped_at: Mapped[datetime | None]

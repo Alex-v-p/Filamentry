@@ -197,6 +197,27 @@ def test_adding_again_gives_more_copies_in_the_open_project(client: TestClient, 
     assert changed["changes"]["prints"] == {"from": 1, "to": 5}
 
 
+def test_only_whole_sets_make_more_finished_models(client: TestClient, shop: Shop) -> None:
+    """D2: copies are sets of the ticked plates."""
+    first, _ = shop.plate(BLACK), shop.plate(BLACK)
+    shop.saved()
+
+    def sets_and_prints() -> tuple[int, list[int]]:
+        [item] = listed(client)
+
+        return item["sets"], [len(plate["prints"]) for plate in item["plates"]]
+
+    assert add(client, shop, sets=2).status_code == 201
+    assert sets_and_prints() == (2, [2, 2])
+
+    # One more of plate 1 alone is a spare part, not a third model.
+    assert add(client, shop, plate_ids=[str(first)]).status_code == 201
+    assert sets_and_prints() == (2, [3, 2])
+
+    assert add(client, shop).status_code == 201
+    assert sets_and_prints() == (3, [4, 3])
+
+
 def test_more_copies_keep_what_the_project_was_made_with(
     client: TestClient, shop: Shop, session: Session
 ) -> None:

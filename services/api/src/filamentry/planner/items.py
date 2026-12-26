@@ -95,7 +95,10 @@ def add_item(session: Session, actor: Actor, item: NewPlanItem) -> PlanItemRef:
     runs = _add_runs(session, project.id, plates, chosen, is_demo=is_demo)
     after = _copies_of(session, project.id)
 
-    project.sets = max(after.values())
+    # A new project has them already. More of only some plates finishes no other model.
+    if not is_new and before.keys() <= set(item.plate_ids):
+        project.sets += item.sets
+
     # A new version, also when only another plate was added.
     project.updated_at = utc_now()
     session.flush()
